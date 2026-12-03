@@ -37,8 +37,8 @@ accepts SI metres and converts once at this boundary.
 | `Transition` | mapped; an equal-diameter transition is refused by the method |
 | `TrapezoidFin`, cross-section `square` / `rounded` / `double_wedge` | mapped 1:1 |
 | `TrapezoidFin`, cross-section `airfoil` | mapped — derives the method's Subsonic NACA section; an explicit `airfoilSection` name (from `Vehicle::design_inputs`) wins |
-| `EllipticalFin` | **refused** — the method models trapezoidal fins only |
-| `FreeformFin` | **refused** — convert to root chord, tip chord, span, sweep first |
+| `EllipticalFin` | mapped as its **equivalent trapezoid** (64-point semi-ellipse outline, then as freeform) |
+| `FreeformFin` | mapped as its **equivalent trapezoid**: same span, area, mid-chord length (exact Barrowman lift slope) and isolated-fin CP station; `aero_model::equivalent_trapezoid`. The run manifest and support surface name each conversion |
 | `MassComp`, `Parachute` | ignored (no external aero contribution) |
 | `Unknown` | refused |
 

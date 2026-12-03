@@ -1364,6 +1364,8 @@ pub enum ResolvedFlightDrag {
         site_temperature_c: Option<f64>,
         tip_radius_m: Option<f64>,
         ladder_state: std::cell::Cell<u8>,
+        /// Fin sets modelled as their equivalent trapezoid (coverage-10pct R2/R3).
+        fin_conversions: Vec<String>,
     },
 }
 
@@ -1502,6 +1504,7 @@ pub fn resolve_flight_drag(
             site_temperature_c,
             tip_radius_m,
             ladder_state: std::cell::Cell::new(0),
+            fin_conversions: astraea_core::aero_model::fin_conversions(&aero),
         }),
         Err(e) => Ok(ResolvedFlightDrag::Refused {
             reason: e.to_string(),
@@ -1601,6 +1604,7 @@ impl ResolvedFlightDrag {
                 tip_radius_m,
                 nozzle_in,
                 ladder_state,
+                fin_conversions,
                 ..
             } => {
                 if ladder_state.get() == 2 { return format!("{LEGACY}; legacy drag used (refused: no eligible ascent ladder rows in either phase)"); }
@@ -1633,10 +1637,11 @@ impl ResolvedFlightDrag {
                     None => "method reference air at altitude above sea level".to_string(),
                 };
                 let cross_phase = if ladder_state.get() == 1 { "; cross-phase nearest fill" } else { "" };
+                let fins: String = fin_conversions.iter().map(|n| format!("; {n}")).collect();
                 format!(
                     "calibrated build-up axial drag (alpha = 0) from the in-repo method port; \
                      {ladder} (median AGL per Mach bin over the baseline pass, minimum 5 rows per \
-                     bin, nearest-station fill){cross_phase}{sharing}; {radius}; {nozzle}; {air}; not a validated \
+                     bin, nearest-station fill){cross_phase}{sharing}{fins}; {radius}; {nozzle}; {air}; not a validated \
                      model"
                 )
             }

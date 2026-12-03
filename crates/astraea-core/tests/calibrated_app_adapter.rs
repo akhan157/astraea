@@ -11,7 +11,7 @@ use astraea_core::aero::{
 };
 use astraea_core::aero_model::{design_from_app_vehicle, support, AeroSupportStatus};
 use astraea_core::calibrated::{
-    evaluate, Airfoil, CalibratedError, CpMethod, EvalOptions, SurfaceFinish,
+    evaluate, Airfoil, CpMethod, EvalOptions, SurfaceFinish,
 };
 use astraea_core::fin_planform::FinPoint;
 use serde_json::Value;
@@ -115,15 +115,8 @@ fn adapter_design_matches_the_oracle_fixture() {
     assert_eq!(compared, 72, "design 0 has 72 points (2 methods x 12 Mach x 3 alpha)");
 }
 
-fn refusal(vehicle: Vehicle) -> String {
-    match design_from_app_vehicle(&vehicle) {
-        Err(CalibratedError::Unsupported(message)) => message,
-        other => panic!("expected Unsupported, got {other:?}"),
-    }
-}
-
 #[test]
-fn freeform_fins_refuse_with_a_reason() {
+fn freeform_fins_convert_to_the_equivalent_trapezoid() {
     let mut vehicle = synthetic_1();
     vehicle.components[2] = vc(
         "s1-fins",
@@ -131,9 +124,9 @@ fn freeform_fins_refuse_with_a_reason() {
             fin_count: 4,
             points: vec![
                 FinPoint { x: 0.0, y: 0.0 },
-                FinPoint { x: 0.12, y: 0.0 },
-                FinPoint { x: 0.08, y: 0.1 },
                 FinPoint { x: 0.05, y: 0.1 },
+                FinPoint { x: 0.08, y: 0.1 },
+                FinPoint { x: 0.12, y: 0.0 },
             ],
             thickness: 0.006,
             cross_section: FinCrossSection::Square,
@@ -142,13 +135,14 @@ fn freeform_fins_refuse_with_a_reason() {
             cg_override: None,
         },
     );
-    let message = refusal(vehicle);
-    assert!(message.contains("freeform"), "{message}");
-    assert!(message.contains("trapezoidal"), "{message}");
+    if let Err(e) = design_from_app_vehicle(&vehicle) { panic!("{e:?}"); }
+    let s = support(&vehicle);
+    assert_eq!(s.status, AeroSupportStatus::Supported);
+    assert!(s.assumptions.iter().any(|a| a.contains("'s1-fins' (freeform)") && a.contains("equivalent trapezoid")), "{:?}", s.assumptions);
 }
 
 #[test]
-fn elliptical_fins_refuse_with_a_reason() {
+fn elliptical_fins_convert_to_the_equivalent_trapezoid() {
     let mut vehicle = synthetic_1();
     vehicle.components[2] = vc(
         "s1-fins",
@@ -162,8 +156,10 @@ fn elliptical_fins_refuse_with_a_reason() {
             cg_override: None,
         },
     );
-    let message = refusal(vehicle);
-    assert!(message.contains("elliptical"), "{message}");
+    if let Err(e) = design_from_app_vehicle(&vehicle) { panic!("{e:?}"); }
+    let s = support(&vehicle);
+    assert_eq!(s.status, AeroSupportStatus::Supported);
+    assert!(s.assumptions.iter().any(|a| a.contains("(elliptical)") && a.contains("equivalent trapezoid")), "{:?}", s.assumptions);
 }
 
 #[test]
@@ -268,27 +264,11 @@ fn support_reports_supported_with_its_assumptions() {
 }
 
 #[test]
-fn support_refuses_freeform_with_the_adapter_reason() {
+fn support_refuses_an_unknown_component_with_the_adapter_reason() {
     let mut vehicle = synthetic_1();
-    vehicle.components[2] = vc(
-        "s1-fins",
-        Component::FreeformFin {
-            fin_count: 4,
-            points: vec![
-                FinPoint { x: 0.0, y: 0.0 },
-                FinPoint { x: 0.12, y: 0.0 },
-                FinPoint { x: 0.08, y: 0.1 },
-                FinPoint { x: 0.05, y: 0.1 },
-            ],
-            thickness: 0.006,
-            cross_section: FinCrossSection::Square,
-            axial_offset: Some(0.45),
-            mass_override: None,
-            cg_override: None,
-        },
-    );
+    vehicle.components.push(vc("pod", Component::Unknown { kind: "pod".to_string() }));
     let report = support(&vehicle);
     assert_eq!(report.status, AeroSupportStatus::Refused);
     assert_eq!(report.reasons.len(), 1);
-    assert!(report.reasons[0].contains("freeform"));
+    assert!(report.reasons[0].contains("pod"), "{:?}", report.reasons);
 }

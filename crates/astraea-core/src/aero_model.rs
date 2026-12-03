@@ -2,12 +2,15 @@
 //!
 //! The calibrated module keeps its own neutral [`VehicleInput`]; this file is
 //! the only place the app's component model is translated. Every unsupported
-//! combination refuses here with a user-facing reason; nothing is approximated.
+//! combination refuses here with a user-facing reason. The one approximation is
+//! the equivalent trapezoid for freeform and elliptical fins, which is named in
+//! the run manifest and the support surface.
 //!
 //! Units: the app is SI (metres); the adapter passes SI through and the
 //! calibrated method converts once at its boundary.
 
 use crate::aero::{Component, ComponentDesignInputs, FinCrossSection, NoseShape, Vehicle};
+use crate::fin_planform::{analyze_freeform_planform, FinPoint, FreeformPlanform};
 use crate::calibrated::{
     design_from_vehicle, CalibratedError, ComponentInput, Design, VehicleInput,
 };
@@ -34,6 +37,137 @@ fn fin_cross_section_name(section: FinCrossSection) -> &'static str {
         FinCrossSection::Rounded => "rounded",
         FinCrossSection::DoubleWedge => "double_wedge",
         FinCrossSection::Airfoil => "airfoil",
+    }
+}
+
+/// Equivalent trapezoid of a non-trapezoidal fin planform.
+///
+/// The calibrated method models trapezoidal fins. A freeform or elliptical
+/// fin is replaced by the trapezoid with the same **span, area, mid-chord
+/// line length and isolated-fin centre of pressure** (MAC leading edge +
+/// MAC/4, from the root leading edge). Span and area fix aspect ratio and
+/// wetted area; with the mid-chord length they fix the Barrowman fin lift
+/// slope exactly; the fin CP station is matched exactly. The chord split
+/// (root vs tip) is the remaining freedom: it moves only the body-lift
+/// station (0.45·root chord) and the friction Reynolds length.
+///
+/// With `S = cr + ct = 2A/s` and mid-chord shift `δ = m + (ct − cr)/2 =
+/// σ√(l² − s²)` (σ the sign of the planform's aft shift), the trapezoid CP
+/// is `x(cr) = (δ − S/2 + cr)(2S − cr)/(3S) + (S − cr(S − cr)/S)/6`. The root
+/// of `x(cr) = target` in `[S/2, S]` (tip not longer than root) is taken,
+/// else in `[0, S/2]`; with no root, the `cr` of smallest residual.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EquivalentTrapezoid {
+    pub root_chord: f64,
+    pub tip_chord: f64,
+    pub span: f64,
+    pub sweep_length: f64,
+}
+
+pub fn equivalent_trapezoid(p: &FreeformPlanform) -> EquivalentTrapezoid {
+    let s = p.chord_sum;
+    let shift_mag = (p.mid_chord_length * p.mid_chord_length - p.span * p.span).max(0.0).sqrt();
+    let sign = if p.centroid_x >= p.root_chord / 2.0 { 1.0 } else { -1.0 };
+    let delta = sign * shift_mag;
+    let target = p.mac_lead + 0.25 * p.mac_length;
+    let cp = |cr: f64| (delta - s / 2.0 + cr) * (2.0 * s - cr) / (3.0 * s) + (s - cr * (s - cr) / s) / 6.0;
+    let f = |cr: f64| cp(cr) - target;
+    let bisect = |mut lo: f64, mut hi: f64| -> f64 {
+        let mut flo = f(lo);
+        for _ in 0..200 {
+            let mid = 0.5 * (lo + hi);
+            let fm = f(mid);
+            if (fm < 0.0) == (flo < 0.0) {
+                lo = mid;
+                flo = fm;
+            } else {
+                hi = mid;
+            }
+        }
+        0.5 * (lo + hi)
+    };
+    let find = |lo: f64, hi: f64| -> Option<f64> {
+        const N: usize = 400;
+        // Scan from the long-root end so the most root-heavy solution wins.
+        for i in (0..N).rev() {
+            let x0 = lo + (hi - lo) * i as f64 / N as f64;
+            let x1 = lo + (hi - lo) * (i + 1) as f64 / N as f64;
+            if f(x0) == 0.0 {
+                return Some(x0);
+            }
+            if (f(x0) < 0.0) != (f(x1) < 0.0) {
+                return Some(bisect(x0, x1));
+            }
+        }
+        None
+    };
+    let cr = find(s / 2.0, s).or_else(|| find(0.0, s / 2.0)).unwrap_or_else(|| {
+        (0..=2000)
+            .map(|i| s * i as f64 / 2000.0)
+            .min_by(|a, b| f(*a).abs().partial_cmp(&f(*b).abs()).expect("finite"))
+            .expect("non-empty")
+    });
+    let ct = s - cr;
+    EquivalentTrapezoid {
+        root_chord: cr,
+        tip_chord: ct,
+        span: p.span,
+        sweep_length: delta + (cr - ct) / 2.0,
+    }
+}
+
+/// Outline of an elliptical fin: semi-ellipse with the root chord as its
+/// major axis, symmetric about the root mid-chord (the OpenRocket outline).
+pub fn elliptical_fin_points(root_chord: f64, span: f64, samples: usize) -> Vec<FinPoint> {
+    let n = samples.max(8);
+    let half = root_chord / 2.0;
+    let mut pts = Vec::with_capacity(n + 1);
+    for i in 0..=n {
+        let th = std::f64::consts::PI * (i as f64) / (n as f64);
+        // From the root leading edge (th = 0) over the tip to the trailing edge.
+        let x = half * (1.0 - th.cos());
+        let y = if i == 0 || i == n { 0.0 } else { span * th.sin() };
+        pts.push(FinPoint { x, y });
+    }
+    pts
+}
+
+/// Assumption line the support surface shows for a converted fin set.
+fn converted_fin_note(id: &str, kind: &str, t: &EquivalentTrapezoid) -> String {
+    format!(
+        "fin set '{id}' ({kind}) modelled as its equivalent trapezoid (same span, area, mid-chord \
+         length and fin CP): root {:.4} m, tip {:.4} m, span {:.4} m, sweep {:.4} m",
+        t.root_chord, t.tip_chord, t.span, t.sweep_length
+    )
+}
+
+fn planform_error(id: &str, msg: String) -> CalibratedError {
+    CalibratedError::Unsupported(format!("fin set '{id}': {msg}"))
+}
+
+fn trapezoid_input(
+    id: String,
+    fin_count: i32,
+    t: &EquivalentTrapezoid,
+    thickness: f64,
+    cross_section: &str,
+    axial_offset: Option<f64>,
+    design: Option<&ComponentDesignInputs>,
+) -> ComponentInput {
+    ComponentInput::TrapezoidFinSet {
+        id,
+        fin_count: f64::from(fin_count),
+        root_chord: Some(t.root_chord),
+        tip_chord: Some(t.tip_chord),
+        span: Some(t.span),
+        sweep_length: Some(t.sweep_length),
+        thickness: Some(thickness),
+        cross_section: cross_section.to_string(),
+        axial_offset,
+        airfoil_section: design.and_then(|d| d.airfoil_section.clone()),
+        leading_edge_bevel: design.and_then(|d| d.leading_edge_bevel),
+        trailing_edge_bevel: design.and_then(|d| d.trailing_edge_bevel),
+        leading_edge_radius: design.and_then(|d| d.leading_edge_radius),
     }
 }
 
@@ -100,16 +234,24 @@ fn component_input(
             trailing_edge_bevel: design.and_then(|d| d.trailing_edge_bevel),
             leading_edge_radius: design.and_then(|d| d.leading_edge_radius),
         },
-        Component::EllipticalFin { .. } => {
-            return Err(CalibratedError::Unsupported(format!(
-                "fin set '{id}' is elliptical; the calibrated method models trapezoidal fins only"
-            )))
+        Component::EllipticalFin { fin_count, root_chord, span, thickness, axial_offset, .. } => {
+            let planform = analyze_freeform_planform(&elliptical_fin_points(*root_chord, *span, 64))
+                .map_err(|m| planform_error(&id, m))?;
+            let t = equivalent_trapezoid(&planform);
+            trapezoid_input(id, *fin_count, &t, *thickness, "square", *axial_offset, design)
         }
-        Component::FreeformFin { .. } => {
-            return Err(CalibratedError::Unsupported(format!(
-                "fin set '{id}' is a freeform planform; the calibrated method models trapezoidal \
-                 fins only — convert it to root chord, tip chord, span and sweep to use this method"
-            )))
+        Component::FreeformFin { fin_count, points, thickness, cross_section, axial_offset, .. } => {
+            let planform = analyze_freeform_planform(points).map_err(|m| planform_error(&id, m))?;
+            let t = equivalent_trapezoid(&planform);
+            trapezoid_input(
+                id,
+                *fin_count,
+                &t,
+                *thickness,
+                fin_cross_section_name(*cross_section),
+                *axial_offset,
+                design,
+            )
         }
         Component::MassComp { .. } | Component::Parachute { .. } => ComponentInput::Internal,
         Component::Unknown { kind } => ComponentInput::Other {
@@ -161,6 +303,30 @@ pub struct AeroSupport {
     pub assumptions: Vec<String>,
 }
 
+/// One line per fin set the adapter converted to its equivalent trapezoid.
+/// Empty for a vehicle with trapezoidal fins only. The run manifest and the
+/// pre-run support surface both print these, so the conversion is never silent.
+pub fn fin_conversions(vehicle: &Vehicle) -> Vec<String> {
+    let mut notes = Vec::new();
+    for vc in &vehicle.components {
+        let converted = match &vc.component {
+            Component::FreeformFin { points, .. } => analyze_freeform_planform(points)
+                .ok()
+                .map(|p| ("freeform", equivalent_trapezoid(&p))),
+            Component::EllipticalFin { root_chord, span, .. } => {
+                analyze_freeform_planform(&elliptical_fin_points(*root_chord, *span, 64))
+                    .ok()
+                    .map(|p| ("elliptical", equivalent_trapezoid(&p)))
+            }
+            _ => None,
+        };
+        if let Some((kind, t)) = converted {
+            notes.push(converted_fin_note(&vc.id, kind, &t));
+        }
+    }
+    notes
+}
+
 /// Defaults the run applies because the vehicle does not record them.
 ///
 /// Only an absent vehicle-level input produces an assumption; a recorded input
@@ -168,6 +334,7 @@ pub struct AeroSupport {
 fn default_assumptions(vehicle: &Vehicle) -> Vec<String> {
     let inputs = vehicle.design_inputs.as_ref();
     let mut assumptions = Vec::new();
+    assumptions.extend(fin_conversions(vehicle));
     if inputs.and_then(|i| i.surface_finish.as_ref()).is_none() {
         assumptions.push("surface finish assumed smooth (zero roughness)".to_string());
     }
@@ -204,5 +371,58 @@ pub fn support(vehicle: &Vehicle) -> AeroSupport {
             reasons: vec![message],
             assumptions: Vec::new(),
         },
+    }
+}
+
+#[cfg(test)]
+mod equivalent_trapezoid_tests {
+    //! Coverage-10pct R2/R3 component check (METRICS §2): the equivalent
+    //! trapezoid must reproduce the strip-integrated planform's Barrowman fin
+    //! CNα within 3 % and its CP within 0.5 % of body length.
+    use super::*;
+    use crate::aero::{compute_freeform_fin_aero, compute_trapezoid_fin_aero};
+
+    fn pts(v: &[(f64, f64)]) -> Vec<FinPoint> {
+        v.iter().map(|&(x, y)| FinPoint { x, y }).collect()
+    }
+
+    fn check(name: &str, n: i32, outline: &[FinPoint], body_d: f64, body_len: f64) {
+        let p = analyze_freeform_planform(outline).unwrap();
+        let t = equivalent_trapezoid(&p);
+        let a = compute_freeform_fin_aero(n, &p, 0.5, body_d, body_d);
+        let b = compute_trapezoid_fin_aero(
+            n, t.root_chord, t.tip_chord, t.span, t.sweep_length, 0.5, body_d, body_d,
+        );
+        let dcna = (b.cna / a.cna - 1.0).abs();
+        let dcp = (b.cp - a.cp).abs() / body_len;
+        // Preserved exactly by construction.
+        let area_t = t.span * (t.root_chord + t.tip_chord) / 2.0;
+        assert!((area_t / p.area - 1.0).abs() < 1e-12, "{name}: area");
+        assert!(dcna <= 0.03, "{name}: CNα {:.4} vs {:.4} ({:.2} %)", b.cna, a.cna, dcna * 100.0);
+        assert!(dcp <= 0.005, "{name}: CP {:.5} vs {:.5} m ({:.3} % L)", b.cp, a.cp, dcp * 100.0);
+    }
+
+    #[test]
+    fn trapezoid_round_trips_exactly() {
+        let o = pts(&[(0.0, 0.0), (0.05, 0.08), (0.11, 0.08), (0.15, 0.0)]);
+        let t = equivalent_trapezoid(&analyze_freeform_planform(&o).unwrap());
+        assert!((t.root_chord - 0.15).abs() < 1e-12 && (t.tip_chord - 0.06).abs() < 1e-12);
+        assert!((t.sweep_length - 0.05).abs() < 1e-12 && (t.span - 0.08).abs() < 1e-12);
+    }
+
+    #[test]
+    fn dofpro_freeform_fins() {
+        // Outlines from the DOFPro ORK files (development inputs).
+        check("top shot", 4, &pts(&[(0.0, 0.0), (0.0381, 0.0127), (0.0889, 0.0635), (0.1397, 0.0635), (0.1016, 0.0)]), 0.042, 0.70);
+        check("adventurer", 3, &pts(&[(0.0, 0.0), (0.153162, 0.0762), (0.200025, 0.08255), (0.230188, 0.0)]), 0.054, 1.30);
+        check("emerald streak", 3, &pts(&[(0.0, 0.0), (0.0463, 0.0438), (0.0694, 0.0435792), (0.0608040, 0.0079639), (0.0535, 0.0)]), 0.028, 0.55);
+    }
+
+    #[test]
+    fn elliptical_fin() {
+        check("elliptical", 3, &elliptical_fin_points(0.12, 0.08, 64), 0.054, 1.0);
+        let p = analyze_freeform_planform(&elliptical_fin_points(0.12, 0.08, 256)).unwrap();
+        let exact = std::f64::consts::PI * 0.12 * 0.08 / 4.0;
+        assert!((p.area / exact - 1.0).abs() < 1e-3);
     }
 }
