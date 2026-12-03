@@ -321,6 +321,19 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
     expect(after.totalLength).toBeCloseTo(before.totalLength, 6);
   });
 
+  it.each([
+    ['bottom', '-0.00762', 0.50 - 0.09 - 0.00762],
+    ['middle', '0.02', (0.50 - 0.09) / 2 + 0.02],
+    ['top', '0.05', 0.05],
+  ])('seats a fin set by the file\'s %s position method (child-element attributes are read)', async (method, value, expected) => {
+    const zip = new JSZip();
+    const xml = sampleOrkXml.replace(/<trapezoidfinset>/, `<trapezoidfinset><axialoffset method="${method}">${value}</axialoffset>`);
+    zip.file('rocket.ork', xml);
+    const vehicle = await parseOrkFile(await zip.generateAsync({ type: 'uint8array' }));
+    const fins = vehicle.components.find((c) => c.type === 'trapezoidfinset');
+    expect(fins?.axialOffset).toBeCloseTo(expected, 9);
+  });
+
   it('round-trips a freeform outline through ORK without changing its points or physical aggregates', async () => {
     const freeform = `<freeformfinset>
       <name>Clipped delta</name><fincount>4</fincount><thickness>0.003</thickness><crosssection>rounded</crosssection>

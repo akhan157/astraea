@@ -272,7 +272,17 @@ function orderedNodeToLegacy(entry: Record<string, unknown>): { tag: string; pla
     const arr = Array.isArray(kids) ? kids : [kids];
     for (const kid of arr) {
       if (!kid || typeof kid !== 'object' || Array.isArray(kid)) continue;
-      const [k, v] = Object.entries(kid as Record<string, unknown>)[0];
+      // fast-xml-parser (preserveOrder) puts an element's attributes in a
+      // ':@' key beside its tag key in the same object; take the tag key and
+      // carry those attributes into the scalar, or `method="bottom"` on a fin
+      // seat (and every other child attribute) is silently lost.
+      const kidRec = kid as Record<string, unknown>;
+      const tagKey = Object.keys(kidRec).find((key) => key !== ATTR_GROUP_KEY);
+      const [k, v]: [string, unknown] = tagKey !== undefined
+        ? [tagKey, kidRec[ATTR_GROUP_KEY] !== undefined
+          ? [...(Array.isArray(kidRec[tagKey]) ? kidRec[tagKey] as unknown[] : [kidRec[tagKey]]), { [ATTR_GROUP_KEY]: kidRec[ATTR_GROUP_KEY] }]
+          : kidRec[tagKey]]
+        : [ATTR_GROUP_KEY, kidRec[ATTR_GROUP_KEY]];
       if (k === ATTR_GROUP_KEY) {
         Object.assign(plain, (v ?? {}) as Record<string, unknown>);
         continue;
