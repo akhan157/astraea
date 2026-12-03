@@ -272,7 +272,7 @@ export function summarizeTrajectoryPhases(
 
 interface LoadedInputSource { identity: InputSource & { bytes: number }; data: Uint8Array }
 
-async function loadInputSource(dataRoot: string, source: InputSource): Promise<LoadedInputSource> {
+export async function loadInputSource(dataRoot: string, source: InputSource): Promise<LoadedInputSource> {
   const path = join(dataRoot, source.path);
   let bytes: Uint8Array;
   try { bytes = new Uint8Array(await readFile(path)); }
@@ -287,7 +287,7 @@ interface ModelInputs {
   reconstruction?: DevelopmentReport['model']['reconstruction'];
 }
 
-function modelInputs(spec: DevelopmentCase, data: CaseData, motorSource?: LoadedInputSource): ModelInputs {
+export function modelInputs(spec: DevelopmentCase, data: CaseData, motorSource?: LoadedInputSource): ModelInputs {
   if (spec.modelId === 'mini-dx3-ork-derived-v1') {
     const hPa = 915.76; const elevation = 44330.77 * (1 - (hPa / 1013.25) ** 0.190263);
     const vehicle = { ...miniDx3({ mass: 0.34471, cg: 0.508 }, G69N.id), launchSite: { altitudeM: elevation } };
