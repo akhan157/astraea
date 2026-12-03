@@ -91,17 +91,54 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
     await expect(parseOrkFile(await unsupported.generateAsync({ type: 'uint8array' }))).rejects.toThrow(/Unsupported fin geometry 'tubefinset'/);
   });
 
+  it('refuses a rocket-level mass override', async () => {
+    const zip = new JSZip();
+    zip.file('rocket.ork', sampleOrkXml.replace('<rocket>', '<rocket><overridemass>1.05</overridemass>'));
+    await expect(parseOrkFile(await zip.generateAsync({ type: 'uint8array' }))).rejects.toThrow(/Unsupported mass\/CG override/);
+  });
+
+  it('keeps a stage mass and CG override as a named point mass (coverage-10pct R5)', async () => {
+    const zip = new JSZip();
+    zip.file('rocket.ork', sampleOrkXml.replace('<stage>', '<stage><overridemass>1.05</overridemass><overridesubcomponentsmass>true</overridesubcomponentsmass><overridecg>0.4</overridecg><overridesubcomponentscg>true</overridesubcomponentscg>'));
+    const { vehicle, losses } = await parseOrkFileWithReport(await zip.generateAsync({ type: 'uint8array' }));
+    const rollup = aggregateVehicleMass(vehicle);
+    expect(rollup.totalMass).toBeCloseTo(1.05, 9);
+    expect(rollup.cg).toBeCloseTo(0.4, 9);
+    expect(vehicle.components.at(-1)?.name).toMatch(/mass\/CG override/);
+    expect(losses.overrides).toHaveLength(1);
+  });
+
+  it('refuses a stage CG-only override, which needs mass to move the CG', async () => {
+    const zip = new JSZip();
+    zip.file('rocket.ork', sampleOrkXml.replace('<stage>', '<stage><overridecg>0.7</overridecg>'));
+    await expect(parseOrkFile(await zip.generateAsync({ type: 'uint8array' }))).rejects.toThrow(/CG-only override/);
+  });
+
+  it('refuses a stage mass override lighter than its parts', async () => {
+    const zip = new JSZip();
+    zip.file('rocket.ork', sampleOrkXml.replace('<stage>', '<stage><overridemass>0.0001</overridemass>'));
+    await expect(parseOrkFile(await zip.generateAsync({ type: 'uint8array' }))).rejects.toThrow(/lighter than its/);
+  });
+
+  it('keeps a component CG override as cgOverride', async () => {
+    const zip = new JSZip();
+    zip.file('rocket.ork', sampleOrkXml.replace('<nosecone>', '<nosecone><overridecg>0.01</overridecg>'));
+    const vehicle = await parseOrkFile(await zip.generateAsync({ type: 'uint8array' }));
+    expect(vehicle.components.find((c) => c.type === 'nosecone')?.cgOverride).toBe(0.01);
+  });
+
   it.each([
-    ['rocket mass', '<rocket>', '<rocket><overridemass>1.05</overridemass>'],
-    ['stage mass', '<stage>', '<stage><overridemass>1.05</overridemass>'],
-    ['stage CG', '<stage>', '<stage><overridecg>0.7</overridecg>'],
-    ['component CG', '<nosecone>', '<nosecone><overridecg>0</overridecg>'],
     ['subcomponent mass', '<bodytube>', '<bodytube><overridesubcomponentsmass>true</overridesubcomponentsmass>'],
     ['subcomponent CG', '<bodytube>', '<bodytube><overridesubcomponentscg>true</overridesubcomponentscg>'],
-  ])('refuses unrepresentable %s overrides', async (_label, from, to) => {
-    const zip = new JSZip();
-    zip.file('rocket.ork', sampleOrkXml.replace(from, to));
-    await expect(parseOrkFile(await zip.generateAsync({ type: 'uint8array' }))).rejects.toThrow(/Unsupported mass\/CG override/);
+  ])('treats a %s flag with no override value as no change', async (_label, from, to) => {
+    const plain = new JSZip();
+    plain.file('rocket.ork', sampleOrkXml);
+    const flagged = new JSZip();
+    flagged.file('rocket.ork', sampleOrkXml.replace(from, to));
+    const a = aggregateVehicleMass(await parseOrkFile(await plain.generateAsync({ type: 'uint8array' })));
+    const b = aggregateVehicleMass(await parseOrkFile(await flagged.generateAsync({ type: 'uint8array' })));
+    expect(b.totalMass).toBe(a.totalMass);
+    expect(b.cg).toBe(a.cg);
   });
 
   it.each([0, 0.0123])('preserves structural mass overrides of %s, including fins, on round trip', async (mass) => {

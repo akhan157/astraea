@@ -23,6 +23,7 @@ import {
   STANDARD_MATERIALS,
 } from '../core/types';
 import { decodeXmlText, emptyImportLosses, type ImportLosses } from './importLosses';
+import { aggregateVehicleMass } from '../core/mass';
 
 export class InvalidOrkFileError extends Error {
   constructor(message: string) {
@@ -207,6 +208,57 @@ function orderedScalarValue(value: unknown): { attrs: Record<string, unknown>; t
  * keys, and nested subcomponents stay as the raw ordered child list so the
  * traversal keeps exact document order.
  */
+/**
+ * Realise an OpenRocket group mass/CG override (stage or component with
+ * subcomponent override) as one named point mass, so the group's total mass
+ * and CG equal the file's values. The group's members are its own parsed
+ * components (motors excluded, as in OpenRocket). A target lighter than the
+ * members, or a CG-only override (which needs mass to move the CG), is refused
+ * rather than approximated.
+ */
+function applyGroupOverride(
+  components: RocketComponent[],
+  g: { name: string; ids: string[]; massKg?: number; cgM?: number; subcomponentMass: boolean },
+  losses: ImportLosses,
+): void {
+  const rollup = aggregateVehicleMass({ id: 'ork-override', name: g.name, version: '1.0', author: '', components });
+  const members = rollup.components.filter((r) => g.ids.includes(r.id));
+  if (members.length === 0) return;
+  const m0 = members.reduce((a, r) => a + r.mass, 0);
+  const x0 = members.reduce((a, r) => a + r.mass * r.globalCG, 0) / m0;
+  const front = Math.min(...members.map((r) => r.axialStart));
+  const target = g.massKg === undefined ? m0 : g.subcomponentMass ? g.massKg : m0 + g.massKg;
+  const xTarget = g.cgM === undefined ? x0 : front + g.cgM;
+  const dm = target - m0;
+  const tol = 1e-9 * Math.max(1, target);
+  if (dm < -tol) {
+    throw new InvalidOrkFileError(`Unsupported mass override on '${g.name}': ${target.toFixed(5)} kg is lighter than its ${m0.toFixed(5)} kg of parts; import refused rather than removing mass.`);
+  }
+  if (dm <= tol) {
+    if (Math.abs(xTarget - x0) > 1e-9) {
+      throw new InvalidOrkFileError(`Unsupported CG-only override on '${g.name}': moving the CG without changing mass is not modelled; import refused rather than changing the mass properties.`);
+    }
+    return;
+  }
+  const xp = (target * xTarget - m0 * x0) / dm;
+  const length = 0.01;
+  // Mass components are placed from the last body tube start in list order;
+  // appended last, that is the vehicle's last body tube.
+  const lastTube = rollup.components.filter((r) => components.find((c) => c.id === r.id)?.type === 'bodytube').at(-1);
+  const base = lastTube ? lastTube.axialStart : 0;
+  const id = `ork-override-${Math.random().toString(36).substring(2, 9)}`;
+  components.push({
+    id,
+    name: `${g.name} mass/CG override`,
+    type: 'masscomponent',
+    mass: dm,
+    length,
+    axialOffset: xp - base - length / 2,
+    materialId: 'cardboard',
+  } as RocketComponent);
+  (losses.overrides ??= []).push({ name: g.name, addedMassKg: dm, atM: xp, targetMassKg: target, targetCgM: xTarget });
+}
+
 function orderedNodeToLegacy(entry: Record<string, unknown>): { tag: string; plain: Record<string, unknown> } {
   const tag = Object.keys(entry).find((k) => k !== ATTR_GROUP_KEY) ?? '';
   const plain: Record<string, unknown> = {};
@@ -408,10 +460,19 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
       if (key.endsWith('finset') && key !== 'trapezoidfinset' && key !== 'ellipticalfinset' && key !== 'freeformfinset') {
         throw new InvalidOrkFileError(`Unsupported fin geometry '${key}' on '${name}'; import refused rather than dropping the fins.`);
       }
-      if (sub.overridecg !== undefined || sub.overridesubcomponentscg === true || sub.overridesubcomponentsmass === true ||
-          ((key === 'stage' || key === 'parallelstage') && sub.overridemass !== undefined)) {
-        throw new InvalidOrkFileError(`Unsupported mass/CG override on '${name}'; import refused rather than changing the mass properties.`);
-      }
+      // Mass/CG overrides (coverage-10pct R5). OpenRocket semantics: an
+      // override with `overridesubcomponents*` replaces the total of the
+      // component and everything under it (motors excluded); without it, only
+      // the component's own value. Group overrides are realised after the
+      // parse as one named point mass; a component-own CG becomes cgOverride.
+      const isAssembly = key === 'stage' || key === 'parallelstage' || key === 'podset';
+      const groupMass = sub.overridemass !== undefined && (sub.overridesubcomponentsmass === true || isAssembly)
+        ? parseNum(sub.overridemass) : undefined;
+      const groupCg = sub.overridecg !== undefined && (sub.overridesubcomponentscg === true || isAssembly)
+        ? parseNum(sub.overridecg) : undefined;
+      const ownCg = sub.overridecg !== undefined && groupCg === undefined ? parseNum(sub.overridecg) : undefined;
+      const groupStart = components.length;
+      let childrenDone = false;
 
       if (key === 'nosecone') {
         const length = parseNum(sub.length, 0.15);
@@ -455,7 +516,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
             outerDiameter: radius * 2,
           });
         }
-        continue; // Already traversed children
+        childrenDone = true; // Already traversed children
       } else if (key === 'transition') {
         const length = parseNum(sub.length, 0.05);
         const foreRadius = parseNum(sub.foreradius, 0.025);
@@ -587,11 +648,19 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
       }
 
       // Subcomponents under stages, etc.
-      if (sub.subcomponents && typeof sub.subcomponents === 'object') {
+      if (!childrenDone && sub.subcomponents && typeof sub.subcomponents === 'object') {
         traverseSubcomponents(sub.subcomponents, parentBodyTube);
+      }
+
+      if (ownCg !== undefined && components.length > groupStart && !isAssembly) {
+        components[groupStart] = { ...components[groupStart], cgOverride: ownCg } as RocketComponent;
+      }
+      if (groupMass !== undefined || groupCg !== undefined) {
+        groupOverrides.push({ name, ids: components.slice(groupStart).map((c) => c.id), massKg: groupMass, cgM: groupCg, subcomponentMass: sub.overridesubcomponentsmass === true || isAssembly });
       }
     }
   }
+  const groupOverrides: { name: string; ids: string[]; massKg?: number; cgM?: number; subcomponentMass: boolean }[] = [];
 
   // Start traversal from stage or rocket root
   if (rocketParts) {
@@ -601,6 +670,9 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
   if (components.length === 0) {
     throw new InvalidOrkFileError('No recognizable rocket components found in file');
   }
+  // Innermost groups were pushed first, so applying in push order lets an
+  // outer override see the inner correction mass among its members.
+  for (const g of groupOverrides) applyGroupOverride(components, g, losses);
 
   return {
     vehicle: {
