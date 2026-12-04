@@ -2,7 +2,8 @@
 // the production engine. The manifest and its sources stay outside git.
 // Each entry: { id, airframe, status, vehicle, motorEng, dryMassKg, dryCgM,
 //   site:{altitudeM,temperatureC}, rail:{lengthM,elevationDeg}, windMs,
-//   measuredApogeeM, rasaeroPredictedM }.
+//   measuredApogeeM, rasaeroPredictedM }. Optional atmosphereTable: [[z m ASL, p Pa, T K], ...]
+//   (a measured sounding column) replaces the flight air for that entry.
 // Usage: node scripts/run-cohort-benchmark.mjs <cohort.json> [--out results.json]
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -47,6 +48,7 @@ try {
         r = await bridge.simulateFlight({ ...vehicle, launchSite: { altitudeM: e.site.altitudeM, temperatureC: e.site.temperatureC } }, motor, {
           launchAltitudeASL: e.site.altitudeM, railLength: e.rail.lengthM, railElevationDeg: e.rail.elevationDeg, railAzimuthDeg: 0,
           windSpeedSurface: e.windMs, windAzimuthDeg: 0, mainDeployAltitudeAGL: 300,
+          ...(e.atmosphereTable ? { atmosphereTable: e.atmosphereTable } : {}),
         });
       } finally { idx.setTestEngine(null); }
       if (dumpDir) await writeFile(join(resolve(dumpDir), `${e.id.replace(/[^A-Za-z0-9_-]/g, '_')}.json`), JSON.stringify({ runManifest: r.runManifest, telemetry: r.telemetry.map((p) => ({ t: p.time, mach: p.mach, alt: p.altitude, thrust: p.thrust, drag: p.drag, mass: p.mass, q: p.dynamicPressure, speed: p.speed })) }));

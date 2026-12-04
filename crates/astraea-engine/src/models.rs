@@ -267,6 +267,10 @@ pub struct FlightOptionsDto {
     /// (that one stays the aero method's design input): the flight path never
     /// reads the vehicle field, so no existing project changes.
     pub nozzle_exit_diameter: Option<f64>,
+    /// Measured atmosphere column `[[altitude m ASL, pressure Pa, temperature K], ...]`
+    /// (a radiosonde sounding). Absent keeps every other path bit for bit; present
+    /// replaces the flight air. The first knot must be at or below the launch site.
+    pub atmosphere_table: Option<Vec<[f64; 3]>>,
     /// Axial-drag source for this flight (R44). Absent keeps the legacy
     /// 25-station build-up tables bit for bit; `"calibrated"` fills them from
     /// the in-repo calibrated method at the run's own ascent altitudes. Any
@@ -1775,6 +1779,19 @@ pub fn apply_flight_physics(
             )),
         );
     }
+    let measured = physics.terms.as_ref().and_then(|t| t.measured.as_ref());
+    if let Some(m) = measured {
+        let k = m.knots();
+        dto.run_manifest.insert(
+            "atmosphere".to_string(),
+            serde_json::Value::String(format!(
+                "measured atmosphere table: {} knots from {} to {} m ASL (T linear, ln p linear \
+                 in altitude; isothermal hydrostatic above the top knot); density and speed of \
+                 sound from p and T; replaces the site-anchored lapse for the flight air",
+                k.len(), k[0][0], k[k.len() - 1][0]
+            )),
+        );
+    }
     let pressure_text = match (physics.nozzle_exit_diameter_m, physics.exit_area_m2) {
         (None, _) => {
             "no back-pressure term: no flight nozzleExitDiameter supplied (A_e = 0)".to_string()
@@ -1785,7 +1802,9 @@ pub fn apply_flight_physics(
         (Some(d), Some(a)) => format!(
             "A_e = {a} m^2 from nozzleExitDiameter {d} m; p_ref = 101325 Pa; \
              p_amb from the {} atmosphere at altitude ASL, while motor thrust > 0",
-            if physics.site_temperature_k.is_some() {
+            if measured.is_some() {
+                "measured-table"
+            } else if physics.site_temperature_k.is_some() {
                 "site-anchored"
             } else {
                 "ISA-1976"
@@ -2521,6 +2540,7 @@ mod dto_tests {
             drag_cd_scale: None,
             launch_site_temperature_c: None,
             nozzle_exit_diameter: None,
+            atmosphere_table: None,
             record_telemetry: false,
             record_moment_arm_history: false,
         }

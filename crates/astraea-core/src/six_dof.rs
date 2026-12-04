@@ -2117,6 +2117,9 @@ pub struct DiagnosticTerms {
     /// Replace the retained ISA density, speed of sound and pressure with the
     /// hydrostatically consistent, launch-temperature-anchored lapse.
     pub atmosphere: Option<LaunchAnchoredAtmosphere>,
+    /// A measured column (`atmosphereTable`); when present it replaces both
+    /// the anchored lapse and ISA for density, speed of sound and pressure.
+    pub measured: Option<MeasuredAtmosphere>,
 }
 
 #[doc(hidden)]
@@ -2329,10 +2332,14 @@ pub fn flight_physics_inputs(options: &SixDofOptions) -> Result<FlightPhysicsInp
         exit_area_m2,
         reference_pressure_pa: 101325.0,
     });
-    let terms = if atmosphere.is_none() && thrust_pressure.is_none() {
+    let measured = match &options.atmosphere_table {
+        None => None,
+        Some(knots) => Some(MeasuredAtmosphere::new(knots, site_altitude_m)?),
+    };
+    let terms = if atmosphere.is_none() && thrust_pressure.is_none() && measured.is_none() {
         None
     } else {
-        Some(DiagnosticTerms { thrust_pressure, atmosphere })
+        Some(DiagnosticTerms { thrust_pressure, atmosphere, measured })
     };
     Ok(FlightPhysicsInputs {
         site_altitude_m,
@@ -2341,6 +2348,77 @@ pub fn flight_physics_inputs(options: &SixDofOptions) -> Result<FlightPhysicsInp
         exit_area_m2,
         terms,
     })
+}
+
+/// A measured (sounding-derived) atmosphere column: geometric altitude ASL,
+/// pressure and temperature knots. Between knots temperature is linear in
+/// altitude and ln(pressure) is linear in altitude; density is the ideal-gas
+/// value p / (R T) and the speed of sound sqrt(γ R T), so the column is
+/// internally consistent. Below the first knot the first knot's air holds
+/// (reachable only on a descent below the pad); above the last knot the last
+/// temperature holds and pressure falls hydrostatically (isothermal).
+#[doc(hidden)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeasuredAtmosphere {
+    knots: Vec<[f64; 3]>,
+}
+
+impl MeasuredAtmosphere {
+    /// Fail closed: at least two knots, strictly increasing finite altitudes,
+    /// positive finite pressure and temperature, and a first knot at or below
+    /// the launch site so the pad air is measured, never extrapolated.
+    pub fn new(knots: &[[f64; 3]], site_altitude_m: f64) -> Result<Self, String> {
+        if knots.len() < 2 {
+            return Err("simulate6DofFlight: atmosphereTable needs at least two knots".into());
+        }
+        for (i, k) in knots.iter().enumerate() {
+            if !(k[0].is_finite() && k[1].is_finite() && k[1] > 0.0 && k[2].is_finite() && k[2] > 0.0) {
+                return Err(format!("simulate6DofFlight: atmosphereTable knot {i} must have finite altitude and positive finite pressure and temperature"));
+            }
+            if i > 0 && !(knots[i - 1][0] < k[0]) {
+                return Err("simulate6DofFlight: atmosphereTable altitudes must be strictly increasing".into());
+            }
+        }
+        if knots[0][0] > site_altitude_m {
+            return Err(format!(
+                "simulate6DofFlight: atmosphereTable starts at {} m ASL, above the launch site at {} m ASL",
+                format_js_num(knots[0][0]), format_js_num(site_altitude_m)
+            ));
+        }
+        Ok(Self { knots: knots.to_vec() })
+    }
+
+    pub fn knots(&self) -> &[[f64; 3]] { &self.knots }
+
+    /// `(density kg/m3, speed of sound m/s, pressure Pa)` at `altitude_asl_m`.
+    pub fn air_at(&self, altitude_asl_m: f64) -> (f64, f64, f64) {
+        let r = 287.05287f64;
+        let gamma = 1.4f64;
+        let k = &self.knots;
+        let h = altitude_asl_m;
+        let (p, t) = if !(h > k[0][0]) {
+            (k[0][1], k[0][2])
+        } else if h >= k[k.len() - 1][0] {
+            let top = k[k.len() - 1];
+            (top[1] * (-9.80665 * (h - top[0]) / (r * top[2])).exp(), top[2])
+        } else {
+            let i = k.partition_point(|x| x[0] <= h) - 1;
+            let (a, b) = (k[i], k[i + 1]);
+            let f = (h - a[0]) / (b[0] - a[0]);
+            ((a[1].ln() + f * (b[1].ln() - a[1].ln())).exp(), a[2] + f * (b[2] - a[2]))
+        };
+        (p / (r * t), (gamma * r * t).sqrt(), p)
+    }
+}
+
+/// The active flight air `(density, speed of sound, pressure)`: a measured
+/// table wins over the anchored lapse, which wins over ISA-1976.
+fn active_air_at(terms: Option<&DiagnosticTerms>, altitude_asl_m: f64) -> Option<(f64, f64, f64)> {
+    let t = terms?;
+    if let Some(m) = t.measured.as_ref() {
+        return Some(m.air_at(altitude_asl_m));
+    }
+    t.atmosphere.as_ref().map(|a| anchored_air_at(a, altitude_asl_m))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2371,12 +2449,9 @@ fn stage_mechanics_with_terms(
     terms: Option<&DiagnosticTerms>,
 ) -> StageMechanics {
     let alt_asl = launch_altitude_asl + st.r.z;
-    let (density, sos) = match terms.and_then(|t| t.atmosphere.as_ref()) {
+    let (density, sos) = match active_air_at(terms, alt_asl) {
         None => atmosphere_at(alt_asl),
-        Some(a) => {
-            let (rho, sos, _) = anchored_air_at(a, alt_asl);
-            (rho, sos)
-        }
+        Some((rho, sos, _)) => (rho, sos),
     };
     let wind = wind_vector_at(st.r.z, wind_speed_surface, wind_azimuth_deg);
     stage_mechanics_with_flow(t_stage, st, alt_asl, density, sos, wind, None, vehicle, motor)
@@ -2595,8 +2670,8 @@ fn compute_flight_loads_with_terms(
     let mut thrust = mech.thrust;
     if let Some(term) = terms.and_then(|t| t.thrust_pressure.as_ref()) {
         if powered && thrust > 0.0 {
-            let p_amb = match terms.and_then(|t| t.atmosphere.as_ref()) {
-                Some(a) => anchored_air_at(a, alt_asl).2,
+            let p_amb = match active_air_at(terms, alt_asl) {
+                Some((_, _, p)) => p,
                 None => isa_pressure_at(alt_asl),
             };
             thrust += term.exit_area_m2 * (term.reference_pressure_pa - p_amb);
@@ -2785,6 +2860,10 @@ pub struct SixDofOptions {
     /// input of the same name: that one stays the aero method's input and the
     /// flight path never reads it, so no existing project changes.
     pub nozzle_exit_diameter: Option<f64>,
+    /// Measured atmosphere column `[altitude m ASL, pressure Pa, temperature K]`
+    /// (e.g. from a radiosonde sounding). `None` keeps the path above in every
+    /// bit; `Some` replaces the flight air (density, speed of sound, pressure).
+    pub atmosphere_table: Option<Vec<[f64; 3]>>,
     /// Airframe axial-drag multiplier (default 1.0: model curves unchanged).
     /// A field calibration applied to the airframe branch only — never to a
     /// live canopy's declared Cd. Must be a positive finite number.
@@ -4583,11 +4662,43 @@ mod tests {
             ThrustPoint { time: 1.5, thrust: 0.0 }, ThrustPoint { time: 2.0, thrust: 0.0 }];
         let state = RigidState { r: Vec3 { x: 0.0, y: 0.0, z: 1000.0 }, v: Vec3::zero(),
             q: Quat { w: 1.0, x: 0.0, y: 0.0, z: 0.0 }, w: Vec3::zero() };
-        let terms = DiagnosticTerms { thrust_pressure: Some(ThrustPressureTerm { exit_area_m2: 0.01, reference_pressure_pa: 101325.0 }), atmosphere: None };
+        let terms = DiagnosticTerms { thrust_pressure: Some(ThrustPressureTerm { exit_area_m2: 0.01, reference_pressure_pa: 101325.0 }), atmosphere: None, measured: None };
         let at = |t, terms| compute_flight_loads_with_terms(t, &state, false, false, false,
             0.0, 0.0, 0.0, 0.0, &vehicle, &motor, 1.0, terms).unwrap().thrust;
         for t in [0.0, 0.25, 1.75] { assert_eq!(at(t, Some(&terms)), 0.0); }
         assert!(at(1.0, Some(&terms)) > at(1.0, None));
+    }
+
+    #[test]
+    fn measured_table_reproduces_a_dense_anchored_column_and_fails_closed() {
+        let a = LaunchAnchoredAtmosphere { site_altitude_m: 1200.0, site_temperature_k: 300.0 };
+        // 100 m knots taken from the anchored column: the table must reproduce it.
+        let knots: Vec<[f64; 3]> = (0..400).map(|i| {
+            let h = 1100.0 + 100.0 * i as f64;
+            let (rho, _, p) = anchored_air_at(&a, h.max(1200.0));
+            [h, p, p / (287.05287 * rho)]
+        }).collect();
+        let m = MeasuredAtmosphere::new(&knots, 1200.0).unwrap();
+        for h in [1200.0, 1250.0, 5000.0, 10_950.0, 11_050.0, 20_000.0, 35_000.0] {
+            let (r0, s0, p0) = anchored_air_at(&a, h);
+            let (r1, s1, p1) = m.air_at(h);
+            assert!((r1 / r0 - 1.0).abs() < 2e-4, "density at {h}: {r1} vs {r0}");
+            assert!((s1 / s0 - 1.0).abs() < 1e-4, "sound speed at {h}");
+            assert!((p1 / p0 - 1.0).abs() < 2e-4, "pressure at {h}");
+        }
+        // Above the top knot: isothermal hydrostatic continuation.
+        let top = knots[knots.len() - 1];
+        let (_, _, p) = m.air_at(top[0] + 1000.0);
+        assert!((p / (top[1] * (-9.80665 * 1000.0 / (287.05287 * top[2])).exp()) - 1.0).abs() < 1e-12);
+        // Fail closed.
+        assert!(MeasuredAtmosphere::new(&knots[..1], 1200.0).is_err());
+        assert!(MeasuredAtmosphere::new(&knots, 1000.0).is_err(), "table must start at or below the pad");
+        assert!(MeasuredAtmosphere::new(&[[0.0, 1e5, 288.0], [0.0, 9e4, 280.0]], 0.0).is_err());
+        assert!(MeasuredAtmosphere::new(&[[0.0, 1e5, 288.0], [10.0, -1.0, 280.0]], 0.0).is_err());
+        // The table wins over the anchored lapse in the active air.
+        let both = DiagnosticTerms { thrust_pressure: None, atmosphere: Some(a), measured: Some(m.clone()) };
+        assert_eq!(active_air_at(Some(&both), 7000.0), Some(m.air_at(7000.0)));
+        assert_eq!(active_air_at(None, 7000.0), None);
     }
 
     #[test]
@@ -4665,6 +4776,7 @@ mod tests {
             drag_cd_scale: None,
             launch_site_temperature_c: None,
             nozzle_exit_diameter: None,
+            atmosphere_table: None,
             record_telemetry: false,
             record_moment_arm_history: false,
         }

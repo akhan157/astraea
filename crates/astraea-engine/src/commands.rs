@@ -38,6 +38,7 @@ fn opts(o: &FlightOptionsDto) -> astraea_core::six_dof::SixDofOptions {
         drag_cd_scale: o.drag_cd_scale,
         launch_site_temperature_c: o.launch_site_temperature_c,
         nozzle_exit_diameter: o.nozzle_exit_diameter,
+        atmosphere_table: o.atmosphere_table.clone(),
         // Internal: never a wire field. Only `simulate_flight` opts in.
         record_telemetry: false,
         record_moment_arm_history: false,
@@ -668,6 +669,7 @@ mod ensemble_chunk_tests {
             drag_cd_scale: None,
             launch_site_temperature_c: None,
             nozzle_exit_diameter: None,
+            atmosphere_table: None,
             flight_drag_source: None,
         }
     }

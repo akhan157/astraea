@@ -257,6 +257,13 @@ export interface SixDofOptions {
    */
   nozzleExitDiameter?: number;
   /**
+   * Measured atmosphere column `[altitude m ASL, pressure Pa, temperature K]`
+   * (e.g. a radiosonde sounding for the launch). Absent keeps every other path
+   * exactly; present replaces the flight air. The first knot must be at or
+   * below the launch site. Research input: no UI sets it yet.
+   */
+  atmosphereTable?: Array<[number, number, number]>;
+  /**
    * Axial-drag source for this flight. Absent keeps the legacy tables; the only
    * supported value is `'calibrated'` (derived from `vehicle.flightDragSource`).
    */

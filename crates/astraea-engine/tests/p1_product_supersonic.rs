@@ -175,6 +175,7 @@ fn core_options(o: &FlightOptionsDto) -> SixDofOptions {
         drag_cd_scale: o.drag_cd_scale,
         launch_site_temperature_c: o.launch_site_temperature_c,
         nozzle_exit_diameter: o.nozzle_exit_diameter,
+        atmosphere_table: o.atmosphere_table.clone(),
         record_telemetry: true,
         record_moment_arm_history: true,
     }
