@@ -62,3 +62,14 @@ Same frozen conditions; pass |Astraea/OpenRocket − 1| ≤ 10 % on apogee.
 | S11 | `two-stage-supersonic.ork`: S10 with a 0.5 m booster (override 0.45 kg at 0.25 m), booster AeroTech J570W, sustainer AeroTech H128W igniting at booster burnout | J570W → H128W | R14 |
 
 Pass: both tools exceed Mach 1.5 and |Astraea/OpenRocket − 1| ≤ 10 % on apogee.
+
+S11 outcome (first run, OpenRocket): max Mach 1.05, so it misses its own
+supersonic precondition and does not count for R14 (apogee 2350.65 m).
+
+## Addendum 5 (2026-12-04, recorded BEFORE its first run)
+
+| Case | File | Motors | Rows |
+|---|---|---|---|
+| S12 | `two-stage-supersonic-light.ork`: S11 with stage overrides sustainer 0.35 kg at 0.45 m, booster 0.25 kg at 0.25 m | J570W → H128W | R14 |
+
+Pass: both tools exceed Mach 1.5 and |Astraea/OpenRocket − 1| ≤ 10 % on apogee.
