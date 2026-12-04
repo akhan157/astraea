@@ -21,8 +21,9 @@ import { BatesPanel } from './motor/BatesPanel';
 import { PropellantRecipePanel } from './motor/PropellantRecipePanel';
 import { ThrustCurvePanel } from './motor/ThrustCurvePanel';
 import { CurveEditorPanel } from './motor/CurveEditorPanel';
+import { ClusterPanel } from './motor/ClusterPanel';
 
-type ToolId = 'thrustcurve' | 'editor' | 'chamber' | 'grain' | 'recipe';
+type ToolId = 'thrustcurve' | 'editor' | 'cluster' | 'chamber' | 'grain' | 'recipe';
 
 const APCP_REFERENCE_PRESSURE_BAR = 100;
 
@@ -151,6 +152,7 @@ export function MotorStage() {
             <Segmented value={tool} onChange={setTool} size="sm" options={[
               { value: 'thrustcurve', label: 'ThrustCurve' },
               { value: 'editor', label: 'Curve editor' },
+              { value: 'cluster', label: 'Cluster' },
               { value: 'chamber', label: 'Chamber & nozzle' },
               { value: 'grain', label: 'BATES grain' },
               { value: 'recipe', label: 'Propellant recipe' }
@@ -163,6 +165,9 @@ export function MotorStage() {
             {tool === 'editor' && (shown
               ? <CurveEditorPanel key={shown.id} base={shown} />
               : <p className="p-3 text-[12px]" style={{ color: C.muted }}>Select a motor in the catalog to edit a copy of its curve.</p>)}
+            {tool === 'cluster' && (shown
+              ? <ClusterPanel key={shown.id} base={shown} />
+              : <p className="p-3 text-[12px]" style={{ color: C.muted }}>Select a motor in the catalog to cluster copies of it.</p>)}
             {tool === 'chamber' && <ChamberNozzlePanel chamber={chamber} inputs={{ pcMPa, peKPa, paKPa, setPcMPa, setPeKPa, setPaKPa }} />}
             {tool === 'grain' && <BatesPanel chamber={chamber} />}
             {tool === 'recipe' && <PropellantRecipePanel offline={offline} />}
