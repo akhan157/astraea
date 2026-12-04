@@ -165,10 +165,20 @@ fn trapezoid_input(
         cross_section: cross_section.to_string(),
         axial_offset,
         airfoil_section: design.and_then(|d| d.airfoil_section.clone()),
-        leading_edge_bevel: design.and_then(|d| d.leading_edge_bevel),
-        trailing_edge_bevel: design.and_then(|d| d.trailing_edge_bevel),
+        leading_edge_bevel: design.and_then(|d| d.leading_edge_bevel)
+            .or(if cross_section == "double_wedge" { Some(t.root_chord / 2.0) } else { None }),
+        trailing_edge_bevel: design.and_then(|d| d.trailing_edge_bevel)
+            .or(if cross_section == "double_wedge" { Some(t.root_chord / 2.0) } else { None }),
         leading_edge_radius: design.and_then(|d| d.leading_edge_radius),
     }
+}
+
+/// A double-wedge section needs its bevel (LE to maximum thickness): with none
+/// given the method's wedge angle is unbounded and supersonic fin wave drag
+/// diverges (ARCAS CD 5.5 at M 1.2). Absent inputs default to the symmetric
+/// double wedge, half the root chord, and the support surface says so.
+fn double_wedge_default(section: FinCrossSection, root_chord: f64) -> Option<f64> {
+    if matches!(section, FinCrossSection::DoubleWedge) { Some(root_chord / 2.0) } else { None }
 }
 
 /// Translate one app component, or refuse it.
@@ -230,8 +240,10 @@ fn component_input(
             cross_section: fin_cross_section_name(*cross_section).to_string(),
             axial_offset: *axial_offset,
             airfoil_section: design.and_then(|d| d.airfoil_section.clone()),
-            leading_edge_bevel: design.and_then(|d| d.leading_edge_bevel),
-            trailing_edge_bevel: design.and_then(|d| d.trailing_edge_bevel),
+            leading_edge_bevel: design.and_then(|d| d.leading_edge_bevel)
+                .or(double_wedge_default(*cross_section, *root_chord)),
+            trailing_edge_bevel: design.and_then(|d| d.trailing_edge_bevel)
+                .or(double_wedge_default(*cross_section, *root_chord)),
             leading_edge_radius: design.and_then(|d| d.leading_edge_radius),
         },
         Component::EllipticalFin { fin_count, root_chord, span, thickness, axial_offset, .. } => {
@@ -322,6 +334,15 @@ pub fn fin_conversions(vehicle: &Vehicle) -> Vec<String> {
         };
         if let Some((kind, t)) = converted {
             notes.push(converted_fin_note(&vc.id, kind, &t));
+        }
+        let section = match &vc.component {
+            Component::TrapezoidFin { cross_section, .. } | Component::FreeformFin { cross_section, .. } => Some(*cross_section),
+            _ => None,
+        };
+        let given = vehicle.design_inputs.as_ref().and_then(|i| i.components.get(&vc.id))
+            .map_or(false, |d| d.leading_edge_bevel.is_some() || d.trailing_edge_bevel.is_some());
+        if matches!(section, Some(FinCrossSection::DoubleWedge)) && !given {
+            notes.push(format!("fin set '{}': double-wedge bevels not given, symmetric double wedge assumed (bevels at half the root chord)", vc.id));
         }
     }
     notes

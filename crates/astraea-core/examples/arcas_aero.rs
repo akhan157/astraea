@@ -285,7 +285,58 @@ fn run(json_text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// `--calibrated <Re per ft> <mach,mach,…> [file]`: the calibrated method (the
+/// flight drag model) at each Mach, altitude bisected so the method's body
+/// Reynolds number equals the tunnel's per-foot value × body length
+/// (coverage-10pct criterion 3). Base drag comes from the component breakdown;
+/// in the transonic blend (no breakdown) it is interpolated between the nearest
+/// points that have one.
+fn run_calibrated(json_text: &str, re_per_ft: f64, machs: &[f64]) -> Result<(), String> {
+    use astraea_core::calibrated::{evaluate, CpMethod, EvalOptions};
+    let InputVehicle { components, .. } = serde_json::from_str(json_text).map_err(|e| format!("JSON parse error: {e}"))?;
+    let vehicle = Vehicle { components: components.into_iter().map(convert_component).collect::<Result<Vec<_>, _>>()?, design_inputs: None };
+    let design = astraea_core::aero_model::design_from_app_vehicle(&vehicle).map_err(|e| e.to_string())?;
+    let target = re_per_ft * design.sustainer_length / 12.0;
+    let eval = |mach: f64, alt: f64| evaluate(&design, &EvalOptions { mach, alpha_deg: 0.0, method: CpMethod::Barrowman, nozzle_exit_in: None, altitude_ft: Some(alt), site: None }).map_err(|e| e.to_string());
+    let base_of = |p: &astraea_core::calibrated::Point| p.components.as_ref().map(|c| c.body_base + c.fin_base);
+    let mut rows = Vec::new();
+    for &m in machs {
+        let (mut lo, mut hi) = (-5000.0f64, 120000.0f64);
+        for _ in 0..80 {
+            let mid = 0.5 * (lo + hi);
+            if eval(m, mid)?.reynolds > target { lo = mid; } else { hi = mid; }
+        }
+        let alt = 0.5 * (lo + hi);
+        let p = eval(m, alt)?;
+        let base = match base_of(&p) {
+            Some(b) => b,
+            None => {
+                let (mut a, mut b) = (m, m);
+                let mut ba = None; let mut bb = None;
+                while ba.is_none() && a > 0.05 { a -= 0.01; ba = base_of(&eval(a, alt)?); }
+                while bb.is_none() && b < 6.0 { b += 0.01; bb = base_of(&eval(b, alt)?); }
+                match (ba, bb) { (Some(x), Some(y)) => x + (y - x) * (m - a) / (b - a), _ => f64::NAN }
+            }
+        };
+        rows.push(json!({ "mach": m, "altitude_ft": alt, "reynolds": p.reynolds, "ca_power_off": p.ca_power_off, "cd_power_off": p.cd_power_off, "base": base, "ca_no_base": p.ca_power_off - base, "cp_in": p.cp_in, "body_length_in": design.sustainer_length }));
+    }
+    serde_json::to_writer_pretty(std::io::stdout().lock(), &json!({ "calibrated": rows })).map_err(|e| e.to_string())?;
+    println!();
+    Ok(())
+}
+
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--calibrated") {
+        let re: f64 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or_else(|| { eprintln!("--calibrated <Re/ft> <machs> [file]"); std::process::exit(2) });
+        let machs: Vec<f64> = args.get(3).map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect()).unwrap_or_default();
+        let text = match args.get(4) {
+            Some(path) => std::fs::read_to_string(path).unwrap_or_else(|e| { eprintln!("error reading '{path}': {e}"); std::process::exit(1) }),
+            None => { let mut b = String::new(); std::io::stdin().read_to_string(&mut b).unwrap(); b }
+        };
+        if let Err(e) = run_calibrated(&text, re, &machs) { eprintln!("aero error: {e}"); std::process::exit(1); }
+        return;
+    }
     let json_text = match std::env::args().nth(1) {
         Some(path) => std::fs::read_to_string(&path).unwrap_or_else(|e| {
             eprintln!("error reading '{path}': {e}");

@@ -272,3 +272,38 @@ fn support_refuses_an_unknown_component_with_the_adapter_reason() {
     assert_eq!(report.reasons.len(), 1);
     assert!(report.reasons[0].contains("pod"), "{:?}", report.reasons);
 }
+
+/// Coverage-10pct R4: fins listed after a boattail attach to the fuselage
+/// before it, exactly as when listed straight after the tube.
+#[test]
+fn fins_listed_after_the_boattail_attach_to_the_fuselage() {
+    let boat = vc("s1-boat", Component::Transition {
+        length: 0.05, fore_diameter: 0.0762, aft_diameter: 0.06, wall_thickness: 0.002, is_hollow: true,
+        mass_override: None, cg_override: None,
+    });
+    let mut before = synthetic_1();
+    before.components.push(boat.clone()); // nose, body, fins, boattail
+    let mut after = synthetic_1();
+    let fins = after.components.remove(2);
+    after.components.push(boat); // nose, body, boattail, fins
+    after.components.push(fins);
+    let opts = EvalOptions { mach: 2.0, alpha_deg: 0.0, method: CpMethod::Barrowman, nozzle_exit_in: None, altitude_ft: None, site: None };
+    let a = evaluate(&design_from_app_vehicle(&before).unwrap(), &opts).unwrap();
+    let b = evaluate(&design_from_app_vehicle(&after).unwrap(), &opts).unwrap();
+    assert_eq!(a.cd, b.cd);
+    assert_eq!(a.cp_in, b.cp_in);
+}
+
+/// A double-wedge section without bevels takes the symmetric double wedge
+/// (half-chord bevels) and says so; with none, supersonic wave drag diverged.
+#[test]
+fn double_wedge_without_bevels_defaults_to_half_chord_and_says_so() {
+    let mut v = synthetic_1();
+    if let Component::TrapezoidFin { cross_section, .. } = &mut v.components[2].component { *cross_section = FinCrossSection::DoubleWedge; }
+    let s = support(&v);
+    assert!(s.assumptions.iter().any(|a| a.contains("symmetric double wedge assumed")), "{:?}", s.assumptions);
+    let d = design_from_app_vehicle(&v).unwrap();
+    let opts = EvalOptions { mach: 1.5, alpha_deg: 0.0, method: CpMethod::Barrowman, nozzle_exit_in: None, altitude_ft: None, site: None };
+    let p = evaluate(&d, &opts).unwrap();
+    assert!(p.cd > 0.0 && p.cd < 2.0, "supersonic CD stays physical: {}", p.cd);
+}
