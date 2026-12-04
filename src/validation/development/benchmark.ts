@@ -164,8 +164,9 @@ export function parseRavenFip(text: string, altitudeChannel: string, velocityCha
     for (const name of names) {
       if (i >= cells.length) break;
       if (cells[i] === '') { if (cells[i + 1] && cells[i + 1] !== '') throw new Error(`Raven line ${line + 1}: value without time`); i += 2; continue; }
-      const t = Number(cells[i]); const v = Number(cells[i + 1]); const flag = cells[i + 2];
-      if (!Number.isFinite(t) || !Number.isFinite(v) || !flag?.startsWith('b')) throw new Error(`Raven line ${line + 1}: malformed ${name} channel`);
+      // Raven writes missing values as the MSVC NaN spellings (-1.#QNAN, 1.#IND).
+      const t = Number(cells[i]); const v = /^-?1\.#(QNAN|SNAN|IND)/i.test(cells[i + 1] ?? '') ? Number.NaN : Number(cells[i + 1]); const flag = cells[i + 2];
+      if (!Number.isFinite(t) || !(Number.isFinite(v) || Number.isNaN(v) && /#/.test(cells[i + 1])) || !flag?.startsWith('b')) throw new Error(`Raven line ${line + 1}: malformed ${name} channel`);
       const ch = series.get(name)!;
       if (ch.length && t <= ch[ch.length - 1].t) throw new Error(`Raven line ${line + 1}: ${name} timestamps are not increasing`);
       ch.push({ t, v, flag }); i += 3;
