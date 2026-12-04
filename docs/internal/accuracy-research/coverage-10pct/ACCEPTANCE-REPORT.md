@@ -2,18 +2,23 @@
 
 Branch `accuracy/coverage-10pct`. Nothing is merged, released or deployed.
 
-**Verdict: the goal is not met.** The stop condition on input-limited
-airframes (G69N, Thunder & Lightning) was resolved by the owner's
-Amendment 2, the input-consistency screen; see RESULTS-A2.
+**Verdict: the goal is not met, and the stop rule "five consecutive
+approaches that fail to improve the acceptance criterion under
+investigation" has fired on the transonic gap (R6)** (RESULTS-R6-transonic-tube).
 
-Every remaining criterion-2 failure is a located physics gap:
+The input-limited airframes were resolved by the owner's Amendment 2
+(RESULTS-A2). The counted criterion-2 failures that remain are:
 
-- Adventurer, E and U (transonic fin–body interference);
-- Qu8k and Proteus 6 (supersonic axial force 8–17 % high against CFD).
+- Adventurer E (15.0 %) and U (13.5 %): transonic fin drag. Five methods
+  have been tried and rejected.
+- Qu8k and Proteus 6 (−12.2 %): the aero matches RASAero II exactly. The gap
+  is the coast atmosphere (RESULTS-S2). An ISA column would bring Qu8k to
+  −9.3 % but leaves Proteus 6 at −11.4 %, and no atmosphere change has been
+  made.
 
-R6 and R16 stay open for the same transonic reason. The acceptance rules
-have changed twice, by Amendments 1 and 2. Both were approved by the owner
-and committed before the quantities they govern were computed.
+R6 and R16 stay open. Amendments 1 and 2 are the only rule changes. Both
+were approved by the owner and committed before the quantities they govern
+were computed. The engine source is unchanged since `5f75634`.
 
 ## Criterion 1: frozen package
 
