@@ -1,0 +1,433 @@
+{
+ "schema": "coverage-10pct-frozen-predictions-v1",
+ "frozenAt": "2026-12-04T00:55:22.170Z",
+ "codeCommit": "9980d43100d8dc5d221221c415657e6f462c31a9",
+ "engineSha256": "d7f88b339bcf931320ddfc61ef6070b9dc954f750836b60539aeec829b79f903",
+ "rule": "Prediction = linear interpolation of indicatedM in padElevationM at the pressure altitude of the logged pad pressure; logs opened only after this file is committed.",
+ "flights": [
+  {
+   "id": "u-adventurer-j825r",
+   "airframe": "adventurer",
+   "status": "U",
+   "log": "Adventurer/22020609_Adv_J825R_F1_Trimmed.TXT",
+   "format": "ms5-txt",
+   "motor": "J825R",
+   "windMs": 0,
+   "table": [
+    {
+     "padElevationM": 0,
+     "geometricM": 2743.5680806590326,
+     "sensorFactor": 1,
+     "indicatedM": 2743.5680806590326,
+     "maxMach": 0.9900704986578599
+    },
+    {
+     "padElevationM": 250,
+     "geometricM": 2773.313037936391,
+     "sensorFactor": 1,
+     "indicatedM": 2773.313037936391,
+     "maxMach": 0.9937330147123492
+    },
+    {
+     "padElevationM": 500,
+     "geometricM": 2803.423231872323,
+     "sensorFactor": 1,
+     "indicatedM": 2803.423231872323,
+     "maxMach": 0.9974173299001099
+    },
+    {
+     "padElevationM": 750,
+     "geometricM": 2833.8884774941707,
+     "sensorFactor": 1,
+     "indicatedM": 2833.8884774941707,
+     "maxMach": 1.0010953994441671
+    },
+    {
+     "padElevationM": 1000,
+     "geometricM": 2864.8776365209787,
+     "sensorFactor": 1,
+     "indicatedM": 2864.8776365209787,
+     "maxMach": 1.0048324167859446
+    },
+    {
+     "padElevationM": 1250,
+     "geometricM": 2896.235723037837,
+     "sensorFactor": 1,
+     "indicatedM": 2896.235723037837,
+     "maxMach": 1.0085930990624727
+    },
+    {
+     "padElevationM": 1500,
+     "geometricM": 2927.9897232834883,
+     "sensorFactor": 1,
+     "indicatedM": 2927.9897232834883,
+     "maxMach": 1.0123767179743408
+    }
+   ]
+  },
+  {
+   "id": "u-adventurer-j570w",
+   "airframe": "adventurer",
+   "status": "U",
+   "log": "Adventurer/20220610_ADV_J570_Trimmed.TXT",
+   "format": "ms5-txt",
+   "motor": "J570W",
+   "windMs": 0,
+   "table": [
+    {
+     "padElevationM": 0,
+     "geometricM": 2966.894950750054,
+     "sensorFactor": 1,
+     "indicatedM": 2966.894950750054,
+     "maxMach": 0.9842641861874949
+    },
+    {
+     "padElevationM": 250,
+     "geometricM": 2999.8392588444985,
+     "sensorFactor": 1,
+     "indicatedM": 2999.8392588444985,
+     "maxMach": 0.9888829969751162
+    },
+    {
+     "padElevationM": 500,
+     "geometricM": 3033.276565738358,
+     "sensorFactor": 1,
+     "indicatedM": 3033.276565738358,
+     "maxMach": 0.9935311003406807
+    },
+    {
+     "padElevationM": 750,
+     "geometricM": 3067.1936113998536,
+     "sensorFactor": 1,
+     "indicatedM": 3067.1936113998536,
+     "maxMach": 0.9982124931674485
+    },
+    {
+     "padElevationM": 1000,
+     "geometricM": 3101.6003354851623,
+     "sensorFactor": 1,
+     "indicatedM": 3101.6003354851623,
+     "maxMach": 1.0029448777187715
+    },
+    {
+     "padElevationM": 1250,
+     "geometricM": 3136.715341547522,
+     "sensorFactor": 1,
+     "indicatedM": 3136.715341547522,
+     "maxMach": 1.0077315854990332
+    },
+    {
+     "padElevationM": 1500,
+     "geometricM": 3172.2937610644276,
+     "sensorFactor": 1,
+     "indicatedM": 3172.2937610644276,
+     "maxMach": 1.0125495963957718
+    }
+   ]
+  },
+  {
+   "id": "u-adventurer-j530",
+   "airframe": "adventurer",
+   "status": "U",
+   "log": "Adventurer/20220611_Adv_J530_Trimmed.TXT",
+   "format": "ms5-txt",
+   "motor": "J530",
+   "windMs": 0,
+   "table": [
+    {
+     "padElevationM": 0,
+     "geometricM": 3127.3253698841354,
+     "sensorFactor": 1,
+     "indicatedM": 3127.3253698841354,
+     "maxMach": 1.044604883923343
+    },
+    {
+     "padElevationM": 250,
+     "geometricM": 3163.5732951127716,
+     "sensorFactor": 1,
+     "indicatedM": 3163.5732951127716,
+     "maxMach": 1.0496654278119117
+    },
+    {
+     "padElevationM": 500,
+     "geometricM": 3200.42560647573,
+     "sensorFactor": 1,
+     "indicatedM": 3200.42560647573,
+     "maxMach": 1.0547451141392934
+    },
+    {
+     "padElevationM": 750,
+     "geometricM": 3237.7887251661687,
+     "sensorFactor": 1,
+     "indicatedM": 3237.7887251661687,
+     "maxMach": 1.0598566940755132
+    },
+    {
+     "padElevationM": 1000,
+     "geometricM": 3275.6956386602137,
+     "sensorFactor": 1,
+     "indicatedM": 3275.6956386602137,
+     "maxMach": 1.06499244279037
+    },
+    {
+     "padElevationM": 1250,
+     "geometricM": 3314.1541632348863,
+     "sensorFactor": 1,
+     "indicatedM": 3314.1541632348863,
+     "maxMach": 1.0701449428796435
+    },
+    {
+     "padElevationM": 1500,
+     "geometricM": 3353.1053998965904,
+     "sensorFactor": 1,
+     "indicatedM": 3353.1053998965904,
+     "maxMach": 1.0753141042268872
+    }
+   ]
+  },
+  {
+   "id": "u-vulcanite-g78g",
+   "airframe": "vulcanite-std",
+   "status": "U",
+   "log": "Vulcanite/20210205_Vulcanite_G78-10G-L_trimmed.TXT",
+   "format": "ms5-txt",
+   "motor": "G78G",
+   "tempC": 8.88888888888889,
+   "windMs": 0.44704,
+   "table": [
+    {
+     "padElevationM": 0,
+     "geometricM": 406.39053939139114,
+     "sensorFactor": 1.0216676187287017,
+     "indicatedM": 415.1960546538752,
+     "maxMach": 0.30367522192065916
+    },
+    {
+     "padElevationM": 250,
+     "geometricM": 410.39819054858856,
+     "sensorFactor": 1.0159060019303878,
+     "indicatedM": 416.92598495968207,
+     "maxMach": 0.3041486277118631
+    },
+    {
+     "padElevationM": 500,
+     "geometricM": 414.43813626804985,
+     "sensorFactor": 1.010144385132074,
+     "indicatedM": 418.64235633577186,
+     "maxMach": 0.30461809458857597
+    },
+    {
+     "padElevationM": 750,
+     "geometricM": 418.50643139548447,
+     "sensorFactor": 1.00438276833376,
+     "indicatedM": 420.3406481304795,
+     "maxMach": 0.3050805293432409
+    },
+    {
+     "padElevationM": 1000,
+     "geometricM": 422.60100371613623,
+     "sensorFactor": 0.9986211515354462,
+     "indicatedM": 422.01830097104335,
+     "maxMach": 0.30553568769038864
+    },
+    {
+     "padElevationM": 1250,
+     "geometricM": 426.7177907888199,
+     "sensorFactor": 0.9928595347371323,
+     "indicatedM": 423.6708272266447,
+     "maxMach": 0.30598337202815024
+    },
+    {
+     "padElevationM": 1500,
+     "geometricM": 430.85524224682916,
+     "sensorFactor": 0.9870979179388184,
+     "indicatedM": 425.2963125548703,
+     "maxMach": 0.3064234244819823
+    }
+   ]
+  },
+  {
+   "id": "u-vulcanite-j270w",
+   "airframe": "vulcanite-std",
+   "status": "U",
+   "log": "Vulcanite/20210410_Vulcanite_J270W-14A_Trimmed.TXT",
+   "format": "ms5-txt",
+   "motor": "J270W",
+   "tempC": 16.11111111111111,
+   "windMs": 8.04672,
+   "table": [
+    {
+     "padElevationM": 0,
+     "geometricM": 1747.0624879150669,
+     "sensorFactor": 0.9961587953982369,
+     "indicatedM": 1740.35166344692,
+     "maxMach": 1.0681062667873529
+    },
+    {
+     "padElevationM": 250,
+     "geometricM": 1777.0661759174561,
+     "sensorFactor": 0.9905410336681584,
+     "indicatedM": 1760.2569667899984,
+     "maxMach": 1.074332246038164
+    },
+    {
+     "padElevationM": 500,
+     "geometricM": 1807.8758728059465,
+     "sensorFactor": 0.9849232719380798,
+     "indicatedM": 1780.6190199019447,
+     "maxMach": 1.0805778390611505
+    },
+    {
+     "padElevationM": 750,
+     "geometricM": 1839.5122688655897,
+     "sensorFactor": 0.9793055102080013,
+     "indicatedM": 1801.4445009952944,
+     "maxMach": 1.086864545295384
+    },
+    {
+     "padElevationM": 1000,
+     "geometricM": 1871.9708265175775,
+     "sensorFactor": 0.9736877484779227,
+     "indicatedM": 1822.715059288256,
+     "maxMach": 1.0932026147399816
+    },
+    {
+     "padElevationM": 1250,
+     "geometricM": 1905.2716858480312,
+     "sensorFactor": 0.9680699867478442,
+     "indicatedM": 1844.4363356699464,
+     "maxMach": 1.0995537710748096
+    },
+    {
+     "padElevationM": 1500,
+     "geometricM": 1939.4537636854757,
+     "sensorFactor": 0.9624522250177656,
+     "indicatedM": 1866.6315901781659,
+     "maxMach": 1.1059119431508782
+    }
+   ]
+  },
+  {
+   "id": "u-vulcanite-h128w",
+   "airframe": "vulcanite-std",
+   "status": "U",
+   "log": "Vulcanite/20210410_Vulcanite_H128W-10_Trimmed.TXT",
+   "format": "ms5-txt",
+   "motor": "H128W",
+   "tempC": 20.555555555555554,
+   "windMs": 3.57632,
+   "table": [
+    {
+     "padElevationM": 0,
+     "geometricM": 688.0574284793531,
+     "sensorFactor": 0.9810846085459739,
+     "indicatedM": 675.0425528768155,
+     "maxMach": 0.4667276566504951
+    },
+    {
+     "padElevationM": 250,
+     "geometricM": 697.4347884211261,
+     "sensorFactor": 0.9755518565456712,
+     "indicatedM": 680.3838026637669,
+     "maxMach": 0.46769031261536215
+    },
+    {
+     "padElevationM": 500,
+     "geometricM": 706.957391377685,
+     "sensorFactor": 0.9700191045453687,
+     "indicatedM": 685.7621757359117,
+     "maxMach": 0.46863943188915813
+    },
+    {
+     "padElevationM": 750,
+     "geometricM": 716.6170015107272,
+     "sensorFactor": 0.964486352545066,
+     "indicatedM": 691.1673179588634,
+     "maxMach": 0.4695745235508364
+    },
+    {
+     "padElevationM": 1000,
+     "geometricM": 726.4123480677345,
+     "sensorFactor": 0.9589536005447633,
+     "indicatedM": 696.5957366597298,
+     "maxMach": 0.47049520893905517
+    },
+    {
+     "padElevationM": 1250,
+     "geometricM": 736.3426967825776,
+     "sensorFactor": 0.9534208485444606,
+     "indicatedM": 702.0444787859616,
+     "maxMach": 0.4714011538273543
+    },
+    {
+     "padElevationM": 1500,
+     "geometricM": 746.3986096733872,
+     "sensorFactor": 0.9478880965441581,
+     "indicatedM": 707.502357386513,
+     "maxMach": 0.47229638326623563
+    }
+   ]
+  },
+  {
+   "id": "u-dx3std-g138t",
+   "airframe": "minidx3-std",
+   "status": "U",
+   "log": "First_Flight_DX3/20210410_MiniDX3_G138T-14_Trimmed.TXT",
+   "format": "ms5-txt",
+   "motor": "G138T",
+   "tempC": 19.444444444444443,
+   "windMs": 4.02336,
+   "table": [
+    {
+     "padElevationM": 0,
+     "geometricM": 1280.9959357320774,
+     "sensorFactor": 0.9848102227201093,
+     "indicatedM": 1261.537892771862,
+     "maxMach": 0.9281306496782017
+    },
+    {
+     "padElevationM": 250,
+     "geometricM": 1304.1446963209848,
+     "sensorFactor": 0.9792564604021493,
+     "indicatedM": 1277.0921191715236,
+     "maxMach": 0.9308570538746843
+    },
+    {
+     "padElevationM": 500,
+     "geometricM": 1327.8815418756117,
+     "sensorFactor": 0.9737026980841893,
+     "indicatedM": 1292.9618400604766,
+     "maxMach": 0.933559797985713
+    },
+    {
+     "padElevationM": 750,
+     "geometricM": 1352.1934688083206,
+     "sensorFactor": 0.9681489357662293,
+     "indicatedM": 1309.1246677768215,
+     "maxMach": 0.9362336498873735
+    },
+    {
+     "padElevationM": 1000,
+     "geometricM": 1377.0835980838776,
+     "sensorFactor": 0.9625951734482693,
+     "indicatedM": 1325.574024950317,
+     "maxMach": 0.9388766844845488
+    },
+    {
+     "padElevationM": 1250,
+     "geometricM": 1402.5795624074144,
+     "sensorFactor": 0.9570414111303093,
+     "indicatedM": 1342.3267236289234,
+     "maxMach": 0.9414928295774948
+    },
+    {
+     "padElevationM": 1500,
+     "geometricM": 1428.6749621703384,
+     "sensorFactor": 0.9514876488123493,
+     "indicatedM": 1359.3665806725273,
+     "maxMach": 0.9440786691399409
+    }
+   ]
+  }
+ ]
+}
