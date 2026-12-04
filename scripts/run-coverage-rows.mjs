@@ -297,6 +297,29 @@ try {
       check(c.row, `${key}: motor CG migrates (tank drain)`, cgTravel > 0.05, `${cgTravel.toFixed(3)} m of CG travel`);
       check(c.row, `${key}: run reaches touchdown`, flown.terminationReason === 'touchdown', flown.terminationReason);
       const e = flown.apogeeAltitude / ref.apogeeAGL - 1;
+      if (key === 'defiance' && camoesRef) {
+        // R15 — hybrid + air brakes: the Camoes brake table as a pure increment
+        // (level-0 row subtracted), apogee controller, on the Defiance hybrid.
+        const tbl = camoesRef.table;
+        const lv = [...new Set(tbl.map((r) => r[0]))].sort((a, b) => a - b);
+        const mc = [...new Set(tbl.map((r) => r[1]))].sort((a, b) => a - b);
+        const at = (l, m) => tbl.find((r) => r[0] === l && r[1] === m)[2];
+        const inc = lv.map((l) => mc.map((m) => Math.max(0, at(l, m) - at(0, m))));
+        const brakeArea = Math.PI * 0.0715 ** 2;
+        const opts = { launchAltitudeASL: ref.elevation, railLength: ref.railLength, railElevationDeg: ref.inclination, railAzimuthDeg: ref.heading, windSpeedSurface: 0, windAzimuthDeg: 0, mainDeployAltitudeAGL: 300 };
+        const site = { ...vehicle, launchSite: { altitudeM: ref.elevation } };
+        const full = await flyWith({ ...site, airbrakes: { refAreaM2: brakeArea, levels: lv, machs: mc, cd: inc, schedule: [[curve.at(-1).time, 1], [600, 1]] } }, motor, opts);
+        const lo = full.apogeeAltitude; const hi = flown.apogeeAltitude;
+        console.log(`INFO R15 reachable apogee range ${lo.toFixed(1)}–${hi.toFixed(1)} m`);
+        const target = Math.round(lo + 0.5 * (hi - lo));
+        const ab = { refAreaM2: brakeArea, levels: lv, machs: mc, cd: inc, targetApogeeM: target, bandM: 100 };
+        const rb = await f0('R15', 'Defiance hybrid with apogee-controlled air brakes', { ...site, airbrakes: ab }, motor, opts);
+        const eb = rb.apogeeAltitude / target - 1;
+        check('R15', `controller on the hybrid reaches ${target} m within 2 %`, Math.abs(eb) <= 0.02, `${rb.apogeeAltitude.toFixed(1)} m (${(100 * eb).toFixed(2)} %)`);
+        const burned15 = rb.telemetry[0].mass - rb.telemetry.find((p) => p.time > curve.at(-1).time + 0.5).mass;
+        check('R15', 'hybrid mass loss still equals the loaded propellant with brakes (≤0.5 %)', Math.abs(burned15 / (total - dry) - 1) <= 0.005, `${burned15.toFixed(3)} kg`);
+        check('R15', 'manifest names both the air brakes and the drag model', typeof rb.runManifest.airbrakes === 'string' && rb.runManifest.airbrakes.includes('apogee controller'), (rb.runManifest.airbrakes ?? '').slice(0, 50));
+      }
       check(c.row, `${key}: apogee within 10 % of RocketPy on equal inputs`, Math.abs(e) <= 0.1, `${flown.apogeeAltitude.toFixed(1)} m vs ${ref.apogeeAGL.toFixed(1)} m (${(100 * e).toFixed(1)} %), Mach ${(flown.maxMach ?? 0).toFixed(2)} vs ${ref.maxMach.toFixed(2)}`);
     }
   }

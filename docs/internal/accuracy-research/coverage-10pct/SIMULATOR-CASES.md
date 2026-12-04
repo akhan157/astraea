@@ -85,3 +85,7 @@ stability); misses the supersonic precondition, does not count for R14.
 
 Pass: both tools exceed Mach 1.5 and |Astraea/OpenRocket − 1| ≤ 10 % on apogee.
 If S13 also misses Mach 1.5, R14 is reported as not demonstrated.
+
+S13 outcome (first run, OpenRocket): max Mach 1.37, apogee 2339.93 m. It
+misses the supersonic precondition; per the rule above **R14 is reported as
+not demonstrated**. No further R14 case was designed.
