@@ -89,3 +89,19 @@ If S13 also misses Mach 1.5, R14 is reported as not demonstrated.
 S13 outcome (first run, OpenRocket): max Mach 1.37, apogee 2339.93 m. It
 misses the supersonic precondition; per the rule above **R14 is reported as
 not demonstrated**. No further R14 case was designed.
+
+## Addendum 7 (2026-12-04, recorded BEFORE its first OpenRocket run)
+
+S11–S13 put the larger motor in the booster, where it lifts the whole stack.
+S14 reverses the order, so the J570W fires in the sustainer, which is already
+moving. The case was screened in Astraea only, never in OpenRocket, for its
+Mach 1.5 precondition (`scripts/diagnostics/screen-staged.mjs`): 1.73 in
+still air. That screen tests the precondition and is not part of the score.
+
+| Case | File | Motors | Rows |
+|---|---|---|---|
+| S14 | `two-stage-supersonic-s14.ork` (`make-s14.py` applied to S13): S13 with the motors swapped (sustainer AeroTech J570W, booster AeroTech H128W) and four sustainer fins instead of three. All other dimensions and the stage overrides are unchanged (sustainer 0.35 kg at 0.45 m; booster 0.5 m, 0.25 kg at 0.25 m) | H128W → J570W | R14 |
+
+Pass: both tools exceed Mach 1.5, and |Astraea/OpenRocket − 1| ≤ 10 % on
+apogee. If S14 misses the precondition in OpenRocket, R14 remains not
+demonstrated.
