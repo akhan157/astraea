@@ -134,6 +134,23 @@ export interface FlightRow {
   eligible: boolean; reasons: string[]; aeroPath: string; maxMach: number | null;
 }
 
+/** Simulate one flight at a given launch elevation without reading its log (frozen predictions). */
+export async function predictAt(dataRoot: string, motorRoot: string, engineBytes: Uint8Array, f: ProgrammeFlight, elevation: number) {
+  const motor = await loadMotor(motorRoot, f.motor);
+  const vehicle = await buildVehicle(dataRoot, f.airframe, motor.id);
+  const engine = await instantiateEngine(engineBytes);
+  setTestEngine((async (cmd, args) => engine.call(cmd, args)) as EngineInvoke);
+  try {
+    const r = await simulateFlight({ ...vehicle, launchSite: { altitudeM: elevation, ...(f.tempC !== undefined ? { temperatureC: f.tempC } : {}) } }, motor, {
+      launchAltitudeASL: elevation, railLength: 1.83, railElevationDeg: 88, railAzimuthDeg: 0,
+      windSpeedSurface: f.windMs, windAzimuthDeg: 0, mainDeployAltitudeAGL: 150,
+    });
+    const tIsaPad = 288.15 - 0.0065 * elevation;
+    const tPad = f.tempC !== undefined ? f.tempC + 273.15 : tIsaPad;
+    return { geometricM: r.apogeeAltitude, sensorFactor: tIsaPad / tPad, indicatedM: r.apogeeAltitude * tIsaPad / tPad, maxMach: r.maxMach ?? null };
+  } finally { setTestEngine(null); }
+}
+
 export async function runFlight(dataRoot: string, motorRoot: string, engineBytes: Uint8Array, f: ProgrammeFlight): Promise<FlightRow> {
   const m = await measure(dataRoot, f);
   const motor = await loadMotor(motorRoot, f.motor);
