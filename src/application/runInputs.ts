@@ -43,10 +43,11 @@ interface RunInputPayload {
 /**
  * Archived engine options: every option the console pins at dispatch, plus the
  * vehicle-owned physics inputs, which are optional because a run that sent none
- * must archive exactly the pre-bundle payload.
+ * must archive exactly the pre-bundle payload. `atmosphereTable` is a research
+ * input no console path sets, so archives never carry it.
  */
 export type ArchivedEngineOptions = Required<
-  Omit<SixDofOptions, 'launchSiteTemperatureC' | 'nozzleExitDiameter' | 'flightDragSource'>
+  Omit<SixDofOptions, 'launchSiteTemperatureC' | 'nozzleExitDiameter' | 'flightDragSource' | 'atmosphereTable'>
 > &
   Pick<SixDofOptions, 'launchSiteTemperatureC' | 'nozzleExitDiameter' | 'flightDragSource'>;
 

@@ -38,7 +38,12 @@ def interp(prof, z):
     raise ValueError(f"{z} outside profile")
 
 
+ISOTHERMAL_TOP = os.environ.get("SOUNDING_ISOTHERMAL_TOP") == "1"  # sensitivity only
+
+
 def ussa_lapse(z):
+    if ISOTHERMAL_TOP:
+        return 0.0
     if z < 32000.0:
         return 0.0010
     if z < 47000.0:
