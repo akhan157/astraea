@@ -44,3 +44,9 @@ over 2 s here). The left side (mechanical energy change) is unchanged.
 36 pass — R1, R2, R3, R5, R6/R16, R7, R9, R10, R11, R12, R13 F0 and their row
 checks. Not covered by this script: R4 (boattail/transition simulator case),
 R8 and R14 (staging: the production engine has no stage handoff), R15.
+
+## R4 — boattail (case S9, recorded before its first run)
+
+`dx3-boattail.ork` (Standard Mini DX3 + 50 mm conical boattail 41 → 30 mm),
+AeroTech H128W: Astraea 1361.7 m vs OpenRocket 1270.8 m (+7.2 %, pass);
+F0 0.26 %; calibrated method flies the boattail.

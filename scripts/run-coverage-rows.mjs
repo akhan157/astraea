@@ -137,6 +137,17 @@ try {
     check('R7', 'apogee within 10 % of OpenRocket on equal inputs', Math.abs(e) <= 0.1, `${r.apogeeAltitude.toFixed(1)} m vs ${orAp.toFixed(1)} m (${(100 * e).toFixed(1)} %)`);
   }
 
+  // R4 — boattail behind the fin tube (case S9, recorded before its first run).
+  if (process.env.R4_ORK && process.env.OPENROCKET_R4) {
+    const h128 = (await server.ssrLoadModule('/src/validation/miniDx3/motors.ts')).H128W;
+    const { vehicle } = await ork.parseOrkFileWithReport(new Uint8Array(await readFile(process.env.R4_ORK)));
+    const r = await f0('R4', 'Mini DX3 with boattail, H128W', { ...vehicle, launchSite: { altitudeM: 0 } }, h128, OPTS0);
+    check('R4', 'boattail flies the calibrated method', /^calibrated build-up/.test(r.runManifest.axialDrag), r.runManifest.axialDrag.slice(0, 40));
+    const orAp = parseFloat(process.env.OPENROCKET_R4.split('\t').find((f) => f.startsWith('apogee=')).slice(7));
+    const e = r.apogeeAltitude / orAp - 1;
+    check('R4', 'apogee within 10 % of OpenRocket on equal inputs', Math.abs(e) <= 0.1, `${r.apogeeAltitude.toFixed(1)} m vs ${orAp.toFixed(1)} m (${(100 * e).toFixed(1)} %)`);
+  }
+
   // R13 — recovery: steady descent under the main canopy vs the analytic terminal
   // velocity √(2mg/(ρ·CD·A)) at the same altitude (≤2 %); main deploys at its altitude.
   {

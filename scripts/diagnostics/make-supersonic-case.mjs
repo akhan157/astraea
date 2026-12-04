@@ -3,7 +3,9 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createServer } from 'vite';
-const [src, out, ballastKg, motorRoot] = process.argv.slice(2).filter((a) => a !== '--');
+const argv = process.argv.slice(2).filter((a) => a !== '--');
+const boattail = argv.includes('--boattail');
+const [src, out, ballastKg, motorRoot, motorKey = 'J570W'] = argv.filter((a) => a !== '--boattail');
 const root = resolve(new URL('../..', import.meta.url).pathname);
 const s = await createServer({ configFile: join(root, 'vite.config.ts'), root, server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
 try {
@@ -12,8 +14,14 @@ try {
   const prog = await s.ssrLoadModule('/src/validation/programme/programme.ts');
   const { vehicle } = await ork.parseOrkFileWithReport(new Uint8Array(await readFile(src)));
   const firstTube = vehicle.components.findIndex((c) => c.type === 'bodytube');
-  vehicle.components.splice(firstTube + 1, 0, { id: 'ballast', name: 'Nose ballast', type: 'masscomponent', mass: Number(ballastKg), length: 0.03, axialOffset: 0.0, materialId: 'cardboard' });
-  const motor = await prog.loadMotor(motorRoot, 'J570W');
+  if (Number(ballastKg) > 0) vehicle.components.splice(firstTube + 1, 0, { id: 'ballast', name: 'Nose ballast', type: 'masscomponent', mass: Number(ballastKg), length: 0.03, axialOffset: 0.0, materialId: 'cardboard' });
+  if (boattail) {
+    const lastTube = vehicle.components.map((c) => c.type).lastIndexOf('bodytube');
+    const fins = vehicle.components.findIndex((c) => c.type === 'trapezoidfinset');
+    const tube = vehicle.components[lastTube];
+    vehicle.components.splice(Math.max(lastTube, fins) + 1, 0, { id: 'boattail', name: 'Boattail', type: 'transition', length: 0.05, foreDiameter: tube.outerDiameter, aftDiameter: 0.03, wallThickness: 0.0015, isHollow: true, materialId: 'cardboard', massOverride: 0.01 });
+  }
+  const motor = motorKey === 'H128W' ? (await s.ssrLoadModule('/src/validation/miniDx3/motors.ts')).H128W : await prog.loadMotor(motorRoot, motorKey);
   const last = vehicle.components.map((c) => c.type).lastIndexOf('bodytube');
   vehicle.components = vehicle.components.map((c, i) => (c.type === 'bodytube' ? { ...c, isMotorMount: i === last, assignedMotorId: i === last ? motor.id : undefined } : c));
   const st = stab.computeRocketStability(vehicle, motor);
