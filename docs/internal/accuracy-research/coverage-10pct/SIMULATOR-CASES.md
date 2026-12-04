@@ -1,0 +1,29 @@
+# Criterion 3 — simulator-agreement cases (frozen 2026-12-03, before any OpenRocket run)
+
+Reference: OpenRocket 24.12 (`OpenRocket-24.12.jar`, SHA-256
+`4959b72f52f5f607941e9722abbb7b7f0c4a38ebbbf84204a329db9f31c4f897`), run
+headless with JDK 21 (Temurin) through `scripts/openrocket/OrRun.java`.
+RASAero II is Windows-only and is not used.
+
+**Equivalent inputs for every case.** The same `.ork` file for both tools
+(Astraea through its normal importer, M2/M3); the same stage mass and CG
+(the file's own overrides, which Astraea now imports); the motor the file
+names, using OpenRocket's own database curve on the OpenRocket side and the
+same designation's ThrustCurve curve on the Astraea side; launch from sea
+level, ISA atmosphere, zero wind, 1.83 m rail at 88° elevation; Astraea
+apogee reported as geometric AGL (no sensor correction). Pass:
+|Astraea / OpenRocket − 1| ≤ 10 % (METRICS §3). Disagreements are explained
+term by term; neither tool is tuned.
+
+| Case | ORK | Motor | Rows covered |
+|---|---|---|---|
+| S1 | MiniDX3MinDiamWAvionics | AeroTech G69N | R1 |
+| S2 | StandardMiniDX3WAvionics | AeroTech H128W | R1 |
+| S3 | Estes_Top_Shot_Avionics | Estes E12 | R2 |
+| S4 | ClassAdventurer | AeroTech J510W | R2, R6, R16 |
+| S5 | Estes_Emerald_Streak | Estes C6 | R2, R5 |
+| S6 | DDVulcanite | AeroTech HP-J270W | R2, R5 |
+| S7 | StandardVulcaniteWAvionics | AeroTech H128W | R2 |
+
+Supersonic (R7, R14) and two-stage (R8) cases need ORKs not in this set;
+they are added in a later frozen list before their first run.
