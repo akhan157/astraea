@@ -105,3 +105,7 @@ still air. That screen tests the precondition and is not part of the score.
 Pass: both tools exceed Mach 1.5, and |Astraea/OpenRocket − 1| ≤ 10 % on
 apogee. If S14 misses the precondition in OpenRocket, R14 remains not
 demonstrated.
+
+S14 outcome (first run): **OpenRocket reached Mach 2.05**, so the precondition
+is met in both tools (Astraea 1.73). **Apogee: Astraea 2285.6 m against
+OpenRocket 2770.0 m, −17.5 %, FAIL.** See RESULTS-R14-S14.md.

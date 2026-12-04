@@ -131,6 +131,16 @@ public class OrRun {
           first.apply(info.openrocket.core.simulation.FlightDataType.TYPE_MASS), first.apply(info.openrocket.core.simulation.FlightDataType.TYPE_CG_LOCATION),
           first.apply(info.openrocket.core.simulation.FlightDataType.TYPE_CP_LOCATION), first.apply(info.openrocket.core.simulation.FlightDataType.TYPE_STABILITY),
           Math.toDegrees(maxOf.apply(info.openrocket.core.simulation.FlightDataType.TYPE_AOA)));
+      if (System.getenv("OR_EVENTS") != null) {
+        for (var ev : b.getEvents()) System.out.printf(Locale.ROOT, "EVENT\t%.3f\t%s\t%s%n", ev.getTime(), ev.getType(), ev.getSource() == null ? "" : ev.getSource().getName());
+        var ta = b.get(info.openrocket.core.simulation.FlightDataType.TYPE_TIME);
+        var tv = b.get(info.openrocket.core.simulation.FlightDataType.TYPE_VELOCITY_TOTAL);
+        var tms = b.get(info.openrocket.core.simulation.FlightDataType.TYPE_MASS);
+        var tth = b.get(info.openrocket.core.simulation.FlightDataType.TYPE_THRUST_FORCE);
+        var taoa = b.get(info.openrocket.core.simulation.FlightDataType.TYPE_AOA);
+        var tcdd = b.get(info.openrocket.core.simulation.FlightDataType.TYPE_DRAG_COEFF);
+        for (int i = 0; i < ta.size(); i += Math.max(1, ta.size() / 60)) System.out.printf(Locale.ROOT, "SAMPLE\tt=%.3f\tv=%.1f\tm=%.4f\tT=%.1f\taoa=%.1f\tCD=%.3f%n", ta.get(i), tv.get(i), tms.get(i), tth.get(i), Math.toDegrees(taoa.get(i)), tcdd.get(i));
+      }
       System.out.printf(Locale.ROOT, "RESULT\t%s\t%s\tapogee=%.2f\tmaxMach=%.4f\trodVel=%.2f%n",
           new File(file).getName(), sim.getActiveConfiguration().getName(), d.getMaxAltitude(), d.getMaxMachNumber(), d.getLaunchRodVelocity());
   }
