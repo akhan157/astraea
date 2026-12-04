@@ -14,7 +14,7 @@
  * with a reason rather than approximated.
  */
 import { aggregateVehicleMass } from '../core/mass';
-import type { MassComponent, RocketComponent, RocketVehicle } from '../core/types';
+import type { MassComponent, RocketComponent, RocketVehicle, VehicleStaging } from '../core/types';
 import type { MotorSpec } from '../propulsion/motorDatabase';
 import type { OrkStage } from '../formats/orkParser';
 import type { StagedFlightStage } from '../tauri/bridge';
@@ -37,11 +37,8 @@ function truncate(full: RocketVehicle, keep: ReadonlySet<string>): RocketCompone
   });
 }
 
-export function stagedFromOrk(
-  vehicle: RocketVehicle,
-  stages: readonly OrkStage[],
-  motors: readonly MotorSpec[],
-): StagedFlightStage[] {
+/** Validate an ORK stage list's events and turn it into the vehicle's staging record. */
+export function stagingFromOrk(stages: readonly OrkStage[], motors: readonly MotorSpec[]): VehicleStaging {
   const n = stages.length;
   if (n < 2) throw new Error('staging: the file has one stage; fly it as an ordinary flight');
   if (motors.length !== n) throw new Error(`staging: ${n} stages need ${n} motors (one per stage, top first)`);
@@ -54,6 +51,47 @@ export function stagedFromOrk(
       throw new Error(`staging: stage '${st.name}' separates on '${st.separationEvent}', which is not modelled (supported: at its burnout)`);
     }
   }
+  return {
+    stages: stages.map((st, k) => ({
+      name: st.name,
+      componentIds: [...st.componentIds],
+      ...(k < n - 1 ? { motor: motors[k] } : {}),
+      ignitionDelayS: k < n - 1 ? st.ignitionDelayS ?? 0 : 0,
+      separationDelayS: k > 0 ? st.separationDelayS ?? 0 : 0,
+    })),
+  };
+}
+
+/** Flight stages for a vehicle with a staging record; `motor` flies the bottom stage. */
+export function flightStagesOf(vehicle: RocketVehicle, motor: MotorSpec): StagedFlightStage[] {
+  const staging = vehicle.staging;
+  if (!staging || staging.stages.length < 2) throw new Error('staging: the vehicle has no stages');
+  const n = staging.stages.length;
+  const motors = staging.stages.map((st, k) => {
+    if (k === n - 1) return motor;
+    if (!st.motor) throw new Error(`staging: stage '${st.name}' has no motor`);
+    return st.motor;
+  });
+  const { staging: _s, ...plain } = vehicle;
+  return buildFlightStages(plain, staging.stages, motors);
+}
+
+/** ORK stages straight to flight stages (validation, then the shared builder). */
+export function stagedFromOrk(
+  vehicle: RocketVehicle,
+  stages: readonly OrkStage[],
+  motors: readonly MotorSpec[],
+): StagedFlightStage[] {
+  const staging = stagingFromOrk(stages, motors);
+  return buildFlightStages(vehicle, staging.stages, motors);
+}
+
+function buildFlightStages(
+  vehicle: RocketVehicle,
+  stages: VehicleStaging['stages'],
+  motors: readonly MotorSpec[],
+): StagedFlightStage[] {
+  const n = stages.length;
   const roll = aggregateVehicleMass(vehicle);
   const startOf = new Map(roll.components.map((r) => [r.id, r]));
   const out: StagedFlightStage[] = [];
@@ -85,8 +123,8 @@ export function stagedFromOrk(
       motor: motors[bottom],
       // The flight stage becomes active at the lower stage's separation; its
       // motor ignites after its own ignition delay (0 for the first stage).
-      ignitionDelayS: j === 0 ? 0 : stages[bottom].ignitionDelayS ?? 0,
-      separationDelayS: bottom > 0 ? stages[bottom].separationDelayS ?? 0 : 0,
+      ignitionDelayS: j === 0 ? 0 : stages[bottom].ignitionDelayS,
+      separationDelayS: bottom > 0 ? stages[bottom].separationDelayS : 0,
     });
   }
   return out;

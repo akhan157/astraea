@@ -42,7 +42,8 @@ import { describeDragCalibration, type DragCalibration } from '../../application
 import { aeroModelDefect, isUsableAeroModel, type AeroModelSelection } from '../../application/aeroModel';
 import { calibrationEngineStatus, flightModelBindingStatus } from '../../application/calibrationApplicability';
 import { getEngineIdentity } from '../../engine';
-import { runEnsembleChunkRecorded, simulateFlightRecorded, stabilityOf } from '../../tauri/bridge';
+import { runEnsembleChunkRecorded, simulateFlightRecorded, simulateStagedFlightRecorded, stabilityOf } from '../../tauri/bridge';
+import { flightStagesOf } from '../../application/staging';
 import { compareEngineIdentity, describeEngineIdentity, type EngineIdentity } from '../../engine/identity';
 import type { ChannelId, Confidence, Dispersion, FlightEvent, FlightEventKind, FlightRun, FlutterHistory, FlutterPoint, Gate, Result, RunSummary, Series, StabilityBreakdown, Validity } from './contract';
 
@@ -373,7 +374,11 @@ export async function runFlight(
   // The vehicle this run flies, resolved once: the bridge request, its admission rule and the
   // recorded metadata (physics options, confidence text) all use it, so they cannot disagree.
   const flown = dispatchVehicle(vehicle, sixDofOptions(options), calibration);
-  const { value: res, engineIdentity } = await simulateFlightRecorded(flown, motor, sixDofOptions(options), reportMomentArmHistory, aeroModel);
+  // A staged vehicle (coverage-10pct R8) flies the staged engine command; the
+  // selected motor flies its bottom stage. Result conversion is shared.
+  const { value: res, engineIdentity } = flown.staging && flown.staging.stages.length > 1
+    ? await simulateStagedFlightRecorded(flightStagesOf(flown, motor), sixDofOptions(options))
+    : await simulateFlightRecorded(flown, motor, sixDofOptions(options), reportMomentArmHistory, aeroModel);
   const durationMs = performance.now() - t0;
   return toFlightRun(res, flown, motorProvenance, inputKey, rev, durationMs, shearOverridePa, calibration, options, engineIdentity, aeroModel);
 }

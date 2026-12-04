@@ -8,7 +8,10 @@ import { simulateFlight, simulateStagedFlight } from '../tauri/bridge';
 import { parseOrkFileWithReport } from '../formats/orkParser';
 import { aggregateVehicleMass } from '../core/mass';
 import { CERTIFIED_MOTORS } from '../propulsion/motorDatabase';
-import { stagedFromOrk } from './staging';
+import { flightStagesOf, stagedFromOrk } from './staging';
+import { importVehicleFile } from '../io/files';
+import { createProjectEnvelope, readProject, writeProject } from '../formats/projectJson';
+import { DEFAULT_WORKSPACE } from './workspace';
 
 /** Minimal two-stage ORK: sustainer (nose + tube + fins + chute) over a booster (tube + fins). */
 const TWO_STAGE = `<?xml version='1.0' encoding='utf-8'?>
@@ -94,4 +97,20 @@ describe('serial staging from an ORK (coverage-10pct R8)', () => {
     const plain = await simulateFlight(s2.vehicle, sustainer, opts);
     expect(one.apogeeAltitude).toBe(plain.apogeeAltitude);
   });
+
+  it('keeps the stages through the app import and the project file, and flies them through the run path', async () => {
+    const zip = new JSZip();
+    zip.file('rocket.ork', TWO_STAGE);
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+    const imported = await importVehicleFile(new File([bytes as BlobPart], 'two-stage.ork'));
+    expect(imported.vehicle.staging?.stages.map((s) => s.name)).toEqual(['Sustainer', 'Booster']);
+    expect(imported.vehicle.staging?.stages[0].motor?.designation).toBe('Estes C6');
+    expect(imported.warnings.join(' ')).toMatch(/Kept 2 stages/);
+    expect(imported.warnings.join(' ')).not.toMatch(/Stages merged/);
+    const back = readProject(writeProject(createProjectEnvelope({ vehicle: imported.vehicle, workspace: DEFAULT_WORKSPACE }))).vehicle;
+    expect(back.staging).toEqual(imported.vehicle.staging);
+    const r = await simulateStagedFlight(flightStagesOf({ ...back, launchSite: { altitudeM: 0 } }, booster), { railLength: 1.83, railElevationDeg: 88, windSpeedSurface: 0 });
+    expect(r.events.some((e) => e.name === 'Stage 2 ignition')).toBe(true);
+  });
 });
+

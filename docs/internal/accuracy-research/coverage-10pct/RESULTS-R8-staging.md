@@ -38,7 +38,23 @@ booster burnout, stage overrides 0.9 kg and 0.35 kg:
 | Launch mass | 1.6080 kg = both stages + both loaded motors (OpenRocket 1.6036 kg: its G138T record is 4 g lighter) |
 | Apogee vs OpenRocket 24.12 (≤10 %) | 1249.3 m vs 1209.2 m, +3.3 %, pass |
 
-**Not yet:** the app's Flight stage still runs single-stage flights; a
-multi-stage ORK opened in the app is still merged into one airframe (and the
-import report says so). Wiring `stagedFromOrk` into the project and the
-Flight run is the remaining R8 workflow item.
+**App workflow.** A vehicle may carry `staging` (stages top first, each with
+its component ids, delays, and — for upper stages — its own motor record, so
+the project is self-contained). Opening a multi-stage ORK keeps the stages
+when every upper-stage motor is in the motor catalog and its events are
+modelled ("Kept 2 stages: Sustainer over Booster. The motor you select flies
+the first stage …"); otherwise it merges them and says which motor or event
+stopped it. The project file validates and keeps `staging`; `runFlight`
+(`console/data/adapter.ts`) flies a staged vehicle through
+`simulateStagedFlightRecorded(flightStagesOf(vehicle, motor))`, with the
+selected motor on the bottom stage. Test: `staging.test.ts` (app import →
+project file round trip → staged run with sustainer ignition).
+
+**Defect found on the way (R5).** A stage override point mass was anchored to
+the last body tube in the list, so a sustainer's override in a stacked
+vehicle got a negative offset that the project file refuses: such an import
+could not be saved. It is now inserted after the tube whose span contains its
+station (or before the first tube, from the nose); masses and CGs of all
+seven DOFPro ORKs are unchanged and no benchmark flight moved.
+
+All row checks with every reference: 45 of 45 pass.

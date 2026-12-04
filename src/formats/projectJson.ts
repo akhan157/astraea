@@ -869,8 +869,45 @@ function validateVehicle(value: unknown): RocketVehicle {
   if (value.airbrakes !== undefined) {
     vehicle.airbrakes = validateAirbrakes(value.airbrakes);
   }
+  if (value.staging !== undefined) {
+    vehicle.staging = validateStaging(value.staging, new Set(vehicle.components.map((c) => c.id)));
+  }
   verifyUniqueIds(vehicle.components, 'component');
   return vehicle;
+}
+
+/** Serial stages (coverage-10pct R8): every stage's parts exist, delays are finite, upper stages carry a valid motor. */
+function validateStaging(value: unknown, componentIds: ReadonlySet<string>): NonNullable<RocketVehicle['staging']> {
+  if (!isRecord(value) || !Array.isArray(value.stages) || value.stages.length < 2) {
+    throw new InvalidProjectError('vehicle.staging.stages must list at least two stages');
+  }
+  const n = value.stages.length;
+  const seen = new Set<string>();
+  const stages = value.stages.map((raw, k) => {
+    const what = `vehicle.staging.stages[${k}]`;
+    if (!isRecord(raw)) throw new InvalidProjectError(`${what} must be an object`);
+    if (!Array.isArray(raw.componentIds) || raw.componentIds.length === 0) throw new InvalidProjectError(`${what}.componentIds must be a non-empty array`);
+    const ids = raw.componentIds.map((id, i) => {
+      const s = requireString(id, `${what}.componentIds[${i}]`);
+      if (!componentIds.has(s)) throw new InvalidProjectError(`${what} references unknown component '${s}'`);
+      if (seen.has(s)) throw new InvalidProjectError(`${what}: component '${s}' belongs to two stages`);
+      seen.add(s);
+      return s;
+    });
+    const stage: NonNullable<RocketVehicle['staging']>['stages'][number] = {
+      name: requireString(raw.name, `${what}.name`),
+      componentIds: ids,
+      ignitionDelayS: requireNonNegative(raw.ignitionDelayS, `${what}.ignitionDelayS`),
+      separationDelayS: requireNonNegative(raw.separationDelayS, `${what}.separationDelayS`),
+    };
+    if (k < n - 1) {
+      if (!isRecord(raw.motor)) throw new InvalidProjectError(`${what}.motor is required for an upper stage`);
+      try { validateMotorSpec(raw.motor as unknown as MotorSpec); } catch (err) { throw new InvalidProjectError(`${what}.motor fails motor validation: ${(err as Error).message}`); }
+      stage.motor = raw.motor as unknown as MotorSpec;
+    }
+    return stage;
+  });
+  return { stages };
 }
 
 /** Air brakes (coverage-10pct R10): structure and finiteness; the engine owns the physics checks. */

@@ -143,6 +143,13 @@ export interface StagedFlightStage {
 export async function simulateStagedFlight(
   stages: readonly StagedFlightStage[], options: SixDofOptions = {},
 ): Promise<SixDofSimulationResult> {
+  return (await simulateStagedFlightRecorded(stages, options)).value;
+}
+
+/** The staged flight plus the identity captured by its actual invocation. */
+export async function simulateStagedFlightRecorded(
+  stages: readonly StagedFlightStage[], options: SixDofOptions = {},
+): Promise<RecordedEngineResult<SixDofSimulationResult>> {
   if (stages.length === 0) throw new Error('simulateStagedFlight: at least one stage is required');
   const first = dispatchVehicle(stages[0].vehicle, options);
   const recorded = await engineInvokeRecorded<SixDofSimulationResult>('simulate_staged_flight', {
@@ -154,7 +161,7 @@ export async function simulateStagedFlight(
     })),
     options: deriveRunOptions('simulateStagedFlight', first, options),
   });
-  return recorded.value;
+  return recorded;
 }
 
 /**

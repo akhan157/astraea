@@ -9,7 +9,7 @@
  */
 
 import type { RocketVehicle } from '../core/types';
-import type { MotorSpec } from '../propulsion/motorDatabase';
+import { CERTIFIED_MOTORS, type MotorSpec } from '../propulsion/motorDatabase';
 import {
   createProjectEnvelope,
   readProject,
@@ -18,6 +18,7 @@ import {
   type ProjectEnvelope,
 } from '../formats/projectJson';
 import { exportToOrk, parseOrkFileWithReport } from '../formats/orkParser';
+import { stagingFromOrk } from '../application/staging';
 import { parseRktStringWithReport } from '../formats/rktParser';
 import { describeImportLosses } from '../formats/importLosses';
 import { formatLocalTimestamp } from '../formats/localTime';
@@ -308,13 +309,35 @@ export async function importVehicleFile(file: File): Promise<VehicleImport> {
   try {
     if (gate.kind === 'ork') {
       const buffer = await file.arrayBuffer();
-      const { vehicle, losses } = await parseOrkFileWithReport(new Uint8Array(buffer));
+      const { vehicle, losses, stages } = await parseOrkFileWithReport(new Uint8Array(buffer));
+      // Serial stages (coverage-10pct R8): kept when every upper stage's motor is
+      // in the catalog and its events are modelled; otherwise merged, with the reason.
+      const stagingNotes: string[] = [];
+      if (stages.length > 1) {
+        const norm = (d: string) => d.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const lookup = (d: string | undefined) => (d ? Object.values(CERTIFIED_MOTORS).find((m) => norm(m.designation).endsWith(norm(d)) || norm(m.designation).includes(norm(d))) : undefined);
+        const motors = stages.map((st) => lookup(st.motor?.designation));
+        const missing = stages.slice(0, -1).filter((_, k) => !motors[k]).map((st) => `${st.name} (${st.motor?.designation ?? 'no motor named'})`);
+        if (missing.length === 0) {
+          try {
+            // The bottom stage flies the selected motor; its slot only needs a placeholder here.
+            vehicle.staging = stagingFromOrk(stages, motors.map((m) => m ?? motors.find((x) => x)!) as MotorSpec[]);
+            losses.mergedStages = [];
+            stagingNotes.push(`Kept ${stages.length} stages: ${stages.map((st) => st.name).join(' over ')}. The motor you select flies the first stage (${stages.at(-1)!.name}${stages.at(-1)!.motor ? `; the file names ${stages.at(-1)!.motor!.designation}` : ''}); upper stages fly ${stages.slice(0, -1).map((st, k) => `${motors[k]!.designation} (${st.name})`).join(', ')}.`);
+          } catch (err) {
+            stagingNotes.push(`Stages merged into one airframe: ${(err as Error).message.replace(/^staging: /, '')}.`);
+          }
+        } else {
+          stagingNotes.push(`Stages merged into one airframe: the upper-stage motor${missing.length > 1 ? 's' : ''} ${missing.join(', ')} ${missing.length > 1 ? 'are' : 'is'} not in the motor catalog.`);
+        }
+      }
       return {
         vehicle,
         motors: [],
         warnings: [
           'Geometry only: parts, dimensions, materials and mass overrides came in. Appearance (colours, decals) and ' +
             'simulation settings are never read from an .ork file.',
+          ...stagingNotes,
           ...describeImportLosses(losses),
         ],
         fileMotors: losses.fileMotors,

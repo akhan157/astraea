@@ -256,6 +256,8 @@ export interface RocketVehicle {
   nozzleExitDiameter?: number;
   /** Air brakes (coverage-10pct R10); absent = none. */
   airbrakes?: Airbrakes;
+  /** Serial stages (coverage-10pct R8); absent = a single-stage vehicle. */
+  staging?: VehicleStaging;
   /**
    * Use the declared nozzle exit diameter for the in-flight back-pressure
    * thrust term. `true` = on, for every drag choice. Absent = the drag choice
@@ -302,6 +304,28 @@ export interface Airbrakes {
   bandM?: number;
   /** When deployed, the table CD replaces the airframe drag (whole-vehicle table). */
   overrideAirframeDrag?: boolean;
+}
+
+/**
+ * Serial stages of a vehicle, top (sustainer) first. The motor chosen for the
+ * vehicle flies the bottom stage; every upper stage carries its own motor
+ * record so the project stays self-contained. Flight stage j flies stages
+ * 0..N−1−j (see `application/staging.ts`).
+ */
+export interface VehicleStaging {
+  stages: VehicleStage[];
+}
+
+export interface VehicleStage {
+  name: string;
+  /** Component ids of this stage, in vehicle order. */
+  componentIds: string[];
+  /** Upper stages only: the motor this stage flies (the bottom stage uses the vehicle's motor). */
+  motor?: import('../propulsion/motorDatabase').MotorSpec;
+  /** From the stage below separating to this stage's ignition, s. */
+  ignitionDelayS: number;
+  /** From this stage's burnout to its separation from the stage above, s (bottom-most first). */
+  separationDelayS: number;
 }
 
 export interface LaunchSite {

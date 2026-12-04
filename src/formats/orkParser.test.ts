@@ -132,7 +132,7 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
     const rollup = aggregateVehicleMass(vehicle);
     expect(rollup.totalMass).toBeCloseTo(1.05, 9);
     expect(rollup.cg).toBeCloseTo(0.4, 9);
-    expect(vehicle.components.at(-1)?.name).toMatch(/mass\/CG override/);
+    expect(vehicle.components.some((c) => /mass\/CG override/.test(c.name))).toBe(true);
     expect(losses.overrides).toHaveLength(1);
   });
 

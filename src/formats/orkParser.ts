@@ -243,20 +243,25 @@ function applyGroupOverride(
   }
   const xp = (target * xTarget - m0 * x0) / dm;
   const length = 0.01;
-  // Mass components are placed from the last body tube start in list order;
-  // appended last, that is the vehicle's last body tube.
-  const lastTube = rollup.components.filter((r) => components.find((c) => c.id === r.id)?.type === 'bodytube').at(-1);
-  const base = lastTube ? lastTube.axialStart : 0;
+  // Mass components are placed from the start of the last body tube before
+  // them (from the nose tip before the first tube). Insert the point mass
+  // right after the last tube that starts at or ahead of its station, so its
+  // offset is never negative (a project file refuses a negative offset).
+  const isTube = (id: string) => components.find((c) => c.id === id)?.type === 'bodytube';
+  const tubes = rollup.components.filter((r) => isTube(r.id));
+  const host = [...tubes].reverse().find((r) => r.axialStart <= xp - length / 2);
   const id = `ork-override-${Math.random().toString(36).substring(2, 9)}`;
-  components.push({
+  const point = {
     id,
     name: `${g.name} mass/CG override`,
     type: 'masscomponent',
     mass: dm,
     length,
-    axialOffset: xp - base - length / 2,
+    axialOffset: xp - (host ? host.axialStart : 0) - length / 2,
     materialId: 'cardboard',
-  } as RocketComponent);
+  } as RocketComponent;
+  const at = host ? components.findIndex((c) => c.id === host.id) + 1 : components.findIndex((c) => c.type === 'bodytube');
+  components.splice(at < 0 ? components.length : at, 0, point);
   (losses.overrides ??= []).push({ name: g.name, addedMassKg: dm, atM: xp, targetMassKg: target, targetCgM: xTarget });
 }
 
@@ -735,9 +740,9 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
   // Innermost groups were pushed first, so applying in push order lets an
   // outer override see the inner correction mass among its members.
   for (const g of groupOverrides) {
-    const before = components.length;
+    const known = new Set(components.map((c) => c.id));
     applyGroupOverride(components, g, losses);
-    for (const c of components.slice(before)) stageOf[c.id] = g.stage;
+    for (const c of components) if (!known.has(c.id)) stageOf[c.id] = g.stage;
   }
   for (const c of components) if (stageOf[c.id] === undefined) stageOf[c.id] = Math.max(0, currentStage);
 
