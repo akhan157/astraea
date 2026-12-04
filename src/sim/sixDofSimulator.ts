@@ -567,7 +567,7 @@ function simulateFlightStages(
     description: `Motor ${motor.designation} ignited at ${(railElevationDeg).toFixed(1)}° rail elevation. Liftoff mass: ${(vehicleDryMass + motor.totalMass).toFixed(2)} kg.`,
   });
 
-  const maxSimTime = 300.0; // 5 min max
+  const maxSimTime = 3600.0; // 1 h max (mirrors the engine; was 300 s)
 
   // Shared loads configuration (macro evaluations and the stage RHS).
   let flightCfg = {

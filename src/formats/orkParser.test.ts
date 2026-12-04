@@ -102,6 +102,23 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
     expect(losses.defaulted.join(' ')).toMatch(/deploys at 200 m/);
   });
 
+  it('exports chutes and mass parts inside their body tube with the deploy event Astraea flies, and marks the mount', async () => {
+    const zip = new JSZip();
+    zip.file('rocket.ork', sampleOrkXml);
+    const v = await parseOrkFile(await zip.generateAsync({ type: 'uint8array' }));
+    const tubeAt = v.components.findIndex((c) => c.type === 'bodytube');
+    v.components = v.components.map((c, i) => (i === tubeAt ? { ...c, isMotorMount: true } : c));
+    v.components.splice(tubeAt + 1, 0, { id: 'ballast', name: 'Ballast', type: 'masscomponent', mass: 0.1, length: 0.02, axialOffset: 0.01, materialId: 'cardboard' });
+    const xml = await (await JSZip.loadAsync(await exportToOrk(v))).file('rocket.ork')!.async('string');
+    const tube = xml.slice(xml.indexOf('<bodytube>'), xml.indexOf('</bodytube>'));
+    expect(tube).toContain('<masscomponent>');
+    expect(tube).toContain('<parachute>');
+    expect(tube).toContain('<deployevent>apogee</deployevent>');
+    expect(tube).toContain('<motormount>');
+    const back = await parseOrkFile(await exportToOrk(v));
+    expect(aggregateVehicleMass(back).totalMass).toBeCloseTo(aggregateVehicleMass(v).totalMass, 9);
+  });
+
   it('refuses a rocket-level mass override', async () => {
     const zip = new JSZip();
     zip.file('rocket.ork', sampleOrkXml.replace('<rocket>', '<rocket><overridemass>1.05</overridemass>'));

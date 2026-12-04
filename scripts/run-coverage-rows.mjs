@@ -37,8 +37,25 @@ try {
       const va = Math.hypot(a.velocity.x, a.velocity.y, a.velocity.z), vb = Math.hypot(b.velocity.x, b.velocity.y, b.velocity.z);
       const m = (a.mass + b.mass) / 2;
       lhs += m * (vb * vb - va * va) / 2 + m * 9.80665 * (b.altitude - a.altitude);
-      wT += dt * (a.thrust * va * Math.cos(a.angleOfAttackDeg * Math.PI / 180) + b.thrust * vb * Math.cos(b.angleOfAttackDeg * Math.PI / 180)) / 2;
-      wD -= dt * (a.drag * a.speed + b.drag * b.speed) / 2;
+      // Thrust work from the motor curve itself on 1 ms substeps (the display
+      // telemetry is sparse during a short burn); speed, incidence and drag
+      // power are interpolated linearly between the recorded samples.
+      const n = Math.max(1, Math.ceil(dt / 0.001));
+      for (let k = 0; k < n; k++) {
+        const u0 = k / n, u1 = (k + 1) / n;
+        const tc = a.time + (u0 + u1) / 2 * dt, um = (u0 + u1) / 2;
+        const v = va + (vb - va) * um;
+        const ca = Math.cos((a.angleOfAttackDeg + (b.angleOfAttackDeg - a.angleOfAttackDeg) * um) * Math.PI / 180);
+        wT += (dt / n) * thrustAt(motor, tc) * v * ca;
+        // Drag power ½ρ·u³·CD·A from linearly interpolated airspeed, density and CD·A
+        // (drag power grows ~u³, so interpolating it directly is biased in a fast burn).
+        const cda = (p) => (p.dynamicPressure > 0 ? p.drag / p.dynamicPressure : 0);
+        const rho = (p) => (p.speed > 0 ? 2 * p.dynamicPressure / (p.speed * p.speed) : 0);
+        const uAir = a.speed + (b.speed - a.speed) * um;
+        const rh = rho(a) + (rho(b) - rho(a)) * um;
+        const cdaI = cda(a) + (cda(b) - cda(a)) * um;
+        wD -= (dt / n) * 0.5 * rh * uAir ** 3 * cdaI;
+      }
     }
     const resid = Math.abs(lhs - wT - wD) / wT;
     const again = await flyWith(JSON.parse(JSON.stringify(vehicle)), JSON.parse(JSON.stringify(motor)), JSON.parse(JSON.stringify(options)));
@@ -46,6 +63,13 @@ try {
     const ok = r.terminationReason === 'touchdown' && resid <= 0.01 && named && again.apogeeAltitude === r.apogeeAltitude;
     check(row, `F0 ${label}`, ok, `touchdown ${r.terminationReason === 'touchdown'}${r.terminationReason === 'touchdown' ? '' : ` (${r.terminationReason}, t ${r.flightTime?.toFixed?.(1)} s, last alt ${r.telemetry.at(-1).altitude.toFixed(0)} m)`}; energy residual ${(100 * resid).toFixed(2)} % of thrust work; model named ${named}; reproduced ${again.apogeeAltitude === r.apogeeAltitude}`);
     return r;
+  };
+  const thrustAt = (motor, t) => {
+    const c = motor.thrustCurve;
+    if (!(t > 0) || t >= c[c.length - 1].time) return 0;
+    let i = 1; while (c[i].time < t) i++;
+    const p = c[i - 1], q = c[i];
+    return p.thrust + (q.thrust - p.thrust) * (t - p.time) / (q.time - p.time);
   };
   const OPTS0 = { launchAltitudeASL: 0, railLength: 1.83, railElevationDeg: 88, railAzimuthDeg: 0, windSpeedSurface: 0, windAzimuthDeg: 0, mainDeployAltitudeAGL: 150 };
   const fly = async (vehicle, motor) => flyWith({ ...vehicle, launchSite: { altitudeM: 0 } }, motor, OPTS0);
@@ -95,6 +119,22 @@ try {
       const ra = await f0('R6', 'Adventurer J510W (transonic, freeform fins = R16)', { ...(await load('ClassAdventurer.ork', j510)), launchSite: { altitudeM: 0 } }, j510, OPTS0);
       check('R6', 'Adventurer flight is transonic (0.8 ≤ M < 1.5)', ra.maxMach >= 0.8 && ra.maxMach < 1.5, `max Mach ${ra.maxMach.toFixed(2)}`);
     }
+  }
+
+  // R7 — supersonic simulator agreement on a frozen equal-inputs case: the Standard
+  // Mini DX3 with 0.45 kg nose ballast, exported with Astraea's ORK exporter, flown by
+  // OpenRocket 24.12 (`OrRun.java <ork> --set AeroTech J570W 0.038 0.479`) and by
+  // Astraea from the same file. OPENROCKET_R7 = that run's RESULT line.
+  if (process.env.R7_ORK && process.env.OPENROCKET_R7 && process.env.MOTOR_ROOT) {
+    const prog = await server.ssrLoadModule('/src/validation/programme/programme.ts');
+    const j570 = await prog.loadMotor(process.env.MOTOR_ROOT, 'J570W');
+    const { vehicle } = await ork.parseOrkFileWithReport(new Uint8Array(await readFile(process.env.R7_ORK)));
+    const r = await f0('R7', 'ballasted Mini DX3 J570W (supersonic)', { ...vehicle, launchSite: { altitudeM: 0 } }, j570, OPTS0);
+    const orAp = parseFloat(process.env.OPENROCKET_R7.split('\t').find((f) => f.startsWith('apogee=')).slice(7));
+    const orM = parseFloat(process.env.OPENROCKET_R7.split('\t').find((f) => f.startsWith('maxMach=')).slice(8));
+    check('R7', 'flight is supersonic (M ≥ 1.5) on both tools', r.maxMach >= 1.5 && orM >= 1.5, `Astraea M ${r.maxMach.toFixed(2)}, OpenRocket M ${orM.toFixed(2)}`);
+    const e = r.apogeeAltitude / orAp - 1;
+    check('R7', 'apogee within 10 % of OpenRocket on equal inputs', Math.abs(e) <= 0.1, `${r.apogeeAltitude.toFixed(1)} m vs ${orAp.toFixed(1)} m (${(100 * e).toFixed(1)} %)`);
   }
 
   // R13 — recovery: steady descent under the main canopy vs the analytic terminal
@@ -149,7 +189,9 @@ try {
       finally { idx.setTestEngine(null); }
     };
     const without = await flyAt(base);
-    const withB = await flyAt({ ...base, airbrakes: { refAreaM2: area, levels, machs, cd, schedule, overrideAirframeDrag: true } });
+    const braked = { ...base, airbrakes: { refAreaM2: area, levels, machs, cd, schedule, overrideAirframeDrag: true }, launchSite: { altitudeM: 107 } };
+    const camoesOpts = { launchAltitudeASL: 107, railLength: 12, railElevationDeg: 84, railAzimuthDeg: 133, windSpeedSurface: 0, windAzimuthDeg: 0, mainDeployAltitudeAGL: 300 };
+    const withB = await f0('R10', 'Camoes with scheduled air brakes', braked, motor, camoesOpts);
     check('R10', 'air-brake run reaches touchdown', withB.terminationReason === 'touchdown', withB.terminationReason);
     const dA = withB.apogeeAltitude - without.apogeeAltitude; const dR = camoesRef.with.apogeeAGL - camoesRef.without.apogeeAGL;
     check('R10', 'brakes lower apogee (sanity)', dA < 0, `Δ ${dA.toFixed(1)} m`);
@@ -201,12 +243,8 @@ try {
       const motor = { id: `${key}_tank_motor`, designation: `${key} (RocketPy-sampled)`, manufacturer: 'team', impulseClass: 'X', diameter: Math.min(d - 0.01, 0.15), length: ref.motorLength,
         totalImpulse: impulse, avgThrust: impulse / curve.at(-1).time, maxThrust: Math.max(...curve.map((p) => p.thrust)), burnTime: curve.at(-1).time,
         propellantMass: total - dry, totalMass: total, dryMass: dry, thrustCurve: curve, massTable };
-      const flown = await (async () => {
-        const engine = await core.instantiateEngine(bytes);
-        idx.setTestEngine(async (cmd, args) => engine.call(cmd, args));
-        try { return await bridge.simulateFlight({ ...vehicle, launchSite: { altitudeM: ref.elevation } }, motor, { launchAltitudeASL: ref.elevation, railLength: ref.railLength, railElevationDeg: ref.inclination, railAzimuthDeg: ref.heading, windSpeedSurface: 0, windAzimuthDeg: 0, mainDeployAltitudeAGL: 300 }); }
-        finally { idx.setTestEngine(null); }
-      })();
+      const flown = await f0(c.row, `${key} tank motor`, { ...vehicle, launchSite: { altitudeM: ref.elevation } }, motor,
+        { launchAltitudeASL: ref.elevation, railLength: ref.railLength, railElevationDeg: ref.inclination, railAzimuthDeg: ref.heading, windSpeedSurface: 0, windAzimuthDeg: 0, mainDeployAltitudeAGL: 300 });
       // The engine's own vehicle mass: at liftoff = dry airframe + loaded motor; after burnout = dry airframe + motor dry.
       const tel = flown.telemetry;
       const m0 = tel[0].mass; const mEnd = tel.find((p) => p.time > curve.at(-1).time + 0.5)?.mass;

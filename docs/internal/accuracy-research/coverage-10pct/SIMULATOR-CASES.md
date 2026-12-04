@@ -27,3 +27,9 @@ term by term; neither tool is tuned.
 
 Supersonic (R7, R14) and two-stage (R8) cases need ORKs not in this set;
 they are added in a later frozen list before their first run.
+
+## Addendum (2026-12-04, frozen before its first comparison)
+
+| Case | File | Motor | Rows |
+|---|---|---|---|
+| S8 | `dx3-ballast.ork`: StandardMiniDX3WAvionics + 0.45 kg nose ballast, written by Astraea's ORK exporter (`scripts/diagnostics/make-supersonic-case.mjs`) | AeroTech J570W | R7 (supersonic) |

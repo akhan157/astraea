@@ -3168,7 +3168,10 @@ fn simulate_driver(
         ),
     }];
 
-    let max_sim_time = horizon.unwrap_or(300.0f64);
+    // 3600 s (was 300 s): high flights under small canopies outlasted the old
+    // horizon and ended as "timeout" mid-descent (coverage-10pct F0). A flight
+    // that touched down before 300 s is unchanged.
+    let max_sim_time = horizon.unwrap_or(3600.0f64);
     let mut saw_unsupported = false;
     let mut saw_extrapolated = false;
     let mut touchdown_tau: Option<f64> = None;

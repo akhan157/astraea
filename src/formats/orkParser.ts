@@ -24,6 +24,7 @@ import {
 } from '../core/types';
 import { decodeXmlText, emptyImportLosses, type ImportLosses } from './importLosses';
 import { aggregateVehicleMass } from '../core/mass';
+import { recoveryChutes } from '../sim/parachuteRoles';
 
 export class InvalidOrkFileError extends Error {
   constructor(message: string) {
@@ -779,9 +780,17 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
   // attachment order are refused above rather than changing the geometry.
   const finSet = vehicle.components.find(isFin) as TrapezoidFinSetComponent | EllipticalFinSetComponent | FreeformFinSetComponent | undefined;
 
-  type ElementSpec = { tag: string; kids: string[] };
+  type ElementSpec = { tag: string; kids: string[]; inner?: string[] };
   const specs: ElementSpec[] = [];
   let finHost: ElementSpec | null = null;
+  // OpenRocket only accepts parachutes and mass parts inside a body tube; Astraea
+  // places them from the start of the body tube before them, which is exactly
+  // OpenRocket's top-referenced offset inside that tube.
+  let innerHost: ElementSpec | null = null;
+  const placeInner = (spec: ElementSpec, name: string): void => {
+    if (!innerHost) throw new Error(`OpenRocket export refuses '${name}' ahead of the first body tube; OpenRocket keeps internal parts inside a tube.`);
+    (innerHost.inner ??= []).push(el(spec.tag, undefined, spec.kids.map((k) => '  ' + k), 7));
+  };
 
   for (const comp of vehicle.components) {
     if (comp.type === 'nosecone') {
@@ -806,8 +815,12 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
       if (comp.massOverride !== undefined) kids.push(textEl('overridemass', comp.massOverride, 6));
       const mat = materialXml(comp.materialId, 6);
       if (mat) kids.push(mat);
+      if (comp.isMotorMount === true) {
+        kids.push(el('motormount', undefined, [textEl('ignitionevent', 'automatic', 7), textEl('ignitiondelay', 0, 7), textEl('overhang', 0, 7)], 6));
+      }
       specs.push({ tag: 'bodytube', kids });
       finHost = specs[specs.length - 1];
+      innerHost = finHost;
     } else if (comp.type === 'transition') {
       const kids = [
         textEl('name', comp.name, 6),
@@ -827,10 +840,15 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
         textEl('cd', comp.cd, 6),
         textEl('overridemass', comp.mass, 6),
       ];
+      // Write the event Astraea flies (explicit role, else the list-order rule):
+      // without it OpenRocket opens the chute at the motor's ejection charge.
+      const roles = recoveryChutes(vehicle.components);
+      if (roles.drogue?.id === comp.id) kids.push(textEl('deployevent', 'apogee', 6));
+      else if (roles.main?.id === comp.id) kids.push(textEl('deployevent', 'altitude', 6));
       if (comp.axialOffset !== undefined) kids.push(textEl('axialoffset', comp.axialOffset, 6));
       const mat = materialXml(comp.materialId, 6);
       if (mat) kids.push(mat);
-      specs.push({ tag: 'parachute', kids });
+      placeInner({ tag: 'parachute', kids }, comp.name);
     } else if (comp.type === 'masscomponent') {
       const kids = [
         textEl('name', comp.name, 6),
@@ -840,7 +858,7 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
       if (comp.axialOffset !== undefined) kids.push(textEl('axialoffset', comp.axialOffset, 6));
       const mat = materialXml(comp.materialId, 6);
       if (mat) kids.push(mat);
-      specs.push({ tag: 'masscomponent', kids });
+      placeInner({ tag: 'masscomponent', kids }, comp.name);
     }
     // Fin sets are deferred: the first one nests under the last body tube.
   }
@@ -891,8 +909,9 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
     const finMat = materialXml(finSet.materialId, 8);
     if (finMat) finKids.push(finMat);
     const finTag = finSet.type;
-    finHost.kids.push(el('subcomponents', undefined, [el(finTag, undefined, finKids, 7)], 6));
+    (finHost.inner ??= []).push(el(finTag, undefined, finKids, 7));
   }
+  for (const spec of specs) if (spec.inner?.length) spec.kids.push(el('subcomponents', undefined, spec.inner, 6));
 
   const componentXml = specs.map((s) => el(s.tag, undefined, s.kids, 5));
 
