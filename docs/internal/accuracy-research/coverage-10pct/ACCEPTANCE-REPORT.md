@@ -2,25 +2,18 @@
 
 Branch `accuracy/coverage-10pct`. Nothing is merged, released or deployed.
 
-**Verdict: the goal is not met, and a stop condition has fired.** R14 passes
-after the square-fin drag revision. Five measured airframes still miss their
-apogee thresholds. Transonic axial force (R6) and the freeform/transonic row
-(R16) are still open.
+**Verdict: the goal is not met.** The stop condition on input-limited
+airframes (G69N, Thunder & Lightning) was resolved by the owner's
+Amendment 2, the input-consistency screen; see RESULTS-A2.
 
-Two of the failing airframes cannot pass on their documented inputs:
+Every remaining criterion-2 failure is a located physics gap:
 
-- G69N: the logged acceleration contradicts the documented mass or thrust.
-- Thunder & Lightning: RASAero II misses it by the same amount as Astraea.
+- Adventurer, E and U (transonic fin–body interference);
+- Qu8k and Proteus 6 (supersonic axial force 8–17 % high against CFD).
 
-Neither can be fixed without either revising the acceptance criterion or
-obtaining records that the public sources do not contain. That is the stop
-condition "an acceptance criterion needs revision, or a required reference
-stays unavailable after viable sources are exhausted"; see "Stop condition"
-below.
-
-The only change to the acceptance rules is Amendment 1, the scatter-floor
-bar. It was adopted with the user's approval, before the affected scores were
-read.
+R6 and R16 stay open for the same transonic reason. The acceptance rules
+have changed twice, by Amendments 1 and 2. Both were approved by the owner
+and committed before the quantities they govern were computed.
 
 ## Criterion 1: frozen package
 
@@ -83,7 +76,14 @@ drift. Time to apogee is not scored.
 2. **High-Mach drag.** Qu8k and Proteus 6 use rounded fins and remain about 12 % low on apogee. The S14 comparison covers square fins through Mach 2, with a residual forward axial-force error of 14–17 % against Euler plus friction.
 3. **G69N.** Needs an independent liftoff-mass or static-fire record. The programme requires documented inputs.
 
-## Stop condition (2026-12-04)
+## Stop condition (2026-12-04), resolved by Amendment 2
+
+The input-data search (option 1) found no liftoff-mass, static-fire or
+as-flown records. The owner's fallback (option 2) became Amendment 2. After
+the screen, the counted failures are Adventurer E (15.0 %), Adventurer U
+(13.5 %), Qu8k (−12.2 %) and Proteus 6 (−12.2 %). Eight cells are reported
+as input-inconsistent (RESULTS-A2-input-consistency). The original record
+follows.
 
 Criterion 2 needs every airframe in the frozen benchmark to pass. Two cannot
 pass under the programme's rules:
