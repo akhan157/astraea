@@ -6,7 +6,7 @@ import type { FlightRun } from './contract';
 function flight(mach = 0.5): FlightRun {
   return { summary: { maxMach: { value: mach }, apogee: { value: 2000 } }, physicsOptions: { flightDragSource: 'calibrated', launchSiteTemperatureC: 20 }, manifest: { axialDrag: 'calibrated build-up axial drag (alpha = 0)' } } as unknown as FlightRun;
 }
-const airframes = { subsonic: 8, transonic: 7, supersonic: 5 } as const;
+const airframes = { subsonic: cohortError.subsonic.airframes, transonic: cohortError.transonic.airframes, supersonic: cohortError.supersonic.airframes } as const;
 function line(regime: 'subsonic' | 'transonic' | 'supersonic') {
   const value = cohortError[regime][cohortErrorOption];
   return `Average apogee error ±${(cohortErrorOption === 'maximum' ? Math.ceil(value * 10) / 10 : value).toFixed(1)} % (dev. data, ${airframes[regime]} rockets in this speed range; not a limit)`;

@@ -30,6 +30,7 @@ import { landingAvailability } from '../../application/flightLanding';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { CandidateModelPanel, CandidateResultPanel, CandidateRefusalNotice } from './Candidate';
 import { Note } from '../evidence/studioKit';
+import { flightEvidence } from '../data/evidenceLine';
 
 /** Model chooser rendered as a real control; `<details>` keeps the disclosure semantics. */
 function FlightModelChooser() {
@@ -269,6 +270,7 @@ export function ResultsTable({ run }: { run: FlightRun }) {
       {axialDragText(run.manifest.axialDrag) === undefined
         ? null
         : <AxialDragLine physics={run.physicsOptions} manifest={run.manifest} value={axialDragText(run.manifest.axialDrag) ?? ''} />}
+      <EvidenceLine run={run} />
       <p className="px-3 py-2 text-[11.5px]" style={{ color: C.dim }}>
         Sampled Max-Q uses bounded, rounded display telemetry after decimation.
         {run.sampledMaxQ
@@ -276,6 +278,18 @@ export function ResultsTable({ run }: { run: FlightRun }) {
           : ' Sample timing metadata is unavailable for this stored run.'}
         {' '}These sample statistics provide no continuous-peak magnitude or timing error bound, or structural-load qualification.
       </p>
+    </div>
+  );
+}
+
+/** Criterion 4: which coverage checks back this run's configuration. */
+function EvidenceLine({ run }: { run: FlightRun }) {
+  const e = flightEvidence(run);
+  return (
+    <div data-flight-evidence className="px-3 py-2 text-[11.5px] leading-snug" style={{ color: C.dim }}>
+      {e.checked.length > 0 && <p><span style={{ color: C.muted }}>Checked for this configuration:</span> {e.checked.join('; ')}.</p>}
+      {e.gaps.length > 0 && <p><span style={{ color: C.muted }}>Known gaps:</span> {e.gaps.join('; ')}.</p>}
+      <p><span style={{ color: C.muted }}>Not checked:</span> {e.notChecked.join('; ')}.</p>
     </div>
   );
 }

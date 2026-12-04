@@ -219,6 +219,10 @@ pub fn simulate_flight_with_history(
     models::apply_flight_physics(&mut dto, &physics);
     models::apply_axial_drag(&mut dto, &drag.manifest_text(models::FlightDragScope::Single));
     models::apply_airbrakes(&mut dto, flight_vehicle.airbrakes.as_ref());
+    if let Some(t) = core_motor.mass_table.as_ref() {
+        dto.run_manifest.insert("motorMass".to_string(), serde_json::Value::String(format!(
+            "motor mass and CG from the motor's mass table ({} points; tank motor), not the solid impulse law", t.len())));
+    }
     dto.telemetry = models::flight_telemetry_dto(&result)?;
     if report_moment_arm_history {
         dto.moment_arm_history = Some(crate::moment_arm_history::to_dto(&result, &flight_vehicle)?);
@@ -267,6 +271,10 @@ pub fn flight_summary(
     models::apply_flight_physics(&mut dto, &physics);
     models::apply_axial_drag(&mut dto, &drag.manifest_text(models::FlightDragScope::Single));
     models::apply_airbrakes(&mut dto, flight_vehicle.airbrakes.as_ref());
+    if let Some(t) = core_motor.mass_table.as_ref() {
+        dto.run_manifest.insert("motorMass".to_string(), serde_json::Value::String(format!(
+            "motor mass and CG from the motor's mass table ({} points; tank motor), not the solid impulse law", t.len())));
+    }
     Ok(dto)
 }
 
