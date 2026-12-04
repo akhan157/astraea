@@ -22,6 +22,7 @@ export interface VehicleDto {
   surfaceFinish?: string;
   forceTurbulentFlow?: boolean;
   nozzleExitDiameter?: number;
+  airbrakes?: RocketVehicle['airbrakes'];
 }
 
 export function vehicleDto(vehicle: RocketVehicle): VehicleDto {
@@ -34,6 +35,7 @@ export function vehicleDto(vehicle: RocketVehicle): VehicleDto {
     ...(vehicle.nozzleExitDiameter !== undefined
       ? { nozzleExitDiameter: vehicle.nozzleExitDiameter }
       : {}),
+    ...(vehicle.airbrakes !== undefined ? { airbrakes: vehicle.airbrakes } : {}),
   };
 }
 

@@ -254,6 +254,8 @@ export interface RocketVehicle {
   forceTurbulentFlow?: boolean;
   /** Nozzle exit diameter, meters; absent = no sustainer nozzle. */
   nozzleExitDiameter?: number;
+  /** Air brakes (coverage-10pct R10); absent = none. */
+  airbrakes?: Airbrakes;
   /**
    * Use the declared nozzle exit diameter for the in-flight back-pressure
    * thrust term. `true` = on, for every drag choice. Absent = the drag choice
@@ -280,6 +282,28 @@ export interface RocketVehicle {
  * Launch-site conditions. Altitude is the pad elevation ASL and feeds every
  * flight as the atmosphere's base altitude.
  */
+/**
+ * Air brakes: extra axial drag CD(level, Mach) × refAreaM2 while deployed
+ * (never under a parachute). Exactly one of `schedule` (time since launch s,
+ * level 0..1; closed outside it) or `targetApogeeM` (deploys after burnout in
+ * proportion to the predicted closed-brake overshoot, full open at `bandM`,
+ * default 5 % of the target).
+ */
+export interface Airbrakes {
+  refAreaM2: number;
+  /** Deployment levels of the CD rows, rising from 0 to 1. */
+  levels: number[];
+  /** Mach values of the CD columns, rising. */
+  machs: number[];
+  /** cd[i][j] at levels[i], machs[j]. */
+  cd: number[][];
+  schedule?: [number, number][];
+  targetApogeeM?: number;
+  bandM?: number;
+  /** When deployed, the table CD replaces the airframe drag (whole-vehicle table). */
+  overrideAirframeDrag?: boolean;
+}
+
 export interface LaunchSite {
   /** meters above sea level */
   altitudeM: number;

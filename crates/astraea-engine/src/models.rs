@@ -174,6 +174,40 @@ pub struct FrontendVehicle {
     /// Nozzle exit diameter (m); absent keeps the method default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nozzle_exit_diameter: Option<f64>,
+    /// Air brakes (coverage-10pct R10); absent flies exactly as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub airbrakes: Option<FrontendAirbrakes>,
+}
+
+/// Air brakes on the vehicle: a CD table over deployment level × Mach on its
+/// own reference area, and either a time schedule or a target apogee.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontendAirbrakes {
+    pub ref_area_m2: f64,
+    pub levels: Vec<f64>,
+    pub machs: Vec<f64>,
+    pub cd: Vec<Vec<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<Vec<[f64; 2]>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_apogee_m: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub band_m: Option<f64>,
+    #[serde(default)]
+    pub override_airframe_drag: bool,
+}
+
+fn to_airbrakes(a: &FrontendAirbrakes) -> Result<astraea_core::six_dof::Airbrakes, String> {
+    use astraea_core::six_dof::{AirbrakeMode, Airbrakes};
+    let mode = match (&a.schedule, a.target_apogee_m) {
+        (Some(s), None) => AirbrakeMode::Schedule(s.iter().map(|p| (p[0], p[1])).collect()),
+        (None, Some(t)) => AirbrakeMode::TargetApogee { target_agl_m: t, band_m: a.band_m.unwrap_or(0.05 * t) },
+        _ => return Err("air brakes: give exactly one of a schedule or a target apogee".to_string()),
+    };
+    let ab = Airbrakes { ref_area_m2: a.ref_area_m2, levels: a.levels.clone(), machs: a.machs.clone(), cd: a.cd.clone(), mode, override_airframe: a.override_airframe_drag };
+    ab.validate()?;
+    Ok(ab)
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -1010,6 +1044,7 @@ pub fn prepare_flight_vehicle(
             body_attached_abs_cna: body_abs_cna,
             boattail_lift: astraea_core::six_dof::BoattailLift::Suppressed,
         }),
+        airbrakes: fv.airbrakes.as_ref().map(to_airbrakes).transpose()?,
     })
 }
 
@@ -1673,6 +1708,24 @@ impl ResolvedFlightDrag {
 
 /// R44: write the resolved drag source into the result's model manifest.
 /// `text` comes from the same `ResolvedFlightDrag` that filled the tables.
+/// Coverage-10pct R10: name the air-brake model the run flew, if any.
+pub fn apply_airbrakes(dto: &mut FlightResultDto, ab: Option<&astraea_core::six_dof::Airbrakes>) {
+    let Some(ab) = ab else { return };
+    let mode = match &ab.mode {
+        astraea_core::six_dof::AirbrakeMode::Schedule(p) => format!("time schedule of {} points", p.len()),
+        astraea_core::six_dof::AirbrakeMode::TargetApogee { target_agl_m, band_m } =>
+            format!("apogee controller, target {target_agl_m} m AGL, full open at {band_m} m predicted overshoot (closed while powered or descending)"),
+    };
+    let how = if ab.override_airframe { "replaces the airframe drag while deployed" } else { "adds to the airframe drag while deployed" };
+    dto.run_manifest.insert(
+        "airbrakes".to_string(),
+        serde_json::Value::String(format!(
+            "air brakes: CD table {}×{} (level × Mach) on {} m², {how}; {mode}; never under a canopy",
+            ab.levels.len(), ab.machs.len(), ab.ref_area_m2
+        )),
+    );
+}
+
 pub fn apply_axial_drag(dto: &mut FlightResultDto, text: &str) {
     dto.run_manifest.insert(
         "axialDrag".to_string(),
@@ -2600,6 +2653,7 @@ mod dto_tests {
             surface_finish: None,
             force_turbulent_flow: None,
             nozzle_exit_diameter: None,
+            airbrakes: None,
         };
         let mv = to_mass_vehicle(&fv).unwrap();
         let err = astraea_core::mass::aggregate_mass(&mv).unwrap_err();

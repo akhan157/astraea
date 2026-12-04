@@ -1429,6 +1429,105 @@ pub struct Vehicle {
     /// Published supersonic normal-law inputs. `None` keeps the legacy
     /// fin-only Mach law exactly (all pre-existing fixtures and call sites).
     pub supersonic_normal: Option<SupersonicNormal>,
+    /// Air brakes (coverage-10pct R10). `None` flies exactly as before.
+    pub airbrakes: Option<Airbrakes>,
+}
+
+/// Air brakes: extra axial drag `CD_b(level, Mach) · A_b` added to the airframe
+/// drag while deployed (never under a canopy). The deployment level is either a
+/// time schedule or an apogee-targeting controller.
+#[derive(Clone, Debug)]
+pub struct Airbrakes {
+    /// Reference area the brake CD is defined on, m².
+    pub ref_area_m2: f64,
+    /// Deployment levels (ascending, 0..=1) of the CD table rows.
+    pub levels: Vec<f64>,
+    /// Mach values (ascending) of the CD table columns.
+    pub machs: Vec<f64>,
+    /// `cd[i][j]` at `levels[i]`, `machs[j]`; the table includes the level-0
+    /// row so a closed brake can carry its own residual drag.
+    pub cd: Vec<Vec<f64>>,
+    pub mode: AirbrakeMode,
+    /// When deployed (level > 0) the table CD·A replaces the airframe drag
+    /// instead of adding to it (the table then holds whole-vehicle drag).
+    pub override_airframe: bool,
+}
+
+#[derive(Clone, Debug)]
+pub enum AirbrakeMode {
+    /// `(time since launch s, level)` points, interpolated linearly; level 0
+    /// outside the schedule.
+    Schedule(Vec<(f64, f64)>),
+    /// After burnout, while climbing, deploy in proportion to the predicted
+    /// overshoot of `target_agl_m` (predicted with the brakes closed, vertical
+    /// quadratic-drag coast), full open at `band_m` overshoot.
+    TargetApogee { target_agl_m: f64, band_m: f64 },
+}
+
+fn interp_clamped(xs: &[f64], x: f64) -> (usize, f64) {
+    if xs.len() < 2 || x <= xs[0] { return (0, 0.0); }
+    if x >= xs[xs.len() - 1] { return (xs.len() - 2, 1.0); }
+    let mut i = 0;
+    while x > xs[i + 1] { i += 1; }
+    (i, (x - xs[i]) / (xs[i + 1] - xs[i]))
+}
+
+impl Airbrakes {
+    /// Brake CD at a deployment level and Mach (bilinear, clamped).
+    pub fn cd_at(&self, level: f64, mach: f64) -> f64 {
+        let (i, u) = interp_clamped(&self.levels, level);
+        let (j, w) = interp_clamped(&self.machs, mach);
+        let i1 = (i + 1).min(self.levels.len() - 1);
+        let j1 = (j + 1).min(self.machs.len() - 1);
+        let a = self.cd[i][j] * (1.0 - w) + self.cd[i][j1] * w;
+        let b = self.cd[i1][j] * (1.0 - w) + self.cd[i1][j1] * w;
+        a * (1.0 - u) + b * u
+    }
+
+    /// Deployment level 0..=1 for the current state. `airframe_cd_area` is the
+    /// airframe CD·A (m²) the controller uses to predict the closed-brake coast.
+    pub fn level(&self, t: f64, agl_m: f64, v_up: f64, powered: bool, density: f64, mass: f64, airframe_cd_area: f64) -> f64 {
+        match &self.mode {
+            AirbrakeMode::Schedule(pts) => {
+                if pts.is_empty() || t < pts[0].0 || t > pts[pts.len() - 1].0 { return 0.0; }
+                let ts: Vec<f64> = pts.iter().map(|p| p.0).collect();
+                let (k, u) = interp_clamped(&ts, t);
+                let k1 = (k + 1).min(pts.len() - 1);
+                (pts[k].1 * (1.0 - u) + pts[k1].1 * u).clamp(0.0, 1.0)
+            }
+            AirbrakeMode::TargetApogee { target_agl_m, band_m } => {
+                if powered || !(v_up > 0.0) { return 0.0; }
+                let k = density * airframe_cd_area / (2.0 * mass);
+                let rise = if k > 0.0 { (1.0 + k * v_up * v_up / G0).ln() / (2.0 * k) } else { v_up * v_up / (2.0 * G0) };
+                ((agl_m + rise - target_agl_m) / band_m).clamp(0.0, 1.0)
+            }
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        let ok_axis = |v: &[f64]| v.len() >= 2 && v.windows(2).all(|w| w[1] > w[0]) && v.iter().all(|x| x.is_finite());
+        if !(self.ref_area_m2 > 0.0 && self.ref_area_m2.is_finite()) { return Err("air brakes: reference area must be positive".into()); }
+        if !ok_axis(&self.levels) || self.levels[0] != 0.0 || self.levels[self.levels.len() - 1] != 1.0 {
+            return Err("air brakes: CD table levels must rise strictly from 0 to 1".into());
+        }
+        if !ok_axis(&self.machs) || self.machs[0] < 0.0 { return Err("air brakes: CD table Mach values must rise strictly from ≥ 0".into()); }
+        if self.cd.len() != self.levels.len() || self.cd.iter().any(|r| r.len() != self.machs.len() || r.iter().any(|c| !(c.is_finite() && *c >= 0.0))) {
+            return Err("air brakes: CD table must be levels × Mach, finite and non-negative".into());
+        }
+        match &self.mode {
+            AirbrakeMode::Schedule(p) => {
+                if p.is_empty() || !p.windows(2).all(|w| w[1].0 > w[0].0) || p.iter().any(|x| !(x.0.is_finite() && x.1 >= 0.0 && x.1 <= 1.0)) {
+                    return Err("air brakes: schedule times must rise and levels lie in 0..1".into());
+                }
+            }
+            AirbrakeMode::TargetApogee { target_agl_m, band_m } => {
+                if !(target_agl_m.is_finite() && *target_agl_m > 0.0 && band_m.is_finite() && *band_m > 0.0) {
+                    return Err("air brakes: target apogee and band must be positive".into());
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Vehicle {
@@ -1495,6 +1594,7 @@ pub fn estes_alpha_vehicle() -> Vehicle {
             0.38368032192016116,
         ],
         supersonic_normal: None,
+        airbrakes: None,
     }
 }
 
@@ -2466,7 +2566,15 @@ fn compute_flight_loads_with_terms(
     if !recovery && drag_cd_scale != 1.0 {
         cd *= drag_cd_scale;
     }
-    let drag_axial = q_inf * eff_area * cd;
+    let mut drag_axial = q_inf * eff_area * cd;
+    if let (false, Some(ab)) = (recovery, vehicle.airbrakes.as_ref()) {
+        let v_up = st.v.z;
+        let level = ab.level(t_stage, st.r.z, v_up, powered && thrust > 0.0, density, mass, cd * eff_area);
+        if level > 0.0 {
+            let brake = q_inf * ab.ref_area_m2 * ab.cd_at(level, mach);
+            if ab.override_airframe { drag_axial = brake; } else { drag_axial += brake; }
+        }
+    }
     let (cna_slope, cp, normal_first_moment) = normal_slope_at_mach(mach, vehicle)?;
 
     let incidence_for_validity = if recovery || rail_bound { 0.0 } else { alpha_total_deg };

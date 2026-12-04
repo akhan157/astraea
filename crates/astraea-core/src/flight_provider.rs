@@ -1611,6 +1611,7 @@ mod tests {
             aero_powered_cd: vec![0.5; 25],
             aero_coasting_cd: vec![0.5; 25],
             supersonic_normal: None,
+            airbrakes: None,
         }
     }
 

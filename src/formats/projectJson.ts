@@ -866,8 +866,42 @@ function validateVehicle(value: unknown): RocketVehicle {
     }
     vehicle.flightDragSource = value.flightDragSource;
   }
+  if (value.airbrakes !== undefined) {
+    vehicle.airbrakes = validateAirbrakes(value.airbrakes);
+  }
   verifyUniqueIds(vehicle.components, 'component');
   return vehicle;
+}
+
+/** Air brakes (coverage-10pct R10): structure and finiteness; the engine owns the physics checks. */
+function validateAirbrakes(value: unknown): NonNullable<RocketVehicle['airbrakes']> {
+  if (!isRecord(value)) throw new InvalidProjectError('vehicle.airbrakes must be an object');
+  const nums = (v: unknown, what: string): number[] => {
+    if (!Array.isArray(v) || v.length === 0) throw new InvalidProjectError(`${what} must be a non-empty array`);
+    return v.map((x, i) => requireFinite(x, `${what}[${i}]`));
+  };
+  const levels = nums(value.levels, 'vehicle.airbrakes.levels');
+  const machs = nums(value.machs, 'vehicle.airbrakes.machs');
+  if (!Array.isArray(value.cd) || value.cd.length !== levels.length) throw new InvalidProjectError('vehicle.airbrakes.cd must have one row per level');
+  const cd = value.cd.map((row, i) => {
+    const r = nums(row, `vehicle.airbrakes.cd[${i}]`);
+    if (r.length !== machs.length) throw new InvalidProjectError(`vehicle.airbrakes.cd[${i}] must have one value per Mach`);
+    return r;
+  });
+  const ab: NonNullable<RocketVehicle['airbrakes']> = { refAreaM2: requireNonNegative(value.refAreaM2, 'vehicle.airbrakes.refAreaM2'), levels, machs, cd };
+  if (value.schedule !== undefined) {
+    if (!Array.isArray(value.schedule)) throw new InvalidProjectError('vehicle.airbrakes.schedule must be an array');
+    ab.schedule = value.schedule.map((p, i) => {
+      const pair = nums(p, `vehicle.airbrakes.schedule[${i}]`);
+      if (pair.length !== 2) throw new InvalidProjectError(`vehicle.airbrakes.schedule[${i}] must be [time, level]`);
+      return [pair[0], pair[1]] as [number, number];
+    });
+  }
+  if (value.targetApogeeM !== undefined) ab.targetApogeeM = requireFinite(value.targetApogeeM, 'vehicle.airbrakes.targetApogeeM');
+  if (value.bandM !== undefined) ab.bandM = requireFinite(value.bandM, 'vehicle.airbrakes.bandM');
+  if (value.overrideAirframeDrag !== undefined) ab.overrideAirframeDrag = requireBoolean(value.overrideAirframeDrag, 'vehicle.airbrakes.overrideAirframeDrag');
+  if ((ab.schedule === undefined) === (ab.targetApogeeM === undefined)) throw new InvalidProjectError('vehicle.airbrakes needs exactly one of schedule or targetApogeeM');
+  return ab;
 }
 
 /**

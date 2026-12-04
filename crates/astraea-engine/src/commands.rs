@@ -159,6 +159,7 @@ pub fn simulate_flight_with_history(
     // R42: same resolved inputs the flight used, so the manifest cannot drift.
     models::apply_flight_physics(&mut dto, &physics);
     models::apply_axial_drag(&mut dto, &drag.manifest_text(models::FlightDragScope::Single));
+    models::apply_airbrakes(&mut dto, flight_vehicle.airbrakes.as_ref());
     dto.telemetry = models::flight_telemetry_dto(&result)?;
     if report_moment_arm_history {
         dto.moment_arm_history = Some(crate::moment_arm_history::to_dto(&result, &flight_vehicle)?);
@@ -206,6 +207,7 @@ pub fn flight_summary(
     let mut dto = models::to_flight_dto(&result);
     models::apply_flight_physics(&mut dto, &physics);
     models::apply_axial_drag(&mut dto, &drag.manifest_text(models::FlightDragScope::Single));
+    models::apply_airbrakes(&mut dto, flight_vehicle.airbrakes.as_ref());
     Ok(dto)
 }
 

@@ -164,6 +164,7 @@ pub fn prepare_native_candidate(
         aero_powered_cd: vec![f64::NAN],
         aero_coasting_cd: vec![f64::NAN],
         supersonic_normal: None,
+        airbrakes: None,
     };
     let preparation = astraea_core::flight_provider::CandidatePreparation {
         geometry: adapted.geometry.clone(),
