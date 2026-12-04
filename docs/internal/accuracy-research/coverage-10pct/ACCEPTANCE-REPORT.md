@@ -2,12 +2,25 @@
 
 Branch `accuracy/coverage-10pct`. Nothing is merged, released or deployed.
 
-**Verdict: the goal remains open.** R14 now passes the staged supersonic check
-after revising square-fin drag. Five measured airframes still miss their apogee
-thresholds. Transonic axial force and the freeform/transonic combination row
-remain open. The only change to the
-acceptance rules is Amendment 1, the scatter-floor bar. It was adopted, with
-the user's approval, before the affected scores were read.
+**Verdict: the goal is not met, and a stop condition has fired.** R14 passes
+after the square-fin drag revision. Five measured airframes still miss their
+apogee thresholds. Transonic axial force (R6) and the freeform/transonic row
+(R16) are still open.
+
+Two of the failing airframes cannot pass on their documented inputs:
+
+- G69N: the logged acceleration contradicts the documented mass or thrust.
+- Thunder & Lightning: RASAero II misses it by the same amount as Astraea.
+
+Neither can be fixed without either revising the acceptance criterion or
+obtaining records that the public sources do not contain. That is the stop
+condition "an acceptance criterion needs revision, or a required reference
+stays unavailable after viable sources are exhausted"; see "Stop condition"
+below.
+
+The only change to the acceptance rules is Amendment 1, the scatter-floor
+bar. It was adopted with the user's approval, before the affected scores were
+read.
 
 ## Criterion 1: frozen package
 
@@ -40,7 +53,7 @@ Notes on the failures:
 | R2, R3 freeform and elliptical fins | pass. Equivalent trapezoid: CNα within 3 %, CP within 0.5 % of length (M1) |
 | R4 boattail | pass. S9 is +7.3 % against OpenRocket |
 | R5 ORK overrides | pass. Overrides exact; Emerald Streak and Vulcanite import and fly (M2, M3) |
-| R6 transonic | **fail.** CP passes. With the tunnel's tripped boundary layer (TN D-4013), subsonic CA passes (1.7 % and 7.3 %), but transonic CA reads 22–32 % low (bar 15 %). The miss is the fins' transonic drag peak (RESULTS-C3-arcas-tripped) |
+| R6 transonic | **fail.** Steady Euler (with a sting) reproduces the tunnel's transonic fin rise within 14 % on the fine mesh, so the missing drag is inviscid fin–body interference. A single relief factor on the linear area rule failed its frozen consistency test (K varies 2.3–3.1× across three generic bodies), and nothing entered the engine ([RESULTS-R6-transonic-euler](RESULTS-R6-transonic-euler.md)). CP passes. With the tunnel's tripped boundary layer (TN D-4013), subsonic CA passes (1.7 % and 7.3 %), but transonic CA reads 22–32 % low (bar 15 %). The miss is the fins' transonic drag peak (RESULTS-C3-arcas-tripped) |
 | R7 supersonic | **pass.** Apogee S8 +2.8 %; CP within 2.2 pp of ARCAS; ARCAS CA within 9.7 % of SU2 Euler + friction (frozen record; Astraea high by 8–11 %) |
 | R8 staging | pass. S10 is +3.3 % against OpenRocket; events on the timeline exactly |
 | R9 clusters | pass. Analytic checks; symmetric cluster equals N× single motor |
@@ -66,9 +79,32 @@ drift. Time to apogee is not scored.
 
 ## Open physics leads, in priority order
 
-1. **Transonic fin drag peak.** On ARCAS the measured fin increment near M = 1 is about 3× the method's. This fits the Adventurer overshoot. The nonlinear relief in the transonic area rule needs a reference independent of ARCAS.
+1. **Transonic fin drag peak.** On ARCAS the measured fin increment near M = 1 is about 3× the method's. This fits the Adventurer overshoot. An independent reference now exists: Euler with a sting matches the tunnel rise. One scale factor on the linear area rule is not enough, because the relief depends on where the fins sit relative to the body's contraction. The next step is a generic-geometry sweep large enough to fit a two-parameter correlation and hold some geometries out.
 2. **High-Mach drag.** Qu8k and Proteus 6 use rounded fins and remain about 12 % low on apogee. The S14 comparison covers square fins through Mach 2, with a residual forward axial-force error of 14–17 % against Euler plus friction.
 3. **G69N.** Needs an independent liftoff-mass or static-fire record. The programme requires documented inputs.
+
+## Stop condition (2026-12-04)
+
+Criterion 2 needs every airframe in the frozen benchmark to pass. Two cannot
+pass under the programme's rules:
+
+| Airframe | MAPE / bar | Why no permitted method change can pass it |
+|---|---|---|
+| Mini DX3 Modified G69N (11 flights) | 31.9 % / 16.4 % (D), 35.1 % (E) | The flight accelerometer reads 13.0–13.6 g at burn against 15.5 g modelled. The documented liftoff mass or delivered thrust is wrong, and the data cannot tell which. Fitting either to these flights is forbidden (METRICS §1). |
+| Thunder & Lightning (1 flight) | 11.3 % / 10 % | RASAero II, given the same published inputs, is +11.5 %. Two independent drag models agree, which points to the inputs, not the physics. |
+
+Unblocking needs one of the following owner decisions:
+
+- **Data:** an independent liftoff-mass or static-fire record for G69N, and
+  corrected as-flown inputs for Thunder & Lightning. Public sources searched
+  in earlier rounds did not have them.
+- **Criterion:** for example, excluding airframes whose documented inputs are
+  shown to be inconsistent with their own flight log, or with two
+  independent simulators. A rule like this must be decided before any new
+  scores are read.
+
+The physics leads (transonic fin interference, high-Mach rounded fins) remain
+open whichever option is chosen.
 
 ## Reproduce
 
@@ -84,4 +120,4 @@ node scripts/score-arcas-calibrated.mjs
 node scripts/generate-error-band.mjs
 ```
 
-At this commit, 211 test files and 2385 tests pass.
+At commit `5f75634`, 211 test files and 2385 tests pass. Later commits change only documentation; the engine source is unchanged.
