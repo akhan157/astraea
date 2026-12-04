@@ -2,7 +2,7 @@
 
 Branch `accuracy/coverage-10pct`. Nothing is merged, released or deployed.
 
-**Verdict: the goal is not met in full.** Most of the coverage matrix passes
+**Verdict: the goal is not met in full.** (Updated 2026-12-04: R7 now passes; R6 subsonic passes; R14 now has a supersonic case and fails on apogee.) Most of the coverage matrix passes
 its predeclared checks, and most measured airframes are within 10 %. Five
 airframes, two engineering checks and one combination row remain open. They
 are listed below and have not been hidden or relaxed. The only change to the
@@ -40,15 +40,15 @@ Notes on the failures:
 | R2, R3 freeform and elliptical fins | pass. Equivalent trapezoid: CNα within 3 %, CP within 0.5 % of length (M1) |
 | R4 boattail | pass. S9 is +7.2 % against OpenRocket |
 | R5 ORK overrides | pass. Overrides exact; Emerald Streak and Vulcanite import and fly (M2, M3) |
-| R6 transonic | **fail.** Calibrated CP passes, but ARCAS CA reads 32–42 % low (bar 15 %). Subsonic CA also misses, by 13–21 % |
-| R7 supersonic | apogee pass (S8 −3.4 %); CP within 2.2 pp of ARCAS. **CA against CFD not done** |
+| R6 transonic | **fail.** CP passes. With the tunnel's tripped boundary layer (TN D-4013), subsonic CA passes (1.7 % and 7.3 %), but transonic CA reads 22–32 % low (bar 15 %). The miss is the fins' transonic drag peak (RESULTS-C3-arcas-tripped) |
+| R7 supersonic | **pass.** Apogee S8 −3.4 %; CP within 2.2 pp of ARCAS; CA within 9.7 % of SU2 Euler + friction (frozen record; Astraea high by 8–11 %) |
 | R8 staging | pass. S10 is +3.3 % against OpenRocket; events on the timeline exactly |
 | R9 clusters | pass. Analytic checks; symmetric cluster equals N× single motor |
 | R10 air brakes | pass. Camoes −4.6 % against RocketPy; controller −0.04 % on reachable targets |
 | R11 hybrid | pass. Defiance is +8.5 % against RocketPy. Halcyon replaced: RocketPy's grain ODE hangs |
 | R12 liquid | pass. SEB is +0.7 % against RocketPy. Hedy replaced: it needs CoolProp |
 | R13 dual deploy | pass. Terminal velocity analytic; event altitudes |
-| R14 two-stage supersonic | **not demonstrated.** S11–S13 peak at Mach 1.05–1.37, below their own Mach 1.5 precondition |
+| R14 two-stage supersonic | **fail.** S14 (J570W in the sustainer) reaches Mach 2.05 in OpenRocket and 1.73 in Astraea, but apogee is −17.5 % (bar 10 %). Thrust, mass, events and subsonic CD agree; Astraea's supersonic fin drag on 3 mm square-edged fins is about 75 % above OpenRocket's (RESULTS-R14-S14) |
 | R15 hybrid + air brakes | pass |
 | R16 freeform + transonic | inherits the Adventurer and R6 failures |
 
@@ -66,8 +66,8 @@ drift. Time to apogee is not scored.
 
 ## Open physics leads, in priority order
 
-1. **Transonic and subsonic CA against ARCAS.** This likely shares a cause with the Adventurer overshoot. Fin anchors appear only in TN D-4013 Fig. 1(b), and the reflex lip was omitted.
-2. **Supersonic CA against SU2.** Run it only outside the rocketry programme's timed jobs. It may explain the −12 % on Qu8k and Proteus 6.
+1. **Supersonic fin drag.** Three findings point the same way: the ARCAS CFD (+10 %), S14 (blunt leading edge about 2× the stagnation-pressure estimate), and Qu8k and Proteus 6 flying −12 %. Next: an SU2 reference on the S14 sustainer under a frozen record, then a physics-based leading-edge term that must pass the flight regression rule.
+2. **Transonic fin drag peak.** On ARCAS the measured fin increment near M = 1 is about 3× the method's. This fits the Adventurer overshoot. The transonic area rule explains the mechanism, but its nonlinear relief needs a transonic reference independent of ARCAS.
 3. **G69N.** Needs an independent liftoff-mass or static-fire record. No flight-fitted value may be used.
 
 ## Reproduce
