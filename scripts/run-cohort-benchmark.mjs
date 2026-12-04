@@ -10,6 +10,8 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'vite';
 const argv = process.argv.slice(2).filter((a) => a !== '--');
 const manifestPath = argv[0]; const out = argv.includes('--out') ? argv[argv.indexOf('--out') + 1] : undefined;
+// Diagnostic: --dump <dir> writes each flight's telemetry and run manifest to <dir>/<id>.json.
+const dumpDir = argv.includes('--dump') ? argv[argv.indexOf('--dump') + 1] : undefined;
 const root = resolve(new URL('..', import.meta.url).pathname);
 const server = await createServer({ configFile: join(root, 'vite.config.ts'), root, server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
 try {
@@ -47,6 +49,7 @@ try {
           windSpeedSurface: e.windMs, windAzimuthDeg: 0, mainDeployAltitudeAGL: 300,
         });
       } finally { idx.setTestEngine(null); }
+      if (dumpDir) await writeFile(join(resolve(dumpDir), `${e.id.replace(/[^A-Za-z0-9_-]/g, '_')}.json`), JSON.stringify({ runManifest: r.runManifest, telemetry: r.telemetry.map((p) => ({ t: p.time, mach: p.mach, alt: p.altitude, thrust: p.thrust, drag: p.drag, mass: p.mass, q: p.dynamicPressure, speed: p.speed })) }));
       row.predictedM = r.apogeeAltitude; row.maxMach = r.maxMach ?? null;
       row.errorPct = 100 * (r.apogeeAltitude / e.measuredApogeeM - 1);
       row.aeroPath = String(r.runManifest?.axialDrag ?? '');
