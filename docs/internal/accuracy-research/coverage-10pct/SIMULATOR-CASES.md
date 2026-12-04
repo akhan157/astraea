@@ -73,3 +73,15 @@ supersonic precondition and does not count for R14 (apogee 2350.65 m).
 | S12 | `two-stage-supersonic-light.ork`: S11 with stage overrides sustainer 0.35 kg at 0.45 m, booster 0.25 kg at 0.25 m | J570W → H128W | R14 |
 
 Pass: both tools exceed Mach 1.5 and |Astraea/OpenRocket − 1| ≤ 10 % on apogee.
+
+S12 outcome (first run, OpenRocket): max Mach 1.31, peak AoA 70° (marginal
+stability); misses the supersonic precondition, does not count for R14.
+
+## Addendum 6 (2026-12-04, recorded BEFORE its first run)
+
+| Case | File | Motors | Rows |
+|---|---|---|---|
+| S13 | `two-stage-supersonic-41mm.ork`: S12 with every radius 0.0205 m (41 mm airframe, as the single-stage supersonic S8) | J570W → H128W | R14 |
+
+Pass: both tools exceed Mach 1.5 and |Astraea/OpenRocket − 1| ≤ 10 % on apogee.
+If S13 also misses Mach 1.5, R14 is reported as not demonstrated.
