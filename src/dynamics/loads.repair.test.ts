@@ -356,6 +356,23 @@ describe('loads repair: explicit motor-mount assignment (Round-18 audit §4.5)',
     );
   });
 
+  it('retains a motor across a short aft fin can and the body tube ahead of it, not past a narrower tube', () => {
+    // Nose, 0.60 m body (bore 40 mm), 0.10 m fin can mount (bore 40 mm): a 0.30 m
+    // motor overlaps the can by 0.10 m only, but passes through the body tube.
+    const parts = (bodyBore: number) => ({
+      id: 'retain', name: 'retain', version: '1', author: 't',
+      components: [
+        { id: 'n', name: 'n', type: 'nosecone' as const, materialId: 'cardboard', shape: 'ogive' as const, length: 0.2, baseDiameter: 0.042, wallThickness: 0.001, isHollow: true },
+        { id: 'b', name: 'b', type: 'bodytube' as const, materialId: 'cardboard', length: 0.6, outerDiameter: 0.042, innerDiameter: bodyBore },
+        { id: 'f', name: 'f', type: 'bodytube' as const, materialId: 'cardboard', length: 0.1, outerDiameter: 0.042, innerDiameter: 0.040, isMotorMount: true },
+      ],
+    });
+    const long = { ...MOTOR, length: 0.3, diameter: 0.038 };
+    expect(() => prepareVehicle(parts(0.040), long)).not.toThrow();
+    // A body tube narrower than the motor stops the chain at the fin can.
+    expect(() => prepareVehicle(parts(0.030), long)).toThrow(/not retained by mount 'f'/);
+  });
+
   it('falls back to the aft end without an assigned mount', () => {
     const unflagged = {
       ...PRESET_ESTES_ALPHA,

@@ -932,7 +932,29 @@ pub fn prepare_flight_vehicle(
                     fm.diameter, mount.id
                 ));
             }
-            let overlap = fm.length.min(rec.length);
+            // Retained length: the mount plus the contiguous chain ahead of it
+            // that the motor passes through (mirrors TS `retainedLength`).
+            let mut start = rec.axial_start;
+            if let Some(i) = rollup.components.iter().position(|r| r.id == mount.id) {
+                for r in rollup.components[..i].iter().rev() {
+                    let Some(c) = fv.components.iter().find(|c| c.id == r.id) else { continue };
+                    if !(r.length > 0.0) { continue; }
+                    if c.kind != "bodytube" && c.kind != "transition" {
+                        if c.kind == "nosecone" { break; }
+                        continue;
+                    }
+                    if (r.axial_start + r.length - start).abs() > 1e-9 { break; }
+                    let clear = if c.kind == "bodytube" {
+                        c.inner_diameter.unwrap_or_else(|| (c.outer_diameter.unwrap_or(0.0) - 0.003).max(0.0))
+                    } else {
+                        c.fore_diameter.unwrap_or(0.0).min(c.aft_diameter.unwrap_or(0.0))
+                            - 2.0 * c.wall_thickness.unwrap_or(0.0015)
+                    };
+                    if !(fm.diameter <= clear) { break; }
+                    start = r.axial_start;
+                }
+            }
+            let overlap = fm.length.min(mount_end - start);
             if !(overlap >= 0.5 * fm.length) {
                 return Err(format!(
                     "prepareVehicle: motor length {} m is not retained by mount '{}' (overlap {overlap} m < 50%)",
@@ -2198,6 +2220,25 @@ mod dto_tests {
                 FrontendThrustPoint { time: 1.86, thrust: 0.0 },
             ],
         }
+    }
+
+    /// Mirrors the TS `retains a motor across a short aft fin can` test: the
+    /// retained length runs forward through contiguous parts the motor clears.
+    #[test]
+    fn motor_retention_spans_the_contiguous_chain_ahead_of_the_mount() {
+        let vehicle = |body_bore: f64| -> FrontendVehicle {
+            serde_json::from_value(serde_json::json!({"components": [
+                {"id":"n","name":"n","type":"nosecone","materialId":"cardboard","shape":"ogive","length":0.2,"baseDiameter":0.042,"wallThickness":0.001,"isHollow":true},
+                {"id":"b","name":"b","type":"bodytube","materialId":"cardboard","length":0.6,"outerDiameter":0.042,"innerDiameter":body_bore},
+                {"id":"f","name":"f","type":"bodytube","materialId":"cardboard","length":0.1,"outerDiameter":0.042,"innerDiameter":0.040,"isMotorMount":true}
+            ]})).unwrap()
+        };
+        let mut motor = c6_motor();
+        motor.length = 0.3;
+        motor.diameter = 0.038;
+        assert!(prepare_flight_vehicle(&vehicle(0.040), &motor).is_ok());
+        let err = prepare_flight_vehicle(&vehicle(0.030), &motor).unwrap_err();
+        assert!(err.contains("not retained by mount 'f'"), "{err}");
     }
 
     #[test]

@@ -293,6 +293,40 @@ export function prepareVehicle(
 }
 
 /**
+ * Length available to retain a motor seated at the mount's aft end: the mount
+ * plus the contiguous chain of parts directly ahead of it that the motor can
+ * pass through (body tubes whose bore clears it; transitions whose narrower
+ * end, less twice the wall (1.5 mm when unrecorded), clears it). A motor in a short fin can that runs
+ * forward through the body tube is held by both (coverage-10pct R40 rebuild).
+ * The chain stops at the first part the motor cannot pass or at a gap.
+ */
+function retainedLength(
+  vehicle: RocketVehicle,
+  massRollup: { components: { id: string; axialStart: number; length: number }[] },
+  mountId: string,
+  motorDiameter: number,
+): number {
+  const recs = massRollup.components;
+  const byId = new Map(vehicle.components.map((c) => [c.id, c]));
+  const i = recs.findIndex((r) => r.id === mountId);
+  let start = recs[i].axialStart;
+  const end = recs[i].axialStart + recs[i].length;
+  for (let k = i - 1; k >= 0; k--) {
+    const r = recs[k];
+    const c = byId.get(r.id);
+    if (!c || !(r.length > 0)) continue;
+    if (c.type !== 'bodytube' && c.type !== 'transition') { if (c.type === 'nosecone') break; continue; }
+    if (Math.abs(r.axialStart + r.length - start) > 1e-9) break;
+    const clear = c.type === 'bodytube'
+      ? (c.innerDiameter ?? Math.max(0, c.outerDiameter - 0.003))
+      : Math.min(c.foreDiameter, c.aftDiameter) - 2 * (c.wallThickness ?? 0.0015);
+    if (!(motorDiameter <= clear)) break;
+    start = r.axialStart;
+  }
+  return end - start;
+}
+
+/**
  * Motor aft-end station from the nose (m) with explicit hardware assignment
  * (audit §5.5). Exactly one flagged motor-mount tube may exist: zero mounts
  * select the documented vehicle-aft-end fallback; two or more throw
@@ -329,7 +363,7 @@ function resolveMotorCentroid(
         `prepareVehicle: motor diameter ${motor.diameter} m exceeds mount '${mount.id}' bore ${bore} m`
       );
     }
-    const overlap = Math.min(motor.length, rec.length);
+    const overlap = Math.min(motor.length, retainedLength(vehicle, massRollup, mount.id, motor.diameter));
     if (!(overlap >= 0.5 * motor.length)) {
       throw new Error(
         `prepareVehicle: motor length ${motor.length} m is not retained by mount '${mount.id}' (overlap ${overlap} m < 50%)`
