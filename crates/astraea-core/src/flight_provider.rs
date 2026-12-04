@@ -1631,6 +1631,7 @@ mod tests {
                 crate::six_dof::ThrustPoint { time: 0.9, thrust: 12.0 },
                 crate::six_dof::ThrustPoint { time: 1.0, thrust: 0.0 },
             ],
+            mass_table: None,
         }
     }
 

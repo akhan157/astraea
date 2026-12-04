@@ -23,6 +23,18 @@ export interface MotorSpec {
   totalMass: number;      // kg (wet mass)
   dryMass: number;        // kg (casing and nozzle after burn)
   thrustCurve: ThrustPoint[];
+  /**
+   * Tank motors (hybrid, liquid; coverage-10pct R11/R12): sampled total motor
+   * mass and motor CG measured forward from the motor's aft end. Absent = the
+   * solid law (mass falls with delivered impulse, CG at mid-length).
+   */
+  massTable?: MotorMassPoint[];
+}
+
+export interface MotorMassPoint {
+  time: number;        // s
+  massKg: number;      // total motor mass
+  cgFromAftM: number;  // motor CG forward of its aft end
 }
 
 /**
@@ -263,6 +275,21 @@ export function validateMotorSpec(motor: MotorSpec): void {
   const peak = Math.max(...curve.map((p) => p.thrust));
   if (!(peak <= motor.maxThrust)) {
     throw new Error(`motor validation: ${what} curve peak ${peak} N exceeds maxThrust ${motor.maxThrust} N`);
+  }
+  // Tank-motor mass table (mirrors the engine's validate_motor_spec).
+  if (motor.massTable !== undefined) {
+    const t = motor.massTable;
+    if (!Array.isArray(t) || t.length < 2 || t[0].time !== 0) throw new Error(`motor validation: ${what} mass table needs at least two points starting at t = 0`);
+    t.forEach((p, i) => {
+      if (!(Number.isFinite(p.time) && Number.isFinite(p.massKg) && p.massKg > 0 && Number.isFinite(p.cgFromAftM) && p.cgFromAftM >= 0 && p.cgFromAftM <= motor.length)) {
+        throw new Error(`motor validation: ${what} mass table point ${i} needs finite time, positive mass and a CG inside the motor length`);
+      }
+      if (i > 0 && !(p.time > t[i - 1].time)) throw new Error(`motor validation: ${what} mass table times must strictly increase (point ${i})`);
+    });
+    const tol = 1e-6 * Math.max(motor.totalMass, motor.dryMass);
+    if (Math.abs(t[0].massKg - motor.totalMass) > tol || Math.abs(t[t.length - 1].massKg - motor.dryMass) > tol) {
+      throw new Error(`motor validation: ${what} mass table must start at the loaded mass and end at the dry mass`);
+    }
   }
 }
 

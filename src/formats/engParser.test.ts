@@ -334,3 +334,31 @@ describe('RockSim .rse export round-trip (exportToRse)', () => {
     expect(() => exportToRse(bad)).toThrow(/endpoints must be zero/);
   });
 });
+
+describe('RockSim engine-database .rse (the published ThrustCurve layout)', () => {
+  const db = (type: string, rows: string) => `<engine-database><engine-list><engine code="H99" mfg="Test" dia="38." len="400." initWt="450." propWt="95." Type="${type}"><data>${rows}</data></engine></engine-list></engine-database>`;
+  const ROWS = '<eng-data t="0." f="0." m="95." cg="200."/><eng-data t="0.5" f="150." m="60." cg="210."/><eng-data t="1.5" f="120." m="10." cg="230."/><eng-data t="2." f="0." m="0." cg="240."/>';
+
+  it('imports a solid record from attributes without a mass table', () => {
+    const m = parseRseXml(db('reloadable', ROWS));
+    expect(m.designation).toBe('Test H99');
+    expect(m.diameter).toBeCloseTo(0.038, 12);
+    expect(m.propellantMass).toBeCloseTo(0.095, 12);
+    expect(m.massTable).toBeUndefined();
+  });
+
+  it('turns a hybrid record\'s m and cg samples into the motor mass table (coverage-10pct R11)', () => {
+    const m = parseRseXml(db('hybrid', ROWS));
+    const t = m.massTable!;
+    expect(t[0]).toEqual({ time: 0, massKg: 0.45, cgFromAftM: 0.2 });
+    expect(t[1].massKg).toBeCloseTo(0.355 + 0.06, 12);
+    expect(t[1].cgFromAftM).toBeCloseTo(0.19, 12);
+    expect(t.at(-1)!.massKg).toBeCloseTo(m.dryMass, 12);
+  });
+
+  it('refuses a file with more than one engine', () => {
+    const two = db('hybrid', ROWS).replace('</engine-list>', '<engine code="X"/></engine-list>');
+    expect(() => parseRseXml(two)).toThrow(InvalidRseFileError);
+  });
+});
+

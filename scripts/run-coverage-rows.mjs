@@ -96,5 +96,59 @@ try {
       check('R10', `target-apogee controller reaches ${target} m within 2 %`, Math.abs(e) <= 0.02, `${tgt.apogeeAltitude.toFixed(1)} m (${(100 * e).toFixed(2)} %)`);
     }
   }
+
+  // R11 (hybrid, Defiance) and R12 (liquid, Berkeley SEB): RocketPy 1.13.0 notebook rockets, the motor
+  // sampled from RocketPy's own motor object (thrust, total mass, CG from the nozzle), standard
+  // atmosphere, no wind. Reference: tank_ref.json (private).
+  const tankRef = process.env.TANK_REF ? JSON.parse(await readFile(process.env.TANK_REF, 'utf8')) : null;
+  if (tankRef) {
+    const recon = await server.ssrLoadModule('/src/validation/development/dofproVehicles.ts');
+    // Stations from the nose tip, m. Fins: leading edge station; sweep = root − tip (RocketPy default).
+    const CASES = {
+      defiance: { row: 'R11', r: 0.07, nose: { kind: 'vonkarman', length: 0.563 }, length: 4.947 - 0.0403, tail: { top: 4.947 - 0.1, length: 0.0597, rBottom: 0.064 },
+        fins: { n: 3, root: 0.4, tip: 0.2, span: 0.115, le: 4.947 - 0.175 }, dryMass: 37.211, dryCg: 4.947 - 3.29 },
+      seb: { row: 'R12', r: 0.098, nose: { kind: 'vonkarman', length: 0.7 }, length: 5.69, tail: { top: 5.69 - 0.198, length: 0.198, rBottom: 0.058 },
+        fins: { n: 4, root: 0.355, tip: 0.0803, span: 0.156, le: 5.25 }, dryMass: 63.4, dryCg: 3.23 },
+    };
+    for (const [key, c] of Object.entries(CASES)) {
+      const ref = tankRef[key]; if (!ref) continue;
+      const d = 2 * c.r;
+      const bodyStart = c.nose.length; const bodyLen = c.tail.top - bodyStart;
+      const comps = [
+        { id: `${key}-nose`, name: 'Nose', type: 'nosecone', materialId: 'cardboard', shape: c.nose.kind, length: c.nose.length, baseDiameter: d, wallThickness: 0.002, isHollow: false, massOverride: 1e-6 },
+        { id: `${key}-body`, name: 'Body', type: 'bodytube', materialId: 'cardboard', length: bodyLen, outerDiameter: d, innerDiameter: d - 0.004, massOverride: 1e-6 },
+        { id: `${key}-fins`, name: 'Fins', type: 'trapezoidfinset', materialId: 'cardboard', finCount: c.fins.n, rootChord: c.fins.root, tipChord: c.fins.tip, span: c.fins.span, sweepLength: c.fins.root - c.fins.tip, thickness: 0.005, crossSection: 'rounded', axialOffset: c.fins.le - bodyStart, massOverride: 1e-6 },
+        { id: `${key}-tail`, name: 'Tail', type: 'transition', materialId: 'cardboard', length: c.tail.length, foreDiameter: d, aftDiameter: 2 * c.tail.rBottom, wallThickness: 0.002, isHollow: false, massOverride: 1e-6 },
+      ];
+      const shell = { id: key, name: key, version: '1', author: 'rocketpy-notebook', components: comps };
+      const vehicle = recon.reconcileStageAggregate(shell, { massKg: c.dryMass, cgM: c.dryCg }).vehicle;
+      const m = ref.motor;
+      const burnEnd = m.findLastIndex((p) => p.thrust > 0);
+      const curve = [{ time: 0, thrust: 0 }, ...m.slice(1, burnEnd + 1).map((p) => ({ time: p.t, thrust: p.thrust })), { time: m[burnEnd].t + 1e-3, thrust: 0 }];
+      const massTable = m.map((p) => ({ time: p.t, massKg: p.mass, cgFromAftM: Math.min(Math.max(p.cgFromNozzle, 0), ref.motorLength) }));
+      const total = massTable[0].massKg; const dry = massTable.at(-1).massKg;
+      let impulse = 0; for (let i = 1; i < curve.length; i++) impulse += (curve[i].time - curve[i - 1].time) * (curve[i].thrust + curve[i - 1].thrust) / 2;
+      const motor = { id: `${key}_tank_motor`, designation: `${key} (RocketPy-sampled)`, manufacturer: 'team', impulseClass: 'X', diameter: Math.min(d - 0.01, 0.15), length: ref.motorLength,
+        totalImpulse: impulse, avgThrust: impulse / curve.at(-1).time, maxThrust: Math.max(...curve.map((p) => p.thrust)), burnTime: curve.at(-1).time,
+        propellantMass: total - dry, totalMass: total, dryMass: dry, thrustCurve: curve, massTable };
+      const flown = await (async () => {
+        const engine = await core.instantiateEngine(bytes);
+        idx.setTestEngine(async (cmd, args) => engine.call(cmd, args));
+        try { return await bridge.simulateFlight({ ...vehicle, launchSite: { altitudeM: ref.elevation } }, motor, { launchAltitudeASL: ref.elevation, railLength: ref.railLength, railElevationDeg: ref.inclination, railAzimuthDeg: ref.heading, windSpeedSurface: 0, windAzimuthDeg: 0, mainDeployAltitudeAGL: 300 }); }
+        finally { idx.setTestEngine(null); }
+      })();
+      // The engine's own vehicle mass: at liftoff = dry airframe + loaded motor; after burnout = dry airframe + motor dry.
+      const tel = flown.telemetry;
+      const m0 = tel[0].mass; const mEnd = tel.find((p) => p.time > curve.at(-1).time + 0.5)?.mass;
+      const burned = m0 - mEnd; const expected = total - dry;
+      const massErr = Math.abs(burned - expected) / expected;
+      check(c.row, `${key}: engine mass loss over the burn equals the loaded propellant (≤0.5 %)`, massErr <= 0.005, `${burned.toFixed(3)} kg vs ${expected.toFixed(3)} kg (${(100 * massErr).toFixed(2)} %)`);
+      const cgTravel = Math.max(...massTable.map((p) => p.cgFromAftM)) - Math.min(...massTable.map((p) => p.cgFromAftM));
+      check(c.row, `${key}: motor CG migrates (tank drain)`, cgTravel > 0.05, `${cgTravel.toFixed(3)} m of CG travel`);
+      check(c.row, `${key}: run reaches touchdown`, flown.terminationReason === 'touchdown', flown.terminationReason);
+      const e = flown.apogeeAltitude / ref.apogeeAGL - 1;
+      check(c.row, `${key}: apogee within 10 % of RocketPy on equal inputs`, Math.abs(e) <= 0.1, `${flown.apogeeAltitude.toFixed(1)} m vs ${ref.apogeeAGL.toFixed(1)} m (${(100 * e).toFixed(1)} %), Mach ${(flown.maxMach ?? 0).toFixed(2)} vs ${ref.maxMach.toFixed(2)}`);
+    }
+  }
 } finally { await server.close(); }
 process.exitCode = results.every((r) => r.ok) ? 0 : 1;

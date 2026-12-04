@@ -55,5 +55,8 @@ export function motorDto(motor: MotorSpec): Record<string, unknown> {
     dryMass: motor.dryMass,
     maxThrust: motor.maxThrust,
     thrustCurve: motor.thrustCurve.map((p) => ({ time: p.time, thrust: p.thrust })),
+    ...(motor.massTable !== undefined
+      ? { massTable: motor.massTable.map((p) => ({ time: p.time, massKg: p.massKg, cgFromAftM: p.cgFromAftM })) }
+      : {}),
   };
 }

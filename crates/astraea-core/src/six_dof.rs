@@ -1170,6 +1170,40 @@ pub struct MotorSpec {
     pub dry_mass: f64,       // kg
     pub max_thrust: f64,     // N
     pub thrust_curve: Vec<ThrustPoint>,
+    /// Tank motors (hybrid/liquid, coverage-10pct R11/R12): sampled total motor
+    /// mass (kg) and motor CG measured forward from the motor's aft end (m).
+    /// `None` keeps the solid law (impulse-proportional mass, CG at mid-length).
+    pub mass_table: Option<Vec<MotorMassPoint>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MotorMassPoint {
+    pub time: f64,
+    pub mass: f64,
+    pub cg_from_aft: f64,
+}
+
+/// Linear interpolation in a motor mass table: (mass, cg_from_aft, dmass/dt, dcg/dt),
+/// held at the end values outside the table.
+fn mass_table_at(tbl: &[MotorMassPoint], t: f64) -> (f64, f64, f64, f64) {
+    let n = tbl.len();
+    if t <= tbl[0].time { return (tbl[0].mass, tbl[0].cg_from_aft, 0.0, 0.0); }
+    if t >= tbl[n - 1].time { return (tbl[n - 1].mass, tbl[n - 1].cg_from_aft, 0.0, 0.0); }
+    let mut i = 0;
+    while t > tbl[i + 1].time { i += 1; }
+    let (a, b) = (tbl[i], tbl[i + 1]);
+    let dt = b.time - a.time;
+    let u = (t - a.time) / dt;
+    (a.mass + (b.mass - a.mass) * u, a.cg_from_aft + (b.cg_from_aft - a.cg_from_aft) * u,
+     (b.mass - a.mass) / dt, (b.cg_from_aft - a.cg_from_aft) / dt)
+}
+
+/// Motor CG forward of its aft end (m) and its rate, for either law.
+fn motor_cg_at(motor: &MotorSpec, t: f64) -> (f64, f64) {
+    match motor.mass_table.as_deref() {
+        Some(tbl) => { let (_, cg, _, dcg) = mass_table_at(tbl, t); (cg, dcg) }
+        None => (motor.length / 2.0, 0.0),
+    }
 }
 
 /// Certified Estes C6 record (oracle values from motorDatabase.ts).
@@ -1193,6 +1227,7 @@ pub fn estes_c6_motor() -> MotorSpec {
             ThrustPoint { time: 1.50, thrust: 4.2 },
             ThrustPoint { time: 1.86, thrust: 0.0 },
         ],
+        mass_table: None,
     }
 }
 
@@ -1216,6 +1251,24 @@ pub fn validate_motor_spec(motor: &MotorSpec) -> Result<(), String> {
     }
     if motor.thrust_curve.len() < 2 {
         return Err(format!("motor validation: {} thrust curve needs at least two points", what));
+    }
+    if let Some(tbl) = motor.mass_table.as_deref() {
+        if tbl.len() < 2 || tbl[0].time != 0.0 {
+            return Err(format!("motor validation: {} mass table needs at least two points starting at t = 0", what));
+        }
+        for i in 0..tbl.len() {
+            let p = tbl[i];
+            if !(p.time.is_finite() && p.mass.is_finite() && p.mass > 0.0 && p.cg_from_aft.is_finite() && p.cg_from_aft >= 0.0 && p.cg_from_aft <= motor.length) {
+                return Err(format!("motor validation: {} mass table point {} needs finite time, positive mass and a CG inside the motor length", what, i));
+            }
+            if i > 0 && !(p.time > tbl[i - 1].time) {
+                return Err(format!("motor validation: {} mass table times must strictly increase (point {})", what, i));
+            }
+        }
+        let (first, last) = (tbl[0].mass, tbl[tbl.len() - 1].mass);
+        if (first - motor.total_mass).abs() > 1e-6 * motor.total_mass || (last - motor.dry_mass).abs() > 1e-6 * motor.total_mass.max(motor.dry_mass) {
+            return Err(format!("motor validation: {} mass table must start at the loaded mass and end at the dry mass", what));
+        }
     }
     for i in 0..motor.thrust_curve.len() {
         let p = &motor.thrust_curve[i];
@@ -1309,6 +1362,9 @@ fn motor_mass_flow_at(motor: &MotorSpec, t: f64) -> f64 {
     if !t.is_finite() {
         panic!("motor query: time must be finite");
     }
+    if let Some(tbl) = motor.mass_table.as_deref() {
+        return mass_table_at(tbl, t).2;
+    }
     if !(t >= 0.0) || t >= motor.burn_time {
         return 0.0;
     }
@@ -1319,6 +1375,10 @@ fn motor_mass_flow_at(motor: &MotorSpec, t: f64) -> f64 {
 fn motor_mass_at(motor: &MotorSpec, t: f64) -> (f64, f64) {
     if !t.is_finite() {
         panic!("motor query: time must be finite");
+    }
+    if let Some(tbl) = motor.mass_table.as_deref() {
+        let m = mass_table_at(tbl, t).0;
+        return (m, (m - motor.dry_mass).max(0.0));
     }
     if t <= 0.0 {
         return (motor.total_mass, motor.propellant_mass);
@@ -2338,7 +2398,11 @@ pub(crate) fn stage_mechanics_with_flow(
     let mass = m_dry + m_mot;
     let m_rad = motor.diameter / 2.0;
     let m_len = motor.length;
-    let x_mot = vehicle.motor_aft_station_from_nose - m_len / 2.0;
+    let (mot_cg_from_aft, mot_cg_rate) = motor_cg_at(motor, t_stage);
+    let x_mot = vehicle.motor_aft_station_from_nose - mot_cg_from_aft;
+    // Station of the motor CG moves aft (toward the nose-referenced +x) as the
+    // CG measured forward from the aft end moves forward: dx_mot/dt = -dcg/dt.
+    let x_mot_dot = -mot_cg_rate;
     if let Err(reason) = validate_motor_placement(vehicle.motor_aft_station_from_nose, m_len) {
         panic!("loads assembly: {}", reason);
     }
@@ -2358,9 +2422,9 @@ pub(crate) fn stage_mechanics_with_flow(
 
     let dm_dt = motor_mass_flow_at(motor, t_stage);
     let diyy_mot_c_dt = ((3.0 * m_rad * m_rad + m_len * m_len) / 12.0) * dm_dt;
-    let x_c_dot = (dm_dt * m_dry * (x_mot - x_dry)) / (mass * mass);
+    let x_c_dot = (dm_dt * m_dry * (x_mot - x_dry)) / (mass * mass) + m_mot * x_mot_dot / mass;
     let d_dry_dot = -x_c_dot;
-    let d_mot_dot = -x_c_dot;
+    let d_mot_dot = x_mot_dot - x_c_dot;
     let diyy = diyy_mot_c_dt + 2.0 * m_dry * d_dry * d_dry_dot + dm_dt * d_mot * d_mot + 2.0 * m_mot * d_mot * d_mot_dot;
     let dixx_mot_dt = 0.5 * m_rad * m_rad * dm_dt;
     let inertia_dot_b = Vec3 { x: diyy, y: dixx_mot_dt, z: diyy };

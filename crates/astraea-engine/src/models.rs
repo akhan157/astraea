@@ -229,6 +229,17 @@ pub struct FrontendMotor {
     pub dry_mass: f64,
     pub max_thrust: Option<f64>,
     pub thrust_curve: Vec<FrontendThrustPoint>,
+    /// Tank-motor mass table (coverage-10pct R11/R12); absent = solid law.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mass_table: Option<Vec<FrontendMotorMassPoint>>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontendMotorMassPoint {
+    pub time: f64,
+    pub mass_kg: f64,
+    pub cg_from_aft_m: f64,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -841,6 +852,11 @@ pub(crate) fn to_motor_unvalidated(fm: &FrontendMotor) -> Result<astraea_core::s
                 thrust: p.thrust,
             })
             .collect(),
+        mass_table: fm.mass_table.as_ref().map(|t| {
+            t.iter()
+                .map(|p| astraea_core::six_dof::MotorMassPoint { time: p.time, mass: p.mass_kg, cg_from_aft: p.cg_from_aft_m })
+                .collect()
+        }),
     };
     Ok(motor)
 }
@@ -2272,6 +2288,7 @@ mod dto_tests {
                 FrontendThrustPoint { time: 1.50, thrust: 4.2 },
                 FrontendThrustPoint { time: 1.86, thrust: 0.0 },
             ],
+            mass_table: None,
         }
     }
 

@@ -570,6 +570,7 @@ mod ensemble_chunk_tests {
                 FrontendThrustPoint { time: 0.50, thrust: 4.8 },
                 FrontendThrustPoint { time: 1.86, thrust: 0.0 },
             ],
+            mass_table: None,
         }
     }
 
