@@ -30,6 +30,8 @@ use serde_json::{json, Value};
 struct InputVehicle {
     components: Vec<InputComponent>,
     reynolds_per_meter: Option<f64>,
+    #[serde(default)]
+    force_turbulent_flow: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -223,6 +225,7 @@ fn run(json_text: &str) -> Result<(), String> {
     let InputVehicle {
         components,
         reynolds_per_meter,
+        ..
     } = serde_json::from_str(json_text).map_err(|e| format!("JSON parse error: {e}"))?;
 
     let vehicle = Vehicle {
@@ -293,8 +296,10 @@ fn run(json_text: &str) -> Result<(), String> {
 /// points that have one.
 fn run_calibrated(json_text: &str, re_per_ft: f64, machs: &[f64]) -> Result<(), String> {
     use astraea_core::calibrated::{evaluate, CpMethod, EvalOptions};
-    let InputVehicle { components, .. } = serde_json::from_str(json_text).map_err(|e| format!("JSON parse error: {e}"))?;
-    let vehicle = Vehicle { components: components.into_iter().map(convert_component).collect::<Result<Vec<_>, _>>()?, design_inputs: None };
+    let InputVehicle { components, force_turbulent_flow, .. } = serde_json::from_str(json_text).map_err(|e| format!("JSON parse error: {e}"))?;
+    // TN D-4013 tripped the model (No. 120 grit near the nose and each fin LE) for turbulent flow.
+    let design_inputs = force_turbulent_flow.map(|t| astraea_core::aero::VehicleDesignInputs { force_turbulent_flow: Some(t), ..Default::default() });
+    let vehicle = Vehicle { components: components.into_iter().map(convert_component).collect::<Result<Vec<_>, _>>()?, design_inputs };
     let design = astraea_core::aero_model::design_from_app_vehicle(&vehicle).map_err(|e| e.to_string())?;
     let target = re_per_ft * design.sustainer_length / 12.0;
     let eval = |mach: f64, alt: f64| evaluate(&design, &EvalOptions { mach, alpha_deg: 0.0, method: CpMethod::Barrowman, nozzle_exit_in: None, altitude_ft: Some(alt), site: None }).map_err(|e| e.to_string());

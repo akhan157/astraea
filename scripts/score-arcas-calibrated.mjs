@@ -7,6 +7,9 @@ import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'vite';
+// The tunnel models were tripped (TN D-4013: No. 120 grit near the nose and each fin
+// leading edge), so friction is fully turbulent; --smooth reproduces the first record.
+const TRIPPED = !process.argv.includes('--smooth');
 const root = resolve(new URL('..', import.meta.url).pathname);
 const s = await createServer({ configFile: join(root, 'vite.config.ts'), root, server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
 try {
@@ -23,7 +26,7 @@ try {
     const mine = rows.filter((r) => r[0] === name);
     const machs = [...new Set(mine.map((r) => +r[2]))].filter((m) => m <= 4.0).sort((a, b) => a - b);
     const f = join(tmpdir(), `${name}.json`);
-    await writeFile(f, JSON.stringify({ components: v.components }));
+    await writeFile(f, JSON.stringify({ components: v.components, ...(TRIPPED ? { forceTurbulentFlow: true } : {}) }));
     const res = JSON.parse(execFileSync(bin, ['--calibrated', String(rePerFt), machs.join(','), f]).toString()).calibrated;
     const at = (m) => res.find((r) => Math.abs(r.mach - m) < 1e-9);
     const acc = {};
