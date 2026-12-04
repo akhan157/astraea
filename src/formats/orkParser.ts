@@ -377,8 +377,49 @@ function orkMotorsAndSimulations(xmlText: string): { motors: string[]; simulatio
 }
 
 /** Parses an .ork file and names what the import left behind (see importLosses.ts). */
-export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Promise<{ vehicle: RocketVehicle; losses: ImportLosses }> {
+/** One OpenRocket stage as written in the file (coverage-10pct R8), top stage first. */
+export interface OrkStage {
+  name: string;
+  /** Component ids of this stage, in document order. */
+  componentIds: string[];
+  /** Motor named in this stage's mount for the default (first) configuration. */
+  motor?: { manufacturer: string; designation: string };
+  /** `automatic`, `burnout`, `launch`, … from the stage's mount. */
+  ignitionEvent?: string;
+  ignitionDelayS?: number;
+  /** Separation of this stage from the stage above (`burnout`, `ejection`, …). */
+  separationEvent?: string;
+  separationDelayS?: number;
+}
+
+/** Per-stage facts read directly from the document text (stages are never nested). */
+function orkStageFacts(xml: string): Omit<OrkStage, 'componentIds'>[] {
+  const out: Omit<OrkStage, 'componentIds'>[] = [];
+  const re = /<stage>([\s\S]*?)<\/stage>/g;
+  let m: RegExpExecArray | null;
+  const tag = (block: string, t: string) => block.match(new RegExp(`<${t}>([^<]*)</${t}>`))?.[1]?.trim();
+  while ((m = re.exec(xml)) !== null) {
+    const b = m[1];
+    const head = b.split('<subcomponents>')[0];
+    const motorBlock = b.match(/<motor\b[^>]*>([\s\S]*?)<\/motor>/)?.[1];
+    const ignBlock = b.match(/<ignitionconfiguration\b[^>]*>([\s\S]*?)<\/ignitionconfiguration>/)?.[1];
+    const mount = b.match(/<motormount>([\s\S]*?)<\/motormount>/)?.[1];
+    const sepBlock = head.match(/<separationconfiguration\b[^>]*>([\s\S]*?)<\/separationconfiguration>/)?.[1];
+    const num = (v: string | undefined) => (v === undefined ? undefined : Number(v));
+    out.push({
+      name: tag(head, 'name') ?? `Stage ${out.length + 1}`,
+      ...(motorBlock ? { motor: { manufacturer: tag(motorBlock, 'manufacturer') ?? '', designation: tag(motorBlock, 'designation') ?? '' } } : {}),
+      ...(ignBlock ?? mount ? { ignitionEvent: tag(ignBlock ?? mount!, 'ignitionevent'), ignitionDelayS: num(tag(ignBlock ?? mount!, 'ignitiondelay')) } : {}),
+      ...((sepBlock ?? head).includes('<separationevent>') ? { separationEvent: tag(sepBlock ?? head, 'separationevent'), separationDelayS: num(tag(sepBlock ?? head, 'separationdelay')) } : {}),
+    });
+  }
+  return out;
+}
+
+export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Promise<{ vehicle: RocketVehicle; losses: ImportLosses; stages: OrkStage[] }> {
   const losses = emptyImportLosses();
+  let currentStage = -1;
+  const stageOf: Record<string, number> = {};
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(data);
@@ -464,7 +505,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
       const { tag: key, plain: sub } = orderedNodeToLegacy(rawEntry as Record<string, unknown>);
       const name = (sub.name as string) || key;
       const id = `ork-${key}-${Math.random().toString(36).substring(2, 9)}`;
-      if (key === 'stage') losses.mergedStages.push(name);
+      if (key === 'stage') { losses.mergedStages.push(name); currentStage = losses.mergedStages.length - 1; }
       else if (ORK_CONTAINERS.has(key)) losses.sideAssemblies.push(name);
       else if (!ORK_READ.has(key) && !key.endsWith('finset')) losses.skippedParts.push({ kind: key, name });
 
@@ -503,7 +544,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           materialId: resolveMaterialId(sub, 'cardboard'),
           massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
         };
-        components.push(nose);
+        components.push(nose); stageOf[nose.id] = Math.max(0, currentStage);
       } else if (key === 'bodytube') {
         const length = parseNum(sub.length, 0.4);
         const radius = parseNum(sub.radius, 0.025);
@@ -519,7 +560,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           materialId: resolveMaterialId(sub, 'cardboard'),
           massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
         };
-        components.push(tube);
+        components.push(tube); stageOf[tube.id] = Math.max(0, currentStage);
 
         if (sub.subcomponents) {
           traverseSubcomponents(sub.subcomponents, {
@@ -546,7 +587,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           materialId: resolveMaterialId(sub, 'cardboard'),
           massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
         };
-        components.push(transition);
+        components.push(transition); stageOf[transition.id] = Math.max(0, currentStage);
       } else if (key === 'trapezoidfinset') {
         const finCount = Math.round(parseNum(sub.fincount, 3));
         const rootChord = parseNum(sub.rootchord, 0.08);
@@ -577,7 +618,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           materialId: resolveMaterialId(sub, 'balsa'),
           massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
         };
-        components.push(fins);
+        components.push(fins); stageOf[fins.id] = Math.max(0, currentStage);
       } else if (key === 'ellipticalfinset') {
         const finCount = Math.round(parseNum(sub.fincount, 3));
         const rootChord = parseNum(sub.rootchord, 0.08);
@@ -598,7 +639,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           materialId: resolveMaterialId(sub, 'balsa'),
           massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
         };
-        components.push(fins);
+        components.push(fins); stageOf[fins.id] = Math.max(0, currentStage);
       } else if (key === 'freeformfinset') {
         if (parseNum(sub.cant, 0) !== 0) {
           throw new InvalidOrkFileError(`Fin set '${name}' is canted; import refused rather than flying it uncanted.`);
@@ -625,7 +666,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           materialId: resolveMaterialId(sub, 'balsa'),
           massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
         };
-        components.push(fins);
+        components.push(fins); stageOf[fins.id] = Math.max(0, currentStage);
       } else if (key === 'parachute') {
         const diameter = parseNum(sub.diameter, 0.3);
         const cd = parseNum(sub.cd, 0.8);
@@ -651,7 +692,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           const alt = parseNum(sub.deployaltitude, NaN);
           if (Number.isFinite(alt)) losses.defaulted.push(`Parachute “${parachute.name}” deploys at ${alt} m in the file; Astraea opens the main at the flight's main-deployment altitude setting.`);
         }
-        components.push(parachute);
+        components.push(parachute); stageOf[parachute.id] = Math.max(0, currentStage);
       } else if (key === 'masscomponent') {
         const mass = parseNum(sub.overridemass ?? sub.mass, 0.015);
         const length = parseNum(sub.length, 0.03);
@@ -665,7 +706,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           axialOffset: sub.axialoffset !== undefined ? Math.max(0, parseNum(sub.axialoffset, 0)) : 0.05,
           materialId: resolveMaterialId(sub, 'cardboard'),
         };
-        components.push(massComp);
+        components.push(massComp); stageOf[massComp.id] = Math.max(0, currentStage);
       }
 
       // Subcomponents under stages, etc.
@@ -677,11 +718,11 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         components[groupStart] = { ...components[groupStart], cgOverride: ownCg } as RocketComponent;
       }
       if (groupMass !== undefined || groupCg !== undefined) {
-        groupOverrides.push({ name, ids: components.slice(groupStart).map((c) => c.id), massKg: groupMass, cgM: groupCg, subcomponentMass: sub.overridesubcomponentsmass === true || isAssembly });
+        groupOverrides.push({ name, ids: components.slice(groupStart).map((c) => c.id), massKg: groupMass, cgM: groupCg, subcomponentMass: sub.overridesubcomponentsmass === true || isAssembly, stage: currentStage });
       }
     }
   }
-  const groupOverrides: { name: string; ids: string[]; massKg?: number; cgM?: number; subcomponentMass: boolean }[] = [];
+  const groupOverrides: { name: string; ids: string[]; massKg?: number; cgM?: number; subcomponentMass: boolean; stage: number }[] = [];
 
   // Start traversal from stage or rocket root
   if (rocketParts) {
@@ -693,7 +734,12 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
   }
   // Innermost groups were pushed first, so applying in push order lets an
   // outer override see the inner correction mass among its members.
-  for (const g of groupOverrides) applyGroupOverride(components, g, losses);
+  for (const g of groupOverrides) {
+    const before = components.length;
+    applyGroupOverride(components, g, losses);
+    for (const c of components.slice(before)) stageOf[c.id] = g.stage;
+  }
+  for (const c of components) if (stageOf[c.id] === undefined) stageOf[c.id] = Math.max(0, currentStage);
 
   return {
     vehicle: {
@@ -705,6 +751,14 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
       components,
     },
     losses,
+    stages: (() => {
+      const facts = orkStageFacts(xmlText);
+      const n = Math.max(facts.length, 1);
+      return Array.from({ length: n }, (_, k) => ({
+        ...(facts[k] ?? { name: 'Stage 1' }),
+        componentIds: components.filter((c) => (stageOf[c.id] ?? 0) === k).map((c) => c.id),
+      }));
+    })(),
   };
 }
 

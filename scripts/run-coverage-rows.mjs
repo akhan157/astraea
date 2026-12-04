@@ -28,8 +28,10 @@ try {
    * balance, trapezoidal on the recorded samples); the manifest names the drag model;
    * a JSON round trip of the inputs reproduces the apogee bit for bit.
    */
-  const f0 = async (row, label, vehicle, motor, options, result) => {
-    const r = result ?? await flyWith(vehicle, motor, options);
+  const f0 = async (row, label, vehicle, motor, options, result, custom) => {
+    const fly1 = custom?.fly ?? (() => flyWith(vehicle, motor, options));
+    const thrustOf = custom?.thrust ?? ((t) => thrustAt(motor, t));
+    const r = result ?? await fly1();
     const t = r.telemetry.filter((p) => p.time <= r.apogeeTime);
     let lhs = 0, wT = 0, wD = 0;
     for (let i = 1; i < t.length; i++) {
@@ -46,7 +48,7 @@ try {
         const tc = a.time + (u0 + u1) / 2 * dt, um = (u0 + u1) / 2;
         const v = va + (vb - va) * um;
         const ca = Math.cos((a.angleOfAttackDeg + (b.angleOfAttackDeg - a.angleOfAttackDeg) * um) * Math.PI / 180);
-        wT += (dt / n) * thrustAt(motor, tc) * v * ca;
+        wT += (dt / n) * thrustOf(tc) * v * ca;
         // Drag power ½ρ·u³·CD·A from linearly interpolated airspeed, density and CD·A
         // (drag power grows ~u³, so interpolating it directly is biased in a fast burn).
         const cda = (p) => (p.dynamicPressure > 0 ? p.drag / p.dynamicPressure : 0);
@@ -58,7 +60,7 @@ try {
       }
     }
     const resid = Math.abs(lhs - wT - wD) / wT;
-    const again = await flyWith(JSON.parse(JSON.stringify(vehicle)), JSON.parse(JSON.stringify(motor)), JSON.parse(JSON.stringify(options)));
+    const again = custom?.fly ? await custom.fly(true) : await flyWith(JSON.parse(JSON.stringify(vehicle)), JSON.parse(JSON.stringify(motor)), JSON.parse(JSON.stringify(options)));
     const named = typeof r.runManifest?.axialDrag === 'string' && r.runManifest.axialDrag.length > 0;
     const ok = r.terminationReason === 'touchdown' && resid <= 0.01 && named && again.apogeeAltitude === r.apogeeAltitude;
     check(row, `F0 ${label}`, ok, `touchdown ${r.terminationReason === 'touchdown'}${r.terminationReason === 'touchdown' ? '' : ` (${r.terminationReason}, t ${r.flightTime?.toFixed?.(1)} s, last alt ${r.telemetry.at(-1).altitude.toFixed(0)} m)`}; energy residual ${(100 * resid).toFixed(2)} % of thrust work; model named ${named}; reproduced ${again.apogeeAltitude === r.apogeeAltitude}`);
@@ -146,6 +148,35 @@ try {
     const orAp = parseFloat(process.env.OPENROCKET_R4.split('\t').find((f) => f.startsWith('apogee=')).slice(7));
     const e = r.apogeeAltitude / orAp - 1;
     check('R4', 'apogee within 10 % of OpenRocket on equal inputs', Math.abs(e) <= 0.1, `${r.apogeeAltitude.toFixed(1)} m vs ${orAp.toFixed(1)} m (${(100 * e).toFixed(1)} %)`);
+  }
+
+  // R8 — serial two-stage (case S10, recorded before its first run): staged import
+  // (`stagedFromOrk`) and the production engine's staged flight.
+  if (process.env.R8_ORK && process.env.OPENROCKET_R8 && process.env.MOTOR_ROOT) {
+    const staging = await server.ssrLoadModule('/src/application/staging.ts');
+    const prog = await server.ssrLoadModule('/src/validation/programme/programme.ts');
+    const h128 = (await server.ssrLoadModule('/src/validation/miniDx3/motors.ts')).H128W;
+    const g138 = await prog.loadMotor(process.env.MOTOR_ROOT, 'G138T');
+    const { vehicle, stages } = await ork.parseOrkFileWithReport(new Uint8Array(await readFile(process.env.R8_ORK)));
+    const flight = staging.stagedFromOrk({ ...vehicle, launchSite: { altitudeM: 0 } }, stages, [g138, h128]);
+    const flyStaged = async (clone) => {
+      const engine = await core.instantiateEngine(bytes);
+      idx.setTestEngine(async (cmd, args) => engine.call(cmd, args));
+      try { return await bridge.simulateStagedFlight(clone ? JSON.parse(JSON.stringify(flight)) : flight, OPTS0); } finally { idx.setTestEngine(null); }
+    };
+    // Timeline thrust: booster on [0, burnout), sustainer from the same instant (delays 0 in S10).
+    const tb = h128.burnTime;
+    const r = await f0('R8', 'two-stage H128W → G138T', null, null, null, undefined, { fly: flyStaged, thrust: (t) => (t < tb ? thrustAt(h128, t) : thrustAt(g138, t - tb)) });
+    const sep = r.events.find((e) => /separation/i.test(e.name)); const ign = r.events.find((e) => /Stage 2 ignition/i.test(e.name));
+    check('R8', 'staged run reaches touchdown', r.terminationReason === 'touchdown', r.terminationReason);
+    check('R8', 'separation and sustainer ignition at the booster burnout', !!sep && !!ign && Math.abs(sep.time - h128.burnTime) < 1e-9 && Math.abs(ign.time - h128.burnTime) < 1e-9,
+      sep && ign ? `separation ${sep.time.toFixed(3)} s, ignition ${ign.time.toFixed(3)} s, booster burnout ${h128.burnTime.toFixed(3)} s` : r.events.map((e) => e.name).join(', '));
+    const m0 = r.telemetry[0].mass; const expect = 0.9 + 0.35 + h128.totalMass + g138.totalMass;
+    check('R8', 'launch mass = both stages + both loaded motors', Math.abs(m0 - expect) < 2e-3, `${m0.toFixed(4)} kg vs ${expect.toFixed(4)} kg`);
+    check('R8', 'manifest names staging and each stage\'s drag', typeof r.runManifest.staging === 'string' && /stage 2:/.test(r.runManifest.axialDrag), (r.runManifest.staging ?? '').slice(0, 60));
+    const orAp = parseFloat(process.env.OPENROCKET_R8.split('\t').find((f) => f.startsWith('apogee=')).slice(7));
+    const e = r.apogeeAltitude / orAp - 1;
+    check('R8', 'apogee within 10 % of OpenRocket on equal inputs', Math.abs(e) <= 0.1, `${r.apogeeAltitude.toFixed(1)} m vs ${orAp.toFixed(1)} m (${(100 * e).toFixed(1)} %), max Mach ${r.maxMach.toFixed(2)}`);
   }
 
   // R13 — recovery: steady descent under the main canopy vs the analytic terminal

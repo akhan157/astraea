@@ -1,0 +1,97 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import JSZip from 'jszip';
+import { instantiateEngine, type EngineInstance } from '../engine/core';
+import { setTestEngine, type EngineInvoke } from '../engine/index';
+import { simulateFlight, simulateStagedFlight } from '../tauri/bridge';
+import { parseOrkFileWithReport } from '../formats/orkParser';
+import { aggregateVehicleMass } from '../core/mass';
+import { CERTIFIED_MOTORS } from '../propulsion/motorDatabase';
+import { stagedFromOrk } from './staging';
+
+/** Minimal two-stage ORK: sustainer (nose + tube + fins + chute) over a booster (tube + fins). */
+const TWO_STAGE = `<?xml version='1.0' encoding='utf-8'?>
+<openrocket version="1.10"><rocket><name>Two-stage test</name><subcomponents>
+<stage><name>Sustainer</name><overridemass>0.9</overridemass><overridesubcomponentsmass>true</overridesubcomponentsmass><overridecg>0.45</overridecg><overridesubcomponentscg>true</overridesubcomponentscg><subcomponents>
+<nosecone><name>Nose</name><length>0.2</length><thickness>0.002</thickness><shape>ogive</shape><aftradius>0.0275</aftradius></nosecone>
+<bodytube><name>Sustainer body</name><length>0.8</length><thickness>0.0015</thickness><radius>0.0275</radius>
+<motormount><ignitionevent>automatic</ignitionevent><ignitiondelay>0.0</ignitiondelay><overhang>0.0</overhang><motor configid="a"><manufacturer>Estes</manufacturer><designation>C6</designation></motor><ignitionconfiguration configid="a"><ignitionevent>burnout</ignitionevent><ignitiondelay>0.5</ignitiondelay></ignitionconfiguration></motormount>
+<subcomponents><parachute><name>Chute</name><overridemass>0.02</overridemass><cd>0.8</cd><deployevent>apogee</deployevent><diameter>0.6</diameter></parachute>
+<trapezoidfinset><name>Sustainer fins</name><fincount>3</fincount><axialoffset method="bottom">0.0</axialoffset><thickness>0.003</thickness><crosssection>square</crosssection><rootchord>0.12</rootchord><tipchord>0.05</tipchord><sweeplength>0.06</sweeplength><height>0.07</height></trapezoidfinset></subcomponents></bodytube>
+</subcomponents></stage>
+<stage><name>Booster</name><overridemass>0.35</overridemass><overridesubcomponentsmass>true</overridesubcomponentsmass><overridecg>0.17</overridecg><overridesubcomponentscg>true</overridesubcomponentscg>
+<separationevent>burnout</separationevent><separationdelay>0.2</separationdelay><subcomponents>
+<bodytube><name>Booster body</name><length>0.35</length><thickness>0.0015</thickness><radius>0.0275</radius>
+<motormount><ignitionevent>automatic</ignitionevent><ignitiondelay>0.0</ignitiondelay><overhang>0.0</overhang><motor configid="a"><manufacturer>AeroTech</manufacturer><designation>H128W</designation></motor></motormount>
+<subcomponents><trapezoidfinset><name>Booster fins</name><fincount>4</fincount><axialoffset method="bottom">0.0</axialoffset><thickness>0.003</thickness><crosssection>square</crosssection><rootchord>0.12</rootchord><tipchord>0.06</tipchord><sweeplength>0.06</sweeplength><height>0.08</height></trapezoidfinset></subcomponents></bodytube>
+</subcomponents></stage>
+</subcomponents></rocket></openrocket>`;
+
+async function load() {
+  const zip = new JSZip();
+  zip.file('rocket.ork', TWO_STAGE);
+  return parseOrkFileWithReport(await zip.generateAsync({ type: 'uint8array' }));
+}
+
+let engine: EngineInstance;
+beforeAll(async () => {
+  engine = await instantiateEngine(readFileSync(fileURLToPath(new URL('../engine/astraea_engine.wasm', import.meta.url))));
+  setTestEngine((async (cmd: string, args?: Record<string, unknown>) => engine.call(cmd, args)) as EngineInvoke);
+});
+afterAll(() => setTestEngine(null));
+
+describe('serial staging from an ORK (coverage-10pct R8)', () => {
+  const booster = CERTIFIED_MOTORS.aerotech_h128w;
+  const sustainer = CERTIFIED_MOTORS.estes_c6;
+
+  it('reads the stages, their motors and their events', async () => {
+    const { stages } = await load();
+    expect(stages.map((s) => s.name)).toEqual(['Sustainer', 'Booster']);
+    expect(stages[0].motor?.designation).toBe('C6');
+    expect(stages[0]).toMatchObject({ ignitionEvent: 'burnout', ignitionDelayS: 0.5 });
+    expect(stages[1]).toMatchObject({ separationEvent: 'burnout', separationDelayS: 0.2 });
+  });
+
+  it('builds the stack, then the sustainer alone, keeping every mass at its station', async () => {
+    const { vehicle, stages } = await load();
+    const [s1, s2] = stagedFromOrk(vehicle, stages, [sustainer, booster]);
+    expect(s1.motor).toBe(booster);
+    expect(s2.motor).toBe(sustainer);
+    expect(s1).toMatchObject({ ignitionDelayS: 0, separationDelayS: 0.2 });
+    expect(s2).toMatchObject({ ignitionDelayS: 0.5 });
+    const m1 = aggregateVehicleMass(s1.vehicle);
+    expect(m1.totalMass).toBeCloseTo(0.9 + 0.35 + sustainer.totalMass, 9);
+    const m2 = aggregateVehicleMass(s2.vehicle);
+    expect(m2.totalMass).toBeCloseTo(0.9, 9);
+    expect(m2.cg).toBeCloseTo(0.45, 9);
+    expect(s2.vehicle.components.some((c) => c.name === 'Booster body')).toBe(false);
+  });
+
+  it('refuses an unmodelled separation event', async () => {
+    const { vehicle, stages } = await load();
+    const odd = stages.map((s, i) => (i === 1 ? { ...s, separationEvent: 'altitude' } : s));
+    expect(() => stagedFromOrk(vehicle, odd, [sustainer, booster])).toThrow(/not modelled/);
+  });
+
+  it('flies the stages in the production engine with separation and ignition on the timeline', async () => {
+    const { vehicle, stages } = await load();
+    const flight = stagedFromOrk({ ...vehicle, launchSite: { altitudeM: 0 } }, stages, [sustainer, booster]);
+    const r = await simulateStagedFlight(flight, { railLength: 1.83, railElevationDeg: 88, windSpeedSurface: 0 });
+    const sep = r.events.find((e) => e.name === 'Stage 1 separation');
+    const ign = r.events.find((e) => e.name === 'Stage 2 ignition');
+    expect(sep?.time).toBeCloseTo(booster.burnTime + 0.2, 9);
+    expect(ign?.time).toBeCloseTo(booster.burnTime + 0.2 + 0.5, 9);
+    expect(r.terminationReason).toBe('touchdown');
+    expect((r.runManifest as unknown as Record<string, string>).staging).toMatch(/2 serial stages/);
+  });
+
+  it('a one-stage staged flight is the ordinary flight, bit for bit', async () => {
+    const { vehicle, stages } = await load();
+    const [, s2] = stagedFromOrk({ ...vehicle, launchSite: { altitudeM: 0 } }, stages, [sustainer, booster]);
+    const opts = { railLength: 1.83, railElevationDeg: 88, windSpeedSurface: 0 };
+    const one = await simulateStagedFlight([{ vehicle: s2.vehicle, motor: sustainer }], opts);
+    const plain = await simulateFlight(s2.vehicle, sustainer, opts);
+    expect(one.apogeeAltitude).toBe(plain.apogeeAltitude);
+  });
+});

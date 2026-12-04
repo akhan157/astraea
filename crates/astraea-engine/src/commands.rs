@@ -122,6 +122,65 @@ pub fn evidence_calibrated_tables(
     Ok(tables.map(|tables| (tables, text)))
 }
 
+/// One stage of a serial staged flight on the wire (coverage-10pct R8).
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontendStage {
+    pub vehicle: FrontendVehicle,
+    pub motor: FrontendMotor,
+    #[serde(default)]
+    pub ignition_delay_s: f64,
+    #[serde(default)]
+    pub separation_delay_s: f64,
+}
+
+/// Serial staged flight: each stage's vehicle is prepared and given its drag
+/// tables exactly as a single-stage flight would be (calibrated tables from a
+/// staged legacy baseline pass, then flown), and the run manifest names the
+/// drag source of every stage.
+pub fn simulate_staged_flight(stages: Vec<FrontendStage>, options: FlightOptionsDto) -> Result<FlightResultDto, String> {
+    if stages.is_empty() { return Err("simulateStagedFlight: at least one stage is required".to_string()); }
+    let mut core_options = opts(&options);
+    core_options.record_telemetry = true;
+    let physics = astraea_core::six_dof::flight_physics_inputs(&core_options)?;
+    let mut specs = Vec::with_capacity(stages.len());
+    let mut drags = Vec::with_capacity(stages.len());
+    for st in &stages {
+        models::validate_nozzle_geometry(&st.vehicle, &options)?;
+        let vehicle = models::prepare_flight_vehicle(&st.vehicle, &st.motor)?;
+        let motor = models::to_motor(&st.motor)?;
+        drags.push(models::resolve_flight_drag(&st.vehicle, &options, &physics)?);
+        specs.push(astraea_core::six_dof::StageSpec { vehicle, motor, ignition_delay_s: st.ignition_delay_s, separation_delay_s: st.separation_delay_s });
+    }
+    if drags.iter().any(|d| matches!(d, models::ResolvedFlightDrag::Calibrated { .. })) {
+        let mut pass1_options = core_options.clone();
+        pass1_options.record_moment_arm_history = false;
+        let pass1 = astraea_core::six_dof::simulate_staged_flight(&specs, &pass1_options).map_err(|e| {
+            format!("simulateStagedFlight: calibrated axial drag needs a baseline ascent pass and it failed ({e}); no flight was run")
+        })?;
+        for (k, drag) in drags.iter().enumerate() {
+            if let (Some((mut powered, mut coasting)), models::ResolvedFlightDrag::Calibrated { design, .. }) = (drag.tables(&pass1, pass1.burnout_time)?, drag) {
+                let ratio = design.max_diameter * 0.0254 / specs[k].vehicle.ref_diameter;
+                for cd in powered.iter_mut().chain(coasting.iter_mut()) { *cd *= ratio * ratio; }
+                specs[k].vehicle.aero_powered_cd = powered;
+                specs[k].vehicle.aero_coasting_cd = coasting;
+            }
+        }
+    }
+    let result = astraea_core::six_dof::simulate_staged_flight(&specs, &core_options)?;
+    let mut dto = models::to_flight_dto(&result);
+    models::apply_flight_physics(&mut dto, &physics);
+    let texts: Vec<String> = drags.iter().enumerate().map(|(k, d)| format!("stage {}: {}", k + 1, d.manifest_text(models::FlightDragScope::Single))).collect();
+    models::apply_axial_drag(&mut dto, &texts.join(" | "));
+    dto.run_manifest.insert("staging".to_string(), serde_json::Value::String(format!(
+        "{} serial stages; each stage flies its own vehicle (mass, CG, aero tables, canopies) and motor on stage-local motor time; the rigid state carries through separation; delays (ignition, separation) s: {}",
+        stages.len(),
+        stages.iter().map(|s| format!("({}, {})", s.ignition_delay_s, s.separation_delay_s)).collect::<Vec<_>>().join(", ")
+    )));
+    dto.telemetry = models::flight_telemetry_dto(&result)?;
+    Ok(dto)
+}
+
 pub fn simulate_flight(
     vehicle: FrontendVehicle,
     motor: FrontendMotor,

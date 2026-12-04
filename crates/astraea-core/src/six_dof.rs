@@ -2940,6 +2940,125 @@ pub fn simulate_flight(
     simulate_flight_with_evaluator(vehicle, motor, options, &evaluator)
 }
 
+/// One stage of a serial multi-stage flight (coverage-10pct R8). `vehicle` is
+/// the vehicle that flies while this stage is active: for the first stage the
+/// whole stack (its dry mass carries the upper stages' dry mass and their
+/// unburned motors), for the last stage the sustainer alone.
+#[derive(Clone, Debug)]
+pub struct StageSpec {
+    pub vehicle: Vehicle,
+    pub motor: MotorSpec,
+    /// From this stage becoming active to its motor's ignition, s.
+    pub ignition_delay_s: f64,
+    /// From this stage's burnout to separation (the next stage becoming active), s.
+    pub separation_delay_s: f64,
+}
+
+/// Global timeline of a staged flight: for stage k, (active from, ignition,
+/// burnout, active until).
+pub fn stage_timeline(stages: &[StageSpec]) -> Vec<(f64, f64, f64, f64)> {
+    let mut out = Vec::with_capacity(stages.len());
+    let mut start = 0.0;
+    for (k, s) in stages.iter().enumerate() {
+        let ign = start + s.ignition_delay_s;
+        let burnout = ign + s.motor.burn_time;
+        let end = if k + 1 < stages.len() { burnout + s.separation_delay_s } else { f64::INFINITY };
+        out.push((start, ign, burnout, end));
+        start = end;
+    }
+    out
+}
+
+/// Serial multi-stage flight. Each stage flies its own vehicle (mass, CG,
+/// aero tables, canopies) and motor on stage-local motor time; the rigid
+/// state carries through each separation. The driver sees a timeline motor
+/// (all thrust curves on one clock, cut at every ignition and separation) and
+/// the last stage's vehicle for recovery and landing.
+pub fn simulate_staged_flight(stages: &[StageSpec], options: &SixDofOptions) -> Result<SimulationResult, String> {
+    if stages.is_empty() { return Err("simulateStagedFlight: at least one stage is required".to_string()); }
+    for (k, s) in stages.iter().enumerate() {
+        validate_motor_spec(&s.motor)?;
+        if !(s.ignition_delay_s >= 0.0 && s.ignition_delay_s.is_finite() && s.separation_delay_s >= 0.0 && s.separation_delay_s.is_finite()) {
+            return Err(format!("simulateStagedFlight: stage {k} delays must be finite and non-negative"));
+        }
+    }
+    if stages.len() == 1 && stages[0].ignition_delay_s == 0.0 {
+        return simulate_flight(&stages[0].vehicle, &stages[0].motor, options);
+    }
+    let tl = stage_timeline(stages);
+    // Timeline motor: every curve shifted to its global ignition, zero thrust
+    // between, explicit knots at every ignition and separation.
+    let mut pts: Vec<ThrustPoint> = vec![ThrustPoint { time: 0.0, thrust: 0.0 }];
+    let mut push = |p: ThrustPoint, pts: &mut Vec<ThrustPoint>| {
+        let last = pts.last().unwrap();
+        if p.time > last.time + 1e-12 { pts.push(p); }
+        else if (p.time - last.time).abs() <= 1e-12 && p.thrust > last.thrust { pts.last_mut().unwrap().thrust = p.thrust; }
+    };
+    for (k, s) in stages.iter().enumerate() {
+        let (start, ign, _burnout, end) = tl[k];
+        push(ThrustPoint { time: start, thrust: 0.0 }, &mut pts);
+        push(ThrustPoint { time: ign, thrust: 0.0 }, &mut pts);
+        for p in &s.motor.thrust_curve { push(ThrustPoint { time: ign + p.time, thrust: p.thrust }, &mut pts); }
+        if end.is_finite() { push(ThrustPoint { time: end, thrust: 0.0 }, &mut pts); }
+    }
+    let last = stages.last().unwrap();
+    let propellant: f64 = stages.iter().map(|s| s.motor.propellant_mass).sum();
+    let timeline = MotorSpec {
+        designation: stages.iter().map(|s| s.motor.designation.clone()).collect::<Vec<_>>().join(" + "),
+        diameter: last.motor.diameter,
+        length: last.motor.length,
+        burn_time: pts.last().unwrap().time,
+        propellant_mass: propellant,
+        total_mass: last.motor.dry_mass + propellant,
+        dry_mass: last.motor.dry_mass,
+        max_thrust: stages.iter().map(|s| s.motor.max_thrust).fold(0.0, f64::max),
+        thrust_curve: pts,
+        mass_table: None,
+    };
+    let physics = flight_physics_inputs(options)?;
+    let terms = physics.terms.as_ref();
+    let active = |t: f64| -> usize { tl.iter().rposition(|w| t >= w.0).unwrap_or(0) };
+    let evaluator = |context: LoadContext, state: &RigidState| {
+        let k = active(context.time);
+        let s = &stages[k];
+        compute_flight_loads_with_terms(
+            context.time - tl[k].1, state, context.drogue_deployed, context.main_deployed,
+            context.rail_bound, context.launch_altitude_asl,
+            context.wind_speed_surface, context.wind_azimuth_deg,
+            context.fin_cant_rad, &s.vehicle, &s.motor, context.drag_cd_scale,
+            terms,
+        ).map(|fl| fl.into_driver(options.record_moment_arm_history
+            && context.phase == LoadPhase::MacroSample))
+    };
+    let mut result = simulate_driver(&last.vehicle, &timeline, options, &evaluator, None, false, None)?.result;
+    // Name the stage events on the result's own clock.
+    let at = |t: f64| -> (f64, f64) {
+        let tel = &result.telemetry;
+        match tel.iter().position(|p| p.time >= t) {
+            Some(0) | None => (f64::NAN, f64::NAN),
+            Some(i) => {
+                let (a, b) = (&tel[i - 1], &tel[i]);
+                let u = (t - a.time) / (b.time - a.time);
+                (a.altitude + (b.altitude - a.altitude) * u, a.speed + (b.speed - a.speed) * u)
+            }
+        }
+    };
+    let mut extra = Vec::new();
+    for (k, w) in tl.iter().enumerate() {
+        if k > 0 {
+            let (h, v) = at(w.0);
+            extra.push(SimEvent { time: w.0, name: format!("Stage {k} separation"), altitude: h, velocity: v, description: format!("stage {k} jettisoned; stage {} active", k + 1) });
+        }
+        if k > 0 || w.1 > 0.0 {
+            let (h, v) = at(w.1);
+            extra.push(SimEvent { time: w.1, name: format!("Stage {} ignition", k + 1), altitude: h, velocity: v, description: stages[k].motor.designation.clone() });
+        }
+    }
+    result.events.extend(extra);
+    result.events.sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap_or(std::cmp::Ordering::Equal));
+    Ok(result)
+}
+
 /// R41 diagnostic entry only. Identical driver, options and product loads as
 /// [`simulate_flight`]; the supplied `DiagnosticTerms` are the only difference
 /// and `DiagnosticTerms::default()` is bit-identical to `simulate_flight`. No

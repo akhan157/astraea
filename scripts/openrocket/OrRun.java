@@ -85,6 +85,15 @@ public class OrRun {
       runAndPrint(sim, args[0]);
       return;
     }
+    if (args[1].equals("--default")) {
+      // The file's default motor configuration, with no stored simulation.
+      var fcid = doc.getRocket().getSelectedConfiguration().getFlightConfigurationID();
+      Simulation sim = new Simulation(doc, doc.getRocket());
+      sim.setFlightConfigurationId(fcid);
+      doc.addSimulation(sim);
+      runAndPrint(sim, args[0]);
+      return;
+    }
     String want = args[1].toLowerCase(Locale.ROOT);
     for (Simulation sim : doc.getSimulations()) {
       FlightConfiguration cfg = sim.getActiveConfiguration();
