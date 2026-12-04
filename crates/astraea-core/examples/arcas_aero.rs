@@ -32,6 +32,8 @@ struct InputVehicle {
     reynolds_per_meter: Option<f64>,
     #[serde(default)]
     force_turbulent_flow: Option<bool>,
+    #[serde(default)]
+    surface_finish: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -70,6 +72,14 @@ struct InputComponent {
     // overrides
     mass_override: Option<f64>,
     cg_override: Option<f64>,
+    // calibrated per-component design inputs (as the flight path passes them)
+    airfoil_section: Option<String>,
+    leading_edge_bevel: Option<f64>,
+    trailing_edge_bevel: Option<f64>,
+    leading_edge_radius: Option<f64>,
+    tip_radius: Option<f64>,
+    rail_guide_diameter: Option<f64>,
+    rail_guide_height: Option<f64>,
 }
 
 fn parse_nose_shape(s: &str) -> Result<NoseShape, String> {
@@ -296,9 +306,29 @@ fn run(json_text: &str) -> Result<(), String> {
 /// points that have one.
 fn run_calibrated(json_text: &str, re_per_ft: f64, machs: &[f64]) -> Result<(), String> {
     use astraea_core::calibrated::{evaluate, CpMethod, EvalOptions};
-    let InputVehicle { components, force_turbulent_flow, .. } = serde_json::from_str(json_text).map_err(|e| format!("JSON parse error: {e}"))?;
+    let InputVehicle { components, force_turbulent_flow, surface_finish, .. } = serde_json::from_str(json_text).map_err(|e| format!("JSON parse error: {e}"))?;
     // TN D-4013 tripped the model (No. 120 grit near the nose and each fin LE) for turbulent flow.
-    let design_inputs = force_turbulent_flow.map(|t| astraea_core::aero::VehicleDesignInputs { force_turbulent_flow: Some(t), ..Default::default() });
+    // Per-component calibrated inputs (fin section, bevels, LE/tip radius, rail guides) are
+    // forwarded as the flight path forwards them; vehicles without them are unchanged.
+    let mut comp_inputs = std::collections::BTreeMap::new();
+    for c in &components {
+        let d = astraea_core::aero::ComponentDesignInputs {
+            airfoil_section: c.airfoil_section.clone(),
+            leading_edge_bevel: c.leading_edge_bevel,
+            trailing_edge_bevel: c.trailing_edge_bevel,
+            leading_edge_radius: c.leading_edge_radius,
+            tip_radius: c.tip_radius,
+            rail_guide_diameter: c.rail_guide_diameter,
+            rail_guide_height: c.rail_guide_height,
+            ..Default::default()
+        };
+        if d.airfoil_section.is_some() || d.leading_edge_bevel.is_some() || d.trailing_edge_bevel.is_some() || d.leading_edge_radius.is_some() || d.tip_radius.is_some() || d.rail_guide_diameter.is_some() {
+            comp_inputs.insert(c.id.clone(), d);
+        }
+    }
+    let design_inputs = if force_turbulent_flow.is_some() || surface_finish.is_some() || !comp_inputs.is_empty() {
+        Some(astraea_core::aero::VehicleDesignInputs { force_turbulent_flow, surface_finish, components: comp_inputs, ..Default::default() })
+    } else { None };
     let vehicle = Vehicle { components: components.into_iter().map(convert_component).collect::<Result<Vec<_>, _>>()?, design_inputs };
     let design = astraea_core::aero_model::design_from_app_vehicle(&vehicle).map_err(|e| e.to_string())?;
     let target = re_per_ft * design.sustainer_length / 12.0;

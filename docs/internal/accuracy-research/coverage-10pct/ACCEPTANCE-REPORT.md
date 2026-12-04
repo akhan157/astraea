@@ -73,7 +73,7 @@ drift. Time to apogee is not scored.
 ## Open physics leads, in priority order
 
 1. **Transonic fin drag peak.** On ARCAS the measured fin increment near M = 1 is about 3× the method's. This fits the Adventurer overshoot. An independent reference now exists: Euler with a sting matches the tunnel rise. One scale factor on the linear area rule is not enough, because the relief depends on where the fins sit relative to the body's contraction. The next step is a generic-geometry sweep large enough to fit a two-parameter correlation and hold some geometries out.
-2. **High-Mach drag.** Qu8k and Proteus 6 use rounded fins and remain about 12 % low on apogee. The S14 comparison covers square fins through Mach 2, with a residual forward axial-force error of 14–17 % against Euler plus friction.
+2. **High-Mach drag.** Proteus 6 fin wave drag is cleared (RESULTS-S1-proteus6-fin-wave). Astraea's supersonic apogees run 3–11 points below RASAero II's on the same inputs, growing with Mach. The next step needs RASAero II's own term breakdown, which means Wine, a new dependency, so it waits for the owner. Earlier note: Qu8k and Proteus 6 use rounded fins and remain about 12 % low on apogee. The S14 comparison covers square fins through Mach 2, with a residual forward axial-force error of 14–17 % against Euler plus friction.
 3. **G69N.** Needs an independent liftoff-mass or static-fire record. The programme requires documented inputs.
 
 ## Stop condition (2026-12-04), resolved by Amendment 2
