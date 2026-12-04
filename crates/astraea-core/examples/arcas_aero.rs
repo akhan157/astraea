@@ -325,7 +325,7 @@ fn run_calibrated(json_text: &str, re_per_ft: f64, machs: &[f64]) -> Result<(), 
                 match (ba, bb) { (Some(x), Some(y)) => x + (y - x) * (m - a) / (b - a), _ => f64::NAN }
             }
         };
-        rows.push(json!({ "mach": m, "altitude_ft": alt, "reynolds": p.reynolds, "ca_power_off": p.ca_power_off, "cd_power_off": p.cd_power_off, "base": base, "ca_no_base": p.ca_power_off - base, "cp_in": p.cp_in, "body_length_in": design.sustainer_length }));
+        rows.push(json!({ "mach": m, "altitude_ft": alt, "reynolds": p.reynolds, "ca_power_off": p.ca_power_off, "cd_power_off": p.cd_power_off, "base": base, "ca_no_base": p.ca_power_off - base, "components": p.components.as_ref().map(|c| format!("{c:?}")), "cp_in": p.cp_in, "body_length_in": design.sustainer_length }));
     }
     serde_json::to_writer_pretty(std::io::stdout().lock(), &json!({ "calibrated": rows })).map_err(|e| e.to_string())?;
     println!();
