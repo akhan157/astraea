@@ -38,3 +38,11 @@ files unequal; the result reported is the run after that fix.
 | Case | File | Motor | Rows |
 |---|---|---|---|
 | S8 | `dx3-ballast.ork`: StandardMiniDX3WAvionics + 0.45 kg nose ballast, written by Astraea's ORK exporter (`scripts/diagnostics/make-supersonic-case.mjs`) | AeroTech J570W | R7 (supersonic) |
+
+## Addendum 2 (2026-12-04, recorded BEFORE its first run)
+
+| Case | File | Motor | Rows |
+|---|---|---|---|
+| S9 | `dx3-boattail.ork`: StandardMiniDX3WAvionics + a 50 mm conical boattail (41 → 30 mm) behind the fin tube, written by Astraea's ORK exporter (`make-supersonic-case.mjs --boattail`) | AeroTech H128W | R4 |
+
+Same frozen conditions as S1–S7; pass |Astraea/OpenRocket − 1| ≤ 10 %.
