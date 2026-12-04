@@ -18,6 +18,11 @@ describe('flight evidence line (coverage-10pct criterion 4)', () => {
     expect(e.checked.join(' ')).toMatch(/Staging.*Air brakes|Air brakes.*Staging/);
     expect(e.checked.join(' ')).toMatch(/Tank motor/);
     expect(e.checked.join(' ')).toMatch(/Supersonic/);
+    expect(e.gaps.join(' ')).toContain('17.5 % below OpenRocket');
+    const revised = 'calibrated; Niskanen square-fin pressure above Mach 0.9';
+    const newer = flightEvidence(run({ axialDrag: `stage 1: ${revised} | stage 2: ${revised}`, staging: '2 serial stages' }, 2.1));
+    expect(newer.checked.join(' ')).toContain('within 5.9 % of OpenRocket');
+    expect(newer.gaps.join(' ')).not.toContain('17.5 %');
   });
   it('flags the transonic axial-force gap and legacy drag', () => {
     const e = flightEvidence(run({ axialDrag: 'legacy tables' }, 1.0));

@@ -542,7 +542,8 @@ fn validation() {
                     25-station table at the run's own ascent altitudes (median AGL per Mach bin \
                     over the baseline pass, minimum 5 rows per bin, nearest-station fill); nose \
                     tipRadius 0.004 m; design nozzle exit none (method default); method \
-                    reference air at altitude above sea level; not a validated model";
+                    reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; \
+                    not a validated model";
     assert_eq!(text, expected, "single-flight calibrated manifest text");
     // The single-flight text must not claim a shared ladder.
     assert!(!text.contains("ensemble members share it"));

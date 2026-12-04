@@ -2141,11 +2141,6 @@ fn fin_edge_drag_from_sweep(
 ) -> (f64, f64) {
     let m2 = mach * mach;
     let m4 = m2 * m2;
-    let stagnation_cd = if mach <= 1.0 {
-        0.85 * (1.0 + m2 / 4.0 + m4 / 40.0)
-    } else {
-        0.85 * (1.84 - 0.76 / m2 + 0.166 / m4 + 0.035 / (m4 * m2))
-    };
     let rounded_le_cd = if mach < 0.9 {
         (1.0 - m2).powf(-0.417) - 1.0
     } else if mach < 1.0 {
@@ -2155,13 +2150,24 @@ fn fin_edge_drag_from_sweep(
     };
     let base_cd = if mach <= 1.0 { 0.12 + 0.13 * m2 } else { 0.25 / mach };
     let (le, te) = match cross_section {
-        FinCrossSection::Square => (stagnation_cd, base_cd),
+        FinCrossSection::Square => (square_fin_leading_edge_pressure(mach), base_cd),
         FinCrossSection::Rounded => (rounded_le_cd, base_cd / 2.0),
         FinCrossSection::Airfoil => (rounded_le_cd, 0.0),
         FinCrossSection::DoubleWedge => (0.0, 0.0),
     };
     let edge_area_ratio = span * thickness * f64::from(fin_count) / ref_area.max(0.0001);
     (le * cos2_sweep * edge_area_ratio, te * edge_area_ratio)
+}
+
+/// Niskanen (2009), §3.4.4, before sweep and frontal-area scaling.
+pub(crate) fn square_fin_leading_edge_pressure(mach: f64) -> f64 {
+    let m2 = mach * mach;
+    let m4 = m2 * m2;
+    if mach <= 1.0 {
+        0.85 * (1.0 + m2 / 4.0 + m4 / 40.0)
+    } else {
+        0.85 * (1.84 - 0.76 / m2 + 0.166 / m4 + 0.035 / (m4 * m2))
+    }
 }
 
 /// Base drag coefficient with motor power-on plume and boattail reduction.

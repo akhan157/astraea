@@ -1714,7 +1714,8 @@ impl ResolvedFlightDrag {
                 format!(
                     "calibrated build-up axial drag (alpha = 0) from the in-repo method port; \
                      {ladder} (median AGL per Mach bin over the baseline pass, minimum 5 rows per \
-                     bin, nearest-station fill){cross_phase}{sharing}{fins}; {radius}; {nozzle}; {air}; not a validated \
+                     bin, nearest-station fill){cross_phase}{sharing}{fins}; {radius}; {nozzle}; {air}; \
+                     Niskanen square-fin pressure above Mach 0.9; not a validated \
                      model"
                 )
             }

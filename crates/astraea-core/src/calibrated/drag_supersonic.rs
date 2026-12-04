@@ -1,7 +1,7 @@
 //! High-Mach drag pass (mirror of TS `dragSupersonic.ts`).
 //!
-//! Floating-point operation order matches the TS oracle exactly; do not
-//! reassociate. `NoseShape`/`Airfoil` matches replace the TS string compares.
+//! The square-fin pressure model follows Niskanen; the other sections retain
+//! the TS oracle's floating-point operation order.
 
 use super::atmosphere::Site;
 use super::design::{Airfoil, Design, NoseShape, PartKind};
@@ -10,6 +10,7 @@ use super::drag_subsonic::{
 };
 use super::friction::skin_friction;
 use super::{atmosphere, CalibratedError};
+use crate::aero::square_fin_leading_edge_pressure;
 use std::f64::consts::PI;
 
 /// Truncated pi used for the reference area ce, kept bit-exact for parity.
@@ -648,20 +649,6 @@ pub fn evaluate_drag_supersonic(
                     }
                     nn *= mult;
                 }
-            } else if airfoil == Airfoil::Square {
-                nn = 0.028 + 0.06 * ((r - 0.032) / 0.068) - 0.29 * ((t * span) / k);
-                nn *= supersonic_compressibility(mach);
-                if forced {
-                    let mult: f64;
-                    if re_f <= 500000.0 {
-                        mult = 2.7;
-                    } else if re_f < 2580000.0 {
-                        mult = 2.7 - 8.173076923076924e-7 * (re_f - 500000.0);
-                    } else {
-                        mult = 1.0;
-                    }
-                    nn *= mult;
-                }
             } else {
                 nn = 2.0 * cf;
             }
@@ -670,41 +657,33 @@ pub fn evaluate_drag_supersonic(
             fin_interf += fi * ((l - am) / am);
             {
                 let m_sw = (sd / span).atan();
-                let d2s = fin_sweep_factor(airfoil, fin.fx1, cr, ct);
-                let n_sw = ((sd + d2s * ct - d2s * cr) / span).atan();
-                let aa = if m_sw == 0.0 {
-                    1.0
-                } else {
-                    (m_sw.tan().powf(2.0) + 1.0).sqrt()
-                };
                 let tapered = h_front != ai;
                 let ah_d = if tapered {
                     span + (h_front - ai) / 2.0
                 } else {
                     span
                 };
-                let am_d = if tapered { am } else { k };
-                let mean_chord = k / span;
-                let bev = fin_bevel(airfoil, mean_chord, fin.fx1, fin.fx3);
-                fin_rise += fin_rise_term(
-                    mach,
-                    m_sw,
-                    n_sw,
-                    aa,
-                    r,
-                    t,
-                    span,
-                    k,
-                    am_d,
-                    ah_d,
-                    bev.s,
-                    bev.x,
-                    fin.le_radius,
-                    n as f64,
-                    ce,
-                    airfoil,
-                )
-                .w;
+                if airfoil == Airfoil::Square {
+                    // Model the blunt front face once. The fin-face term above is skin friction.
+                    let projected_area = t * ah_d * n as f64;
+                    fin_rise += square_fin_leading_edge_pressure(mach) * m_sw.cos().powi(2)
+                        * projected_area / ce;
+                } else {
+                    let d2s = fin_sweep_factor(airfoil, fin.fx1, cr, ct);
+                    let n_sw = ((sd + d2s * ct - d2s * cr) / span).atan();
+                    let aa = if m_sw == 0.0 {
+                        1.0
+                    } else {
+                        (m_sw.tan().powf(2.0) + 1.0).sqrt()
+                    };
+                    let am_d = if tapered { am } else { k };
+                    let mean_chord = k / span;
+                    let bev = fin_bevel(airfoil, mean_chord, fin.fx1, fin.fx3);
+                    fin_rise += fin_rise_term(
+                        mach, m_sw, n_sw, aa, r, t, span, k, am_d, ah_d, bev.s, bev.x,
+                        fin.le_radius, n as f64, ce, airfoil,
+                    ).w;
+                }
             }
             if matches!(
                 airfoil,
