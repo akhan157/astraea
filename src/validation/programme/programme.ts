@@ -174,6 +174,28 @@ export async function runAll(dataRoot: string, motorRoot: string, engineBytes: U
   return rows;
 }
 
+/**
+ * Amendment 1 scatter floor: flights with identical documented inputs (same
+ * motor) share one constant c; F = mean over the cell's flights of
+ * |c_motor − m|/m, minimised per motor group, from measurements alone (%).
+ * The minimiser of a weighted absolute deviation is one of the data points.
+ */
+export function scatterFloor(groups: number[][]): number {
+  const n = groups.reduce((k, g) => k + g.length, 0);
+  if (n === 0) return 0;
+  let total = 0;
+  for (const g of groups) {
+    const cost = (c: number) => g.reduce((s, m) => s + Math.abs(c - m) / m, 0);
+    total += Math.min(...g.map(cost));
+  }
+  return (100 * total) / n;
+}
+
+/** Amendment 1 pass bar: MAPE ≤ max(10 %, F + 5 pp). */
+export function passBar(scatterFloorPct: number): number {
+  return Math.max(10, scatterFloorPct + 5);
+}
+
 /** Per-airframe summary per METRICS §1, never pooled across data statuses. */
 export function summarise(rows: FlightRow[]) {
   const groups = new Map<string, FlightRow[]>();
@@ -190,6 +212,7 @@ export function summarise(rows: FlightRow[]) {
       mape: e.reduce((s, x) => s + Math.abs(x), 0) / e.length,
       medianSigned: sorted[Math.floor((sorted.length - 1) / 2)] / 2 + sorted[Math.ceil((sorted.length - 1) / 2)] / 2,
       within10: e.filter((x) => Math.abs(x) <= 10).length,
+      scatterFloorPct: scatterFloor([...new Set(rs.map((r) => r.motor))].map((mo) => rs.filter((r) => r.motor === mo).map((r) => r.measuredM as number))),
     };
   });
 }

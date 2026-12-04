@@ -20,9 +20,9 @@ try {
   console.log('| Flight | Status | Measured m | Predicted m | Error % | Mach | Eligible | Notes |');
   console.log('|---|---|---:|---:|---:|---:|---|---|');
   for (const r of rows) console.log(`| ${r.id} | ${r.status} | ${fmt(r.measuredM)} | ${fmt(r.predictedM)} | ${fmt(r.errorPct)} | ${fmt(r.maxMach, 2)} | ${r.eligible ? 'yes' : 'no'} | ${r.reasons.join('; ')}${r.aeroPath.startsWith('legacy') ? ' legacy drag' : ''} |`);
-  console.log('\n| Airframe | n | Status | MAPE % | Median signed % | Within ±10 % | Pass ≤10 % |');
-  console.log('|---|---:|---|---:|---:|---:|---|');
+  console.log('\n| Airframe | n | Status | MAPE % | Median signed % | Within ±10 % | Scatter floor % | Bar % | Pass |');
+  console.log('|---|---:|---|---:|---:|---:|---:|---:|---|');
   const sum = p.summarise(rows);
-  for (const s of sum) console.log(`| ${s.airframe} | ${s.n} | ${s.statuses} | ${fmt(s.mape)} | ${fmt(s.medianSigned)} | ${s.within10}/${s.n} | ${s.mape <= 10 ? 'PASS' : 'FAIL'} |`);
+  for (const s of sum) console.log(`| ${s.airframe} | ${s.n} | ${s.statuses} | ${fmt(s.mape)} | ${fmt(s.medianSigned)} | ${s.within10}/${s.n} | ${fmt(s.scatterFloorPct)} | ${fmt(p.passBar(s.scatterFloorPct))} | ${s.mape <= p.passBar(s.scatterFloorPct) ? 'PASS' : 'FAIL'} |`);
   if (out) await writeFile(out, JSON.stringify({ engineSha256: engineSha, rows, summary: sum }, null, 2) + '\n');
 } finally { await server.close(); }
