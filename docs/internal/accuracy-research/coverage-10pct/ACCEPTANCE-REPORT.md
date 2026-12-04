@@ -2,6 +2,36 @@
 
 Branch `accuracy/coverage-10pct`. Nothing is merged, released or deployed.
 
+## Follow-up goal after `db2a866`: all three leads exhausted
+
+The follow-up goal set out to close the failures left at `db2a866` with physics or
+documented inputs. Its leads, in order, were launch-day soundings, a
+boundary-layer-confined site anomaly, and per-panel transonic theory. **The
+goal stopped because every lead is exhausted, and no failure was closed.**
+
+- [RESULTS-L1-soundings](RESULTS-L1-soundings.md): a new opt-in
+  `atmosphereTable` flight option, frozen in run record `1154699`.
+  - Gate: the held-out flights passed it (DDT +2.3 → +0.7 %, FMJ1 −1.4 → −2.1 %).
+  - Targets: Qu8k −12.2 % and Proteus 6 −13.3 % with the measured launch-day air.
+  - **Consequence:** this supersedes the atmosphere explanation below.
+    Measured air does not close the supersonic gap.
+- [RESULTS-L2-L3-leads-exhausted](RESULTS-L2-L3-leads-exhausted.md):
+  - Lead 2 cannot beat the measured air.
+  - Lead 3 fails structurally. The fin rise depends on the body shape, which a
+    per-panel method cannot see. Under the most generous scoring it still misses
+    by ≥ 48 % against a 25 % bar.
+
+| Success criterion of the follow-up goal | Verdict |
+|---|---|
+| Every counted airframe MAPE ≤ 10 % (with Amendments 1, 2) | **Not met.** Adventurer E 15.0 %, U 13.5 %, Qu8k 12.2 %, Proteus 6 13.3 % (12.2 % without a sounding), Thunder & Lightning 11.3 %, G69N (bar 16.4) |
+| R6: ARCAS transonic CA within 15 % | **Not met.** ARCAS-short 15.7 %, ARCAS-long 13.8 %, unchanged |
+| R16 | **Not met.** It inherits the Adventurer and R6 failures |
+| No measured flight worse by > 2 points against `db2a866` | **Met.** Without a table every benchmark is bit-identical, checked against a `db2a866` wasm rebuild. With soundings the largest increase is Proteus 6 at +1.1 points |
+| ARCAS subsonic bands, S1–S14, simulator agreement still pass | **Met.** ARCAS subsonic CA 11.2 % / 4.9 %. S1–S14 and simulator agreement are unchanged: no table is passed, and the engine outputs are bit-identical. Engine and app tests pass: 211 files, 2385 tests |
+| Run record before the first scored run, plus a held-out test for each accepted method | **Met.** L1 is frozen in `1154699`, ahead of results in `e89f87c`, and it passed its held-out gate |
+
+## Earlier report (goal ending at `db2a866`)
+
 **Verdict: the goal is not met, and the stop rule "five consecutive
 approaches that fail to improve the acceptance criterion under
 investigation" has fired on the transonic gap (R6)** (RESULTS-R6-transonic-tube).
