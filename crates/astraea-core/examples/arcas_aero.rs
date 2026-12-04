@@ -288,7 +288,7 @@ fn run(json_text: &str) -> Result<(), String> {
 /// `--calibrated <Re per ft> <mach,mach,…> [file]`: the calibrated method (the
 /// flight drag model) at each Mach, altitude bisected so the method's body
 /// Reynolds number equals the tunnel's per-foot value × body length
-/// (coverage-10pct criterion 3). Base drag comes from the component breakdown;
+/// (coverage-10pct criterion 3). Body base drag comes from the component breakdown;
 /// in the transonic blend (no breakdown) it is interpolated between the nearest
 /// points that have one.
 fn run_calibrated(json_text: &str, re_per_ft: f64, machs: &[f64]) -> Result<(), String> {
@@ -298,7 +298,9 @@ fn run_calibrated(json_text: &str, re_per_ft: f64, machs: &[f64]) -> Result<(), 
     let design = astraea_core::aero_model::design_from_app_vehicle(&vehicle).map_err(|e| e.to_string())?;
     let target = re_per_ft * design.sustainer_length / 12.0;
     let eval = |mach: f64, alt: f64| evaluate(&design, &EvalOptions { mach, alpha_deg: 0.0, method: CpMethod::Barrowman, nozzle_exit_in: None, altitude_ft: Some(alt), site: None }).map_err(|e| e.to_string());
-    let base_of = |p: &astraea_core::calibrated::Point| p.components.as_ref().map(|c| c.body_base + c.fin_base);
+    // TN D-4013's CA,corr removes the pressure on the model base face only; fin
+    // trailing-edge base drag stays part of the measured forebody force.
+    let base_of = |p: &astraea_core::calibrated::Point| p.components.as_ref().map(|c| c.body_base);
     let mut rows = Vec::new();
     for &m in machs {
         let (mut lo, mut hi) = (-5000.0f64, 120000.0f64);
