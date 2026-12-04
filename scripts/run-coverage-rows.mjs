@@ -17,13 +17,38 @@ try {
   const idx = await server.ssrLoadModule('/src/engine/index.ts');
   const bridge = await server.ssrLoadModule('/src/tauri/bridge.ts');
   const bytes = new Uint8Array(await readFile(join(root, 'src/engine/astraea_engine.wasm')));
-  const fly = async (vehicle, motor) => {
+  const flyWith = async (vehicle, motor, options) => {
     const engine = await core.instantiateEngine(bytes);
     idx.setTestEngine(async (cmd, args) => engine.call(cmd, args));
-    try {
-      return await bridge.simulateFlight({ ...vehicle, launchSite: { altitudeM: 0 } }, motor, { launchAltitudeASL: 0, railLength: 1.83, railElevationDeg: 88, railAzimuthDeg: 0, windSpeedSurface: 0, windAzimuthDeg: 0, mainDeployAltitudeAGL: 150 });
-    } finally { idx.setTestEngine(null); }
+    try { return await bridge.simulateFlight(vehicle, motor, options); } finally { idx.setTestEngine(null); }
   };
+  /**
+   * F0 (COVERAGE-MATRIX): touchdown; ascent energy bookkeeping from telemetry
+   * |Σ m·v·Δv + m·g·Δh − W_thrust − W_drag| ≤ 1 % of W_thrust (variable-mass power
+   * balance, trapezoidal on the recorded samples); the manifest names the drag model;
+   * a JSON round trip of the inputs reproduces the apogee bit for bit.
+   */
+  const f0 = async (row, label, vehicle, motor, options, result) => {
+    const r = result ?? await flyWith(vehicle, motor, options);
+    const t = r.telemetry.filter((p) => p.time <= r.apogeeTime);
+    let lhs = 0, wT = 0, wD = 0;
+    for (let i = 1; i < t.length; i++) {
+      const a = t[i - 1], b = t[i], dt = b.time - a.time;
+      const va = Math.hypot(a.velocity.x, a.velocity.y, a.velocity.z), vb = Math.hypot(b.velocity.x, b.velocity.y, b.velocity.z);
+      const m = (a.mass + b.mass) / 2;
+      lhs += m * (vb * vb - va * va) / 2 + m * 9.80665 * (b.altitude - a.altitude);
+      wT += dt * (a.thrust * va * Math.cos(a.angleOfAttackDeg * Math.PI / 180) + b.thrust * vb * Math.cos(b.angleOfAttackDeg * Math.PI / 180)) / 2;
+      wD -= dt * (a.drag * a.speed + b.drag * b.speed) / 2;
+    }
+    const resid = Math.abs(lhs - wT - wD) / wT;
+    const again = await flyWith(JSON.parse(JSON.stringify(vehicle)), JSON.parse(JSON.stringify(motor)), JSON.parse(JSON.stringify(options)));
+    const named = typeof r.runManifest?.axialDrag === 'string' && r.runManifest.axialDrag.length > 0;
+    const ok = r.terminationReason === 'touchdown' && resid <= 0.01 && named && again.apogeeAltitude === r.apogeeAltitude;
+    check(row, `F0 ${label}`, ok, `touchdown ${r.terminationReason === 'touchdown'}${r.terminationReason === 'touchdown' ? '' : ` (${r.terminationReason}, t ${r.flightTime?.toFixed?.(1)} s, last alt ${r.telemetry.at(-1).altitude.toFixed(0)} m)`}; energy residual ${(100 * resid).toFixed(2)} % of thrust work; model named ${named}; reproduced ${again.apogeeAltitude === r.apogeeAltitude}`);
+    return r;
+  };
+  const OPTS0 = { launchAltitudeASL: 0, railLength: 1.83, railElevationDeg: 88, railAzimuthDeg: 0, windSpeedSurface: 0, windAzimuthDeg: 0, mainDeployAltitudeAGL: 150 };
+  const fly = async (vehicle, motor) => flyWith({ ...vehicle, launchSite: { altitudeM: 0 } }, motor, OPTS0);
   const load = async (file, motor) => {
     const { vehicle } = await ork.parseOrkFileWithReport(new Uint8Array(await readFile(join(orkDir, file))));
     const last = vehicle.components.map((c) => c.type).lastIndexOf('bodytube');
@@ -43,10 +68,55 @@ try {
   const a = await fly(v1, cluster);
   const b = await fly(await load('StandardMiniDX3WAvionics.ork', hand), hand);
   check('R9', 'cluster run reaches touchdown', a.terminationReason === 'touchdown', a.terminationReason);
+  await f0('R9', '2× C6 cluster, Standard Mini DX3', { ...v1, launchSite: { altitudeM: 0 } }, cluster, OPTS0, a);
   const d = Math.abs(a.apogeeAltitude / b.apogeeAltitude - 1);
   check('R9', 'symmetric cluster = single motor with N× thrust and mass (≤0.5 %)', d <= 0.005, `${a.apogeeAltitude.toFixed(2)} m vs ${b.apogeeAltitude.toFixed(2)} m (${(100 * d).toFixed(4)} %)`);
   const single = await fly(await load('StandardMiniDX3WAvionics.ork', c6), c6);
   check('R9', 'cluster changes the flight (sanity)', a.apogeeAltitude > single.apogeeAltitude, `2×C6 ${a.apogeeAltitude.toFixed(1)} m > 1×C6 ${single.apogeeAltitude.toFixed(1)} m`);
+
+  // F0 on the airframe rows (R1, R2, R3, R5, R6) through the normal ORK import.
+  {
+    const mdx = await server.ssrLoadModule('/src/validation/miniDx3/motors.ts');
+    const prog = await server.ssrLoadModule('/src/validation/programme/programme.ts');
+    const motorRoot = process.env.MOTOR_ROOT;
+    const g77 = mdx.G77RL;
+    await f0('R1', 'Standard Mini DX3 G77R (trapezoid fins)', { ...(await load('StandardMiniDX3WAvionics.ork', g77)), launchSite: { altitudeM: 0 } }, g77, OPTS0);
+    const ell = await load('StandardMiniDX3WAvionics.ork', g77);
+    ell.components = ell.components.map((c) => (c.type === 'trapezoidfinset' ? { id: c.id, name: 'Elliptical fins', type: 'ellipticalfinset', materialId: c.materialId, finCount: c.finCount, rootChord: c.rootChord, span: c.span, thickness: c.thickness, axialOffset: c.axialOffset } : c));
+    const re = await f0('R3', 'Mini DX3 with elliptical fins', { ...ell, launchSite: { altitudeM: 0 } }, g77, OPTS0);
+    check('R3', 'elliptical fins fly the calibrated method and name the conversion', /\(elliptical\) modelled as its equivalent trapezoid/.test(re.runManifest.axialDrag), re.runManifest.axialDrag.slice(0, 60));
+    if (motorRoot) {
+      const e12 = await prog.loadMotor(motorRoot, 'E12');
+      const rt = await f0('R2', 'Top Shot E12 (freeform fins)', { ...(await load('Estes_Top_Shot_Avionics.ork', e12)), launchSite: { altitudeM: 0 } }, e12, OPTS0);
+      check('R2', 'freeform fins fly the calibrated method and name the conversion', /\(freeform\) modelled as its equivalent trapezoid/.test(rt.runManifest.axialDrag), rt.runManifest.axialDrag.slice(0, 60));
+      const c6 = db.CERTIFIED_MOTORS.estes_c6;
+      await f0('R5', 'Emerald Streak C6 (ORK stage override imported)', { ...(await load('Estes_Emerald_Streak.ork', c6)), launchSite: { altitudeM: 0 } }, c6, OPTS0);
+      const j510 = await prog.loadMotor(motorRoot, 'J510W');
+      const ra = await f0('R6', 'Adventurer J510W (transonic, freeform fins = R16)', { ...(await load('ClassAdventurer.ork', j510)), launchSite: { altitudeM: 0 } }, j510, OPTS0);
+      check('R6', 'Adventurer flight is transonic (0.8 ≤ M < 1.5)', ra.maxMach >= 0.8 && ra.maxMach < 1.5, `max Mach ${ra.maxMach.toFixed(2)}`);
+    }
+  }
+
+  // R13 — recovery: steady descent under the main canopy vs the analytic terminal
+  // velocity √(2mg/(ρ·CD·A)) at the same altitude (≤2 %); main deploys at its altitude.
+  {
+    const h128 = (await server.ssrLoadModule('/src/validation/miniDx3/motors.ts')).H128W;
+    const v = await load('StandardMiniDX3WAvionics.ork', h128);
+    const chute = v.components.find((c) => c.type === 'parachute');
+    const r = await f0('R13', 'Standard Mini DX3 H128W with main canopy', { ...v, launchSite: { altitudeM: 0 } }, h128, OPTS0);
+    const mainAlt = 150;
+    const evMain = r.events.find((e) => /main/i.test(e.name));
+    check('R13', 'main canopy deploys at its declared altitude (±5 m)', evMain !== undefined && Math.abs(evMain.altitude - mainAlt) <= 5, evMain ? `${evMain.name} at ${evMain.altitude.toFixed(1)} m` : `events: ${r.events.map((e) => e.name).join(', ')}`);
+    const A = Math.PI / 4 * chute.diameter ** 2;
+    const isaRho = (h) => { const T = 288.15 - 0.0065 * h; return 101325 * (T / 288.15) ** 5.25588 / (287.05287 * T); };
+    const steady = r.telemetry.filter((p) => p.altitude < mainAlt - 40 && p.altitude > 20 && p.velocity.z < 0);
+    let worst = 0;
+    for (const p of steady) {
+      const vt = Math.sqrt(2 * p.mass * 9.80665 / (isaRho(p.altitude) * chute.cd * A));
+      worst = Math.max(worst, Math.abs(-p.velocity.z / vt - 1));
+    }
+    check('R13', 'steady descent = analytic terminal velocity (≤2 %)', steady.length > 3 && worst <= 0.02, `${steady.length} samples below ${mainAlt - 40} m, worst ${(100 * worst).toFixed(2)} %`);
+  }
 
   // R10 — air brakes, Camoes (RocketPy 1.13.0 notebook inputs; reference run in camoes_ref.json).
   const camoesRef = process.env.CAMOES_REF ? JSON.parse(await readFile(process.env.CAMOES_REF, 'utf8')) : null;

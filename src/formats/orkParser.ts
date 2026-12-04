@@ -640,6 +640,16 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           axialOffset: sub.axialoffset !== undefined ? Math.max(0, parseNum(sub.axialoffset, 0)) : 0.05,
           materialId: resolveMaterialId(sub, 'cardboard'),
         };
+        // OpenRocket's deploy event decides the role (coverage-10pct R13): without
+        // it the list-order rule made the first chute the drogue even when the
+        // file deploys it at a set altitude (a main).
+        const deployEvent = String(sub.deployevent ?? '').trim().toLowerCase();
+        if (deployEvent === 'apogee') parachute.deployRole = 'drogue';
+        else if (deployEvent === 'altitude') {
+          parachute.deployRole = 'main';
+          const alt = parseNum(sub.deployaltitude, NaN);
+          if (Number.isFinite(alt)) losses.defaulted.push(`Parachute “${parachute.name}” deploys at ${alt} m in the file; Astraea opens the main at the flight's main-deployment altitude setting.`);
+        }
         components.push(parachute);
       } else if (key === 'masscomponent') {
         const mass = parseNum(sub.overridemass ?? sub.mass, 0.015);

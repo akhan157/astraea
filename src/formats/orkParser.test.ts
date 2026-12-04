@@ -91,6 +91,17 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
     await expect(parseOrkFile(await unsupported.generateAsync({ type: 'uint8array' }))).rejects.toThrow(/Unsupported fin geometry 'tubefinset'/);
   });
 
+  it('maps OpenRocket deploy events to parachute roles (coverage-10pct R13)', async () => {
+    const zip = new JSZip();
+    const chutes = '<parachute><name>Big</name><diameter>1.1</diameter><cd>0.75</cd><deployevent>altitude</deployevent><deployaltitude>200.0</deployaltitude></parachute>'
+      + '<parachute><name>Small</name><diameter>0.3</diameter><cd>0.75</cd><deployevent>apogee</deployevent></parachute>';
+    zip.file('rocket.ork', sampleOrkXml.replace('<trapezoidfinset>', `${chutes}<trapezoidfinset>`));
+    const { vehicle, losses } = await parseOrkFileWithReport(await zip.generateAsync({ type: 'uint8array' }));
+    const roles = Object.fromEntries(vehicle.components.filter((c) => c.type === 'parachute').map((c) => [c.name, (c as { deployRole?: string }).deployRole]));
+    expect(roles).toMatchObject({ Big: 'main', Small: 'drogue' });
+    expect(losses.defaulted.join(' ')).toMatch(/deploys at 200 m/);
+  });
+
   it('refuses a rocket-level mass override', async () => {
     const zip = new JSZip();
     zip.file('rocket.ork', sampleOrkXml.replace('<rocket>', '<rocket><overridemass>1.05</overridemass>'));
