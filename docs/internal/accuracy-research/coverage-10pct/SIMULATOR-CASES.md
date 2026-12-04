@@ -28,7 +28,12 @@ term by term; neither tool is tuned.
 Supersonic (R7, R14) and two-stage (R8) cases need ORKs not in this set;
 they are added in a later frozen list before their first run.
 
-## Addendum (2026-12-04, frozen before its first comparison)
+## Addendum (2026-12-04, recorded after its first run)
+
+The case and its inputs were chosen before any comparison, but this entry was
+written after the runs, so S8 is not a pre-registered case. Its first
+OpenRocket run also exposed an exporter defect (no deploy event) that made the
+files unequal; the result reported is the run after that fix.
 
 | Case | File | Motor | Rows |
 |---|---|---|---|

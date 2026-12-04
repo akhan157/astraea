@@ -1,6 +1,6 @@
 # R7 — supersonic simulator agreement; ORK export and flight-horizon fixes
 
-**Frozen case (added to SIMULATOR-CASES as S8 before its first comparison).**
+**Case S8 (chosen before any comparison; recorded in SIMULATOR-CASES after the runs, so not pre-registered).**
 The Standard Mini DX3 with 0.45 kg nose ballast (to keep it stable on a
 heavy motor), built by `scripts/diagnostics/make-supersonic-case.mjs` and
 written with Astraea's own ORK exporter, so both tools read the same file;
