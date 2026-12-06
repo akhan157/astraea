@@ -1,0 +1,129 @@
+{
+  "scoredAt": "2026-12-06T01:28:06.756Z",
+  "predictionsCommitEngine": "20e5c1e9957bea0778ae272c531c60c2a85440495a8eec4eb1637d221441db52",
+  "cases": [
+    {
+      "id": "B1-FRR",
+      "primary": {
+        "unit": "ft",
+        "header": [
+          "Time",
+          "Altitude",
+          "Velocity",
+          "Temperature (F)",
+          "Voltage"
+        ],
+        "apogeeM": 2225.9544,
+        "apogeeTimeS": 21.7,
+        "samplePeriodS": 0.05,
+        "mainDescentMps": 6.7636336890201445,
+        "samples": 2859
+      },
+      "secondary": {
+        "unit": "ft",
+        "header": [
+          "Time",
+          "Altitude",
+          "Velocity",
+          "Temperature (F)",
+          "Voltage"
+        ],
+        "apogeeM": 2206.1424,
+        "apogeeTimeS": 21.35,
+        "samplePeriodS": 0.05,
+        "mainDescentMps": 6.7610959646450155,
+        "samples": 2864
+      },
+      "apogeeErrorPct": -3.8338498687917832,
+      "insideInterval90": true,
+      "apogeeTimeDiffS": -1.2273210525508738,
+      "mainDescentDiffMps": -1.4872751409421614,
+      "primarySecondaryPct": -0.8900451869094828,
+      "sensitivityErrorPct": -15.576109514370762,
+      "wind0ErrorPct": -1.6469681351358956,
+      "wind6ErrorPct": -7.291536750789995
+    },
+    {
+      "id": "B1-FS2",
+      "primary": {
+        "unit": "ft",
+        "header": [
+          "Time",
+          "Altitude",
+          "Velocity",
+          "Temperature (F)",
+          "Voltage"
+        ],
+        "apogeeM": 1804.7208,
+        "apogeeTimeS": 19.85,
+        "samplePeriodS": 0.049999999999999996,
+        "mainDescentMps": 4.945785079215565,
+        "samples": 6480
+      },
+      "secondary": {
+        "unit": "ft",
+        "header": [
+          "Time",
+          "Altitude",
+          "Velocity",
+          "Temperature (F)",
+          "Voltage"
+        ],
+        "apogeeM": 1801.3680000000002,
+        "apogeeTimeS": 19.9,
+        "samplePeriodS": 0.05,
+        "mainDescentMps": 4.919782487045019,
+        "samples": 6512
+      },
+      "apogeeErrorPct": 4.12897689858982,
+      "insideInterval90": true,
+      "apogeeTimeDiffS": -0.1430612377966085,
+      "mainDescentDiffMps": -0.8779205199656603,
+      "primarySecondaryPct": -0.18577942915047885,
+      "wind0ErrorPct": 7.438844932681676,
+      "wind6ErrorPct": -1.1721938547375688
+    },
+    {
+      "id": "B1-NSL",
+      "primary": {
+        "unit": "ft",
+        "header": [
+          "Time",
+          "Altitude",
+          "Velocity",
+          "Temperature (F)",
+          "Voltage"
+        ],
+        "apogeeM": 1574.9016000000001,
+        "apogeeTimeS": 19.2,
+        "samplePeriodS": 0.049999999999999996,
+        "mainDescentMps": 5.935265517363824,
+        "samples": 2328
+      },
+      "secondary": {
+        "unit": "ft",
+        "header": [
+          "Time",
+          "Altitude",
+          "Velocity",
+          "Temperature (F)",
+          "Voltage"
+        ],
+        "apogeeM": 1576.1208000000001,
+        "apogeeTimeS": 19.55,
+        "samplePeriodS": 0.049999999999999996,
+        "mainDescentMps": 5.8548742324077905,
+        "samples": 2328
+      },
+      "apogeeErrorPct": 19.06724493556553,
+      "insideInterval90": false,
+      "apogeeTimeDiffS": 0.48086467742946937,
+      "mainDescentDiffMps": -1.881379072002379,
+      "primarySecondaryPct": 0.07741436036383664,
+      "wind0ErrorPct": 22.85628948668792,
+      "wind6ErrorPct": 12.996563757940383
+    }
+  ],
+  "vehicleMedianErrorPct": 4.12897689858982,
+  "passTenPct": true
+}
