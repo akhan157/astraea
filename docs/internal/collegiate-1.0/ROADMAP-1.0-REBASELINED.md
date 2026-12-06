@@ -45,3 +45,17 @@ predictions, numerical/tunnel verification kept separate from flight validation.
 3. Descent-rate bias (B1: under-predicted 0.9–1.9 m/s on all three flights).
 4. Owner actions: macOS hardware acceptance, code signing, real-feed updater,
    merge/push/deploy.
+
+## Verification (2026-12-05, commit 71fdb73)
+
+- `pnpm build:engine`, `pnpm exec tsc --noEmit`, `pnpm build`: pass.
+- Vitest: 215 files, 2,417 tests pass (baseline at `b27accb`: 211 / 2,385).
+- `cargo test` astraea-core: 291 pass (276 unit + integration); two oracle-parity
+  tests that were already failing at `b27accb` were rescoped to exclude the documented
+  Niskanen square-fin deviation (5f75634) only. astraea-engine: 172 pass, 13 ignored.
+  src-tauri: 12 pass.
+- `pnpm test:browser` (built site, production CSP, Chromium): pass, 59 journey checks,
+  including 5 new collegiate journeys run with default settings.
+- Independent review: GLM-5.3 (max) via OpenCode Go. 7 findings, 6 fixed with
+  tests (`71fdb73`), 1 already disclosed and relabelled. Second-opinion review on
+  DeepSeek V4.1 Flash (max) was still running when this file was written.
