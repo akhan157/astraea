@@ -10,7 +10,8 @@ import { useLiftoffStability, useStability } from '../hooks';
 import { useProjectStore } from '../../state/project';
 import { useAnalysisStore } from '../../state/analysis';
 import { C } from '../kit/theme';
-import { Button } from '../kit/Fields';
+import { Button, SelectField } from '../kit/Fields';
+import { Checkbox } from '../kit/Controls';
 import { RULESETS, evaluateRuleset, recoverySections, rulesetOf, type RuleCheck, type RulesetId } from '../../application/rulesets';
 import { verificationReportHtml, verificationReportMarkdown, type ReportInputs } from '../../application/verificationReport';
 import { apogeeBand, landingSpeedBand, padContainment } from '../../application/dispersionStats';
@@ -110,10 +111,8 @@ export function RulesetPanel() {
     <section data-ruleset-panel className="space-y-3 rounded-md p-3" style={{ background: C.panel, border: `1px solid ${C.line}` }}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[13px] font-medium">Requirements</span>
-        <select aria-label="Ruleset" value={workspace.ruleset ?? 'generic'} onChange={(e) => setRuleset(e.target.value as RulesetId)} className="rounded p-1 text-[12px]" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
-          {Object.values(RULESETS).map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
-          <option value="custom">Custom</option>
-        </select>
+        <SelectField ariaLabel="Ruleset" width={240} value={workspace.ruleset ?? 'generic'} onChange={(v) => setRuleset(v as RulesetId)}
+          options={[...Object.values(RULESETS).map((r) => ({ value: r.id, label: r.label })), { value: 'custom', label: 'Custom' }]} />
         <span className="ml-auto flex gap-2">
           <Button small onClick={() => exportReport('html')}><Download size={11} /> PDR/FRR summary (HTML)</Button>
           <Button small onClick={() => exportReport('md')}><Download size={11} /> Markdown</Button>
@@ -149,7 +148,7 @@ export function RulesetPanel() {
             <div className="mt-1 flex flex-wrap gap-3 text-[11px]" style={{ color: C.muted }}>
               <span>Coupled to the section ahead:</span>
               {tubes.slice(tubes[0] === d.s.design.vehicle.components[0] ? 1 : 0).map((t) => (
-                <label key={t.id} className="flex items-center gap-1"><input type="checkbox" aria-label={`Join ${t.name} to the section ahead`} checked={d.joins.has(t.id)} onChange={(e) => toggleJoin(t.id, e.target.checked)} />{t.name}</label>
+                <Checkbox key={t.id} ariaLabel={`Join ${t.name} to the section ahead`} checked={d.joins.has(t.id)} onChange={(on) => toggleJoin(t.id, on)}>{t.name}</Checkbox>
               ))}
             </div>
           )}

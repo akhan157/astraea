@@ -41,7 +41,8 @@ export async function previewDepth(page, origin) {
   const nameBeforeRefusal = await vehicleName.inputValue();
   for (const unsupported of [
     { stage: '', fins: '<freeformfinset><name>Malformed fins</name></freeformfinset>', reason: 'has no <finpoints>' },
-    { stage: '<overridemass>1.05</overridemass>', fins: '', reason: 'Unsupported mass/CG override' },
+    // Heavier overrides import as a named point mass since 243434e; a lighter-than-parts override is still refused.
+    { stage: '<overridemass>0.001</overridemass>', fins: '', reason: 'Unsupported mass override on' },
   ]) {
     const zip = new JSZip();
     zip.file('rocket.ork', `<openrocket><rocket><name>Must not replace project</name><subcomponents><stage>${unsupported.stage}<subcomponents><bodytube><length>0.5</length><radius>0.025</radius><subcomponents>${unsupported.fins}</subcomponents></bodytube></subcomponents></stage></subcomponents></rocket></openrocket>`);
@@ -347,22 +348,17 @@ export async function accuracyBundleJourneys(page, origin) {
   await expect(page.getByText(/calibrated build-up axial drag/).first()).toBeVisible();
   console.log(`Built-up drag journey passed: ${nasaBaseline} m → ${builtUpApogee} m on the NASA template`);
 
-  // ── the refused shape a shipped template already provides ─────────────────
+  // ── Spaceport America: no longer a refused shape ─────────────────────────
+  // Since 39e0837 the built-up method accepts fins listed after a boattail, so
+  // this template flies built-up drag by default; refusal itself is covered by
+  // the builtUpDrag unit tests on shapes the method still refuses.
   await stage('Mission');
   await page.getByRole('button', { name: /^Spaceport America \(practice\)/ }).click();
   await confirmReplace(page);
   const spaceportBaseline = await runFlight();
-  await openAeroInputs();
-  await page.getByRole('checkbox', { name: 'Research: built-up panels (hybrid)', exact: true }).check();
-  await page.getByRole('checkbox', { name: 'Use built-up drag in flights', exact: true }).check();
-  const refused = await runFlight();
-  assert.equal(refused, spaceportBaseline, `a refused shape must fly its own legacy tables (${refused} m vs ${spaceportBaseline} m)`);
   await stage('Flight');
   await page.getByRole('tab', { name: 'Results', exact: true }).click();
-  await expect(page.getByText('Built-up drag was requested but not used for this rocket.')).toBeVisible();
-  await expect(page.getByText(/legacy drag used \(refused: /).first()).toBeVisible();
-  await shot('flight-built-up-drag-refused');
-  await stage('Build');
-  await expect(page.getByText(/legacy drag used \(refused: /).first()).toBeVisible();
-  console.log(`Refused-shape journey passed: Spaceport America flew ${spaceportBaseline} m either way and says why`);
+  await expect(page.getByText(/calibrated build-up axial drag/).first()).toBeVisible();
+  await expect(page.getByText('Built-up drag was requested but not used for this rocket.')).toHaveCount(0);
+  console.log(`Spaceport journey passed: ${spaceportBaseline} m on built-up drag (fins after the boattail accepted)`);
 }

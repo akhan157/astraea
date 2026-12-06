@@ -18,6 +18,7 @@ import { useProjectStore } from '../../state/project';
 import { weatherLayers, weatherSnapshot } from '../../application/weatherSnapshots';
 import { consoleActions, useWS } from '../store';
 import { C } from '../kit/theme';
+import { Checkbox } from '../kit/Controls';
 
 /** "34.7304° N, 86.5861° W". */
 export function formatCoordinates(site: { latDeg: number; lonDeg: number }): string {
@@ -117,7 +118,7 @@ export function WeatherPanel() {
         ? 'Runs fly this profile at every altitude (the forecast sounding when saved, otherwise the manual table). Altitudes are metres above sea level.'
         : 'Runs fly the surface wind with a power-law shear. Turn on “Fly this profile in runs” to fly the layers below in the 6-DOF and Monte Carlo.'}
     </p>
-    <label className="flex items-center gap-2"><input type="checkbox" aria-label="Fly this profile in runs" checked={windModel === 'profile'} onChange={(e) => consoleActions.setWindModel(e.target.checked ? 'profile' : undefined, e.target.checked ? 'Fly the saved wind profile' : 'Fly the surface wind')} />Fly this profile in runs</label>
+    <Checkbox ariaLabel="Fly this profile in runs" checked={windModel === 'profile'} onChange={(on) => consoleActions.setWindModel(on ? 'profile' : undefined, on ? 'Fly the saved wind profile' : 'Fly the surface wind')}>Fly this profile in runs</Checkbox>
     <div role="status" data-weather-place={place.tone} className="flex flex-wrap items-center gap-2" style={{ color: PLACE_COLOR[place.tone] }}>
       <span>{place.text}</span>
       {place.suggestion && <button className="rounded border px-2 py-0.5" style={{ color: C.fg }} onClick={() => {

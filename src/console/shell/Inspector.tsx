@@ -347,16 +347,14 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
         <div className="px-4 py-2 text-[12px]" data-internal-kind>
           <label className="flex items-center justify-between gap-2">
             <span style={{ color: C.muted }}>Part kind</span>
-            <select aria-label="Internal part kind" value={c.part} onChange={(e) => {
-              const part = e.target.value as InternalPartKind;
+            <SelectField ariaLabel="Internal part kind" width={170} value={c.part} options={INTERNAL_PART_KINDS.map((k) => ({ value: k, label: INTERNAL_PART_LABELS[k] }))} onChange={(v) => {
+              const part = v as InternalPartKind;
               const annular = part !== 'shockcord' && part !== 'streamer';
               s.setComponent(c.id, {
                 part,
                 ...(annular ? { outerDiameter: c.outerDiameter ?? 0.05, innerDiameter: part === 'bulkhead' ? 0 : (c.innerDiameter ?? 0) } : { mass: c.mass ?? 0.05 }),
               } as Partial<RocketComponent>, `${c.name} · Kind`);
-            }} className="rounded p-1" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
-              {INTERNAL_PART_KINDS.map((k) => <option key={k} value={k}>{INTERNAL_PART_LABELS[k]}</option>)}
-            </select>
+            }} />
           </label>
           <p className="mt-1 text-[11px] leading-relaxed" style={{ color: C.dim }}>
             {c.part === 'shockcord' || c.part === 'streamer'

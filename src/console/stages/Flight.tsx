@@ -374,21 +374,7 @@ function MonteCarlo() {
             if (!Number.isFinite(e.target.valueAsNumber)) return;
             consoleActions.setWorkspace({ ensemble: { ...config, [field]: e.target.valueAsNumber } }, `MC ${field}`);
           }} className="w-full min-w-0 rounded p-1" style={{ background: C.sunken }} /></label>)}
-          {ENGINEERING_SIGMA_KEYS.map((field) => <label key={field} className="flex min-w-0 flex-col gap-0.5 text-[11px]" title={RECOMMENDED_ENGINEERING_SIGMAS[field].why}><span className="truncate">{ENGINEERING_LABELS[field]}</span><input aria-label={`Monte Carlo ${field}`} type="number" min={0} value={config[field] ?? 0} onChange={(e) => {
-            if (!Number.isFinite(e.target.valueAsNumber) || e.target.valueAsNumber < 0) return;
-            const { [field]: _drop, ...rest } = config;
-            consoleActions.setWorkspace({ ensemble: e.target.valueAsNumber === 0 ? rest : { ...rest, [field]: e.target.valueAsNumber } }, `MC ${field}`);
-          }} className="w-full min-w-0 rounded p-1" style={{ background: C.sunken }} /></label>)}
           <div><Button primary small disabled={job?.state === 'running'} onClick={() => s.runMonteCarlo(n)}>Run {n} flights</Button></div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 text-[11px]">
-          <Button small onClick={() => consoleActions.setWorkspace({ ensemble: { ...config, ...Object.fromEntries(ENGINEERING_SIGMA_KEYS.map((k) => [k, RECOMMENDED_ENGINEERING_SIGMAS[k].value])) } }, 'Use recommended dispersions')}>Use recommended dispersions</Button>
-          <label className="flex items-center gap-1">Waiver / boundary radius (m)
-            <input aria-label="Landing boundary radius" type="number" min={0} value={waiver ?? ''} placeholder="none" onChange={(e) => {
-              const v = e.target.valueAsNumber;
-              consoleActions.setWaiverRadius(Number.isFinite(v) && v > 0 ? v : undefined, 'Landing boundary radius');
-            }} className="w-20 rounded p-1" style={{ background: C.sunken }} />
-          </label>
         </div>
         {d?.counts && (
           <div data-mc-outcome-counts className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11.5px]">
@@ -400,6 +386,24 @@ function MonteCarlo() {
             <span>Computational failure <b className="font-geist-mono">{d.counts.computationalFailure}</b></span>
           </div>
         )}
+        <Disclosure className="text-[11px]" summary={<span style={{ color: C.muted }}>Engineering dispersions and waiver ({ENGINEERING_SIGMA_KEYS.filter((k) => (config[k] ?? 0) > 0).length} set{waiver !== undefined ? `, boundary ${waiver.toFixed(0)} m` : ''})</span>}>
+          <div className="mt-2 grid grid-cols-3 gap-2">
+          {ENGINEERING_SIGMA_KEYS.map((field) => <label key={field} className="flex min-w-0 flex-col gap-0.5 text-[11px]" title={RECOMMENDED_ENGINEERING_SIGMAS[field].why}><span className="truncate">{ENGINEERING_LABELS[field]}</span><input aria-label={`Monte Carlo ${field}`} type="number" min={0} value={config[field] ?? 0} onChange={(e) => {
+            if (!Number.isFinite(e.target.valueAsNumber) || e.target.valueAsNumber < 0) return;
+            const { [field]: _drop, ...rest } = config;
+            consoleActions.setWorkspace({ ensemble: e.target.valueAsNumber === 0 ? rest : { ...rest, [field]: e.target.valueAsNumber } }, `MC ${field}`);
+          }} className="w-full min-w-0 rounded p-1" style={{ background: C.sunken }} /></label>)}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          <Button small onClick={() => consoleActions.setWorkspace({ ensemble: { ...config, ...Object.fromEntries(ENGINEERING_SIGMA_KEYS.map((k) => [k, RECOMMENDED_ENGINEERING_SIGMAS[k].value])) } }, 'Use recommended dispersions')}>Use recommended dispersions</Button>
+          <label className="flex items-center gap-1">Waiver / boundary radius (m)
+            <input aria-label="Landing boundary radius" type="number" min={0} value={waiver ?? ''} placeholder="none" onChange={(e) => {
+              const v = e.target.valueAsNumber;
+              consoleActions.setWaiverRadius(Number.isFinite(v) && v > 0 ? v : undefined, 'Landing boundary radius');
+            }} className="w-20 rounded p-1" style={{ background: C.sunken }} />
+          </label>
+        </div>
+        </Disclosure>
         {d?.dragCalibration && <div><DragCalibrationChip calibration={d.dragCalibration} /></div>}
         {d === undefined || axialDragText(d.axialDrag) === undefined
           ? null

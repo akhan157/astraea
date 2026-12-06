@@ -10,6 +10,7 @@ export type Input = 'geometry' | 'mass' | 'motor' | 'launch' | 'recovery' | 'fin
 export interface Change { id: string; partId?: string; field: string; label: string; from: unknown; to: unknown; input: Input }
 
 export const FIELD_LABELS: Record<string, string> = {
+  windTable: 'Wind profile',
   length: 'Length', baseDiameter: 'Base diameter', wallThickness: 'Wall', shape: 'Profile', outerDiameter: 'Outer diameter', innerDiameter: 'Inner diameter',
   foreDiameter: 'Fore diameter', aftDiameter: 'Aft diameter', finCount: 'Fin count', rootChord: 'Root chord', tipChord: 'Tip chord', span: 'Span', sweepLength: 'Sweep',
   thickness: 'Thickness', crossSection: 'Cross-section', axialOffset: 'Position', materialId: 'Material', massOverride: 'Weighed mass', mass: 'Mass', diameter: 'Diameter', cd: 'Cd',
@@ -59,10 +60,12 @@ export function diffDesigns(a: Design, b: Design): Change[] {
       out.push({ id: 'motor:content', field: 'motorCurve', label: 'Motor curve', from: before, to: after, input: 'motor' });
     }
   }
-  for (const k of Object.keys(b.options) as (keyof Design['options'])[]) {
+  // Union of keys: an option present on one side only (the flown wind profile) is a change too.
+  for (const k of [...new Set([...Object.keys(a.options), ...Object.keys(b.options)])] as (keyof Design['options'])[]) {
     // The drag scale is reported once, as the calibration, below.
     if (k === 'dragCdScale') continue;
-    if (a.options[k] !== b.options[k]) out.push({ id: `opt:${k}`, field: k, label: FIELD_LABELS[k] ?? k, from: a.options[k], to: b.options[k], input: k === 'mainDeployAltitudeAGL' ? 'recovery' : 'launch' });
+    const same = k === 'windTable' ? JSON.stringify(a.options[k]) === JSON.stringify(b.options[k]) : a.options[k] === b.options[k];
+    if (!same) out.push({ id: `opt:${k}`, field: k, label: FIELD_LABELS[k] ?? k, from: a.options[k], to: b.options[k], input: k === 'mainDeployAltitudeAGL' ? 'recovery' : 'launch' });
   }
   // Vehicle-level inputs: a run reads them (the run key already moves with the
   // vehicle), so a change here must mark the committed result stale instead of

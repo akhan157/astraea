@@ -8,7 +8,7 @@ import { useMemo, useState } from 'react';
 import { useWS } from '../store';
 import { useProjectStore } from '../../state/project';
 import { C } from '../kit/theme';
-import { Button } from '../kit/Fields';
+import { Button, SelectField } from '../kit/Fields';
 import { previewFlight, simulateFlight } from '../../tauri/bridge';
 import { sixDofOptions, stabilityOfVehicle } from '../data/adapter';
 import {
@@ -74,9 +74,7 @@ function SweepCard() {
     <Card title="Sweep and solve" sub="One parameter across a range; each point is an engine flight + stability evaluation.">
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-0.5">Parameter
-          <select aria-label="Sweep parameter" value={param} onChange={(e) => pick(e.target.value as SweepParam)} className="rounded p-1" style={{ background: C.sunken }}>
-            {PARAMS.map((p) => <option key={p} value={p}>{SWEEP_LABELS[p].label} ({SWEEP_LABELS[p].unit})</option>)}
-          </select>
+          <SelectField ariaLabel="Sweep parameter" width={200} value={param} onChange={(v) => pick(v as SweepParam)} options={PARAMS.map((p) => ({ value: p, label: `${SWEEP_LABELS[p].label} (${SWEEP_LABELS[p].unit})` }))} />
         </label>
         <label className="flex w-20 flex-col gap-0.5">From<input aria-label="Sweep from" type="number" step="any" value={lo} onChange={(e) => setLo(e.target.valueAsNumber)} className="rounded p-1" style={{ background: C.sunken }} /></label>
         <label className="flex w-20 flex-col gap-0.5">To<input aria-label="Sweep to" type="number" step="any" value={hi} onChange={(e) => setHi(e.target.valueAsNumber)} className="rounded p-1" style={{ background: C.sunken }} /></label>
