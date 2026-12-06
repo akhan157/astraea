@@ -86,6 +86,8 @@ interface OrkParent {
   base: number;
   /** Largest inner-tube outer diameter seen in this host so far (centering ring `auto` bore). */
   innerTubeOd?: number;
+  /** Rings with an automatic bore, resolved after the host's children are read. */
+  pendingRings?: Array<{ c: InternalComponent; density?: number }>;
 }
 
 /**
@@ -144,6 +146,39 @@ function radiusOf(v: unknown): number | undefined {
   if (typeof text === 'string' && text.trim().toLowerCase().startsWith('auto')) return undefined;
   const n = parseNum(text, Number.NaN);
   return Number.isFinite(n) ? n : undefined;
+}
+
+/**
+ * Outer radii of the axial chain (nose cones, body tubes, transitions) in
+ * document order, with OpenRocket's `auto` resolved: an automatic radius takes
+ * the adjacent component's (previous aft radius first, else the next fore
+ * radius). Read from the element heads only, so a child's radius (a launch
+ * lug's `<radius>`) is never mistaken for the tube's.
+ */
+function chainRadii(xml: string): Array<{ fore: number; aft: number }> {
+  const out: Array<{ fore: number | undefined; aft: number | undefined }> = [];
+  const re = /<(nosecone|bodytube|transition)>([\s\S]*?)<\/\1>/g;
+  let m: RegExpExecArray | null;
+  const head = (b: string) => b.split('<subcomponents>')[0];
+  const val = (b: string, tag: string): number | undefined | 'auto' => {
+    const t = new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(b)?.[1]?.trim();
+    if (t === undefined) return undefined;
+    if (t.toLowerCase().startsWith('auto')) return 'auto';
+    const n = parseFloat(t);
+    return Number.isFinite(n) ? n : undefined;
+  };
+  while ((m = re.exec(xml)) !== null) {
+    const h = head(m[2]);
+    if (m[1] === 'nosecone') { const a = val(h, 'aftradius'); out.push({ fore: 0, aft: a === 'auto' ? undefined : a ?? 0.025 }); }
+    else if (m[1] === 'bodytube') { const r = val(h, 'radius'); const v = r === 'auto' ? undefined : r ?? 0.025; out.push({ fore: v, aft: v }); }
+    else { const f = val(h, 'foreradius'), a = val(h, 'aftradius'); out.push({ fore: f === 'auto' ? undefined : f ?? 0.025, aft: a === 'auto' ? undefined : a ?? 0.02 }); }
+  }
+  const isTube = (i: number) => out[i].fore === out[i].aft || (out[i].fore === undefined && out[i].aft === undefined);
+  for (let pass = 0; pass < 3; pass++) {
+    for (let i = 1; i < out.length; i++) if (out[i].fore === undefined && out[i - 1].aft !== undefined) { out[i].fore = out[i - 1].aft; if (isTube(i) || out[i].aft === undefined) out[i].aft = out[i].aft ?? out[i].fore; }
+    for (let i = out.length - 2; i >= 0; i--) if (out[i].aft === undefined && out[i + 1].fore !== undefined) { out[i].aft = out[i + 1].fore; if (out[i].fore === undefined) out[i].fore = out[i].aft; }
+  }
+  return out.map((r) => ({ fore: r.fore ?? 0.025, aft: r.aft ?? 0.025 }));
 }
 
 /** The file's own material density (`<material density="…">`), when present. */
@@ -557,6 +592,9 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
   // or container in exact document order.
   // Front station of the next chain part, from the nose tip (for `absolute` seats).
   let chainX = 0;
+  const radii = chainRadii(xmlText);
+  let chainIndex = 0;
+  const nextRadius = () => radii[chainIndex++] ?? { fore: 0.025, aft: 0.025 };
   // Front of the last body tube (0 before the first): Astraea seats internal parts from it.
   let hostFront = 0;
   let pendingShoulder: InternalComponent | undefined;
@@ -594,7 +632,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
 
       if (key === 'nosecone') {
         const length = parseNum(sub.length, 0.15);
-        const aftRadius = parseNum(sub.aftradius, 0.025);
+        const aftRadius = nextRadius().aft;
         const thickness = parseNum(sub.thickness, 0.002);
         const shape = mapNoseconeShape(sub.shape as string);
 
@@ -635,7 +673,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         }
       } else if (key === 'bodytube') {
         const length = parseNum(sub.length, 0.4);
-        const radius = parseNum(sub.radius, 0.025);
+        const radius = nextRadius().aft;
         const thickness = parseNum(sub.thickness, 0.0015);
 
         const tube: BodyTubeComponent = {
@@ -658,19 +696,27 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         chainX += length;
 
         if (sub.subcomponents) {
-          traverseSubcomponents(sub.subcomponents, {
-            length,
-            outerDiameter: radius * 2,
-            innerDiameter: tube.innerDiameter,
-            frontAbs: tubeFront,
-            base: 0,
-          });
+          const ctx: OrkParent = { length, outerDiameter: radius * 2, innerDiameter: tube.innerDiameter, frontAbs: tubeFront, base: 0, pendingRings: [] };
+          traverseSubcomponents(sub.subcomponents, ctx);
+          // Rings listed before their inner tube take its outer diameter once it is known.
+          for (const ring of ctx.pendingRings ?? []) {
+            if (ctx.innerTubeOd === undefined) {
+              losses.defaulted.push(`Centering ring “${ring.c.name}” has an automatic bore but no inner tube in its tube; imported as a solid ring (bulkhead mass).`);
+              continue;
+            }
+            ring.c.innerDiameter = Math.min(ctx.innerTubeOd, (ring.c.outerDiameter ?? 0) * 0.999);
+            if (ring.density !== undefined) {
+              const od = ring.c.outerDiameter ?? 0, id = ring.c.innerDiameter;
+              ring.c.massOverride = ring.density * Math.PI / 4 * (od * od - id * id) * ring.c.length;
+            }
+          }
         }
         childrenDone = true; // Already traversed children
       } else if (key === 'transition') {
         const length = parseNum(sub.length, 0.05);
-        const foreRadius = parseNum(sub.foreradius, 0.025);
-        const aftRadius = parseNum(sub.aftradius, 0.02);
+        const r = nextRadius();
+        const foreRadius = r.fore;
+        const aftRadius = r.aft;
         const thickness = parseNum(sub.thickness, 0.0015);
 
         const transition: TransitionComponent = {
@@ -689,8 +735,8 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         const transitionFront = chainX;
         chainX += length;
         if (sub.subcomponents && typeof sub.subcomponents === 'object') {
-          const r = Math.min(foreRadius, aftRadius);
-          traverseSubcomponents(sub.subcomponents, { length, outerDiameter: 2 * r, innerDiameter: Math.max(0, 2 * (r - thickness)), frontAbs: transitionFront, base: transitionFront - hostFront });
+          const rMin = Math.min(foreRadius, aftRadius);
+          traverseSubcomponents(sub.subcomponents, { length, outerDiameter: 2 * rMin, innerDiameter: Math.max(0, 2 * (rMin - thickness)), frontAbs: transitionFront, base: transitionFront - hostFront });
           childrenDone = true;
         }
       } else if (key === 'trapezoidfinset') {
@@ -775,7 +821,15 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
       } else if (key === 'parachute') {
         const diameter = parseNum(sub.diameter, 0.3);
         const cd = parseNum(sub.cd, 0.8);
-        const mass = parseNum(sub.overridemass ?? sub.mass, 0.02);
+        // OpenRocket derives a canopy's mass from its surface density and area plus its
+        // shroud lines (line density × count × length); an override wins.
+        const surface = fileDensity(sub);
+        const lineMat = sub.linematerial as Record<string, unknown> | undefined;
+        const lineDensity = lineMat && typeof lineMat === 'object' ? parseNum(lineMat['@_density'], 0) : 0;
+        const derived = surface !== undefined
+          ? surface * Math.PI * (diameter / 2) ** 2 + lineDensity * parseNum(sub.linecount, 0) * parseNum(sub.linelength, 0)
+          : undefined;
+        const mass = sub.overridemass !== undefined ? parseNum(sub.overridemass) : sub.mass !== undefined ? parseNum(sub.mass) : derived !== undefined && derived > 0 ? derived : 0.02;
 
         const parachute: ParachuteComponent = {
           id,
@@ -824,13 +878,12 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         const autoOuter = parentBodyTube.innerDiameter / 2;
         const od = 2 * (outerR ?? autoOuter);
         let idia: number | undefined;
+        let autoBore = false;
         if (part === 'centeringring') {
           const r = radiusOf(sub.innerradius);
           idia = r !== undefined ? 2 * r : parentBodyTube.innerTubeOd;
-          if (idia === undefined) {
-            idia = 0;
-            losses.defaulted.push(`Centering ring “${name}” has an automatic bore but no inner tube precedes it; imported as a solid ring (bulkhead mass).`);
-          }
+          if (idia === undefined) idia = 0; // resolved after the host's children (pendingRings)
+          autoBore = r === undefined && parentBodyTube.innerTubeOd === undefined;
         } else if (part === 'bulkhead') {
           idia = 0;
         } else if (part === 'innertube' || part === 'tubecoupler' || part === 'engineblock') {
@@ -872,6 +925,12 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
               internal.massOverride = density * Math.PI / 4 * (od * od - internal.innerDiameter * internal.innerDiameter) * length;
               losses.defaulted.push(`${INTERNAL_PART_LABELS[part]} “${internal.name}”: material density ${density} kg/m³ is not in Astraea's catalog; its file mass (${(internal.massOverride * 1000).toFixed(1)} g) is kept as a mass override.`);
             }
+          }
+          if (autoBore) {
+            const density = fileDensity(sub);
+            const known = STANDARD_MATERIALS[internal.materialId]?.density;
+            parentBodyTube.pendingRings ??= [];
+            parentBodyTube.pendingRings.push({ c: internal, density: internal.massOverride !== undefined && sub.overridemass === undefined && density !== undefined && known !== undefined && Math.abs(known - density) / density > 0.05 ? density : undefined });
           }
           if (part === 'innertube') {
             if (sub.motormount !== undefined) internal.isMotorMount = true;

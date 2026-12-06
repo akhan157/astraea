@@ -126,3 +126,41 @@ describe('collegiate .ork import', () => {
     expect(b.totalMass).toBeCloseTo(a.totalMass, 6);
   });
 });
+
+describe('OpenRocket automatic radii and derived masses (B1 Amendment 2)', () => {
+  const xml = (inner: string) => `<?xml version="1.0" encoding="utf-8"?><openrocket version="1.8" creator="OpenRocket 22.02"><rocket><name>Auto</name><subcomponents><stage><name>S</name><subcomponents>
+    <nosecone><name>Nose</name><shape>ogive</shape><length>0.4</length><aftradius>auto</aftradius><thickness>0.003</thickness></nosecone>
+    <bodytube><name>Upper</name><length>0.9</length><radius>0.0783</radius><thickness>0.0025</thickness><subcomponents>
+      <launchlug><name>Lug</name><radius>0.005</radius><length>0.05</length></launchlug>
+      <parachute><name>Main</name><diameter>2.4384</diameter><cd>2.2</cd><material type="surface" density="0.067">Ripstop nylon</material><linecount>8</linecount><linelength>3.0</linelength><linematerial type="line" density="0.0025">Elastic cord</linematerial></parachute>
+    </subcomponents></bodytube>
+    <bodytube><name>Lower</name><length>1.2</length><radius>auto</radius><thickness>0.0025</thickness><subcomponents>
+      <centeringring><name>CR1</name><axialoffset method="top">0.4</axialoffset><outerradius>auto</outerradius><innerradius>auto</innerradius><length>0.0127</length><material type="bulk" density="630">Plywood (birch)</material></centeringring>
+      <innertube><name>MMT</name><axialoffset method="bottom">0.0</axialoffset><outerradius>0.0396</outerradius><thickness>0.002</thickness><length>0.66</length></innertube>
+      ${inner}
+    </subcomponents></bodytube>
+  </subcomponents></stage></subcomponents></rocket></openrocket>`;
+
+  it('resolves auto radii from the adjacent tube and never from a child lug', async () => {
+    const { vehicle } = await parseOrkFileWithReport(await orkBytes(xml('')));
+    const nose = vehicle.components.find((c) => c.type === 'nosecone')!;
+    const lower = vehicle.components.find((c) => c.name === 'Lower')!;
+    expect(nose).toMatchObject({ baseDiameter: expect.closeTo(0.1566, 9) });
+    expect(lower).toMatchObject({ outerDiameter: expect.closeTo(0.1566, 9), innerDiameter: expect.closeTo(0.1516, 9) });
+  });
+
+  it('gives a ring listed before its inner tube that tube as its bore, with the file density mass', async () => {
+    const { vehicle, losses } = await parseOrkFileWithReport(await orkBytes(xml('')));
+    const ring = vehicle.components.find((c) => c.name === 'CR1') as InternalComponent;
+    expect(ring.outerDiameter).toBeCloseTo(0.1516, 9);
+    expect(ring.innerDiameter).toBeCloseTo(0.0792, 9);
+    expect(ring.massOverride).toBeCloseTo(630 * Math.PI / 4 * (0.1516 ** 2 - 0.0792 ** 2) * 0.0127, 9);
+    expect(losses.defaulted.join(' ')).not.toMatch(/solid ring/);
+  });
+
+  it('derives parachute mass from canopy area and lines', async () => {
+    const { vehicle } = await parseOrkFileWithReport(await orkBytes(xml('')));
+    const main = vehicle.components.find((c) => c.name === 'Main')!;
+    expect(main).toMatchObject({ mass: expect.closeTo(0.067 * Math.PI * (2.4384 / 2) ** 2 + 0.0025 * 8 * 3, 9) });
+  });
+});
