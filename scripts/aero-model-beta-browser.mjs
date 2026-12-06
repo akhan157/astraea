@@ -37,7 +37,7 @@ try {
   await page.getByRole('button', { name: 'Aero', exact: true }).click({ timeout: 60_000 });
   await page.getByRole('tab', { name: 'Aerodynamic inputs' }).click({ timeout: 60_000 });
 
-  const toggle = page.getByRole('checkbox', { name: 'Use built-up aero model (beta)' });
+  const toggle = page.getByRole('checkbox', { name: 'Research: built-up panels (hybrid)' });
   await toggle.waitFor({ timeout: 60_000 });
   assert.equal(await toggle.isChecked(), false, 'beta must default off');
   await toggle.check();
@@ -62,7 +62,7 @@ try {
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Aero', exact: true }).click({ timeout: 60_000 });
   await page.getByRole('tab', { name: 'Aerodynamic inputs' }).click({ timeout: 60_000 });
-  const reopened = page.getByRole('checkbox', { name: 'Use built-up aero model (beta)' });
+  const reopened = page.getByRole('checkbox', { name: 'Research: built-up panels (hybrid)' });
   await reopened.waitFor({ timeout: 60_000 });
   assert.equal(await reopened.isChecked(), true, 'selection must survive save and reopen');
   await page.screenshot({ path: `${evidence}/3-persisted-after-reopen.png`, fullPage: true });
@@ -95,7 +95,7 @@ try {
   assert.equal(await page.evaluate(() => window.location.hash), '', 'closing must clear the hash');
   await page.getByRole('button', { name: 'Aero', exact: true }).click({ timeout: 30_000 });
   await page.getByRole('tab', { name: 'Aerodynamic inputs' }).click({ timeout: 30_000 });
-  await page.getByRole('checkbox', { name: 'Use built-up aero model (beta)' }).waitFor({ timeout: 30_000 });
+  await page.getByRole('checkbox', { name: 'Research: built-up panels (hybrid)' }).waitFor({ timeout: 30_000 });
 
   assert.deepEqual(errors, [], 'Browser runtime / CSP errors');
   console.log(`aero-model hybrid browser journey passed; screenshots in ${evidence}`);

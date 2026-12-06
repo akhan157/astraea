@@ -40,7 +40,7 @@ export function legacyAeroModelFlightRefusalText(selection: AeroModelSelection):
 export function builtUpDragRefusalText(selection: AeroModelSelection | undefined): string | null {
   if (selection === undefined) {
     return 'Built-up flight drag is on, but the built-up aero model is not selected. '
-      + 'Turn on "Use built-up aero model (beta)" in Aero, or turn built-up flight drag off.';
+      + 'Turn on "Research: built-up panels (hybrid)" in Aero, or turn built-up flight drag off.';
   }
   const defect = aeroModelDefect(selection);
   if (defect !== null) {

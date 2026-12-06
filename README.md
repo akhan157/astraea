@@ -158,9 +158,12 @@ format. A `.astraea.json` project opens in either one.
 - **Windows** is verified in a Windows 11 VM (install, launch, production CSP,
   flight, persistence). **macOS** acceptance is still pending. The Linux desktop
   build needs WebKitGTK; the browser app is the supported Linux path today.
-- **Built-up aero is a panels-only beta.** It is off by default, labelled hybrid
-  inside Mach 0.80–1.20, and its flight path is held; flights still use the
-  legacy model and refuse to run while the beta is selected.
+- **One default aero model.** Flights use the built-up drag method at every
+  Mach number with Barrowman stability (CP). A shape the method cannot model
+  (for example freeform fins it cannot reduce) flies on the slender-body drag
+  tables and the run says so. The older legacy-only and experimental candidate
+  models remain available to developers through the command palette
+  (**Show research model options**); normal use never needs them.
 - **Landing speed** is checked against the Tripoli Level 1 certification limit
   (35 ft/s / 10.67 m/s), cited in the gate. Landing energy is shown as a lumped
   readout; no standard energy threshold is applied.

@@ -8,6 +8,7 @@ import {
 import type { RocketComponent } from '../../core/types';
 import { useWS, STAGES, PRESETS, presetKeyOf, runName, currentCandidateReadiness, airframeDraftPending, runPreflight, stagedAirframeEdits, applyEditsLabel, type StageId } from '../store';
 import { useProjectStore } from '../../state/project';
+import { useSessionStore } from '../../state/session';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { useChanges, useFreshness, useLiftoffStability, useCommittedLiftoffStability } from '../hooks';
 import { MARGIN_MAX, MARGIN_MIN } from '../data/adapter';
@@ -326,6 +327,7 @@ export function Palette({ open, setOpen, openShortcuts }: { open: boolean; setOp
                   <Command.Item className={item} onSelect={() => { close(); openStartChooser(); }}><LayoutTemplate size={13} color={C.dim} />New rocket, example or import…</Command.Item>
                   <Command.Item className={item} onSelect={() => { s.set({ onboarding: 0, stage: 'mission' }); close(); }}><Target size={13} color={C.dim} />Start the guided tour</Command.Item>
                   <Command.Item className={item} onSelect={() => { close(); openShortcuts(); }}><Keyboard size={13} color={C.dim} />Keyboard shortcuts<span className="ml-auto"><Kbd>?</Kbd></span></Command.Item>
+                  <Command.Item className={item} onSelect={() => { const st = useSessionStore.getState(); st.setResearchMode(!st.researchMode); close(); }}><Rows3 size={13} color={C.dim} />{useSessionStore.getState().researchMode ? 'Hide research model options' : 'Show research model options (developers)'}</Command.Item>
                 </Command.Group>
                 <Command.Group heading="Stages" className={group}>
                   {STAGES.map((st) => { const I = STAGE_ICON[st.id]; return <Command.Item key={st.id} value={`stage ${st.label}`} className={item} onSelect={() => { s.set({ stage: st.id }); close(); }}><I size={13} color={C.dim} />{st.label}<span className="ml-auto"><Kbd>{st.key}</Kbd></span></Command.Item>; })}

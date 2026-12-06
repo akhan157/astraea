@@ -330,7 +330,7 @@ export async function accuracyBundleJourneys(page, origin) {
 
   // ── built-up flight drag on a supported template ──────────────────────────
   await openAeroInputs();
-  await page.getByRole('checkbox', { name: 'Use built-up aero model (beta)', exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Research: built-up panels (hybrid)', exact: true }).check();
   const builtUp = page.getByRole('checkbox', { name: 'Use built-up drag in flights', exact: true });
   await expect(builtUp).toBeVisible();
   await builtUp.check();
@@ -353,7 +353,7 @@ export async function accuracyBundleJourneys(page, origin) {
   await confirmReplace(page);
   const spaceportBaseline = await runFlight();
   await openAeroInputs();
-  await page.getByRole('checkbox', { name: 'Use built-up aero model (beta)', exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Research: built-up panels (hybrid)', exact: true }).check();
   await page.getByRole('checkbox', { name: 'Use built-up drag in flights', exact: true }).check();
   const refused = await runFlight();
   assert.equal(refused, spaceportBaseline, `a refused shape must fly its own legacy tables (${refused} m vs ${spaceportBaseline} m)`);

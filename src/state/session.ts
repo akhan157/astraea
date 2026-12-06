@@ -31,6 +31,22 @@ export type ContrastMode = 'standard' | 'more';
 
 const CONTRAST_KEY = 'astraea.contrast.v1';
 
+const RESEARCH_KEY = 'astraea.research-models.v1';
+
+/**
+ * Research model options (legacy aero toggle, experimental candidate flight
+ * model) are developer tools. Normal users see the built-up default only; the
+ * options appear when this display preference is on, or when the open project
+ * already carries a non-default model choice (so it is never hidden).
+ */
+function loadResearchMode(): boolean {
+  try {
+    return localStorage.getItem(RESEARCH_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
+
 function loadContrast(): ContrastMode {
   try {
     return localStorage.getItem(CONTRAST_KEY) === 'more' ? 'more' : 'standard';
@@ -78,6 +94,9 @@ interface SessionState {
   setUnits: (units: UnitSystem) => void;
   contrast: ContrastMode;
   setContrast: (contrast: ContrastMode) => void;
+  /** Show developer/research model options (display preference only). */
+  researchMode: boolean;
+  setResearchMode: (on: boolean) => void;
   pane: PaneRegion;
   setPane: (pane: PaneRegion) => void;
   paletteOpen: boolean;
@@ -154,6 +173,15 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       // Display preference only; a storage failure never blocks engineering work.
     }
     set({ contrast });
+  },
+  researchMode: loadResearchMode(),
+  setResearchMode: (researchMode) => {
+    try {
+      localStorage.setItem(RESEARCH_KEY, researchMode ? 'on' : 'off');
+    } catch {
+      // Display preference only.
+    }
+    set({ researchMode });
   },
   pane: 'workspace',
   setPane: (pane) => set({ pane }),

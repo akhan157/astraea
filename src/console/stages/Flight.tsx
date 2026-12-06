@@ -18,6 +18,7 @@ import type { Design, WSView } from '../store';
 import { FlightPose, FlightTimeline } from './FlightTimeline';
 import { WeatherPanel } from './WeatherPanel';
 import { useProjectStore } from '../../state/project';
+import { useSessionStore } from '../../state/session';
 import { useAnalysisStore } from '../../state/analysis';
 import { consoleActions, currentRunKey, runPreflight, airframeDraftPending, currentCandidateReadiness } from '../store';
 import { RunSummaryStrip } from './RunSummary';
@@ -79,6 +80,10 @@ export function flightDockDefault(available: number): number {
  * components either way, so nothing is hidden or renamed.
  */
 function FlightChrome({ compact, findings = true }: { compact: boolean; findings?: boolean }) {
+  // The experimental flight-model chooser is a research tool: hidden unless
+  // research options are on (palette: "Show research model options").
+  const research = useSessionStore((s) => s.researchMode);
+  if (!research) return <RunReadiness findings={findings} />;
   if (!compact) return <><FlightModelChooser /><RunReadiness findings={findings} /></>;
   return (
     <div data-flight-chrome="row" className="flex shrink-0 items-stretch">

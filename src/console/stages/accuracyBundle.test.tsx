@@ -225,7 +225,16 @@ describe('Model & evidence status panel', () => {
 
 describe('Aero controls and the flight-drag opt-in', () => {
   // K3: the Aero stage is exercised on the default (no drag choice), not on the pinned legacy flight.
-  beforeEach(() => { resetConsoleState({ defaultFlightDrag: true }); });
+  beforeEach(() => { resetConsoleState({ defaultFlightDrag: true }); useSessionStore.getState().setResearchMode(true); });
+  afterEach(() => { useSessionStore.getState().setResearchMode(false); });
+
+  it('Milestone 0: with research options off, a default project shows one model and no toggles', () => {
+    useSessionStore.getState().setResearchMode(false);
+    render(<AeroControls />);
+    expect(screen.queryByLabelText('Use built-up drag in flights')).toBeNull();
+    expect(screen.queryByText('Research: built-up panels (hybrid)')).toBeNull();
+    expect(document.querySelector('[data-aero-default-model]')?.textContent).toMatch(/built-up drag method at every Mach/);
+  });
 
   it('K3: the flight-drag checkbox is always shown and checked by default; unchecking is the explicit legacy choice', () => {
     render(<AeroControls />);
