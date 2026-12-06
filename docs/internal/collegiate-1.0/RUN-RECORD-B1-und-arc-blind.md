@@ -84,3 +84,20 @@ the importer is fixed generally (internal parts under nose cones and
 transitions are seated from their own parent, like parts in a body tube) and
 the predictions are then run once. The fix is covered by a unit test on a
 self-authored file, not tuned on these designs. No other input changes.
+
+## Amendment 2 (2026-12-05, before any prediction was recorded or any outcome opened)
+
+A dry run of the prediction script (output not committed and not treated as a
+prediction) and an input-only inspection of the imported V3 design showed
+general importer defects, all of which would corrupt any OpenRocket import:
+
+1. `<radius>auto</radius>` on body tubes and `auto` nose/transition radii were
+   read as a 25 mm default radius (a 157 mm airframe imported as 50 mm).
+   OpenRocket's rule: an automatic radius takes the adjacent component's.
+2. Internal parts with an automatic outer radius inherited that wrong bore, and
+   centering rings listed before their inner tube got no bore.
+3. Parachute mass ignored the canopy's surface density and lines (fixed 20 g).
+
+They are fixed generally, each with a unit test on self-authored files. The
+dry-run numbers are discarded; the predictions are then run once and
+committed. Still no outcome file has been opened.
