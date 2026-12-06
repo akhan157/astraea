@@ -5,6 +5,7 @@
  */
 
 import type { LaunchOptions, McEnsembleInput } from './caseResolver';
+import type { RulesetId, RulesetThresholds } from './rulesets';
 
 /** Site and time reference for weather and trajectory. */
 export interface SiteSettings {
@@ -91,6 +92,43 @@ export interface Workspace {
    * Display and containment statistics only; never an engine input.
    */
   waiverRadiusM?: number;
+  /** Verify ruleset (display only, never an engine input). Absent = generic safety screens. */
+  ruleset?: RulesetId;
+  /** Thresholds of the 'custom' ruleset. */
+  customRules?: RulesetThresholds;
+  /** Body tubes coupled to the section ahead for per-section recovery energy. */
+  sectionJoins?: string[];
+}
+
+const RULESET_IDS: readonly RulesetId[] = ['generic', 'nasa-sl', 'irec-10k', 'irec-30k', 'tripoli-l1', 'tripoli-l2', 'tripoli-l3', 'custom'];
+const RULE_KEYS = ['railExitMinMps', 'marginMinCal', 'marginMaxCal', 'driftMaxM', 'descentTimeMaxS', 'landingSpeedMaxMps', 'sectionEnergyMaxJ', 'apogeeMinM', 'apogeeMaxM'] as const;
+
+/** Optional Verify fields: copied when well formed; `strict` throws on a malformed one. */
+function verifyFields(raw: Record<string, unknown>, strict: boolean): Pick<Workspace, 'ruleset' | 'customRules' | 'sectionJoins'> {
+  const out: Pick<Workspace, 'ruleset' | 'customRules' | 'sectionJoins'> = {};
+  const fail = (msg: string) => { if (strict) throw new Error(msg); };
+  if (raw.ruleset !== undefined) {
+    if (RULESET_IDS.includes(raw.ruleset as RulesetId)) out.ruleset = raw.ruleset as RulesetId;
+    else fail('workspace.ruleset is not a known ruleset');
+  }
+  if (raw.customRules !== undefined) {
+    const c = raw.customRules;
+    if (typeof c === 'object' && c !== null && !Array.isArray(c)) {
+      const rules: RulesetThresholds = {};
+      for (const key of RULE_KEYS) {
+        const v = (c as Record<string, unknown>)[key];
+        if (v === undefined) continue;
+        if (isFiniteNumber(v) && v >= 0) rules[key] = v;
+        else fail(`workspace.customRules.${key} must be a nonnegative number`);
+      }
+      out.customRules = rules;
+    } else fail('workspace.customRules must be an object');
+  }
+  if (raw.sectionJoins !== undefined) {
+    if (Array.isArray(raw.sectionJoins) && raw.sectionJoins.every((x) => typeof x === 'string')) out.sectionJoins = [...raw.sectionJoins as string[]];
+    else fail('workspace.sectionJoins must be a list of component ids');
+  }
+  return out;
 }
 
 export const DEFAULT_WORKSPACE: Workspace = {
@@ -228,6 +266,7 @@ export function validateWorkspace(value: unknown): { workspace: Workspace; issue
   const workspace: Workspace = { motorId, launch, site, ensemble, aeroLimits, recovery };
   if (raw.windModel === 'profile') workspace.windModel = 'profile';
   if (isFiniteNumber(raw.waiverRadiusM) && raw.waiverRadiusM > 0) workspace.waiverRadiusM = raw.waiverRadiusM;
+  Object.assign(workspace, verifyFields(raw, false));
   return { workspace, issues };
 }
 
@@ -356,5 +395,6 @@ export function parseWorkspace(value: unknown): Workspace {
     if (!isFiniteNumber(v) || v <= 0) throw new Error('workspace.waiverRadiusM must be a positive number when present');
     workspace.waiverRadiusM = v;
   }
+  Object.assign(workspace, verifyFields(raw, true));
   return workspace;
 }
