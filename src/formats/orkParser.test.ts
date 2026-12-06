@@ -57,7 +57,7 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
     const xml = sampleOrkXml
       .replace('<parachute>', `<innertube><name>Motor mount</name><motormount><motor configid="a"><type>single</type>
         <manufacturer>AeroTech</manufacturer><designation>H128W</designation></motor></motormount></innertube>
-        <centeringring><name>CR fore</name></centeringring><launchlug><name>Lug &amp; guide</name></launchlug><parachute>`)
+        <centeringring><name>CR fore</name></centeringring><launchlug><name>Lug &amp; guide</name><radius>0.004</radius><length>0.03</length><overridemass>0.005</overridemass></launchlug><ringtail><name>Aft ring</name></ringtail><parachute>`)
       .replace('</stage>\n    </subcomponents>', `</stage>
       <stage><name>Booster</name><subcomponents><bodytube><name>Booster tube</name><length>0.2</length><radius>0.02</radius></bodytube></subcomponents></stage>
     </subcomponents>`)
@@ -66,10 +66,12 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
     zip.file('rocket.ork', xml);
     const { vehicle, losses } = await parseOrkFileWithReport(await zip.generateAsync({ type: 'uint8array' }));
     expect(vehicle.components.some((c) => c.name === 'Booster tube')).toBe(true);
-    // Collegiate 1.0 M1: inner tubes and centering rings are imported as internal parts; the lug is still dropped.
+    // Inner tubes, centering rings, and launch lugs are imported; truly unsupported tags are reported.
     expect(losses.skippedParts).toEqual([
-      { kind: 'launchlug', name: 'Lug & guide' },
+      { kind: 'ringtail', name: 'Aft ring' },
     ]);
+    const mainTube = vehicle.components.find((c) => c.type === 'bodytube' && c.name === 'Main Tube') as { launchLugDiameter?: number } | undefined;
+    expect(mainTube?.launchLugDiameter).toBeCloseTo(0.008, 6);
     const mount = vehicle.components.find((c) => c.name === 'Motor mount');
     expect(mount).toMatchObject({ type: 'internal', part: 'innertube', isMotorMount: true });
     expect(vehicle.components.find((c) => c.name === 'CR fore')).toMatchObject({ type: 'internal', part: 'centeringring' });
@@ -77,10 +79,73 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
     expect(losses.fileMotors).toEqual(['AeroTech H128W']);
     expect(losses.simulations).toEqual(['Windy day']);
     const lines = describeImportLosses(losses).join('\n');
-    expect(lines).toMatch(/Dropped parts \(no Astraea equivalent, so their mass is not counted\): launch lug “Lug & guide”\./);
+    expect(lines).toMatch(/Dropped parts \(no Astraea equivalent, so their mass is not counted\): ringtail “Aft ring”\./);
     expect(lines).toMatch(/Stages merged into one airframe: “Sustainer”, “Booster”\./);
     expect(lines).toMatch(/Motor named in the file, not applied: AeroTech H128W\./);
     expect(lines).toMatch(/Simulation in the file, not imported: “Windy day”\./);
+  });
+
+  it('imports OpenRocket <finish>, <railbutton>, contiguous-run lugs, and fin tab mass', async () => {
+    const xml = sampleOrkXml
+      .replace('<shape>OGIVE</shape>', '<shape>OGIVE</shape><finish>normal</finish>')
+      .replace('<radius>0.02</radius>', '<radius>0.02</radius><finish>normal</finish>')
+      .replace(
+        '<parachute>',
+        `<railbutton><name>1010 Button</name><outerdiameter>0.0095</outerdiameter><totalheight>0.008</totalheight><overridemass>0.003</overridemass></railbutton><parachute>`,
+      )
+      .replace(
+        '<thickness>0.003</thickness>',
+        '<thickness>0.003175</thickness><material type="bulk" density="1850.0">Fiberglass</material><tabheight>0.03302</tabheight><tablength>0.254</tablength>',
+      );
+    const zip = new JSZip();
+    zip.file('rocket.ork', xml);
+    const { vehicle, losses } = await parseOrkFileWithReport(await zip.generateAsync({ type: 'uint8array' }));
+    expect(vehicle.surfaceFinish).toBe('Rough Camouflage Paint');
+    expect(losses.skippedParts).toEqual([]);
+    const tube = vehicle.components.find((c) => c.type === 'bodytube') as { railGuideDiameter?: number; railGuideHeight?: number } | undefined;
+    expect(tube?.railGuideDiameter).toBeCloseTo(0.0095, 6);
+    expect(tube?.railGuideHeight).toBeCloseTo(0.008, 6);
+    const btnMass = vehicle.components.find((c) => c.type === 'masscomponent' && c.name === '1010 Button') as { mass: number } | undefined;
+    expect(btnMass?.mass).toBeCloseTo(0.003, 6);
+    const tabMass = vehicle.components.find((c) => c.type === 'masscomponent' && c.name === 'Tail Fins tabs') as { mass: number } | undefined;
+    // 4 fins * 0.03302 * 0.254 * 0.003175 * 1850 = 0.19705 kg
+    expect(tabMass?.mass).toBeCloseTo(4 * 0.03302 * 0.254 * 0.003175 * 1850, 5);
+  });
+
+  it('consolidates rail/lug hardware across contiguous body tubes and omits fin tab mass when overridemass is set', async () => {
+    const xml = `<?xml version="1.0" encoding="utf-8"?>
+<openrocket version="1.9">
+  <rocket>
+    <name>Multi-Tube</name>
+    <subcomponents>
+      <stage>
+        <name>Sustainer</name>
+        <subcomponents>
+          <nosecone><name>Nose</name><shape>OGIVE</shape><length>0.2</length><aftradius>0.05</aftradius><thickness>0.002</thickness><finish>unfinished</finish></nosecone>
+          <bodytube><name>Upper</name><length>0.4</length><radius>0.05</radius><thickness>0.002</thickness><finish>unfinished</finish>
+            <subcomponents>
+              <launchlug><name>Fore Lug</name><radius>0.004</radius><length>0.03</length><overridemass>0.005</overridemass></launchlug>
+            </subcomponents>
+          </bodytube>
+          <bodytube><name>Lower</name><length>0.4</length><radius>0.05</radius><thickness>0.002</thickness><finish>unfinished</finish>
+            <subcomponents>
+              <launchlug><name>Aft Lug</name><radius>0.005</radius><length>0.03</length><overridemass>0.006</overridemass></launchlug>
+              <trapezoidfinset><name>Fins</name><fincount>4</fincount><rootchord>0.2</rootchord><tipchord>0.1</tipchord><height>0.1</height><sweeplength>0.05</sweeplength><thickness>0.003</thickness><overridemass>0.5</overridemass><tabheight>0.03</tabheight><tablength>0.15</tablength></trapezoidfinset>
+            </subcomponents>
+          </bodytube>
+        </subcomponents>
+      </stage>
+    </subcomponents>
+  </rocket>
+</openrocket>`;
+    const zip = new JSZip();
+    zip.file('rocket.ork', xml);
+    const { vehicle } = await parseOrkFileWithReport(await zip.generateAsync({ type: 'uint8array' }));
+    expect(vehicle.surfaceFinish).toBe('Galvanized Metal');
+    const tubes = vehicle.components.filter((c) => c.type === 'bodytube') as Array<{ name: string; launchLugDiameter?: number }>;
+    expect(tubes[0].launchLugDiameter).toBeCloseTo(0.01, 6);
+    expect(tubes[1].launchLugDiameter).toBeUndefined();
+    expect(vehicle.components.some((c) => c.name === 'Fins tabs')).toBe(false);
   });
 
   it('refuses a malformed freeform outline with a specific reason and rejects unsupported fin geometry', async () => {

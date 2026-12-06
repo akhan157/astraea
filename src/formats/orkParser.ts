@@ -51,6 +51,23 @@ function mapNoseconeShape(orkShape: string | undefined): NoseconeShape {
 }
 
 /**
+ * Maps OpenRocket surface finish string to the nearest Astraea calibrated
+ * surface finish (monotonically ordered by equivalent sand roughness:
+ * polished 2 µm -> Polished 1.3 µm, smooth 20 µm -> Camouflage Paint 10.2 µm,
+ * normal 60 µm -> Rough Camouflage Paint 30.5 µm, unfinished 150 µm ->
+ * Galvanized Metal 152 µm, rough 500 µm -> Cast Iron (Very Rough) 254 µm).
+ */
+function mapOrkFinish(orkFinish: string | undefined): string | undefined {
+  const f = (orkFinish || '').trim().toLowerCase();
+  if (f === 'polished') return 'Polished';
+  if (f === 'smooth') return 'Camouflage Paint';
+  if (f === 'normal') return 'Rough Camouflage Paint';
+  if (f === 'unfinished') return 'Galvanized Metal';
+  if (f === 'rough') return 'Cast Iron (Very Rough)';
+  return undefined;
+}
+
+/**
  * Maps OpenRocket fin cross section
  */
 function mapFinCrossSection(crossSection: string | undefined): FinCrossSection {
@@ -85,6 +102,8 @@ interface OrkParent {
   innerDiameter: number;
   frontAbs: number;
   base: number;
+  /** Host body tube component, for attaching launch lugs and rail buttons. */
+  hostTube?: BodyTubeComponent;
   /** Largest inner-tube outer diameter seen in this host so far (centering ring `auto` bore). */
   innerTubeOd?: number;
   /** Rings with an automatic bore, resolved after the host's children are read. */
@@ -425,7 +444,7 @@ export async function parseOrkFile(data: ArrayBuffer | Uint8Array): Promise<Rock
 const ORK_CONTAINERS = new Set(['stage', 'parallelstage', 'podset']);
 /** Element names the reader turns into Astraea components. */
 const ORK_READ = new Set(['nosecone', 'bodytube', 'transition', 'trapezoidfinset', 'ellipticalfinset', 'freeformfinset', 'parachute', 'masscomponent',
-  'innertube', 'tubecoupler', 'centeringring', 'bulkhead', 'engineblock', 'shockcord', 'streamer']);
+  'innertube', 'tubecoupler', 'centeringring', 'bulkhead', 'engineblock', 'shockcord', 'streamer', 'launchlug', 'railbutton']);
 
 /**
  * Motors assigned in the file (`<motor>` blocks under each motor mount) and
@@ -561,6 +580,34 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
   const rocketMass = rocketNode.overridemass !== undefined ? parseNum(rocketNode.overridemass) : undefined;
   const rocketCg = rocketNode.overridecg !== undefined ? parseNum(rocketNode.overridecg) : undefined;
   const components: RocketComponent[] = [];
+  const finishCounts = new Map<string, number>();
+  const recordFinish = (sub: Record<string, unknown>): void => {
+    const mapped = mapOrkFinish(typeof sub.finish === 'string' ? sub.finish : undefined);
+    if (mapped) finishCounts.set(mapped, (finishCounts.get(mapped) ?? 0) + 1);
+  };
+  const pushFinTabMass = (
+    sub: Record<string, unknown>,
+    fins: { id: string; name: string; finCount: number; thickness: number; axialOffset: number; materialId: string },
+    rootChord: number,
+  ): void => {
+    if (sub.overridemass !== undefined) return;
+    const tabHeight = parseNum(sub.tabheight, 0);
+    const tabLength = parseNum(sub.tablength, 0);
+    if (!(tabHeight > 0 && tabLength > 0)) return;
+    const density = fileDensity(sub) ?? STANDARD_MATERIALS[fins.materialId]?.density ?? 0;
+    const tabMass = fins.finCount * tabHeight * tabLength * fins.thickness * density;
+    if (!(tabMass > 0)) return;
+    const tabComp: MassComponent = {
+      id: `${fins.id}-tabs`,
+      name: `${fins.name} tabs`,
+      type: 'masscomponent',
+      mass: tabMass,
+      length: tabLength,
+      axialOffset: Math.max(0, fins.axialOffset + Math.max(0, (rootChord - tabLength) / 2)),
+      materialId: fins.materialId,
+    };
+    components.push(tabComp); stageOf[tabComp.id] = Math.max(0, currentStage);
+  };
 
   // Recursively collect components from subcomponents trees. `node` is the
   // ordered child list (preserveOrder format); each entry is one component
@@ -648,6 +695,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
       let childrenDone = false;
 
       if (key === 'nosecone') {
+        recordFinish(sub);
         const length = parseNum(sub.length, 0.15);
         const aftRadius = nextRadius().aft;
         const thickness = parseNum(sub.thickness, 0.002);
@@ -693,6 +741,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           }
         }
       } else if (key === 'bodytube') {
+        recordFinish(sub);
         const length = parseNum(sub.length, 0.4);
         const radius = nextRadius().aft;
         const thickness = parseNum(sub.thickness, 0.0015);
@@ -717,12 +766,13 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         chainX += length;
 
         if (sub.subcomponents) {
-          const ctx: OrkParent = { length, outerDiameter: radius * 2, innerDiameter: tube.innerDiameter, frontAbs: tubeFront, base: 0, pendingRings: [] };
+          const ctx: OrkParent = { length, outerDiameter: radius * 2, innerDiameter: tube.innerDiameter, frontAbs: tubeFront, base: 0, hostTube: tube, pendingRings: [] };
           traverseSubcomponents(sub.subcomponents, ctx);
           resolvePendingRings(ctx);
         }
         childrenDone = true; // Already traversed children
       } else if (key === 'transition') {
+        recordFinish(sub);
         const length = parseNum(sub.length, 0.05);
         const r = nextRadius();
         const foreRadius = r.fore;
@@ -752,6 +802,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           childrenDone = true;
         }
       } else if (key === 'trapezoidfinset') {
+        recordFinish(sub);
         const finCount = Math.round(parseNum(sub.fincount, 3));
         const rootChord = parseNum(sub.rootchord, 0.08);
         const tipChord = parseNum(sub.tipchord, 0.03);
@@ -782,7 +833,9 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
         };
         components.push(fins); stageOf[fins.id] = Math.max(0, currentStage);
+        pushFinTabMass(sub, fins, rootChord);
       } else if (key === 'ellipticalfinset') {
+        recordFinish(sub);
         const finCount = Math.round(parseNum(sub.fincount, 3));
         const rootChord = parseNum(sub.rootchord, 0.08);
         const span = parseNum(sub.height, 0.06);
@@ -803,7 +856,9 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
         };
         components.push(fins); stageOf[fins.id] = Math.max(0, currentStage);
+        pushFinTabMass(sub, fins, rootChord);
       } else if (key === 'freeformfinset') {
+        recordFinish(sub);
         if (parseNum(sub.cant, 0) !== 0) {
           throw new InvalidOrkFileError(`Fin set '${name}' is canted; import refused rather than flying it uncanted.`);
         }
@@ -830,6 +885,52 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
         };
         components.push(fins); stageOf[fins.id] = Math.max(0, currentStage);
+        pushFinTabMass(sub, fins, rootChord);
+      } else if (key === 'launchlug') {
+        const radius = parseNum(sub.radius, 0);
+        const length = parseNum(sub.length, 0.03);
+        const thickness = parseNum(sub.thickness, 0.001);
+        const count = Math.max(1, Math.round(parseNum(sub.instancecount, 1)));
+        if (radius > 0 && parentBodyTube?.hostTube) {
+          parentBodyTube.hostTube.launchLugDiameter = Math.max(parentBodyTube.hostTube.launchLugDiameter ?? 0, radius * 2);
+        }
+        const density = fileDensity(sub) ?? STANDARD_MATERIALS[resolveMaterialId(sub, 'cardboard')]?.density ?? 0;
+        const derivedMass = radius > 0 && length > 0 && thickness > 0
+          ? count * density * Math.PI * (radius * radius - Math.max(0, radius - thickness) ** 2) * length
+          : 0;
+        const lugMass = ownMass !== undefined ? ownMass : derivedMass;
+        if (lugMass > 0) {
+          const massComp: MassComponent = {
+            id,
+            name: name || 'Launch Lug',
+            type: 'masscomponent',
+            mass: lugMass,
+            length: Math.max(1e-4, length),
+            axialOffset: seatOffset(sub, parentBodyTube, length, name, 'Launch lug', 0, losses),
+            materialId: resolveMaterialId(sub, 'cardboard'),
+          };
+          components.push(massComp); stageOf[massComp.id] = Math.max(0, currentStage);
+        }
+      } else if (key === 'railbutton') {
+        const od = parseNum(sub.outerdiameter, 0);
+        const totalHeight = parseNum(sub.totalheight, 0)
+          || (parseNum(sub.height, 0) + parseNum(sub.baseheight, 0) + parseNum(sub.flangeheight, 0));
+        if (od > 0 && totalHeight > 0 && parentBodyTube?.hostTube) {
+          parentBodyTube.hostTube.railGuideDiameter = Math.max(parentBodyTube.hostTube.railGuideDiameter ?? 0, od);
+          parentBodyTube.hostTube.railGuideHeight = Math.max(parentBodyTube.hostTube.railGuideHeight ?? 0, totalHeight);
+        }
+        if (ownMass !== undefined && ownMass > 0) {
+          const massComp: MassComponent = {
+            id,
+            name: name || 'Rail Button',
+            type: 'masscomponent',
+            mass: ownMass,
+            length: Math.max(1e-4, od || 0.01),
+            axialOffset: seatOffset(sub, parentBodyTube, Math.max(1e-4, od || 0.01), name, 'Rail button', 0, losses),
+            materialId: resolveMaterialId(sub, 'cardboard'),
+          };
+          components.push(massComp); stageOf[massComp.id] = Math.max(0, currentStage);
+        }
       } else if (key === 'parachute') {
         const diameter = parseNum(sub.diameter, 0.3);
         const cd = parseNum(sub.cd, 0.8);
@@ -1004,6 +1105,46 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
   const measuredMass = buildMeasuredMassGroups(components, groupOverrides, losses);
   for (const c of components) if (stageOf[c.id] === undefined) stageOf[c.id] = Math.max(0, currentStage);
 
+  // Calibrated aero merges contiguous body tubes into one body run and allows
+  // at most one rail-guide / launch-lug set per merged run. Consolidate any
+  // duplicate protuberances within a contiguous body-tube run onto the first
+  // tube in that run.
+  let runHost: BodyTubeComponent | undefined;
+  for (const c of components) {
+    if (c.type === 'bodytube') {
+      const hasProt = (c.launchLugDiameter ?? 0) > 0 || (c.railGuideDiameter ?? 0) > 0 || (c.railGuideHeight ?? 0) > 0;
+      if (!runHost) {
+        if (hasProt) runHost = c;
+      } else if (hasProt) {
+        if ((c.launchLugDiameter ?? 0) > 0) {
+          runHost.launchLugDiameter = Math.max(runHost.launchLugDiameter ?? 0, c.launchLugDiameter!);
+          delete c.launchLugDiameter;
+        }
+        if ((c.railGuideDiameter ?? 0) > 0) {
+          runHost.railGuideDiameter = Math.max(runHost.railGuideDiameter ?? 0, c.railGuideDiameter!);
+          delete c.railGuideDiameter;
+        }
+        if ((c.railGuideHeight ?? 0) > 0) {
+          runHost.railGuideHeight = Math.max(runHost.railGuideHeight ?? 0, c.railGuideHeight!);
+          delete c.railGuideHeight;
+        }
+      }
+    } else if (c.type === 'nosecone' || c.type === 'transition') {
+      runHost = undefined;
+    }
+  }
+
+  let surfaceFinish: string | undefined;
+  if (finishCounts.size > 0) {
+    let bestCount = -1;
+    for (const [finish, count] of finishCounts.entries()) {
+      if (count > bestCount) { bestCount = count; surfaceFinish = finish; }
+    }
+    if (finishCounts.size > 1) {
+      losses.defaulted.push(`Mixed OpenRocket surface finishes imported as “${surfaceFinish}” (most common external finish).`);
+    }
+  }
+
   return {
     vehicle: {
       id: `vehicle-${Date.now()}`,
@@ -1012,6 +1153,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
       author: (rocketNode.designer as string) || 'OpenRocket Import',
       notes: 'Imported from OpenRocket (.ork)',
       components,
+      ...(surfaceFinish !== undefined ? { surfaceFinish } : {}),
       ...(measuredMass !== undefined ? { measuredMass } : {}),
     },
     losses,
