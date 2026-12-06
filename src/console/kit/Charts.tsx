@@ -217,7 +217,7 @@ export function landingScatterSize(width: number, height: number): number {
   return Math.max(LANDING_SCATTER_MIN, Math.min(LANDING_SCATTER_MAX, Math.floor(Math.min(width, height))));
 }
 
-export function LandingScatter({ landings, mean, rings }: { landings: { x: number; y: number }[]; mean: { x: number; y: number }; rings: { r: number; label: string }[] }) {
+export function LandingScatter({ landings, mean, rings, boundaryM }: { landings: { x: number; y: number }[]; mean: { x: number; y: number }; rings: { r: number; label: string }[]; boundaryM?: number }) {
   const units = useSessionStore((s) => s.units);
   const [hover, setHover] = useState<number | null>(null);
   const box = useRef<HTMLDivElement | null>(null);
@@ -235,7 +235,7 @@ export function LandingScatter({ landings, mean, rings }: { landings: { x: numbe
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-  const ext = Math.max(50, ...landings.map((p) => Math.max(Math.abs(p.x), Math.abs(p.y))), ...rings.map((r) => Math.hypot(mean.x, mean.y) + r.r)) * 1.1;
+  const ext = Math.max(50, ...landings.map((p) => Math.max(Math.abs(p.x), Math.abs(p.y))), ...rings.map((r) => Math.hypot(mean.x, mean.y) + r.r), boundaryM ?? 0) * 1.1;
   const S = size, half = S / 2;
   const P = (x: number, y: number) => [half + (x / ext) * (half - 14), half - (y / ext) * (half - 14)] as const;
   const tk = ticks(0, ext, 3).filter((v) => v > 0);
@@ -249,6 +249,7 @@ export function LandingScatter({ landings, mean, rings }: { landings: { x: numbe
             <line x1={half} x2={half} y1={8} y2={S - 8} stroke={C.line} /><line x1={8} x2={S - 8} y1={half} y2={half} stroke={C.line} />
             <text x={half + 4} y={16} style={axisText}>N</text>
             {rings.map((r, i) => { const [cx, cy] = P(mean.x, mean.y); return <circle key={r.label} cx={cx} cy={cy} r={(r.r / ext) * (half - 14)} fill="none" stroke={[C.s1, C.s2, C.s3][i]} strokeWidth={1.5} strokeDasharray={i === 2 ? '4 3' : undefined} />; })}
+            {boundaryM !== undefined && <circle data-waiver-boundary cx={half} cy={half} r={(boundaryM / ext) * (half - 14)} fill="none" stroke={C.bad} strokeWidth={1.5} strokeDasharray="6 3" />}
             {landings.map((p, i) => { const [x, y] = P(p.x, p.y); return <circle key={i} cx={x} cy={y} r={hover === i ? 4 : 2.5} fill={C.fg} fillOpacity={0.55} stroke={C.panel} strokeWidth={1} onPointerEnter={() => setHover(i)} onPointerLeave={() => setHover(null)} />; })}
             <g><rect x={half - 4} y={half - 4} width={8} height={8} fill={C.accent} transform={`rotate(45 ${half} ${half})`} /></g>
           </svg>
@@ -258,6 +259,7 @@ export function LandingScatter({ landings, mean, rings }: { landings: { x: numbe
       <div className="mt-1 flex w-full justify-center gap-4 text-[11px]" style={{ color: C.muted }}>
         {rings.map((r, i) => <span key={r.label} className="inline-flex items-center gap-1.5"><svg width="14" height="6" aria-hidden><line x1="0" y1="3" x2="14" y2="3" stroke={[C.s1, C.s2, C.s3][i]} strokeWidth="1.5" strokeDasharray={i === 2 ? '4 3' : undefined} /></svg>{r.label} of samples within {(r.r * f.value).toFixed(0)} {f.unit}</span>)}
         <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rotate-45" style={{ background: C.accent }} />Pad</span>
+        {boundaryM !== undefined && <span className="inline-flex items-center gap-1.5"><svg width="14" height="6" aria-hidden><line x1="0" y1="3" x2="14" y2="3" stroke={C.bad} strokeWidth="1.5" strokeDasharray="6 3" /></svg>Boundary {(boundaryM * f.value).toFixed(0)} {f.unit}</span>}
       </div>
     </div>
   );

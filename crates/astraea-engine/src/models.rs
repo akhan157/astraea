@@ -271,6 +271,10 @@ pub struct FlightOptionsDto {
     /// (a radiosonde sounding). Absent keeps every other path bit for bit; present
     /// replaces the flight air. The first knot must be at or below the launch site.
     pub atmosphere_table: Option<Vec<[f64; 3]>>,
+    /// Layered wind `[[altitude m ASL, speed m/s, direction FROM deg], ...]`.
+    /// Absent keeps the surface power-law wind bit for bit; present replaces
+    /// the wind at every altitude (Open-Meteo sounding or a measured profile).
+    pub wind_table: Option<Vec<[f64; 3]>>,
     /// Axial-drag source for this flight (R44). Absent keeps the legacy
     /// 25-station build-up tables bit for bit; `"calibrated"` fills them from
     /// the in-repo calibrated method at the run's own ascent altitudes. Any
@@ -298,6 +302,11 @@ pub struct SigmasDto {
     pub wind_azimuth_deg_sigma: Option<f64>,
     pub rail_angle_deg_sigma: Option<f64>,
     pub impulse_pct_sigma: Option<f64>,
+    pub wind_speed_pct_sigma: Option<f64>,
+    pub drag_pct_sigma: Option<f64>,
+    pub dry_mass_pct_sigma: Option<f64>,
+    pub chute_cd_pct_sigma: Option<f64>,
+    pub main_deploy_alt_sigma_m: Option<f64>,
 }
 
 /// One absolute run range of a `per-run-v2` ensemble (S5 background host).
@@ -354,6 +363,10 @@ pub struct RunOutcomeDto {
     pub enveloped: Option<bool>,
     pub off_nominal_excursion: Option<bool>,
     pub failure_message: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub apogee_m: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub landing_speed_mps: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -421,6 +434,8 @@ pub fn to_run_outcome_dto(r: &astraea_core::monte_carlo::ClassifiedRun) -> RunOu
         enveloped: r.enveloped,
         off_nominal_excursion: r.off_nominal_excursion,
         failure_message: r.failure_message.clone(),
+        apogee_m: r.apogee_m,
+        landing_speed_mps: r.landing_speed_mps,
     }
 }
 
@@ -2541,6 +2556,8 @@ mod dto_tests {
             launch_site_temperature_c: None,
             nozzle_exit_diameter: None,
             atmosphere_table: None,
+            wind_table: None,
+            wind_speed_scale: None,
             record_telemetry: false,
             record_moment_arm_history: false,
         }
@@ -2613,8 +2630,9 @@ mod dto_tests {
             wind_azimuth_deg_sigma: 5.0,
             rail_angle_deg_sigma: 1.0,
             impulse_pct_sigma: 2.0,
+            ..Default::default()
         };
-        let base = PerturbedParams { wind_azimuth_deg: None, rail_elevation_deg: None, impulse_scale: 1.0 };
+        let base = PerturbedParams { wind_azimuth_deg: None, rail_elevation_deg: None, impulse_scale: 1.0, ..Default::default() };
         let version = parse_sampling_version("per-run-v2").unwrap();
         let result = run_ensemble(&base, &sigmas, 8, 7, version, &fly).unwrap();
         let dto = to_dispersion_dto(

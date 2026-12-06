@@ -2120,6 +2120,9 @@ pub struct DiagnosticTerms {
     /// A measured column (`atmosphereTable`); when present it replaces both
     /// the anchored lapse and ISA for density, speed of sound and pressure.
     pub measured: Option<MeasuredAtmosphere>,
+    /// A layered wind profile (`windTable`); when present it replaces the
+    /// surface power-law wind at every altitude.
+    pub wind: Option<WindProfile>,
 }
 
 #[doc(hidden)]
@@ -2336,10 +2339,14 @@ pub fn flight_physics_inputs(options: &SixDofOptions) -> Result<FlightPhysicsInp
         None => None,
         Some(knots) => Some(MeasuredAtmosphere::new(knots, site_altitude_m)?),
     };
-    let terms = if atmosphere.is_none() && thrust_pressure.is_none() && measured.is_none() {
+    let wind = match &options.wind_table {
+        None => None,
+        Some(layers) => Some(WindProfile::new(layers, options.wind_speed_scale.unwrap_or(1.0))?),
+    };
+    let terms = if atmosphere.is_none() && thrust_pressure.is_none() && measured.is_none() && wind.is_none() {
         None
     } else {
-        Some(DiagnosticTerms { thrust_pressure, atmosphere, measured })
+        Some(DiagnosticTerms { thrust_pressure, atmosphere, measured, wind })
     };
     Ok(FlightPhysicsInputs {
         site_altitude_m,
@@ -2348,6 +2355,58 @@ pub fn flight_physics_inputs(options: &SixDofOptions) -> Result<FlightPhysicsInp
         exit_area_m2,
         terms,
     })
+}
+
+/// A layered horizontal wind profile. Knots hold `[altitude m ASL, east m/s,
+/// north m/s]` of the air velocity (the direction the air moves TOWARDS), so
+/// interpolation between two layers of different direction passes smoothly
+/// through the vector mean instead of rotating through a wrapped angle.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WindProfile {
+    knots: Vec<[f64; 3]>,
+}
+
+impl WindProfile {
+    /// `layers` are `[altitude m ASL, speed m/s, direction FROM deg]`, strictly
+    /// increasing in altitude. Fails closed on any malformed layer.
+    pub fn new(layers: &[[f64; 3]], speed_scale: f64) -> Result<Self, String> {
+        if layers.is_empty() {
+            return Err("simulate6DofFlight: windTable must hold at least one layer".into());
+        }
+        if !(speed_scale.is_finite() && speed_scale >= 0.0) {
+            return Err(format!("simulate6DofFlight: windSpeedScale must be finite and nonnegative (got {speed_scale})"));
+        }
+        let mut knots = Vec::with_capacity(layers.len());
+        for (i, l) in layers.iter().enumerate() {
+            let [alt, speed, from] = *l;
+            if !alt.is_finite() || !speed.is_finite() || !from.is_finite() || speed < 0.0 {
+                return Err(format!("simulate6DofFlight: windTable layer {i} must be finite with a nonnegative speed"));
+            }
+            if i > 0 && alt <= layers[i - 1][0] {
+                return Err(format!("simulate6DofFlight: windTable altitudes must increase strictly (layer {i})"));
+            }
+            let v = wind_vector_for_speed(speed * speed_scale, from);
+            knots.push([alt, v.x, v.y]);
+        }
+        Ok(Self { knots })
+    }
+
+    pub fn wind_at(&self, altitude_asl_m: f64) -> Vec3 {
+        let k = &self.knots;
+        let h = altitude_asl_m;
+        let (x, y) = if h <= k[0][0] {
+            (k[0][1], k[0][2])
+        } else if h >= k[k.len() - 1][0] {
+            let last = k[k.len() - 1];
+            (last[1], last[2])
+        } else {
+            let i = k.partition_point(|p| p[0] <= h) - 1;
+            let (a, b) = (k[i], k[i + 1]);
+            let f = (h - a[0]) / (b[0] - a[0]);
+            (a[1] + f * (b[1] - a[1]), a[2] + f * (b[2] - a[2]))
+        };
+        Vec3 { x, y, z: 0.0 }
+    }
 }
 
 /// A measured (sounding-derived) atmosphere column: geometric altitude ASL,
@@ -2453,7 +2512,10 @@ fn stage_mechanics_with_terms(
         None => atmosphere_at(alt_asl),
         Some((rho, sos, _)) => (rho, sos),
     };
-    let wind = wind_vector_at(st.r.z, wind_speed_surface, wind_azimuth_deg);
+    let wind = match terms.and_then(|t| t.wind.as_ref()) {
+        Some(profile) => profile.wind_at(alt_asl),
+        None => wind_vector_at(st.r.z, wind_speed_surface, wind_azimuth_deg),
+    };
     stage_mechanics_with_flow(t_stage, st, alt_asl, density, sos, wind, None, vehicle, motor)
 }
 
@@ -2864,6 +2926,15 @@ pub struct SixDofOptions {
     /// (e.g. from a radiosonde sounding). `None` keeps the path above in every
     /// bit; `Some` replaces the flight air (density, speed of sound, pressure).
     pub atmosphere_table: Option<Vec<[f64; 3]>>,
+    /// Layered wind `[altitude m ASL, speed m/s, direction the wind blows FROM, deg]`
+    /// (forecast sounding or measured profile). `None` keeps the surface
+    /// power-law wind (`wind_speed_surface`, `wind_azimuth_deg`) in every bit;
+    /// `Some` replaces the wind at every altitude: horizontal components are
+    /// interpolated linearly in altitude and held constant beyond the ends.
+    pub wind_table: Option<Vec<[f64; 3]>>,
+    /// Multiplier on every `wind_table` layer speed (Monte Carlo wind-speed
+    /// dispersion). Ignored without a table. Default 1.0.
+    pub wind_speed_scale: Option<f64>,
     /// Airframe axial-drag multiplier (default 1.0: model curves unchanged).
     /// A field calibration applied to the airframe branch only — never to a
     /// live canopy's declared Cd. Must be a positive finite number.
@@ -4662,7 +4733,7 @@ mod tests {
             ThrustPoint { time: 1.5, thrust: 0.0 }, ThrustPoint { time: 2.0, thrust: 0.0 }];
         let state = RigidState { r: Vec3 { x: 0.0, y: 0.0, z: 1000.0 }, v: Vec3::zero(),
             q: Quat { w: 1.0, x: 0.0, y: 0.0, z: 0.0 }, w: Vec3::zero() };
-        let terms = DiagnosticTerms { thrust_pressure: Some(ThrustPressureTerm { exit_area_m2: 0.01, reference_pressure_pa: 101325.0 }), atmosphere: None, measured: None };
+        let terms = DiagnosticTerms { thrust_pressure: Some(ThrustPressureTerm { exit_area_m2: 0.01, reference_pressure_pa: 101325.0 }), atmosphere: None, measured: None, wind: None };
         let at = |t, terms| compute_flight_loads_with_terms(t, &state, false, false, false,
             0.0, 0.0, 0.0, 0.0, &vehicle, &motor, 1.0, terms).unwrap().thrust;
         for t in [0.0, 0.25, 1.75] { assert_eq!(at(t, Some(&terms)), 0.0); }
@@ -4696,7 +4767,7 @@ mod tests {
         assert!(MeasuredAtmosphere::new(&[[0.0, 1e5, 288.0], [0.0, 9e4, 280.0]], 0.0).is_err());
         assert!(MeasuredAtmosphere::new(&[[0.0, 1e5, 288.0], [10.0, -1.0, 280.0]], 0.0).is_err());
         // The table wins over the anchored lapse in the active air.
-        let both = DiagnosticTerms { thrust_pressure: None, atmosphere: Some(a), measured: Some(m.clone()) };
+        let both = DiagnosticTerms { thrust_pressure: None, atmosphere: Some(a), measured: Some(m.clone()), wind: None };
         assert_eq!(active_air_at(Some(&both), 7000.0), Some(m.air_at(7000.0)));
         assert_eq!(active_air_at(None, 7000.0), None);
     }
@@ -4777,6 +4848,8 @@ mod tests {
             launch_site_temperature_c: None,
             nozzle_exit_diameter: None,
             atmosphere_table: None,
+            wind_table: None,
+            wind_speed_scale: None,
             record_telemetry: false,
             record_moment_arm_history: false,
         }
@@ -6094,5 +6167,65 @@ mod published_normal_tests {
         assert!(flight_normal_at_mach(2.0, &v).unwrap_err().contains("published supersonic parameters"));
         // Legacy domain is unaffected by the bad parameter.
         assert!(flight_normal_at_mach(0.5, &v).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod wind_profile_tests {
+    use super::*;
+
+    fn opts() -> SixDofOptions {
+        SixDofOptions {
+            rail_length: Some(1.0),
+            rail_elevation_deg: Some(90.0),
+            rail_azimuth_deg: Some(0.0),
+            wind_speed_surface: Some(0.0),
+            wind_azimuth_deg: Some(90.0),
+            main_deploy_altitude_agl: Some(100.0),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn profile_interpolates_vector_components_and_holds_ends() {
+        // From the west (270) at 0 m -> air moves east; from the south (180) at 1000 m -> air moves north.
+        let p = WindProfile::new(&[[0.0, 10.0, 270.0], [1000.0, 10.0, 180.0]], 1.0).unwrap();
+        let lo = p.wind_at(-50.0);
+        assert!((lo.x - 10.0).abs() < 1e-9 && lo.y.abs() < 1e-9);
+        let mid = p.wind_at(500.0);
+        assert!((mid.x - 5.0).abs() < 1e-9 && (mid.y - 5.0).abs() < 1e-9);
+        let hi = p.wind_at(5000.0);
+        assert!(hi.x.abs() < 1e-9 && (hi.y - 10.0).abs() < 1e-9);
+        let scaled = WindProfile::new(&[[0.0, 10.0, 270.0]], 0.5).unwrap();
+        assert!((scaled.wind_at(10.0).x - 5.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn profile_refuses_malformed_layers() {
+        assert!(WindProfile::new(&[], 1.0).is_err());
+        assert!(WindProfile::new(&[[0.0, -1.0, 0.0]], 1.0).is_err());
+        assert!(WindProfile::new(&[[0.0, 1.0, 0.0], [0.0, 1.0, 0.0]], 1.0).is_err());
+        assert!(WindProfile::new(&[[f64::NAN, 1.0, 0.0]], 1.0).is_err());
+        let mut o = opts();
+        o.wind_table = Some(vec![[100.0, 1.0, 0.0], [50.0, 1.0, 0.0]]);
+        assert!(simulate_flight(&estes_alpha_vehicle(), &estes_c6_motor(), &o).is_err());
+    }
+
+    #[test]
+    fn absent_table_is_bit_identical_and_upper_wind_moves_the_landing() {
+        let v = estes_alpha_vehicle();
+        let m = estes_c6_motor();
+        let base = simulate_flight(&v, &m, &opts()).unwrap();
+        let again = simulate_flight(&v, &m, &SixDofOptions { wind_table: None, ..opts() }).unwrap();
+        assert_eq!(base.landing_position.x.to_bits(), again.landing_position.x.to_bits());
+        // Calm at the pad, 8 m/s from the west aloft: the landing moves east.
+        let mut o = opts();
+        o.wind_table = Some(vec![[0.0, 0.0, 270.0], [30.0, 8.0, 270.0], [3000.0, 8.0, 270.0]]);
+        let aloft = simulate_flight(&v, &m, &o).unwrap();
+        assert!(aloft.landing_position.x > base.landing_position.x + 5.0, "east drift {} vs {}", aloft.landing_position.x, base.landing_position.x);
+        // An all-calm table matches the zero-surface-wind flight closely.
+        o.wind_table = Some(vec![[0.0, 0.0, 0.0]]);
+        let calm = simulate_flight(&v, &m, &o).unwrap();
+        assert!((calm.apogee_altitude - base.apogee_altitude).abs() < 1e-6);
     }
 }

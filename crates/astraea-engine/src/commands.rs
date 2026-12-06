@@ -39,6 +39,8 @@ fn opts(o: &FlightOptionsDto) -> astraea_core::six_dof::SixDofOptions {
         launch_site_temperature_c: o.launch_site_temperature_c,
         nozzle_exit_diameter: o.nozzle_exit_diameter,
         atmosphere_table: o.atmosphere_table.clone(),
+        wind_table: o.wind_table.clone(),
+        wind_speed_scale: None,
         // Internal: never a wire field. Only `simulate_flight` opts in.
         record_telemetry: false,
         record_moment_arm_history: false,
@@ -404,14 +406,55 @@ struct EnsembleParts {
 }
 
 impl EnsembleParts {
+    /// Applies one member's perturbations to the shared vehicle and options.
+    /// Unperturbed fields (scale 1, offset 0) leave the inputs untouched, so
+    /// an ensemble with only the original three sigmas flies exactly as before.
+    fn member(&self, p: &PerturbedParams) -> Result<(std::borrow::Cow<'_, Vehicle>, astraea_core::six_dof::SixDofOptions, astraea_core::six_dof::MotorSpec), String> {
+        let mut o = self.options.clone();
+        // A layered profile carries its own directions: the wind-direction
+        // draw rotates every layer by the same offset from the nominal.
+        if let (Some(table), Some(drawn)) = (o.wind_table.as_mut(), p.wind_azimuth_deg) {
+            let delta = drawn - self.options.wind_azimuth_deg.unwrap_or(astraea_core::monte_carlo::DEFAULT_WIND_AZIMUTH_DEG);
+            if delta != 0.0 {
+                for row in table.iter_mut() {
+                    row[2] += delta;
+                }
+            }
+        }
+        o.wind_azimuth_deg = p.wind_azimuth_deg;
+        o.rail_elevation_deg = p.rail_elevation_deg;
+        if p.wind_speed_scale != 1.0 {
+            o.wind_speed_surface = Some(o.wind_speed_surface.unwrap_or(3.0) * p.wind_speed_scale);
+            if o.wind_table.is_some() {
+                o.wind_speed_scale = Some(p.wind_speed_scale);
+            }
+        }
+        if p.drag_scale != 1.0 {
+            o.drag_cd_scale = Some(o.drag_cd_scale.unwrap_or(1.0) * p.drag_scale);
+        }
+        if p.main_deploy_offset_m != 0.0 {
+            if let Some(base) = o.main_deploy_altitude_agl {
+                o.main_deploy_altitude_agl = Some((base + p.main_deploy_offset_m).max(0.0));
+            }
+        }
+        let vehicle = if p.dry_mass_scale != 1.0 || p.chute_cd_scale != 1.0 {
+            let mut v = self.vehicle.clone();
+            v.dry_mass *= p.dry_mass_scale;
+            if let Some(c) = v.drogue.as_mut() { c.cd *= p.chute_cd_scale; }
+            if let Some(c) = v.main_chute.as_mut() { c.cd *= p.chute_cd_scale; }
+            std::borrow::Cow::Owned(v)
+        } else {
+            std::borrow::Cow::Borrowed(&self.vehicle)
+        };
+        let motor = scaled_motor(&self.motor, p.impulse_scale)?;
+        Ok((vehicle, o, motor))
+    }
+
     /// The per-run flight closure: perturbed options + impulse-scaled motor.
     fn fly(&self) -> impl Fn(&PerturbedParams) -> Result<LandingPoint, String> + '_ {
         move |p: &PerturbedParams| -> Result<LandingPoint, String> {
-            let mut o = self.options.clone();
-            o.wind_azimuth_deg = p.wind_azimuth_deg;
-            o.rail_elevation_deg = p.rail_elevation_deg;
-            let motor = scaled_motor(&self.motor, p.impulse_scale)?;
-            let r = astraea_core::six_dof::simulate_flight(&self.vehicle, &motor, &o)?;
+            let (vehicle, o, motor) = self.member(p)?;
+            let r = astraea_core::six_dof::simulate_flight(&vehicle, &motor, &o)?;
             Ok(LandingPoint {
                 x: r.landing_position.x,
                 y: r.landing_position.y,
@@ -424,11 +467,8 @@ impl EnsembleParts {
     /// exactly so the ledger cannot drift from the single-flight wire result.
     fn fly_classified(&self) -> impl Fn(&PerturbedParams) -> Result<RunObservation, String> + '_ {
         move |p: &PerturbedParams| -> Result<RunObservation, String> {
-            let mut o = self.options.clone();
-            o.wind_azimuth_deg = p.wind_azimuth_deg;
-            o.rail_elevation_deg = p.rail_elevation_deg;
-            let motor = scaled_motor(&self.motor, p.impulse_scale)?;
-            let r = astraea_core::six_dof::simulate_flight(&self.vehicle, &motor, &o)?;
+            let (vehicle, o, motor) = self.member(p)?;
+            let r = astraea_core::six_dof::simulate_flight(&vehicle, &motor, &o)?;
             Ok(RunObservation {
                 endpoint: LandingPoint {
                     x: r.landing_position.x,
@@ -444,6 +484,8 @@ impl EnsembleParts {
                 validity: r.validity,
                 enveloped: r.enveloped,
                 off_nominal_excursion: r.off_nominal_excursion,
+                apogee_m: r.apogee_altitude,
+                landing_speed_mps: r.landing_velocity,
             })
         }
     }
@@ -475,12 +517,17 @@ fn ensemble_parts(
         base: PerturbedParams {
             wind_azimuth_deg: options.wind_azimuth_deg,
             rail_elevation_deg: options.rail_elevation_deg,
-            impulse_scale: 1.0,
+            ..PerturbedParams::default()
         },
         sigmas: PerturbationSigmas {
             wind_azimuth_deg_sigma: sigmas.wind_azimuth_deg_sigma.unwrap_or(0.0),
             rail_angle_deg_sigma: sigmas.rail_angle_deg_sigma.unwrap_or(0.0),
             impulse_pct_sigma: sigmas.impulse_pct_sigma.unwrap_or(0.0),
+            wind_speed_pct_sigma: sigmas.wind_speed_pct_sigma.unwrap_or(0.0),
+            drag_pct_sigma: sigmas.drag_pct_sigma.unwrap_or(0.0),
+            dry_mass_pct_sigma: sigmas.dry_mass_pct_sigma.unwrap_or(0.0),
+            chute_cd_pct_sigma: sigmas.chute_cd_pct_sigma.unwrap_or(0.0),
+            main_deploy_alt_sigma_m: sigmas.main_deploy_alt_sigma_m.unwrap_or(0.0),
         },
         vehicle: flight_vehicle,
         options: core_options,
@@ -670,6 +717,7 @@ mod ensemble_chunk_tests {
             launch_site_temperature_c: None,
             nozzle_exit_diameter: None,
             atmosphere_table: None,
+            wind_table: None,
             flight_drag_source: None,
         }
     }
@@ -861,7 +909,43 @@ mod ensemble_chunk_tests {
             wind_azimuth_deg_sigma: Some(5.0),
             rail_angle_deg_sigma: Some(1.0),
             impulse_pct_sigma: Some(3.0),
+            ..Default::default()
         }
+    }
+
+    #[test]
+    fn engineering_dispersions_spread_apogee_and_landing_and_report_per_run_outputs() {
+        let req = |s: SigmasDto| EnsembleRequest {
+            vehicle: vehicle(), motor: motor(), options: options(), sigmas: s,
+            n_runs: 12, seed: 7, version: "per-run-v2".to_string(),
+        };
+        let zero = run_ensemble_classified(req(SigmasDto::default())).unwrap();
+        let apogees = |r: &ClassifiedDispersionResultDto| -> Vec<f64> { r.runs.iter().filter_map(|x| x.apogee_m).collect() };
+        let z = apogees(&zero);
+        assert_eq!(z.len(), 12);
+        assert!(z.iter().all(|a| (a - z[0]).abs() < 1e-9), "zero sigmas fly identical members");
+        let wide = run_ensemble_classified(req(SigmasDto { drag_pct_sigma: Some(10.0), dry_mass_pct_sigma: Some(5.0), ..SigmasDto::default() })).unwrap();
+        let w = apogees(&wide);
+        let spread = w.iter().cloned().fold(f64::MIN, f64::max) - w.iter().cloned().fold(f64::MAX, f64::min);
+        assert!(spread > 1.0, "drag+mass dispersion must spread apogee (got {spread} m)");
+        assert!(wide.runs.iter().all(|r| r.landing_speed_mps.is_some()));
+        // Chute Cd dispersion changes the landing speed.
+        let chute = run_ensemble_classified(req(SigmasDto { chute_cd_pct_sigma: Some(15.0), ..SigmasDto::default() })).unwrap();
+        let ls: Vec<f64> = chute.runs.iter().filter_map(|r| r.landing_speed_mps).collect();
+        let ls_spread = ls.iter().cloned().fold(f64::MIN, f64::max) - ls.iter().cloned().fold(f64::MAX, f64::min);
+        assert!(ls_spread > 0.01, "chute Cd dispersion must change landing speed (got {ls_spread})");
+    }
+
+    #[test]
+    fn wind_table_is_accepted_on_the_wire_and_moves_the_landing() {
+        let mut o = options();
+        o.wind_speed_surface = Some(0.0);
+        let calm = simulate_flight(vehicle(), motor(), o.clone()).unwrap();
+        o.wind_table = Some(vec![[0.0, 0.0, 270.0], [50.0, 10.0, 270.0], [5000.0, 10.0, 270.0]]);
+        let aloft = simulate_flight(vehicle(), motor(), o).unwrap();
+        assert!(aloft.landing_position.x > calm.landing_position.x + 1.0);
+        let parsed: FlightOptionsDto = serde_json::from_value(serde_json::json!({"windTable": [[0.0, 1.0, 90.0]]})).unwrap();
+        assert_eq!(parsed.wind_table.unwrap().len(), 1);
     }
 
     #[test]
@@ -937,6 +1021,7 @@ mod ensemble_chunk_tests {
                 wind_azimuth_deg_sigma: Some(0.0),
                 rail_angle_deg_sigma: Some(1.0),
                 impulse_pct_sigma: Some(0.0),
+                ..Default::default()
             },
             n_runs,
             seed: 20260909,

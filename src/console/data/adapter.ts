@@ -70,6 +70,8 @@ export interface LaunchConfig {
   mainDeployAltitudeAGL: number;
   /** Factor on the airframe drag coefficient from the project's drag calibration; absent = the model's own drag. */
   dragCdScale?: number;
+  /** Layered wind flown at every altitude; absent = the surface wind with power-law shear. */
+  windTable?: Array<[number, number, number]>;
 }
 
 /** Native flight options: never aero model, altitude, or temperature (vehicle-derived). */
@@ -83,6 +85,7 @@ export function sixDofOptions(o: LaunchConfig): SixDofOptions {
     finCantAngleDeg: o.finCantAngleDeg,
     mainDeployAltitudeAGL: o.mainDeployAltitudeAGL,
     ...(o.dragCdScale === undefined ? {} : { dragCdScale: o.dragCdScale }),
+    ...(o.windTable === undefined ? {} : { windTable: o.windTable.map((row) => [...row] as [number, number, number]) }),
   };
 }
 

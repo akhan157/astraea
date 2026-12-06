@@ -151,6 +151,8 @@ fn core_options(o: &FlightOptionsDto, telemetry: bool) -> SixDofOptions {
         launch_site_temperature_c: o.launch_site_temperature_c,
         nozzle_exit_diameter: o.nozzle_exit_diameter,
         atmosphere_table: o.atmosphere_table.clone(),
+        wind_table: o.wind_table.clone(),
+        wind_speed_scale: None,
         record_telemetry: telemetry,
         record_moment_arm_history: false,
     }
@@ -588,6 +590,7 @@ fn validation() {
         wind_azimuth_deg_sigma: Some(0.0),
         rail_angle_deg_sigma: Some(0.0),
         impulse_pct_sigma: Some(0.0),
+        ..Default::default()
     };
     let single = commands::simulate_flight(fv.clone(), fm.clone(), o.clone()).expect("single");
     let ens = commands::run_ensemble(EnsembleRequest {
@@ -1204,6 +1207,7 @@ fn ensembles() {
         wind_azimuth_deg_sigma: Some(0.0),
         rail_angle_deg_sigma: Some(0.0),
         impulse_pct_sigma: Some(0.0),
+        ..Default::default()
     };
     let mut failures = Vec::new();
 

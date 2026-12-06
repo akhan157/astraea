@@ -27,7 +27,33 @@ export interface EnsembleSettings {
   windAzimuthDegSigma: number;
   railAngleDegSigma: number;
   impulsePctSigma: number;
+  /**
+   * Engineering dispersions (collegiate 1.0). Each is optional: absent means
+   * not dispersed, and an ensemble that sets none replays its earlier seeded
+   * landings bit for bit.
+   */
+  windSpeedPctSigma?: number;
+  dragPctSigma?: number;
+  dryMassPctSigma?: number;
+  chuteCdPctSigma?: number;
+  mainDeployAltSigmaM?: number;
 }
+
+/** The optional engineering dispersion keys, in engine draw order. */
+export const ENGINEERING_SIGMA_KEYS = ['windSpeedPctSigma', 'dragPctSigma', 'dryMassPctSigma', 'chuteCdPctSigma', 'mainDeployAltSigmaM'] as const;
+export type EngineeringSigmaKey = (typeof ENGINEERING_SIGMA_KEYS)[number];
+
+/**
+ * Recommended collegiate starting dispersions, with the reason for each.
+ * They are declared engineering assumptions, not measured distributions.
+ */
+export const RECOMMENDED_ENGINEERING_SIGMAS: Readonly<Record<EngineeringSigmaKey, { value: number; why: string }>> = {
+  windSpeedPctSigma: { value: 20, why: 'Forecast surface and upper-air wind speed error is commonly 15–25 % at launch-day lead times.' },
+  dragPctSigma: { value: 5, why: 'Model discrepancy: built-up drag methods typically agree with measured coast drag within about ±5–10 %.' },
+  dryMassPctSigma: { value: 2, why: 'As-built dry mass uncertainty when the vehicle is weighed; use more if it is estimated.' },
+  chuteCdPctSigma: { value: 10, why: 'Manufacturer parachute Cd ratings commonly vary ±10 % with packing, shroud length and swing.' },
+  mainDeployAltSigmaM: { value: 15, why: 'Barometric altimeter deployment altitude scatter (sensor + vent lag), about ±15 m.' },
+};
 
 /** Aero screening limits: criteria the UI evaluates, never the solver. */
 export interface AeroLimits {
@@ -54,6 +80,17 @@ export interface Workspace {
   ensemble: EnsembleSettings;
   aeroLimits: AeroLimits;
   recovery: RecoverySettings;
+  /**
+   * Which wind the 6-DOF flies. Absent = the surface wind with the engine's
+   * power-law shear (the long-standing default). 'profile' = the saved wind
+   * profile (forecast sounding, else the manual table) at every altitude.
+   */
+  windModel?: 'profile';
+  /**
+   * Landing boundary radius about the pad (waiver / recovery area), metres.
+   * Display and containment statistics only; never an engine input.
+   */
+  waiverRadiusM?: number;
 }
 
 export const DEFAULT_WORKSPACE: Workspace = {
@@ -160,6 +197,13 @@ export function validateWorkspace(value: unknown): { workspace: Workspace; issue
       ? e.impulsePctSigma
       : DEFAULT_WORKSPACE.ensemble.impulsePctSigma,
   };
+  for (const key of ENGINEERING_SIGMA_KEYS) {
+    const v = e[key];
+    if (isFiniteNumber(v)) {
+      ensemble[key] = v;
+      if (v < 0) issues[`ensemble.${key}`] = 'must not be negative';
+    }
+  }
   if (ensemble.nRuns < 1 || ensemble.nRuns > 1000) issues['ensemble.nRuns'] = 'must be within 1 to 1000';
   if (ensemble.windAzimuthDegSigma < 0) issues['ensemble.windAzimuthDegSigma'] = 'must not be negative';
   if (ensemble.railAngleDegSigma < 0) issues['ensemble.railAngleDegSigma'] = 'must not be negative';
@@ -181,7 +225,10 @@ export function validateWorkspace(value: unknown): { workspace: Workspace; issue
   };
   if (recovery.shearPinCount < 0) issues['recovery.shearPinCount'] = 'must not be negative';
 
-  return { workspace: { motorId, launch, site, ensemble, aeroLimits, recovery }, issues };
+  const workspace: Workspace = { motorId, launch, site, ensemble, aeroLimits, recovery };
+  if (raw.windModel === 'profile') workspace.windModel = 'profile';
+  if (isFiniteNumber(raw.waiverRadiusM) && raw.waiverRadiusM > 0) workspace.waiverRadiusM = raw.waiverRadiusM;
+  return { workspace, issues };
 }
 
 /** Ensemble block of the case resolver's McEnsembleInput for trajectory runs. */
@@ -275,6 +322,12 @@ export function parseWorkspace(value: unknown): Workspace {
   if (ensemble.windAzimuthDegSigma < 0) throw new Error('ensemble.windAzimuthDegSigma must not be negative');
   if (ensemble.railAngleDegSigma < 0) throw new Error('ensemble.railAngleDegSigma must not be negative');
   if (ensemble.impulsePctSigma < 0) throw new Error('ensemble.impulsePctSigma must not be negative');
+  for (const key of ENGINEERING_SIGMA_KEYS) {
+    if (e[key] === undefined) continue;
+    const v = strictNumber(e, 'ensemble', key);
+    if (v < 0) throw new Error(`ensemble.${key} must not be negative`);
+    ensemble[key] = v;
+  }
 
   const a = strictObject(raw.aeroLimits, 'workspace.aeroLimits');
   const aeroLimits: AeroLimits = {
@@ -293,5 +346,15 @@ export function parseWorkspace(value: unknown): Workspace {
   };
   if (recovery.shearPinCount < 0) throw new Error('recovery.shearPinCount must not be negative');
 
-  return { motorId: raw.motorId, launch, site, ensemble, aeroLimits, recovery };
+  const workspace: Workspace = { motorId: raw.motorId, launch, site, ensemble, aeroLimits, recovery };
+  if (raw.windModel !== undefined) {
+    if (raw.windModel !== 'profile') throw new Error("workspace.windModel must be 'profile' when present");
+    workspace.windModel = 'profile';
+  }
+  if (raw.waiverRadiusM !== undefined) {
+    const v = raw.waiverRadiusM;
+    if (!isFiniteNumber(v) || v <= 0) throw new Error('workspace.waiverRadiusM must be a positive number when present');
+    workspace.waiverRadiusM = v;
+  }
+  return workspace;
 }

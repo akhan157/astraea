@@ -31,6 +31,10 @@ import { landingAvailability } from '../../application/flightLanding';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { CandidateModelPanel, CandidateResultPanel, CandidateRefusalNotice } from './Candidate';
 import { Note } from '../evidence/studioKit';
+import { Checkbox } from '../kit/Controls';
+import { flightWindSource, flightWindTable } from '../../application/flightWind';
+import { ENGINEERING_SIGMA_KEYS, RECOMMENDED_ENGINEERING_SIGMAS, type EngineeringSigmaKey } from '../../application/workspace';
+import { apogeeBand, landingSpeedBand, padContainment } from '../../application/dispersionStats';
 import { flightEvidence } from '../data/evidenceLine';
 
 /** Model chooser rendered as a real control; `<details>` keeps the disclosure semantics. */
@@ -299,9 +303,48 @@ function EvidenceLine({ run }: { run: FlightRun }) {
   );
 }
 
+/** P10/P50/P90 apogee and landing speed, and containment about the pad against the boundary. */
+function DispersionBands({ d, eligible, waiver }: { d: NonNullable<WSView['mc']>['partial'] & object; eligible: { x: number; y: number }[]; waiver: number | undefined }) {
+  const apogee = d.runs ? apogeeBand(d.runs) : null;
+  const landing = d.runs ? landingSpeedBand(d.runs) : null;
+  const contain = padContainment(eligible, waiver);
+  return (
+    <div data-dispersion-bands className="space-y-2">
+      {apogee && (
+        <div className="grid grid-cols-3 gap-3">
+          <Stat label="Apogee P10"><ValueUnit value={apogee.p10} kind="dist" /></Stat>
+          <Stat label="Apogee P50"><ValueUnit value={apogee.p50} kind="dist" /></Stat>
+          <Stat label="Apogee P90"><ValueUnit value={apogee.p90} kind="dist" /></Stat>
+        </div>
+      )}
+      {landing && (
+        <div className="grid grid-cols-3 gap-3">
+          <Stat label="Landing speed P10"><ValueUnit value={landing.p10} kind="speed" /></Stat>
+          <Stat label="Landing speed P50"><ValueUnit value={landing.p50} kind="speed" /></Stat>
+          <Stat label="Landing speed P90"><ValueUnit value={landing.p90} kind="speed" /></Stat>
+        </div>
+      )}
+      {contain && (
+        <div className="grid grid-cols-3 gap-3" data-pad-containment>
+          <Stat label="50% land within (from pad)"><ValueUnit value={contain.p50} kind="dist" /></Stat>
+          <Stat label="90% land within"><ValueUnit value={contain.p90} kind="dist" /></Stat>
+          <Stat label="99% land within"><ValueUnit value={contain.p99} kind="dist" /></Stat>
+        </div>
+      )}
+      {contain && waiver !== undefined && (
+        <p role="status" data-waiver-verdict={contain.p99 <= waiver ? 'inside' : 'outside'} style={{ color: contain.p99 <= waiver ? C.ok : contain.p90 <= waiver ? C.warn : C.bad }}>
+          {contain.inside} of {contain.total} supported landings ({(contain.fraction * 100).toFixed(1)} %) inside the {waiver.toFixed(0)} m boundary.
+          {' '}{contain.p99 <= waiver ? 'P99 is inside the boundary.' : contain.p90 <= waiver ? 'P90 is inside, P99 is not: review the wind limit or recovery settings.' : 'P90 lands outside the boundary.'}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function MonteCarlo() {
   const s = useWS();
   const config = useProjectStore((state) => state.project.workspace.ensemble);
+  const waiver = useProjectStore((state) => state.project.workspace.waiverRadiusM);
   const record = useAnalysisStore((state) => state.records.ensemble);
   const n = config.nRuns;
   const key = `${currentRunKey() ?? 'invalid'}|ensemble:${stableStringify(config)}`;
@@ -318,7 +361,7 @@ function MonteCarlo() {
     <div className="grid h-full min-h-0 grid-rows-[minmax(0,1fr)] grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
       <div className="flex min-h-0 items-center justify-center p-3" style={{ borderRight: `1px solid ${C.line}` }}>
         {d && eligible.length > 0
-          ? <LandingScatter landings={eligible} mean={d.mean} rings={rings} />
+          ? <LandingScatter landings={eligible} mean={d.mean} rings={rings} boundaryM={waiver} />
           : <EmptyState title={d ? 'No supported footprint' : 'No dispersion yet'} body={d ? 'The ledger has no supported nominal terminal samples, so no footprint is drawn. Every requested run stays counted below; scenario variation is not probability.' : 'Monte Carlo re-flies the current design many times with varied wind direction, rail angle and motor impulse, and shows where it lands.'} />}
       </div>
       <div className="space-y-3 p-3">
@@ -328,7 +371,21 @@ function MonteCarlo() {
             if (!Number.isFinite(e.target.valueAsNumber)) return;
             consoleActions.setWorkspace({ ensemble: { ...config, [field]: e.target.valueAsNumber } }, `MC ${field}`);
           }} className="w-full min-w-0 rounded p-1" style={{ background: C.sunken }} /></label>)}
+          {ENGINEERING_SIGMA_KEYS.map((field) => <label key={field} className="flex min-w-0 flex-col gap-0.5 text-[11px]" title={RECOMMENDED_ENGINEERING_SIGMAS[field].why}><span className="truncate">{ENGINEERING_LABELS[field]}</span><input aria-label={`Monte Carlo ${field}`} type="number" min={0} value={config[field] ?? 0} onChange={(e) => {
+            if (!Number.isFinite(e.target.valueAsNumber) || e.target.valueAsNumber < 0) return;
+            const { [field]: _drop, ...rest } = config;
+            consoleActions.setWorkspace({ ensemble: e.target.valueAsNumber === 0 ? rest : { ...rest, [field]: e.target.valueAsNumber } }, `MC ${field}`);
+          }} className="w-full min-w-0 rounded p-1" style={{ background: C.sunken }} /></label>)}
           <div><Button primary small disabled={job?.state === 'running'} onClick={() => s.runMonteCarlo(n)}>Run {n} flights</Button></div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          <Button small onClick={() => consoleActions.setWorkspace({ ensemble: { ...config, ...Object.fromEntries(ENGINEERING_SIGMA_KEYS.map((k) => [k, RECOMMENDED_ENGINEERING_SIGMAS[k].value])) } }, 'Use recommended dispersions')}>Use recommended dispersions</Button>
+          <label className="flex items-center gap-1">Waiver / boundary radius (m)
+            <input aria-label="Landing boundary radius" type="number" min={0} value={waiver ?? ''} placeholder="none" onChange={(e) => {
+              const v = e.target.valueAsNumber;
+              consoleActions.setWaiverRadius(Number.isFinite(v) && v > 0 ? v : undefined, 'Landing boundary radius');
+            }} className="w-20 rounded p-1" style={{ background: C.sunken }} />
+          </label>
         </div>
         {d?.counts && (
           <div data-mc-outcome-counts className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11.5px]">
@@ -356,19 +413,55 @@ function MonteCarlo() {
             <Stat label="Computational failures"><span className="font-geist-mono">{d.failed}</span></Stat>
           </div>
         )}
+        {d && statisticsAvailable && <DispersionBands d={d} eligible={eligible} waiver={waiver} />}
         {d && !statisticsAvailable && (
           <p role="status" style={{ color: C.changed }}>
             No supported nominal terminal sample: dispersion statistics are unavailable (not zero-filled). All requested runs remain in the outcome counts above.
           </p>
         )}
         <div className="space-y-1.5 text-[11px] leading-relaxed" style={{ color: C.dim }}>
-          <p>Scenario sensitivity, not physical probability. Three inputs are sampled independently, with no correlation: wind direction, rail elevation, and one uniform thrust-curve scale (burn shape and burn time unchanged). Everything else is fixed — wind speed and shear, atmosphere, mass/CG/geometry, rail length and azimuth, drag calibration, deployment settings.</p>
+          <p>Every σ above is sampled independently, with no correlation: wind direction (rotates a flown wind profile), rail elevation, one uniform thrust-curve scale, and — when set — wind speed (scales the whole profile), airframe drag Cd (model discrepancy), dry mass, parachute Cd and main-deploy altitude. Everything else is fixed: atmosphere, CG/geometry, rail length and azimuth, drogue deployment at apogee.</p>
           <p>The sigmas are declared scenario assumptions, not measured distributions or certification tolerances; percentages and radii are sample fractions over supported nominal terminals only, not a landing-probability or coverage guarantee. Time-limit endpoints are not landings; unsupported, non-nominal and failed runs stay in the ledger; cancel discards the partial cloud and records a failed attempt.</p>
         </div>
       </div>
     </div>
   );
 }
+
+/** Surface wind vs. the saved layered profile, with what the next run will fly. */
+function WindModelControl() {
+  const windModel = useProjectStore((state) => state.project.workspace.windModel);
+  const snapshots = useProjectStore((state) => state.project.snapshots);
+  const source = flightWindSource(snapshots);
+  const table = flightWindTable({ windModel }, snapshots);
+  return (
+    <div className="mb-2 space-y-1 text-[11.5px]" data-wind-model={table ? 'profile' : 'surface'}>
+      <Checkbox
+        ariaLabel="Fly the saved wind profile"
+        checked={windModel === 'profile'}
+        onChange={(on) => consoleActions.setWindModel(on ? 'profile' : undefined, on ? 'Fly the saved wind profile' : 'Fly the surface wind')}
+      >
+        Fly the saved wind profile at every altitude
+      </Checkbox>
+      <p className="leading-relaxed" style={{ color: windModel === 'profile' && !table ? C.warn : C.dim }}>
+        {windModel !== 'profile'
+          ? 'Flights use the surface wind below with a 1/7-power shear. Save a forecast sounding or a wind table in Weather to fly layered upper-air wind.'
+          : table
+            ? `Flying the ${source === 'forecast' ? 'forecast sounding' : 'manual wind table'}: ${table.length} layers from ${table[0][0].toFixed(0)} to ${table[table.length - 1][0].toFixed(0)} m ASL, held constant beyond the ends. Wind direction in Monte Carlo rotates the whole profile; wind speed σ scales it.`
+            : 'No wind profile is saved yet, so flights still use the surface wind below. Fetch a sounding or enter a wind table in Weather.'}
+      </p>
+    </div>
+  );
+}
+
+/** Engineering dispersion inputs with labels, units and the recommended starting value. */
+const ENGINEERING_LABELS: Record<EngineeringSigmaKey, string> = {
+  windSpeedPctSigma: 'Wind speed σ (%)',
+  dragPctSigma: 'Drag Cd σ (%)',
+  dryMassPctSigma: 'Dry mass σ (%)',
+  chuteCdPctSigma: 'Parachute Cd σ (%)',
+  mainDeployAltSigmaM: 'Main deploy σ (m)',
+};
 
 /** Plain-language labels for the dispersion controls; the archived keys stay internal. */
 const MC_FIELD_LABELS: Record<'nRuns' | 'seed' | 'windAzimuthDegSigma' | 'railAngleDegSigma' | 'impulsePctSigma', string> = {
@@ -385,7 +478,7 @@ export function LaunchInspector() {
   const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
   const o = s.design.options;
   const committed = candidateSelected ? undefined : s.committed?.design.options;
-  type LaunchKey = Exclude<keyof Design['options'], 'dragCdScale'>;
+  type LaunchKey = Exclude<keyof Design['options'], 'dragCdScale' | 'windTable'>;
   const changed = (k: LaunchKey): boolean => committed !== undefined && committed[k] !== o[k];
   const Field = ({ k, label, kind, min, max, digits }: { k: LaunchKey; label: string; kind: Kind; min: number; max: number; digits?: number }) => (
     <FieldRow label={label} changed={changed(k)} onRevert={() => committed && s.setOptions({ [k]: committed[k] }, 'Revert')}>
@@ -405,6 +498,7 @@ export function LaunchInspector() {
         <Field k="railAzimuthDeg" label="Rail direction (azimuth)" kind="angle" min={0} max={359} />
       </InspectorSection>
       <InspectorSection title="Site and wind">
+        <WindModelControl />
         <Field k="windSpeedSurface" label="Surface wind" kind="speed" min={0} max={15} />
         <Field k="windAzimuthDeg" label="Wind from" kind="angle" min={0} max={359} />
         <div className="mt-1 text-[11px] leading-relaxed" style={{ color: C.dim }}>

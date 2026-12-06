@@ -264,6 +264,12 @@ export interface SixDofOptions {
    */
   atmosphereTable?: Array<[number, number, number]>;
   /**
+   * Layered wind `[altitude m ASL, speed m/s, direction FROM deg]` flown at
+   * every altitude by the Rust engine (the TS oracle does not model it).
+   * Absent keeps the surface power-law wind.
+   */
+  windTable?: Array<[number, number, number]>;
+  /**
    * Axial-drag source for this flight. Absent keeps the legacy tables; the only
    * supported value is `'calibrated'` (derived from `vehicle.flightDragSource`).
    */

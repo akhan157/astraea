@@ -26,6 +26,7 @@
  * (the store composes it), keeping the module pure and testable.
  */
 
+import { flightWindTable } from '../application/flightWind';
 import type {
   RocketVehicle,
   RocketComponent,
@@ -1462,7 +1463,7 @@ function validateRunInputs(raw: unknown): RunInputs {
   const derivedPhysics = flown.flightDragSource === undefined && options.flightDragSource === undefined
     ? preSwitchFlightRunOptions(flown)
     : flightRunOptions(flown);
-  const physicsOptions: Pick<ArchivedEngineOptions, 'launchSiteTemperatureC' | 'nozzleExitDiameter' | 'flightDragSource'> = {};
+  const physicsOptions: Pick<ArchivedEngineOptions, 'launchSiteTemperatureC' | 'nozzleExitDiameter' | 'flightDragSource' | 'windTable'> = {};
   if (derivedPhysics.launchSiteTemperatureC === undefined) {
     if (options.launchSiteTemperatureC !== undefined) {
       throw new InvalidProjectError('case inputs engine option launchSiteTemperatureC is not derived by the archived vehicle launch site');
@@ -1507,13 +1508,24 @@ function validateRunInputs(raw: unknown): RunInputs {
   const weather = validateSnapshots(raw.context.weather);
   if (weather.some((s) => s.kind !== 'weather')) throw new InvalidProjectError('case input context contains non-weather snapshots');
   verifyUniqueIds(weather, 'case weather snapshot');
+  // Layered wind: the archived table must be exactly what the archived
+  // workspace and weather derive, and the weather model must name it.
+  const weatherModel = requireOneOf(raw.weatherModel, ['surface-power-law-only', 'layered-profile'] as const, 'inputs.weatherModel');
+  const derivedWind = flightWindTable(workspace, weather);
+  if (JSON.stringify(options.windTable) !== JSON.stringify(derivedWind)) {
+    throw new InvalidProjectError('case inputs engine option windTable disagrees with the archived wind profile');
+  }
+  if ((weatherModel === 'layered-profile') !== (derivedWind !== undefined)) {
+    throw new InvalidProjectError('case inputs weatherModel disagrees with the archived wind profile');
+  }
+  if (derivedWind !== undefined) physicsOptions.windTable = derivedWind;
   return {
     ...model,
     capturedAt: requireIso(raw.capturedAt, 'inputs.capturedAt'),
     inputKey: requireString(raw.inputKey, 'inputs.inputKey'),
     vehicle, motorRecord: validateMotorRecord(raw.motorRecord, 0), launch, engineOptions: { ...engineOptions, ...physicsOptions },
     ...(Object.hasOwn(raw, 'reportMomentArmHistory') ? { reportMomentArmHistory: raw.reportMomentArmHistory as boolean } : {}),
-    weatherModel: requireOneOf(raw.weatherModel, ['surface-power-law-only'] as const, 'inputs.weatherModel'),
+    weatherModel,
     context: { workspace, mission, weather },
     ...(raw.finShearModulusPa === undefined ? {} : { finShearModulusPa: requirePositive(raw.finShearModulusPa, 'inputs.finShearModulusPa') }),
     ...(dragCalibration === undefined ? {} : { dragCalibration }),
