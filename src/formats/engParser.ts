@@ -100,10 +100,31 @@ function buildMotorSpec(parts: MotorParts, Err: ErrorCtor): MotorSpec {
   // trapezoidal integrator (a ≈16 ms ramp contributes ≈0.009 N·s), and the
   // record still passes the same fail-closed validateMotorSpec afterwards.
   // Negative-time starts are NOT anchored: checkCurve still rejects them.
-  const points =
+  let points =
     parts.points.length > 0 && parts.points[0].time > 0
       ? [{ time: 0, thrust: 0 }, ...parts.points]
-      : parts.points;
+      : parts.points.map((p) => ({ ...p }));
+  // OpenMotor's RASP exporter emits a 0.01 N ignition floor at t=0 (e.g.
+  // "0 0.01" on a multi-kN motor) so legacy RASP88 parsers do not see "0 0".
+  // Clamp a negligible ignition floor (<= 0.05 N and <= 0.01% of peak thrust)
+  // to zero while still rejecting genuine non-zero t=0 jumps.
+  if (points.length >= 2 && points[0].time === 0 && points[0].thrust > 0) {
+    const peak = Math.max(...points.map((p) => p.thrust));
+    if (points[0].thrust <= 0.05 && peak > 0 && points[0].thrust <= 1e-4 * peak) {
+      points[0] = { time: 0, thrust: 0 };
+    }
+  }
+  // Certified ThrustCurve.org files (e.g. Cesaroni CTI) sometimes end with a
+  // vertical drop to zero at the same timestamp as the last positive sample
+  // ("3.00 85.00" then "3.00 0.00"). Nudge the terminal zero by 0.1 ms so
+  // times stay strictly increasing without altering impulse (< 0.01%).
+  if (points.length >= 2) {
+    const last = points[points.length - 1];
+    const prev = points[points.length - 2];
+    if (last.time === prev.time && last.thrust === 0 && prev.thrust > 0) {
+      points[points.length - 1] = { time: last.time + 1e-4, thrust: 0 };
+    }
+  }
   checkCurve(points, Err);
 
   const motor: MotorSpec = {

@@ -166,6 +166,32 @@ describe('RASP .eng parser', () => {
     expect(m.totalImpulse).toBeGreaterThan(0);
     expect(() => validateMotorSpec(m)).not.toThrow();
   });
+
+  it('accepts ThrustCurve duplicate-timestamp burnout drop to zero', () => {
+    const text = [
+      'M2505 98.0 548.0 0 3.423 6.258 CTI',
+      '0.12 2600.0',
+      '2.70 2182.0',
+      '3.00 85.0',
+      '3.00 0.0',
+    ].join('\n');
+    const m = parseRaspEng(text);
+    expect(m.burnTime).toBeCloseTo(3.0001, 6);
+    expect(m.thrustCurve.at(-1)).toEqual({ time: 3.0001, thrust: 0 });
+  });
+
+  it('clamps OpenMotor negligible 0.01 N ignition floor at t=0 while rejecting real jumps', () => {
+    const text = [
+      'O3267 152.4 1161.4 P 16.48 32.35 JP',
+      '0 0.01',
+      '0.01 2765.3',
+      '9.52 3018.5',
+      '9.53 0.0',
+    ].join('\n');
+    const m = parseRaspEng(text);
+    expect(m.thrustCurve[0]).toEqual({ time: 0, thrust: 0 });
+    expect(m.maxThrust).toBeCloseTo(3018.5, 3);
+  });
 });
 
 describe('RockSim .rse parser', () => {

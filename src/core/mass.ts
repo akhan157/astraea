@@ -70,8 +70,8 @@ function computeNoseconeMass(comp: NoseconeComponent, materialDensity: number): 
   if (comp.cgOverride !== undefined && !Number.isFinite(comp.cgOverride)) {
     throw new Error(`vehicle geometry: nosecone cgOverride must be finite (got ${comp.cgOverride})`);
   }
-  if (comp.massOverride !== undefined && !(comp.massOverride > 0 && Number.isFinite(comp.massOverride))) {
-    throw new Error(`vehicle geometry: nosecone massOverride must be finite and positive (got ${comp.massOverride})`);
+  if (comp.massOverride !== undefined && !(comp.massOverride >= 0 && Number.isFinite(comp.massOverride))) {
+    throw new Error(`vehicle geometry: nosecone massOverride must be finite and non-negative (got ${comp.massOverride})`);
   }
   if (comp.isHollow) {
     const wall = comp.wallThickness;
@@ -154,8 +154,8 @@ function computeBodyTubeMass(comp: BodyTubeComponent, materialDensity: number): 
   if (comp.cgOverride !== undefined && !Number.isFinite(comp.cgOverride)) {
     throw new Error(`vehicle geometry: bodytube cgOverride must be finite (got ${comp.cgOverride})`);
   }
-  if (comp.massOverride !== undefined && !(comp.massOverride > 0 && Number.isFinite(comp.massOverride))) {
-    throw new Error(`vehicle geometry: bodytube massOverride must be finite and positive (got ${comp.massOverride})`);
+  if (comp.massOverride !== undefined && !(comp.massOverride >= 0 && Number.isFinite(comp.massOverride))) {
+    throw new Error(`vehicle geometry: bodytube massOverride must be finite and non-negative (got ${comp.massOverride})`);
   }
   const rOuter = comp.outerDiameter / 2;
   // An absent inner diameter selects the default thin wall; a PRESENT one
@@ -201,8 +201,8 @@ function computeTransitionMass(comp: TransitionComponent, materialDensity: numbe
   if (comp.cgOverride !== undefined && !Number.isFinite(comp.cgOverride)) {
     throw new Error(`vehicle geometry: transition cgOverride must be finite (got ${comp.cgOverride})`);
   }
-  if (comp.massOverride !== undefined && !(comp.massOverride > 0 && Number.isFinite(comp.massOverride))) {
-    throw new Error(`vehicle geometry: transition massOverride must be finite and positive (got ${comp.massOverride})`);
+  if (comp.massOverride !== undefined && !(comp.massOverride >= 0 && Number.isFinite(comp.massOverride))) {
+    throw new Error(`vehicle geometry: transition massOverride must be finite and non-negative (got ${comp.massOverride})`);
   }
   if (comp.massOverride !== undefined) {
     return { mass: comp.massOverride, localCG: comp.cgOverride !== undefined ? comp.cgOverride : comp.length / 2 };
@@ -266,8 +266,8 @@ function computeTrapezoidFinMass(comp: TrapezoidFinSetComponent, materialDensity
   if (comp.cgOverride !== undefined && !Number.isFinite(comp.cgOverride)) {
     throw new Error(`vehicle geometry: fin cgOverride must be finite (got ${comp.cgOverride})`);
   }
-  if (comp.massOverride !== undefined && !(comp.massOverride > 0 && Number.isFinite(comp.massOverride))) {
-    throw new Error(`vehicle geometry: fin massOverride must be finite and positive (got ${comp.massOverride})`);
+  if (comp.massOverride !== undefined && !(comp.massOverride >= 0 && Number.isFinite(comp.massOverride))) {
+    throw new Error(`vehicle geometry: fin massOverride must be finite and non-negative (got ${comp.massOverride})`);
   }
   if (comp.massOverride !== undefined) {
     return { mass: comp.massOverride, localCG: comp.cgOverride !== undefined ? comp.cgOverride : comp.rootChord / 2 };
@@ -296,8 +296,8 @@ function computeFreeformFinMass(comp: FreeformFinSetComponent, materialDensity: 
   if (comp.cgOverride !== undefined && !Number.isFinite(comp.cgOverride)) {
     throw new Error(`vehicle geometry: fin cgOverride must be finite (got ${comp.cgOverride})`);
   }
-  if (comp.massOverride !== undefined && !(comp.massOverride > 0 && Number.isFinite(comp.massOverride))) {
-    throw new Error(`vehicle geometry: fin massOverride must be finite and positive (got ${comp.massOverride})`);
+  if (comp.massOverride !== undefined && !(comp.massOverride >= 0 && Number.isFinite(comp.massOverride))) {
+    throw new Error(`vehicle geometry: fin massOverride must be finite and non-negative (got ${comp.massOverride})`);
   }
   if (comp.massOverride !== undefined) {
     return { mass: comp.massOverride, localCG: comp.cgOverride !== undefined ? comp.cgOverride : planform.rootChord / 2 };
@@ -320,8 +320,8 @@ function computeEllipticalFinMass(comp: EllipticalFinSetComponent, materialDensi
   if (comp.cgOverride !== undefined && !Number.isFinite(comp.cgOverride)) {
     throw new Error(`vehicle geometry: fin cgOverride must be finite (got ${comp.cgOverride})`);
   }
-  if (comp.massOverride !== undefined && !(comp.massOverride > 0 && Number.isFinite(comp.massOverride))) {
-    throw new Error(`vehicle geometry: fin massOverride must be finite and positive (got ${comp.massOverride})`);
+  if (comp.massOverride !== undefined && !(comp.massOverride >= 0 && Number.isFinite(comp.massOverride))) {
+    throw new Error(`vehicle geometry: fin massOverride must be finite and non-negative (got ${comp.massOverride})`);
   }
   if (comp.massOverride !== undefined) {
     return { mass: comp.massOverride, localCG: comp.cgOverride !== undefined ? comp.cgOverride : comp.rootChord / 2 };

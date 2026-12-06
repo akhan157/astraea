@@ -232,9 +232,9 @@ fn check_cg_override(cg_override: Option<f64>, kind: &str) -> Result<(), String>
 
 fn check_mass_override(mass_override: Option<f64>, kind: &str) -> Result<(), String> {
     if let Some(m) = mass_override {
-        if !(m > 0.0 && m.is_finite()) {
+        if !(m >= 0.0 && m.is_finite()) {
             return Err(format!(
-                "vehicle geometry: {kind} massOverride must be finite and positive (got {m})"
+                "vehicle geometry: {kind} massOverride must be finite and non-negative (got {m})"
             ));
         }
     }
@@ -1328,13 +1328,14 @@ mod tests {
         .unwrap_err();
         assert!(err.contains("positive wall"), "unexpected: {}", err);
 
-        // Nonpositive override throws rather than falling through.
+        // Negative override throws rather than falling through; 0.0 is valid
+        // when a part's mass is weighed inside another assembly or motor.
         let err = aggregate_mass(&Vehicle { measured: Vec::new(),
-            components: vec![nosecone(Some((Some(0.0), None, false, NoseShape::Conical)))],
+            components: vec![nosecone(Some((Some(-0.1), None, false, NoseShape::Conical)))],
         })
         .unwrap_err();
         assert!(
-            err.contains("massOverride must be finite and positive"),
+            err.contains("massOverride must be finite and non-negative"),
             "unexpected: {}", err
         );
 

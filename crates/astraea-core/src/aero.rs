@@ -326,9 +326,9 @@ fn check_cg_override(cg_override: Option<f64>, kind: &str) -> Result<(), String>
 
 fn check_mass_override(mass_override: Option<f64>, kind: &str) -> Result<(), String> {
     if let Some(m) = mass_override {
-        if !(m > 0.0 && m.is_finite()) {
+        if !(m >= 0.0 && m.is_finite()) {
             return Err(format!(
-                "vehicle geometry: {kind} massOverride must be finite and positive (got {m})"
+                "vehicle geometry: {kind} massOverride must be finite and non-negative (got {m})"
             ));
         }
     }

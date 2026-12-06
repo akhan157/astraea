@@ -119,8 +119,8 @@ pub fn internal_part_mass(c: &FrontendComponent) -> Result<(f64, f64, Option<f64
         return Err(format!("vehicle geometry: internal part '{id}' length must be positive"));
     }
     if let Some(m) = c.mass_override {
-        if !(m.is_finite() && m > 0.0) {
-            return Err(format!("vehicle geometry: internal part '{id}' mass override must be positive"));
+        if !(m.is_finite() && m >= 0.0) {
+            return Err(format!("vehicle geometry: internal part '{id}' mass override must be non-negative"));
         }
         return Ok((m, length, c.axial_offset));
     }
@@ -720,6 +720,7 @@ pub fn to_mass_vehicle(fv: &FrontendVehicle) -> Result<astraea_core::mass::Vehic
             },
             "internal" => {
                 let (mass, length, axial_offset) = internal_part_mass(c)?;
+                if mass == 0.0 { continue; }
                 C::MassComp { mass, length: Some(length), axial_offset }
             }
             "parachute" => C::Parachute {
@@ -882,6 +883,7 @@ pub fn to_aero_vehicle(fv: &FrontendVehicle) -> Result<astraea_core::aero::Vehic
             },
             "internal" => {
                 let (mass, length, axial_offset) = internal_part_mass(c)?;
+                if mass == 0.0 { continue; }
                 C::MassComp { mass, length: Some(length), axial_offset }
             }
             "parachute" => C::Parachute {

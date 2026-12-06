@@ -1,0 +1,441 @@
+{
+  "runRecord": "docs/internal/collegiate-1.0/RUN-RECORD-B2-B6-blind.md",
+  "engineSha256": "c315f3cf2942fca9ed31d67a86174c434ddf82bfe3ef08c9761a695231fb8b72",
+  "predictedAt": "2026-12-06T05:06:56.438Z",
+  "cases": [
+    {
+      "id": "B2-Hyperion-II",
+      "vehicleId": "B2-Hyperion-II",
+      "source": "burnoutlabs/Hyperion-II",
+      "siteAltitudeM": 295,
+      "railLengthM": 5.18,
+      "railElevationDeg": 90,
+      "primary": {
+        "designFile": "inputs/B2-Hyperion-II/hyperion_II_v3.ork",
+        "designSha256": "824196bc8f346ee945a03d7744712bbbc5ff72e7154a67389d766a1f40750b7b",
+        "motorFile": "motors/Cesaroni_M2505.eng",
+        "motorSha256": "eef609360b42631ff6c5cb896c541527d59bfe447bf8cd5acdb67bb825d449e6",
+        "motorDesignation": "M2505",
+        "totalImpulseNs": 7395.70925,
+        "skippedParts": [
+          {
+            "kind": "launchlug",
+            "name": "Launch lug"
+          },
+          {
+            "kind": "launchlug",
+            "name": "Launch lug"
+          }
+        ],
+        "importNotes": [
+          "Mass component “Payload” sits 170.0 mm ahead of its host tube's front; placed at the tube front.",
+          "Tube coupler “Nosecone-Main Coupler” sits 140.0 mm ahead of its host tube's front; placed at the tube front.",
+          "Parachute “Main Parachute” deploys at 457.20000000000005 m in the file; Astraea opens the main at the flight's main-deployment altitude setting.",
+          "Tube coupler “Main-Avionics Coupler” sits 150.0 mm ahead of its host tube's front; placed at the tube front.",
+          "Tube coupler “Avionics-Drogue Coupler” sits 140.0 mm ahead of its host tube's front; placed at the tube front.",
+          "Tube coupler “Airbrakes-Engine Coupler” sits 180.0 mm ahead of its host tube's front; placed at the tube front."
+        ],
+        "mainDeployM": 457.20000000000005,
+        "apogeeM": 3592.053217173104,
+        "apogeeTimeS": 26.440224540843662,
+        "maxMach": 0.9399259892742996,
+        "railExitMps": 33.06857150361363,
+        "mainDescentMps": 5.481367463626902,
+        "landingDriftM": 994.2958816071534,
+        "axialDrag": null,
+        "apogeeWind0M": 3607.9699366524337,
+        "apogeeWind6M": 3543.5477341770065,
+        "interval90M": [
+          3122.4499333653794,
+          4092.911955104123
+        ]
+      },
+      "sensitivity": {
+        "designFile": "inputs/B2-Hyperion-II/hyperion_II_v2.ork",
+        "designSha256": "57cc891f1a73dff2ba730ffac1e08e7e3d977e36a85448869c2837ecdcc7ae08",
+        "motorFile": "motors/Cesaroni_M2505.eng",
+        "motorSha256": "eef609360b42631ff6c5cb896c541527d59bfe447bf8cd5acdb67bb825d449e6",
+        "motorDesignation": "M2505",
+        "totalImpulseNs": 7395.70925,
+        "skippedParts": [
+          {
+            "kind": "launchlug",
+            "name": "Launch lug"
+          },
+          {
+            "kind": "launchlug",
+            "name": "Launch lug"
+          }
+        ],
+        "importNotes": [
+          "Mass component “Payload” sits 170.0 mm ahead of its host tube's front; placed at the tube front.",
+          "Tube coupler “Nosecone-Main Coupler” sits 140.0 mm ahead of its host tube's front; placed at the tube front.",
+          "Parachute “Main Parachute” deploys at 457.20000000000005 m in the file; Astraea opens the main at the flight's main-deployment altitude setting.",
+          "Tube coupler “Main-Avionics Coupler” sits 150.0 mm ahead of its host tube's front; placed at the tube front.",
+          "Tube coupler “Avionics-Drogue Coupler” sits 140.0 mm ahead of its host tube's front; placed at the tube front.",
+          "Tube coupler “Airbrakes-Engine Coupler” sits 178.0 mm ahead of its host tube's front; placed at the tube front."
+        ],
+        "mainDeployM": 457.20000000000005,
+        "apogeeM": 3636.6049406860548,
+        "apogeeTimeS": 26.529722670252333,
+        "maxMach": 0.9547737290356988,
+        "railExitMps": 33.343577510966185,
+        "mainDescentMps": 5.430891166213699,
+        "landingDriftM": 1023.0714240347845,
+        "axialDrag": null,
+        "apogeeWind0M": 3652.402806255963,
+        "apogeeWind6M": 3588.3432484255063,
+        "interval90M": [
+          3161.1772343555926,
+          4143.675758077553
+        ]
+      }
+    },
+    {
+      "id": "B3-UND-SLI-2024-FS1",
+      "vehicleId": "B3-UND-SLI-2024-Full",
+      "source": "UND-ARC/Nasa-SLI-2024",
+      "siteAltitudeM": 254,
+      "railLengthM": 3.05,
+      "railElevationDeg": 85,
+      "primary": {
+        "designFile": "inputs/B3-UND-SLI-2024-Full/2024_NASA_L1420.ork",
+        "designSha256": "ada77961c3f8ad64359bd739e480a25c1375d6924594b0bd31d265050cddca8e",
+        "motorFile": "motors/AeroTech_L1420R.eng",
+        "motorSha256": "0f2ed101b10a43e00dca0da4ada5bc548584f5db43e0b22106c1ed6ce6f400b4",
+        "motorDesignation": "L1420R",
+        "totalImpulseNs": 4616.315328813999,
+        "skippedParts": [],
+        "importNotes": [
+          "Parachute “Parachute” deploys at 182.88 m in the file; Astraea opens the main at the flight's main-deployment altitude setting.",
+          "Tube coupler “Tube coupler” sits 152.4 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Bulkhead “Bulkhead” sits 158.7 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Mass component “Avionics Weight” sits 19.0 mm ahead of its host tube's front; placed at the tube front.",
+          "Centering ring “Centering ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (106.5 g) is kept as a mass override.",
+          "Centering ring “Centering ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (106.5 g) is kept as a mass override.",
+          "Centering ring “Centering ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (106.5 g) is kept as a mass override.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override."
+        ],
+        "mainDeployM": 182.88,
+        "apogeeM": 1791.8746945693226,
+        "apogeeTimeS": 19.199604789937116,
+        "maxMach": 0.6359123563078022,
+        "railExitMps": 20.88589492474986,
+        "mainDescentMps": 5.70436161935442,
+        "landingDriftM": 126.6249536150799,
+        "axialDrag": null,
+        "apogeeWind0M": 1842.5317505627554,
+        "apogeeWind6M": 1710.3057672147731,
+        "interval90M": [
+          1557.6158487596988,
+          2041.7251404819315
+        ]
+      },
+      "sensitivity": {
+        "designFile": "inputs/B3-UND-SLI-2024-Full/2024_NASA_L1420_Emergency.ork",
+        "designSha256": "06e6a913f9ecd8f41a85f1f1d1452c34f020b797be8e9ff7118e76add9a64178",
+        "motorFile": "motors/AeroTech_L1420R.eng",
+        "motorSha256": "0f2ed101b10a43e00dca0da4ada5bc548584f5db43e0b22106c1ed6ce6f400b4",
+        "motorDesignation": "L1420R",
+        "totalImpulseNs": 4616.315328813999,
+        "skippedParts": [],
+        "importNotes": [
+          "Parachute “Parachute” deploys at 243.84 m in the file; Astraea opens the main at the flight's main-deployment altitude setting.",
+          "Tube coupler “Tube coupler” sits 152.4 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Bulkhead “Bulkhead” sits 158.7 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Mass component “Avionics Weight” sits 19.0 mm ahead of its host tube's front; placed at the tube front.",
+          "Centering ring “Centering ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (106.5 g) is kept as a mass override.",
+          "Centering ring “Centering ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (106.5 g) is kept as a mass override.",
+          "Centering ring “Centering ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (106.5 g) is kept as a mass override.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override."
+        ],
+        "mainDeployM": 243.84,
+        "apogeeM": 1484.5581347815348,
+        "apogeeTimeS": 18.03545315540213,
+        "maxMach": 0.5394030335364517,
+        "railExitMps": 19.158536821046575,
+        "mainDescentMps": 10.798897409709967,
+        "landingDriftM": 148.8260393589179,
+        "axialDrag": null,
+        "apogeeWind0M": 1524.6209901247612,
+        "apogeeWind6M": 1419.3935983959711,
+        "interval90M": [
+          1290.4759948611443,
+          1691.557827942282
+        ]
+      }
+    },
+    {
+      "id": "B3-UND-SLI-2024-NSL",
+      "vehicleId": "B3-UND-SLI-2024-Full",
+      "source": "UND-ARC/Nasa-SLI-2024",
+      "siteAltitudeM": 177,
+      "railLengthM": 3.05,
+      "railElevationDeg": 85,
+      "primary": {
+        "designFile": "inputs/B3-UND-SLI-2024-Full/2024_NASA_L1420.ork",
+        "designSha256": "ada77961c3f8ad64359bd739e480a25c1375d6924594b0bd31d265050cddca8e",
+        "motorFile": "motors/AeroTech_L1420R.eng",
+        "motorSha256": "0f2ed101b10a43e00dca0da4ada5bc548584f5db43e0b22106c1ed6ce6f400b4",
+        "motorDesignation": "L1420R",
+        "totalImpulseNs": 4616.315328813999,
+        "skippedParts": [],
+        "importNotes": [
+          "Parachute “Parachute” deploys at 182.88 m in the file; Astraea opens the main at the flight's main-deployment altitude setting.",
+          "Tube coupler “Tube coupler” sits 152.4 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Bulkhead “Bulkhead” sits 158.7 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Mass component “Avionics Weight” sits 19.0 mm ahead of its host tube's front; placed at the tube front.",
+          "Centering ring “Centering ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (106.5 g) is kept as a mass override.",
+          "Centering ring “Centering ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (106.5 g) is kept as a mass override.",
+          "Centering ring “Centering ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (106.5 g) is kept as a mass override.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override."
+        ],
+        "mainDeployM": 182.88,
+        "apogeeM": 1787.5449471224456,
+        "apogeeTimeS": 19.17130697241185,
+        "maxMach": 0.635079869310525,
+        "railExitMps": 20.8858173754284,
+        "mainDescentMps": 5.683279323323098,
+        "landingDriftM": 123.44057934357105,
+        "axialDrag": null,
+        "apogeeWind0M": 1838.141543231937,
+        "apogeeWind6M": 1706.0623965503653,
+        "interval90M": [
+          1553.8521462726767,
+          2036.791673738404
+        ]
+      },
+      "sensitivity": {
+        "designFile": "inputs/B3-UND-SLI-2024-Full/2024_NASA_L1420_Emergency.ork",
+        "designSha256": "06e6a913f9ecd8f41a85f1f1d1452c34f020b797be8e9ff7118e76add9a64178",
+        "motorFile": "motors/AeroTech_L1420R.eng",
+        "motorSha256": "0f2ed101b10a43e00dca0da4ada5bc548584f5db43e0b22106c1ed6ce6f400b4",
+        "motorDesignation": "L1420R",
+        "totalImpulseNs": 4616.315328813999,
+        "skippedParts": [],
+        "importNotes": [
+          "Parachute “Parachute” deploys at 243.84 m in the file; Astraea opens the main at the flight's main-deployment altitude setting.",
+          "Tube coupler “Tube coupler” sits 152.4 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Bulkhead “Bulkhead” sits 158.7 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Mass component “Avionics Weight” sits 19.0 mm ahead of its host tube's front; placed at the tube front.",
+          "Centering ring “Centering ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (106.5 g) is kept as a mass override.",
+          "Centering ring “Centering ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (106.5 g) is kept as a mass override.",
+          "Centering ring “Centering ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (106.5 g) is kept as a mass override.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override."
+        ],
+        "mainDeployM": 243.84,
+        "apogeeM": 1481.8161235455627,
+        "apogeeTimeS": 18.01523733606252,
+        "maxMach": 0.538761112340298,
+        "railExitMps": 19.158476576269273,
+        "mainDescentMps": 10.758964427566045,
+        "landingDriftM": 146.44801620802096,
+        "axialDrag": null,
+        "apogeeWind0M": 1521.8727842850096,
+        "apogeeWind6M": 1416.6555337289424,
+        "interval90M": [
+          1288.0924575682902,
+          1688.4334837607746
+        ]
+      }
+    },
+    {
+      "id": "B4-UND-SLI-2024-Scale",
+      "vehicleId": "B4-UND-SLI-2024-Scale",
+      "source": "UND-ARC/Nasa-SLI-2024",
+      "siteAltitudeM": 254,
+      "railLengthM": 3.05,
+      "railElevationDeg": 90,
+      "primary": {
+        "designFile": "inputs/B4-UND-SLI-2024-Scale/2024_NASA_L1420_Scale.ork",
+        "designSha256": "47700cee39c15fa140a14755a9238a1230498d19f4ad564517154128133586b5",
+        "motorFile": "motors/AeroTech_H268R.eng",
+        "motorSha256": "aff2a8bfd3e38605dd5cfa6d6adf1fad807e036b34af80b59dca498f9600b1a5",
+        "motorDesignation": "H268R",
+        "totalImpulseNs": 309.49187599999993,
+        "skippedParts": [],
+        "importNotes": [
+          "Parachute “Parachute” deploys at 213.36 m in the file; Astraea opens the main at the flight's main-deployment altitude setting.",
+          "Tube coupler “Tube coupler” sits 76.2 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (18.2 g) is kept as a mass override.",
+          "Bulkhead “Bulkhead” sits 79.4 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (18.2 g) is kept as a mass override.",
+          "Centering ring “Centering ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (15.1 g) is kept as a mass override.",
+          "Centering ring “Centering ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (15.1 g) is kept as a mass override.",
+          "Centering ring “Centering ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (15.1 g) is kept as a mass override.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (18.2 g) is kept as a mass override."
+        ],
+        "mainDeployM": 213.36,
+        "apogeeM": 455.7936239751501,
+        "apogeeTimeS": 9.878362124997043,
+        "maxMach": 0.2855371867076858,
+        "railExitMps": 24.37000612639222,
+        "mainDescentMps": 5.048935919485834,
+        "landingDriftM": 230.819101289189,
+        "axialDrag": null,
+        "apogeeWind0M": 459.09029333457516,
+        "apogeeWind6M": 445.4232925105457,
+        "interval90M": [
+          396.20592590485205,
+          519.3473091404436
+        ]
+      },
+      "sensitivity": {
+        "failure": "prepareVehicle: motor diameter 0.038 m exceeds inner-tube mount 'ork-innertube-fv15e5c' bore 0.029082999999999998 m"
+      }
+    },
+    {
+      "id": "B5-UND-IREC-2024",
+      "vehicleId": "B5-UND-IREC-2024",
+      "source": "UND-ARC/IREC-ARC-2024",
+      "siteAltitudeM": 1400.6,
+      "railLengthM": 5.18,
+      "railElevationDeg": 90,
+      "primary": {
+        "designFile": "inputs/B5-UND-IREC-2024/2024_IREC_30k_updated.ork",
+        "designSha256": "b486e031e9fcd1873b675d61c00635bb2f0d0ad14e31fabc470955c80730d32f",
+        "motorFile": "motors/AeroTech_N3300R.eng",
+        "motorSha256": "d69d11f7bafc5590d21b4175909a1806e5b8231a620f7a5be719c72cc436c346",
+        "motorDesignation": "N3300R-P",
+        "totalImpulseNs": 14035.146005000002,
+        "skippedParts": [
+          {
+            "kind": "railbutton",
+            "name": "Rail Button"
+          },
+          {
+            "kind": "railbutton",
+            "name": "Rail Button"
+          }
+        ],
+        "importNotes": [
+          "Parachute “Main Parachute” deploys at 304.8 m in the file; Astraea opens the main at the flight's main-deployment altitude setting.",
+          "Tube coupler “Avionics Bay” sits 228.6 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead” sits 234.9 mm ahead of its host tube's front; placed at the tube front.",
+          "Mass component “Lower Payload” sits 215.9 mm ahead of its host tube's front; placed at the tube front."
+        ],
+        "mainDeployM": 304.8,
+        "apogeeM": 10513.369252390237,
+        "apogeeTimeS": 43.62517360594269,
+        "maxMach": 1.884887429443253,
+        "railExitMps": 38.75912029775301,
+        "mainDescentMps": 8.839868097646917,
+        "landingDriftM": 1921.8229922923733,
+        "axialDrag": null,
+        "apogeeWind0M": 10536.442221381054,
+        "apogeeWind6M": 10443.91396761048,
+        "interval90M": [
+          9138.915026266312,
+          11979.303228529656
+        ]
+      },
+      "sensitivity": {
+        "designFile": "inputs/B5-UND-IREC-2024/2024_IREC_30k_V2.ork",
+        "designSha256": "8ba0f524b0190a94c51dcd7bbd4bceddac851a696527f07ed7683c7c5691d7c2",
+        "motorFile": "motors/AeroTech_N3300R.eng",
+        "motorSha256": "d69d11f7bafc5590d21b4175909a1806e5b8231a620f7a5be719c72cc436c346",
+        "motorDesignation": "N3300R-P",
+        "totalImpulseNs": 14035.146005000002,
+        "skippedParts": [],
+        "importNotes": [
+          "Parachute “Main Parachute” deploys at 304.8 m in the file; Astraea opens the main at the flight's main-deployment altitude setting.",
+          "Tube coupler “Tube Coupler” sits 228.6 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead” sits 234.9 mm ahead of its host tube's front; placed at the tube front.",
+          "Mass component “Lower Payload” sits 129.3 mm ahead of its host tube's front; placed at the tube front."
+        ],
+        "mainDeployM": 304.8,
+        "apogeeM": 10319.357059258653,
+        "apogeeTimeS": 43.17813219614055,
+        "maxMach": 1.8698093190815468,
+        "railExitMps": 38.65270782030298,
+        "mainDescentMps": 8.8737189627448,
+        "landingDriftM": 1930.2268269398737,
+        "axialDrag": null,
+        "apogeeWind0M": 10340.057760837848,
+        "apogeeWind6M": 10257.141487972898,
+        "interval90M": [
+          8970.26681230902,
+          11758.23890216949
+        ]
+      }
+    },
+    {
+      "id": "B6-OSU-Nomad-Test",
+      "vehicleId": "B6-OSU-BSLI-Nomad",
+      "source": "osu-bsli/irec",
+      "siteAltitudeM": 890,
+      "railLengthM": 3.96,
+      "railElevationDeg": 90,
+      "primary": {
+        "designFile": "inputs/B6-OSU-BSLI-Nomad/IREC_4.22.26.ork",
+        "designSha256": "e03cc595b77b7a0f8104db42aa43687a0a95875c7e42b1229132adb3d61e885c",
+        "motorFile": "inputs/B6-OSU-BSLI-Nomad/WW_4.22.26_OM_.eng",
+        "motorSha256": "12ff3e19fe78c63fe4a646e89890f847123a58e23c07ab44d47f16a3854efd6e",
+        "motorDesignation": "O3267",
+        "totalImpulseNs": 31172.67160700003,
+        "skippedParts": [],
+        "importNotes": [
+          "Parachute “Main Parachute” sits 360.0 mm ahead of its host tube's front; placed at the tube front.",
+          "Parachute “Main Parachute” deploys at 457.20000000000005 m in the file; Astraea opens the main at the flight's main-deployment altitude setting."
+        ],
+        "mainDeployM": 457.20000000000005,
+        "apogeeM": 11980.372828091427,
+        "apogeeTimeS": 49.35106342315549,
+        "maxMach": 1.8847897112296927,
+        "railExitMps": 19.749047678741718,
+        "mainDescentMps": 6.99795473470094,
+        "landingDriftM": 1215.6173037620024,
+        "axialDrag": null,
+        "apogeeWind0M": 12142.533448083439,
+        "apogeeWind6M": 11512.243960818536,
+        "interval90M": [
+          10414.131438789247,
+          13650.858773548336
+        ]
+      }
+    },
+    {
+      "id": "B6-OSU-Nomad-IREC",
+      "vehicleId": "B6-OSU-BSLI-Nomad",
+      "source": "osu-bsli/irec",
+      "siteAltitudeM": 890,
+      "railLengthM": 3.96,
+      "railElevationDeg": 90,
+      "primary": {
+        "designFile": "inputs/B6-OSU-BSLI-Nomad/IREC_4.22.26.ork",
+        "designSha256": "e03cc595b77b7a0f8104db42aa43687a0a95875c7e42b1229132adb3d61e885c",
+        "motorFile": "inputs/B6-OSU-BSLI-Nomad/WW_4.22.26_OM_.eng",
+        "motorSha256": "12ff3e19fe78c63fe4a646e89890f847123a58e23c07ab44d47f16a3854efd6e",
+        "motorDesignation": "O3267",
+        "totalImpulseNs": 31172.67160700003,
+        "skippedParts": [],
+        "importNotes": [
+          "Parachute “Main Parachute” sits 360.0 mm ahead of its host tube's front; placed at the tube front.",
+          "Parachute “Main Parachute” deploys at 457.20000000000005 m in the file; Astraea opens the main at the flight's main-deployment altitude setting."
+        ],
+        "mainDeployM": 457.20000000000005,
+        "apogeeM": 11980.372828091427,
+        "apogeeTimeS": 49.35106342315549,
+        "maxMach": 1.8847897112296927,
+        "railExitMps": 19.749047678741718,
+        "mainDescentMps": 6.99795473470094,
+        "landingDriftM": 1215.6173037620024,
+        "axialDrag": null,
+        "apogeeWind0M": 12142.533448083439,
+        "apogeeWind6M": 11512.243960818536,
+        "interval90M": [
+          10414.131438789247,
+          13650.858773548336
+        ]
+      }
+    }
+  ]
+}

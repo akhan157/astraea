@@ -1,0 +1,190 @@
+{
+  "harvestedAt": "2026-12-06T03:58:35.301Z",
+  "vehicles": [
+    {
+      "id": "B2-Hyperion-II",
+      "source": "burnoutlabs/Hyperion-II",
+      "commit": "edaa558bf3c426f533a8a170d7a221ef9127ca6b",
+      "inputs": [
+        {
+          "path": "ork/hyperion_II_v2.ork",
+          "file": "hyperion_II_v2.ork",
+          "bytes": 248341,
+          "sha256": "57cc891f1a73dff2ba730ffac1e08e7e3d977e36a85448869c2837ecdcc7ae08",
+          "lfsOid": "57cc891f1a73dff2ba730ffac1e08e7e3d977e36a85448869c2837ecdcc7ae08"
+        },
+        {
+          "path": "ork/hyperion_II_v3.ork",
+          "file": "hyperion_II_v3.ork",
+          "bytes": 246538,
+          "sha256": "824196bc8f346ee945a03d7744712bbbc5ff72e7154a67389d766a1f40750b7b",
+          "lfsOid": "824196bc8f346ee945a03d7744712bbbc5ff72e7154a67389d766a1f40750b7b"
+        }
+      ],
+      "sealed": [
+        {
+          "path": "flight-data/2025-08-21_primary_blueraven_lr.csv",
+          "file": "flight-data_2025-08-21_primary_blueraven_lr.csv",
+          "bytes": 789708,
+          "sha256": "6a2175a48937294c54d9fa28da123ff2233b75cc3211ac309b03c6bf2f9460af",
+          "lfsOid": null
+        },
+        {
+          "path": "flight-data/2025-08-21_redundant_telemega.csv",
+          "file": "flight-data_2025-08-21_redundant_telemega.csv",
+          "bytes": 1589966,
+          "sha256": "7eef7858a131517261a197143f0e54766f839aa09b144c3ca69fd81fe9968366",
+          "lfsOid": null
+        }
+      ]
+    },
+    {
+      "id": "B3-UND-SLI-2024-Full",
+      "source": "UND-ARC/Nasa-SLI-2024",
+      "commit": "97bee76eb42d2a6ec39f52a3de30126fa94505a2",
+      "inputs": [
+        {
+          "path": "OpenRocket/2024_NASA_L1420.ork",
+          "file": "2024_NASA_L1420.ork",
+          "bytes": 288959,
+          "sha256": "ada77961c3f8ad64359bd739e480a25c1375d6924594b0bd31d265050cddca8e",
+          "lfsOid": "ada77961c3f8ad64359bd739e480a25c1375d6924594b0bd31d265050cddca8e"
+        },
+        {
+          "path": "OpenRocket/2024_NASA_L1420_Emergency.ork",
+          "file": "2024_NASA_L1420_Emergency.ork",
+          "bytes": 323969,
+          "sha256": "06e6a913f9ecd8f41a85f1f1d1452c34f020b797be8e9ff7118e76add9a64178",
+          "lfsOid": "06e6a913f9ecd8f41a85f1f1d1452c34f020b797be8e9ff7118e76add9a64178"
+        }
+      ],
+      "sealed": [
+        {
+          "path": "Data/Full Scale Launch 1/Primary_Data.csv",
+          "file": "Data_Full_Scale_Launch_1_Primary_Data.csv",
+          "bytes": 44628,
+          "sha256": "cf76d668a16dc648a45e920b864d9a01fe784c73072cd317fb26e270f8159418",
+          "lfsOid": null
+        },
+        {
+          "path": "Data/Full Scale Launch 1/Secondary Data.csv",
+          "file": "Data_Full_Scale_Launch_1_Secondary_Data.csv",
+          "bytes": 44622,
+          "sha256": "321f90fc0348dc3be0477ba97f60cd9fea6a22b5b21a20793990b2973578eda8",
+          "lfsOid": null
+        },
+        {
+          "path": "Data/Huntsville/University of North Dakota Raw Altimeter Data - Huntsville.csv",
+          "file": "Data_Huntsville_University_of_North_Dakota_Raw_Altimeter_Data_-_Huntsville.csv",
+          "bytes": 46912,
+          "sha256": "1341d296b3f6b67645e9492e91416ed9d66e2bc70b71c585f1c827ae4aa143ff",
+          "lfsOid": null
+        }
+      ]
+    },
+    {
+      "id": "B4-UND-SLI-2024-Scale",
+      "source": "UND-ARC/Nasa-SLI-2024",
+      "commit": "97bee76eb42d2a6ec39f52a3de30126fa94505a2",
+      "inputs": [
+        {
+          "path": "OpenRocket/2024_NASA_L1420_Scale.ork",
+          "file": "2024_NASA_L1420_Scale.ork",
+          "bytes": 2619,
+          "sha256": "47700cee39c15fa140a14755a9238a1230498d19f4ad564517154128133586b5",
+          "lfsOid": "47700cee39c15fa140a14755a9238a1230498d19f4ad564517154128133586b5"
+        }
+      ],
+      "sealed": [
+        {
+          "path": "Data/Scale/Scale_Stratologger.csv",
+          "file": "Data_Scale_Scale_Stratologger.csv",
+          "bytes": 17718,
+          "sha256": "09b12ad88fdb5e41e2235279493580b7505854d3e21ff977c9d1e6778de0353d",
+          "lfsOid": null
+        }
+      ]
+    },
+    {
+      "id": "B5-UND-IREC-2024",
+      "source": "UND-ARC/IREC-ARC-2024",
+      "commit": "94a991bfc614beb4ff0f5dea6a38745f487af7ba",
+      "inputs": [
+        {
+          "path": "OpenRocket/2024_IREC_30k_V2.ork",
+          "file": "2024_IREC_30k_V2.ork",
+          "bytes": 597913,
+          "sha256": "8ba0f524b0190a94c51dcd7bbd4bceddac851a696527f07ed7683c7c5691d7c2",
+          "lfsOid": "8ba0f524b0190a94c51dcd7bbd4bceddac851a696527f07ed7683c7c5691d7c2"
+        },
+        {
+          "path": "OpenRocket/2024_IREC_30k_updated.ork",
+          "file": "2024_IREC_30k_updated.ork",
+          "bytes": 599099,
+          "sha256": "b486e031e9fcd1873b675d61c00635bb2f0d0ad14e31fabc470955c80730d32f",
+          "lfsOid": "b486e031e9fcd1873b675d61c00635bb2f0d0ad14e31fabc470955c80730d32f"
+        }
+      ],
+      "sealed": [
+        {
+          "path": "Analysis/IREC_Primary_Flight_Data.csv",
+          "file": "Analysis_IREC_Primary_Flight_Data.csv",
+          "bytes": 125204,
+          "sha256": "3051c6b8b605329f860d3618e018ccd6123cb158d01d7a4e41431b62b7a8b738",
+          "lfsOid": null
+        },
+        {
+          "path": "Analysis/IREC_Secondary_Flight_Data.csv",
+          "file": "Analysis_IREC_Secondary_Flight_Data.csv",
+          "bytes": 399145,
+          "sha256": "c77d13a1e9935cb580481b646d5ebbe9ae6aac62d32f9a7072174bcfa4d51d76",
+          "lfsOid": null
+        }
+      ]
+    },
+    {
+      "id": "B6-OSU-BSLI-Nomad",
+      "source": "osu-bsli/irec",
+      "commit": "4c85b4b12a2c0112c003666a915163836e643189",
+      "inputs": [
+        {
+          "path": "obsolete/config-and-testing/openrocket-plugin-airbrakes/IREC 4.22.26.ork",
+          "file": "IREC_4.22.26.ork",
+          "bytes": 626656,
+          "sha256": "e03cc595b77b7a0f8104db42aa43687a0a95875c7e42b1229132adb3d61e885c",
+          "lfsOid": null
+        },
+        {
+          "path": "obsolete/config-and-testing/openrocket-plugin-airbrakes/WW_4.22.26 [OM].eng",
+          "file": "WW_4.22.26_OM_.eng",
+          "bytes": 14155,
+          "sha256": "12ff3e19fe78c63fe4a646e89890f847123a58e23c07ab44d47f16a3854efd6e",
+          "lfsOid": null
+        }
+      ],
+      "sealed": [
+        {
+          "path": "flight-data-logs/nomad_irec_2026_6_18/analysis/2026-06-17 Nomad IREC EasyMini Poland.csv",
+          "file": "flight-data-logs_nomad_irec_2026_6_18_analysis_2026-06-17_Nomad_IREC_EasyMini_Poland.csv",
+          "bytes": 551345,
+          "sha256": "f8973f9fb110d2014c35133ac1aa5791089fde9cc1f134f9f46b144d3c6d7058",
+          "lfsOid": null
+        },
+        {
+          "path": "flight-data-logs/nomad_test_flight_2026-4-11/TeleGPS_GPS_data.csv",
+          "file": "flight-data-logs_nomad_test_flight_2026-4-11_TeleGPS_GPS_data.csv",
+          "bytes": 59981,
+          "sha256": "6fe0e3d3339d192b0e4fb7469d4311a56dc3489a492f840f682951781690e8eb",
+          "lfsOid": null
+        },
+        {
+          "path": "flight-data-logs/nomad_test_flight_2026-4-11/nomad_test_flight_2026-4-11_flight_only.csv",
+          "file": "flight-data-logs_nomad_test_flight_2026-4-11_nomad_test_flight_2026-4-11_flight_only.csv",
+          "bytes": 4529772,
+          "sha256": "4ba72bb567386a6cf6ede9a8c39f4720ddaa1d1b29f66a98600a329a14ce87f0",
+          "lfsOid": null
+        }
+      ]
+    }
+  ]
+}
