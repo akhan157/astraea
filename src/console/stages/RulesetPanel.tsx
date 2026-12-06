@@ -5,8 +5,9 @@
  */
 import { useMemo } from 'react';
 import { Download } from 'lucide-react';
-import { useWS, consoleActions } from '../store';
-import { useLiftoffStability, useStability } from '../hooks';
+import { useWS, consoleActions, currentRunKey } from '../store';
+import { stableStringify } from '../../application/caseResolver';
+import { useFreshness, useLiftoffStability, useStability } from '../hooks';
 import { useProjectStore } from '../../state/project';
 import { useAnalysisStore } from '../../state/analysis';
 import { C } from '../kit/theme';
@@ -30,7 +31,12 @@ export function useVerificationData() {
   const liftoff = useLiftoffStability();
   const stab = useStability();
   const ensemble = useAnalysisStore((st) => st.completed.ensemble);
-  const run = s.committed?.run;
+  const fresh = useFreshness('verify');
+  // A run or ensemble from an earlier design is never shown or exported as current.
+  const runStale = s.committed?.run !== undefined && fresh.state === 'stale';
+  const run = runStale ? undefined : s.committed?.run;
+  const ensembleKey = `${currentRunKey() ?? 'invalid'}|ensemble:${stableStringify(workspace.ensemble)}`;
+  const ensembleStale = ensemble !== null && ensemble.inputKey !== ensembleKey;
   const motor = s.motor();
   const ruleset = rulesetOf(workspace.ruleset, workspace.customRules);
   const joins = useMemo(() => new Set(workspace.sectionJoins ?? []), [workspace.sectionJoins]);
@@ -50,8 +56,8 @@ export function useVerificationData() {
     maxSectionEnergyJ: maxSectionEnergy,
     apogeeM: summary?.apogee.value,
   });
-  const dispersion = (ensemble?.payload as { dispersion?: Dispersion } | undefined)?.dispersion;
-  return { s, workspace, snapshots, liftoff, stab, run, motor, ruleset, joins, sections, checks, dispersion };
+  const dispersion = ensembleStale ? undefined : (ensemble?.payload as { dispersion?: Dispersion } | undefined)?.dispersion;
+  return { s, workspace, snapshots, liftoff, stab, run, motor, ruleset, joins, sections, checks, dispersion, runStale, ensembleStale };
 }
 
 export function buildReportInputs(d: ReturnType<typeof useVerificationData>): ReportInputs {
@@ -119,6 +125,8 @@ export function RulesetPanel() {
         </span>
       </div>
       <p className="text-[11px]" style={{ color: C.dim }}>{ruleset.source}. Confirm every threshold against your own year&apos;s handbook: rules change. Margin is the live value at liftoff with the motor loaded.</p>
+      {d.runStale && <p role="status" data-ruleset-stale style={{ color: C.changed }}>The committed run is from an earlier design, so flight checks show “needs a run” and the summary leaves its results out. Run again to check this design.</p>}
+      {d.ensembleStale && <p role="status" style={{ color: C.changed }}>The last Monte Carlo is from earlier inputs; the summary leaves its dispersion out until you rerun it.</p>}
       {ruleset.id === 'custom' && <CustomRules />}
       <table className="w-full text-left text-[12px]" aria-label="Ruleset checks">
         <thead><tr style={{ color: C.dim }}><th className="py-1">Check</th><th>Value</th><th>Threshold</th><th>Status</th></tr></thead>

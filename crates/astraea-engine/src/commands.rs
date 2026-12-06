@@ -433,9 +433,9 @@ impl EnsembleParts {
             o.drag_cd_scale = Some(o.drag_cd_scale.unwrap_or(1.0) * p.drag_scale);
         }
         if p.main_deploy_offset_m != 0.0 {
-            if let Some(base) = o.main_deploy_altitude_agl {
-                o.main_deploy_altitude_agl = Some((base + p.main_deploy_offset_m).max(0.0));
-            }
+            // Absent means the core's own default deploy altitude (250 m AGL); disperse about it.
+            let base = o.main_deploy_altitude_agl.unwrap_or(250.0);
+            o.main_deploy_altitude_agl = Some((base + p.main_deploy_offset_m).max(0.0));
         }
         let vehicle = if p.dry_mass_scale != 1.0 || p.chute_cd_scale != 1.0 {
             let mut v = self.vehicle.clone();
@@ -934,6 +934,27 @@ mod ensemble_chunk_tests {
         let ls: Vec<f64> = chute.runs.iter().filter_map(|r| r.landing_speed_mps).collect();
         let ls_spread = ls.iter().cloned().fold(f64::MIN, f64::max) - ls.iter().cloned().fold(f64::MAX, f64::min);
         assert!(ls_spread > 0.01, "chute Cd dispersion must change landing speed (got {ls_spread})");
+    }
+
+    #[test]
+    fn main_deploy_dispersion_applies_without_an_explicit_deploy_altitude() {
+        let mut o = options();
+        o.main_deploy_altitude_agl = None;
+        o.wind_speed_surface = Some(8.0);
+        // Dual deploy: a small drogue at apogee, the main at the (default) deploy altitude.
+        let mut v = vehicle();
+        let mut drogue = v.components.iter().find(|c| c.kind == "parachute").unwrap().clone();
+        drogue.id = "drogue".into(); drogue.diameter = Some(0.1); drogue.deploy_role = Some("drogue".into());
+        for c in v.components.iter_mut().filter(|c| c.kind == "parachute") { c.deploy_role = Some("main".into()); }
+        v.components.push(drogue);
+        let req = |s: SigmasDto| EnsembleRequest { vehicle: v.clone(), motor: motor(), options: o.clone(), sigmas: s, n_runs: 8, seed: 3, version: "per-run-v2".to_string() };
+        let off = run_ensemble_classified(req(SigmasDto::default())).unwrap();
+        let on = run_ensemble_classified(req(SigmasDto { main_deploy_alt_sigma_m: Some(40.0), ..SigmasDto::default() })).unwrap();
+        let xs = |r: &ClassifiedDispersionResultDto| -> Vec<f64> { r.runs.iter().filter_map(|x| x.endpoint.as_ref().map(|p| p.x)).collect() };
+        let (a, b) = (xs(&off), xs(&on));
+        assert!(a.iter().all(|v| (v - a[0]).abs() < 1e-9));
+        let spread = b.iter().cloned().fold(f64::MIN, f64::max) - b.iter().cloned().fold(f64::MAX, f64::min);
+        assert!(spread > 0.5, "deploy dispersion must move the landing (spread {spread} m)");
     }
 
     #[test]

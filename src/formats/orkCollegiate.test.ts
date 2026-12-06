@@ -164,3 +164,39 @@ describe('OpenRocket automatic radii and derived masses (B1 Amendment 2)', () =>
     expect(main).toMatchObject({ mass: expect.closeTo(0.067 * Math.PI * (2.4384 / 2) ** 2 + 0.0025 * 8 * 3, 9) });
   });
 });
+
+describe('independent review fixes (GLM-5.3 review, 2026-12-05)', () => {
+  const doc = (body: string) => `<?xml version="1.0"?><openrocket version="1.8"><rocket><name>R</name><subcomponents><stage><name>S</name><subcomponents>${body}</subcomponents></stage></subcomponents></rocket></openrocket>`;
+
+  it('a body tube nested inside another keeps every later auto radius in step', async () => {
+    const { vehicle } = await parseOrkFileWithReport(await orkBytes(doc(`
+      <nosecone><name>Nose</name><length>0.3</length><aftradius>auto</aftradius><thickness>0.002</thickness></nosecone>
+      <bodytube><name>Outer</name><length>0.5</length><radius>0.03</radius><thickness>0.002</thickness><subcomponents>
+        <bodytube><name>Nested</name><length>0.1</length><radius>0.05</radius><thickness>0.002</thickness></bodytube>
+      </subcomponents></bodytube>
+      <bodytube><name>Auto</name><length>0.4</length><radius>auto</radius><thickness>0.002</thickness></bodytube>`)));
+    const od = (n: string) => (vehicle.components.find((c) => c.name === n) as { outerDiameter: number }).outerDiameter;
+    expect(od('Outer')).toBeCloseTo(0.06, 9);
+    expect(od('Nested')).toBeCloseTo(0.10, 9);
+    expect(od('Auto')).toBeCloseTo(0.10, 9); // previous chain component in visit order
+    expect(vehicle.components.find((c) => c.type === 'nosecone')).toMatchObject({ baseDiameter: expect.closeTo(0.06, 9) });
+  });
+
+  it('a weighed nose (mass override) does not get its shoulder added again', async () => {
+    const xml = COLLEGIATE_ORK_XML.replace('<aftshoulderradius>', '<overridemass>1.2</overridemass><aftshoulderradius>');
+    const { vehicle, losses } = await parseOrkFileWithReport(await orkBytes(xml));
+    expect(vehicle.components.some((c) => c.name === 'Nose shoulder')).toBe(false);
+    expect(losses.defaulted.join(' ')).toMatch(/counted in the nose's mass override/);
+  });
+
+  it('an auto-bore ring inside an inner tube is resolved or reported, never silently solid', async () => {
+    const { losses } = await parseOrkFileWithReport(await orkBytes(doc(`
+      <nosecone><name>Nose</name><length>0.3</length><aftradius>0.05</aftradius><thickness>0.002</thickness></nosecone>
+      <bodytube><name>Tube</name><length>1.0</length><radius>0.05</radius><thickness>0.002</thickness><subcomponents>
+        <innertube><name>MMT</name><outerradius>0.03</outerradius><thickness>0.002</thickness><length>0.5</length><subcomponents>
+          <centeringring><name>Inner CR</name><outerradius>auto</outerradius><innerradius>auto</innerradius><length>0.01</length></centeringring>
+        </subcomponents></innertube>
+      </subcomponents></bodytube>`)));
+    expect(losses.defaulted.join(' ')).toMatch(/Inner CR.*solid ring/);
+  });
+});

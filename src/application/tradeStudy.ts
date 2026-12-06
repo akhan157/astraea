@@ -90,7 +90,7 @@ export function applyParam(vehicle: RocketVehicle, options: SixDofOptions, param
 
 /** Current value of a parameter on the design. */
 export function paramValue(vehicle: RocketVehicle, options: SixDofOptions, param: SweepParam): number {
-  if (param === 'mainDeployM') return options.mainDeployAltitudeAGL ?? 300;
+  if (param === 'mainDeployM') return options.mainDeployAltitudeAGL ?? 250;
   if (param === 'ballastKg') return vehicle.components.find((c) => c.id === TRADE_BALLAST_ID)?.type === 'masscomponent' ? (vehicle.components.find((c) => c.id === TRADE_BALLAST_ID) as MassComponent).mass : 0;
   const fin = vehicle.components.find((c): c is TrapezoidFinSetComponent | EllipticalFinSetComponent => c.type === 'trapezoidfinset' || c.type === 'ellipticalfinset');
   if (!fin) return NaN;

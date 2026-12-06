@@ -167,8 +167,8 @@ export function evaluateRuleset(rs: Ruleset, x: RuleInputs): RuleCheck[] {
     out.push({ id, label, value: finite(v) ? v : null, unit, threshold: `≤ ${max.toFixed(1)} ${unit}`, status: !finite(v) ? 'unknown' : v <= max ? 'pass' : 'fail', citation: rs.citations[id] });
   };
   atLeast('railExitMinMps', 'Rail exit speed', x.railExitMps, t.railExitMinMps, 'm/s');
-  atLeast('marginMinCal', 'Static margin at rail exit', x.marginAtRailExitCal, t.marginMinCal, 'cal');
-  atMost('marginMaxCal', 'Static margin (over-stable screen)', x.marginAtRailExitCal, t.marginMaxCal, 'cal');
+  atLeast('marginMinCal', 'Static margin (liftoff, motor loaded)', x.marginAtRailExitCal, t.marginMinCal, 'cal');
+  atMost('marginMaxCal', 'Static margin, over-stable screen (liftoff)', x.marginAtRailExitCal, t.marginMaxCal, 'cal');
   atMost('driftMaxM', 'Drift from pad', x.driftM, t.driftMaxM, 'm');
   atMost('descentTimeMaxS', 'Descent time', x.descentTimeS, t.descentTimeMaxS, 's');
   atMost('landingSpeedMaxMps', 'Landing speed', x.landingSpeedMps, t.landingSpeedMaxMps, 'm/s');

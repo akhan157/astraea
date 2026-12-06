@@ -148,35 +148,31 @@ function radiusOf(v: unknown): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
+/** A radius field as written: a number, 'auto', or absent. */
+function rawRadius(v: unknown): number | 'auto' | undefined {
+  if (v === undefined) return undefined;
+  const text = typeof v === 'object' && v !== null ? (v as Record<string, unknown>)['#text'] : v;
+  if (typeof text === 'string' && text.trim().toLowerCase().startsWith('auto')) return 'auto';
+  const n = parseNum(text, Number.NaN);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 /**
- * Outer radii of the axial chain (nose cones, body tubes, transitions) in
- * document order, with OpenRocket's `auto` resolved: an automatic radius takes
- * the adjacent component's (previous aft radius first, else the next fore
- * radius). Read from the element heads only, so a child's radius (a launch
- * lug's `<radius>`) is never mistaken for the tube's.
+ * Resolve OpenRocket `auto` radii over the axial chain (nose cones, body tubes,
+ * transitions) in visit order: an automatic radius takes the adjacent
+ * component's (previous aft radius first, else the next fore radius). The
+ * entries come from the same parsed tree walk the importer uses, so the two
+ * can never fall out of step.
  */
-function chainRadii(xml: string): Array<{ fore: number; aft: number }> {
-  const out: Array<{ fore: number | undefined; aft: number | undefined }> = [];
-  const re = /<(nosecone|bodytube|transition)>([\s\S]*?)<\/\1>/g;
-  let m: RegExpExecArray | null;
-  const head = (b: string) => b.split('<subcomponents>')[0];
-  const val = (b: string, tag: string): number | undefined | 'auto' => {
-    const t = new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(b)?.[1]?.trim();
-    if (t === undefined) return undefined;
-    if (t.toLowerCase().startsWith('auto')) return 'auto';
-    const n = parseFloat(t);
-    return Number.isFinite(n) ? n : undefined;
-  };
-  while ((m = re.exec(xml)) !== null) {
-    const h = head(m[2]);
-    if (m[1] === 'nosecone') { const a = val(h, 'aftradius'); out.push({ fore: 0, aft: a === 'auto' ? undefined : a ?? 0.025 }); }
-    else if (m[1] === 'bodytube') { const r = val(h, 'radius'); const v = r === 'auto' ? undefined : r ?? 0.025; out.push({ fore: v, aft: v }); }
-    else { const f = val(h, 'foreradius'), a = val(h, 'aftradius'); out.push({ fore: f === 'auto' ? undefined : f ?? 0.025, aft: a === 'auto' ? undefined : a ?? 0.02 }); }
-  }
-  const isTube = (i: number) => out[i].fore === out[i].aft || (out[i].fore === undefined && out[i].aft === undefined);
+function resolveChainRadii(raw: Array<{ fore: number | 'auto' | undefined; aft: number | 'auto' | undefined; tube: boolean }>): Array<{ fore: number; aft: number }> {
+  const out = raw.map((r) => ({ fore: r.fore === 'auto' ? undefined : r.fore, aft: r.aft === 'auto' ? undefined : r.aft, tube: r.tube }));
   for (let pass = 0; pass < 3; pass++) {
-    for (let i = 1; i < out.length; i++) if (out[i].fore === undefined && out[i - 1].aft !== undefined) { out[i].fore = out[i - 1].aft; if (isTube(i) || out[i].aft === undefined) out[i].aft = out[i].aft ?? out[i].fore; }
-    for (let i = out.length - 2; i >= 0; i--) if (out[i].aft === undefined && out[i + 1].fore !== undefined) { out[i].aft = out[i + 1].fore; if (out[i].fore === undefined) out[i].fore = out[i].aft; }
+    for (let i = 1; i < out.length; i++) {
+      if (out[i].fore === undefined && out[i - 1].aft !== undefined) { out[i].fore = out[i - 1].aft; if (out[i].tube) out[i].aft = out[i].fore; }
+    }
+    for (let i = out.length - 2; i >= 0; i--) {
+      if (out[i].aft === undefined && out[i + 1].fore !== undefined) { out[i].aft = out[i + 1].fore; if (out[i].tube) out[i].fore = out[i].aft; }
+    }
   }
   return out.map((r) => ({ fore: r.fore ?? 0.025, aft: r.aft ?? 0.025 }));
 }
@@ -592,12 +588,44 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
   // or container in exact document order.
   // Front station of the next chain part, from the nose tip (for `absolute` seats).
   let chainX = 0;
-  const radii = chainRadii(xmlText);
+  // Pre-walk the parsed tree in the importer's own visit order to resolve auto radii.
+  const rawChain: Array<{ fore: number | 'auto' | undefined; aft: number | 'auto' | undefined; tube: boolean }> = [];
+  const collect = (node: unknown): void => {
+    if (!node) return;
+    for (const e of Array.isArray(node) ? node : [node]) {
+      if (!e || typeof e !== 'object') continue;
+      const { tag, plain } = orderedNodeToLegacy(e as Record<string, unknown>);
+      if (tag === 'nosecone') rawChain.push({ fore: 0, aft: rawRadius(plain.aftradius) ?? 0.025, tube: false });
+      else if (tag === 'bodytube') { const r = rawRadius(plain.radius) ?? 0.025; rawChain.push({ fore: r, aft: r, tube: true }); }
+      else if (tag === 'transition') rawChain.push({ fore: rawRadius(plain.foreradius) ?? 0.025, aft: rawRadius(plain.aftradius) ?? 0.02, tube: false });
+      if (plain.subcomponents && typeof plain.subcomponents === 'object') collect(plain.subcomponents);
+    }
+  };
+  collect(rocketParts);
+  const radii = resolveChainRadii(rawChain);
   let chainIndex = 0;
-  const nextRadius = () => radii[chainIndex++] ?? { fore: 0.025, aft: 0.025 };
+  const nextRadius = () => {
+    const r = radii[chainIndex++];
+    if (!r) throw new InvalidOrkFileError('Internal error: the airframe chain changed between reading radii and parts; import refused rather than guessing diameters.');
+    return r;
+  };
   // Front of the last body tube (0 before the first): Astraea seats internal parts from it.
   let hostFront = 0;
   let pendingShoulder: InternalComponent | undefined;
+  /** Rings listed before their inner tube take its outer diameter once the host's children are read. */
+  function resolvePendingRings(ctx: OrkParent): void {
+    for (const ring of ctx.pendingRings ?? []) {
+      if (ctx.innerTubeOd === undefined) {
+        losses.defaulted.push(`Centering ring “${ring.c.name}” has an automatic bore but no inner tube in its parent; imported as a solid ring (bulkhead mass).`);
+        continue;
+      }
+      ring.c.innerDiameter = Math.min(ctx.innerTubeOd, (ring.c.outerDiameter ?? 0) * 0.999);
+      if (ring.density !== undefined) {
+        const od = ring.c.outerDiameter ?? 0, id = ring.c.innerDiameter;
+        ring.c.massOverride = ring.density * Math.PI / 4 * (od * od - id * id) * ring.c.length;
+      }
+    }
+  }
   function traverseSubcomponents(node: unknown, parentBodyTube?: OrkParent) {
     if (!node) return;
 
@@ -653,14 +681,18 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         chainX += length;
         // Parts inside the nose cone (OpenRocket allows them) are seated from the nose itself.
         if (sub.subcomponents && typeof sub.subcomponents === 'object') {
-          traverseSubcomponents(sub.subcomponents, { length, outerDiameter: aftRadius * 2, innerDiameter: Math.max(0, 2 * (aftRadius - thickness)), frontAbs: noseFront, base: noseFront - hostFront });
+          const ctx: OrkParent = { length, outerDiameter: aftRadius * 2, innerDiameter: Math.max(0, 2 * (aftRadius - thickness)), frontAbs: noseFront, base: noseFront - hostFront, pendingRings: [] };
+          traverseSubcomponents(sub.subcomponents, ctx);
+          resolvePendingRings(ctx);
           childrenDone = true;
         }
         // Nose shoulder: OpenRocket counts its mass with the nose. It sits inside
         // the next body tube, so it is added there as a coupler-like internal part.
         const shoulderLen = parseNum(sub.aftshoulderlength, 0);
         const shoulderR = parseNum(sub.aftshoulderradius, 0);
-        if (shoulderLen > 0 && shoulderR > 0) {
+        if (shoulderLen > 0 && shoulderR > 0 && sub.overridemass !== undefined) {
+          losses.defaulted.push(`Nose shoulder on “${nose.name}” is counted in the nose's mass override (OpenRocket includes it), so it is not added again.`);
+        } else if (shoulderLen > 0 && shoulderR > 0) {
           const t = parseNum(sub.aftshoulderthickness, thickness);
           pendingShoulder = {
             id: `${id}-shoulder`, name: `${nose.name} shoulder`, type: 'internal', part: 'tubecoupler',
@@ -698,18 +730,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         if (sub.subcomponents) {
           const ctx: OrkParent = { length, outerDiameter: radius * 2, innerDiameter: tube.innerDiameter, frontAbs: tubeFront, base: 0, pendingRings: [] };
           traverseSubcomponents(sub.subcomponents, ctx);
-          // Rings listed before their inner tube take its outer diameter once it is known.
-          for (const ring of ctx.pendingRings ?? []) {
-            if (ctx.innerTubeOd === undefined) {
-              losses.defaulted.push(`Centering ring “${ring.c.name}” has an automatic bore but no inner tube in its tube; imported as a solid ring (bulkhead mass).`);
-              continue;
-            }
-            ring.c.innerDiameter = Math.min(ctx.innerTubeOd, (ring.c.outerDiameter ?? 0) * 0.999);
-            if (ring.density !== undefined) {
-              const od = ring.c.outerDiameter ?? 0, id = ring.c.innerDiameter;
-              ring.c.massOverride = ring.density * Math.PI / 4 * (od * od - id * id) * ring.c.length;
-            }
-          }
+          resolvePendingRings(ctx);
         }
         childrenDone = true; // Already traversed children
       } else if (key === 'transition') {
@@ -736,7 +757,9 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         chainX += length;
         if (sub.subcomponents && typeof sub.subcomponents === 'object') {
           const rMin = Math.min(foreRadius, aftRadius);
-          traverseSubcomponents(sub.subcomponents, { length, outerDiameter: 2 * rMin, innerDiameter: Math.max(0, 2 * (rMin - thickness)), frontAbs: transitionFront, base: transitionFront - hostFront });
+          const ctx: OrkParent = { length, outerDiameter: 2 * rMin, innerDiameter: Math.max(0, 2 * (rMin - thickness)), frontAbs: transitionFront, base: transitionFront - hostFront, pendingRings: [] };
+          traverseSubcomponents(sub.subcomponents, ctx);
+          resolvePendingRings(ctx);
           childrenDone = true;
         }
       } else if (key === 'trapezoidfinset') {
@@ -940,13 +963,16 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         components.push(internal); stageOf[internal.id] = Math.max(0, currentStage);
         if (sub.subcomponents && typeof sub.subcomponents === 'object' && part === 'innertube') {
           // Parts nested in an inner tube are seated relative to it.
-          traverseSubcomponents(sub.subcomponents, {
+          const inner: OrkParent = {
             length,
             outerDiameter: od,
             innerDiameter: internal.innerDiameter ?? 0,
             frontAbs: parentBodyTube.frontAbs + internal.axialOffset - parentBodyTube.base,
             base: internal.axialOffset,
-          });
+            pendingRings: [],
+          };
+          traverseSubcomponents(sub.subcomponents, inner);
+          resolvePendingRings(inner);
           childrenDone = true;
         }
       }
