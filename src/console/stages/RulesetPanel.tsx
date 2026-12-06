@@ -196,6 +196,9 @@ export function RulesetPanel() {
             </div>
           )}
           <p className="mt-1 text-[11px]" style={{ color: C.dim }}>Each nose cone and body tube starts a section unless coupled. Sections share the nominal landing speed; the spent motor case counts with its mount.</p>
+          <p className="mt-1 text-[11px]" data-chute-cd-guidance style={{ color: C.warn }}>
+            Parachute Cd note: landing speed and kinetic energy use the nominal canopy Cd on flat circular area (π/4·D²) without porosity, spill-hole, or pendulum-swing losses. Real flights often descend 15–30 % faster than nominal catalog Cd (up to ~40 % higher kinetic energy); confirm margins near 75 ft·lbf or 35 ft/s with a conservative Cd or Monte Carlo parachute Cd σ.
+          </p>
         </div>
       )}
     </section>
