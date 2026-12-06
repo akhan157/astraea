@@ -557,6 +557,8 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
   // or container in exact document order.
   // Front station of the next chain part, from the nose tip (for `absolute` seats).
   let chainX = 0;
+  // Front of the last body tube (0 before the first): Astraea seats internal parts from it.
+  let hostFront = 0;
   let pendingShoulder: InternalComponent | undefined;
   function traverseSubcomponents(node: unknown, parentBodyTube?: OrkParent) {
     if (!node) return;
@@ -609,7 +611,13 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
         };
         components.push(nose); stageOf[nose.id] = Math.max(0, currentStage);
+        const noseFront = chainX;
         chainX += length;
+        // Parts inside the nose cone (OpenRocket allows them) are seated from the nose itself.
+        if (sub.subcomponents && typeof sub.subcomponents === 'object') {
+          traverseSubcomponents(sub.subcomponents, { length, outerDiameter: aftRadius * 2, innerDiameter: Math.max(0, 2 * (aftRadius - thickness)), frontAbs: noseFront, base: noseFront - hostFront });
+          childrenDone = true;
+        }
         // Nose shoulder: OpenRocket counts its mass with the nose. It sits inside
         // the next body tube, so it is added there as a coupler-like internal part.
         const shoulderLen = parseNum(sub.aftshoulderlength, 0);
@@ -646,6 +654,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           pendingShoulder = undefined;
         }
         const tubeFront = chainX;
+        hostFront = tubeFront;
         chainX += length;
 
         if (sub.subcomponents) {
@@ -677,7 +686,13 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
         };
         components.push(transition); stageOf[transition.id] = Math.max(0, currentStage);
+        const transitionFront = chainX;
         chainX += length;
+        if (sub.subcomponents && typeof sub.subcomponents === 'object') {
+          const r = Math.min(foreRadius, aftRadius);
+          traverseSubcomponents(sub.subcomponents, { length, outerDiameter: 2 * r, innerDiameter: Math.max(0, 2 * (r - thickness)), frontAbs: transitionFront, base: transitionFront - hostFront });
+          childrenDone = true;
+        }
       } else if (key === 'trapezoidfinset') {
         const finCount = Math.round(parseNum(sub.fincount, 3));
         const rootChord = parseNum(sub.rootchord, 0.08);

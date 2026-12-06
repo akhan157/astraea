@@ -34,6 +34,30 @@ beforeAll(async () => {
 afterAll(() => setTestEngine(null));
 
 describe('collegiate .ork import', () => {
+  it('seats internal parts placed inside a nose cone from the nose itself (OpenRocket allows it)', async () => {
+    const xml = COLLEGIATE_ORK_XML.replace(
+      '<material type="bulk" density="1850.0">Fiberglass</material>\n          </nosecone>',
+      `<material type="bulk" density="1850.0">Fiberglass</material>
+            <subcomponents>
+              <tubecoupler><name>Nose coupler</name><axialoffset method="bottom">0.08</axialoffset><outerradius>auto</outerradius><thickness>0.003</thickness><length>0.15</length><material type="bulk" density="1850.0">Fiberglass</material></tubecoupler>
+              <masscomponent><name>Nose payload</name><axialoffset method="top">0.10</axialoffset><mass>0.5</mass><length>0.05</length></masscomponent>
+            </subcomponents>
+          </nosecone>`);
+    expect(xml).toContain('Nose coupler');
+    const { vehicle } = await parseOrkFileWithReport(await orkBytes(xml));
+    const coupler = internal(vehicle, 'Nose coupler');
+    // Nose 0..0.40 m; bottom-seated +0.08: top at 0.40 - 0.15 + 0.08 = 0.33 m from the tip (the origin before the first tube).
+    expect(coupler.axialOffset).toBeCloseTo(0.33, 9);
+    expect(coupler.outerDiameter).toBeCloseTo(2 * (0.0508 - 0.003), 9);
+    expect(vehicle.components.find((c) => c.name === 'Nose payload')).toMatchObject({ type: 'masscomponent', axialOffset: expect.closeTo(0.10, 9) });
+    // They sit before the first body tube, so the engine seats them from the nose tip.
+    const firstTube = vehicle.components.findIndex((c) => c.type === 'bodytube');
+    expect(vehicle.components.findIndex((c) => c.name === 'Nose coupler')).toBeLessThan(firstTube);
+    const mass = await aggregateMassOf(vehicle);
+    const row = mass.components.find((c) => c.id === coupler.id)!;
+    expect(row.axialStart).toBeCloseTo(0.33, 9);
+  });
+
   it('keeps every structural part, with OpenRocket seats resolved to the host tube', async () => {
     const { vehicle, losses } = await parseOrkFileWithReport(await orkBytes(COLLEGIATE_ORK_XML));
     expect(losses.skippedParts).toEqual([]);
