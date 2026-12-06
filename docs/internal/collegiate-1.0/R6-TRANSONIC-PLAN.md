@@ -1,8 +1,13 @@
 # R6 transonic fin drag: plan after five rejected low-order methods (2026-12-05)
 
-**Status: not implemented in this session.** No transonic model entered the
-engine. This file records the next approach so it does not repeat the
-rejected ones, and the boundary the product states meanwhile.
+**Status: halted at Step 1 (mesh-convergence pilot failed, 2026-12-05).** All four
+three-mesh SU2 Euler pilot cases (`B1F1` and `B2F6` at `M = 0.95, 1.00`,
+`h = 4.00 / 2.67 / 1.78 mm`) changed by 14.0–119.6 % between the two finest meshes
+(gate: `< 5 %`; observed order `p = 0.09–0.63`). Per Step 1 ("Without this, no
+surrogate is trained"), no surrogate was trained and no transonic model entered
+the engine. Full pilot table: [RESULTS-R6-pilot.md](RESULTS-R6-pilot.md). The
+explicit transonic-boattail and Mach ≥ 2.5 scope boundaries are locked in the
+app UI and docs for collegiate 1.0.
 
 ## What is already ruled out (do not retry)
 

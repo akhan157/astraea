@@ -596,6 +596,16 @@ export function FlightInspector() {
             <Stat label="Max Mach"><ResultValue r={run.summary.maxMach} size="lg" label="Max Mach" /></Stat>
             <div className="col-span-2 -mt-2 text-[10.5px] leading-snug" style={{ color: C.muted }}>{expectedErrorLine(run)}</div>
             {calibratedApogeeInterval(run) && <div data-calibrated-interval className="col-span-2 -mt-1 text-[10.5px] leading-snug" style={{ color: C.muted }}>{calibratedApogeeInterval(run)!.text}</div>}
+            {typeof run.summary.maxMach.value === 'number' && run.summary.maxMach.value >= 2.5 && (
+              <div data-speed-scope-note className="col-span-2 -mt-1 text-[10.5px] leading-snug" style={{ color: C.warn }}>
+                Peak Mach ≥ 2.5 is outside the validated collegiate 1.0 range.
+              </div>
+            )}
+            {typeof run.summary.maxMach.value === 'number' && run.summary.maxMach.value >= 0.9 && run.summary.maxMach.value <= 1.2 && (
+              <div data-speed-scope-note className="col-span-2 -mt-1 text-[10.5px] leading-snug" style={{ color: C.muted }}>
+                Transonic scope note (Mach 0.9–1.2): designs with large fins near a boattail carry a known 13–15 % high-apogee bias.
+              </div>
+            )}
             <Stat label="Rail exit"><ResultValue r={run.summary.railExitSpeed} label="Rail exit speed" /></Stat>
             <Stat label="Drift"><ResultValue r={run.summary.drift} label="Drift" /></Stat>
           </div>

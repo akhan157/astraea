@@ -210,7 +210,8 @@ export function AeroControls() {
       <p className="mb-3 text-[11.5px]" style={{ color: C.muted }} data-aero-default-model="true">
         Flights use Astraea&apos;s built-up drag method at every Mach number, with Barrowman stability (CP). The table below is the
         slender-body coefficient preview used for stability. A shape the built-up method cannot model flies on the slender-body
-        drag tables, and the run result says so.
+        drag tables, and the run result says so. Validated collegiate 1.0 scope ends at Mach 2.5; transonic (Mach 0.9–1.2)
+        designs with large fins near a boattail carry a known 13–15 % high-apogee bias.
       </p>
     )}
     {showModelToggles && <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
