@@ -11,7 +11,8 @@ export function internalPartMassKg(c: InternalComponent): number {
   if (c.massOverride !== undefined) return c.massOverride;
   if (c.part === 'shockcord' || c.part === 'streamer') return c.mass ?? 0;
   const od = c.outerDiameter ?? 0;
-  const id = c.part === 'bulkhead' ? (c.innerDiameter ?? 0) : (c.innerDiameter ?? 0);
-  const rho = STANDARD_MATERIALS[c.materialId]?.density ?? 0;
+  const id = c.innerDiameter ?? 0;
+  const rho = STANDARD_MATERIALS[c.materialId]?.density;
+  if (rho === undefined) throw new Error(`internal part '${c.name}': unknown material '${c.materialId}'`);
   return rho * Math.PI / 4 * Math.max(0, od * od - id * id) * c.length;
 }

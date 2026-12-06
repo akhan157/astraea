@@ -200,3 +200,56 @@ describe('independent review fixes (GLM-5.3 review, 2026-12-05)', () => {
     expect(losses.defaulted.join(' ')).toMatch(/Inner CR.*solid ring/);
   });
 });
+
+describe('second independent review fixes (DeepSeek V4.1 Flash, 2026-12-05)', () => {
+  const doc = (body: string) => `<?xml version="1.0"?><openrocket version="1.8"><rocket><name>R</name><subcomponents><stage><name>S</name><subcomponents>${body}</subcomponents></stage></subcomponents></rocket></openrocket>`;
+  const NOSE = '<nosecone><name>Nose</name><length>0.3</length><aftradius>0.05</aftradius><thickness>0.002</thickness></nosecone>';
+
+  it('the engine seats the motor at a recessed inner-tube mount, and checks its bore', async () => {
+    const { vehicle } = await parseOrkFileWithReport(await orkBytes(doc(`${NOSE}
+      <bodytube><name>Booster</name><length>1.4</length><radius>0.05</radius><thickness>0.002</thickness><subcomponents>
+        <innertube><name>MMT</name><axialoffset method="bottom">-0.2</axialoffset><outerradius>0.0285</outerradius><thickness>0.0015</thickness><length>0.5</length><motormount/></innertube>
+      </subcomponents></bodytube>`)));
+    const { simulateFlight } = await import('../tauri/bridge');
+    const options = { railLength: 3, railElevationDeg: 85, railAzimuthDeg: 0, windSpeedSurface: 0, windAzimuthDeg: 0, finCantAngleDeg: 0, mainDeployAltitudeAGL: 200 };
+    const recessed = await simulateFlight(vehicle, CERTIFIED_MOTORS.aerotech_k550w, options);
+    const flush = vehicle.components.map((c) => (c.name === 'MMT' ? { ...c, axialOffset: 0.9 } : c));
+    const atTail = await simulateFlight({ ...vehicle, components: flush }, CERTIFIED_MOTORS.aerotech_k550w, options);
+    expect(recessed.apogeeAltitude).not.toBeCloseTo(atTail.apogeeAltitude, 3); // motor CG moved, so the flight differs
+    await expect(simulateFlight(vehicle, CERTIFIED_MOTORS.cesaroni_m1820, options)).rejects.toThrow(/inner-tube mount/);
+  });
+
+  it('a side pod does not leak auto radii into the main body or shift absolute seats', async () => {
+    const { vehicle } = await parseOrkFileWithReport(await orkBytes(doc(`${NOSE}
+      <bodytube><name>Upper</name><length>0.6</length><radius>0.05</radius><thickness>0.002</thickness></bodytube>
+      <podset><name>Pods</name><subcomponents><nosecone><name>Pod nose</name><length>0.1</length><aftradius>0.02</aftradius></nosecone><bodytube><name>Pod tube</name><length>0.4</length><radius>auto</radius></bodytube></subcomponents></podset>
+      <bodytube><name>Lower</name><length>0.8</length><radius>auto</radius><thickness>0.002</thickness><subcomponents>
+        <masscomponent><name>Ballast</name><axialoffset method="absolute">1.0</axialoffset><mass>0.2</mass><length>0.02</length></masscomponent>
+      </subcomponents></bodytube>`)));
+    const od = (n: string) => (vehicle.components.find((c) => c.name === n) as { outerDiameter: number }).outerDiameter;
+    expect(od('Lower')).toBeCloseTo(0.10, 9);
+    expect(od('Pod tube')).toBeCloseTo(0.04, 9);
+    // Lower starts at 0.9 m from the tip in the file; absolute 1.0 m is 0.1 m into it.
+    expect(vehicle.components.find((c) => c.name === 'Ballast')).toMatchObject({ axialOffset: expect.closeTo(0.1, 9) });
+  });
+
+  it('a part with no written offset inside an inner tube is seated from the inner tube', async () => {
+    const { vehicle } = await parseOrkFileWithReport(await orkBytes(doc(`${NOSE}
+      <bodytube><name>Tube</name><length>1.0</length><radius>0.05</radius><thickness>0.002</thickness><subcomponents>
+        <innertube><name>MMT</name><axialoffset method="top">0.3</axialoffset><outerradius>0.03</outerradius><thickness>0.002</thickness><length>0.5</length><subcomponents>
+          <bulkhead><name>Plug</name><outerradius>0.028</outerradius><length>0.01</length></bulkhead>
+        </subcomponents></innertube>
+      </subcomponents></bodytube>`)));
+    expect(internal(vehicle, 'Plug').axialOffset).toBeCloseTo(0.3, 9);
+  });
+
+  it('parts inside a nose cone export back into the nose cone', async () => {
+    const xml = COLLEGIATE_ORK_XML.replace('<material type="bulk" density="1850.0">Fiberglass</material>\n          </nosecone>',
+      `<material type="bulk" density="1850.0">Fiberglass</material><subcomponents><masscomponent><name>Nose payload</name><axialoffset method="top">0.10</axialoffset><mass>0.5</mass><length>0.05</length></masscomponent></subcomponents>
+          </nosecone>`);
+    const { vehicle } = await parseOrkFileWithReport(await orkBytes(xml));
+    const again = await parseOrkFileWithReport(await exportToOrk(vehicle));
+    expect(again.vehicle.components.find((c) => c.name === 'Nose payload')).toMatchObject({ axialOffset: expect.closeTo(0.10, 9) });
+    expect((await aggregateMassOf(again.vehicle)).totalMass).toBeCloseTo((await aggregateMassOf(vehicle)).totalMass, 6);
+  });
+});

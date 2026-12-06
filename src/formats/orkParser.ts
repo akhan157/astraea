@@ -109,7 +109,8 @@ function seatOffset(
   losses?: ImportLosses,
 ): number {
   const raw = sub.axialoffset ?? sub.position;
-  if (raw === undefined) return fallback;
+  // The fallback is relative to the immediate parent, like a written offset.
+  if (raw === undefined) return Math.max(0, (parent?.base ?? 0) + fallback);
   const rec = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : undefined;
   const value = parseNum(rec ? rec['#text'] : raw, 0);
   const method = String(rec?.['@_method'] ?? rec?.['@_type'] ?? 'top').toLowerCase();
@@ -394,7 +395,8 @@ function orderedNodeToLegacy(entry: Record<string, unknown>): { tag: string; pla
       } else {
         value = scalar.text;
       }
-      if (value === undefined) continue;
+      // An empty <motormount/> still marks the mount; other empty elements carry nothing.
+      if (value === undefined) { if (k === 'motormount') plain[k] = ''; continue; }
       if (Object.prototype.hasOwnProperty.call(plain, k)) {
         if (repeated.has(k)) (plain[k] as unknown[]).push(value);
         else {
@@ -589,20 +591,29 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
   // Front station of the next chain part, from the nose tip (for `absolute` seats).
   let chainX = 0;
   // Pre-walk the parsed tree in the importer's own visit order to resolve auto radii.
-  const rawChain: Array<{ fore: number | 'auto' | undefined; aft: number | 'auto' | undefined; tube: boolean }> = [];
-  const collect = (node: unknown): void => {
+  // Side assemblies (pods, parallel stages) form their own chains: an `auto`
+  // radius never reaches across into, or out of, a pod.
+  type RawRadius = { fore: number | 'auto' | undefined; aft: number | 'auto' | undefined; tube: boolean };
+  const groups: RawRadius[][] = [[]];
+  const visit: Array<{ group: number; index: number }> = [];
+  const collect = (node: unknown, group: number): void => {
     if (!node) return;
     for (const e of Array.isArray(node) ? node : [node]) {
       if (!e || typeof e !== 'object') continue;
       const { tag, plain } = orderedNodeToLegacy(e as Record<string, unknown>);
-      if (tag === 'nosecone') rawChain.push({ fore: 0, aft: rawRadius(plain.aftradius) ?? 0.025, tube: false });
-      else if (tag === 'bodytube') { const r = rawRadius(plain.radius) ?? 0.025; rawChain.push({ fore: r, aft: r, tube: true }); }
-      else if (tag === 'transition') rawChain.push({ fore: rawRadius(plain.foreradius) ?? 0.025, aft: rawRadius(plain.aftradius) ?? 0.02, tube: false });
-      if (plain.subcomponents && typeof plain.subcomponents === 'object') collect(plain.subcomponents);
+      const push = (r: RawRadius) => { visit.push({ group, index: groups[group].length }); groups[group].push(r); };
+      if (tag === 'nosecone') push({ fore: 0, aft: rawRadius(plain.aftradius) ?? 0.025, tube: false });
+      else if (tag === 'bodytube') { const r = rawRadius(plain.radius) ?? 0.025; push({ fore: r, aft: r, tube: true }); }
+      else if (tag === 'transition') push({ fore: rawRadius(plain.foreradius) ?? 0.025, aft: rawRadius(plain.aftradius) ?? 0.02, tube: false });
+      if (plain.subcomponents && typeof plain.subcomponents === 'object') {
+        if (tag === 'podset' || tag === 'parallelstage') { groups.push([]); collect(plain.subcomponents, groups.length - 1); }
+        else collect(plain.subcomponents, group);
+      }
     }
   };
-  collect(rocketParts);
-  const radii = resolveChainRadii(rawChain);
+  collect(rocketParts, 0);
+  const resolved = groups.map(resolveChainRadii);
+  const radii = visit.map((v) => resolved[v.group][v.index]);
   let chainIndex = 0;
   const nextRadius = () => {
     const r = radii[chainIndex++];
@@ -979,7 +990,14 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
 
       // Subcomponents under stages, etc.
       if (!childrenDone && sub.subcomponents && typeof sub.subcomponents === 'object') {
-        traverseSubcomponents(sub.subcomponents, parentBodyTube);
+        if (key === 'podset' || key === 'parallelstage') {
+          // A side assembly does not advance the main airframe's stations.
+          const savedX = chainX, savedHost = hostFront;
+          traverseSubcomponents(sub.subcomponents, undefined);
+          chainX = savedX; hostFront = savedHost;
+        } else {
+          traverseSubcomponents(sub.subcomponents, parentBodyTube);
+        }
       }
 
       if (ownCg !== undefined && components.length > groupStart && !isAssembly) {
@@ -1110,7 +1128,7 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
   // OpenRocket's top-referenced offset inside that tube.
   let innerHost: ElementSpec | null = null;
   const placeInner = (spec: ElementSpec, name: string): void => {
-    if (!innerHost) throw new Error(`OpenRocket export refuses '${name}' ahead of the first body tube; OpenRocket keeps internal parts inside a tube.`);
+    if (!innerHost) throw new Error(`OpenRocket export refuses '${name}' ahead of the nose cone and first body tube; OpenRocket keeps internal parts inside a component.`);
     (innerHost.inner ??= []).push(el(spec.tag, undefined, spec.kids.map((k) => '  ' + k), 7));
   };
 
@@ -1126,7 +1144,10 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
       if (comp.massOverride !== undefined) kids.push(textEl('overridemass', comp.massOverride, 6));
       const mat = materialXml(comp.materialId, 6);
       if (mat) kids.push(mat);
-      specs.push({ tag: 'nosecone', kids });
+      const noseSpec: ElementSpec = { tag: 'nosecone', kids };
+      specs.push(noseSpec);
+      // Parts before the first body tube sit inside the nose cone; their offsets are from the nose tip.
+      if (!innerHost) innerHost = noseSpec;
     } else if (comp.type === 'bodytube') {
       const kids = [
         textEl('name', comp.name, 6),

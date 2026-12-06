@@ -57,5 +57,14 @@ predictions, numerical/tunnel verification kept separate from flight validation.
 - `pnpm test:browser` (built site, production CSP, Chromium): pass, 59 journey checks,
   including 5 new collegiate journeys run with default settings.
 - Independent review: GLM-5.3 (max) via OpenCode Go. 7 findings, 6 fixed with
-  tests (`71fdb73`), 1 already disclosed and relabelled. Second-opinion review on
-  DeepSeek V4.1 Flash (max) was still running when this file was written.
+  tests (`71fdb73`), 1 already disclosed and relabelled.
+- Second independent review: DeepSeek V4.1 Flash (max). 8 findings, 7 fixed with
+  tests. The most important: the engine ignored an imported inner-tube motor mount
+  and seated the motor at the tail (B1 is unaffected: its mount is flush with the
+  tail). Also fixed: pod radius/seat leakage, the offset fallback inside inner tubes,
+  export of nose-cone parts, zero-mass export on an unknown material, deploy floor 1 m,
+  and per-section motor-case placement. Open (latent): `snapshotCase`/`mcKey` in
+  `caseResolver.ts` do not include the wind table; the store appends it to every
+  key the UI uses, so app freshness is correct.
+- After both reviews: vitest 2,421 pass; core 292, engine 172 (13 ignored); build
+  and browser journeys pass.

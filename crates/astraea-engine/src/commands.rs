@@ -435,7 +435,8 @@ impl EnsembleParts {
         if p.main_deploy_offset_m != 0.0 {
             // Absent means the core's own default deploy altitude (250 m AGL); disperse about it.
             let base = o.main_deploy_altitude_agl.unwrap_or(250.0);
-            o.main_deploy_altitude_agl = Some((base + p.main_deploy_offset_m).max(0.0));
+            // The engine requires a positive deploy altitude; floor a large negative draw at 1 m.
+            o.main_deploy_altitude_agl = Some((base + p.main_deploy_offset_m).max(1.0));
         }
         let vehicle = if p.dry_mass_scale != 1.0 || p.chute_cd_scale != 1.0 {
             let mut v = self.vehicle.clone();

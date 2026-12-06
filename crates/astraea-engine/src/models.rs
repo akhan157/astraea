@@ -1032,7 +1032,46 @@ pub fn prepare_flight_vehicle(
             ids.join(", ")
         ));
     }
+    // An imported OpenRocket inner tube flagged as the motor mount (no body-tube
+    // mount set) seats the motor at its own aft end, with its bore and length.
+    let inner_mounts: Vec<&FrontendComponent> = fv
+        .components
+        .iter()
+        .filter(|c| c.kind == "internal" && c.part.as_deref() == Some("innertube") && c.is_motor_mount == Some(true))
+        .collect();
+    if mounts.is_empty() && inner_mounts.len() > 1 {
+        let ids: Vec<&str> = inner_mounts.iter().map(|m| m.id.as_str()).collect();
+        return Err(format!(
+            "prepareVehicle: {} inner-tube motor mounts flagged ({}) — assignment must be unique",
+            inner_mounts.len(),
+            ids.join(", ")
+        ));
+    }
     let motor_aft_station_from_nose = match mounts.first() {
+        None if inner_mounts.len() == 1 => {
+            let mount = inner_mounts[0];
+            let rec = rollup.components.iter().find(|r| r.id == mount.id).ok_or_else(|| {
+                format!("prepareVehicle: inner-tube mount '{}' has no mass-rollup record", mount.id)
+            })?;
+            let bore = mount.inner_diameter.unwrap_or(0.0);
+            if !(bore > 0.0) {
+                return Err(format!("prepareVehicle: inner-tube mount '{}' has no bore", mount.id));
+            }
+            if !(fm.diameter <= bore) {
+                return Err(format!(
+                    "prepareVehicle: motor diameter {} m exceeds inner-tube mount '{}' bore {bore} m",
+                    fm.diameter, mount.id
+                ));
+            }
+            let overlap = fm.length.min(rec.length);
+            if !(overlap >= 0.5 * fm.length) {
+                return Err(format!(
+                    "prepareVehicle: motor length {} m is not retained by inner-tube mount '{}' (overlap {overlap} m < 50%)",
+                    fm.length, mount.id
+                ));
+            }
+            rec.axial_start + rec.length
+        }
         None => rollup.total_length,
         Some(mount) => {
             let rec = rollup

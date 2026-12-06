@@ -388,6 +388,7 @@ export function assessMounts(vehicle: RocketVehicle): MountAssessment {
   }
   if (mounts.length === 0) {
     const inner = vehicle.components.filter((c): c is InternalComponent => c.type === 'internal' && c.part === 'innertube' && c.isMotorMount === true);
+    if (inner.length > 1) return { mounts, boreM: null, solidMount: false, ambiguous: true };
     if (inner.length === 1 && (inner[0].innerDiameter ?? 0) > 0) {
       return { mounts, boreM: inner[0].innerDiameter!, solidMount: false, ambiguous: false, innerMount: inner[0] };
     }
@@ -399,6 +400,9 @@ export function reasonMotorExcluded(mounts: MountAssessment, m: MotorSpec): stri
   const mount = mounts.mounts[0];
   if (!mount && mounts.innerMount && mounts.boreM !== null && m.diameter > mounts.boreM + 1e-9) {
     return `motor ⌀${(m.diameter * 1000).toFixed(0)} mm exceeds inner-tube mount '${mounts.innerMount.name}' bore ⌀${(mounts.boreM * 1000).toFixed(0)} mm`;
+  }
+  if (!mount && mounts.innerMount && Math.min(m.length, mounts.innerMount.length) < 0.5 * m.length) {
+    return `motor length ${(m.length * 1000).toFixed(0)} mm is not retained by inner-tube mount '${mounts.innerMount.name}' (needs >= 50% of ${(mounts.innerMount.length * 1000).toFixed(0)} mm)`;
   }
   if (!mount) return null; // aft-end fallback: no bore constraint
   if (mounts.solidMount || mounts.boreM === null) {

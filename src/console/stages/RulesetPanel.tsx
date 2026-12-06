@@ -41,7 +41,9 @@ export function useVerificationData() {
   const ruleset = rulesetOf(workspace.ruleset, workspace.customRules);
   const joins = useMemo(() => new Set(workspace.sectionJoins ?? []), [workspace.sectionJoins]);
   const parts = (stab?.rows ?? []).map((r) => ({ id: r.partId, name: r.name, type: s.design.vehicle.components.find((c) => c.id === r.partId)?.type ?? r.type, mass: Number.isFinite(r.mass.value) ? r.mass.value : 0 }));
-  const mountId = s.design.vehicle.components.find((c) => c.type === 'bodytube' && c.isMotorMount)?.id;
+  const mountComp = s.design.vehicle.components.find((c) => c.type === 'bodytube' && c.isMotorMount)
+    ?? s.design.vehicle.components.find((c) => c.type === 'internal' && c.part === 'innertube' && c.isMotorMount);
+  const mountId = mountComp?.id;
   const landing = run?.summary.landingSpeed.value;
   const sections = recoverySections(parts, joins, motor?.dryMass ?? 0, mountId, landing);
   const maxSectionEnergy = sections.length > 0 && sections.every((x) => x.energyJ !== null) ? Math.max(...sections.map((x) => x.energyJ!)) : undefined;

@@ -351,6 +351,7 @@ function Fins({ c, start, r, Y, ev, children }: { c: TrapezoidFinSetComponent | 
  */
 export function motorAftStation(vehicle: RocketVehicle, lay: Layout): number | null {
   const mount = [...vehicle.components].reverse().find((c) => c.type === 'bodytube' && c.isMotorMount)
+    ?? [...vehicle.components].reverse().find((c) => c.type === 'internal' && c.part === 'innertube' && c.isMotorMount)
     ?? [...vehicle.components].reverse().find((c) => c.type === 'bodytube');
   if (!mount) return null;
   return lay.parts[mount.id]?.end ?? lay.length;
