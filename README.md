@@ -31,7 +31,8 @@ dispersion, and evidence from real flight logs.
 > **0.11 beta.** Default model: apogee error averaged 5.6% across 20 published
 > rockets (18 of 20 within 10%) with site temperature set and the nozzle exit
 > set where the design has one, 5.9% (16 of 20) with them blank. Development
-> data: the model was chosen on these flights; blind test pending. Shapes it
+> data: the model was chosen on these flights. First blind public test: one
+> collegiate vehicle, 3 flights, median error +4.1% (one flight +19%). Shapes it
 > cannot model use legacy drag, which has no blind test on those shapes; on one
 > small rocket with freeform fins it predicted about 26% low (10 flights,
 > development comparison). Not flight approval. See the
@@ -65,16 +66,24 @@ next result lands, so the rocket does not disappear mid-drag.
   shoes, fin airfoil sections, bevels, and leading-edge radius.
 - **Propulsion** — pick a certified motor, import an `.eng` or `.rse` thrust
   curve, or explore chamber, nozzle, grain, and propellant design panels.
-- **Flight** — run 6-DOF ascent, recovery, weather, and Monte Carlo dispersion
-  with the native engine; scrub the timeline, inspect events, and read the
-  flight-model history.
-- **Verify** — check stability, flutter, rail exit, envelope, landing speed, and
-  run validity against explicit thresholds, with the reason and the way to fix
-  a failure next to each result.
+- **Flight** — run 6-DOF ascent and recovery with the surface wind or a
+  layered upper-air wind profile (Open-Meteo forecast or your own table);
+  Monte Carlo dispersion over wind direction and speed, rail angle, impulse,
+  drag Cd, dry mass, parachute Cd and main-deploy altitude, with P10/P50/P90
+  apogee and landing speed and containment against your waiver radius.
+- **Trade studies** — rank catalog motors against target apogee, rail-exit
+  speed and margin; sweep ballast, fin span or deploy altitude; solve ballast
+  for a target apogee; compare Design A and B side by side.
+- **Verify** — pick NASA Student Launch, IREC 10k/30k, Tripoli L1–L3 or your
+  own ruleset (cited thresholds), check per-section landing energy, and export
+  a PDR/FRR verification summary; plus stability, flutter, envelope and run
+  validity checks with the way to fix each failure.
 - **Evidence** — import a flight log, compare it with the prediction, fit drag to
   this rocket's own flight, and export a flight bundle with inputs and provenance.
-- **Share** — save `.astraea.json` projects, import OpenRocket/RockSim designs,
-  and export STEP, STL, drawings, CSV, KML, and a flight bundle.
+- **Share** — save `.astraea.json` projects; import OpenRocket designs with
+  their internal structure (inner tubes, couplers, centering rings, bulkheads,
+  shock cords, nose shoulders) and assigned motor, or RockSim designs; export
+  STEP, STL, drawings, CSV, KML, and a flight bundle.
 
 The app is intentionally evidence-first: unsupported imports and model terms are
 refused or shown as unknown rather than silently defaulted, and every gate keeps
@@ -164,9 +173,13 @@ format. A `.astraea.json` project opens in either one.
   tables and the run says so. The older legacy-only and experimental candidate
   models remain available to developers through the command palette
   (**Show research model options**); normal use never needs them.
-- **Landing speed** is checked against the Tripoli Level 1 certification limit
-  (35 ft/s / 10.67 m/s), cited in the gate. Landing energy is shown as a lumped
-  readout; no standard energy threshold is applied.
+- **Uncertainty.** Each in-range run shows a calibrated 90 % apogee interval
+  built from 61 measured flights (cross-validated: 89 % of rockets, 70 % of
+  flights inside; development data). A first blind public cohort (one
+  collegiate vehicle, three flights) scored a median +4.1 %. Above Mach 2.5
+  predictions run about 12 % low and are outside the validated range.
+- **Rulesets** cite their source documents; confirm the thresholds against
+  your own year's handbook.
 - **No vendor software, binaries, or sample flight data are shipped.** Development
   flight diagnostics stay outside the repository and are opt-in.
 

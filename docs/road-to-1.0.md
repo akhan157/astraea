@@ -74,5 +74,15 @@ flights exist to set one.
 
 The native-acceptance row above records the 2026-10-22 state. In a 2026-10-30 Windows 11 VM check, a fresh 0.9.0 package installed and launched with no blank WebView, ran a flight under the production CSP, and saved/opened a project; the 0.10.0 rebuild installs, launches and runs the sample project (2026-11-02). Signed upgrade, hardware-GPU, accessibility and migration/recovery checks remain open.
 
+## Status (2026-12-05)
+
+| Criterion | Status |
+|---|---|
+| Vehicles tested blind | 2 of 6: Madcow Mini DX3 (Oct 2026, legacy model) and one UND collegiate vehicle (B1, Dec 2026, median +4.1 %) |
+| Sources | DOFPro archive and the UND-ARC public archive |
+| Honest uncertainty | Calibrated 90 % interval (cross-validated 89 % of airframes); B1 blind: 2 of 3 flights inside |
+| Speed range | Collegiate 1.0 scope ends at Mach 2.5; transonic fin drag remains an open research item |
+| Native acceptance | Windows verified in a VM; macOS hardware acceptance, signing and the real-feed updater still need the owner |
+
 Help reach 1.0: [share a flight](team-data-request.md) or use **Share this
 flight** in the app's Verify stage.

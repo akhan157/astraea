@@ -1,6 +1,40 @@
 # How accurate is Astraea?
 
-Default model: apogee error averaged 5.6% across 20 published rockets (18 of 20 within 10%) with site temperature set and the nozzle exit set where the design has one, 5.9% (16 of 20) with them blank. Development data: the model was chosen on these flights; blind test pending. Shapes it cannot model use legacy drag, which has no blind test on those shapes; on one small rocket with freeform fins it predicted about 26% low (10 flights, development comparison). Not flight approval.
+Default model: apogee error averaged 5.6% across 20 published rockets (18 of 20 within 10%) with site temperature set and the nozzle exit set where the design has one, 5.9% (16 of 20) with them blank. Development data: the model was chosen on these flights. First blind public test: one collegiate vehicle, 3 flights, median error +4.1% (one flight +19%). Shapes it cannot model use legacy drag, which has no blind test on those shapes; on one small rocket with freeform fins it predicted about 26% low (10 flights, development comparison). Not flight approval.
+
+## Calibrated prediction interval (December 2026)
+
+Every in-range flight shows a 90 % apogee interval: split-conformal
+calibration on the signed errors of 61 measured flights (26 airframes), each
+airframe weighted equally. Residual 5 % / 95 %: −12.2 % / +15.0 %.
+Leave-one-airframe-out, 88.8 % of airframes and 70.5 % of flights fall inside
+(the earlier "typical error" band covered 56 %). Development data: the model
+was chosen on these flights. Monte Carlo bands describe the declared input
+dispersions only and are labelled so.
+
+## Public blind cohort B1 (December 2026)
+
+UND Advanced Rocketry Club 2023 (public, MIT), one NASA Student Launch
+vehicle, three full-scale flights. Outcomes were sealed by hash before any
+prediction; predictions were committed first. Custody was automated, not an
+independent person.
+
+| Flight | Error | Inside 90 % interval |
+|---|---|---|
+| FRR | −3.8 % | yes |
+| Full scale 2 | +4.1 % | yes |
+| Competition launch | +19.1 % | no |
+
+Vehicle median +4.1 %. Main descent was under-predicted on all three flights
+(0.9–1.9 m/s slower than measured). One vehicle does not meet the 1.0
+breadth target. Full record: `docs/internal/collegiate-1.0/RESULTS-B1-und-arc-blind.md`.
+
+## Speed-range boundary
+
+- Transonic (Mach 0.9–1.2): vehicles with large fins near a boattail have flown
+  13–15 % above prediction (transonic fin drag peak, open research item R6).
+- **Mach 2.5 and above** (Qu8k, Proteus 6 at Mach 2.8–3.4): about 12 % low.
+  Outside the collegiate 1.0 scope.
 
 ## Legacy model blind test (October 2026)
 
@@ -101,18 +135,18 @@ are scored; it is axial force that has no comparable data.)
 
 - All three holdout predictions ran **high**. One vehicle does not establish
   a general error bound or justify subtracting 5–10 % from other predictions.
-- The predicted Monte Carlo range is **too narrow**: it does not yet include
-  model uncertainty. It is scenario sensitivity over three independently sampled
-  inputs — wind direction, rail elevation and impulse scale — with every other
-  input fixed; it is not a landing-probability or coverage forecast.
+- The Monte Carlo range describes the input dispersions you declare (wind
+  direction and speed, rail angle, impulse, drag Cd, dry mass, parachute Cd,
+  main-deploy altitude). Model error is in the calibrated 90 % interval on the
+  run, not in the Monte Carlo cloud; neither is a landing-probability guarantee.
 - **Measured and failing:** transonic drag on the short ARCAS body is 15.7 %
   against a 15 % research target. The model also understates how far CP travels
   through the transonic rise and barely follows its forward migration at high
   Mach. See the section above.
-- **Untested or unvalidated:** supersonic drag (no comparable wind-tunnel
-  data), supersonic flight, multi-stage and clustered rockets, large or heavy
-  vehicles, other fin and nose shapes, recovery timing, descent rate and
-  landing drift.
+- **Untested or unvalidated:** rail-exit speed and in-flight stability margin
+  (numerically and wind-tunnel verified only), landing drift, multi-stage and
+  clustered rockets in flight. Descent rate has three blind flights (B1) and
+  is biased slow.
 
 ## Full record
 
