@@ -2,11 +2,11 @@ import { calibratedApogeeInterval, expectedErrorLine } from '../data/expectedErr
 import { useMemo, type ReactNode } from 'react';
 import { Activity, ChevronDown } from 'lucide-react';
 import { runName, useWS } from '../store';
-import { useFreshness, useMediaQuery } from '../hooks';
+import { useFreshness, useMediaQuery, useUnits } from '../hooks';
 import type { FlightEvent, FlightRun, Result } from '../data/contract';
 import { C } from '../kit/theme';
 import { Caveat } from '../kit/Caveat';
-import { kindOf, type Kind } from '../kit/units';
+import { kindOf, show, toSI, type Kind } from '../kit/units';
 import { ResultValue, DeltaChip, ConfidenceSummary, ValueUnit } from '../kit/Value';
 import { LandingScatter } from '../kit/Charts';
 import { Button, FieldRow, InspectorSection, NumberField } from '../kit/Fields';
@@ -307,9 +307,11 @@ function EvidenceLine({ run }: { run: FlightRun }) {
 
 /** P10/P50/P90 apogee and landing speed, and containment about the pad against the boundary. */
 function DispersionBands({ d, eligible, waiver }: { d: NonNullable<WSView['mc']>['partial'] & object; eligible: { x: number; y: number }[]; waiver: number | undefined }) {
+  const units = useUnits();
   const apogee = d.runs ? apogeeBand(d.runs) : null;
   const landing = d.runs ? landingSpeedBand(d.runs) : null;
   const contain = padContainment(eligible, waiver);
+  const waiverShown = waiver !== undefined ? show(waiver, 'dist', units, 0) : null;
   return (
     <div data-dispersion-bands className="space-y-2">
       {apogee && <p className="text-[11px]" style={{ color: C.dim }}>Input dispersion only (the σ above). For model + input error on the nominal run, use the calibrated 90 % interval in the results panel.</p>}
@@ -334,9 +336,9 @@ function DispersionBands({ d, eligible, waiver }: { d: NonNullable<WSView['mc']>
           <Stat label="99% land within"><ValueUnit value={contain.p99} kind="dist" /></Stat>
         </div>
       )}
-      {contain && waiver !== undefined && (
+      {contain && waiver !== undefined && waiverShown && (
         <p role="status" data-waiver-verdict={contain.p99 <= waiver ? 'inside' : 'outside'} style={{ color: contain.p99 <= waiver ? C.ok : contain.p90 <= waiver ? C.warn : C.bad }}>
-          {contain.inside} of {contain.total} supported landings ({(contain.fraction * 100).toFixed(1)} %) inside the {waiver.toFixed(0)} m boundary.
+          {contain.inside} of {contain.total} supported landings ({(contain.fraction * 100).toFixed(1)} %) inside the {waiverShown.text} {waiverShown.unit} boundary.
           {' '}{contain.p99 <= waiver ? 'P99 is inside the boundary.' : contain.p90 <= waiver ? 'P90 is inside, P99 is not: review the wind limit or recovery settings.' : 'P90 lands outside the boundary.'}
         </p>
       )}
@@ -346,6 +348,7 @@ function DispersionBands({ d, eligible, waiver }: { d: NonNullable<WSView['mc']>
 
 function MonteCarlo() {
   const s = useWS();
+  const units = useUnits();
   const config = useProjectStore((state) => state.project.workspace.ensemble);
   const waiver = useProjectStore((state) => state.project.workspace.waiverRadiusM);
   const record = useAnalysisStore((state) => state.records.ensemble);
@@ -354,20 +357,23 @@ function MonteCarlo() {
   const stale = record?.status === 'completed' && record.inputKey !== key;
   const job = s.mc;
   const d = job?.partial;
+  const distUnit = units === 'imperial' ? 'ft' : 'm';
   // Strict footprint: only supported nominal terminals are plotted and reduced.
   const eligible = d?.eligibleEndpoints?.map((entry) => entry.point) ?? d?.landings ?? [];
   const statisticsAvailable = d ? (d.statisticsAvailable ?? d.ok > 0) : false;
   const rings = useMemo(() => (d && statisticsAvailable && eligible.length > 0
     ? [{ r: d.r50, label: '50%' }, { r: d.r90, label: '90%' }, { r: d.r99, label: '99%' }]
     : []), [d, eligible.length, statisticsAvailable]);
+  const setCount = ENGINEERING_SIGMA_KEYS.filter((k) => (config[k] ?? 0) > 0).length;
+  const waiverDisp = waiver !== undefined ? Number(show(waiver, 'dist', units, 0).value.toFixed(0)) : '';
   return (
-    <div className="grid h-full min-h-0 grid-rows-[minmax(0,1fr)] grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
+    <div className="grid h-full min-h-0 grid-rows-[minmax(0,1fr)] grid-cols-[minmax(0,1fr)_minmax(280px,380px)]">
       <div className="flex min-h-0 items-center justify-center p-3" style={{ borderRight: `1px solid ${C.line}` }}>
         {d && eligible.length > 0
           ? <LandingScatter landings={eligible} mean={d.mean} rings={rings} boundaryM={waiver} />
           : <EmptyState title={d ? 'No supported footprint' : 'No dispersion yet'} body={d ? 'The ledger has no supported nominal terminal samples, so no footprint is drawn. Every requested run stays counted below; scenario variation is not probability.' : 'Monte Carlo re-flies the current design many times with varied wind direction, rail angle and motor impulse, and shows where it lands.'} />}
       </div>
-      <div className="space-y-3 p-3">
+      <div className="min-h-0 space-y-3 overflow-auto p-3 thin-scroll">
         <PanelHeader title="Landing dispersion" sub="per-run-v2, seeded" />
         <div className="grid grid-cols-3 gap-2" data-mc-controls="true">
           {(['nRuns', 'seed', 'windAzimuthDegSigma', 'railAngleDegSigma', 'impulsePctSigma'] as const).map((field) => <label key={field} className="flex min-w-0 flex-col gap-0.5 text-[11px]"><span className="truncate" title={field}>{MC_FIELD_LABELS[field]}</span><input aria-label={`Monte Carlo ${field}`} type="number" min={field === 'nRuns' ? 1 : 0} max={field === 'nRuns' ? 1000 : undefined} value={config[field]} onChange={(e) => {
@@ -386,24 +392,40 @@ function MonteCarlo() {
             <span>Computational failure <b className="font-geist-mono">{d.counts.computationalFailure}</b></span>
           </div>
         )}
-        <Disclosure className="text-[11px]" summary={<span style={{ color: C.muted }}>Engineering dispersions and waiver ({ENGINEERING_SIGMA_KEYS.filter((k) => (config[k] ?? 0) > 0).length} set{waiver !== undefined ? `, boundary ${waiver.toFixed(0)} m` : ''})</span>}>
-          <div className="mt-2 grid grid-cols-3 gap-2">
-          {ENGINEERING_SIGMA_KEYS.map((field) => <label key={field} className="flex min-w-0 flex-col gap-0.5 text-[11px]" title={RECOMMENDED_ENGINEERING_SIGMAS[field].why}><span className="truncate">{ENGINEERING_LABELS[field]}</span><input aria-label={`Monte Carlo ${field}`} type="number" min={0} value={config[field] ?? 0} onChange={(e) => {
-            if (!Number.isFinite(e.target.valueAsNumber) || e.target.valueAsNumber < 0) return;
-            const { [field]: _drop, ...rest } = config;
-            consoleActions.setWorkspace({ ensemble: e.target.valueAsNumber === 0 ? rest : { ...rest, [field]: e.target.valueAsNumber } }, `MC ${field}`);
-          }} className="w-full min-w-0 rounded p-1" style={{ background: C.sunken }} /></label>)}
+        <div className="space-y-2 rounded-md p-2.5 text-[11px]" data-mc-engineering style={{ background: C.panel, border: `1px solid ${C.line}` }}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium" style={{ color: C.fg }}>
+              Engineering dispersions and waiver <span className="font-normal" style={{ color: C.dim }}>({setCount} set{waiver !== undefined ? `, ${show(waiver, 'dist', units, 0).text} ${distUnit}` : ''})</span>
+            </span>
+            <Button small onClick={() => consoleActions.setWorkspace({ ensemble: { ...config, ...Object.fromEntries(ENGINEERING_SIGMA_KEYS.map((k) => [k, RECOMMENDED_ENGINEERING_SIGMAS[k].value])) } }, 'Use recommended dispersions')}>Use recommended dispersions</Button>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-[11px]">
-          <Button small onClick={() => consoleActions.setWorkspace({ ensemble: { ...config, ...Object.fromEntries(ENGINEERING_SIGMA_KEYS.map((k) => [k, RECOMMENDED_ENGINEERING_SIGMAS[k].value])) } }, 'Use recommended dispersions')}>Use recommended dispersions</Button>
-          <label className="flex items-center gap-1">Waiver / boundary radius (m)
-            <input aria-label="Landing boundary radius" type="number" min={0} value={waiver ?? ''} placeholder="none" onChange={(e) => {
-              const v = e.target.valueAsNumber;
-              consoleActions.setWaiverRadius(Number.isFinite(v) && v > 0 ? v : undefined, 'Landing boundary radius');
-            }} className="w-20 rounded p-1" style={{ background: C.sunken }} />
-          </label>
+          <div className="grid grid-cols-3 gap-2">
+            {ENGINEERING_SIGMA_KEYS.map((field) => {
+              const isDist = field === 'mainDeployAltSigmaM';
+              const label = isDist ? `Main deploy σ (${distUnit})` : ENGINEERING_LABELS[field];
+              const raw = config[field] ?? 0;
+              const disp = isDist ? Number(show(raw, 'dist', units, 0).value.toFixed(1)) : raw;
+              return (
+                <label key={field} className="flex min-w-0 flex-col gap-0.5 text-[11px]" title={RECOMMENDED_ENGINEERING_SIGMAS[field].why}>
+                  <span className="truncate">{label}</span>
+                  <input aria-label={`Monte Carlo ${field}`} type="number" step="any" min={0} value={disp} onChange={(e) => {
+                    if (!Number.isFinite(e.target.valueAsNumber) || e.target.valueAsNumber < 0) return;
+                    const siVal = isDist ? toSI(e.target.valueAsNumber, 'dist', units) : e.target.valueAsNumber;
+                    const { [field]: _drop, ...rest } = config;
+                    consoleActions.setWorkspace({ ensemble: siVal === 0 ? rest : { ...rest, [field]: siVal } }, `MC ${field}`);
+                  }} className="w-full min-w-0 rounded p-1" style={{ background: C.sunken }} />
+                </label>
+              );
+            })}
+            <label className="flex min-w-0 flex-col gap-0.5 text-[11px]" title="Waiver or recovery-area radius around the pad">
+              <span className="truncate">Waiver radius ({distUnit})</span>
+              <input aria-label="Landing boundary radius" type="number" min={0} value={waiverDisp} placeholder="none" onChange={(e) => {
+                const v = e.target.valueAsNumber;
+                consoleActions.setWaiverRadius(Number.isFinite(v) && v > 0 ? toSI(v, 'dist', units) : undefined, 'Landing boundary radius');
+              }} className="w-full min-w-0 rounded p-1" style={{ background: C.sunken }} />
+            </label>
+          </div>
         </div>
-        </Disclosure>
         {d?.dragCalibration && <div><DragCalibrationChip calibration={d.dragCalibration} /></div>}
         {d === undefined || axialDragText(d.axialDrag) === undefined
           ? null

@@ -12,6 +12,7 @@ import type { StabilityBreakdown } from '../console/data/contract';
 import { liftoffStability } from '../console/data/liftoffStability';
 import { assessMounts, reasonMotorExcluded } from './caseResolver';
 import { computeEllipticalFinFlutter, computeTrapezoidFinFlutter } from '../aero/finFlutter';
+import type { Ruleset } from './rulesets';
 
 export interface TradeEngine {
   preview(vehicle: RocketVehicle, motor: MotorSpec, options: SixDofOptions): Promise<SixDofSimulationResult>;
@@ -70,14 +71,58 @@ export const SWEEP_LABELS: Record<SweepParam, { label: string; unit: string }> =
 
 export const TRADE_BALLAST_ID = 'trade-ballast';
 
-/** The design with one parameter set. Ballast is a point mass at the front of the first body tube. */
-export function applyParam(vehicle: RocketVehicle, options: SixDofOptions, param: SweepParam, value: number): { vehicle: RocketVehicle; options: SixDofOptions } {
+/**
+ * Target for a ballast sweep/solve:
+ * - `'nose'` (default): nosecone ballast (inside the nose cone if present, else front of the first body tube)
+ * - `'tube'`: front of the first body tube (`axialOffset: 0`)
+ * - any other string: the `id` of an existing `masscomponent` whose mass is varied directly.
+ */
+export type BallastTarget = 'nose' | 'tube' | string;
+
+/** Existing mass components that can be targeted directly by ballast sweeps/solves. */
+export function ballastTargetOptions(vehicle: RocketVehicle): Array<{ value: string; label: string }> {
+  const opts: Array<{ value: string; label: string }> = [
+    { value: 'nose', label: vehicle.components.some((c) => c.type === 'nosecone') ? 'Nose cone ballast (new)' : 'Forward tube ballast (new)' },
+  ];
+  for (const c of vehicle.components) {
+    if (c.type === 'masscomponent' && c.id !== TRADE_BALLAST_ID) {
+      opts.push({ value: c.id, label: `Existing: ${c.name}` });
+    }
+  }
+  return opts;
+}
+
+/** The design with one parameter set. Ballast targets either the nose cone, front of first body tube, or an existing mass component. */
+export function applyParam(vehicle: RocketVehicle, options: SixDofOptions, param: SweepParam, value: number, ballastTarget: BallastTarget = 'nose'): { vehicle: RocketVehicle; options: SixDofOptions } {
   if (param === 'mainDeployM') return { vehicle, options: { ...options, mainDeployAltitudeAGL: value } };
   if (param === 'ballastKg') {
+    if (ballastTarget !== 'nose' && ballastTarget !== 'tube') {
+      const idx = vehicle.components.findIndex((c) => c.id === ballastTarget && c.type === 'masscomponent');
+      if (idx >= 0) {
+        if (!(value > 0)) {
+          return { vehicle: { ...vehicle, components: vehicle.components.filter((_, k) => k !== idx) }, options };
+        }
+        return {
+          vehicle: {
+            ...vehicle,
+            components: vehicle.components.map((c, k) => (k === idx ? { ...c, mass: value } as MassComponent : c)),
+          },
+          options,
+        };
+      }
+    }
     const rest = vehicle.components.filter((c) => c.id !== TRADE_BALLAST_ID);
     if (!(value > 0)) return { vehicle: { ...vehicle, components: rest }, options };
+    const noseIdx = ballastTarget === 'nose' ? rest.findIndex((c) => c.type === 'nosecone') : -1;
+    if (noseIdx >= 0) {
+      const nose = rest[noseIdx];
+      const len = nose.type === 'nosecone' ? Math.min(0.02, nose.length * 0.25) : 0.02;
+      const offset = nose.type === 'nosecone' ? Math.max(0, nose.length * 0.25) : 0;
+      const ballast: MassComponent = { id: TRADE_BALLAST_ID, name: 'Nose ballast', type: 'masscomponent', mass: value, length: len, axialOffset: offset, materialId: 'aluminum' };
+      return { vehicle: { ...vehicle, components: [...rest.slice(0, noseIdx + 1), ballast, ...rest.slice(noseIdx + 1)] }, options };
+    }
     const tube = rest.findIndex((c) => c.type === 'bodytube');
-    if (tube < 0) throw new Error('Ballast needs a body tube to sit in.');
+    if (tube < 0) throw new Error('Ballast needs a nose cone or body tube to sit in.');
     const ballast: MassComponent = { id: TRADE_BALLAST_ID, name: 'Nose ballast', type: 'masscomponent', mass: value, length: 0.02, axialOffset: 0, materialId: 'aluminum' };
     return { vehicle: { ...vehicle, components: [...rest.slice(0, tube + 1), ballast, ...rest.slice(tube + 1)] }, options };
   }
@@ -89,9 +134,13 @@ export function applyParam(vehicle: RocketVehicle, options: SixDofOptions, param
 }
 
 /** Current value of a parameter on the design. */
-export function paramValue(vehicle: RocketVehicle, options: SixDofOptions, param: SweepParam): number {
+export function paramValue(vehicle: RocketVehicle, options: SixDofOptions, param: SweepParam, ballastTarget: BallastTarget = 'nose'): number {
   if (param === 'mainDeployM') return options.mainDeployAltitudeAGL ?? 250;
-  if (param === 'ballastKg') return vehicle.components.find((c) => c.id === TRADE_BALLAST_ID)?.type === 'masscomponent' ? (vehicle.components.find((c) => c.id === TRADE_BALLAST_ID) as MassComponent).mass : 0;
+  if (param === 'ballastKg') {
+    const id = ballastTarget !== 'nose' && ballastTarget !== 'tube' ? ballastTarget : TRADE_BALLAST_ID;
+    const found = vehicle.components.find((c) => c.id === id);
+    return found?.type === 'masscomponent' ? found.mass : 0;
+  }
   const fin = vehicle.components.find((c): c is TrapezoidFinSetComponent | EllipticalFinSetComponent => c.type === 'trapezoidfinset' || c.type === 'ellipticalfinset');
   if (!fin) return NaN;
   return param === 'finSpanM' ? fin.span : fin.rootChord;
@@ -102,10 +151,10 @@ export function linspace(lo: number, hi: number, n: number): number[] {
   return Array.from({ length: n }, (_, i) => lo + ((hi - lo) * i) / (n - 1));
 }
 
-export async function sweep(engine: TradeEngine, vehicle: RocketVehicle, motor: MotorSpec, options: SixDofOptions, param: SweepParam, values: readonly number[], shearPa?: number): Promise<TradePoint[]> {
+export async function sweep(engine: TradeEngine, vehicle: RocketVehicle, motor: MotorSpec, options: SixDofOptions, param: SweepParam, values: readonly number[], shearPa?: number, ballastTarget: BallastTarget = 'nose'): Promise<TradePoint[]> {
   return Promise.all(values.map(async (x) => {
     try {
-      const d = applyParam(vehicle, options, param, x);
+      const d = applyParam(vehicle, options, param, x, ballastTarget);
       return { x, metrics: await evaluateDesign(engine, d.vehicle, motor, d.options, shearPa) };
     } catch (err) {
       return { x, metrics: null, error: err instanceof Error ? err.message : String(err) };
@@ -121,13 +170,36 @@ export interface SolveResult {
   message: string;
 }
 
+/** Safety and ruleset warnings for a solved trade-study point. */
+export function solveWarnings(metrics: DesignMetrics, ruleset?: Ruleset): string[] {
+  const warnings: string[] = [];
+  const minRail = ruleset?.thresholds.railExitMinMps;
+  if (minRail !== undefined && Number.isFinite(metrics.railExitMps) && metrics.railExitMps < minRail) {
+    warnings.push(`Rail exit ${metrics.railExitMps.toFixed(1)} m/s is below ${ruleset?.label ?? 'ruleset'} minimum (${minRail.toFixed(1)} m/s).`);
+  }
+  const minMargin = ruleset?.thresholds.marginMinCal ?? 1.0;
+  const maxMargin = ruleset?.thresholds.marginMaxCal;
+  if (Number.isFinite(metrics.marginCal) && metrics.marginCal < minMargin) {
+    warnings.push(`Liftoff static margin ${metrics.marginCal.toFixed(2)} cal is below minimum (${minMargin} cal).`);
+  }
+  if (maxMargin !== undefined && Number.isFinite(metrics.marginCal) && metrics.marginCal > maxMargin) {
+    warnings.push(`Liftoff static margin ${metrics.marginCal.toFixed(2)} cal exceeds ${maxMargin} cal (weathercocking risk).`);
+  }
+  if (Number.isFinite(metrics.flutterMarginPct) && metrics.flutterMarginPct < 20) {
+    warnings.push(metrics.flutterMarginPct < 0
+      ? `Fin flutter margin is negative (${metrics.flutterMarginPct.toFixed(0)} %): peak speed exceeds flutter speed.`
+      : `Fin flutter margin is tight (${metrics.flutterMarginPct.toFixed(0)} % < 20 %).`);
+  }
+  return warnings;
+}
+
 /**
  * Bisection for the parameter value that gives a target apogee within `tolM`.
  * The bracket [lo, hi] must straddle the target (apogee is monotone in ballast
  * and fin size over a sensible range); otherwise it says which end falls short.
  */
-export async function solveForApogee(engine: TradeEngine, vehicle: RocketVehicle, motor: MotorSpec, options: SixDofOptions, param: SweepParam, targetM: number, lo: number, hi: number, tolM = 1, maxIter = 30): Promise<SolveResult> {
-  const at = async (x: number) => { const d = applyParam(vehicle, options, param, x); return evaluateDesign(engine, d.vehicle, motor, d.options); };
+export async function solveForApogee(engine: TradeEngine, vehicle: RocketVehicle, motor: MotorSpec, options: SixDofOptions, param: SweepParam, targetM: number, lo: number, hi: number, tolM = 1, maxIter = 30, shearPa?: number, ballastTarget: BallastTarget = 'nose'): Promise<SolveResult> {
+  const at = async (x: number) => { const d = applyParam(vehicle, options, param, x, ballastTarget); return evaluateDesign(engine, d.vehicle, motor, d.options, shearPa); };
   let a = lo, b = hi;
   let fa = await at(a), fb = await at(b);
   const ga = fa.apogeeM - targetM, gb = fb.apogeeM - targetM;

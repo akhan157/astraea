@@ -7,7 +7,9 @@ import { useMemo } from 'react';
 import { Download } from 'lucide-react';
 import { useWS, consoleActions, currentRunKey } from '../store';
 import { stableStringify } from '../../application/caseResolver';
-import { useFreshness, useLiftoffStability, useStability } from '../hooks';
+import { useFreshness, useLiftoffStability, useStability, useUnits } from '../hooks';
+import { kindOf, show, toSI, type Kind } from '../kit/units';
+import type { Units } from '../../state/session';
 import { useProjectStore } from '../../state/project';
 import { useAnalysisStore } from '../../state/analysis';
 import { C } from '../kit/theme';
@@ -22,7 +24,32 @@ import { flightWindSource, flightWindTable } from '../../application/flightWind'
 import type { Dispersion } from '../data/contract';
 
 const STATUS_COLOR: Record<RuleCheck['status'], string> = { pass: C.ok, fail: C.bad, unknown: C.unknown, info: C.muted };
-const FTLBF = 1.3558179483;
+
+function formatCheckValue(v: number, unit: RuleCheck['unit'], units: Units): string {
+  const k = kindOf(unit);
+  const digits = unit === 'cal' ? 2 : unit === 'm' ? 0 : unit === 'J' && units === 'imperial' ? 0 : 1;
+  const s = show(v, k, units, digits);
+  return `${s.text} ${s.unit}`;
+}
+
+function formatCheckThreshold(c: RuleCheck, units: Units): string {
+  const k = kindOf(c.unit);
+  const digits = c.unit === 'cal' ? 2 : c.unit === 'm' ? 0 : c.unit === 'J' || (c.unit === 'm/s' && units === 'imperial') ? 0 : 1;
+  if (c.min !== undefined && c.max !== undefined) {
+    const lo = show(c.min, k, units, digits);
+    const hi = show(c.max, k, units, digits);
+    return `${lo.text}–${hi.text} ${hi.unit}`;
+  }
+  if (c.min !== undefined) {
+    const lo = show(c.min, k, units, digits);
+    return `≥ ${lo.text} ${lo.unit}`;
+  }
+  if (c.max !== undefined) {
+    const hi = show(c.max, k, units, digits);
+    return `≤ ${hi.text} ${hi.unit}`;
+  }
+  return c.threshold;
+}
 
 export function useVerificationData() {
   const s = useWS();
@@ -101,6 +128,7 @@ export function buildReportInputs(d: ReturnType<typeof useVerificationData>): Re
 
 export function RulesetPanel() {
   const d = useVerificationData();
+  const units = useUnits();
   const { workspace, ruleset, checks, sections, run } = d;
   const setRuleset = (id: RulesetId) => consoleActions.setWorkspace({ ruleset: id }, `Ruleset: ${id}`);
   const toggleJoin = (id: string, on: boolean) => {
@@ -135,8 +163,8 @@ export function RulesetPanel() {
         <tbody>{checks.map((c) => (
           <tr key={c.id} title={c.citation} style={{ borderTop: `1px solid ${C.line}` }}>
             <td className="py-1">{c.label}</td>
-            <td className="font-geist-mono">{c.value === null ? '—' : `${c.value.toFixed(c.unit === 'cal' ? 2 : 1)} ${c.unit}`}</td>
-            <td className="font-geist-mono">{c.threshold}</td>
+            <td className="font-geist-mono">{c.value === null ? '—' : formatCheckValue(c.value, c.unit, units)}</td>
+            <td className="font-geist-mono">{formatCheckThreshold(c, units)}</td>
             <td data-check-status={c.status} style={{ color: STATUS_COLOR[c.status] }}>{c.status === 'unknown' && !run && c.id !== 'marginMinCal' && c.id !== 'marginMaxCal' ? 'needs a run' : c.status}</td>
           </tr>
         ))}</tbody>
@@ -146,13 +174,18 @@ export function RulesetPanel() {
           <div className="mb-1 text-[10.5px] tracking-[0.12em] uppercase" style={{ color: C.dim }}>Recovery sections · landing energy</div>
           <table className="w-full text-left text-[12px]" aria-label="Recovery sections">
             <thead><tr style={{ color: C.dim }}><th className="py-1">Section (starts at)</th><th>Mass</th><th>Energy</th></tr></thead>
-            <tbody>{sections.map((x) => (
-              <tr key={x.ids[0]} style={{ borderTop: `1px solid ${C.line}` }}>
-                <td className="py-1">{x.name} <span style={{ color: C.dim }}>({x.ids.length} parts)</span></td>
-                <td className="font-geist-mono">{x.massKg.toFixed(3)} kg</td>
-                <td className="font-geist-mono" style={{ color: ruleset.thresholds.sectionEnergyMaxJ !== undefined && x.energyJ !== null && x.energyJ > ruleset.thresholds.sectionEnergyMaxJ ? C.bad : undefined }}>{x.energyJ === null ? '—' : `${x.energyJ.toFixed(1)} J · ${(x.energyJ / FTLBF).toFixed(1)} ft-lbf`}</td>
-              </tr>
-            ))}</tbody>
+            <tbody>{sections.map((x) => {
+              const massShown = show(x.massKg, 'mass', units, units === 'imperial' ? 2 : 3);
+              const energyMain = x.energyJ === null ? null : show(x.energyJ, 'energy', units, 1);
+              const energyAlt = x.energyJ === null ? null : show(x.energyJ, 'energy', units === 'imperial' ? 'metric' : 'imperial', 1);
+              return (
+                <tr key={x.ids[0]} style={{ borderTop: `1px solid ${C.line}` }}>
+                  <td className="py-1">{x.name} <span style={{ color: C.dim }}>({x.ids.length} parts)</span></td>
+                  <td className="font-geist-mono">{massShown.text} {massShown.unit}</td>
+                  <td className="font-geist-mono" style={{ color: ruleset.thresholds.sectionEnergyMaxJ !== undefined && x.energyJ !== null && x.energyJ > ruleset.thresholds.sectionEnergyMaxJ ? C.bad : undefined }}>{energyMain === null ? '—' : `${energyMain.text} ${energyMain.unit} · ${energyAlt!.text} ${energyAlt!.unit}`}</td>
+                </tr>
+              );
+            })}</tbody>
           </table>
           {tubes.length > 1 && (
             <div className="mt-1 flex flex-wrap gap-3 text-[11px]" style={{ color: C.muted }}>
@@ -170,22 +203,35 @@ export function RulesetPanel() {
 }
 
 function CustomRules() {
+  const units = useUnits();
   const custom = useProjectStore((st) => st.project.workspace.customRules) ?? {};
-  const fields: Array<[keyof typeof custom, string]> = [
-    ['railExitMinMps', 'Rail exit ≥ (m/s)'], ['marginMinCal', 'Margin ≥ (cal)'], ['marginMaxCal', 'Margin ≤ (cal)'], ['driftMaxM', 'Drift ≤ (m)'],
-    ['descentTimeMaxS', 'Descent ≤ (s)'], ['landingSpeedMaxMps', 'Landing ≤ (m/s)'], ['sectionEnergyMaxJ', 'Section energy ≤ (J)'],
+  const fields: Array<[keyof typeof custom, string, Kind]> = [
+    ['railExitMinMps', 'Rail exit ≥', 'speed'],
+    ['marginMinCal', 'Margin ≥', 'cal'],
+    ['marginMaxCal', 'Margin ≤', 'cal'],
+    ['driftMaxM', 'Drift ≤', 'dist'],
+    ['descentTimeMaxS', 'Descent ≤', 'time'],
+    ['landingSpeedMaxMps', 'Landing ≤', 'speed'],
+    ['sectionEnergyMaxJ', 'Section energy ≤', 'energy'],
   ];
   return (
     <div className="grid grid-cols-2 gap-2 text-[11px] md:grid-cols-4">
-      {fields.map(([k, label]) => (
-        <label key={k} className="flex flex-col gap-0.5">{label}
-          <input aria-label={`Custom ${label}`} type="number" min={0} value={custom[k] ?? ''} placeholder="not checked" onChange={(e) => {
-            const v = e.target.valueAsNumber;
-            const { [k]: _drop, ...rest } = custom;
-            consoleActions.setWorkspace({ customRules: Number.isFinite(v) && v >= 0 ? { ...rest, [k]: v } : rest }, `Custom rule ${String(k)}`);
-          }} className="rounded p-1" style={{ background: C.sunken }} />
-        </label>
-      ))}
+      {fields.map(([k, stem, kind]) => {
+        const unitLabel = show(1, kind, units).unit;
+        const label = `${stem} (${unitLabel})`;
+        const si = custom[k];
+        const disp = si === undefined ? '' : Number(show(si, kind, units, kind === 'cal' ? 2 : 1).value.toFixed(kind === 'cal' ? 2 : 1));
+        return (
+          <label key={k} className="flex flex-col gap-0.5">{label}
+            <input aria-label={`Custom ${label}`} type="number" step="any" min={0} value={disp} placeholder="not checked" onChange={(e) => {
+              const v = e.target.valueAsNumber;
+              const { [k]: _drop, ...rest } = custom;
+              const nextSi = Number.isFinite(v) && v >= 0 ? toSI(v, kind, units) : undefined;
+              consoleActions.setWorkspace({ customRules: nextSi !== undefined ? { ...rest, [k]: nextSi } : rest }, `Custom rule ${String(k)}`);
+            }} className="rounded p-1" style={{ background: C.sunken }} />
+          </label>
+        );
+      })}
     </div>
   );
 }

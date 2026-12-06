@@ -137,6 +137,8 @@ export interface RuleCheck {
   value: number | null;
   unit: 'm/s' | 'cal' | 'm' | 's' | 'J';
   threshold: string;
+  min?: number;
+  max?: number;
   status: CheckStatus;
   citation?: string;
 }
@@ -160,11 +162,11 @@ export function evaluateRuleset(rs: Ruleset, x: RuleInputs): RuleCheck[] {
   const out: RuleCheck[] = [];
   const atLeast = (id: keyof RulesetThresholds, label: string, v: number | undefined, min: number | undefined, unit: RuleCheck['unit']) => {
     if (min === undefined) return;
-    out.push({ id, label, value: finite(v) ? v : null, unit, threshold: `≥ ${min.toFixed(unit === 'cal' ? 2 : 1)} ${unit}`, status: !finite(v) ? 'unknown' : v >= min ? 'pass' : 'fail', citation: rs.citations[id] });
+    out.push({ id, label, value: finite(v) ? v : null, unit, threshold: `≥ ${min.toFixed(unit === 'cal' ? 2 : 1)} ${unit}`, min, status: !finite(v) ? 'unknown' : v >= min ? 'pass' : 'fail', citation: rs.citations[id] });
   };
   const atMost = (id: keyof RulesetThresholds, label: string, v: number | undefined, max: number | undefined, unit: RuleCheck['unit']) => {
     if (max === undefined) return;
-    out.push({ id, label, value: finite(v) ? v : null, unit, threshold: `≤ ${max.toFixed(1)} ${unit}`, status: !finite(v) ? 'unknown' : v <= max ? 'pass' : 'fail', citation: rs.citations[id] });
+    out.push({ id, label, value: finite(v) ? v : null, unit, threshold: `≤ ${max.toFixed(1)} ${unit}`, max, status: !finite(v) ? 'unknown' : v <= max ? 'pass' : 'fail', citation: rs.citations[id] });
   };
   atLeast('railExitMinMps', 'Rail exit speed', x.railExitMps, t.railExitMinMps, 'm/s');
   atLeast('marginMinCal', 'Static margin (liftoff, motor loaded)', x.marginAtRailExitCal, t.marginMinCal, 'cal');
@@ -175,7 +177,7 @@ export function evaluateRuleset(rs: Ruleset, x: RuleInputs): RuleCheck[] {
   atMost('sectionEnergyMaxJ', 'Largest section landing energy', x.maxSectionEnergyJ, t.sectionEnergyMaxJ, 'J');
   if (t.apogeeMinM !== undefined && t.apogeeMaxM !== undefined) {
     const v = x.apogeeM;
-    out.push({ id: 'apogee', label: 'Apogee in target band', value: finite(v) ? v : null, unit: 'm', threshold: `${t.apogeeMinM.toFixed(0)}–${t.apogeeMaxM.toFixed(0)} m`, status: !finite(v) ? 'unknown' : v >= t.apogeeMinM && v <= t.apogeeMaxM ? 'pass' : 'info', citation: rs.citations.apogeeMinM });
+    out.push({ id: 'apogee', label: 'Apogee in target band', value: finite(v) ? v : null, unit: 'm', threshold: `${t.apogeeMinM.toFixed(0)}–${t.apogeeMaxM.toFixed(0)} m`, min: t.apogeeMinM, max: t.apogeeMaxM, status: !finite(v) ? 'unknown' : v >= t.apogeeMinM && v <= t.apogeeMaxM ? 'pass' : 'info', citation: rs.citations.apogeeMinM });
   }
   return out;
 }
