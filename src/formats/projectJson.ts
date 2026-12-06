@@ -874,8 +874,42 @@ function validateVehicle(value: unknown): RocketVehicle {
   if (value.staging !== undefined) {
     vehicle.staging = validateStaging(value.staging, new Set(vehicle.components.map((c) => c.id)));
   }
+  if (value.measuredMass !== undefined) {
+    vehicle.measuredMass = validateMeasuredMass(value.measuredMass, new Set(vehicle.components.map((c) => c.id)));
+  }
   verifyUniqueIds(vehicle.components, 'component');
   return vehicle;
+}
+
+/** Measured mass/CG groups: known parts, finite positive mass, finite CG, at least one of the two. */
+function validateMeasuredMass(value: unknown, componentIds: ReadonlySet<string>): NonNullable<RocketVehicle['measuredMass']> {
+  if (!Array.isArray(value)) throw new InvalidProjectError('vehicle.measuredMass must be an array');
+  return value.map((raw, k) => {
+    const what = `vehicle.measuredMass[${k}]`;
+    if (!isRecord(raw)) throw new InvalidProjectError(`${what} must be an object`);
+    const g: NonNullable<RocketVehicle['measuredMass']>[number] = {
+      name: requireString(raw.name, `${what}.name`),
+      source: raw.source === 'openrocket' ? 'openrocket' : raw.source === 'measured' ? 'measured' : (() => { throw new InvalidProjectError(`${what}.source must be 'measured' or 'openrocket'`); })(),
+    };
+    if (raw.componentIds !== undefined) {
+      if (!Array.isArray(raw.componentIds)) throw new InvalidProjectError(`${what}.componentIds must be an array`);
+      g.componentIds = raw.componentIds.map((id, i) => {
+        const s = requireString(id, `${what}.componentIds[${i}]`);
+        if (!componentIds.has(s)) throw new InvalidProjectError(`${what} references unknown component '${s}'`);
+        return s;
+      });
+    }
+    if (raw.massKg !== undefined) {
+      if (typeof raw.massKg !== 'number' || !Number.isFinite(raw.massKg) || !(raw.massKg > 0)) throw new InvalidProjectError(`${what}.massKg must be a finite positive number`);
+      g.massKg = raw.massKg;
+    }
+    if (raw.cgFromFrontM !== undefined) {
+      if (typeof raw.cgFromFrontM !== 'number' || !Number.isFinite(raw.cgFromFrontM)) throw new InvalidProjectError(`${what}.cgFromFrontM must be a finite number`);
+      g.cgFromFrontM = raw.cgFromFrontM;
+    }
+    if (g.massKg === undefined && g.cgFromFrontM === undefined) throw new InvalidProjectError(`${what} must give a mass, a CG or both`);
+    return g;
+  });
 }
 
 /** Serial stages (coverage-10pct R8): every stage's parts exist, delays are finite, upper stages carry a valid motor. */

@@ -25,6 +25,7 @@ import {
   INTERNAL_PART_LABELS,
   type InternalComponent,
   type InternalPartKind,
+  type MeasuredMassGroup,
 } from '../core/types';
 import { decodeXmlText, emptyImportLosses, type ImportLosses } from './importLosses';
 import { aggregateVehicleMass } from '../core/mass';
@@ -297,59 +298,36 @@ function orderedScalarValue(value: unknown): { attrs: Record<string, unknown>; t
  * traversal keeps exact document order.
  */
 /**
- * Realise an OpenRocket group mass/CG override (stage or component with
- * subcomponent override) as one named point mass, so the group's total mass
- * and CG equal the file's values. The group's members are its own parsed
- * components (motors excluded, as in OpenRocket). A target lighter than the
- * members, or a CG-only override (which needs mass to move the CG), is refused
- * rather than approximated.
+ * Convert OpenRocket group overrides (innermost first, whole-rocket last) into
+ * first-class MeasuredMassGroup entries and validate them against the parsed
+ * components so invalid measurements fail closed at import time.
  */
-function applyGroupOverride(
+function buildMeasuredMassGroups(
   components: RocketComponent[],
-  g: { name: string; ids: string[]; massKg?: number; cgM?: number; subcomponentMass: boolean },
+  rawGroups: readonly { name: string; ids: string[]; massKg?: number; cgM?: number; wholeVehicle?: boolean }[],
   losses: ImportLosses,
-): void {
-  const rollup = aggregateVehicleMass({ id: 'ork-override', name: g.name, version: '1.0', author: '', components });
-  const members = rollup.components.filter((r) => g.ids.includes(r.id));
-  if (members.length === 0) return;
-  const m0 = members.reduce((a, r) => a + r.mass, 0);
-  const x0 = members.reduce((a, r) => a + r.mass * r.globalCG, 0) / m0;
-  const front = Math.min(...members.map((r) => r.axialStart));
-  const target = g.massKg === undefined ? m0 : g.subcomponentMass ? g.massKg : m0 + g.massKg;
-  const xTarget = g.cgM === undefined ? x0 : front + g.cgM;
-  const dm = target - m0;
-  const tol = 1e-9 * Math.max(1, target);
-  if (dm < -tol) {
-    throw new InvalidOrkFileError(`Unsupported mass override on '${g.name}': ${target.toFixed(5)} kg is lighter than its ${m0.toFixed(5)} kg of parts; import refused rather than removing mass.`);
+): MeasuredMassGroup[] | undefined {
+  const groups: MeasuredMassGroup[] = [];
+  for (const g of rawGroups) {
+    if (g.massKg === undefined && g.cgM === undefined) continue;
+    if (!g.wholeVehicle && g.ids.length === 0) continue;
+    const entry: MeasuredMassGroup = {
+      name: g.name,
+      ...(g.wholeVehicle ? {} : { componentIds: g.ids }),
+      ...(g.massKg !== undefined ? { massKg: g.massKg } : {}),
+      ...(g.cgM !== undefined ? { cgFromFrontM: g.cgM } : {}),
+      source: 'openrocket',
+    };
+    groups.push(entry);
+    (losses.overrides ??= []).push({ name: g.name, targetMassKg: g.massKg, targetCgM: g.cgM });
   }
-  if (dm <= tol) {
-    if (Math.abs(xTarget - x0) > 1e-9) {
-      throw new InvalidOrkFileError(`Unsupported CG-only override on '${g.name}': moving the CG without changing mass is not modelled; import refused rather than changing the mass properties.`);
-    }
-    return;
+  if (groups.length === 0) return undefined;
+  try {
+    aggregateVehicleMass({ id: 'ork-validate', name: 'validate', version: '1.0', author: '', components, measuredMass: groups });
+  } catch (err) {
+    throw new InvalidOrkFileError((err as Error).message);
   }
-  const xp = (target * xTarget - m0 * x0) / dm;
-  const length = 0.01;
-  // Mass components are placed from the start of the last body tube before
-  // them (from the nose tip before the first tube). Insert the point mass
-  // right after the last tube that starts at or ahead of its station, so its
-  // offset is never negative (a project file refuses a negative offset).
-  const isTube = (id: string) => components.find((c) => c.id === id)?.type === 'bodytube';
-  const tubes = rollup.components.filter((r) => isTube(r.id));
-  const host = [...tubes].reverse().find((r) => r.axialStart <= xp - length / 2);
-  const id = `ork-override-${Math.random().toString(36).substring(2, 9)}`;
-  const point = {
-    id,
-    name: `${g.name} mass/CG override`,
-    type: 'masscomponent',
-    mass: dm,
-    length,
-    axialOffset: xp - (host ? host.axialStart : 0) - length / 2,
-    materialId: 'cardboard',
-  } as RocketComponent;
-  const at = host ? components.findIndex((c) => c.id === host.id) + 1 : components.findIndex((c) => c.type === 'bodytube');
-  components.splice(at < 0 ? components.length : at, 0, point);
-  (losses.overrides ??= []).push({ name: g.name, addedMassKg: dm, atM: xp, targetMassKg: target, targetCgM: xTarget });
+  return groups;
 }
 
 function orderedNodeToLegacy(entry: Record<string, unknown>): { tag: string; plain: Record<string, unknown> } {
@@ -580,9 +558,8 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
   }
 
   const rocketName = (rocketNode.name as string) || 'Imported Rocket';
-  if (rocketNode.overridemass !== undefined || rocketNode.overridecg !== undefined) {
-    throw new InvalidOrkFileError(`Unsupported mass/CG override on '${rocketName}'; import refused rather than changing the mass properties.`);
-  }
+  const rocketMass = rocketNode.overridemass !== undefined ? parseNum(rocketNode.overridemass) : undefined;
+  const rocketCg = rocketNode.overridecg !== undefined ? parseNum(rocketNode.overridecg) : undefined;
   const components: RocketComponent[] = [];
 
   // Recursively collect components from subcomponents trees. `node` is the
@@ -665,6 +642,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         ? parseNum(sub.overridemass) : undefined;
       const groupCg = sub.overridecg !== undefined && (sub.overridesubcomponentscg === true || isAssembly)
         ? parseNum(sub.overridecg) : undefined;
+      const ownMass = sub.overridemass !== undefined && groupMass === undefined ? parseNum(sub.overridemass) : undefined;
       const ownCg = sub.overridecg !== undefined && groupCg === undefined ? parseNum(sub.overridecg) : undefined;
       const groupStart = components.length;
       let childrenDone = false;
@@ -685,7 +663,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           wallThickness: thickness,
           isHollow: thickness > 0,
           materialId: resolveMaterialId(sub, 'cardboard'),
-          massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
+          massOverride: ownMass,
         };
         components.push(nose); stageOf[nose.id] = Math.max(0, currentStage);
         const noseFront = chainX;
@@ -727,7 +705,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           outerDiameter: radius * 2,
           innerDiameter: Math.max(0, (radius - thickness) * 2),
           materialId: resolveMaterialId(sub, 'cardboard'),
-          massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
+          massOverride: ownMass,
         };
         components.push(tube); stageOf[tube.id] = Math.max(0, currentStage);
         if (pendingShoulder) {
@@ -761,7 +739,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           wallThickness: thickness,
           isHollow: thickness > 0,
           materialId: resolveMaterialId(sub, 'cardboard'),
-          massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
+          massOverride: ownMass,
         };
         components.push(transition); stageOf[transition.id] = Math.max(0, currentStage);
         const transitionFront = chainX;
@@ -950,7 +928,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         } else {
           internal.outerDiameter = od;
           internal.innerDiameter = Math.min(idia ?? 0, od * 0.999);
-          if (sub.overridemass !== undefined) internal.massOverride = parseNum(sub.overridemass);
+          if (ownMass !== undefined) internal.massOverride = ownMass;
           else {
             // Keep the file's mass when its material is not one Astraea knows within 5 %.
             const density = fileDensity(sub);
@@ -1004,11 +982,11 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         components[groupStart] = { ...components[groupStart], cgOverride: ownCg } as RocketComponent;
       }
       if (groupMass !== undefined || groupCg !== undefined) {
-        groupOverrides.push({ name, ids: components.slice(groupStart).map((c) => c.id), massKg: groupMass, cgM: groupCg, subcomponentMass: sub.overridesubcomponentsmass === true || isAssembly, stage: currentStage });
+        groupOverrides.push({ name, ids: components.slice(groupStart).map((c) => c.id), massKg: groupMass, cgM: groupCg });
       }
     }
   }
-  const groupOverrides: { name: string; ids: string[]; massKg?: number; cgM?: number; subcomponentMass: boolean; stage: number }[] = [];
+  const groupOverrides: { name: string; ids: string[]; massKg?: number; cgM?: number; wholeVehicle?: boolean }[] = [];
 
   // Start traversal from stage or rocket root
   if (rocketParts) {
@@ -1018,13 +996,12 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
   if (components.length === 0) {
     throw new InvalidOrkFileError('No recognizable rocket components found in file');
   }
-  // Innermost groups were pushed first, so applying in push order lets an
-  // outer override see the inner correction mass among its members.
-  for (const g of groupOverrides) {
-    const known = new Set(components.map((c) => c.id));
-    applyGroupOverride(components, g, losses);
-    for (const c of components) if (!known.has(c.id)) stageOf[c.id] = g.stage;
+  if (rocketMass !== undefined || rocketCg !== undefined) {
+    groupOverrides.push({ name: rocketName, ids: [], massKg: rocketMass, cgM: rocketCg, wholeVehicle: true });
   }
+  // Innermost groups were pushed first, whole-vehicle last, so outer groups
+  // see inner measurements already applied.
+  const measuredMass = buildMeasuredMassGroups(components, groupOverrides, losses);
   for (const c of components) if (stageOf[c.id] === undefined) stageOf[c.id] = Math.max(0, currentStage);
 
   return {
@@ -1035,6 +1012,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
       author: (rocketNode.designer as string) || 'OpenRocket Import',
       notes: 'Imported from OpenRocket (.ork)',
       components,
+      ...(measuredMass !== undefined ? { measuredMass } : {}),
     },
     losses,
     stages: (() => {
@@ -1279,6 +1257,28 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
 
   const componentXml = specs.map((s) => el(s.tag, undefined, s.kids, 5));
 
+  const stageKids: string[] = [textEl('name', 'Sustainer Stage', 4)];
+  if (vehicle.measuredMass && vehicle.measuredMass.length > 0) {
+    const allIds = new Set(vehicle.components.map((c) => c.id));
+    const single = vehicle.measuredMass.length === 1 ? vehicle.measuredMass[0] : undefined;
+    const isWhole = single !== undefined && (
+      !single.componentIds || single.componentIds.length === 0
+      || (single.componentIds.length === allIds.size && single.componentIds.every((id) => allIds.has(id)))
+    );
+    if (!isWhole || !single) {
+      throw new Error('OpenRocket export supports one whole-vehicle measured mass/CG override; use an Astraea project to preserve per-group overrides.');
+    }
+    if (single.massKg !== undefined) {
+      stageKids.push(textEl('overridemass', single.massKg, 4));
+      stageKids.push(textEl('overridesubcomponentsmass', 'true', 4));
+    }
+    if (single.cgFromFrontM !== undefined) {
+      stageKids.push(textEl('overridecg', single.cgFromFrontM, 4));
+      stageKids.push(textEl('overridesubcomponentscg', 'true', 4));
+    }
+  }
+  stageKids.push(el('subcomponents', undefined, componentXml, 4));
+
   const xmlOutput = [
     '<?xml version="1.0" encoding="utf-8"?>',
     el(
@@ -1289,10 +1289,7 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
           textEl('name', vehicle.name, 2),
           textEl('designer', vehicle.author || 'Astraea User', 2),
           el('subcomponents', undefined, [
-            el('stage', undefined, [
-              textEl('name', 'Sustainer Stage', 4),
-              el('subcomponents', undefined, componentXml, 4),
-            ], 3),
+            el('stage', undefined, stageKids, 3),
           ], 2),
         ], 1),
       ],

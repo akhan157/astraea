@@ -62,4 +62,20 @@ describe('stability measurement confidence through the production engine', () =>
     expect(result.totalMass.confidence).toBe('modeled');
     expect(result.cg.confidence).toBe('modeled');
   });
+
+  it('marks whole-vehicle measured mass and CG overrides as measured through the production engine', async () => {
+    const base = vehicleWithWeighedParts(0);
+    const est = await stabilityOfVehicle(base);
+    const lighter: RocketVehicle = {
+      ...base,
+      measuredMass: [{ name: 'As-built', massKg: est.totalMass.value * 0.85, cgFromFrontM: est.cg.value - 0.05, source: 'measured' }],
+    };
+    const result = await stabilityOfVehicle(lighter);
+
+    expect(result.totalMass.value).toBeCloseTo(est.totalMass.value * 0.85, 6);
+    expect(result.cg.value).toBeCloseTo(est.cg.value - 0.05, 6);
+    expect(result.totalMass.confidence).toBe('measured');
+    expect(result.cg.confidence).toBe('measured');
+    expect(result.rows.every((part) => part.mass.confidence === 'measured' && part.cg.confidence === 'measured')).toBe(true);
+  });
 });

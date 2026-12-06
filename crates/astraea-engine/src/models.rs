@@ -226,6 +226,43 @@ pub struct FrontendVehicle {
     /// Air brakes (coverage-10pct R10); absent flies exactly as before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub airbrakes: Option<FrontendAirbrakes>,
+    /// Measured mass/CG groups (collegiate 1.0); absent = estimated mass properties only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measured_mass: Option<Vec<FrontendMeasuredMass>>,
+}
+
+/// A measured mass and/or CG for a group of components (`componentIds` empty
+/// or absent = the whole vehicle without its motor). The CG is metres from the
+/// group's front station (the nose tip for the whole vehicle).
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontendMeasuredMass {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component_ids: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mass_kg: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cg_from_front_m: Option<f64>,
+}
+
+pub fn measured_groups(fv: &FrontendVehicle) -> Result<Vec<astraea_core::measured_mass::MeasuredMassGroup>, String> {
+    let Some(groups) = &fv.measured_mass else { return Ok(Vec::new()) };
+    groups
+        .iter()
+        .map(|g| {
+            if g.mass_kg.is_none() && g.cg_from_front_m.is_none() {
+                return Err(format!("vehicle geometry: measured group '{}' gives neither a mass nor a CG", g.name));
+            }
+            Ok(astraea_core::measured_mass::MeasuredMassGroup {
+                name: g.name.clone(),
+                component_ids: g.component_ids.clone().unwrap_or_default(),
+                mass: g.mass_kg,
+                cg_from_front: g.cg_from_front_m,
+            })
+        })
+        .collect()
 }
 
 /// Air brakes on the vehicle: a CD table over deployment level × Mach on its
@@ -701,7 +738,7 @@ pub fn to_mass_vehicle(fv: &FrontendVehicle) -> Result<astraea_core::mass::Vehic
             component: comp,
         });
     }
-    Ok(astraea_core::mass::Vehicle { components })
+    Ok(astraea_core::mass::Vehicle { components, measured: measured_groups(fv)? })
 }
 
 // ---------------------------------------------------------------------------
@@ -885,6 +922,7 @@ pub fn to_aero_vehicle(fv: &FrontendVehicle) -> Result<astraea_core::aero::Vehic
     Ok(astraea_core::aero::Vehicle {
         components,
         design_inputs,
+        measured: measured_groups(fv)?,
     })
 }
 
@@ -2761,7 +2799,7 @@ mod dto_tests {
 
     #[test]
     fn unknown_type_fails_closed() {
-        let fv = FrontendVehicle {
+        let fv = FrontendVehicle { measured_mass: None,
             components: vec![FrontendComponent {
                 id: "x".to_string(),
                 name: "Warp".to_string(),
@@ -3015,5 +3053,70 @@ mod internal_part_tests {
         assert!(internal_part_mass(&bad).is_err());
         let unknown = part(serde_json::json!({"id":"u","name":"U","type":"internal","part":"sleeve","length":0.1,"axialOffset":0.0}));
         assert!(internal_part_mass(&unknown).is_err());
+    }
+}
+
+#[cfg(test)]
+mod measured_mass_tests {
+    use super::*;
+
+    fn vehicle(measured: serde_json::Value) -> FrontendVehicle {
+        serde_json::from_value(serde_json::json!({
+            "components": [
+                {"id":"nc","name":"Nose","type":"nosecone","materialId":"pla_3dprint","shape":"ogive","length":0.3,"baseDiameter":0.1,"wallThickness":0.002,"isHollow":true},
+                {"id":"bt","name":"Tube","type":"bodytube","materialId":"cardboard","length":1.0,"outerDiameter":0.1,"innerDiameter":0.096,"isMotorMount":true},
+                {"id":"m","name":"Avionics","type":"masscomponent","materialId":"aluminum","mass":0.5,"length":0.1,"axialOffset":0.2},
+                {"id":"f","name":"Fins","type":"trapezoidfinset","materialId":"plywood","finCount":3,"rootChord":0.15,"tipChord":0.07,"span":0.1,"sweepLength":0.06,"thickness":0.004,"axialOffset":0.85}
+            ],
+            "measuredMass": measured
+        })).unwrap()
+    }
+
+    #[test]
+    fn downward_and_cg_only_and_whole_vehicle_measurements_reach_mass_and_stability() {
+        let base = crate::commands::aggregate_mass(vehicle(serde_json::Value::Null)).unwrap();
+        let est = base.total_mass;
+        // Whole-vehicle, lighter than the estimate (the UND-ARC V4 case).
+        let light = crate::commands::aggregate_mass(vehicle(serde_json::json!([{"name":"Rocket","massKg": est * 0.8}]))).unwrap();
+        assert!((light.total_mass - est * 0.8).abs() < 1e-12);
+        assert!((light.cg - base.cg).abs() < 1e-12, "mass-only keeps the CG");
+        // CG-only.
+        let cg = crate::commands::aggregate_mass(vehicle(serde_json::json!([{"name":"Rocket","cgFromFrontM": 0.7}]))).unwrap();
+        assert!((cg.total_mass - est).abs() < 1e-12);
+        assert!((cg.cg - 0.7).abs() < 1e-12);
+        // Stability (static margin) sees the measured CG.
+        let s0 = crate::commands::stability(vehicle(serde_json::Value::Null), None).unwrap();
+        let s1 = crate::commands::stability(vehicle(serde_json::json!([{"name":"Rocket","massKg": est * 1.1, "cgFromFrontM": 0.7}])), None).unwrap();
+        assert!((s1.cg - 0.7).abs() < 1e-12);
+        assert!((s1.total_mass - est * 1.1).abs() < 1e-12);
+        assert!((s1.cp - s0.cp).abs() < 1e-12, "a mass measurement never moves the CP");
+        // A group measured from its own front.
+        let g = crate::commands::aggregate_mass(vehicle(serde_json::json!([{"name":"Booster","componentIds":["bt","m","f"],"massKg":1.0,"cgFromFrontM":0.5}]))).unwrap();
+        let group: Vec<_> = g.components.iter().filter(|c| c.id != "nc").collect();
+        let gm: f64 = group.iter().map(|c| c.mass).sum();
+        let gx: f64 = group.iter().map(|c| c.mass * c.global_cg).sum::<f64>() / gm;
+        assert!((gm - 1.0).abs() < 1e-12);
+        assert!((gx - 0.8).abs() < 1e-12, "0.3 m nose + 0.5 m into the group");
+        // Fail closed.
+        assert!(crate::commands::aggregate_mass(vehicle(serde_json::json!([{"name":"Empty"}]))).is_err());
+        assert!(crate::commands::aggregate_mass(vehicle(serde_json::json!([{"name":"Bad","massKg":-1.0}]))).is_err());
+        assert!(crate::commands::aggregate_mass(vehicle(serde_json::json!([{"name":"Far","cgFromFrontM":5.0}]))).is_err());
+    }
+
+    #[test]
+    fn measured_mass_changes_the_flight() {
+        let opts = || FlightOptionsDto::default();
+        let a = crate::commands::simulate_flight(vehicle(serde_json::Value::Null), c6_like(), opts()).unwrap();
+        let est = crate::commands::aggregate_mass(vehicle(serde_json::Value::Null)).unwrap().total_mass;
+        let b = crate::commands::simulate_flight(vehicle(serde_json::json!([{"name":"Rocket","massKg": est * 0.7}])), c6_like(), opts()).unwrap();
+        assert!(b.apogee_altitude > a.apogee_altitude, "a lighter measured rocket flies higher");
+    }
+
+    fn c6_like() -> FrontendMotor {
+        serde_json::from_value(serde_json::json!({
+            "id":"h","designation":"H128","manufacturer":"T","impulseClass":"H","diameter":0.029,"length":0.194,
+            "burnTime":1.5,"totalImpulse":200.0,"avgThrust":133.0,"propellantMass":0.094,"totalMass":0.2,"dryMass":0.106,"maxThrust":180.0,
+            "thrustCurve":[{"time":0.0,"thrust":0.0},{"time":0.05,"thrust":180.0},{"time":1.4,"thrust":120.0},{"time":1.5,"thrust":0.0}]
+        })).unwrap()
     }
 }

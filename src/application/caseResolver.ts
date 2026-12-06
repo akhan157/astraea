@@ -86,6 +86,13 @@ export interface LaunchCase {
    * changing the model (or its term sources) changes `runKey`.
    */
   aeroModel?: AeroModelSelection;
+  /**
+   * Layered wind profile flown (altitude m AGL, speed m/s, direction from °),
+   * when the workspace flies one. Part of the case identity, so every key
+   * (runKey, mcKey) is self-contained. Absent = the surface power-law wind,
+   * and existing keys do not move.
+   */
+  windTable?: ReadonlyArray<readonly [number, number, number]>;
   /** Ensemble methodology + captured wind dependency (Monte-Carlo paths only). */
   ensemble?: McEnsembleInput;
   /**
@@ -560,6 +567,8 @@ export function snapshotCase(resolved: ResolvedCase): RunSnapshot {
     ...(aeroModel === undefined ? {} : { aeroModel }),
     // Absent for an explicit drag choice, so those keys do not move.
     ...(resolved.case.defaultDragSource === undefined ? {} : { defaultDragSource: resolved.case.defaultDragSource }),
+    // Absent for the surface wind, so those keys do not move.
+    ...(resolved.case.windTable === undefined ? {} : { windTable: resolved.case.windTable }),
   });
   const ensemble = resolved.case.ensemble;
   const mcCanonical = ensemble === undefined ? undefined : stableStringify(ensemble);

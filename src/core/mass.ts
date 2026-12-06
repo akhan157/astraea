@@ -12,6 +12,7 @@ import {
   TrapezoidFinSetComponent,
   EllipticalFinSetComponent,
   FreeformFinSetComponent,
+  MeasuredMassGroup,
 } from './types';
 import { analyzeFreeformPlanform } from '../aero/finPlanform';
 
@@ -495,6 +496,7 @@ export function aggregateVehicleMass(vehicle: RocketVehicle): VehicleMassRollup 
     });
   }
 
+  applyMeasuredMass(vehicle.measuredMass ?? [], results);
   const totalMass = results.reduce((sum, r) => sum + r.mass, 0);
   const totalMoment = results.reduce((sum, r) => sum + r.mass * r.globalCG, 0);
   // Every component mass is validated positive above: a nonpositive total is
@@ -513,4 +515,49 @@ export function aggregateVehicleMass(vehicle: RocketVehicle): VehicleMassRollup 
     referenceDiameter: referenceDiameter || 0.05,
     components: results,
   };
+}
+
+/**
+ * Measured mass/CG groups (mirror of crates/astraea-core/src/measured_mass.rs;
+ * the engine is the runtime authority, this is its oracle and the importer's
+ * helper). Mutates the per-component records in place; fails closed.
+ */
+export function applyMeasuredMass(groups: readonly MeasuredMassGroup[], results: ComponentMassResult[]): void {
+  for (const g of groups) {
+    const label = g.name || 'measured mass';
+    let members: number[];
+    if (!g.componentIds || g.componentIds.length === 0) {
+      members = results.map((_, i) => i);
+    } else {
+      members = [];
+      for (const want of g.componentIds) {
+        const i = results.findIndex((r) => r.id === want);
+        if (i < 0) throw new Error(`vehicle geometry: measured group '${label}' names component '${want}', which is not in the vehicle`);
+        if (!members.includes(i)) members.push(i);
+      }
+    }
+    if (members.length === 0) throw new Error(`vehicle geometry: measured group '${label}' covers no components`);
+    if (g.massKg === undefined && g.cgFromFrontM === undefined) throw new Error(`vehicle geometry: measured group '${label}' gives neither a mass nor a CG`);
+    const m0 = members.reduce((a, i) => a + results[i].mass, 0);
+    if (!(m0 > 0) || !Number.isFinite(m0)) throw new Error(`vehicle geometry: measured group '${label}' has no estimated mass to replace`);
+    if (g.massKg !== undefined) {
+      if (!(Number.isFinite(g.massKg) && g.massKg > 0)) throw new Error(`vehicle geometry: measured group '${label}' mass must be finite and positive (got ${g.massKg})`);
+      const k = g.massKg / m0;
+      for (const i of members) results[i].mass *= k;
+    }
+    if (g.cgFromFrontM !== undefined) {
+      const cg = g.cgFromFrontM;
+      if (!Number.isFinite(cg)) throw new Error(`vehicle geometry: measured group '${label}' CG must be finite (got ${cg})`);
+      const front = Math.min(...members.map((i) => results[i].axialStart));
+      const back = Math.max(...members.map((i) => results[i].axialEnd));
+      const target = front + cg;
+      if (target < front - 1e-9 || target > back + 1e-9) {
+        throw new Error(`vehicle geometry: measured group '${label}' CG ${cg} m from its front lies outside its parts (0 to ${(back - front).toFixed(4)} m)`);
+      }
+      const m = members.reduce((a, i) => a + results[i].mass, 0);
+      const x0 = members.reduce((a, i) => a + results[i].mass * results[i].globalCG, 0) / m;
+      const shift = target - x0;
+      for (const i of members) { results[i].globalCG += shift; results[i].localCG = results[i].globalCG - results[i].axialStart; }
+    }
+  }
 }

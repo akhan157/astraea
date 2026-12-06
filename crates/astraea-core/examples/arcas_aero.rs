@@ -238,7 +238,7 @@ fn run(json_text: &str) -> Result<(), String> {
         ..
     } = serde_json::from_str(json_text).map_err(|e| format!("JSON parse error: {e}"))?;
 
-    let vehicle = Vehicle {
+    let vehicle = Vehicle { measured: Vec::new(),
         components: components
             .into_iter()
             .map(convert_component)
@@ -329,7 +329,7 @@ fn run_calibrated(json_text: &str, re_per_ft: f64, machs: &[f64]) -> Result<(), 
     let design_inputs = if force_turbulent_flow.is_some() || surface_finish.is_some() || !comp_inputs.is_empty() {
         Some(astraea_core::aero::VehicleDesignInputs { force_turbulent_flow, surface_finish, components: comp_inputs, ..Default::default() })
     } else { None };
-    let vehicle = Vehicle { components: components.into_iter().map(convert_component).collect::<Result<Vec<_>, _>>()?, design_inputs };
+    let vehicle = Vehicle { measured: Vec::new(), components: components.into_iter().map(convert_component).collect::<Result<Vec<_>, _>>()?, design_inputs };
     let design = astraea_core::aero_model::design_from_app_vehicle(&vehicle).map_err(|e| e.to_string())?;
     let target = re_per_ft * design.sustainer_length / 12.0;
     let eval = |mach: f64, alt: f64| evaluate(&design, &EvalOptions { mach, alpha_deg: 0.0, method: CpMethod::Barrowman, nozzle_exit_in: None, altitude_ft: Some(alt), site: None }).map_err(|e| e.to_string());

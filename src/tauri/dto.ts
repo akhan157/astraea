@@ -23,6 +23,7 @@ export interface VehicleDto {
   forceTurbulentFlow?: boolean;
   nozzleExitDiameter?: number;
   airbrakes?: RocketVehicle['airbrakes'];
+  measuredMass?: Array<{ name: string; componentIds?: string[]; massKg?: number; cgFromFrontM?: number }>;
 }
 
 export function vehicleDto(vehicle: RocketVehicle): VehicleDto {
@@ -36,6 +37,10 @@ export function vehicleDto(vehicle: RocketVehicle): VehicleDto {
       ? { nozzleExitDiameter: vehicle.nozzleExitDiameter }
       : {}),
     ...(vehicle.airbrakes !== undefined ? { airbrakes: vehicle.airbrakes } : {}),
+    // The engine needs the numbers, not where they came from.
+    ...(vehicle.measuredMass !== undefined && vehicle.measuredMass.length > 0
+      ? { measuredMass: vehicle.measuredMass.map(({ name, componentIds, massKg, cgFromFrontM }) => ({ name, ...(componentIds && componentIds.length > 0 ? { componentIds: [...componentIds] } : {}), ...(massKg !== undefined ? { massKg } : {}), ...(cgFromFrontM !== undefined ? { cgFromFrontM } : {}) })) }
+      : {}),
   };
 }
 

@@ -299,6 +299,13 @@ export interface RocketVehicle {
   /** Serial stages (coverage-10pct R8); absent = a single-stage vehicle. */
   staging?: VehicleStaging;
   /**
+   * Measured mass and CG (collegiate 1.0): a weighed and balanced rocket, or
+   * one section of it, replaces the estimated mass properties of the parts it
+   * covers, lighter or heavier. Absent = estimated mass properties only. See
+   * MeasuredMassGroup and crates/astraea-core/src/measured_mass.rs.
+   */
+  measuredMass?: MeasuredMassGroup[];
+  /**
    * Use the declared nozzle exit diameter for the in-flight back-pressure
    * thrust term. `true` = on, for every drag choice. Absent = the drag choice
    * decides: under the built-up default (no `flightDragSource`) a declared nozzle
@@ -352,6 +359,23 @@ export interface Airbrakes {
  * record so the project stays self-contained. Flight stage j flies stages
  * 0..N−1−j (see `application/staging.ts`).
  */
+/**
+ * One measurement. `componentIds` absent or empty = the whole vehicle without
+ * its motor. A measured mass scales the covered parts' estimated masses (their
+ * CG unchanged); a measured CG shifts their mass stations together (their mass
+ * unchanged). Groups apply in order, inner first.
+ */
+export interface MeasuredMassGroup {
+  name: string;
+  componentIds?: string[];
+  /** Measured total mass of the group, kg (motor excluded). */
+  massKg?: number;
+  /** Measured CG, metres from the group's front station (the nose tip for the whole vehicle). */
+  cgFromFrontM?: number;
+  /** Where the numbers came from: typed in by the team, or an OpenRocket override. */
+  source: 'measured' | 'openrocket';
+}
+
 export interface VehicleStaging {
   stages: VehicleStage[];
 }

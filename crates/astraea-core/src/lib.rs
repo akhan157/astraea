@@ -22,6 +22,7 @@ pub mod fin_planform;
 pub mod flight_provider;
 pub mod gibbs;
 pub mod mass;
+pub mod measured_mass;
 pub mod thermo;
 #[cfg(test)]
 mod test_json;

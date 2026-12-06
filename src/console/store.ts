@@ -12,7 +12,6 @@
  * `useWS()` so the stage components keep reading the same way.
  */
 import { ENGINEERING_SIGMA_KEYS } from '../application/workspace';
-import { windKeySuffix } from '../application/flightWind';
 import { create } from 'zustand';
 import { engineAvailable } from '../engine';
 import { withWeatherProfile, type WeatherProfileKind } from '../application/weatherSnapshots';
@@ -137,6 +136,8 @@ function launchCaseInput(project: ProjectEnvelope, design: Design): LaunchCase {
     // K3: a vehicle with no drag choice flies the built-up default. Its results must not
     // read as current for a result computed before that default existed.
     ...(design.vehicle.flightDragSource === undefined ? { defaultDragSource: 'built-up' as const } : {}),
+    // The flown wind profile is part of the case, so every key derived from it is self-contained.
+    ...(design.options.windTable === undefined ? {} : { windTable: design.options.windTable }),
   };
 }
 
@@ -181,8 +182,7 @@ export function resolveRun(
   }
   // The fin shear-modulus override changes the flutter result without changing
   // the geometry/motor/launch case, so it joins the key explicitly.
-  // The flown wind profile is not part of the launch case either; it joins the key the same way.
-  const key = `${runKey}${windKeySuffix(design.options.windTable)}`;
+  const key = runKey;
   return { resolved, inputKey: shearPa === undefined ? key : `${key}|shear:${shearPa}` };
 }
 

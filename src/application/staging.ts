@@ -118,8 +118,19 @@ function buildFlightStages(
       };
       comps.push(dead);
     }
+    const stageMeasured = vehicle.measuredMass?.flatMap((g) => {
+      if (!g.componentIds || g.componentIds.length === 0) {
+        return j === 0 ? [{ ...g, componentIds: [...keep] }] : [];
+      }
+      return g.componentIds.every((id) => keep.has(id)) ? [g] : [];
+    });
     out.push({
-      vehicle: { ...vehicle, id: `${vehicle.id}-flight-stage-${j + 1}`, components: comps },
+      vehicle: {
+        ...vehicle,
+        id: `${vehicle.id}-flight-stage-${j + 1}`,
+        components: comps,
+        ...(stageMeasured && stageMeasured.length > 0 ? { measuredMass: stageMeasured } : { measuredMass: undefined }),
+      },
       motor: motors[bottom],
       // The flight stage becomes active at the lower stage's separation; its
       // motor ignites after its own ignition delay (0 for the first stage).

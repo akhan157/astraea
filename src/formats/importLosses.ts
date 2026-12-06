@@ -28,8 +28,8 @@ export interface ImportLosses {
   simulations: string[];
   /** Settings replaced by a fixed default, named with the default used. */
   defaulted: string[];
-  /** Mass/CG overrides realised as a named point mass so the totals match the file. */
-  overrides?: { name: string; addedMassKg: number; atM: number; targetMassKg: number; targetCgM: number }[];
+  /** Mass/CG overrides kept as first-class measured groups so the totals match the file. */
+  overrides?: { name: string; targetMassKg?: number; targetCgM?: number }[];
 }
 
 export function emptyImportLosses(): ImportLosses {
@@ -89,7 +89,10 @@ export function describeImportLosses(losses: ImportLosses): string[] {
   if (sims.length > 0) lines.push(`Simulation${sims.length > 1 ? 's' : ''} in the file, not imported: ${quoted(sims)}.`);
   for (const note of losses.defaulted) lines.push(note);
   for (const o of losses.overrides ?? []) {
-    lines.push(`Mass/CG override on “${o.name}” kept: ${(o.targetMassKg * 1000).toFixed(1)} g with CG at ${(o.targetCgM * 1000).toFixed(1)} mm from the nose, realised as a ${(o.addedMassKg * 1000).toFixed(1)} g point mass at ${(o.atM * 1000).toFixed(1)} mm.`);
+    const parts: string[] = [];
+    if (o.targetMassKg !== undefined) parts.push(`mass ${(o.targetMassKg * 1000).toFixed(1)} g`);
+    if (o.targetCgM !== undefined) parts.push(`CG ${(o.targetCgM * 1000).toFixed(1)} mm from its front`);
+    lines.push(`Measured override on “${o.name}” kept (${parts.join(', ')}).`);
   }
   return lines;
 }

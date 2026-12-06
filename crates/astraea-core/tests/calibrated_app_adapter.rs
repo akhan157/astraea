@@ -27,7 +27,7 @@ fn vc(id: &str, component: Component) -> VehicleComponent {
 }
 
 fn synthetic_1() -> Vehicle {
-    Vehicle {
+    Vehicle { measured: Vec::new(),
         components: vec![
             vc(
                 "s1-nose",
