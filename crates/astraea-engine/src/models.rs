@@ -2762,6 +2762,7 @@ mod dto_tests {
                 leading_edge_radius: None,
                 tip_radius: None,
                 deploy_role: None,
+                part: None,
             }],
             surface_finish: None,
             force_turbulent_flow: None,
@@ -2952,4 +2953,28 @@ mod dto_tests {
         assert!((got - 1000.0 / 0.3048).abs() < 1e-9, "station altitude must be feet, got {got}");
     }
 
+}
+
+#[cfg(test)]
+mod internal_part_tests {
+    use super::*;
+
+    fn part(json: serde_json::Value) -> FrontendComponent {
+        serde_json::from_value(json).unwrap()
+    }
+
+    #[test]
+    fn annular_parts_take_material_mass_and_cords_their_declared_mass() {
+        let ring = part(serde_json::json!({"id":"cr","name":"CR","type":"internal","part":"centeringring","materialId":"plywood","length":0.01,"outerDiameter":0.1,"innerDiameter":0.05,"axialOffset":0.2}));
+        let (m, l, off) = internal_part_mass(&ring).unwrap();
+        let rho = astraea_core::mass::material_density("plywood").unwrap();
+        assert!((m - rho * std::f64::consts::PI / 4.0 * (0.01 - 0.0025) * 0.01).abs() < 1e-12);
+        assert_eq!((l, off), (0.01, Some(0.2)));
+        let cord = part(serde_json::json!({"id":"sc","name":"Cord","type":"internal","part":"shockcord","length":0.05,"mass":0.108,"axialOffset":0.1}));
+        assert_eq!(internal_part_mass(&cord).unwrap().0, 0.108);
+        let bad = part(serde_json::json!({"id":"b","name":"B","type":"internal","part":"innertube","length":0.1,"outerDiameter":0.05,"innerDiameter":0.06,"axialOffset":0.0}));
+        assert!(internal_part_mass(&bad).is_err());
+        let unknown = part(serde_json::json!({"id":"u","name":"U","type":"internal","part":"sleeve","length":0.1,"axialOffset":0.0}));
+        assert!(internal_part_mass(&unknown).is_err());
+    }
 }
