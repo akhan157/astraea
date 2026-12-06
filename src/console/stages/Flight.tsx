@@ -17,6 +17,7 @@ import { WithDock, StageHeader } from './common';
 import type { Design, WSView } from '../store';
 import { FlightPose, FlightTimeline } from './FlightTimeline';
 import { WeatherPanel } from './WeatherPanel';
+import { TradeStudyPanel } from './TradeStudy';
 import { useProjectStore } from '../../state/project';
 import { useSessionStore } from '../../state/session';
 import { useAnalysisStore } from '../../state/analysis';
@@ -153,7 +154,7 @@ export function FlightStage() {
           body={s.native ? 'Run the simulation to see the events, the result summary and every check.' : 'The flight run needs the Astraea engine, and this browser cannot run it (it needs WebAssembly and Web Workers). There is no substitute engine.'}
           action={<Button primary disabled={!s.native || !runPreflight().runnable || s.running} onClick={() => void s.run()}>{airframeDraftPending() ? 'Apply staged edits and run' : 'Run simulation'}</Button>}
         />
-        } tabs={[{ id: 'weather', label: 'Weather', body: <WeatherPanel /> }, { id: 'mc', label: 'Monte Carlo', body: <MonteCarlo /> }]} />
+        } tabs={[{ id: 'weather', label: 'Weather', body: <WeatherPanel /> }, { id: 'mc', label: 'Monte Carlo', body: <MonteCarlo /> }, { id: 'trade', label: 'Trade study', body: <TradeStudyPanel /> }]} />
       </div>
     );
   }
@@ -183,6 +184,7 @@ export function FlightStage() {
           { id: 'events', label: 'Events', body: <Events run={run} /> },
           { id: 'mc', label: 'Monte Carlo', body: <MonteCarlo /> },
           { id: 'weather', label: 'Weather', body: <WeatherPanel /> },
+          { id: 'trade', label: 'Trade study', body: <TradeStudyPanel /> },
           { id: 'summary', label: 'Results', body: <ResultsTable run={run} /> },
         ]} />
     </div>

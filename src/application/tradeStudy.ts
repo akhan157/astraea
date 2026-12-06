@@ -1,0 +1,193 @@
+/**
+ * Fast iterative trade studies (collegiate 1.0 M3). Every point is a real
+ * engine evaluation: the Rust 6-DOF flight summary plus the native stability
+ * breakdown, through an injected engine so the logic is testable against the
+ * WASM bytes. Nothing here changes the project; a chosen result is applied by
+ * the caller as one undoable edit.
+ */
+import type { MassComponent, RocketVehicle, TrapezoidFinSetComponent, EllipticalFinSetComponent } from '../core/types';
+import type { MotorSpec } from '../propulsion/motorDatabase';
+import type { SixDofOptions, SixDofSimulationResult } from '../sim/sixDofSimulator';
+import type { StabilityBreakdown } from '../console/data/contract';
+import { liftoffStability } from '../console/data/liftoffStability';
+import { assessMounts, reasonMotorExcluded } from './caseResolver';
+import { computeEllipticalFinFlutter, computeTrapezoidFinFlutter } from '../aero/finFlutter';
+
+export interface TradeEngine {
+  preview(vehicle: RocketVehicle, motor: MotorSpec, options: SixDofOptions): Promise<SixDofSimulationResult>;
+  stability(vehicle: RocketVehicle): Promise<StabilityBreakdown>;
+}
+
+export interface DesignMetrics {
+  apogeeM: number;
+  railExitMps: number;
+  marginCal: number;
+  maxMach: number;
+  maxSpeedMps: number;
+  driftM: number;
+  landingSpeedMps: number;
+  /** Fin flutter margin vs peak speed, percent ((flutter - peak) / peak); NaN when no fins. */
+  flutterMarginPct: number;
+  liftoffMassKg: number;
+}
+
+export interface TradePoint { x: number; metrics: DesignMetrics | null; error?: string }
+
+export async function evaluateDesign(engine: TradeEngine, vehicle: RocketVehicle, motor: MotorSpec, options: SixDofOptions, shearPa?: number): Promise<DesignMetrics> {
+  const [flight, stab] = await Promise.all([engine.preview(vehicle, motor, options), engine.stability(vehicle)]);
+  const liftoff = liftoffStability(stab, vehicle, motor);
+  const fin = vehicle.components.find((c): c is TrapezoidFinSetComponent | EllipticalFinSetComponent => c.type === 'trapezoidfinset' || c.type === 'ellipticalfinset');
+  let flutterMarginPct = NaN;
+  if (fin) {
+    try {
+      const f = fin.type === 'trapezoidfinset' ? computeTrapezoidFinFlutter(fin, shearPa) : computeEllipticalFinFlutter(fin, shearPa);
+      if (Number.isFinite(f.flutterVelocity) && flight.maxVelocity > 0) flutterMarginPct = ((f.flutterVelocity - flight.maxVelocity) / flight.maxVelocity) * 100;
+    } catch { /* no flutter estimate for this fin */ }
+  }
+  return {
+    apogeeM: flight.apogeeAltitude,
+    railExitMps: flight.railExitVelocity,
+    marginCal: liftoff.margin.value,
+    maxMach: flight.maxMach,
+    maxSpeedMps: flight.maxVelocity,
+    driftM: flight.landingDistance,
+    landingSpeedMps: flight.landingVelocity,
+    flutterMarginPct,
+    liftoffMassKg: stab.totalMass.value + motor.totalMass,
+  };
+}
+
+/* ───────────── parameters ───────────── */
+
+export type SweepParam = 'ballastKg' | 'finSpanM' | 'finRootChordM' | 'mainDeployM';
+
+export const SWEEP_LABELS: Record<SweepParam, { label: string; unit: string }> = {
+  ballastKg: { label: 'Nose ballast', unit: 'kg' },
+  finSpanM: { label: 'Fin span', unit: 'm' },
+  finRootChordM: { label: 'Fin root chord', unit: 'm' },
+  mainDeployM: { label: 'Main deploy altitude', unit: 'm' },
+};
+
+export const TRADE_BALLAST_ID = 'trade-ballast';
+
+/** The design with one parameter set. Ballast is a point mass at the front of the first body tube. */
+export function applyParam(vehicle: RocketVehicle, options: SixDofOptions, param: SweepParam, value: number): { vehicle: RocketVehicle; options: SixDofOptions } {
+  if (param === 'mainDeployM') return { vehicle, options: { ...options, mainDeployAltitudeAGL: value } };
+  if (param === 'ballastKg') {
+    const rest = vehicle.components.filter((c) => c.id !== TRADE_BALLAST_ID);
+    if (!(value > 0)) return { vehicle: { ...vehicle, components: rest }, options };
+    const tube = rest.findIndex((c) => c.type === 'bodytube');
+    if (tube < 0) throw new Error('Ballast needs a body tube to sit in.');
+    const ballast: MassComponent = { id: TRADE_BALLAST_ID, name: 'Nose ballast', type: 'masscomponent', mass: value, length: 0.02, axialOffset: 0, materialId: 'aluminum' };
+    return { vehicle: { ...vehicle, components: [...rest.slice(0, tube + 1), ballast, ...rest.slice(tube + 1)] }, options };
+  }
+  const i = vehicle.components.findIndex((c) => c.type === 'trapezoidfinset' || c.type === 'ellipticalfinset');
+  if (i < 0) throw new Error('No trapezoidal or elliptical fin set to change.');
+  const field = param === 'finSpanM' ? 'span' : 'rootChord';
+  const components = vehicle.components.map((c, k) => (k === i ? { ...c, [field]: value } as typeof c : c));
+  return { vehicle: { ...vehicle, components }, options };
+}
+
+/** Current value of a parameter on the design. */
+export function paramValue(vehicle: RocketVehicle, options: SixDofOptions, param: SweepParam): number {
+  if (param === 'mainDeployM') return options.mainDeployAltitudeAGL ?? 300;
+  if (param === 'ballastKg') return vehicle.components.find((c) => c.id === TRADE_BALLAST_ID)?.type === 'masscomponent' ? (vehicle.components.find((c) => c.id === TRADE_BALLAST_ID) as MassComponent).mass : 0;
+  const fin = vehicle.components.find((c): c is TrapezoidFinSetComponent | EllipticalFinSetComponent => c.type === 'trapezoidfinset' || c.type === 'ellipticalfinset');
+  if (!fin) return NaN;
+  return param === 'finSpanM' ? fin.span : fin.rootChord;
+}
+
+export function linspace(lo: number, hi: number, n: number): number[] {
+  if (n <= 1) return [lo];
+  return Array.from({ length: n }, (_, i) => lo + ((hi - lo) * i) / (n - 1));
+}
+
+export async function sweep(engine: TradeEngine, vehicle: RocketVehicle, motor: MotorSpec, options: SixDofOptions, param: SweepParam, values: readonly number[], shearPa?: number): Promise<TradePoint[]> {
+  return Promise.all(values.map(async (x) => {
+    try {
+      const d = applyParam(vehicle, options, param, x);
+      return { x, metrics: await evaluateDesign(engine, d.vehicle, motor, d.options, shearPa) };
+    } catch (err) {
+      return { x, metrics: null, error: err instanceof Error ? err.message : String(err) };
+    }
+  }));
+}
+
+export interface SolveResult {
+  ok: boolean;
+  value: number;
+  metrics: DesignMetrics | null;
+  iterations: number;
+  message: string;
+}
+
+/**
+ * Bisection for the parameter value that gives a target apogee within `tolM`.
+ * The bracket [lo, hi] must straddle the target (apogee is monotone in ballast
+ * and fin size over a sensible range); otherwise it says which end falls short.
+ */
+export async function solveForApogee(engine: TradeEngine, vehicle: RocketVehicle, motor: MotorSpec, options: SixDofOptions, param: SweepParam, targetM: number, lo: number, hi: number, tolM = 1, maxIter = 30): Promise<SolveResult> {
+  const at = async (x: number) => { const d = applyParam(vehicle, options, param, x); return evaluateDesign(engine, d.vehicle, motor, d.options); };
+  let a = lo, b = hi;
+  let fa = await at(a), fb = await at(b);
+  const ga = fa.apogeeM - targetM, gb = fb.apogeeM - targetM;
+  if (Math.abs(ga) <= tolM) return { ok: true, value: a, metrics: fa, iterations: 0, message: 'Target met at the lower bound.' };
+  if (Math.abs(gb) <= tolM) return { ok: true, value: b, metrics: fb, iterations: 0, message: 'Target met at the upper bound.' };
+  if (Math.sign(ga) === Math.sign(gb)) {
+    return { ok: false, value: NaN, metrics: null, iterations: 0, message: `The range ${lo}–${hi} gives ${fa.apogeeM.toFixed(0)}–${fb.apogeeM.toFixed(0)} m, which does not reach ${targetM.toFixed(0)} m. Widen the range${ga > 0 && gb > 0 ? ' upward (more mass or drag)' : ga < 0 && gb < 0 ? ' downward, or choose a bigger motor' : ''}.` };
+  }
+  for (let i = 1; i <= maxIter; i++) {
+    const m = (a + b) / 2;
+    const fm = await at(m);
+    const gm = fm.apogeeM - targetM;
+    if (Math.abs(gm) <= tolM || Math.abs(b - a) < 1e-6) return { ok: true, value: m, metrics: fm, iterations: i, message: `Converged in ${i} engine runs.` };
+    if (Math.sign(gm) === Math.sign(fa.apogeeM - targetM)) { a = m; fa = fm; } else { b = m; fb = fm; }
+  }
+  return { ok: false, value: (a + b) / 2, metrics: null, iterations: maxIter, message: 'Did not converge within the iteration limit.' };
+}
+
+/* ───────────── motor trade-off finder ───────────── */
+
+export interface MotorTargets { apogeeM?: number; railExitMinMps?: number; marginMinCal?: number; marginMaxCal?: number }
+
+export interface MotorRow {
+  motor: MotorSpec;
+  metrics: DesignMetrics | null;
+  /** Why the motor cannot fly this airframe or fails a target; empty when it meets every target. */
+  issues: string[];
+  /** |apogee − target| / target, for ranking (Infinity when unknown). */
+  apogeeError: number;
+}
+
+export async function rankMotors(engine: TradeEngine, vehicle: RocketVehicle, options: SixDofOptions, motors: readonly MotorSpec[], targets: MotorTargets, shearPa?: number): Promise<MotorRow[]> {
+  const mounts = assessMounts(vehicle);
+  const rows = await Promise.all(motors.map(async (motor): Promise<MotorRow> => {
+    const excluded = reasonMotorExcluded(mounts, motor);
+    if (excluded) return { motor, metrics: null, issues: [excluded], apogeeError: Infinity };
+    try {
+      const m = await evaluateDesign(engine, vehicle, motor, options, shearPa);
+      const issues: string[] = [];
+      if (targets.railExitMinMps !== undefined && !(m.railExitMps >= targets.railExitMinMps)) issues.push(`rail exit ${m.railExitMps.toFixed(1)} m/s < ${targets.railExitMinMps.toFixed(1)}`);
+      if (targets.marginMinCal !== undefined && !(m.marginCal >= targets.marginMinCal)) issues.push(`margin ${m.marginCal.toFixed(2)} cal < ${targets.marginMinCal}`);
+      if (targets.marginMaxCal !== undefined && m.marginCal > targets.marginMaxCal) issues.push(`margin ${m.marginCal.toFixed(2)} cal > ${targets.marginMaxCal}`);
+      const apogeeError = targets.apogeeM !== undefined && targets.apogeeM > 0 ? Math.abs(m.apogeeM - targets.apogeeM) / targets.apogeeM : 0;
+      return { motor, metrics: m, issues, apogeeError };
+    } catch (err) {
+      return { motor, metrics: null, issues: [err instanceof Error ? err.message : String(err)], apogeeError: Infinity };
+    }
+  }));
+  return rows.sort((x, y) => (x.issues.length === 0 ? 0 : 1) - (y.issues.length === 0 ? 0 : 1) || x.apogeeError - y.apogeeError);
+}
+
+/* ───────────── variant comparison ───────────── */
+
+export interface MetricDelta { key: keyof DesignMetrics; label: string; unit: string; a: number; b: number; delta: number }
+
+const METRIC_LABELS: Array<[keyof DesignMetrics, string, string]> = [
+  ['apogeeM', 'Apogee', 'm'], ['maxSpeedMps', 'Max speed', 'm/s'], ['maxMach', 'Max Mach', ''], ['railExitMps', 'Rail exit speed', 'm/s'],
+  ['marginCal', 'Liftoff margin', 'cal'], ['flutterMarginPct', 'Flutter margin', '%'], ['driftM', 'Drift', 'm'], ['landingSpeedMps', 'Landing speed', 'm/s'], ['liftoffMassKg', 'Liftoff mass', 'kg'],
+];
+
+export function compareMetrics(a: DesignMetrics, b: DesignMetrics): MetricDelta[] {
+  return METRIC_LABELS.map(([key, label, unit]) => ({ key, label, unit, a: a[key], b: b[key], delta: b[key] - a[key] }));
+}
