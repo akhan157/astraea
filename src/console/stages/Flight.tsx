@@ -1,4 +1,4 @@
-import { expectedErrorLine } from '../data/expectedError';
+import { calibratedApogeeInterval, expectedErrorLine } from '../data/expectedError';
 import { useMemo, type ReactNode } from 'react';
 import { Activity, ChevronDown } from 'lucide-react';
 import { runName, useWS } from '../store';
@@ -312,6 +312,7 @@ function DispersionBands({ d, eligible, waiver }: { d: NonNullable<WSView['mc']>
   const contain = padContainment(eligible, waiver);
   return (
     <div data-dispersion-bands className="space-y-2">
+      {apogee && <p className="text-[11px]" style={{ color: C.dim }}>Input dispersion only (the σ above). For model + input error on the nominal run, use the calibrated 90 % interval in the results panel.</p>}
       {apogee && (
         <div className="grid grid-cols-3 gap-3">
           <Stat label="Apogee P10"><ValueUnit value={apogee.p10} kind="dist" /></Stat>
@@ -568,6 +569,7 @@ export function FlightInspector() {
             <Stat label="Apogee"><ResultValue r={run.summary.apogee} size="lg" label="Apogee" /></Stat>
             <Stat label="Max Mach"><ResultValue r={run.summary.maxMach} size="lg" label="Max Mach" /></Stat>
             <div className="col-span-2 -mt-2 text-[10.5px] leading-snug" style={{ color: C.muted }}>{expectedErrorLine(run)}</div>
+            {calibratedApogeeInterval(run) && <div data-calibrated-interval className="col-span-2 -mt-1 text-[10.5px] leading-snug" style={{ color: C.muted }}>{calibratedApogeeInterval(run)!.text}</div>}
             <Stat label="Rail exit"><ResultValue r={run.summary.railExitSpeed} label="Rail exit speed" /></Stat>
             <Stat label="Drift"><ResultValue r={run.summary.drift} label="Drift" /></Stat>
           </div>

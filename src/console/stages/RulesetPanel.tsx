@@ -14,7 +14,7 @@ import { Button } from '../kit/Fields';
 import { RULESETS, evaluateRuleset, recoverySections, rulesetOf, type RuleCheck, type RulesetId } from '../../application/rulesets';
 import { verificationReportHtml, verificationReportMarkdown, type ReportInputs } from '../../application/verificationReport';
 import { apogeeBand, landingSpeedBand, padContainment } from '../../application/dispersionStats';
-import { expectedErrorLine } from '../data/expectedError';
+import { calibratedApogeeInterval, expectedErrorLine } from '../data/expectedError';
 import { downloadText, projectFileName } from '../../io/files';
 import { flightWindSource, flightWindTable } from '../../application/flightWind';
 import type { Dispersion } from '../data/contract';
@@ -85,7 +85,7 @@ export function buildReportInputs(d: ReturnType<typeof useVerificationData>): Re
       sigmas: Object.fromEntries(Object.entries(ens).filter(([k, v]) => k.endsWith('Sigma') || k.endsWith('SigmaM') ? typeof v === 'number' && v > 0 : false)) as Record<string, number>,
     } } : {}),
     windModel: table ? `layered ${flightWindSource(snapshots)} profile, ${table.length} layers` : `surface ${s.design.options.windSpeedSurface} m/s from ${s.design.options.windAzimuthDeg}° with power-law shear`,
-    uncertaintyLine: run ? expectedErrorLine(run) : undefined,
+    uncertaintyLine: run ? [expectedErrorLine(run), calibratedApogeeInterval(run)?.text].filter(Boolean).join('; ') : undefined,
     provenance: { inputKey: run?.inputKey, engine: run?.engineIdentity ? `${run.engineIdentity.kind}${run.engineIdentity.sha256 ? ` sha256 ${run.engineIdentity.sha256.slice(0, 16)}…` : ''}` : undefined, runAt: run ? new Date(run.at).toISOString() : undefined },
   };
 }

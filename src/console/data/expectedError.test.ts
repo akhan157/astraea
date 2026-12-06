@@ -32,3 +32,20 @@ describe('recorded flight error line', () => {
   it('withholds for an applied calibration even with explicit built-up drag', () => { const r = flight(); r.dragCalibration = {} as NonNullable<FlightRun['dragCalibration']>; expect(expectedErrorLine(r)).toBe('No error band: drag calibration applied.'); });
   it('retains the band without a nozzle exit', () => expect(expectedErrorLine(flight())).toBe(line('subsonic')));
 });
+
+describe('calibrated apogee interval (collegiate 1.0 Track 2)', () => {
+  it('maps the conformal residual quantiles to a measured-apogee range around the prediction', async () => {
+    const { calibratedApogeeInterval } = await import('./expectedError');
+    const { predictionInterval } = await import('./predictionInterval.generated');
+    const i = calibratedApogeeInterval(flight(0.5))!;
+    expect(i.loM).toBeCloseTo(2000 / (1 + predictionInterval.q95Pct / 100), 9);
+    expect(i.hiM).toBeCloseTo(2000 / (1 + predictionInterval.q05Pct / 100), 9);
+    expect(i.loM).toBeLessThan(2000);
+    expect(i.hiM).toBeGreaterThan(2000);
+    expect(i.text).toMatch(/90 % interval .* development data/);
+    // The interval is withheld wherever the error band is (here: a calibration-free legacy run).
+    expect(calibratedApogeeInterval({ ...flight(0.5), physicsOptions: {} } as unknown as FlightRun)).toBeNull();
+    // Declared method meets the 1.0 coverage target airframe-weighted (development data).
+    expect(predictionInterval.looCoverageAirframeWeighted).toBeGreaterThanOrEqual(0.8);
+  });
+});
