@@ -72,3 +72,15 @@ breadth count), flown three times.
 - Time to apogee and main descent rate: signed differences reported; no pass bar.
 - Rail-exit speed and stability margin: no measurement exists in these files;
   reported as numerically/wind-tunnel verified only.
+
+## Amendment 1 (2026-12-05, before any prediction was recorded or any outcome opened)
+
+The first prediction attempt refused every design: the importer did not accept
+internal parts placed inside a **nose cone** (these designs put the nose
+shoulder coupler, a bulkhead and a payload mass under the nose cone, which
+OpenRocket allows). The refusal is recorded here as a finding of the frozen
+importer. Because no outcome has been opened and no prediction was recorded,
+the importer is fixed generally (internal parts under nose cones and
+transitions are seated from their own parent, like parts in a body tube) and
+the predictions are then run once. The fix is covered by a unit test on a
+self-authored file, not tuned on these designs. No other input changes.
