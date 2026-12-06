@@ -1,0 +1,47 @@
+# Collegiate 1.0: re-baselined roadmap and tracker (2026-12-05)
+
+Branch `collegiate-1.0`, based on `accuracy/coverage-10pct` at `b27accb`.
+Nothing is pushed, merged, tagged, released or deployed.
+
+**Product goal.** The fastest, easiest, most trustworthy iterative rocket
+engineering workstation for collegiate teams and high-power flyers:
+OpenRocket-speed visual design, RocketPy-class layered-wind 6-DOF and real
+Monte Carlo dispersion, built-up aero with honest validation, in one
+zero-install browser/desktop app. No team data dependency.
+
+Guardrails kept: one engine (Rust → WASM for both browser and desktop; TS
+physics are oracles), fail-closed, no gate weakened, sealed outcomes before
+predictions, numerical/tunnel verification kept separate from flight validation.
+
+## Tracker
+
+| Item | Status | Evidence |
+|---|---|---|
+| **M0** One default aero model; research toggles behind an opt-in | Done | `eae62f8`; palette "Show research model options"; tests in `accuracyBundle.test.tsx`, `flightLayout.test.tsx` |
+| M0 Public story consistent (README, site, accuracy, road-to-1.0) | Done | this branch's docs commit |
+| **M1** Internal parts (inner tube, coupler, ring, bulkhead, engine block, cord, streamer, nose shoulder) in model, views, mass, .ork in/out | Done | `cc60fef`, `5b5a29c`, `3b68dc1`; `orkCollegiate.test.ts`; engine `internal_part_mass` |
+| M1 Absolute/middle/bottom seats for every part | Done | `cc60fef` |
+| M1 Motor matched to catalog; inner-tube bore check | Done | `motorMatch.ts`; unresolved motors named in the import note |
+| **M2** Layered wind in the Rust 6-DOF (forecast/CSV profile) | Done | `5ad3114`; `wind_profile_tests`; `flightWind.test.ts` (WASM) |
+| M2 Engineering dispersions (wind speed, drag Cd, dry mass, chute Cd, main deploy) | Done | `monte_carlo.rs` `engineering_dispersion_tests`; old ensembles replay bit for bit |
+| M2 Waiver boundary, P50/P90/P99 from pad, apogee/landing bands | Done | Flight → Monte Carlo |
+| M2 Drogue deployment delay dispersion | **Not done** | engine has no drogue delay input |
+| **M3** Motor trade-off finder | Done (catalog-limited) | ranks the project catalog; ThrustCurve import is manual in Motor |
+| M3 Sweeps + solve ballast for target apogee | Done | `tradeStudy.test.ts` (WASM, ±1 m) |
+| M3 Design A vs B with overlaid altitude + delta table | Done (session-scoped) | Flight → Trade study |
+| **M4** Ruleset presets with cited thresholds | Done | `rulesets.ts`; confirm against current handbooks |
+| M4 Per-section recovery mass and kinetic energy | Done | Verify → Requirements |
+| M4 PDR/FRR summary export | Done | HTML + Markdown |
+| **T2** Quarantined public blind cohort | **Partial**: 1 vehicle, 3 flights | B1: median +4.1 %, 2/3 in interval (`RESULTS-B1`) |
+| T2 Calibrated uncertainty | Done | 90 % LOAO-conformal interval, 88.8 % airframe coverage (`RESULTS-T2`) |
+| T2 R6 transonic physics | **Not started** (plan only) | `R6-TRANSONIC-PLAN.md` |
+| T2 Mach ≥ 2.5 boundary documented | Done | accuracy.md |
+
+## Remaining to call 1.0
+
+1. Blind breadth: 5 more independent vehicles from ≥ 1 more source (public
+   archives first; the B1 harvest script generalises).
+2. R6 surrogate per the plan, or an explicit transonic scope limit.
+3. Descent-rate bias (B1: under-predicted 0.9–1.9 m/s on all three flights).
+4. Owner actions: macOS hardware acceptance, code signing, real-feed updater,
+   merge/push/deploy.
