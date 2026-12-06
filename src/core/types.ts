@@ -45,7 +45,8 @@ export type ComponentType =
   | 'ellipticalfinset'
   | 'freeformfinset'
   | 'masscomponent'
-  | 'parachute';
+  | 'parachute'
+  | 'internal';
 
 export interface BaseComponent {
   id: string;
@@ -210,6 +211,44 @@ export interface ParachuteComponent extends BaseComponent {
   deployRole?: ParachuteDeployRole;
 }
 
+/** Internal structural parts (OpenRocket inner components). */
+export const INTERNAL_PART_KINDS = ['innertube', 'tubecoupler', 'centeringring', 'bulkhead', 'engineblock', 'shockcord', 'streamer'] as const;
+export type InternalPartKind = (typeof INTERNAL_PART_KINDS)[number];
+
+/** Plain names for the internal part kinds. */
+export const INTERNAL_PART_LABELS: Readonly<Record<InternalPartKind, string>> = {
+  innertube: 'Inner tube',
+  tubecoupler: 'Tube coupler',
+  centeringring: 'Centering ring',
+  bulkhead: 'Bulkhead',
+  engineblock: 'Engine block',
+  shockcord: 'Shock cord',
+  streamer: 'Streamer',
+};
+
+/**
+ * An internal structural part: mass and position only, never aerodynamics.
+ * Annular parts (inner tube, coupler, centering ring, bulkhead, engine block)
+ * get their mass from the material and the annulus `outerDiameter`,
+ * `innerDiameter`, `length` in the engine; shock cords and streamers carry a
+ * declared `mass`. Placed like mass components: `axialOffset` from the front
+ * of the last body tube before it.
+ */
+export interface InternalComponent extends BaseComponent {
+  type: 'internal';
+  part: InternalPartKind;
+  length: number;          // meters (cord/streamer: packed length)
+  outerDiameter?: number;  // meters (annular parts)
+  innerDiameter?: number;  // meters (annular parts; bulkhead 0)
+  mass?: number;           // kg (shock cord, streamer)
+  axialOffset: number;     // meters from parent body tube front
+  /** The OpenRocket motor mount flag on an inner tube: its bore limits the motor diameter. */
+  isMotorMount?: boolean;
+  /** Streamer drag coefficient and strip size, kept from the file for reference. */
+  stripLengthM?: number;
+  stripWidthM?: number;
+}
+
 /** Deployment event a parachute is bound to (see ParachuteComponent.deployRole). */
 export type ParachuteDeployRole = 'drogue' | 'main';
 
@@ -221,7 +260,8 @@ export type RocketComponent =
   | EllipticalFinSetComponent
   | FreeformFinSetComponent
   | MassComponent
-  | ParachuteComponent;
+  | ParachuteComponent
+  | InternalComponent;
 
 /**
  * Surface finishes the calibrated drag method knows, from smoothest to

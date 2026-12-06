@@ -50,6 +50,11 @@ export function Drawing2D({ vehicle, aeroModel, selectedId, onPick }: { vehicle:
       const dn = pts.map(([x, y]) => `${X(p.start + x)},${cy + R(r0 + y)}`).join(' ');
       return <g key={c.id} onClick={() => onPick(c.id)} style={{ cursor: 'pointer' }}><polygon points={up} fill={common.fill} stroke={common.stroke} strokeWidth={1.25} /><polygon points={dn} fill={common.fill} stroke={common.stroke} strokeWidth={1.25} /></g>;
     }
+    if (c.type === 'internal') {
+      // Section view: internal structure is drawn dashed inside the airframe.
+      const od = c.outerDiameter ?? lay.radiusAt(p.start + 0.001) * 1.2;
+      return <rect {...common} data-internal-part={c.part} strokeDasharray="3 2" strokeWidth={1} x={X(p.start)} y={cy - R(od / 2)} width={Math.max(1, R(c.length))} height={R(od)} />;
+    }
     return null;
   });
 

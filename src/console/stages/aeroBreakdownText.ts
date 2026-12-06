@@ -1,7 +1,7 @@
 import type { StabilityRow } from '../data/contract';
 
 /** Part types the engine never models as a lifting surface; their rows are secondary. */
-export const NON_LIFTING_TYPES: ReadonlySet<string> = new Set(['bodytube', 'parachute', 'masscomponent']);
+export const NON_LIFTING_TYPES: ReadonlySet<string> = new Set(['bodytube', 'parachute', 'masscomponent', 'internal']);
 
 /** Quiet-group divider above the secondary rows. */
 export const NON_LIFTING_DIVIDER = 'Not lifting surfaces';

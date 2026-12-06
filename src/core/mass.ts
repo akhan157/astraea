@@ -459,6 +459,24 @@ export function aggregateVehicleMass(vehicle: RocketVehicle): VehicleMassRollup 
         break;
       }
 
+      case 'internal': {
+        // Oracle of the engine's internal_part_mass: annular parts from the material, cord/streamer declared.
+        length = comp.length;
+        requireFinitePositive(length, `internal part '${comp.id}' length`);
+        if (comp.massOverride !== undefined) mass = comp.massOverride;
+        else if (comp.part === 'shockcord' || comp.part === 'streamer') mass = comp.mass ?? NaN;
+        else {
+          const od = comp.outerDiameter ?? NaN;
+          const id = comp.part === 'bulkhead' ? (comp.innerDiameter ?? 0) : (comp.innerDiameter ?? NaN);
+          if (!(od > 0 && id >= 0 && id < od)) throw new Error(`vehicle geometry: internal part '${comp.id}' needs 0 <= innerDiameter < outerDiameter`);
+          mass = material.density * Math.PI / 4 * (od * od - id * id) * length;
+        }
+        requireFinitePositive(mass, `internal part '${comp.id}' mass`);
+        localCG = length / 2;
+        axialStart = lastBodyTubeStart + axialOffsetOf(comp, comp.id);
+        break;
+      }
+
       default: {
         throw new Error(`vehicle geometry: unknown component type '${String(rawKind)}' (id '${String(rawId)}')`);
       }

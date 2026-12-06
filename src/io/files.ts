@@ -8,6 +8,7 @@
  * pop up modal dialogs.
  */
 
+import { matchCatalogMotor } from '../propulsion/motorMatch';
 import type { RocketVehicle } from '../core/types';
 import { CERTIFIED_MOTORS, type MotorSpec } from '../propulsion/motorDatabase';
 import {
@@ -254,6 +255,11 @@ export interface VehicleImport {
   /** Motor designations the file assigns but the import did not apply (geometry formats). */
   fileMotors: string[];
   /**
+   * Catalog motor matched to the motor the file assigns to the first (bottom)
+   * stage, when exactly one matches. The importer selects it.
+   */
+  matchedMotor?: { id: string; designation: string; fileDesignation: string };
+  /**
    * Whether the file itself chose the project's motor. False for geometry
    * formats (the open design keeps its motor) and for a project document
    * that names none (the reader's default motor is used).
@@ -331,11 +337,14 @@ export async function importVehicleFile(file: File): Promise<VehicleImport> {
           stagingNotes.push(`Stages merged into one airframe: the upper-stage motor${missing.length > 1 ? 's' : ''} ${missing.join(', ')} ${missing.length > 1 ? 'are' : 'is'} not in the motor catalog.`);
         }
       }
+      const bottom = stages.at(-1)?.motor ?? stages.find((st) => st.motor)?.motor;
+      const matched = bottom ? matchCatalogMotor(bottom.manufacturer, bottom.designation, CERTIFIED_MOTORS) : null;
       return {
         vehicle,
         motors: [],
+        ...(matched && bottom ? { matchedMotor: { id: matched.id, designation: matched.designation, fileDesignation: [bottom.manufacturer, bottom.designation].filter(Boolean).join(' ') } } : {}),
         warnings: [
-          'Geometry only: parts, dimensions, materials and mass overrides came in. Appearance (colours, decals) and ' +
+          'Parts, dimensions, materials, internal structure and mass overrides came in. Appearance (colours, decals) and ' +
             'simulation settings are never read from an .ork file.',
           ...stagingNotes,
           ...describeImportLosses(losses),

@@ -61,7 +61,7 @@ export const STAGES: { id: StageId; label: string; key: string }[] = [
 /** Plain names of part types, for History entries and menus. */
 export const PART_TYPE_LABEL: Record<ComponentType, string> = {
   nosecone: 'Nose cone', bodytube: 'Body tube', transition: 'Transition', trapezoidfinset: 'Trapezoidal fin set',
-  ellipticalfinset: 'Elliptical fin set', freeformfinset: 'Freeform fin set', masscomponent: 'Mass item', parachute: 'Parachute',
+  ellipticalfinset: 'Elliptical fin set', freeformfinset: 'Freeform fin set', masscomponent: 'Mass item', parachute: 'Parachute', internal: 'Internal part',
 };
 
 /** Starting templates offered in the rail, the palette and the Mission stage. */

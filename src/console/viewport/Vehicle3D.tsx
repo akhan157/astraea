@@ -298,6 +298,11 @@ export function VehicleModel({ vehicle, layout, motor, look = {}, cg, cp, onPick
         if (c.type === 'bodytube') return <mesh key={c.id} position={[0, Y((p.start + p.end) / 2), 0]} {...ev(c.id)}><cylinderGeometry args={[c.outerDiameter / 2, c.outerDiameter / 2, c.length, BODY_RADIAL_SEGMENTS, 1, true]} />{mat(c)}</mesh>;
         if (c.type === 'transition') return <mesh key={c.id} position={[0, Y((p.start + p.end) / 2), 0]} {...ev(c.id)}><cylinderGeometry args={[c.foreDiameter / 2, c.aftDiameter / 2, c.length, BODY_RADIAL_SEGMENTS, 1, true]} />{mat(c)}</mesh>;
         if (c.type === 'trapezoidfinset' || c.type === 'ellipticalfinset' || c.type === 'freeformfinset') return <Fins key={c.id} c={c} start={p.start} r={layout.radiusAt(p.start + 0.001)} Y={Y} ev={ev(c.id)}>{mat(c)}</Fins>;
+        if (c.type === 'internal') {
+          if (!look.xray && look.selected !== c.id && look.hovered !== c.id) return null;
+          const od = c.outerDiameter ?? layout.radiusAt(p.start) * 1.2;
+          return <mesh key={c.id} position={[0, Y(p.start + c.length / 2), 0]} {...ev(c.id)}><cylinderGeometry args={[od / 2, od / 2, Math.max(c.length, 0.003), 32, 1, (c.innerDiameter ?? 0) > 0]} /><meshBasicMaterial color={look.selected === c.id ? C.accent : C.s2} transparent opacity={0.5} depthWrite={false} side={THREE.DoubleSide} /></mesh>;
+        }
         if (c.type === 'parachute' || c.type === 'masscomponent') {
           if (!look.xray && look.selected !== c.id && look.hovered !== c.id) return null;
           const len = c.type === 'parachute' ? c.packedLengthM ?? 0.12 : c.length;

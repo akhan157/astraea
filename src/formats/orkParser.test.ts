@@ -66,16 +66,18 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
     zip.file('rocket.ork', xml);
     const { vehicle, losses } = await parseOrkFileWithReport(await zip.generateAsync({ type: 'uint8array' }));
     expect(vehicle.components.some((c) => c.name === 'Booster tube')).toBe(true);
+    // Collegiate 1.0 M1: inner tubes and centering rings are imported as internal parts; the lug is still dropped.
     expect(losses.skippedParts).toEqual([
-      { kind: 'innertube', name: 'Motor mount' },
-      { kind: 'centeringring', name: 'CR fore' },
       { kind: 'launchlug', name: 'Lug & guide' },
     ]);
+    const mount = vehicle.components.find((c) => c.name === 'Motor mount');
+    expect(mount).toMatchObject({ type: 'internal', part: 'innertube', isMotorMount: true });
+    expect(vehicle.components.find((c) => c.name === 'CR fore')).toMatchObject({ type: 'internal', part: 'centeringring' });
     expect(losses.mergedStages).toEqual(['Sustainer', 'Booster']);
     expect(losses.fileMotors).toEqual(['AeroTech H128W']);
     expect(losses.simulations).toEqual(['Windy day']);
     const lines = describeImportLosses(losses).join('\n');
-    expect(lines).toMatch(/Dropped parts \(no Astraea equivalent, so their mass is not counted\): inner tube “Motor mount”; centering ring “CR fore”; launch lug “Lug & guide”\./);
+    expect(lines).toMatch(/Dropped parts \(no Astraea equivalent, so their mass is not counted\): launch lug “Lug & guide”\./);
     expect(lines).toMatch(/Stages merged into one airframe: “Sustainer”, “Booster”\./);
     expect(lines).toMatch(/Motor named in the file, not applied: AeroTech H128W\./);
     expect(lines).toMatch(/Simulation in the file, not imported: “Windy day”\./);

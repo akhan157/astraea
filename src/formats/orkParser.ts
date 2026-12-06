@@ -21,6 +21,10 @@ import {
   NoseconeShape,
   FinCrossSection,
   STANDARD_MATERIALS,
+  INTERNAL_PART_KINDS,
+  INTERNAL_PART_LABELS,
+  type InternalComponent,
+  type InternalPartKind,
 } from '../core/types';
 import { decodeXmlText, emptyImportLosses, type ImportLosses } from './importLosses';
 import { aggregateVehicleMass } from '../core/mass';
@@ -68,35 +72,86 @@ function parseNum(val: unknown, fallback: number = 0): number {
   return fallback;
 }
 /**
- * Axial seat of a fin set as an offset from the parent tube's front. OpenRocket
- * writes `<axialoffset method="top|middle|bottom|absolute">`: the offset is
- * measured from the parent's top edge, its middle, or its bottom edge to the
- * fin set's own top / middle / bottom (the root chord). A bare element (older
- * files, Astraea's own exporter) means "top". `absolute` positions are
- * measured from the rocket's nose and are refused rather than guessed.
+ * Where the part being read sits. `length`/diameters describe the immediate
+ * parent (a body tube, or an inner tube holding nested parts); `frontAbs` is
+ * that parent's front station from the nose tip; `base` is the parent's front
+ * measured from the front of the body tube that hosts it (0 for a body tube),
+ * because Astraea places parts from the last body tube's front.
  */
+interface OrkParent {
+  length: number;
+  outerDiameter: number;
+  innerDiameter: number;
+  frontAbs: number;
+  base: number;
+  /** Largest inner-tube outer diameter seen in this host so far (centering ring `auto` bore). */
+  innerTubeOd?: number;
+}
+
+/**
+ * Axial seat of a part as an offset from its host body tube's front.
+ * OpenRocket writes `<axialoffset method="top|middle|bottom|absolute">` (older
+ * files `<position type="…">`): the offset is measured from the parent's top
+ * edge, its middle, or its bottom edge to the part's own top / middle /
+ * bottom, or (`absolute`) from the nose tip to the part's top. A bare element
+ * (Astraea's own exporter) means "top". `fallback` applies when the file
+ * carries no position at all.
+ */
+function seatOffset(
+  sub: Record<string, unknown>,
+  parent: OrkParent | undefined,
+  ownLength: number,
+  name: string,
+  what: string,
+  fallback: number,
+  losses?: ImportLosses,
+): number {
+  const raw = sub.axialoffset ?? sub.position;
+  if (raw === undefined) return fallback;
+  const rec = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : undefined;
+  const value = parseNum(rec ? rec['#text'] : raw, 0);
+  const method = String(rec?.['@_method'] ?? rec?.['@_type'] ?? 'top').toLowerCase();
+  const base = parent?.base ?? 0;
+  let at: number;
+  if (method === 'top') at = base + value;
+  else if (method === 'middle' || method === 'bottom' || method === 'absolute') {
+    if (!parent) {
+      throw new InvalidOrkFileError(`${what} '${name}' is positioned from the ${method === 'absolute' ? 'nose tip' : `${method} of its parent`}, but has no body-tube parent; import refused rather than guessing its seat.`);
+    }
+    if (method === 'absolute') at = base + (value - parent.frontAbs);
+    else at = base + (method === 'middle' ? (parent.length - ownLength) / 2 : parent.length - ownLength) + value;
+  } else {
+    throw new InvalidOrkFileError(`${what} '${name}' uses axial position method '${method}', which is not supported; import refused rather than guessing its seat.`);
+  }
+  if (at < -1e-6 && losses) losses.defaulted.push(`${what} “${name}” sits ${(-at * 1000).toFixed(1)} mm ahead of its host tube's front; placed at the tube front.`);
+  return Math.max(0, at);
+}
+
+/** Fin seat: absent position means the aft seat of the parent tube. */
 function finSeatOffset(
   sub: Record<string, unknown>,
-  parent: { length: number } | undefined,
+  parent: OrkParent | undefined,
   rootChord: number,
   name: string,
 ): number {
-  const raw = sub.axialoffset;
-  if (raw === undefined) {
-    return parent ? Math.max(0, parent.length - rootChord) : 0;
-  }
-  const rec = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : undefined;
-  const value = parseNum(rec ? rec['#text'] : raw, 0);
-  const method = String(rec?.['@_method'] ?? 'top').toLowerCase();
-  if (method === 'top') return Math.max(0, value);
-  if (method === 'middle' || method === 'bottom') {
-    if (!parent) {
-      throw new InvalidOrkFileError(`Fin set '${name}' is positioned from the ${method} of its parent, but has no body-tube parent; import refused rather than guessing its seat.`);
-    }
-    const base = method === 'middle' ? (parent.length - rootChord) / 2 : parent.length - rootChord;
-    return Math.max(0, base + value);
-  }
-  throw new InvalidOrkFileError(`Fin set '${name}' uses axial position method '${method}', which is not supported; import refused rather than guessing its seat.`);
+  return seatOffset(sub, parent, rootChord, name, 'Fin set', parent ? Math.max(0, parent.length - rootChord) : 0);
+}
+
+/** A radius element that may read `auto`; returns undefined for `auto` or absent. */
+function radiusOf(v: unknown): number | undefined {
+  if (v === undefined) return undefined;
+  const text = typeof v === 'object' && v !== null ? (v as Record<string, unknown>)['#text'] : v;
+  if (typeof text === 'string' && text.trim().toLowerCase().startsWith('auto')) return undefined;
+  const n = parseNum(text, Number.NaN);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+/** The file's own material density (`<material density="…">`), when present. */
+function fileDensity(sub: Record<string, unknown>): number | undefined {
+  const raw = sub.material as Record<string, unknown> | string | undefined;
+  if (!raw || typeof raw !== 'object') return undefined;
+  const d = parseNum(raw['@_density'], Number.NaN);
+  return Number.isFinite(d) && d > 0 ? d : undefined;
 }
 
 /** Reads `<finpoints><point x= y=/>…</finpoints>` (document order) into fin points. */
@@ -358,7 +413,8 @@ export async function parseOrkFile(data: ArrayBuffer | Uint8Array): Promise<Rock
 /** Element names that only group parts; their children are read, the group itself is not a part. */
 const ORK_CONTAINERS = new Set(['stage', 'parallelstage', 'podset']);
 /** Element names the reader turns into Astraea components. */
-const ORK_READ = new Set(['nosecone', 'bodytube', 'transition', 'trapezoidfinset', 'ellipticalfinset', 'freeformfinset', 'parachute', 'masscomponent']);
+const ORK_READ = new Set(['nosecone', 'bodytube', 'transition', 'trapezoidfinset', 'ellipticalfinset', 'freeformfinset', 'parachute', 'masscomponent',
+  'innertube', 'tubecoupler', 'centeringring', 'bulkhead', 'engineblock', 'shockcord', 'streamer']);
 
 /**
  * Motors assigned in the file (`<motor>` blocks under each motor mount) and
@@ -499,7 +555,10 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
   // Recursively collect components from subcomponents trees. `node` is the
   // ordered child list (preserveOrder format); each entry is one component
   // or container in exact document order.
-  function traverseSubcomponents(node: unknown, parentBodyTube?: { length: number; outerDiameter: number }) {
+  // Front station of the next chain part, from the nose tip (for `absolute` seats).
+  let chainX = 0;
+  let pendingShoulder: InternalComponent | undefined;
+  function traverseSubcomponents(node: unknown, parentBodyTube?: OrkParent) {
     if (!node) return;
 
     const entries = Array.isArray(node) ? (node as unknown[]) : [node];
@@ -550,6 +609,22 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
         };
         components.push(nose); stageOf[nose.id] = Math.max(0, currentStage);
+        chainX += length;
+        // Nose shoulder: OpenRocket counts its mass with the nose. It sits inside
+        // the next body tube, so it is added there as a coupler-like internal part.
+        const shoulderLen = parseNum(sub.aftshoulderlength, 0);
+        const shoulderR = parseNum(sub.aftshoulderradius, 0);
+        if (shoulderLen > 0 && shoulderR > 0) {
+          const t = parseNum(sub.aftshoulderthickness, thickness);
+          pendingShoulder = {
+            id: `${id}-shoulder`, name: `${nose.name} shoulder`, type: 'internal', part: 'tubecoupler',
+            length: shoulderLen, outerDiameter: 2 * shoulderR, innerDiameter: Math.max(0, 2 * (shoulderR - t)),
+            axialOffset: 0, materialId: nose.materialId,
+          };
+          if (String(sub.aftshouldercapped ?? '').toLowerCase() === 'true') {
+            losses.defaulted.push(`Nose shoulder cap on “${nose.name}” is not modelled; the open shoulder's mass is counted.`);
+          }
+        }
       } else if (key === 'bodytube') {
         const length = parseNum(sub.length, 0.4);
         const radius = parseNum(sub.radius, 0.025);
@@ -566,11 +641,20 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
         };
         components.push(tube); stageOf[tube.id] = Math.max(0, currentStage);
+        if (pendingShoulder) {
+          components.push(pendingShoulder); stageOf[pendingShoulder.id] = Math.max(0, currentStage);
+          pendingShoulder = undefined;
+        }
+        const tubeFront = chainX;
+        chainX += length;
 
         if (sub.subcomponents) {
           traverseSubcomponents(sub.subcomponents, {
             length,
             outerDiameter: radius * 2,
+            innerDiameter: tube.innerDiameter,
+            frontAbs: tubeFront,
+            base: 0,
           });
         }
         childrenDone = true; // Already traversed children
@@ -593,6 +677,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
         };
         components.push(transition); stageOf[transition.id] = Math.max(0, currentStage);
+        chainX += length;
       } else if (key === 'trapezoidfinset') {
         const finCount = Math.round(parseNum(sub.fincount, 3));
         const rootChord = parseNum(sub.rootchord, 0.08);
@@ -684,7 +769,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           diameter,
           cd,
           mass,
-          axialOffset: sub.axialoffset !== undefined ? Math.max(0, parseNum(sub.axialoffset, 0)) : 0.05,
+          axialOffset: seatOffset(sub, parentBodyTube, parseNum(sub.length, 0.05), name, 'Parachute', 0.05, losses),
           materialId: resolveMaterialId(sub, 'cardboard'),
         };
         // OpenRocket's deploy event decides the role (coverage-10pct R13): without
@@ -708,10 +793,88 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           type: 'masscomponent',
           mass,
           length,
-          axialOffset: sub.axialoffset !== undefined ? Math.max(0, parseNum(sub.axialoffset, 0)) : 0.05,
+          axialOffset: seatOffset(sub, parentBodyTube, length, name, 'Mass component', 0.05, losses),
           materialId: resolveMaterialId(sub, 'cardboard'),
         };
         components.push(massComp); stageOf[massComp.id] = Math.max(0, currentStage);
+      }
+
+      else if (INTERNAL_PART_KINDS.includes(key as InternalPartKind)) {
+        const part = key as InternalPartKind;
+        if (!parentBodyTube) {
+          throw new InvalidOrkFileError(`${INTERNAL_PART_LABELS[part]} '${name}' is not inside a body tube; import refused rather than guessing where its mass sits.`);
+        }
+        const length = Math.max(1e-4, parseNum(sub.length, 0.01));
+        const outerR = radiusOf(sub.outerradius);
+        const autoOuter = parentBodyTube.innerDiameter / 2;
+        const od = 2 * (outerR ?? autoOuter);
+        let idia: number | undefined;
+        if (part === 'centeringring') {
+          const r = radiusOf(sub.innerradius);
+          idia = r !== undefined ? 2 * r : parentBodyTube.innerTubeOd;
+          if (idia === undefined) {
+            idia = 0;
+            losses.defaulted.push(`Centering ring “${name}” has an automatic bore but no inner tube precedes it; imported as a solid ring (bulkhead mass).`);
+          }
+        } else if (part === 'bulkhead') {
+          idia = 0;
+        } else if (part === 'innertube' || part === 'tubecoupler' || part === 'engineblock') {
+          const t = parseNum(sub.thickness, Number.NaN);
+          const ri = radiusOf(sub.innerradius);
+          idia = ri !== undefined ? 2 * ri : Number.isFinite(t) ? Math.max(0, od - 2 * t) : Math.max(0, od - 0.003);
+        }
+        const internal: InternalComponent = {
+          id,
+          name: name || INTERNAL_PART_LABELS[part],
+          type: 'internal',
+          part,
+          length,
+          axialOffset: seatOffset(sub, parentBodyTube, length, name, INTERNAL_PART_LABELS[part], 0, losses),
+          materialId: resolveMaterialId(sub, part === 'shockcord' || part === 'streamer' ? 'cardboard' : 'cardboard'),
+        };
+        if (part === 'shockcord' || part === 'streamer') {
+          // Line (kg/m) or surface (kg/m²) density from the file, times cord length or strip area.
+          const density = fileDensity(sub);
+          const size = part === 'shockcord' ? parseNum(sub.cordlength, Number.NaN) : parseNum(sub.striplength, Number.NaN) * parseNum(sub.stripwidth, Number.NaN);
+          const m = sub.overridemass !== undefined ? parseNum(sub.overridemass) : (density !== undefined && Number.isFinite(size) ? density * size : Number.NaN);
+          if (!(m > 0)) {
+            throw new InvalidOrkFileError(`${INTERNAL_PART_LABELS[part]} '${name}' has no usable mass (needs a material density and ${part === 'shockcord' ? 'cord length' : 'strip size'}); import refused rather than dropping its mass.`);
+          }
+          internal.mass = m;
+          if (part === 'streamer') {
+            internal.stripLengthM = parseNum(sub.striplength, 0) || undefined;
+            internal.stripWidthM = parseNum(sub.stripwidth, 0) || undefined;
+          }
+        } else {
+          internal.outerDiameter = od;
+          internal.innerDiameter = Math.min(idia ?? 0, od * 0.999);
+          if (sub.overridemass !== undefined) internal.massOverride = parseNum(sub.overridemass);
+          else {
+            // Keep the file's mass when its material is not one Astraea knows within 5 %.
+            const density = fileDensity(sub);
+            const known = STANDARD_MATERIALS[internal.materialId]?.density;
+            if (density !== undefined && known !== undefined && Math.abs(known - density) / density > 0.05) {
+              internal.massOverride = density * Math.PI / 4 * (od * od - internal.innerDiameter * internal.innerDiameter) * length;
+              losses.defaulted.push(`${INTERNAL_PART_LABELS[part]} “${internal.name}”: material density ${density} kg/m³ is not in Astraea's catalog; its file mass (${(internal.massOverride * 1000).toFixed(1)} g) is kept as a mass override.`);
+            }
+          }
+          if (part === 'innertube') {
+            if (sub.motormount !== undefined) internal.isMotorMount = true;
+            parentBodyTube.innerTubeOd = Math.max(parentBodyTube.innerTubeOd ?? 0, od);
+          }
+        }
+        components.push(internal); stageOf[internal.id] = Math.max(0, currentStage);
+        if (sub.subcomponents && typeof sub.subcomponents === 'object' && part === 'innertube') {
+          // Parts nested in an inner tube are seated relative to it.
+          traverseSubcomponents(sub.subcomponents, {
+            length,
+            outerDiameter: od,
+            innerDiameter: internal.innerDiameter ?? 0,
+            frontAbs: parentBodyTube.frontAbs + internal.axialOffset - parentBodyTube.base,
+            base: internal.axialOffset,
+          });
+          childrenDone = true;
+        }
       }
 
       // Subcomponents under stages, etc.
@@ -918,6 +1081,27 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
       const mat = materialXml(comp.materialId, 6);
       if (mat) kids.push(mat);
       placeInner({ tag: 'masscomponent', kids }, comp.name);
+    } else if (comp.type === 'internal') {
+      const kids = [textEl('name', comp.name, 6), textEl('length', comp.length, 6)];
+      if (comp.part === 'shockcord' || comp.part === 'streamer') {
+        // The mass goes over as an override: OpenRocket derives it from cord length or strip area otherwise.
+        kids.push(textEl('overridemass', comp.mass ?? 0, 6));
+        if (comp.part === 'streamer' && comp.stripLengthM && comp.stripWidthM) {
+          kids.push(textEl('striplength', comp.stripLengthM, 6), textEl('stripwidth', comp.stripWidthM, 6));
+        }
+      } else {
+        kids.push(textEl('outerradius', (comp.outerDiameter ?? 0) / 2, 6));
+        if (comp.part === 'centeringring') kids.push(textEl('innerradius', (comp.innerDiameter ?? 0) / 2, 6));
+        else if (comp.part !== 'bulkhead') kids.push(textEl('thickness', ((comp.outerDiameter ?? 0) - (comp.innerDiameter ?? 0)) / 2, 6));
+        if (comp.massOverride !== undefined) kids.push(textEl('overridemass', comp.massOverride, 6));
+        if (comp.part === 'innertube' && comp.isMotorMount) {
+          kids.push(el('motormount', undefined, [textEl('ignitionevent', 'automatic', 7), textEl('ignitiondelay', 0, 7), textEl('overhang', 0, 7)], 6));
+        }
+      }
+      kids.push(textEl('axialoffset', comp.axialOffset, 6));
+      const mat = materialXml(comp.materialId, 6);
+      if (mat) kids.push(mat);
+      placeInner({ tag: comp.part, kids }, comp.name);
     }
     // Fin sets are deferred: the first one nests under the last body tube.
   }

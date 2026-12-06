@@ -97,6 +97,55 @@ pub struct FrontendComponent {
     /// list-order rule (see `recovery_chutes`), so existing files fly as before.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deploy_role: Option<String>,
+    /// Internal structural part kind (`type: "internal"`): `innertube`,
+    /// `tubecoupler`, `centeringring`, `bulkhead`, `engineblock`, `shockcord`
+    /// or `streamer`. Internal parts carry mass only; they never touch the aero.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
+}
+
+/// Mass, length and axial offset of an internal structural part.
+///
+/// Annular parts (inner tube, coupler, centering ring, bulkhead, engine block)
+/// take `material density × π/4 (OD² − ID²) × length` with a uniform CG at
+/// mid-length, unless `massOverride` is set. Shock cords and streamers carry
+/// their declared `mass` (the importer computes it from the cord's line or the
+/// streamer's surface density). Fails closed on missing or invalid geometry.
+pub fn internal_part_mass(c: &FrontendComponent) -> Result<(f64, f64, Option<f64>), String> {
+    let id = &c.id;
+    let part = c.part.as_deref().ok_or_else(|| format!("vehicle geometry: internal part '{id}' has no part kind"))?;
+    let length = c.length.unwrap_or(0.01);
+    if !(length.is_finite() && length > 0.0) {
+        return Err(format!("vehicle geometry: internal part '{id}' length must be positive"));
+    }
+    if let Some(m) = c.mass_override {
+        if !(m.is_finite() && m > 0.0) {
+            return Err(format!("vehicle geometry: internal part '{id}' mass override must be positive"));
+        }
+        return Ok((m, length, c.axial_offset));
+    }
+    match part {
+        "innertube" | "tubecoupler" | "centeringring" | "bulkhead" | "engineblock" => {
+            let od = req(c.outer_diameter, "outerDiameter", id)?;
+            let idia = if part == "bulkhead" { c.inner_diameter.unwrap_or(0.0) } else { req(c.inner_diameter, "innerDiameter", id)? };
+            if !(od.is_finite() && od > 0.0 && idia.is_finite() && idia >= 0.0 && idia < od) {
+                return Err(format!("vehicle geometry: internal part '{id}' needs 0 <= innerDiameter < outerDiameter"));
+            }
+            let material = c.material_id.as_deref().unwrap_or("cardboard");
+            let rho = astraea_core::mass::material_density(material)
+                .ok_or_else(|| format!("vehicle geometry: unknown materialId '{material}'"))?;
+            let mass = rho * std::f64::consts::PI / 4.0 * (od * od - idia * idia) * length;
+            Ok((mass, length, c.axial_offset))
+        }
+        "shockcord" | "streamer" => {
+            let m = req(c.mass, "mass", id)?;
+            if !(m.is_finite() && m > 0.0) {
+                return Err(format!("vehicle geometry: internal part '{id}' mass must be positive"));
+            }
+            Ok((m, length, c.axial_offset))
+        }
+        other => Err(format!("vehicle geometry: unknown internal part kind '{other}' (id '{id}')")),
+    }
 }
 
 /// The parachute a flight opens at apogee and the one it opens at the main
@@ -632,6 +681,10 @@ pub fn to_mass_vehicle(fv: &FrontendVehicle) -> Result<astraea_core::mass::Vehic
                 length: c.length,
                 axial_offset: c.axial_offset,
             },
+            "internal" => {
+                let (mass, length, axial_offset) = internal_part_mass(c)?;
+                C::MassComp { mass, length: Some(length), axial_offset }
+            }
             "parachute" => C::Parachute {
                 mass: req(c.mass, "mass", &c.id)?,
                 diameter: req(c.diameter, "diameter", &c.id)?,
@@ -790,6 +843,10 @@ pub fn to_aero_vehicle(fv: &FrontendVehicle) -> Result<astraea_core::aero::Vehic
                 length: c.length,
                 axial_offset: c.axial_offset,
             },
+            "internal" => {
+                let (mass, length, axial_offset) = internal_part_mass(c)?;
+                C::MassComp { mass, length: Some(length), axial_offset }
+            }
             "parachute" => C::Parachute {
                 mass: req(c.mass, "mass", &c.id)?,
                 diameter: req(c.diameter, "diameter", &c.id)?,

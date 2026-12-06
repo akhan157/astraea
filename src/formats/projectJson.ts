@@ -36,7 +36,7 @@ import type {
   FinPoint,
   ParachuteDeployRole,
 } from '../core/types';
-import { SURFACE_FINISH_NAMES, AIRFOIL_SECTION_NAMES } from '../core/types';
+import { SURFACE_FINISH_NAMES, AIRFOIL_SECTION_NAMES, INTERNAL_PART_KINDS } from '../core/types';
 import { validateFreeformPoints } from '../aero/finPlanform';
 import { stringifyReportJson } from './reportJson';
 import {
@@ -710,6 +710,7 @@ const COMPONENT_TYPES: ReadonlyArray<ComponentType> = [
   'freeformfinset',
   'masscomponent',
   'parachute',
+  'internal',
 ];
 
 const NOSECONE_SHAPES: ReadonlyArray<NoseconeShape> = [
@@ -1159,6 +1160,21 @@ function validateComponentGeometry(
           ? { deployRole: requireOneOf(comp.deployRole, PARACHUTE_DEPLOY_ROLES, `${ctx}.deployRole`) }
           : {}),
       };
+    case 'internal': {
+      const part = requireOneOf(comp.part, INTERNAL_PART_KINDS, `${ctx}.part`);
+      const annular = part !== 'shockcord' && part !== 'streamer';
+      return {
+        part,
+        length: requirePositive(comp.length, `${ctx}.length`),
+        axialOffset: requireNonNegative(comp.axialOffset, `${ctx}.axialOffset`),
+        ...(annular || comp.outerDiameter !== undefined ? { outerDiameter: requirePositive(comp.outerDiameter, `${ctx}.outerDiameter`) } : {}),
+        ...(annular || comp.innerDiameter !== undefined ? { innerDiameter: requireNonNegative(comp.innerDiameter ?? 0, `${ctx}.innerDiameter`) } : {}),
+        ...(!annular || comp.mass !== undefined ? { mass: requirePositive(comp.mass, `${ctx}.mass`) } : {}),
+        ...(comp.isMotorMount === true ? { isMotorMount: true } : {}),
+        ...(comp.stripLengthM !== undefined ? { stripLengthM: requirePositive(comp.stripLengthM, `${ctx}.stripLengthM`) } : {}),
+        ...(comp.stripWidthM !== undefined ? { stripWidthM: requirePositive(comp.stripWidthM, `${ctx}.stripWidthM`) } : {}),
+      };
+    }
   }
 }
 

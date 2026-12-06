@@ -18,7 +18,7 @@ const AMBIGUOUS: MountAssessment = { mounts: [tube('t1') as never, tube('t2') as
 
 describe('selection filter families', () => {
   it('offers every family with a stable id', () => {
-    expect(FILTER_OPTIONS.map((o) => o.id)).toEqual(['all', 'nosecone', 'bodytube', 'transition', 'fin', 'parachute', 'masscomponent']);
+    expect(FILTER_OPTIONS.map((o) => o.id)).toEqual(['all', 'nosecone', 'bodytube', 'transition', 'fin', 'parachute', 'masscomponent', 'internal']);
   });
 
   it('groups both fin-set record types under one family', () => {
@@ -32,7 +32,7 @@ describe('selection filter families', () => {
 
   it('counts each family, folding both fin-set types into one bucket', () => {
     const counts = familyCounts([nose('n'), tube('t1'), trap('f1'), ellip('f2')]);
-    expect(counts).toEqual({ all: 4, nosecone: 1, bodytube: 1, transition: 0, fin: 2, parachute: 0, masscomponent: 0 });
+    expect(counts).toEqual({ all: 4, nosecone: 1, bodytube: 1, transition: 0, fin: 2, parachute: 0, masscomponent: 0, internal: 0 });
   });
 });
 
