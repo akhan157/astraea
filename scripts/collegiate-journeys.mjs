@@ -103,18 +103,40 @@ export async function collegiateJourneys(browser, origin) {
   await page.getByLabel('Ruleset', { exact: true }).selectOption('nasa-sl');
   await expect(page.getByRole('table', { name: 'Ruleset checks' })).toContainText('Largest section landing energy');
   await expect(page.getByRole('table', { name: 'Recovery sections' })).toBeVisible();
-  // Switch to Imperial units and verify NASA SL thresholds render in ft/s, ft, ft·lbf.
-  await page.getByRole('button', { name: /^Units:/ }).click();
+  // Switch to Imperial units and verify M4 (Verify) and M2/M3 (Flight / Trade Study) render in Imperial.
+  await page.getByRole('radio', { name: 'in · ft' }).click();
   await expect(page.getByRole('table', { name: 'Ruleset checks' })).toContainText('52 ft/s');
   await expect(page.getByRole('table', { name: 'Ruleset checks' })).toContainText('2,500 ft');
   await expect(page.getByRole('table', { name: 'Ruleset checks' })).toContainText('75 ft·lbf');
-  await page.getByRole('button', { name: /^Units:/ }).click();
+  await stage('Flight');
+  await tab('Trade study');
+  await expect(page.getByRole('table', { name: 'Sweep results' })).toContainText('ft');
+  await tab('Monte Carlo');
+  await expect(page.locator('[data-dispersion-bands]')).toContainText('ft');
+  await page.getByRole('radio', { name: 'mm · m' }).click();
+  await stage('Verify');
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /PDR\/FRR summary \(HTML\)/ }).click()]);
   const html = await readFile(await download.path(), 'utf8');
   assert.match(html, /Verification summary/);
   assert.match(html, /NASA Student Launch/);
   assert.match(html, /<td class="(pass|fail|unknown)">/);
-  pass('NASA SL ruleset, Imperial/SI unit switching, per-section energy and PDR/FRR export');
+  pass('NASA SL ruleset, Imperial/SI unit switching across M2-M4, per-section energy and PDR/FRR export');
+
+  // M1 Pass 2: downward stage mass override + CG-only override .ork import.
+  const baseXml = await readFile(new URL('./fixtures/collegiate-ork.xml', import.meta.url), 'utf8');
+  const downwardXml = baseXml.replace(
+    '<stage>\n        <name>Sustainer</name>',
+    '<stage>\n        <name>Sustainer</name>\n        <overridemass>0.85</overridemass>\n        <overridecg>0.92</overridecg>\n        <overridesubcomponentsmass>true</overridesubcomponentsmass>\n        <overridesubcomponentscg>true</overridesubcomponentscg>',
+  );
+  const downZip = new JSZip();
+  downZip.file('rocket.ork', downwardXml);
+  const downOrk = await downZip.generateAsync({ type: 'nodebuffer' });
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({ name: 'downward-override.ork', mimeType: 'application/octet-stream', buffer: downOrk });
+  const replace2 = page.getByRole('button', { name: 'Replace', exact: true });
+  if (await replace2.isVisible().catch(() => false)) await replace2.click();
+  await stage('Airframe');
+  await expect(page.getByText(/Sustainer/).first()).toBeVisible({ timeout: 30_000 });
+  pass('downward/CG stage .ork mass override import');
 
   assert.deepEqual(errors, [], 'collegiate journeys: page errors');
   await context.close();

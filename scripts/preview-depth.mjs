@@ -41,8 +41,8 @@ export async function previewDepth(page, origin) {
   const nameBeforeRefusal = await vehicleName.inputValue();
   for (const unsupported of [
     { stage: '', fins: '<freeformfinset><name>Malformed fins</name></freeformfinset>', reason: 'has no <finpoints>' },
-    // Heavier overrides import as a named point mass since 243434e; a lighter-than-parts override is still refused.
-    { stage: '<overridemass>0.001</overridemass>', fins: '', reason: 'Unsupported mass override on' },
+    // Downward stage mass overrides are first-class measured groups since 9a12446; an impossible CG outside the vehicle is still refused.
+    { stage: '<overridecg>-5</overridecg>', fins: '', reason: 'outside' },
   ]) {
     const zip = new JSZip();
     zip.file('rocket.ork', `<openrocket><rocket><name>Must not replace project</name><subcomponents><stage>${unsupported.stage}<subcomponents><bodytube><length>0.5</length><radius>0.025</radius><subcomponents>${unsupported.fins}</subcomponents></bodytube></subcomponents></stage></subcomponents></rocket></openrocket>`);

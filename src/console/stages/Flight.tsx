@@ -367,13 +367,13 @@ function MonteCarlo() {
   const setCount = ENGINEERING_SIGMA_KEYS.filter((k) => (config[k] ?? 0) > 0).length;
   const waiverDisp = waiver !== undefined ? Number(show(waiver, 'dist', units, 0).value.toFixed(0)) : '';
   return (
-    <div className="grid h-full min-h-0 grid-rows-[minmax(0,1fr)] grid-cols-[minmax(0,1fr)_minmax(280px,380px)]">
-      <div className="flex min-h-0 items-center justify-center p-3" style={{ borderRight: `1px solid ${C.line}` }}>
+    <div className="grid min-h-full grid-cols-[minmax(0,1fr)_minmax(280px,380px)]">
+      <div className="sticky top-0 flex h-[235px] min-h-0 items-center justify-center p-3" style={{ borderRight: `1px solid ${C.line}` }}>
         {d && eligible.length > 0
           ? <LandingScatter landings={eligible} mean={d.mean} rings={rings} boundaryM={waiver} />
           : <EmptyState title={d ? 'No supported footprint' : 'No dispersion yet'} body={d ? 'The ledger has no supported nominal terminal samples, so no footprint is drawn. Every requested run stays counted below; scenario variation is not probability.' : 'Monte Carlo re-flies the current design many times with varied wind direction, rail angle and motor impulse, and shows where it lands.'} />}
       </div>
-      <div className="min-h-0 space-y-3 overflow-auto p-3 thin-scroll">
+      <div className="min-h-0 space-y-3 p-3">
         <PanelHeader title="Landing dispersion" sub="per-run-v2, seeded" />
         <div className="grid grid-cols-3 gap-2" data-mc-controls="true">
           {(['nRuns', 'seed', 'windAzimuthDegSigma', 'railAngleDegSigma', 'impulsePctSigma'] as const).map((field) => <label key={field} className="flex min-w-0 flex-col gap-0.5 text-[11px]"><span className="truncate" title={field}>{MC_FIELD_LABELS[field]}</span><input aria-label={`Monte Carlo ${field}`} type="number" min={field === 'nRuns' ? 1 : 0} max={field === 'nRuns' ? 1000 : undefined} value={config[field]} onChange={(e) => {

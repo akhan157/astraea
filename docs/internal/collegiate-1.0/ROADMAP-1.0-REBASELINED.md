@@ -22,29 +22,33 @@ predictions, numerical/tunnel verification kept separate from flight validation.
 | **M1** Internal parts (inner tube, coupler, ring, bulkhead, engine block, cord, streamer, nose shoulder) in model, views, mass, .ork in/out | Done | `cc60fef`, `5b5a29c`, `3b68dc1`; `orkCollegiate.test.ts`; engine `internal_part_mass` |
 | M1 Absolute/middle/bottom seats for every part | Done | `cc60fef` |
 | M1 Motor matched to catalog; inner-tube bore check | Done | `motorMatch.ts`; unresolved motors named in the import note |
-| **M2** Layered wind in the Rust 6-DOF (forecast/CSV profile) | Done | `5ad3114`; `wind_profile_tests`; `flightWind.test.ts` (WASM) |
-| M2 Engineering dispersions (wind speed, drag Cd, dry mass, chute Cd, main deploy) | Done | `monte_carlo.rs` `engineering_dispersion_tests`; old ensembles replay bit for bit |
+| M1 First-class measured mass/CG overrides (downward, CG-only, 0 g overrides) | Done | `9a12446`, `d7a2618`; `.ork` parser + `astraea-core`/`astraea-engine` + UI |
+| **M2** Layered wind in the Rust 6-DOF (forecast/CSV profile) + self-contained cache key | Done | `5ad3114`, `9a12446`; `wind_profile_tests`; `flightWind.test.ts` (WASM) |
+| M2 Engineering dispersions (wind speed, drag Cd, dry mass, chute Cd, main deploy) surfaced in UI | Done | `b0750f1`; `monte_carlo.rs` `engineering_dispersion_tests`; old ensembles replay bit for bit |
 | M2 Waiver boundary, P50/P90/P99 from pad, apogee/landing bands | Done | Flight → Monte Carlo |
 | M2 Drogue deployment delay dispersion | **Not done** | engine has no drogue delay input |
 | **M3** Motor trade-off finder | Done (catalog-limited) | ranks the project catalog; ThrustCurve import is manual in Motor |
-| M3 Sweeps + solve ballast for target apogee | Done | `tradeStudy.test.ts` (WASM, ±1 m) |
-| M3 Design A vs B with overlaid altitude + delta table | Done (session-scoped) | Flight → Trade study |
-| **M4** Ruleset presets with cited thresholds | Done | `rulesets.ts`; confirm against current handbooks |
-| M4 Per-section recovery mass and kinetic energy | Done | Verify → Requirements |
+| M3 Sweeps + solve ballast for target apogee + sweep chart | Done | `b0750f1`; `tradeStudy.test.ts` (WASM, ±1 m) |
+| M3 Design A vs B with overlaid altitude/velocity/Mach + delta table + persisted state | Done | `b0750f1`; Flight → Trade study (persisted across stage switches) |
+| **M4** Ruleset presets with cited thresholds + Imperial/SI switching across M2–M4 | Done | `b0750f1`; `rulesets.ts`; confirm against current handbooks |
+| M4 Per-section recovery mass, kinetic energy, and parachute Cd guidance | Done | `ff25862`; Verify → Requirements, Recovery |
 | M4 PDR/FRR summary export | Done | HTML + Markdown |
-| **T2** Quarantined public blind cohort | **Partial**: 1 vehicle, 3 flights | B1: median +4.1 %, 2/3 in interval (`RESULTS-B1`) |
-| T2 Calibrated uncertainty | Done | 90 % LOAO-conformal interval, 88.8 % airframe coverage (`RESULTS-T2`) |
-| T2 R6 transonic physics | **Not started** (plan only) | `R6-TRANSONIC-PLAN.md` |
-| T2 Mach ≥ 2.5 boundary documented | Done | accuracy.md |
+| **T2** Quarantined public blind cohort (`B1–B6`) | **Breadth met; accuracy gate FAIL** | 6 vehicles / 3 sources (`UND-ARC`, `burnoutlabs`, `osu-bsli`), 9 scored flights + 1 unscorable: 1/6 within ±10 % (`B1` +4.1 %; `B2` +26.0 %; `B3` +39.3 %; `B4` +99.9 %; `B5` +754.9 %; `B6` +104.3 %), overall bias +171.4 %, 90 % interval 2/9 (22.2 %) (`RESULTS-B1`, `RESULTS-B2-B6`) |
+| T2 Calibrated uncertainty | Done (dev); failed blind coverage | 90 % LOAO-conformal interval, 88.8 % dev airframe coverage (`RESULTS-T2`), 22.2 % on `B1–B6` blind |
+| T2 B1 descent-rate audit | Done | `ff25862`; `AUDIT-B1-descent-rate.md` (0.9–1.9 m/s slow on B1, corroborated 2.7–3.8 m/s slow on B3/B4) |
+| T2 R6 transonic physics | **Halted at Step 1** | `0437b5a`; 3-mesh Euler pilot failed `< 5 %` gate (0/4 passed, 14.0–119.6 % fine-grid shifts, `RESULTS-R6-pilot.md`); transonic-boattail scope boundary locked in app/docs |
+| T2 Mach ≥ 2.5 boundary documented | Done | `0437b5a`; `accuracy.md`, `AeroControls.tsx`, `Flight.tsx` |
 
 ## Remaining to call 1.0
 
-1. Blind breadth: 5 more independent vehicles from ≥ 1 more source (public
-   archives first; the B1 harvest script generalises).
-2. R6 surrogate per the plan, or an explicit transonic scope limit.
-3. Descent-rate bias (B1: under-predicted 0.9–1.9 m/s on all three flights).
-4. Owner actions: macOS hardware acceptance, code signing, real-feed updater,
-   merge/push/deploy.
+1. **Blind accuracy gate (OPEN / FAIL):** `B1–B6` met breadth (6 vehicles, 3
+   sources) but failed ±10 % per vehicle, ±5 % bias, and ≥ 80 % interval
+   coverage — showing that scraped `.ork` archives without measured as-flown
+   pad mass, motor lot, finish/airbrakes, and weather do not close 1.0
+   validation. Closing 1.0 requires a new blind round on well-documented,
+   measured-mass collegiate flights (via **Share this flight** / team partners).
+2. **Owner actions:** macOS hardware acceptance, code signing, real-feed
+   updater, merge/push/deploy.
 
 ## Verification (2026-12-05, commit 71fdb73)
 
@@ -68,3 +72,10 @@ predictions, numerical/tunnel verification kept separate from flight validation.
   key the UI uses, so app freshness is correct.
 - After both reviews: vitest 2,421 pass; core 292, engine 172 (13 ignored); build
   and browser journeys pass.
+
+## Pass 2 closure verification (2026-12-06)
+
+- `build:engine` (WASM SHA-256 `c315f3cf…`), `tsc --noEmit`, `vite build`: pass.
+- Vitest (`--maxWorkers=2`): **215 files, 2,425 tests pass**.
+- `cargo test`: `astraea-core` **296 pass** (280 unit + 16 integration); `astraea-engine` **173 pass** (13 ignored); `src-tauri` **12 pass**.
+- `node scripts/browser-smoke.mjs` (built site, production CSP, Chromium): **pass**, all 7 collegiate journeys (including Trade Study persistence/charts, Imperial/SI across M2–M4, downward/CG `.ork` overrides) + all preview/depth/calibration/accuracy/share journeys.
