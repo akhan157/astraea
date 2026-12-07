@@ -2,6 +2,17 @@
 
 User-facing changes. Detailed internal engineering notes live in `docs/internal/`.
 
+## Unreleased
+
+### Changed
+
+- **Competition-named examples say they are practice references.** The
+  *NASA Student Launch (practice)* and *Spaceport America (practice)* examples
+  are tagged as practice references in the start screen and Mission, and Verify
+  explains, while the design is still a copy of one, that it is not tuned to the
+  NASA Student Launch or IREC ruleset and why Verify opens on Generic safety
+  screens ([#25](https://github.com/akhan157/astraea/issues/25)).
+
 ## 0.12.0 — 2026-12-07
 
 > **Preview release, not 1.0.** The public blind test of the default model is

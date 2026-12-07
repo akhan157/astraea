@@ -5,7 +5,7 @@
  */
 import { useMemo } from 'react';
 import { Download } from 'lucide-react';
-import { useWS, consoleActions, currentRunKey } from '../store';
+import { useWS, consoleActions, currentRunKey, PRESETS, presetKeyOf } from '../store';
 import { stableStringify } from '../../application/caseResolver';
 import { useFreshness, useLiftoffStability, useStability, useUnits } from '../hooks';
 import { kindOf, show, toSI, type Kind } from '../kit/units';
@@ -143,6 +143,8 @@ export function RulesetPanel() {
     else downloadText(`${base}-verification.md`, verificationReportMarkdown(inputs), 'text/markdown');
   };
   const tubes = d.s.design.vehicle.components.filter((c) => c.type === 'bodytube');
+  const presetKey = presetKeyOf(d.s.design.vehicle);
+  const practice = presetKey === null ? undefined : PRESETS.find((p) => p.id === presetKey)?.practice;
   return (
     <section data-ruleset-panel className="space-y-3 rounded-md p-3" style={{ background: C.panel, border: `1px solid ${C.line}` }}>
       <div className="flex flex-wrap items-center gap-2">
@@ -154,6 +156,7 @@ export function RulesetPanel() {
           <Button small onClick={() => exportReport('md')}><Download size={11} /> Markdown</Button>
         </span>
       </div>
+      {practice && <p role="note" data-practice-example className="text-[11.5px] leading-snug" style={{ color: C.muted }}>{practice.note}</p>}
       <p className="text-[11px]" style={{ color: C.dim }}>{ruleset.source}. Confirm every threshold against your own year&apos;s handbook: rules change. Margin is the live value at liftoff with the motor loaded.</p>
       {d.runStale && <p role="status" data-ruleset-stale style={{ color: C.changed }}>The committed run is from an earlier design, so flight checks show “needs a run” and the summary leaves its results out. Run again to check this design.</p>}
       {d.ensembleStale && <p role="status" style={{ color: C.changed }}>The last Monte Carlo is from earlier inputs; the summary leaves its dispersion out until you rerun it.</p>}

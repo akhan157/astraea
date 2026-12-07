@@ -18,6 +18,7 @@ import { StartChooser, blankVehicle, openStartChooser, replaceDesign, useStartCh
 import { PartsTree, TopBar } from './shell/Shell';
 import { FieldRow, NumberField } from './kit/Fields';
 import { firstOpenFinding } from './stages/RunSummary';
+import { RulesetPanel } from './stages/RulesetPanel';
 import type { Gate } from './data/contract';
 
 let teardown: () => void;
@@ -97,6 +98,23 @@ describe('start screen', () => {
     expect(useProjectStore.getState().past.at(-1)!.label).toBe('Start a blank design');
     act(() => useProjectStore.getState().undo());
     expect(useProjectStore.getState().project.vehicle.id).toBe('preset-nasa-sl');
+  });
+
+  it('labels the competition-named examples as practice references, not entries (#25)', () => {
+    render(<StartChooser canResume={false} />);
+    act(() => openStartChooser());
+    expect(screen.getByRole('button', { name: /^NASA Student Launch \(practice\).*Mid-power practice reference, not a NASA SL entry/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Spaceport America \(practice\).*High-power practice reference, not an IREC entry/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Estes Alpha III/ }).textContent).not.toMatch(/practice reference/);
+  });
+
+  it('says in Verify that a copy of the Student Launch example is not tuned to the NASA SL ruleset, and stops once the design is not the example (#25)', () => {
+    render(<Tooltip.Provider><RulesetPanel /></Tooltip.Provider>);
+    expect(screen.getByRole('note').textContent).toMatch(/not a NASA Student Launch entry.*4,000–6,000 ft band.*75 ft·lbf.*Generic safety screens/);
+    cleanup();
+    act(() => useProjectStore.getState().loadPreset('estesAlpha'));
+    render(<Tooltip.Provider><RulesetPanel /></Tooltip.Provider>);
+    expect(screen.queryByRole('note')).toBeNull();
   });
 
   it('asks before replacing a design with unsaved edits, and keeps it when told to', () => {

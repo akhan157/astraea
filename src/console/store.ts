@@ -64,8 +64,8 @@ export const PART_TYPE_LABEL: Record<ComponentType, string> = {
 };
 
 /** Starting templates offered in the rail, the palette and the Mission stage. */
-export const PRESETS: ({ id: string; label: string } & Pick<PresetDesign, 'motorId' | 'mission'>)[] = Object.entries(PRESET_DESIGNS).map(
-  ([id, preset]) => ({ id, label: preset.label, motorId: preset.motorId, mission: preset.mission }),
+export const PRESETS: ({ id: string; label: string } & Pick<PresetDesign, 'motorId' | 'mission' | 'practice'>)[] = Object.entries(PRESET_DESIGNS).map(
+  ([id, preset]) => ({ id, label: preset.label, motorId: preset.motorId, mission: preset.mission, practice: preset.practice }),
 );
 
 /** A completed run plus the design it ran against (the "committed" snapshot). */

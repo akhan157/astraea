@@ -124,6 +124,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                       onClick={() => replace(`the ${p.label} example`, () => { consoleActions.loadPreset(p.id); s.set({ stage: 'mission' }); })}>
                       <span className="block font-medium">{p.label}</span>
                       <span className="block text-[11px]" style={{ color: C.dim }}>{s.motors[p.motorId]?.designation} · {p.mission.site}</span>
+                      {p.practice && <span className="mt-0.5 block text-[11px]" style={{ color: C.dim }}>{p.practice.tag}</span>}
                     </button>
                   ))}
                 </div>

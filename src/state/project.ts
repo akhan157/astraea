@@ -50,7 +50,7 @@ export interface PresetMeta {
 
 export const PRESETS: Record<string, PresetMeta> = {
   estesAlpha: { id: 'estes-alpha-III', name: 'Estes Alpha III', blurb: 'Model rocket baseline' },
-  nasaStudent: { id: 'nasa-sl-baseline', name: 'Student Launch baseline', blurb: 'Mid power reference' },
+  nasaStudent: { id: 'nasa-sl-baseline', name: 'Student Launch baseline', blurb: 'Mid power practice reference' },
   spaceport: { id: 'spaceport-cup-30k', name: 'Spaceport America (practice)', blurb: 'High power practice reference' },
 };
 
@@ -64,6 +64,12 @@ export interface PresetDesign {
   /** Site elevation the template flies from, m ASL (also written to vehicle.launchSite). */
   altitudeASLM?: number;
   mission: Mission;
+  /**
+   * Set on examples named after a competition they are not tuned to: a short
+   * tag for the example tiles and the sentence Verify shows while the design is
+   * still a copy of the example (issue #25).
+   */
+  practice?: { tag: string; note: string };
 }
 
 /**
@@ -81,11 +87,17 @@ export const PRESET_DESIGNS: Record<string, PresetDesign> = {
     mission: { name: 'Park flyer', site: 'Local field', targetApogeeM: 300 },
   },
   nasaStudent: {
-    label: 'NASA Student Launch',
+    label: 'NASA Student Launch (practice)',
     vehicle: PRESET_NASA_STUDENT_LAUNCH,
     motorId: 'aerotech_k550w',
     launch: { railLengthM: 3.66, mainDeployAltitudeM: 213 },
     mission: { name: 'Student Launch 2027 · practice flight', site: 'Huntsville, AL', targetApogeeM: 550 },
+    practice: {
+      tag: 'Mid-power practice reference, not a NASA SL entry',
+      note: 'This example is a mid-power practice reference (about 550 m on a K550W), not a NASA Student Launch entry. '
+        + 'It does not meet the NASA Student Launch ruleset: its apogee is below the 4,000–6,000 ft band and its booster lands above 75 ft·lbf. '
+        + 'Verify therefore opens on Generic safety screens; choose NASA Student Launch above to see what your own design must meet.',
+    },
   },
   spaceport: {
     label: 'Spaceport America (practice)',
@@ -94,6 +106,11 @@ export const PRESET_DESIGNS: Record<string, PresetDesign> = {
     launch: { railLengthM: 5.2 },
     altitudeASLM: 1400,
     mission: { name: 'Spaceport America · practice flight', site: 'Spaceport America, NM', targetApogeeM: 5100 },
+    practice: {
+      tag: 'High-power practice reference, not an IREC entry',
+      note: 'This example is a high-power practice reference aimed at 5,100 m, between the Spaceport America Cup 10k and 30k categories, '
+        + 'so it is not tuned to either IREC ruleset. Verify therefore opens on Generic safety screens; choose an IREC ruleset above to see what your own design must meet.',
+    },
   },
 };
 
