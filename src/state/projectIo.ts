@@ -253,10 +253,15 @@ async function importRequestedFile(file: File, request: ReturnType<typeof beginO
       // motor therefore carries over from the previous design: say so.
       const store = useProjectStore.getState();
       const label = `Import ${file.name}`;
+      const matched = imported.matchedMotor;
       store.editProject({
         label,
         key: `import:${file.name}`,
-        project: { ...store.project, vehicle: imported.vehicle },
+        project: {
+          ...store.project,
+          vehicle: imported.vehicle,
+          ...(matched ? { workspace: { ...store.project.workspace, motorId: matched.id } } : {}),
+        },
       });
       const fileMotors = [...new Set(imported.fileMotors)];
       report = {
@@ -264,9 +269,11 @@ async function importRequestedFile(file: File, request: ReturnType<typeof beginO
         title: `Imported ${file.name}`,
         message: `“${imported.vehicle.name}” replaced the airframe. Your launch settings, motors and saved runs were kept.`,
         details: imported.warnings,
-        motorNote: fileMotors.length === 0
-          ? `Motor: still ${currentMotorName()} from your previous design; the file didn’t specify one.`
-          : `Motor: still ${currentMotorName()} from your previous design; the file names ${fileMotors.join(', ')}, which was not applied. Choose a motor in the Motor stage.`,
+        motorNote: matched
+          ? `Motor: ${matched.designation}, matched in the catalog to ${matched.fileDesignation} named in the file. Check the delay and the curve in the Motor stage.`
+          : fileMotors.length === 0
+            ? `Motor: still ${currentMotorName()} from your previous design; the file didn’t specify one.`
+            : `Motor: still ${currentMotorName()} from your previous design; the file names ${fileMotors.join(', ')}, which is not in the built-in catalog. Search ThrustCurve.org for it in the Motor stage.`,
         undoLabel: label,
       };
     }

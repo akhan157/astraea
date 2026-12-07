@@ -82,6 +82,9 @@ export function RecoveryStage() {
               { key: 'm', label: 'Packed mass', align: 'right', width: '100px', render: (c) => <ValueUnit value={c.mass} kind="mass" /> },
               { key: 'p', label: 'Packed size', align: 'right', width: '110px', render: (c) => c.packedLengthM ? <ValueUnit value={c.packedLengthM} kind="len" /> : <span style={{ color: C.dim }} title="Not entered. Excluded from clearance checks, never guessed.">not entered</span> }
             ]} />
+          <p className="px-3 py-2 text-[11px]" data-recovery-cd-note style={{ borderTop: `1px solid ${C.line}`, color: C.dim }}>
+            Canopy drag uses D = ½·ρ·v²·Cd·(π/4·D²) on flat circular diameter (matching OpenRocket). Manufacturer ratings above 0.85 are often referenced to projected rather than flat diameter; in flight, porosity, spill holes and swing typically reduce effective Cd to ~0.60–0.80.
+          </p>
         </div>
         <RecoveryCard />
       </div>

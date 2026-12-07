@@ -524,7 +524,7 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
             _ => break,
         }
     }
-    let body = match body {
+    let mut body = match body {
         Some(b) => b,
         None => {
             return Err(CalibratedError::Unsupported(
@@ -603,6 +603,17 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                     comp_id(&v.components, gi)
                 )));
             }
+        }
+    }
+    // A fin set listed after the boattail still attaches to the last body
+    // tube before it (the app's placement rule: fins sit on the preceding
+    // tube by axial offset). Accepted only when that tube carries no fin set
+    // and there is no fin can (coverage-10pct R4; ARCAS is laid out this way).
+    if tail.pos < externals.len() && tail.follower.is_none() && body.fin.is_none() {
+        let gi = externals[tail.pos];
+        if matches!(v.components[gi], ComponentInput::TrapezoidFinSet { .. }) {
+            body.fin = Some(AttachedFin { index: gi, tube_front: last_tube_front });
+            tail.pos += 1;
         }
     }
     if tail.pos < externals.len() {

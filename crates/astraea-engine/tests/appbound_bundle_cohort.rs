@@ -150,6 +150,9 @@ fn core_options(o: &FlightOptionsDto, telemetry: bool) -> SixDofOptions {
         drag_cd_scale: o.drag_cd_scale,
         launch_site_temperature_c: o.launch_site_temperature_c,
         nozzle_exit_diameter: o.nozzle_exit_diameter,
+        atmosphere_table: o.atmosphere_table.clone(),
+        wind_table: o.wind_table.clone(),
+        wind_speed_scale: None,
         record_telemetry: telemetry,
         record_moment_arm_history: false,
     }
@@ -542,7 +545,8 @@ fn validation() {
                     25-station table at the run's own ascent altitudes (median AGL per Mach bin \
                     over the baseline pass, minimum 5 rows per bin, nearest-station fill); nose \
                     tipRadius 0.004 m; design nozzle exit none (method default); method \
-                    reference air at altitude above sea level; not a validated model";
+                    reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; \
+                    not a validated model";
     assert_eq!(text, expected, "single-flight calibrated manifest text");
     // The single-flight text must not claim a shared ladder.
     assert!(!text.contains("ensemble members share it"));
@@ -586,6 +590,7 @@ fn validation() {
         wind_azimuth_deg_sigma: Some(0.0),
         rail_angle_deg_sigma: Some(0.0),
         impulse_pct_sigma: Some(0.0),
+        ..Default::default()
     };
     let single = commands::simulate_flight(fv.clone(), fm.clone(), o.clone()).expect("single");
     let ens = commands::run_ensemble(EnsembleRequest {
@@ -607,7 +612,9 @@ fn validation() {
         "ensemble text must state the shared ladder: {et}");
     assert!(et.contains("nominal baseline flight's ascent altitudes"), "{et}");
 
-    // --- a refused shape flies on legacy drag, bit-identically, and says so ---
+    // --- a freeform fin set flies the calibrated method as its equivalent
+    // trapezoid and the manifest names the conversion (coverage-10pct R2);
+    // with the option absent the flight stays on legacy tables ---
     let mut freeform = fv.clone();
     let fins = freeform.components.iter_mut().find(|c| c.kind == "trapezoidfinset").unwrap();
     fins.kind = "freeformfinset".to_string();
@@ -619,16 +626,15 @@ fn validation() {
     ]);
     let mut o = fo.clone();
     o.flight_drag_source = Some("calibrated".to_string());
-    let refused_absent = commands::simulate_flight(freeform.clone(), fm.clone(), fo.clone())
+    let absent = commands::simulate_flight(freeform.clone(), fm.clone(), fo.clone())
         .expect("legacy flight of a freeform vehicle");
-    let refused = commands::simulate_flight(freeform.clone(), fm.clone(), o.clone())
-        .expect("refused shape still flies");
-    let rtext = refused.run_manifest["axialDrag"].as_str().unwrap();
-    assert!(rtext.starts_with("legacy 25-station Mach drag tables"), "{rtext}");
-    assert!(rtext.contains("legacy drag used (refused:"), "{rtext}");
-    assert!(rtext.contains("freeform planform"), "{rtext}");
-    assert!(bits_eq(refused.apogee_altitude, refused_absent.apogee_altitude),
-        "a refused shape must be bit-identical to today");
+    let converted = commands::simulate_flight(freeform.clone(), fm.clone(), o.clone())
+        .expect("freeform vehicle flies the calibrated method");
+    let atext = absent.run_manifest["axialDrag"].as_str().unwrap();
+    assert!(atext.starts_with("legacy 25-station Mach drag tables"), "{atext}");
+    let ctext = converted.run_manifest["axialDrag"].as_str().unwrap();
+    assert!(ctext.starts_with("calibrated build-up axial drag"), "{ctext}");
+    assert!(ctext.contains("(freeform) modelled as its equivalent trapezoid"), "{ctext}");
 }
 
 // ---------------------------------------------------------------------------
@@ -1201,6 +1207,7 @@ fn ensembles() {
         wind_azimuth_deg_sigma: Some(0.0),
         rail_angle_deg_sigma: Some(0.0),
         impulse_pct_sigma: Some(0.0),
+        ..Default::default()
     };
     let mut failures = Vec::new();
 

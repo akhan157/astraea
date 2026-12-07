@@ -12,6 +12,7 @@
  * node the importer would misread or drop.
  */
 
+import { internalPartMassKg } from '../core/internalParts';
 import {
   RocketVehicle,
   RocketComponent,
@@ -178,6 +179,17 @@ export function exportRkt(vehicle: RocketVehicle): string {
         );
         break;
       }
+      case 'internal': {
+        // RockSim's own internal-part nodes are not written; the part keeps its mass as a MassObject.
+        assertAttachedTube(comp, attachedParts);
+        attachedParts.push(
+          '          <MassObject>',
+          `            <PartName>${xmlEscape(comp.name)}</PartName>`,
+          `            <Mass>${toRktUnit(internalPartMassKg(comp))}</Mass>`,
+          '          </MassObject>',
+        );
+        break;
+      }
       case 'parachute': {
         assertAttachedTube(comp, attachedParts);
         attachedParts.push(
@@ -213,6 +225,7 @@ function assertSupported(components: RocketComponent[]): void {
       case 'transition':
       case 'trapezoidfinset':
       case 'masscomponent':
+      case 'internal':
       case 'parachute':
         break;
       default:

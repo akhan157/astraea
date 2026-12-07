@@ -40,6 +40,14 @@ export function motorAftStation(
     return { reason: `${mounts.length} tubes are marked as the motor mount (${mounts.map((m) => m.name).join(', ')}); mark only one in Airframe.` };
   }
   if (mounts.length === 0) {
+    // Mirror of the engine: an imported inner-tube mount seats the motor at its aft end.
+    const inner = vehicle.components.filter((c) => c.type === 'internal' && c.part === 'innertube' && c.isMotorMount === true);
+    if (inner.length > 1) return { reason: `${inner.length} inner tubes are marked as the motor mount; mark only one.` };
+    if (inner.length === 1) {
+      const end = geometry?.components.find((p) => p.id === inner[0].id)?.axialEnd ?? stab.parts.find((p) => p.id === inner[0].id)?.axialEnd;
+      if (end !== undefined && Number.isFinite(end)) return { station: end };
+      return { reason: `The position of the inner-tube motor mount (${inner[0].name}) is not available, so the motor cannot be placed.` };
+    }
     const length = Number.isFinite(stab.length) && stab.length > 0 ? stab.length : geometry?.totalLength;
     return length !== undefined && Number.isFinite(length) && length > 0
       ? { station: length }
@@ -80,7 +88,7 @@ export function liftoffStability(
   const total = dry + motor.totalMass;
   const cg = (dry * dryCg + motor.totalMass * motorCg) / total;
   const margin = (cp - cg) / stab.refDiameter;
-  const where = vehicle.components.some((c) => c.type === 'bodytube' && c.isMotorMount === true) ? 'at its mount' : 'at the tail';
+  const where = vehicle.components.some((c) => (c.type === 'bodytube' || (c.type === 'internal' && c.part === 'innertube')) && c.isMotorMount === true) ? 'at its mount' : 'at the tail';
   const weighed = vehicle.components.some((c) => c.massOverride !== undefined) ? ' including weighed parts' : '';
   return {
     ...base,

@@ -10,7 +10,7 @@ import { create } from 'zustand';
 import type { ComponentType, RocketComponent } from '../core/types';
 import type { MountAssessment } from '../application/caseResolver';
 
-export type ComponentFilter = 'all' | 'nosecone' | 'bodytube' | 'transition' | 'fin' | 'parachute' | 'masscomponent';
+export type ComponentFilter = 'all' | 'nosecone' | 'bodytube' | 'transition' | 'fin' | 'parachute' | 'masscomponent' | 'internal';
 
 export interface FilterOption {
   id: ComponentFilter;
@@ -25,7 +25,8 @@ export const FILTER_OPTIONS: FilterOption[] = [
   { id: 'transition', label: 'Transition', title: 'Transition components' },
   { id: 'fin', label: 'Fins', title: 'Fin-set components' },
   { id: 'parachute', label: 'Recovery', title: 'Parachute components' },
-  { id: 'masscomponent', label: 'Mass', title: 'Mass components' }
+  { id: 'masscomponent', label: 'Mass', title: 'Mass components' },
+  { id: 'internal', label: 'Internal', title: 'Internal structure: inner tubes, couplers, rings, bulkheads, cords, streamers' }
 ];
 
 /** Family of a component type under the filter (fin sets share one). */
@@ -39,7 +40,7 @@ export function matchesFilter(comp: RocketComponent, filter: ComponentFilter): b
 
 /** Component count per family; `all` counts every component. */
 export function familyCounts(components: readonly RocketComponent[]): Record<ComponentFilter, number> {
-  const out: Record<ComponentFilter, number> = { all: 0, nosecone: 0, bodytube: 0, transition: 0, fin: 0, parachute: 0, masscomponent: 0 };
+  const out: Record<ComponentFilter, number> = { all: 0, nosecone: 0, bodytube: 0, transition: 0, fin: 0, parachute: 0, masscomponent: 0, internal: 0 };
   for (const c of components) {
     out.all += 1;
     out[filterFamily(c.type)] += 1;

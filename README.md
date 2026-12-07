@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-  <a href="CHANGELOG.md"><img alt="Status: 0.11 beta" src="https://img.shields.io/badge/status-0.11%20beta-orange"></a>
+  <a href="CHANGELOG.md"><img alt="Status: 0.12 beta" src="https://img.shields.io/badge/status-0.12%20beta-orange"></a>
   <img alt="Engine: Rust + WebAssembly" src="https://img.shields.io/badge/engine-Rust%20%2B%20WebAssembly-5c4ee5">
   <img alt="UI: React + TypeScript" src="https://img.shields.io/badge/UI-React%20%2B%20TypeScript-3178c6">
 </p>
@@ -20,7 +20,7 @@
 <p align="center">
   <a href="https://astraea-5e2.pages.dev/app/"><strong>Open in your browser</strong></a> ·
   <a href="https://astraea-5e2.pages.dev/">Website</a> ·
-  <a href="https://github.com/akhan157/astraea/releases/tag/v0.11.1">Desktop beta downloads</a>
+  <a href="https://github.com/akhan157/astraea/releases/tag/v0.12.0">Desktop beta downloads</a>
 </p>
 
 Astraea is a high-power rocketry workstation with one computational engine for
@@ -28,13 +28,16 @@ the browser and the desktop. It covers the whole loop: parametric airframe
 design, mass and stability, motor selection, 6-DOF flight, recovery, Monte Carlo
 dispersion, and evidence from real flight logs.
 
-> **0.11 beta.** Default model: apogee error averaged 5.6% across 20 published
+> **0.12 beta.** Default model: apogee error averaged 5.6% across 20 published
 > rockets (18 of 20 within 10%) with site temperature set and the nozzle exit
 > set where the design has one, 5.9% (16 of 20) with them blank. Development
-> data: the model was chosen on these flights; blind test pending. Shapes it
-> cannot model use legacy drag, which has no blind test on those shapes; on one
-> small rocket with freeform fins it predicted about 26% low (10 flights,
-> development comparison). Not flight approval. See the
+> data: the model was chosen on these flights. Public blind test (B1–B6): 6
+> collegiate vehicles across 3 sources, 9 scored flights; 1 of 6 vehicles within
+> 10% (B1 +4.1%; B2–B6 ran +26% to +755% high from unmeasured archive inputs
+> and off-nominal flights), 2 of 9 inside the 90% interval (1.0 blind gate
+> open). Shapes it cannot model use legacy drag, which has no blind test on
+> those shapes; on one small rocket with freeform fins it predicted about 26%
+> low (10 flights, development comparison). Not flight approval. See the
 > [accuracy record](docs/accuracy.md) for tested cases and known limits
 > before using any number operationally.
 
@@ -65,16 +68,24 @@ next result lands, so the rocket does not disappear mid-drag.
   shoes, fin airfoil sections, bevels, and leading-edge radius.
 - **Propulsion** — pick a certified motor, import an `.eng` or `.rse` thrust
   curve, or explore chamber, nozzle, grain, and propellant design panels.
-- **Flight** — run 6-DOF ascent, recovery, weather, and Monte Carlo dispersion
-  with the native engine; scrub the timeline, inspect events, and read the
-  flight-model history.
-- **Verify** — check stability, flutter, rail exit, envelope, landing speed, and
-  run validity against explicit thresholds, with the reason and the way to fix
-  a failure next to each result.
+- **Flight** — run 6-DOF ascent and recovery with the surface wind or a
+  layered upper-air wind profile (Open-Meteo forecast or your own table);
+  Monte Carlo dispersion over wind direction and speed, rail angle, impulse,
+  drag Cd, dry mass, parachute Cd and main-deploy altitude, with P10/P50/P90
+  apogee and landing speed and containment against your waiver radius.
+- **Trade studies** — rank catalog motors against target apogee, rail-exit
+  speed and margin; sweep ballast, fin span or deploy altitude; solve ballast
+  for a target apogee; compare Design A and B side by side.
+- **Verify** — pick NASA Student Launch, IREC 10k/30k, Tripoli L1–L3 or your
+  own ruleset (cited thresholds), check per-section landing energy, and export
+  a PDR/FRR verification summary; plus stability, flutter, envelope and run
+  validity checks with the way to fix each failure.
 - **Evidence** — import a flight log, compare it with the prediction, fit drag to
   this rocket's own flight, and export a flight bundle with inputs and provenance.
-- **Share** — save `.astraea.json` projects, import OpenRocket/RockSim designs,
-  and export STEP, STL, drawings, CSV, KML, and a flight bundle.
+- **Share** — save `.astraea.json` projects; import OpenRocket designs with
+  their internal structure (inner tubes, couplers, centering rings, bulkheads,
+  shock cords, nose shoulders) and assigned motor, or RockSim designs; export
+  STEP, STL, drawings, CSV, KML, and a flight bundle.
 
 The app is intentionally evidence-first: unsupported imports and model terms are
 refused or shown as unknown rather than silently defaulted, and every gate keeps
@@ -106,7 +117,7 @@ pnpm tauri build     # MSI/NSIS on Windows, bundles on macOS/Linux
 ```
 
 Prebuilt beta installers for Windows, macOS and Linux are on the
-[v0.11.1 release](https://github.com/akhan157/astraea/releases/tag/v0.11.1).
+[v0.12.0 release](https://github.com/akhan157/astraea/releases/tag/v0.12.0).
 They are not code-signed yet.
 
 **Checks**
@@ -152,18 +163,25 @@ format. A `.astraea.json` project opens in either one.
 
 ## Project status
 
-- **0.11 beta.** The web app is live at
+- **0.12 beta.** The web app is live at
   [astraea-5e2.pages.dev](https://astraea-5e2.pages.dev/); desktop installers are a
-  [pre-release](https://github.com/akhan157/astraea/releases/tag/v0.11.1). Not flight approval.
+  [pre-release](https://github.com/akhan157/astraea/releases/tag/v0.12.0). Not flight approval.
 - **Windows** is verified in a Windows 11 VM (install, launch, production CSP,
   flight, persistence). **macOS** acceptance is still pending. The Linux desktop
   build needs WebKitGTK; the browser app is the supported Linux path today.
-- **Built-up aero is a panels-only beta.** It is off by default, labelled hybrid
-  inside Mach 0.80–1.20, and its flight path is held; flights still use the
-  legacy model and refuse to run while the beta is selected.
-- **Landing speed** is checked against the Tripoli Level 1 certification limit
-  (35 ft/s / 10.67 m/s), cited in the gate. Landing energy is shown as a lumped
-  readout; no standard energy threshold is applied.
+- **One default aero model.** Flights use the built-up drag method at every
+  Mach number with Barrowman stability (CP). A shape the method cannot model
+  (for example freeform fins it cannot reduce) flies on the slender-body drag
+  tables and the run says so. The older legacy-only and experimental candidate
+  models remain available to developers through the command palette
+  (**Show research model options**); normal use never needs them.
+- **Uncertainty.** Each in-range run shows a calibrated 90 % apogee interval
+  built from 61 measured flights (cross-validated: 89 % of rockets, 70 % of
+  flights inside; development data). A first blind public cohort (one
+  collegiate vehicle, three flights) scored a median +4.1 %. Above Mach 2.5
+  predictions run about 12 % low and are outside the validated range.
+- **Rulesets** cite their source documents; confirm the thresholds against
+  your own year's handbook.
 - **No vendor software, binaries, or sample flight data are shipped.** Development
   flight diagnostics stay outside the repository and are opt-in.
 

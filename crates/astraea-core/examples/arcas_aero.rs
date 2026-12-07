@@ -30,6 +30,10 @@ use serde_json::{json, Value};
 struct InputVehicle {
     components: Vec<InputComponent>,
     reynolds_per_meter: Option<f64>,
+    #[serde(default)]
+    force_turbulent_flow: Option<bool>,
+    #[serde(default)]
+    surface_finish: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -68,6 +72,14 @@ struct InputComponent {
     // overrides
     mass_override: Option<f64>,
     cg_override: Option<f64>,
+    // calibrated per-component design inputs (as the flight path passes them)
+    airfoil_section: Option<String>,
+    leading_edge_bevel: Option<f64>,
+    trailing_edge_bevel: Option<f64>,
+    leading_edge_radius: Option<f64>,
+    tip_radius: Option<f64>,
+    rail_guide_diameter: Option<f64>,
+    rail_guide_height: Option<f64>,
 }
 
 fn parse_nose_shape(s: &str) -> Result<NoseShape, String> {
@@ -223,9 +235,10 @@ fn run(json_text: &str) -> Result<(), String> {
     let InputVehicle {
         components,
         reynolds_per_meter,
+        ..
     } = serde_json::from_str(json_text).map_err(|e| format!("JSON parse error: {e}"))?;
 
-    let vehicle = Vehicle {
+    let vehicle = Vehicle { measured: Vec::new(),
         components: components
             .into_iter()
             .map(convert_component)
@@ -285,7 +298,82 @@ fn run(json_text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// `--calibrated <Re per ft> <mach,mach,…> [file]`: the calibrated method (the
+/// flight drag model) at each Mach, altitude bisected so the method's body
+/// Reynolds number equals the tunnel's per-foot value × body length
+/// (coverage-10pct criterion 3). Body base drag comes from the component breakdown;
+/// in the transonic blend (no breakdown) it is interpolated between the nearest
+/// points that have one.
+fn run_calibrated(json_text: &str, re_per_ft: f64, machs: &[f64]) -> Result<(), String> {
+    use astraea_core::calibrated::{evaluate, CpMethod, EvalOptions};
+    let InputVehicle { components, force_turbulent_flow, surface_finish, .. } = serde_json::from_str(json_text).map_err(|e| format!("JSON parse error: {e}"))?;
+    // TN D-4013 tripped the model (No. 120 grit near the nose and each fin LE) for turbulent flow.
+    // Per-component calibrated inputs (fin section, bevels, LE/tip radius, rail guides) are
+    // forwarded as the flight path forwards them; vehicles without them are unchanged.
+    let mut comp_inputs = std::collections::BTreeMap::new();
+    for c in &components {
+        let d = astraea_core::aero::ComponentDesignInputs {
+            airfoil_section: c.airfoil_section.clone(),
+            leading_edge_bevel: c.leading_edge_bevel,
+            trailing_edge_bevel: c.trailing_edge_bevel,
+            leading_edge_radius: c.leading_edge_radius,
+            tip_radius: c.tip_radius,
+            rail_guide_diameter: c.rail_guide_diameter,
+            rail_guide_height: c.rail_guide_height,
+            ..Default::default()
+        };
+        if d.airfoil_section.is_some() || d.leading_edge_bevel.is_some() || d.trailing_edge_bevel.is_some() || d.leading_edge_radius.is_some() || d.tip_radius.is_some() || d.rail_guide_diameter.is_some() {
+            comp_inputs.insert(c.id.clone(), d);
+        }
+    }
+    let design_inputs = if force_turbulent_flow.is_some() || surface_finish.is_some() || !comp_inputs.is_empty() {
+        Some(astraea_core::aero::VehicleDesignInputs { force_turbulent_flow, surface_finish, components: comp_inputs, ..Default::default() })
+    } else { None };
+    let vehicle = Vehicle { measured: Vec::new(), components: components.into_iter().map(convert_component).collect::<Result<Vec<_>, _>>()?, design_inputs };
+    let design = astraea_core::aero_model::design_from_app_vehicle(&vehicle).map_err(|e| e.to_string())?;
+    let target = re_per_ft * design.sustainer_length / 12.0;
+    let eval = |mach: f64, alt: f64| evaluate(&design, &EvalOptions { mach, alpha_deg: 0.0, method: CpMethod::Barrowman, nozzle_exit_in: None, altitude_ft: Some(alt), site: None }).map_err(|e| e.to_string());
+    // TN D-4013's CA,corr removes the pressure on the model base face only; fin
+    // trailing-edge base drag stays part of the measured forebody force.
+    let base_of = |p: &astraea_core::calibrated::Point| p.components.as_ref().map(|c| c.body_base);
+    let mut rows = Vec::new();
+    for &m in machs {
+        let (mut lo, mut hi) = (-5000.0f64, 120000.0f64);
+        for _ in 0..80 {
+            let mid = 0.5 * (lo + hi);
+            if eval(m, mid)?.reynolds > target { lo = mid; } else { hi = mid; }
+        }
+        let alt = 0.5 * (lo + hi);
+        let p = eval(m, alt)?;
+        let base = match base_of(&p) {
+            Some(b) => b,
+            None => {
+                let (mut a, mut b) = (m, m);
+                let mut ba = None; let mut bb = None;
+                while ba.is_none() && a > 0.05 { a -= 0.01; ba = base_of(&eval(a, alt)?); }
+                while bb.is_none() && b < 6.0 { b += 0.01; bb = base_of(&eval(b, alt)?); }
+                match (ba, bb) { (Some(x), Some(y)) => x + (y - x) * (m - a) / (b - a), _ => f64::NAN }
+            }
+        };
+        rows.push(json!({ "mach": m, "altitude_ft": alt, "reynolds": p.reynolds, "ca_power_off": p.ca_power_off, "cd_power_off": p.cd_power_off, "base": base, "ca_no_base": p.ca_power_off - base, "components": p.components.as_ref().map(|c| format!("{c:?}")), "cp_in": p.cp_in, "body_length_in": design.sustainer_length }));
+    }
+    serde_json::to_writer_pretty(std::io::stdout().lock(), &json!({ "calibrated": rows })).map_err(|e| e.to_string())?;
+    println!();
+    Ok(())
+}
+
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--calibrated") {
+        let re: f64 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or_else(|| { eprintln!("--calibrated <Re/ft> <machs> [file]"); std::process::exit(2) });
+        let machs: Vec<f64> = args.get(3).map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect()).unwrap_or_default();
+        let text = match args.get(4) {
+            Some(path) => std::fs::read_to_string(path).unwrap_or_else(|e| { eprintln!("error reading '{path}': {e}"); std::process::exit(1) }),
+            None => { let mut b = String::new(); std::io::stdin().read_to_string(&mut b).unwrap(); b }
+        };
+        if let Err(e) = run_calibrated(&text, re, &machs) { eprintln!("aero error: {e}"); std::process::exit(1); }
+        return;
+    }
     let json_text = match std::env::args().nth(1) {
         Some(path) => std::fs::read_to_string(&path).unwrap_or_else(|e| {
             eprintln!("error reading '{path}': {e}");

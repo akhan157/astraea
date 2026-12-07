@@ -1,0 +1,118 @@
+/**
+ * PDR / FRR verification summary: one self-contained document a team can
+ * attach to a design review, generated from the committed run, the live
+ * stability, the selected ruleset and (when present) the Monte Carlo bands.
+ * It restates model limits and provenance next to every number. It is a
+ * summary of predictions, never a flight approval.
+ */
+import type { RuleCheck, Ruleset, RecoverySection } from './rulesets';
+
+export interface ReportInputs {
+  vehicleName: string;
+  appVersion: string;
+  generatedAt: string;
+  motor: string;
+  ruleset: Ruleset;
+  checks: RuleCheck[];
+  sections: RecoverySection[];
+  vehicle: { lengthM?: number; diameterM?: number; liftoffMassKg?: number; cgM?: number; cpM?: number; marginCal?: number };
+  flight?: { apogeeM?: number; apogeeTimeS?: number; maxSpeedMps?: number; maxMach?: number; railExitMps?: number; landingSpeedMps?: number; driftM?: number; flightTimeS?: number; validity?: string };
+  dispersion?: { runs: number; apogee?: { p10: number; p50: number; p90: number }; landingSpeed?: { p10: number; p50: number; p90: number }; pad?: { p50: number; p90: number; p99: number }; waiverRadiusM?: number; insideFraction?: number; sigmas: Record<string, number> };
+  windModel: string;
+  uncertaintyLine?: string;
+  provenance: { inputKey?: string; engine?: string; runAt?: string };
+}
+
+const f = (v: number | undefined | null, d = 1) => (v === undefined || v === null || !Number.isFinite(v) ? '—' : v.toFixed(d));
+const ft = (m: number | undefined) => (m === undefined || !Number.isFinite(m) ? '' : ` (${(m / 0.3048).toFixed(0)} ft)`);
+const STATUS: Record<RuleCheck['status'], string> = { pass: 'PASS', fail: 'FAIL', caution: 'CAUTION', unknown: 'UNKNOWN', info: 'INFO' };
+
+export function verificationReportMarkdown(r: ReportInputs): string {
+  const L: string[] = [];
+  L.push(`# Verification summary — ${r.vehicleName}`, '');
+  L.push(`Generated ${r.generatedAt} by Astraea ${r.appVersion}. Ruleset: **${r.ruleset.label}** (${r.ruleset.source}).`, '');
+  L.push('> Predictions from a simulation model, not a flight approval. Confirm every threshold against your own year\'s handbook; rules change.', '');
+  L.push('## Vehicle', '');
+  L.push('| Quantity | Value |', '|---|---|');
+  L.push(`| Motor | ${r.motor} |`);
+  L.push(`| Length | ${f(r.vehicle.lengthM, 3)} m |`);
+  L.push(`| Reference diameter | ${f((r.vehicle.diameterM ?? NaN) * 1000, 1)} mm |`);
+  L.push(`| Liftoff mass | ${f(r.vehicle.liftoffMassKg, 3)} kg |`);
+  L.push(`| CG / CP from nose | ${f(r.vehicle.cgM, 3)} m / ${f(r.vehicle.cpM, 3)} m |`);
+  L.push(`| Static margin at liftoff | ${f(r.vehicle.marginCal, 2)} cal |`, '');
+  if (r.flight) {
+    const x = r.flight;
+    L.push('## Nominal flight', '');
+    L.push('| Quantity | Value |', '|---|---|');
+    L.push(`| Apogee | ${f(x.apogeeM, 0)} m AGL${ft(x.apogeeM)} at ${f(x.apogeeTimeS, 1)} s |`);
+    L.push(`| Max speed / Mach | ${f(x.maxSpeedMps, 1)} m/s / ${f(x.maxMach, 2)} |`);
+    L.push(`| Rail exit speed | ${f(x.railExitMps, 1)} m/s${x.railExitMps ? ` (${(x.railExitMps / 0.3048).toFixed(0)} ft/s)` : ''} |`);
+    L.push(`| Landing speed | ${f(x.landingSpeedMps, 2)} m/s |`);
+    L.push(`| Drift | ${f(x.driftM, 0)} m${ft(x.driftM)} |`);
+    L.push(`| Flight time | ${f(x.flightTimeS, 1)} s |`);
+    L.push(`| Run validity | ${x.validity ?? '—'} |`);
+    L.push(`| Wind | ${r.windModel} |`, '');
+  }
+  L.push('## Requirement checks', '');
+  L.push('| Check | Value | Threshold | Status | Source |', '|---|---|---|---|---|');
+  for (const c of r.checks) L.push(`| ${c.label} | ${c.value === null ? '—' : `${c.value.toFixed(c.unit === 'cal' ? 2 : 1)} ${c.unit}`} | ${c.threshold} | ${STATUS[c.status]} | ${c.citation ?? ''} |`);
+  L.push('');
+  if (r.sections.length > 0) {
+    L.push('## Recovery sections (landing kinetic energy)', '');
+    L.push('| Section | Mass | Landing energy |', '|---|---|---|');
+    for (const s of r.sections) L.push(`| ${s.name} | ${s.massKg.toFixed(3)} kg | ${s.energyJ === null ? '—' : `${s.energyJ.toFixed(1)} J (${(s.energyJ / 1.3558179483).toFixed(1)} ft-lbf)`} |`);
+    L.push('', 'All sections share the main-parachute landing speed of the nominal run. The burned-out motor case is counted with its mount section.', '');
+  }
+  if (r.dispersion) {
+    const d = r.dispersion;
+    L.push('## Dispersion (Monte Carlo)', '');
+    L.push(`${d.runs} seeded runs. Sigmas: ${Object.entries(d.sigmas).map(([k, v]) => `${k} ${v}`).join(', ')}.`, '');
+    if (d.apogee) L.push(`- Apogee P10 / P50 / P90: ${f(d.apogee.p10, 0)} / ${f(d.apogee.p50, 0)} / ${f(d.apogee.p90, 0)} m`);
+    if (d.landingSpeed) L.push(`- Landing speed P10 / P50 / P90: ${f(d.landingSpeed.p10, 2)} / ${f(d.landingSpeed.p50, 2)} / ${f(d.landingSpeed.p90, 2)} m/s`);
+    if (d.pad) L.push(`- Landing distance from pad P50 / P90 / P99: ${f(d.pad.p50, 0)} / ${f(d.pad.p90, 0)} / ${f(d.pad.p99, 0)} m`);
+    if (d.waiverRadiusM !== undefined && d.insideFraction !== undefined) L.push(`- Inside the ${d.waiverRadiusM.toFixed(0)} m boundary: ${(d.insideFraction * 100).toFixed(1)} % of supported landings`);
+    L.push('');
+  }
+  L.push('## Model limits', '');
+  if (r.uncertaintyLine) L.push(`- Expected apogee error: ${r.uncertaintyLine}`);
+  L.push('- Rail exit speed and static margin are numerically and wind-tunnel verified quantities, not flight-validated.');
+  L.push('- Drag above Mach 2.5 and transonic fin drag carry larger, documented errors; see the accuracy record.');
+  L.push('- Dispersion percentiles describe the declared input spreads; they are not a landing-probability guarantee.', '');
+  L.push('## Provenance', '');
+  L.push(`- Run input key: \`${r.provenance.inputKey ?? '—'}\``);
+  L.push(`- Engine: ${r.provenance.engine ?? '—'}`);
+  L.push(`- Run time: ${r.provenance.runAt ?? '—'}`);
+  L.push('- Reproduce: open the saved .astraea.json project and use Load saved inputs on this run.', '');
+  return L.join('\n');
+}
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** Minimal Markdown (headings, tables, lists, quotes, bold, code) to standalone printable HTML. */
+export function verificationReportHtml(r: ReportInputs): string {
+  const md = verificationReportMarkdown(r);
+  const inline = (s: string) => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`(.+?)`/g, '<code>$1</code>');
+  const out: string[] = [];
+  const lines = md.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.startsWith('# ')) out.push(`<h1>${inline(line.slice(2))}</h1>`);
+    else if (line.startsWith('## ')) out.push(`<h2>${inline(line.slice(3))}</h2>`);
+    else if (line.startsWith('> ')) out.push(`<blockquote>${inline(line.slice(2))}</blockquote>`);
+    else if (line.startsWith('- ')) {
+      const items: string[] = [];
+      while (i < lines.length && lines[i].startsWith('- ')) items.push(`<li>${inline(lines[i++].slice(2))}</li>`);
+      i--; out.push(`<ul>${items.join('')}</ul>`);
+    } else if (line.startsWith('|')) {
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].startsWith('|')) { rows.push(lines[i++].split('|').slice(1, -1).map((c) => c.trim())); }
+      i--;
+      const [head, , ...body] = rows;
+      out.push(`<table><thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${body.map((row) => `<tr>${row.map((c) => `<td class="${/^(PASS|FAIL|CAUTION|UNKNOWN|INFO)$/.test(c) ? c.toLowerCase() : ''}">${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+    } else if (line.trim() !== '') out.push(`<p>${inline(line)}</p>`);
+  }
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Verification summary — ${esc(r.vehicleName)}</title>
+<style>body{font:14px/1.5 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;color:#111;background:#fff}table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ccc;padding:4px 8px;text-align:left;vertical-align:top}th{background:#f3f3f3}td.pass{color:#0a7a2f;font-weight:600}td.fail{color:#b00020;font-weight:600}td.caution{color:#a35c00;font-weight:600}td.unknown{color:#8a6d00}blockquote{border-left:4px solid #e0a800;margin:8px 0;padding:4px 12px;background:#fff8e1}code{font-size:12px}@media print{body{margin:0}}</style></head><body>
+${out.join('\n')}
+</body></html>`;
+}

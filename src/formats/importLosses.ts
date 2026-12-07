@@ -28,10 +28,12 @@ export interface ImportLosses {
   simulations: string[];
   /** Settings replaced by a fixed default, named with the default used. */
   defaulted: string[];
+  /** Mass/CG overrides kept as first-class measured groups so the totals match the file. */
+  overrides?: { name: string; targetMassKg?: number; targetCgM?: number }[];
 }
 
 export function emptyImportLosses(): ImportLosses {
-  return { skippedParts: [], mergedStages: [], sideAssemblies: [], fileMotors: [], simulations: [], defaulted: [] };
+  return { skippedParts: [], mergedStages: [], sideAssemblies: [], fileMotors: [], simulations: [], defaulted: [], overrides: [] };
 }
 
 /** Plain-word labels for the part elements the readers skip. Unknown ones show their element name. */
@@ -86,6 +88,12 @@ export function describeImportLosses(losses: ImportLosses): string[] {
   const sims = unique(losses.simulations);
   if (sims.length > 0) lines.push(`Simulation${sims.length > 1 ? 's' : ''} in the file, not imported: ${quoted(sims)}.`);
   for (const note of losses.defaulted) lines.push(note);
+  for (const o of losses.overrides ?? []) {
+    const parts: string[] = [];
+    if (o.targetMassKg !== undefined) parts.push(`mass ${(o.targetMassKg * 1000).toFixed(1)} g`);
+    if (o.targetCgM !== undefined) parts.push(`CG ${(o.targetCgM * 1000).toFixed(1)} mm from its front`);
+    lines.push(`Measured override on “${o.name}” kept (${parts.join(', ')}).`);
+  }
   return lines;
 }
 

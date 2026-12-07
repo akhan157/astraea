@@ -6,6 +6,10 @@
 
 import { create } from 'zustand';
 import type { EnvironmentSelection } from '../application/candidate';
+import type { BallastTarget, DesignMetrics, MotorRow, SolveResult, SweepParam, TradePoint } from '../application/tradeStudy';
+import type { RocketVehicle } from '../core/types';
+import type { MotorSpec } from '../propulsion/motorDatabase';
+import type { SixDofOptions } from '../sim/sixDofSimulator';
 import type { UnitSystem } from '../lib/quantity';
 import type { StudioId } from './project';
 
@@ -30,6 +34,22 @@ export type Units = UnitSystem;
 export type ContrastMode = 'standard' | 'more';
 
 const CONTRAST_KEY = 'astraea.contrast.v1';
+
+const RESEARCH_KEY = 'astraea.research-models.v1';
+
+/**
+ * Research model options (legacy aero toggle, experimental candidate flight
+ * model) are developer tools. Normal users see the built-up default only; the
+ * options appear when this display preference is on, or when the open project
+ * already carries a non-default model choice (so it is never hidden).
+ */
+function loadResearchMode(): boolean {
+  try {
+    return localStorage.getItem(RESEARCH_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
 
 function loadContrast(): ContrastMode {
   try {
@@ -66,6 +86,49 @@ function loadConfidenceStyle(): ConfidenceStyle {
   return 'A';
 }
 
+/** Pinned trade-study design snapshot for Design A vs B comparison. */
+export interface TradeVariant {
+  name: string;
+  vehicle: RocketVehicle;
+  motor: MotorSpec;
+  options: SixDofOptions;
+  metrics: DesignMetrics;
+  altitude: Array<[number, number]>;
+  velocity: Array<[number, number]>;
+  mach: Array<[number, number]>;
+}
+
+export type OverlayMetric = 'altitude' | 'velocity' | 'mach';
+
+/** Session-persisted Trade Study state so switching tabs/stages never wipes Design A or results. */
+export interface TradeStudySession {
+  param: SweepParam;
+  lo: number;
+  hi: number;
+  ballastTarget: BallastTarget;
+  points: TradePoint[] | null;
+  targetApogeeM: number | null;
+  solved: SolveResult | null;
+  motorRows: MotorRow[] | null;
+  variantA: TradeVariant | null;
+  variantB: TradeVariant | null;
+  overlayMetric: OverlayMetric;
+}
+
+const DEFAULT_TRADE_STUDY: TradeStudySession = {
+  param: 'ballastKg',
+  lo: 0,
+  hi: 1,
+  ballastTarget: 'nose',
+  points: null,
+  targetApogeeM: null,
+  solved: null,
+  motorRows: null,
+  variantA: null,
+  variantB: null,
+  overlayMetric: 'altitude',
+};
+
 /** Patch accepted by `setConsole`: the console shell's UI-only fields. */
 export interface SessionConsolePatch extends Partial<
   Pick<SessionState, 'stage' | 'selectedId' | 'hoverId' | 'scrubT' | 'leftOpen' | 'rightOpen' | 'onboarding' | 'selectedGate' | 'units' | 'confidenceStyle'>
@@ -78,6 +141,9 @@ interface SessionState {
   setUnits: (units: UnitSystem) => void;
   contrast: ContrastMode;
   setContrast: (contrast: ContrastMode) => void;
+  /** Show developer/research model options (display preference only). */
+  researchMode: boolean;
+  setResearchMode: (on: boolean) => void;
   pane: PaneRegion;
   setPane: (pane: PaneRegion) => void;
   paletteOpen: boolean;
@@ -125,6 +191,9 @@ interface SessionState {
    */
   environmentProfile: EnvironmentSelection | null;
   setEnvironmentProfile: (profile: EnvironmentSelection | null) => void;
+  /** Session-persisted Trade Study state (Design A/B, sweep results, motor ranking). */
+  tradeStudy: TradeStudySession;
+  setTradeStudy: (patch: Partial<TradeStudySession>) => void;
   /**
    * Batch setter for the console's chrome fields. `units` and
    * `confidenceStyle` persist; the rest is session-only.
@@ -154,6 +223,15 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       // Display preference only; a storage failure never blocks engineering work.
     }
     set({ contrast });
+  },
+  researchMode: loadResearchMode(),
+  setResearchMode: (researchMode) => {
+    try {
+      localStorage.setItem(RESEARCH_KEY, researchMode ? 'on' : 'off');
+    } catch {
+      // Display preference only.
+    }
+    set({ researchMode });
   },
   pane: 'workspace',
   setPane: (pane) => set({ pane }),
@@ -204,6 +282,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   setValidationOpen: (validationOpen) => set({ validationOpen }),
   environmentProfile: null,
   setEnvironmentProfile: (environmentProfile) => set({ environmentProfile }),
+  tradeStudy: DEFAULT_TRADE_STUDY,
+  setTradeStudy: (patch) => set((state) => ({ tradeStudy: { ...state.tradeStudy, ...patch } })),
   setSelectedGate: (selectedGate) => set({ selectedGate }),
   setConsole: (patch) => {
     if (patch.units !== undefined) get().setUnits(patch.units);

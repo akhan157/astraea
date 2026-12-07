@@ -182,6 +182,7 @@ export function exportBlueprintSvg(vehicle: RocketVehicle, options: BlueprintExp
         checkNonNegative(c.axialOffset, `component '${c.name}' axial offset`);
         break;
       case 'masscomponent':
+      case 'internal':
       case 'parachute':
         // Internal or recovery hardware: not part of the outer mold line.
         break;
@@ -286,6 +287,7 @@ export function exportBlueprintSvg(vehicle: RocketVehicle, options: BlueprintExp
         break;
       }
       case 'masscomponent':
+      case 'internal':
       case 'parachute':
         // Internal or recovery hardware: not part of the outer mold line.
         break;

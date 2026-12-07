@@ -291,7 +291,7 @@ export async function previewJourneys(page, origin) {
   assert.ok(Math.abs(legacyLayout.length - 2.97) < 1e-3, `legacy layout length ${legacyLayout.length} must be 2.97 m`);
   assert.ok(legacyLayout.markers === 'present' && Math.abs(legacyLayout.cp - 2.409174961652899) < 1e-6, `legacy CP must be its own value (got ${legacyLayout.cp})`);
   await page.getByRole('tab', { name: 'Aerodynamic inputs' }).click();
-  const betaToggle = page.getByRole('checkbox', { name: 'Use built-up aero model (beta)' });
+  const betaToggle = page.getByRole('checkbox', { name: 'Research: built-up panels (hybrid)' });
   await betaToggle.waitFor({ timeout: 60_000 });
   assert.equal(await betaToggle.isChecked(), false, 'beta must start off');
   await betaToggle.check();

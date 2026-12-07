@@ -1,0 +1,154 @@
+{
+  "runRecord": "docs/internal/collegiate-1.0/RUN-RECORD-B1-und-arc-blind.md",
+  "engineSha256": "20e5c1e9957bea0778ae272c531c60c2a85440495a8eec4eb1637d221441db52",
+  "motor": {
+    "file": "L1420R-5f4294d20002e90000000471.eng",
+    "sha256": "0f2ed101b10a43e00dca0da4ada5bc548584f5db43e0b22106c1ed6ce6f400b4",
+    "designation": "L1420R",
+    "totalImpulseNs": 4616.315328813999,
+    "source": "ThrustCurve.org simfile 5f4294d20002e90000000471 (user-contributed RASP)"
+  },
+  "predictedAt": "2026-12-06T01:27:42.089Z",
+  "cases": [
+    {
+      "id": "B1-FRR",
+      "design": "NASA_Rocket_FRR_L1420_Nose_Shift.ork",
+      "sensitivityDesign": "NASA_Rocket_V3_L1420.ork",
+      "siteAltitudeM": 254,
+      "primary": {
+        "designSha256": "07583093c99ae89ca73fec8ae5f85e85f4ef93794908caffd22e93d50e806695",
+        "skippedParts": [],
+        "importNotes": [
+          "Parachute “Parachute” deploys at 213.36 m in the file; Astraea opens the main at the flight's main-deployment altitude setting.",
+          "Tube coupler “Tube coupler” sits 152.4 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead” sits 165.1 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Bulkhead “Bulkhead” sits 152.4 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Centering ring “Centering Ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Centering ring “Centering Ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Centering ring “Centering Ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override."
+        ],
+        "mainDeployM": 213.36,
+        "apogeeM": 2140.6146501562353,
+        "apogeeTimeS": 20.472678947449126,
+        "maxMach": 0.7366444577387821,
+        "railExitMps": 24.685553878175387,
+        "mainDescentMps": 5.276358548077983,
+        "axialDrag": null,
+        "apogeeWind0M": 2189.2936403293447,
+        "apogeeWind6M": 2063.648116868173,
+        "interval90M": [
+          1860.763654554505,
+          2439.0917292117806
+        ]
+      },
+      "sensitivity": {
+        "designSha256": "3044e715ba054c42f850d31bb048183f3f1f09f6d75e0be359688430c9dfe5a6",
+        "skippedParts": [],
+        "importNotes": [
+          "Parachute “Parachute” deploys at 213.36 m in the file; Astraea opens the main at the flight's main-deployment altitude setting.",
+          "Tube coupler “Tube coupler” sits 152.4 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead” sits 165.1 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Bulkhead “Bulkhead” sits 152.4 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Centering ring “Centering Ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Centering ring “Centering Ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Centering ring “Centering Ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override."
+        ],
+        "mainDeployM": 213.36,
+        "apogeeM": 1879.2373049160456,
+        "apogeeTimeS": 19.706938762203393,
+        "maxMach": 0.6452066976784869,
+        "railExitMps": 22.965451387802887,
+        "mainDescentMps": 4.067864559249904,
+        "axialDrag": null,
+        "apogeeWind0M": 1938.9711817798523,
+        "apogeeWind6M": 1783.5659736872294,
+        "interval90M": [
+          1633.5572005057147,
+          2141.269175800708
+        ]
+      }
+    },
+    {
+      "id": "B1-FS2",
+      "design": "NASA_Rocket_V3_L1420.ork",
+      "sensitivityDesign": "NASA_Rocket_V4_L1420.ork",
+      "siteAltitudeM": 254,
+      "primary": {
+        "designSha256": "3044e715ba054c42f850d31bb048183f3f1f09f6d75e0be359688430c9dfe5a6",
+        "skippedParts": [],
+        "importNotes": [
+          "Parachute “Parachute” deploys at 213.36 m in the file; Astraea opens the main at the flight's main-deployment altitude setting.",
+          "Tube coupler “Tube coupler” sits 152.4 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead” sits 165.1 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Bulkhead “Bulkhead” sits 152.4 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Centering ring “Centering Ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Centering ring “Centering Ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Centering ring “Centering Ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override."
+        ],
+        "mainDeployM": 213.36,
+        "apogeeM": 1879.2373049160456,
+        "apogeeTimeS": 19.706938762203393,
+        "maxMach": 0.6452066976784869,
+        "railExitMps": 22.965451387802887,
+        "mainDescentMps": 4.067864559249904,
+        "axialDrag": null,
+        "apogeeWind0M": 1938.9711817798523,
+        "apogeeWind6M": 1783.5659736872294,
+        "interval90M": [
+          1633.5572005057147,
+          2141.269175800708
+        ]
+      },
+      "sensitivity": {
+        "failure": "Invalid OpenRocket (.ork) file: Unsupported mass override on 'Sustainer': 13.99167 kg is lighter than its 22.76539 kg of parts; import refused rather than removing mass."
+      }
+    },
+    {
+      "id": "B1-NSL",
+      "design": "NASA_Rocket_V3_L1420.ork",
+      "sensitivityDesign": "NASA_Rocket_V4_L1420.ork",
+      "siteAltitudeM": 183,
+      "primary": {
+        "designSha256": "3044e715ba054c42f850d31bb048183f3f1f09f6d75e0be359688430c9dfe5a6",
+        "skippedParts": [],
+        "importNotes": [
+          "Parachute “Parachute” deploys at 213.36 m in the file; Astraea opens the main at the flight's main-deployment altitude setting.",
+          "Tube coupler “Tube coupler” sits 152.4 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead” sits 165.1 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Bulkhead “Bulkhead” sits 152.4 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Bulkhead “Bulkhead”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Centering ring “Centering Ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Centering ring “Centering Ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override.",
+          "Centering ring “Centering Ring”: material density 630 kg/m³ is not in Astraea's catalog; its file mass (145.9 g) is kept as a mass override."
+        ],
+        "mainDeployM": 213.36,
+        "apogeeM": 1875.1919455661407,
+        "apogeeTimeS": 19.68086467742947,
+        "maxMach": 0.6444518182228907,
+        "railExitMps": 22.965372649900832,
+        "mainDescentMps": 4.053886445361445,
+        "axialDrag": null,
+        "apogeeWind0M": 1934.86566882648,
+        "apogeeWind6M": 1779.5846905688234,
+        "interval90M": [
+          1630.0407069381472,
+          2136.659750871601
+        ]
+      },
+      "sensitivity": {
+        "failure": "Invalid OpenRocket (.ork) file: Unsupported mass override on 'Sustainer': 13.99167 kg is lighter than its 22.76539 kg of parts; import refused rather than removing mass."
+      }
+    }
+  ]
+}

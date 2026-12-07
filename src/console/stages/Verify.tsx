@@ -14,6 +14,7 @@ import { shortcutLabel } from '../../lib/platform';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { Note } from '../evidence/studioKit';
 import { useGates } from '../gates';
+import { RulesetPanel } from './RulesetPanel';
 
 export { useGates } from '../gates';
 
@@ -32,7 +33,7 @@ export function VerifyStage() {
   const hasRun = s.committed?.run !== undefined;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <StageHeader stage="verify" title="Verify" sub="Checks the design against generic safety screens. Review your own mission requirements separately." right={gates.length > 0 ? <GateSummary gates={gates} /> : undefined} />
+      <StageHeader stage="verify" title="Verify" sub="Checks the design against a competition or certification ruleset and generic safety screens." right={gates.length > 0 ? <GateSummary gates={gates} /> : undefined} />
       <div className="min-h-0 flex-1 space-y-5 overflow-auto p-4 thin-scroll">
         {candidateSelected && <Note tone="warn" role="status"><strong>Checks not evaluated.</strong> The experimental candidate report has no pass/fail checks. Candidate computational/support statuses and observed-prefix readouts are in Flight.</Note>}
         {!candidateSelected && gates.length > 0 && <p className="sr-only" role="status">{gateCountsText(gates)}</p>}
@@ -43,6 +44,7 @@ export function VerifyStage() {
             <Button small onClick={() => { void s.run(); }} disabled={s.running || !s.native}><Play size={11} /> {s.running ? 'Running…' : 'Run simulation'}</Button>
           </div>
         )}
+        {!candidateSelected && <RulesetPanel />}
         {GROUPS.map((gr) => {
           const rows = gates.filter((g) => g.stage === gr.stage);
           if (!rows.length) return null;

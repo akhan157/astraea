@@ -1170,6 +1170,40 @@ pub struct MotorSpec {
     pub dry_mass: f64,       // kg
     pub max_thrust: f64,     // N
     pub thrust_curve: Vec<ThrustPoint>,
+    /// Tank motors (hybrid/liquid, coverage-10pct R11/R12): sampled total motor
+    /// mass (kg) and motor CG measured forward from the motor's aft end (m).
+    /// `None` keeps the solid law (impulse-proportional mass, CG at mid-length).
+    pub mass_table: Option<Vec<MotorMassPoint>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MotorMassPoint {
+    pub time: f64,
+    pub mass: f64,
+    pub cg_from_aft: f64,
+}
+
+/// Linear interpolation in a motor mass table: (mass, cg_from_aft, dmass/dt, dcg/dt),
+/// held at the end values outside the table.
+fn mass_table_at(tbl: &[MotorMassPoint], t: f64) -> (f64, f64, f64, f64) {
+    let n = tbl.len();
+    if t <= tbl[0].time { return (tbl[0].mass, tbl[0].cg_from_aft, 0.0, 0.0); }
+    if t >= tbl[n - 1].time { return (tbl[n - 1].mass, tbl[n - 1].cg_from_aft, 0.0, 0.0); }
+    let mut i = 0;
+    while t > tbl[i + 1].time { i += 1; }
+    let (a, b) = (tbl[i], tbl[i + 1]);
+    let dt = b.time - a.time;
+    let u = (t - a.time) / dt;
+    (a.mass + (b.mass - a.mass) * u, a.cg_from_aft + (b.cg_from_aft - a.cg_from_aft) * u,
+     (b.mass - a.mass) / dt, (b.cg_from_aft - a.cg_from_aft) / dt)
+}
+
+/// Motor CG forward of its aft end (m) and its rate, for either law.
+fn motor_cg_at(motor: &MotorSpec, t: f64) -> (f64, f64) {
+    match motor.mass_table.as_deref() {
+        Some(tbl) => { let (_, cg, _, dcg) = mass_table_at(tbl, t); (cg, dcg) }
+        None => (motor.length / 2.0, 0.0),
+    }
 }
 
 /// Certified Estes C6 record (oracle values from motorDatabase.ts).
@@ -1193,6 +1227,7 @@ pub fn estes_c6_motor() -> MotorSpec {
             ThrustPoint { time: 1.50, thrust: 4.2 },
             ThrustPoint { time: 1.86, thrust: 0.0 },
         ],
+        mass_table: None,
     }
 }
 
@@ -1216,6 +1251,24 @@ pub fn validate_motor_spec(motor: &MotorSpec) -> Result<(), String> {
     }
     if motor.thrust_curve.len() < 2 {
         return Err(format!("motor validation: {} thrust curve needs at least two points", what));
+    }
+    if let Some(tbl) = motor.mass_table.as_deref() {
+        if tbl.len() < 2 || tbl[0].time != 0.0 {
+            return Err(format!("motor validation: {} mass table needs at least two points starting at t = 0", what));
+        }
+        for i in 0..tbl.len() {
+            let p = tbl[i];
+            if !(p.time.is_finite() && p.mass.is_finite() && p.mass > 0.0 && p.cg_from_aft.is_finite() && p.cg_from_aft >= 0.0 && p.cg_from_aft <= motor.length) {
+                return Err(format!("motor validation: {} mass table point {} needs finite time, positive mass and a CG inside the motor length", what, i));
+            }
+            if i > 0 && !(p.time > tbl[i - 1].time) {
+                return Err(format!("motor validation: {} mass table times must strictly increase (point {})", what, i));
+            }
+        }
+        let (first, last) = (tbl[0].mass, tbl[tbl.len() - 1].mass);
+        if (first - motor.total_mass).abs() > 1e-6 * motor.total_mass || (last - motor.dry_mass).abs() > 1e-6 * motor.total_mass.max(motor.dry_mass) {
+            return Err(format!("motor validation: {} mass table must start at the loaded mass and end at the dry mass", what));
+        }
     }
     for i in 0..motor.thrust_curve.len() {
         let p = &motor.thrust_curve[i];
@@ -1309,6 +1362,9 @@ fn motor_mass_flow_at(motor: &MotorSpec, t: f64) -> f64 {
     if !t.is_finite() {
         panic!("motor query: time must be finite");
     }
+    if let Some(tbl) = motor.mass_table.as_deref() {
+        return mass_table_at(tbl, t).2;
+    }
     if !(t >= 0.0) || t >= motor.burn_time {
         return 0.0;
     }
@@ -1319,6 +1375,10 @@ fn motor_mass_flow_at(motor: &MotorSpec, t: f64) -> f64 {
 fn motor_mass_at(motor: &MotorSpec, t: f64) -> (f64, f64) {
     if !t.is_finite() {
         panic!("motor query: time must be finite");
+    }
+    if let Some(tbl) = motor.mass_table.as_deref() {
+        let m = mass_table_at(tbl, t).0;
+        return (m, (m - motor.dry_mass).max(0.0));
     }
     if t <= 0.0 {
         return (motor.total_mass, motor.propellant_mass);
@@ -1429,6 +1489,105 @@ pub struct Vehicle {
     /// Published supersonic normal-law inputs. `None` keeps the legacy
     /// fin-only Mach law exactly (all pre-existing fixtures and call sites).
     pub supersonic_normal: Option<SupersonicNormal>,
+    /// Air brakes (coverage-10pct R10). `None` flies exactly as before.
+    pub airbrakes: Option<Airbrakes>,
+}
+
+/// Air brakes: extra axial drag `CD_b(level, Mach) · A_b` added to the airframe
+/// drag while deployed (never under a canopy). The deployment level is either a
+/// time schedule or an apogee-targeting controller.
+#[derive(Clone, Debug)]
+pub struct Airbrakes {
+    /// Reference area the brake CD is defined on, m².
+    pub ref_area_m2: f64,
+    /// Deployment levels (ascending, 0..=1) of the CD table rows.
+    pub levels: Vec<f64>,
+    /// Mach values (ascending) of the CD table columns.
+    pub machs: Vec<f64>,
+    /// `cd[i][j]` at `levels[i]`, `machs[j]`; the table includes the level-0
+    /// row so a closed brake can carry its own residual drag.
+    pub cd: Vec<Vec<f64>>,
+    pub mode: AirbrakeMode,
+    /// When deployed (level > 0) the table CD·A replaces the airframe drag
+    /// instead of adding to it (the table then holds whole-vehicle drag).
+    pub override_airframe: bool,
+}
+
+#[derive(Clone, Debug)]
+pub enum AirbrakeMode {
+    /// `(time since launch s, level)` points, interpolated linearly; level 0
+    /// outside the schedule.
+    Schedule(Vec<(f64, f64)>),
+    /// After burnout, while climbing, deploy in proportion to the predicted
+    /// overshoot of `target_agl_m` (predicted with the brakes closed, vertical
+    /// quadratic-drag coast), full open at `band_m` overshoot.
+    TargetApogee { target_agl_m: f64, band_m: f64 },
+}
+
+fn interp_clamped(xs: &[f64], x: f64) -> (usize, f64) {
+    if xs.len() < 2 || x <= xs[0] { return (0, 0.0); }
+    if x >= xs[xs.len() - 1] { return (xs.len() - 2, 1.0); }
+    let mut i = 0;
+    while x > xs[i + 1] { i += 1; }
+    (i, (x - xs[i]) / (xs[i + 1] - xs[i]))
+}
+
+impl Airbrakes {
+    /// Brake CD at a deployment level and Mach (bilinear, clamped).
+    pub fn cd_at(&self, level: f64, mach: f64) -> f64 {
+        let (i, u) = interp_clamped(&self.levels, level);
+        let (j, w) = interp_clamped(&self.machs, mach);
+        let i1 = (i + 1).min(self.levels.len() - 1);
+        let j1 = (j + 1).min(self.machs.len() - 1);
+        let a = self.cd[i][j] * (1.0 - w) + self.cd[i][j1] * w;
+        let b = self.cd[i1][j] * (1.0 - w) + self.cd[i1][j1] * w;
+        a * (1.0 - u) + b * u
+    }
+
+    /// Deployment level 0..=1 for the current state. `airframe_cd_area` is the
+    /// airframe CD·A (m²) the controller uses to predict the closed-brake coast.
+    pub fn level(&self, t: f64, agl_m: f64, v_up: f64, powered: bool, density: f64, mass: f64, airframe_cd_area: f64) -> f64 {
+        match &self.mode {
+            AirbrakeMode::Schedule(pts) => {
+                if pts.is_empty() || t < pts[0].0 || t > pts[pts.len() - 1].0 { return 0.0; }
+                let ts: Vec<f64> = pts.iter().map(|p| p.0).collect();
+                let (k, u) = interp_clamped(&ts, t);
+                let k1 = (k + 1).min(pts.len() - 1);
+                (pts[k].1 * (1.0 - u) + pts[k1].1 * u).clamp(0.0, 1.0)
+            }
+            AirbrakeMode::TargetApogee { target_agl_m, band_m } => {
+                if powered || !(v_up > 0.0) { return 0.0; }
+                let k = density * airframe_cd_area / (2.0 * mass);
+                let rise = if k > 0.0 { (1.0 + k * v_up * v_up / G0).ln() / (2.0 * k) } else { v_up * v_up / (2.0 * G0) };
+                ((agl_m + rise - target_agl_m) / band_m).clamp(0.0, 1.0)
+            }
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        let ok_axis = |v: &[f64]| v.len() >= 2 && v.windows(2).all(|w| w[1] > w[0]) && v.iter().all(|x| x.is_finite());
+        if !(self.ref_area_m2 > 0.0 && self.ref_area_m2.is_finite()) { return Err("air brakes: reference area must be positive".into()); }
+        if !ok_axis(&self.levels) || self.levels[0] != 0.0 || self.levels[self.levels.len() - 1] != 1.0 {
+            return Err("air brakes: CD table levels must rise strictly from 0 to 1".into());
+        }
+        if !ok_axis(&self.machs) || self.machs[0] < 0.0 { return Err("air brakes: CD table Mach values must rise strictly from ≥ 0".into()); }
+        if self.cd.len() != self.levels.len() || self.cd.iter().any(|r| r.len() != self.machs.len() || r.iter().any(|c| !(c.is_finite() && *c >= 0.0))) {
+            return Err("air brakes: CD table must be levels × Mach, finite and non-negative".into());
+        }
+        match &self.mode {
+            AirbrakeMode::Schedule(p) => {
+                if p.is_empty() || !p.windows(2).all(|w| w[1].0 > w[0].0) || p.iter().any(|x| !(x.0.is_finite() && x.1 >= 0.0 && x.1 <= 1.0)) {
+                    return Err("air brakes: schedule times must rise and levels lie in 0..1".into());
+                }
+            }
+            AirbrakeMode::TargetApogee { target_agl_m, band_m } => {
+                if !(target_agl_m.is_finite() && *target_agl_m > 0.0 && band_m.is_finite() && *band_m > 0.0) {
+                    return Err("air brakes: target apogee and band must be positive".into());
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Vehicle {
@@ -1495,6 +1654,7 @@ pub fn estes_alpha_vehicle() -> Vehicle {
             0.38368032192016116,
         ],
         supersonic_normal: None,
+        airbrakes: None,
     }
 }
 
@@ -1957,6 +2117,12 @@ pub struct DiagnosticTerms {
     /// Replace the retained ISA density, speed of sound and pressure with the
     /// hydrostatically consistent, launch-temperature-anchored lapse.
     pub atmosphere: Option<LaunchAnchoredAtmosphere>,
+    /// A measured column (`atmosphereTable`); when present it replaces both
+    /// the anchored lapse and ISA for density, speed of sound and pressure.
+    pub measured: Option<MeasuredAtmosphere>,
+    /// A layered wind profile (`windTable`); when present it replaces the
+    /// surface power-law wind at every altitude.
+    pub wind: Option<WindProfile>,
 }
 
 #[doc(hidden)]
@@ -2169,10 +2335,18 @@ pub fn flight_physics_inputs(options: &SixDofOptions) -> Result<FlightPhysicsInp
         exit_area_m2,
         reference_pressure_pa: 101325.0,
     });
-    let terms = if atmosphere.is_none() && thrust_pressure.is_none() {
+    let measured = match &options.atmosphere_table {
+        None => None,
+        Some(knots) => Some(MeasuredAtmosphere::new(knots, site_altitude_m)?),
+    };
+    let wind = match &options.wind_table {
+        None => None,
+        Some(layers) => Some(WindProfile::new(layers, options.wind_speed_scale.unwrap_or(1.0))?),
+    };
+    let terms = if atmosphere.is_none() && thrust_pressure.is_none() && measured.is_none() && wind.is_none() {
         None
     } else {
-        Some(DiagnosticTerms { thrust_pressure, atmosphere })
+        Some(DiagnosticTerms { thrust_pressure, atmosphere, measured, wind })
     };
     Ok(FlightPhysicsInputs {
         site_altitude_m,
@@ -2181,6 +2355,129 @@ pub fn flight_physics_inputs(options: &SixDofOptions) -> Result<FlightPhysicsInp
         exit_area_m2,
         terms,
     })
+}
+
+/// A layered horizontal wind profile. Knots hold `[altitude m ASL, east m/s,
+/// north m/s]` of the air velocity (the direction the air moves TOWARDS), so
+/// interpolation between two layers of different direction passes smoothly
+/// through the vector mean instead of rotating through a wrapped angle.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WindProfile {
+    knots: Vec<[f64; 3]>,
+}
+
+impl WindProfile {
+    /// `layers` are `[altitude m ASL, speed m/s, direction FROM deg]`, strictly
+    /// increasing in altitude. Fails closed on any malformed layer.
+    pub fn new(layers: &[[f64; 3]], speed_scale: f64) -> Result<Self, String> {
+        if layers.is_empty() {
+            return Err("simulate6DofFlight: windTable must hold at least one layer".into());
+        }
+        if !(speed_scale.is_finite() && speed_scale >= 0.0) {
+            return Err(format!("simulate6DofFlight: windSpeedScale must be finite and nonnegative (got {speed_scale})"));
+        }
+        let mut knots = Vec::with_capacity(layers.len());
+        for (i, l) in layers.iter().enumerate() {
+            let [alt, speed, from] = *l;
+            if !alt.is_finite() || !speed.is_finite() || !from.is_finite() || speed < 0.0 {
+                return Err(format!("simulate6DofFlight: windTable layer {i} must be finite with a nonnegative speed"));
+            }
+            if i > 0 && alt <= layers[i - 1][0] {
+                return Err(format!("simulate6DofFlight: windTable altitudes must increase strictly (layer {i})"));
+            }
+            let v = wind_vector_for_speed(speed * speed_scale, from);
+            knots.push([alt, v.x, v.y]);
+        }
+        Ok(Self { knots })
+    }
+
+    pub fn wind_at(&self, altitude_asl_m: f64) -> Vec3 {
+        let k = &self.knots;
+        let h = altitude_asl_m;
+        let (x, y) = if h <= k[0][0] {
+            (k[0][1], k[0][2])
+        } else if h >= k[k.len() - 1][0] {
+            let last = k[k.len() - 1];
+            (last[1], last[2])
+        } else {
+            let i = k.partition_point(|p| p[0] <= h) - 1;
+            let (a, b) = (k[i], k[i + 1]);
+            let f = (h - a[0]) / (b[0] - a[0]);
+            (a[1] + f * (b[1] - a[1]), a[2] + f * (b[2] - a[2]))
+        };
+        Vec3 { x, y, z: 0.0 }
+    }
+}
+
+/// A measured (sounding-derived) atmosphere column: geometric altitude ASL,
+/// pressure and temperature knots. Between knots temperature is linear in
+/// altitude and ln(pressure) is linear in altitude; density is the ideal-gas
+/// value p / (R T) and the speed of sound sqrt(γ R T), so the column is
+/// internally consistent. Below the first knot the first knot's air holds
+/// (reachable only on a descent below the pad); above the last knot the last
+/// temperature holds and pressure falls hydrostatically (isothermal).
+#[doc(hidden)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeasuredAtmosphere {
+    knots: Vec<[f64; 3]>,
+}
+
+impl MeasuredAtmosphere {
+    /// Fail closed: at least two knots, strictly increasing finite altitudes,
+    /// positive finite pressure and temperature, and a first knot at or below
+    /// the launch site so the pad air is measured, never extrapolated.
+    pub fn new(knots: &[[f64; 3]], site_altitude_m: f64) -> Result<Self, String> {
+        if knots.len() < 2 {
+            return Err("simulate6DofFlight: atmosphereTable needs at least two knots".into());
+        }
+        for (i, k) in knots.iter().enumerate() {
+            if !(k[0].is_finite() && k[1].is_finite() && k[1] > 0.0 && k[2].is_finite() && k[2] > 0.0) {
+                return Err(format!("simulate6DofFlight: atmosphereTable knot {i} must have finite altitude and positive finite pressure and temperature"));
+            }
+            if i > 0 && !(knots[i - 1][0] < k[0]) {
+                return Err("simulate6DofFlight: atmosphereTable altitudes must be strictly increasing".into());
+            }
+        }
+        if knots[0][0] > site_altitude_m {
+            return Err(format!(
+                "simulate6DofFlight: atmosphereTable starts at {} m ASL, above the launch site at {} m ASL",
+                format_js_num(knots[0][0]), format_js_num(site_altitude_m)
+            ));
+        }
+        Ok(Self { knots: knots.to_vec() })
+    }
+
+    pub fn knots(&self) -> &[[f64; 3]] { &self.knots }
+
+    /// `(density kg/m3, speed of sound m/s, pressure Pa)` at `altitude_asl_m`.
+    pub fn air_at(&self, altitude_asl_m: f64) -> (f64, f64, f64) {
+        let r = 287.05287f64;
+        let gamma = 1.4f64;
+        let k = &self.knots;
+        let h = altitude_asl_m;
+        let (p, t) = if !(h > k[0][0]) {
+            (k[0][1], k[0][2])
+        } else if h >= k[k.len() - 1][0] {
+            let top = k[k.len() - 1];
+            (top[1] * (-9.80665 * (h - top[0]) / (r * top[2])).exp(), top[2])
+        } else {
+            let i = k.partition_point(|x| x[0] <= h) - 1;
+            let (a, b) = (k[i], k[i + 1]);
+            let f = (h - a[0]) / (b[0] - a[0]);
+            ((a[1].ln() + f * (b[1].ln() - a[1].ln())).exp(), a[2] + f * (b[2] - a[2]))
+        };
+        (p / (r * t), (gamma * r * t).sqrt(), p)
+    }
+}
+
+/// The active flight air `(density, speed of sound, pressure)`: a measured
+/// table wins over the anchored lapse, which wins over ISA-1976.
+fn active_air_at(terms: Option<&DiagnosticTerms>, altitude_asl_m: f64) -> Option<(f64, f64, f64)> {
+    let t = terms?;
+    if let Some(m) = t.measured.as_ref() {
+        return Some(m.air_at(altitude_asl_m));
+    }
+    t.atmosphere.as_ref().map(|a| anchored_air_at(a, altitude_asl_m))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2211,14 +2508,14 @@ fn stage_mechanics_with_terms(
     terms: Option<&DiagnosticTerms>,
 ) -> StageMechanics {
     let alt_asl = launch_altitude_asl + st.r.z;
-    let (density, sos) = match terms.and_then(|t| t.atmosphere.as_ref()) {
+    let (density, sos) = match active_air_at(terms, alt_asl) {
         None => atmosphere_at(alt_asl),
-        Some(a) => {
-            let (rho, sos, _) = anchored_air_at(a, alt_asl);
-            (rho, sos)
-        }
+        Some((rho, sos, _)) => (rho, sos),
     };
-    let wind = wind_vector_at(st.r.z, wind_speed_surface, wind_azimuth_deg);
+    let wind = match terms.and_then(|t| t.wind.as_ref()) {
+        Some(profile) => profile.wind_at(alt_asl),
+        None => wind_vector_at(st.r.z, wind_speed_surface, wind_azimuth_deg),
+    };
     stage_mechanics_with_flow(t_stage, st, alt_asl, density, sos, wind, None, vehicle, motor)
 }
 
@@ -2238,7 +2535,11 @@ pub(crate) fn stage_mechanics_with_flow(
     let mass = m_dry + m_mot;
     let m_rad = motor.diameter / 2.0;
     let m_len = motor.length;
-    let x_mot = vehicle.motor_aft_station_from_nose - m_len / 2.0;
+    let (mot_cg_from_aft, mot_cg_rate) = motor_cg_at(motor, t_stage);
+    let x_mot = vehicle.motor_aft_station_from_nose - mot_cg_from_aft;
+    // Station of the motor CG moves aft (toward the nose-referenced +x) as the
+    // CG measured forward from the aft end moves forward: dx_mot/dt = -dcg/dt.
+    let x_mot_dot = -mot_cg_rate;
     if let Err(reason) = validate_motor_placement(vehicle.motor_aft_station_from_nose, m_len) {
         panic!("loads assembly: {}", reason);
     }
@@ -2258,9 +2559,9 @@ pub(crate) fn stage_mechanics_with_flow(
 
     let dm_dt = motor_mass_flow_at(motor, t_stage);
     let diyy_mot_c_dt = ((3.0 * m_rad * m_rad + m_len * m_len) / 12.0) * dm_dt;
-    let x_c_dot = (dm_dt * m_dry * (x_mot - x_dry)) / (mass * mass);
+    let x_c_dot = (dm_dt * m_dry * (x_mot - x_dry)) / (mass * mass) + m_mot * x_mot_dot / mass;
     let d_dry_dot = -x_c_dot;
-    let d_mot_dot = -x_c_dot;
+    let d_mot_dot = x_mot_dot - x_c_dot;
     let diyy = diyy_mot_c_dt + 2.0 * m_dry * d_dry * d_dry_dot + dm_dt * d_mot * d_mot + 2.0 * m_mot * d_mot * d_mot_dot;
     let dixx_mot_dt = 0.5 * m_rad * m_rad * dm_dt;
     let inertia_dot_b = Vec3 { x: diyy, y: dixx_mot_dt, z: diyy };
@@ -2431,8 +2732,8 @@ fn compute_flight_loads_with_terms(
     let mut thrust = mech.thrust;
     if let Some(term) = terms.and_then(|t| t.thrust_pressure.as_ref()) {
         if powered && thrust > 0.0 {
-            let p_amb = match terms.and_then(|t| t.atmosphere.as_ref()) {
-                Some(a) => anchored_air_at(a, alt_asl).2,
+            let p_amb = match active_air_at(terms, alt_asl) {
+                Some((_, _, p)) => p,
                 None => isa_pressure_at(alt_asl),
             };
             thrust += term.exit_area_m2 * (term.reference_pressure_pa - p_amb);
@@ -2466,7 +2767,15 @@ fn compute_flight_loads_with_terms(
     if !recovery && drag_cd_scale != 1.0 {
         cd *= drag_cd_scale;
     }
-    let drag_axial = q_inf * eff_area * cd;
+    let mut drag_axial = q_inf * eff_area * cd;
+    if let (false, Some(ab)) = (recovery, vehicle.airbrakes.as_ref()) {
+        let v_up = st.v.z;
+        let level = ab.level(t_stage, st.r.z, v_up, powered && thrust > 0.0, density, mass, cd * eff_area);
+        if level > 0.0 {
+            let brake = q_inf * ab.ref_area_m2 * ab.cd_at(level, mach);
+            if ab.override_airframe { drag_axial = brake; } else { drag_axial += brake; }
+        }
+    }
     let (cna_slope, cp, normal_first_moment) = normal_slope_at_mach(mach, vehicle)?;
 
     let incidence_for_validity = if recovery || rail_bound { 0.0 } else { alpha_total_deg };
@@ -2613,6 +2922,19 @@ pub struct SixDofOptions {
     /// input of the same name: that one stays the aero method's input and the
     /// flight path never reads it, so no existing project changes.
     pub nozzle_exit_diameter: Option<f64>,
+    /// Measured atmosphere column `[altitude m ASL, pressure Pa, temperature K]`
+    /// (e.g. from a radiosonde sounding). `None` keeps the path above in every
+    /// bit; `Some` replaces the flight air (density, speed of sound, pressure).
+    pub atmosphere_table: Option<Vec<[f64; 3]>>,
+    /// Layered wind `[altitude m ASL, speed m/s, direction the wind blows FROM, deg]`
+    /// (forecast sounding or measured profile). `None` keeps the surface
+    /// power-law wind (`wind_speed_surface`, `wind_azimuth_deg`) in every bit;
+    /// `Some` replaces the wind at every altitude: horizontal components are
+    /// interpolated linearly in altitude and held constant beyond the ends.
+    pub wind_table: Option<Vec<[f64; 3]>>,
+    /// Multiplier on every `wind_table` layer speed (Monte Carlo wind-speed
+    /// dispersion). Ignored without a table. Default 1.0.
+    pub wind_speed_scale: Option<f64>,
     /// Airframe axial-drag multiplier (default 1.0: model curves unchanged).
     /// A field calibration applied to the airframe branch only — never to a
     /// live canopy's declared Cd. Must be a positive finite number.
@@ -2766,6 +3088,125 @@ pub fn simulate_flight(
             && context.phase == LoadPhase::MacroSample))
     };
     simulate_flight_with_evaluator(vehicle, motor, options, &evaluator)
+}
+
+/// One stage of a serial multi-stage flight (coverage-10pct R8). `vehicle` is
+/// the vehicle that flies while this stage is active: for the first stage the
+/// whole stack (its dry mass carries the upper stages' dry mass and their
+/// unburned motors), for the last stage the sustainer alone.
+#[derive(Clone, Debug)]
+pub struct StageSpec {
+    pub vehicle: Vehicle,
+    pub motor: MotorSpec,
+    /// From this stage becoming active to its motor's ignition, s.
+    pub ignition_delay_s: f64,
+    /// From this stage's burnout to separation (the next stage becoming active), s.
+    pub separation_delay_s: f64,
+}
+
+/// Global timeline of a staged flight: for stage k, (active from, ignition,
+/// burnout, active until).
+pub fn stage_timeline(stages: &[StageSpec]) -> Vec<(f64, f64, f64, f64)> {
+    let mut out = Vec::with_capacity(stages.len());
+    let mut start = 0.0;
+    for (k, s) in stages.iter().enumerate() {
+        let ign = start + s.ignition_delay_s;
+        let burnout = ign + s.motor.burn_time;
+        let end = if k + 1 < stages.len() { burnout + s.separation_delay_s } else { f64::INFINITY };
+        out.push((start, ign, burnout, end));
+        start = end;
+    }
+    out
+}
+
+/// Serial multi-stage flight. Each stage flies its own vehicle (mass, CG,
+/// aero tables, canopies) and motor on stage-local motor time; the rigid
+/// state carries through each separation. The driver sees a timeline motor
+/// (all thrust curves on one clock, cut at every ignition and separation) and
+/// the last stage's vehicle for recovery and landing.
+pub fn simulate_staged_flight(stages: &[StageSpec], options: &SixDofOptions) -> Result<SimulationResult, String> {
+    if stages.is_empty() { return Err("simulateStagedFlight: at least one stage is required".to_string()); }
+    for (k, s) in stages.iter().enumerate() {
+        validate_motor_spec(&s.motor)?;
+        if !(s.ignition_delay_s >= 0.0 && s.ignition_delay_s.is_finite() && s.separation_delay_s >= 0.0 && s.separation_delay_s.is_finite()) {
+            return Err(format!("simulateStagedFlight: stage {k} delays must be finite and non-negative"));
+        }
+    }
+    if stages.len() == 1 && stages[0].ignition_delay_s == 0.0 {
+        return simulate_flight(&stages[0].vehicle, &stages[0].motor, options);
+    }
+    let tl = stage_timeline(stages);
+    // Timeline motor: every curve shifted to its global ignition, zero thrust
+    // between, explicit knots at every ignition and separation.
+    let mut pts: Vec<ThrustPoint> = vec![ThrustPoint { time: 0.0, thrust: 0.0 }];
+    let mut push = |p: ThrustPoint, pts: &mut Vec<ThrustPoint>| {
+        let last = pts.last().unwrap();
+        if p.time > last.time + 1e-12 { pts.push(p); }
+        else if (p.time - last.time).abs() <= 1e-12 && p.thrust > last.thrust { pts.last_mut().unwrap().thrust = p.thrust; }
+    };
+    for (k, s) in stages.iter().enumerate() {
+        let (start, ign, _burnout, end) = tl[k];
+        push(ThrustPoint { time: start, thrust: 0.0 }, &mut pts);
+        push(ThrustPoint { time: ign, thrust: 0.0 }, &mut pts);
+        for p in &s.motor.thrust_curve { push(ThrustPoint { time: ign + p.time, thrust: p.thrust }, &mut pts); }
+        if end.is_finite() { push(ThrustPoint { time: end, thrust: 0.0 }, &mut pts); }
+    }
+    let last = stages.last().unwrap();
+    let propellant: f64 = stages.iter().map(|s| s.motor.propellant_mass).sum();
+    let timeline = MotorSpec {
+        designation: stages.iter().map(|s| s.motor.designation.clone()).collect::<Vec<_>>().join(" + "),
+        diameter: last.motor.diameter,
+        length: last.motor.length,
+        burn_time: pts.last().unwrap().time,
+        propellant_mass: propellant,
+        total_mass: last.motor.dry_mass + propellant,
+        dry_mass: last.motor.dry_mass,
+        max_thrust: stages.iter().map(|s| s.motor.max_thrust).fold(0.0, f64::max),
+        thrust_curve: pts,
+        mass_table: None,
+    };
+    let physics = flight_physics_inputs(options)?;
+    let terms = physics.terms.as_ref();
+    let active = |t: f64| -> usize { tl.iter().rposition(|w| t >= w.0).unwrap_or(0) };
+    let evaluator = |context: LoadContext, state: &RigidState| {
+        let k = active(context.time);
+        let s = &stages[k];
+        compute_flight_loads_with_terms(
+            context.time - tl[k].1, state, context.drogue_deployed, context.main_deployed,
+            context.rail_bound, context.launch_altitude_asl,
+            context.wind_speed_surface, context.wind_azimuth_deg,
+            context.fin_cant_rad, &s.vehicle, &s.motor, context.drag_cd_scale,
+            terms,
+        ).map(|fl| fl.into_driver(options.record_moment_arm_history
+            && context.phase == LoadPhase::MacroSample))
+    };
+    let mut result = simulate_driver(&last.vehicle, &timeline, options, &evaluator, None, false, None)?.result;
+    // Name the stage events on the result's own clock.
+    let at = |t: f64| -> (f64, f64) {
+        let tel = &result.telemetry;
+        match tel.iter().position(|p| p.time >= t) {
+            Some(0) | None => (f64::NAN, f64::NAN),
+            Some(i) => {
+                let (a, b) = (&tel[i - 1], &tel[i]);
+                let u = (t - a.time) / (b.time - a.time);
+                (a.altitude + (b.altitude - a.altitude) * u, a.speed + (b.speed - a.speed) * u)
+            }
+        }
+    };
+    let mut extra = Vec::new();
+    for (k, w) in tl.iter().enumerate() {
+        if k > 0 {
+            let (h, v) = at(w.0);
+            extra.push(SimEvent { time: w.0, name: format!("Stage {k} separation"), altitude: h, velocity: v, description: format!("stage {k} jettisoned; stage {} active", k + 1) });
+        }
+        if k > 0 || w.1 > 0.0 {
+            let (h, v) = at(w.1);
+            extra.push(SimEvent { time: w.1, name: format!("Stage {} ignition", k + 1), altitude: h, velocity: v, description: stages[k].motor.designation.clone() });
+        }
+    }
+    result.events.extend(extra);
+    result.events.sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap_or(std::cmp::Ordering::Equal));
+    Ok(result)
 }
 
 /// R41 diagnostic entry only. Identical driver, options and product loads as
@@ -2996,7 +3437,10 @@ fn simulate_driver(
         ),
     }];
 
-    let max_sim_time = horizon.unwrap_or(300.0f64);
+    // 3600 s (was 300 s): high flights under small canopies outlasted the old
+    // horizon and ended as "timeout" mid-descent (coverage-10pct F0). A flight
+    // that touched down before 300 s is unchanged.
+    let max_sim_time = horizon.unwrap_or(3600.0f64);
     let mut saw_unsupported = false;
     let mut saw_extrapolated = false;
     let mut touchdown_tau: Option<f64> = None;
@@ -4289,11 +4733,43 @@ mod tests {
             ThrustPoint { time: 1.5, thrust: 0.0 }, ThrustPoint { time: 2.0, thrust: 0.0 }];
         let state = RigidState { r: Vec3 { x: 0.0, y: 0.0, z: 1000.0 }, v: Vec3::zero(),
             q: Quat { w: 1.0, x: 0.0, y: 0.0, z: 0.0 }, w: Vec3::zero() };
-        let terms = DiagnosticTerms { thrust_pressure: Some(ThrustPressureTerm { exit_area_m2: 0.01, reference_pressure_pa: 101325.0 }), atmosphere: None };
+        let terms = DiagnosticTerms { thrust_pressure: Some(ThrustPressureTerm { exit_area_m2: 0.01, reference_pressure_pa: 101325.0 }), atmosphere: None, measured: None, wind: None };
         let at = |t, terms| compute_flight_loads_with_terms(t, &state, false, false, false,
             0.0, 0.0, 0.0, 0.0, &vehicle, &motor, 1.0, terms).unwrap().thrust;
         for t in [0.0, 0.25, 1.75] { assert_eq!(at(t, Some(&terms)), 0.0); }
         assert!(at(1.0, Some(&terms)) > at(1.0, None));
+    }
+
+    #[test]
+    fn measured_table_reproduces_a_dense_anchored_column_and_fails_closed() {
+        let a = LaunchAnchoredAtmosphere { site_altitude_m: 1200.0, site_temperature_k: 300.0 };
+        // 100 m knots taken from the anchored column: the table must reproduce it.
+        let knots: Vec<[f64; 3]> = (0..400).map(|i| {
+            let h = 1100.0 + 100.0 * i as f64;
+            let (rho, _, p) = anchored_air_at(&a, h.max(1200.0));
+            [h, p, p / (287.05287 * rho)]
+        }).collect();
+        let m = MeasuredAtmosphere::new(&knots, 1200.0).unwrap();
+        for h in [1200.0, 1250.0, 5000.0, 10_950.0, 11_050.0, 20_000.0, 35_000.0] {
+            let (r0, s0, p0) = anchored_air_at(&a, h);
+            let (r1, s1, p1) = m.air_at(h);
+            assert!((r1 / r0 - 1.0).abs() < 2e-4, "density at {h}: {r1} vs {r0}");
+            assert!((s1 / s0 - 1.0).abs() < 1e-4, "sound speed at {h}");
+            assert!((p1 / p0 - 1.0).abs() < 2e-4, "pressure at {h}");
+        }
+        // Above the top knot: isothermal hydrostatic continuation.
+        let top = knots[knots.len() - 1];
+        let (_, _, p) = m.air_at(top[0] + 1000.0);
+        assert!((p / (top[1] * (-9.80665 * 1000.0 / (287.05287 * top[2])).exp()) - 1.0).abs() < 1e-12);
+        // Fail closed.
+        assert!(MeasuredAtmosphere::new(&knots[..1], 1200.0).is_err());
+        assert!(MeasuredAtmosphere::new(&knots, 1000.0).is_err(), "table must start at or below the pad");
+        assert!(MeasuredAtmosphere::new(&[[0.0, 1e5, 288.0], [0.0, 9e4, 280.0]], 0.0).is_err());
+        assert!(MeasuredAtmosphere::new(&[[0.0, 1e5, 288.0], [10.0, -1.0, 280.0]], 0.0).is_err());
+        // The table wins over the anchored lapse in the active air.
+        let both = DiagnosticTerms { thrust_pressure: None, atmosphere: Some(a), measured: Some(m.clone()), wind: None };
+        assert_eq!(active_air_at(Some(&both), 7000.0), Some(m.air_at(7000.0)));
+        assert_eq!(active_air_at(None, 7000.0), None);
     }
 
     #[test]
@@ -4371,6 +4847,9 @@ mod tests {
             drag_cd_scale: None,
             launch_site_temperature_c: None,
             nozzle_exit_diameter: None,
+            atmosphere_table: None,
+            wind_table: None,
+            wind_speed_scale: None,
             record_telemetry: false,
             record_moment_arm_history: false,
         }
@@ -5688,5 +6167,65 @@ mod published_normal_tests {
         assert!(flight_normal_at_mach(2.0, &v).unwrap_err().contains("published supersonic parameters"));
         // Legacy domain is unaffected by the bad parameter.
         assert!(flight_normal_at_mach(0.5, &v).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod wind_profile_tests {
+    use super::*;
+
+    fn opts() -> SixDofOptions {
+        SixDofOptions {
+            rail_length: Some(1.0),
+            rail_elevation_deg: Some(90.0),
+            rail_azimuth_deg: Some(0.0),
+            wind_speed_surface: Some(0.0),
+            wind_azimuth_deg: Some(90.0),
+            main_deploy_altitude_agl: Some(100.0),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn profile_interpolates_vector_components_and_holds_ends() {
+        // From the west (270) at 0 m -> air moves east; from the south (180) at 1000 m -> air moves north.
+        let p = WindProfile::new(&[[0.0, 10.0, 270.0], [1000.0, 10.0, 180.0]], 1.0).unwrap();
+        let lo = p.wind_at(-50.0);
+        assert!((lo.x - 10.0).abs() < 1e-9 && lo.y.abs() < 1e-9);
+        let mid = p.wind_at(500.0);
+        assert!((mid.x - 5.0).abs() < 1e-9 && (mid.y - 5.0).abs() < 1e-9);
+        let hi = p.wind_at(5000.0);
+        assert!(hi.x.abs() < 1e-9 && (hi.y - 10.0).abs() < 1e-9);
+        let scaled = WindProfile::new(&[[0.0, 10.0, 270.0]], 0.5).unwrap();
+        assert!((scaled.wind_at(10.0).x - 5.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn profile_refuses_malformed_layers() {
+        assert!(WindProfile::new(&[], 1.0).is_err());
+        assert!(WindProfile::new(&[[0.0, -1.0, 0.0]], 1.0).is_err());
+        assert!(WindProfile::new(&[[0.0, 1.0, 0.0], [0.0, 1.0, 0.0]], 1.0).is_err());
+        assert!(WindProfile::new(&[[f64::NAN, 1.0, 0.0]], 1.0).is_err());
+        let mut o = opts();
+        o.wind_table = Some(vec![[100.0, 1.0, 0.0], [50.0, 1.0, 0.0]]);
+        assert!(simulate_flight(&estes_alpha_vehicle(), &estes_c6_motor(), &o).is_err());
+    }
+
+    #[test]
+    fn absent_table_is_bit_identical_and_upper_wind_moves_the_landing() {
+        let v = estes_alpha_vehicle();
+        let m = estes_c6_motor();
+        let base = simulate_flight(&v, &m, &opts()).unwrap();
+        let again = simulate_flight(&v, &m, &SixDofOptions { wind_table: None, ..opts() }).unwrap();
+        assert_eq!(base.landing_position.x.to_bits(), again.landing_position.x.to_bits());
+        // Calm at the pad, 8 m/s from the west aloft: the landing moves east.
+        let mut o = opts();
+        o.wind_table = Some(vec![[0.0, 0.0, 270.0], [30.0, 8.0, 270.0], [3000.0, 8.0, 270.0]]);
+        let aloft = simulate_flight(&v, &m, &o).unwrap();
+        assert!(aloft.landing_position.x > base.landing_position.x + 5.0, "east drift {} vs {}", aloft.landing_position.x, base.landing_position.x);
+        // An all-calm table matches the zero-surface-wind flight closely.
+        o.wind_table = Some(vec![[0.0, 0.0, 0.0]]);
+        let calm = simulate_flight(&v, &m, &o).unwrap();
+        assert!((calm.apogee_altitude - base.apogee_altitude).abs() < 1e-6);
     }
 }

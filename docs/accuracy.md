@@ -1,6 +1,58 @@
 # How accurate is Astraea?
 
-Default model: apogee error averaged 5.6% across 20 published rockets (18 of 20 within 10%) with site temperature set and the nozzle exit set where the design has one, 5.9% (16 of 20) with them blank. Development data: the model was chosen on these flights; blind test pending. Shapes it cannot model use legacy drag, which has no blind test on those shapes; on one small rocket with freeform fins it predicted about 26% low (10 flights, development comparison). Not flight approval.
+Default model: apogee error averaged 5.6% across 20 published rockets (18 of 20 within 10%) with site temperature set and the nozzle exit set where the design has one, 5.9% (16 of 20) with them blank. Development data: the model was chosen on these flights. Public blind test (B1–B6): 6 collegiate vehicles across 3 sources, 9 scored flights; 1 of 6 vehicles within 10% (B1 +4.1%; B2–B6 ran +26% to +755% high from unmeasured archive inputs and off-nominal flights), 2 of 9 inside the 90% interval (1.0 blind gate open). Shapes it cannot model use legacy drag, which has no blind test on those shapes; on one small rocket with freeform fins it predicted about 26% low (10 flights, development comparison). Not flight approval.
+
+## Calibrated prediction interval (December 2026)
+
+Every in-range flight shows a 90 % apogee interval: split-conformal
+calibration on the signed errors of 61 measured flights (26 airframes), each
+airframe weighted equally. Residual 5 % / 95 %: −12.2 % / +15.0 %.
+Leave-one-airframe-out, 88.8 % of airframes and 70.5 % of flights fall inside
+(the earlier "typical error" band covered 56 %). Development data: the model
+was chosen on these flights. Monte Carlo bands describe the declared input
+dispersions only and are labelled so.
+
+## Public blind cohort B1–B6 (December 2026)
+
+Six distinct collegiate vehicles across three independent public GitHub archives
+(`UND-ARC`, `burnoutlabs`, `osu-bsli`). Outcomes were sealed by SHA-256 hash
+(mode `0400`) before any prediction; predictions and scoring scripts were
+committed before unsealing; no model parameter was changed after unsealing.
+Custody was automated self-custody, not an independent human custodian.
+
+| Vehicle | Source | Scored flights | Median apogee error | Inside 90 % interval | Notes |
+|---|---|---:|---:|---|---|
+| `B1` UND SLI 2023 | `UND-ARC` | 3 | **+4.1 %** | 2 / 3 | FRR −3.8 %, FS2 +4.1 %, NSL +19.1 %; main descent 0.9–1.9 m/s slow |
+| `B2` Hyperion II | `burnoutlabs` | 1 | **+26.0 %** | 0 / 1 | Clean nominal transonic flight (M 0.94; Blue Raven/TeleMega agree within 0.09 %) |
+| `B3` UND SLI 2024 Full | `UND-ARC` | 2 | **+39.3 %** | 0 / 2 | FS1 +33.9 %, NSL +44.7 %; `Emergency.ork` sensitivity +10.9 % / +20.0 %; main descent 2.7–2.9 m/s slow |
+| `B4` UND SLI 2024 Scale | `UND-ARC` | 1 | **+99.9 %** | 0 / 1 | 456 m pred vs 228 m meas; likely motor/mass mismatch vs `.ork` default; main descent 3.8 m/s slow |
+| `B5` UND IREC 2024 30k | `UND-ARC` | 1 | **+754.9 %** | 0 / 1 | Off-nominal flight / 191 % primary–secondary disagreement (1,230 m vs 3,582 m) |
+| `B6` OSU BSLI Nomad | `osu-bsli` | 1 (1 unscorable) | **+104.3 %** | 0 / 1 | Out-of-scope `freeformfinset` (legacy drag) + custom O-motor; test flight unscorable (`< 5` numeric `gps_alt` rows) |
+
+- **1.0 blind gate result: FAIL.** Breadth met (6 vehicles, 3 sources), but only
+  1 of 6 vehicles met ±10 %, vehicle-weighted bias was +171.4 % (+23.1 % across
+  `B1–B3` only), and only 2 of 9 scored flights (22.2 %) fell inside the 90 %
+  interval (target ≥ 80 %).
+- **Main descent rate audit:** Astraea under-predicted main descent speed by
+  0.9–1.9 m/s on B1 and 2.7–3.8 m/s on B3/B4 (`AUDIT-B1-descent-rate.md`).
+  Nominal OpenRocket canopy Cd omits canopy porosity, swing, and per-section
+  separation; Verify and Recovery now surface effective-Cd / landing-energy
+  guidance.
+- Full records: `docs/internal/collegiate-1.0/RESULTS-B1-und-arc-blind.md`,
+  `docs/internal/collegiate-1.0/RESULTS-B2-B6-blind.md`, and
+  `docs/internal/collegiate-1.0/AUDIT-B1-descent-rate.md`.
+
+## Speed-range boundary
+
+- **Transonic (`Mach 0.9–1.2`):** vehicles with large fins near a boattail have
+  flown 13–15 % above prediction (transonic fin drag peak, research item R6).
+  The R6 three-mesh SU2 Euler convergence pilot (`B1F1` and `B2F6`, `h = 4.00 /
+  2.67 / 1.78 mm`, `M = 0.95, 1.00`) failed its `< 5 %` grid-convergence gate
+  (0 of 4 cases passed; fine-grid shifts 14.0–119.6 %, observed order
+  `p = 0.09–0.63`), so surrogate training was halted (`RESULTS-R6-pilot.md`) and
+  this transonic-boattail scope boundary is locked for collegiate 1.0.
+- **Mach 2.5 and above** (Qu8k, Proteus 6 at Mach 2.8–3.4): about 12 % low.
+  Outside the collegiate 1.0 scope.
 
 ## Legacy model blind test (October 2026)
 
@@ -101,18 +153,18 @@ are scored; it is axial force that has no comparable data.)
 
 - All three holdout predictions ran **high**. One vehicle does not establish
   a general error bound or justify subtracting 5–10 % from other predictions.
-- The predicted Monte Carlo range is **too narrow**: it does not yet include
-  model uncertainty. It is scenario sensitivity over three independently sampled
-  inputs — wind direction, rail elevation and impulse scale — with every other
-  input fixed; it is not a landing-probability or coverage forecast.
+- The Monte Carlo range describes the input dispersions you declare (wind
+  direction and speed, rail angle, impulse, drag Cd, dry mass, parachute Cd,
+  main-deploy altitude). Model error is in the calibrated 90 % interval on the
+  run, not in the Monte Carlo cloud; neither is a landing-probability guarantee.
 - **Measured and failing:** transonic drag on the short ARCAS body is 15.7 %
   against a 15 % research target. The model also understates how far CP travels
   through the transonic rise and barely follows its forward migration at high
   Mach. See the section above.
-- **Untested or unvalidated:** supersonic drag (no comparable wind-tunnel
-  data), supersonic flight, multi-stage and clustered rockets, large or heavy
-  vehicles, other fin and nose shapes, recovery timing, descent rate and
-  landing drift.
+- **Untested or unvalidated:** rail-exit speed and in-flight stability margin
+  (numerically and wind-tunnel verified only), landing drift, multi-stage and
+  clustered rockets in flight. Descent rate has three blind flights (B1) and
+  is biased slow.
 
 ## Full record
 

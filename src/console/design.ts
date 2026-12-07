@@ -9,6 +9,8 @@
  * conflicting per-call value, so the vehicle is the single home of the launch
  * site.
  */
+import { flightWindTable } from '../application/flightWind';
+import type { ProjectSnapshot } from '../formats/projectJson';
 import { useMemo } from 'react';
 import { CERTIFIED_MOTORS, type MotorSpec } from '../propulsion/motorDatabase';
 import type { RocketVehicle } from '../core/types';
@@ -85,11 +87,13 @@ function catalogFor(
 interface ProjectShape {
   vehicle: RocketVehicle;
   motorRecords: MotorRecord[];
+  snapshots?: ReadonlyArray<ProjectSnapshot>;
   cases?: Array<{ motorRecordId: string; inputs?: unknown }>;
   flightModel?: FlightModelSelection;
   aeroModel?: AeroModelSelection;
   workspace: {
     motorId: string;
+    windModel?: 'profile';
     launch: {
       railLengthM: number;
       railElevationDeg: number;
@@ -143,6 +147,7 @@ export function designOf(
     currentFitInputKey: calibrationFitInputKey,
   });
   const calibration = activeCalibration(calibrationApplicability);
+  const windTable = flightWindTable(project.workspace, project.snapshots ?? []);
   return {
     // The project's drag choice resolved at the dispatch boundary: a project whose drag
     // calibration is ACTIVE (its scale rides every run) and which made no explicit choice stays
@@ -161,6 +166,7 @@ export function designOf(
       mainDeployAltitudeAGL: l.mainDeployAltitudeM,
       launchAltitudeASL: altitude,
       ...(calibration === undefined ? {} : { dragCdScale: calibration.scale }),
+      ...(windTable === undefined ? {} : { windTable }),
     },
     shearPa,
     calibrationFitInputKey,

@@ -78,6 +78,10 @@ pub fn dispatch(cmd: &str, args: &Value) -> Result<Value, String> {
             arg(args, "options", cmd)?,
             report,
         )?),
+        "simulate_staged_flight" => out(commands::simulate_staged_flight(
+            arg(args, "stages", cmd)?,
+            arg(args, "options", cmd)?,
+        )?),
         "flight_summary" => out(commands::flight_summary(
             arg(args, "vehicle", cmd)?,
             arg(args, "motor", cmd)?,

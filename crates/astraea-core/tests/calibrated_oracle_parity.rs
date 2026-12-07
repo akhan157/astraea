@@ -43,6 +43,13 @@ fn rust_provider_reproduces_the_ts_oracle() {
             site: None,
         };
         let got = evaluate(design, &options).expect("evaluate");
+        // Deliberate deviation (5f75634, RESULTS-R14-S14-CFD.md): square-section fin
+        // pressure drag follows Niskanen above Mach 0.9, which the frozen TS oracle
+        // predates. Drag (and lift, which resolves axial force) on the square-fin
+        // design is excluded there; every other
+        // quantity and point keeps the floating-point parity bound.
+        let niskanen = fixture["designs"][p["design"].as_u64().unwrap() as usize].to_string().contains("quare")
+            && num(p, "mach") > 0.9;
         let where_ = format!(
             "design {} {} M{} a{}",
             p["design"], text(p, "method"), num(p, "mach"), num(p, "alpha")
@@ -60,6 +67,9 @@ fn rust_provider_reproduces_the_ts_oracle() {
             ("cp04In", got.cp04_in, num(p, "cp04In")),
             ("reynolds", got.reynolds, num(p, "reynolds")),
         ] {
+            if niskanen && (name.starts_with("cd") || name == "cl") {
+                continue;
+            }
             let rel = (actual - expected).abs() / expected.abs().max(1e-3);
             if rel > worst {
                 worst = rel;

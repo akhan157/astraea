@@ -24,7 +24,7 @@ it('keeps the committed run band when the live design changes', () => {
   useAnalysisStore.setState(state => ({ completed: { ...state.completed, flight: { kind: 'flight', status: 'completed', inputKey: 'key', token: 1, startedAt: '2026-01-01T00:00:00.000Z', finishedAt: '2026-01-01T00:00:01.000Z', error: null, payload: { model: 'legacy', design, run, previous: null } } } }));
   render(<Tooltip.Provider><FlightInspector /></Tooltip.Provider>);
   const n = cohortError.subsonic[cohortErrorOption];
-  const text = `Average apogee error ±${(cohortErrorOption === 'maximum' ? Math.ceil(n * 10) / 10 : n).toFixed(1)} % (dev. data, 8 rockets in this speed range; not a limit)`;
+  const text = `Average apogee error ±${(cohortErrorOption === 'maximum' ? Math.ceil(n * 10) / 10 : n).toFixed(1)} % (dev. data, ${cohortError.subsonic.airframes} rockets in this speed range; not a limit)`;
   expect(screen.getByText(text)).toBeTruthy();
   act(() => consoleActions.setVehicle({ launchSite: undefined, nozzleExitDiameter: undefined, flightDragSource: 'legacy' }, 'Edit'));
   expect(screen.getByText(text)).toBeTruthy();

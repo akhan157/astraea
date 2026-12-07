@@ -194,6 +194,9 @@ fn core_options(o: &models::FlightOptionsDto) -> astraea_core::six_dof::SixDofOp
         drag_cd_scale: o.drag_cd_scale,
         launch_site_temperature_c: o.launch_site_temperature_c,
         nozzle_exit_diameter: o.nozzle_exit_diameter,
+        atmosphere_table: o.atmosphere_table.clone(),
+        wind_table: o.wind_table.clone(),
+        wind_speed_scale: None,
         record_telemetry: true,
         record_moment_arm_history: false,
     }

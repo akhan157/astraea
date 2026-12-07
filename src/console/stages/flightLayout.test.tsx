@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useSessionStore } from '../../state/session';
 /**
  * Lane flight-layout: at the desktop default size (1280×800) the Flight canvas
  * used to be 167 px tall with a 57 px free region, so the fitted rocket was
@@ -7,7 +8,7 @@
  * below also pin the readiness text and the chooser disclosure in both forms.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { FlightStage, SHORT_WINDOW_QUERY, flightDockDefault } from './Flight';
 import { WithDock, defaultDockHeight, storedDockHeight } from './common';
 import { useProjectStore } from '../../state/project';
@@ -95,6 +96,34 @@ describe('flight dock default', () => {
     expect(dockStyleHeight()).toBe('250px');
   });
 
+  it('the tab bar scrolls sideways instead of clipping tabs on a narrow dock (issue #21)', () => {
+    const tabs = ['Timeline', 'Events', 'Monte Carlo', 'Weather', 'Trade study', 'Results'].map((label) => ({ id: label, label, body: null }));
+    render(<WithDock storageKey="narrow" main={<div />} tabs={tabs} />);
+    const list = screen.getByRole('tablist');
+    expect(list.className).toContain('overflow-x-auto');
+    expect(list.className).toContain('min-w-0');
+    for (const tab of screen.getAllByRole('tab')) expect(tab.className).toMatch(/\bshrink-0\b/);
+    expect(screen.getAllByRole('tab')).toHaveLength(6);
+  });
+
+  it('Expand gives the dock the full stage and Restore brings the stored height back (issue #22)', async () => {
+    localStorage.setItem('ws.dock.expand', '250');
+    render(<WithDock storageKey="expand" main={<div />} tabs={[{ id: 'one', label: 'One', body: null }]} />);
+    expect(dockStyleHeight()).toBe('250px');
+    const expand = screen.getByRole('button', { name: 'Expand panel' });
+    expect(expand.getAttribute('aria-pressed')).toBe('false');
+    await act(async () => { expand.click(); });
+    expect(dockStyleHeight()).toBe('100%');
+    // The main area keeps its 160 px minimum: the cap is unchanged.
+    expect(dockRoot()?.style.maxHeight).toBe('calc(100% - 166px)');
+    expect(dockRoot()?.getAttribute('data-dock-expanded')).toBe('true');
+    // A view state, never a stored preference.
+    expect(localStorage.getItem('ws.dock.expand')).toBe('250');
+    await act(async () => { screen.getByRole('button', { name: 'Restore panel size' }).click(); });
+    expect(dockStyleHeight()).toBe('250px');
+    expect(dockRoot()?.hasAttribute('data-dock-expanded')).toBe(false);
+  });
+
   it('a scaled default uses the room the stage gives the dock', () => {
     stubClientHeight(600);
     render(<WithDock storageKey="scaled" initial={(available) => Math.round(available * 0.25)} main={<div />} tabs={[{ id: 'one', label: 'One', body: null }]} />);
@@ -102,13 +131,19 @@ describe('flight dock default', () => {
   });
 });
 
-function dockStyleHeight(): string | undefined {
+/** The dock's root: the tab list sits in a header row (tabs + Expand) inside it. */
+function dockRoot(): HTMLElement | null {
   const tablist = document.querySelector('[role="tablist"]');
-  return (tablist?.parentElement as HTMLElement | null)?.style.height;
+  return (tablist?.parentElement?.parentElement as HTMLElement | null) ?? null;
+}
+
+function dockStyleHeight(): string | undefined {
+  return dockRoot()?.style.height;
 }
 
 describe('Flight chrome on short windows', () => {
   it('puts the chooser and the readiness line in one row, with the same text', () => {
+    useSessionStore.getState().setResearchMode(true);
     stubMatchMedia(true);
     render(<FlightStage />);
     const row = document.querySelector('[data-flight-chrome="row"]');
@@ -121,6 +156,15 @@ describe('Flight chrome on short windows', () => {
     // Only the merged row carries the chooser: it is not rendered twice.
     expect(screen.getAllByText('Change flight model…')).toHaveLength(1);
     expect(screen.queryByText('Flight model: Legacy (supported)')).toBeNull();
+    useSessionStore.getState().setResearchMode(false);
+  });
+
+  it('hides the research flight-model chooser by default', () => {
+    useSessionStore.getState().setResearchMode(false);
+    stubMatchMedia(false);
+    render(<FlightStage />);
+    expect(screen.queryByText('Change flight model…')).toBeNull();
+    expect(screen.getByLabelText('Run inputs')).toBeTruthy();
   });
 
   it('keeps two rows on a tall window', () => {

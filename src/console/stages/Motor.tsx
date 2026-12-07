@@ -21,8 +21,9 @@ import { BatesPanel } from './motor/BatesPanel';
 import { PropellantRecipePanel } from './motor/PropellantRecipePanel';
 import { ThrustCurvePanel } from './motor/ThrustCurvePanel';
 import { CurveEditorPanel } from './motor/CurveEditorPanel';
+import { ClusterPanel } from './motor/ClusterPanel';
 
-type ToolId = 'thrustcurve' | 'editor' | 'chamber' | 'grain' | 'recipe';
+type ToolId = 'thrustcurve' | 'editor' | 'cluster' | 'chamber' | 'grain' | 'recipe';
 
 const APCP_REFERENCE_PRESSURE_BAR = 100;
 
@@ -108,7 +109,7 @@ export function MotorStage() {
             <DataTable rows={motors} rowKey={(m) => m.id} activeKey={preview} onRowClick={setPreview}
               columns={[
                 { key: 'sel', label: '', width: '14px', render: (m) => m.id === s.design.motorId ? <span className="block h-2 w-2 rounded-full" style={{ background: motorChanged ? C.changed : C.accent }} title="In use" /> : null },
-                { key: 'd', label: 'Motor', width: 'minmax(100px,1fr)', render: (m) => <span className="block min-w-0"><span className="block truncate font-geist-mono">{m.designation}</span><span className="block truncate text-[11px]" style={{ color: C.dim }}>{m.manufacturer} · class {m.impulseClass}</span></span> },
+                { key: 'd', label: 'Motor', width: 'minmax(100px,1fr)', render: (m) => <span className="block min-w-0" title={`${m.designation} · ${m.manufacturer} · class ${m.impulseClass}`}>{/* The designation wraps rather than truncates: two motors must never read the same (0.12 audit). */}<span className="block font-geist-mono leading-tight break-words">{m.designation}</span><span className="block truncate text-[11px]" style={{ color: C.dim }}>{m.manufacturer} · class {m.impulseClass}</span></span> },
                 { key: 'fit', label: 'Mount fit', width: '108px', render: (m) => <FitLabel f={fitOf(m, mounts, units)} /> },
                 { key: 'i', label: 'Impulse', align: 'right', width: '74px', render: (m) => <span className="font-geist-mono">{m.totalImpulse.toFixed(0)}<span className="text-[10.5px]" style={{ color: C.dim }}> N·s</span></span> },
                 { key: 'dia', label: 'Diameter', align: 'right', width: '66px', render: (m) => <ValueUnit value={m.diameter} kind="len" /> },
@@ -151,6 +152,7 @@ export function MotorStage() {
             <Segmented value={tool} onChange={setTool} size="sm" options={[
               { value: 'thrustcurve', label: 'ThrustCurve' },
               { value: 'editor', label: 'Curve editor' },
+              { value: 'cluster', label: 'Cluster' },
               { value: 'chamber', label: 'Chamber & nozzle' },
               { value: 'grain', label: 'BATES grain' },
               { value: 'recipe', label: 'Propellant recipe' }
@@ -163,6 +165,9 @@ export function MotorStage() {
             {tool === 'editor' && (shown
               ? <CurveEditorPanel key={shown.id} base={shown} />
               : <p className="p-3 text-[12px]" style={{ color: C.muted }}>Select a motor in the catalog to edit a copy of its curve.</p>)}
+            {tool === 'cluster' && (shown
+              ? <ClusterPanel key={shown.id} base={shown} />
+              : <p className="p-3 text-[12px]" style={{ color: C.muted }}>Select a motor in the catalog to cluster copies of it.</p>)}
             {tool === 'chamber' && <ChamberNozzlePanel chamber={chamber} inputs={{ pcMPa, peKPa, paKPa, setPcMPa, setPeKPa, setPaKPa }} />}
             {tool === 'grain' && <BatesPanel chamber={chamber} />}
             {tool === 'recipe' && <PropellantRecipePanel offline={offline} />}

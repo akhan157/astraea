@@ -13,6 +13,7 @@ import { AERO_MODEL_VERSION, aeroModelDefect, type AeroModelSelection } from '..
 import { builtUpDragRefusalText } from '../data/builtUpDrag';
 import { backPressureNozzleActive, effectiveFlightDragSource, nozzleInFlightDomain, NOZZLE_FLIGHT_EXIT_MAX_M } from '../../application/caseResolver';
 import { useProjectStore } from '../../state/project';
+import { useSessionStore } from '../../state/session';
 import { AeroModelProvenanceButton } from '../evidence/AeroModelProvenance';
 
 interface CoefficientRow { mach: number; off: number; on: number; cp: number }
@@ -117,6 +118,12 @@ export function AeroControls() {
   // The built-up default carries a declared nozzle exit by itself (spec Amendment 4); only then can the
   // back-pressure box be in the automatic state.
   const nozzleAuto = vehicle.flightDragSource === undefined && nozzleInFlightDomain(vehicle);
+  // Milestone 0: one default model. The legacy/hybrid toggles are research
+  // tools, shown only with research options on or when this project already
+  // carries a non-default choice (so a loaded choice can always be seen and
+  // cleared).
+  const researchMode = useSessionStore((st) => st.researchMode);
+  const showModelToggles = researchMode || aeroModel !== undefined || storedDragChoice !== undefined || holdsCalibration || defect !== null;
   return <div className="p-4">
     <section className="mb-4" aria-label="Vehicle aero inputs">
       <div className="mb-1 text-[10.5px] tracking-[0.12em] uppercase" style={{ color: C.dim }}>Vehicle aero inputs</div>
@@ -199,7 +206,15 @@ export function AeroControls() {
         </p>
       )}
     </section>
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+    {!showModelToggles && (
+      <p className="mb-3 text-[11.5px]" style={{ color: C.muted }} data-aero-default-model="true">
+        Flights use Astraea&apos;s built-up drag method at every Mach number, with Barrowman stability (CP). The table below is the
+        slender-body coefficient preview used for stability. A shape the built-up method cannot model flies on the slender-body
+        drag tables, and the run result says so. Validated collegiate 1.0 scope ends at Mach 2.5; transonic (Mach 0.9–1.2)
+        designs with large fins near a boattail carry a known 13–15 % high-apogee bias.
+      </p>
+    )}
+    {showModelToggles && <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
       <Checkbox
         checked={aeroModel !== undefined}
         disabled={candidateSelected}
@@ -207,7 +222,7 @@ export function AeroControls() {
         className="text-[12px]"
         style={{ color: C.muted }}
       >
-        Use built-up aero model (beta)
+        Research: built-up panels (hybrid)
       </Checkbox>
       {showFlightDrag && (
         <Checkbox
@@ -222,7 +237,7 @@ export function AeroControls() {
           className="text-[12px]"
           style={{ color: C.muted }}
         >
-          Use built-up drag in flights (beta)
+          Use built-up drag in flights (default)
         </Checkbox>
       )}
       {holdsCalibration && storedDragChoice === undefined && (
@@ -268,7 +283,7 @@ export function AeroControls() {
           </div>
         </div>
       )}
-    </div>
+    </div>}
     <div className="grid gap-4 md:grid-cols-[minmax(240px,1fr)_2fr]">
       <p className="text-[11.5px] leading-relaxed" style={{ color: C.muted }}>
         {aeroModel === undefined

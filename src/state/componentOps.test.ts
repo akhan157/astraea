@@ -34,6 +34,7 @@ describe('pure component operations', () => {
       'freeformfinset',
       'parachute',
       'masscomponent',
+      'internal',
     ]);
   });
 

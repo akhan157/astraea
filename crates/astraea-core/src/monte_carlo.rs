@@ -29,6 +29,16 @@ pub struct PerturbedParams {
     pub wind_azimuth_deg: Option<f64>,
     pub rail_elevation_deg: Option<f64>,
     pub impulse_scale: f64,
+    /// Multiplier on the wind speed (surface wind and every profile layer).
+    pub wind_speed_scale: f64,
+    /// Multiplier on the airframe axial drag (model discrepancy).
+    pub drag_scale: f64,
+    /// Multiplier on the dry (motorless) vehicle mass.
+    pub dry_mass_scale: f64,
+    /// Multiplier on every parachute drag coefficient.
+    pub chute_cd_scale: f64,
+    /// Additive offset on the main-deploy altitude, m.
+    pub main_deploy_offset_m: f64,
 }
 
 impl Default for PerturbedParams {
@@ -37,6 +47,11 @@ impl Default for PerturbedParams {
             wind_azimuth_deg: None,
             rail_elevation_deg: None,
             impulse_scale: 1.0,
+            wind_speed_scale: 1.0,
+            drag_scale: 1.0,
+            dry_mass_scale: 1.0,
+            chute_cd_scale: 1.0,
+            main_deploy_offset_m: 0.0,
         }
     }
 }
@@ -47,6 +62,14 @@ pub struct PerturbationSigmas {
     pub wind_azimuth_deg_sigma: f64,
     pub rail_angle_deg_sigma: f64,
     pub impulse_pct_sigma: f64,
+    /// Engineering dispersions (collegiate 1.0). Each is drawn only when its
+    /// sigma is positive and AFTER the three original draws, so an ensemble
+    /// that sets none of them replays bit for bit.
+    pub wind_speed_pct_sigma: f64,
+    pub drag_pct_sigma: f64,
+    pub dry_mass_pct_sigma: f64,
+    pub chute_cd_pct_sigma: f64,
+    pub main_deploy_alt_sigma_m: f64,
 }
 
 impl Default for PerturbationSigmas {
@@ -55,6 +78,11 @@ impl Default for PerturbationSigmas {
             wind_azimuth_deg_sigma: 0.0,
             rail_angle_deg_sigma: 0.0,
             impulse_pct_sigma: 0.0,
+            wind_speed_pct_sigma: 0.0,
+            drag_pct_sigma: 0.0,
+            dry_mass_pct_sigma: 0.0,
+            chute_cd_pct_sigma: 0.0,
+            main_deploy_alt_sigma_m: 0.0,
         }
     }
 }
@@ -144,6 +172,9 @@ pub struct RunObservation {
     pub validity: String,
     pub enveloped: bool,
     pub off_nominal_excursion: bool,
+    /// Per-run scalar outputs for prediction bands (NaN when unknown).
+    pub apogee_m: f64,
+    pub landing_speed_mps: f64,
 }
 
 /// Derived outcome label for one requested absolute run index.
@@ -188,6 +219,8 @@ pub struct ClassifiedRun {
     pub enveloped: Option<bool>,
     pub off_nominal_excursion: Option<bool>,
     pub failure_message: Option<String>,
+    pub apogee_m: Option<f64>,
+    pub landing_speed_mps: Option<f64>,
 }
 
 /// Denominator counts for one classified ensemble. All five outcome counts
@@ -412,6 +445,11 @@ fn validate_sigmas(sigmas: &PerturbationSigmas) -> Result<(), String> {
         ("windAzimuthDegSigma", sigmas.wind_azimuth_deg_sigma),
         ("railAngleDegSigma", sigmas.rail_angle_deg_sigma),
         ("impulsePctSigma", sigmas.impulse_pct_sigma),
+        ("windSpeedPctSigma", sigmas.wind_speed_pct_sigma),
+        ("dragPctSigma", sigmas.drag_pct_sigma),
+        ("dryMassPctSigma", sigmas.dry_mass_pct_sigma),
+        ("chuteCdPctSigma", sigmas.chute_cd_pct_sigma),
+        ("mainDeployAltSigmaM", sigmas.main_deploy_alt_sigma_m),
     ] {
         if !value.is_finite() || value < 0.0 {
             return Err(format!(
@@ -489,6 +527,30 @@ pub fn apply_perturbations(
         let z = gaussian(rng);
         let scale = 1.0 + (sigmas.impulse_pct_sigma / 100.0) * z;
         out.impulse_scale *= scale;
+    }
+    // Multiplicative dispersions are folded to stay positive: a 1-sigma of a
+    // few percent never reaches the floor; the floor only guards absurd sigmas.
+    let positive = |x: f64| x.max(0.05);
+    if sigmas.wind_speed_pct_sigma > 0.0 {
+        let z = gaussian(rng);
+        // Wind speed may legitimately reach calm, so its floor is zero.
+        out.wind_speed_scale = (out.wind_speed_scale * (1.0 + sigmas.wind_speed_pct_sigma / 100.0 * z)).max(0.0);
+    }
+    if sigmas.drag_pct_sigma > 0.0 {
+        let z = gaussian(rng);
+        out.drag_scale = positive(out.drag_scale * (1.0 + sigmas.drag_pct_sigma / 100.0 * z));
+    }
+    if sigmas.dry_mass_pct_sigma > 0.0 {
+        let z = gaussian(rng);
+        out.dry_mass_scale = positive(out.dry_mass_scale * (1.0 + sigmas.dry_mass_pct_sigma / 100.0 * z));
+    }
+    if sigmas.chute_cd_pct_sigma > 0.0 {
+        let z = gaussian(rng);
+        out.chute_cd_scale = positive(out.chute_cd_scale * (1.0 + sigmas.chute_cd_pct_sigma / 100.0 * z));
+    }
+    if sigmas.main_deploy_alt_sigma_m > 0.0 {
+        let z = gaussian(rng);
+        out.main_deploy_offset_m += sigmas.main_deploy_alt_sigma_m * z;
     }
     out
 }
@@ -711,6 +773,8 @@ fn classified_from_observation(index: i64, obs: RunObservation) -> ClassifiedRun
         enveloped: Some(obs.enveloped),
         off_nominal_excursion: Some(obs.off_nominal_excursion),
         failure_message: None,
+        apogee_m: obs.apogee_m.is_finite().then_some(obs.apogee_m),
+        landing_speed_mps: obs.landing_speed_mps.is_finite().then_some(obs.landing_speed_mps),
     }
 }
 
@@ -726,6 +790,8 @@ fn computational_failure(index: i64, message: String) -> ClassifiedRun {
         enveloped: None,
         off_nominal_excursion: None,
         failure_message: Some(message),
+        apogee_m: None,
+        landing_speed_mps: None,
     }
 }
 
@@ -1122,6 +1188,7 @@ mod tests {
             wind_azimuth_deg: Some(90.0),
             rail_elevation_deg: Some(85.0),
             impulse_scale: 1.0,
+            ..Default::default()
         };
         let sigmas = PerturbationSigmas { wind_azimuth_deg_sigma: 5.0, ..Default::default() };
         let mut rng = Mulberry32::new(7);
@@ -1174,6 +1241,7 @@ mod tests {
             wind_azimuth_deg: Some(270.0),
             rail_elevation_deg: Some(elevation),
             impulse_scale: 1.0,
+            ..Default::default()
         }
     }
 
@@ -1272,6 +1340,7 @@ mod tests {
             wind_azimuth_deg_sigma: 20.0,
             rail_angle_deg_sigma: 1.0,
             impulse_pct_sigma: 3.0,
+            ..Default::default()
         };
         let mut new_rng = Mulberry32::new(20260909);
         let mut old_rng = Mulberry32::new(20260909);
@@ -1291,6 +1360,7 @@ mod tests {
             wind_azimuth_deg_sigma: 20.0,
             rail_angle_deg_sigma: 1.0,
             impulse_pct_sigma: 3.0,
+            ..Default::default()
         };
         let mut new_rng = Mulberry32::new(12345);
         let mut old_rng = Mulberry32::new(12345);
@@ -1363,6 +1433,7 @@ mod tests {
             wind_azimuth_deg_sigma: 12.0,
             rail_angle_deg_sigma: 1.2,
             impulse_pct_sigma: 4.0,
+            ..Default::default()
         };
         let fly = stub_fly();
         let a = run_ensemble(&base, &sigmas, 4, 12345, SamplingVersion::Legacy, &fly).unwrap();
@@ -1388,6 +1459,7 @@ mod tests {
             wind_azimuth_deg_sigma: 5.0,
             rail_angle_deg_sigma: 1.0,
             impulse_pct_sigma: 3.0,
+            ..Default::default()
         };
         let fly = stub_fly();
         let full = run_ensemble(&base, &sigmas, 9, 20260909, SamplingVersion::PerRunV2, &fly).unwrap();
@@ -1479,6 +1551,8 @@ mod tests {
             validity: validity.to_string(),
             enveloped,
             off_nominal_excursion: false,
+            apogee_m: 100.0,
+            landing_speed_mps: 5.0,
         }
     }
 
@@ -1601,5 +1675,45 @@ mod tests {
         assert!(finalize_classified_chunks(&[a, overlap, b], 4)
             .unwrap_err()
             .contains("expected run"));
+    }
+}
+
+#[cfg(test)]
+mod engineering_dispersion_tests {
+    use super::*;
+
+    #[test]
+    fn new_sigmas_draw_after_the_original_three_and_default_to_off() {
+        let base = PerturbedParams::default();
+        let old = PerturbationSigmas { wind_azimuth_deg_sigma: 5.0, rail_angle_deg_sigma: 1.0, impulse_pct_sigma: 2.0, ..Default::default() };
+        let mut a = Mulberry32::new(42);
+        let mut b = Mulberry32::new(42);
+        let pa = apply_perturbations(&base, &old, &mut a);
+        let all = PerturbationSigmas { wind_speed_pct_sigma: 20.0, drag_pct_sigma: 5.0, dry_mass_pct_sigma: 2.0, chute_cd_pct_sigma: 10.0, main_deploy_alt_sigma_m: 15.0, ..old };
+        let pb = apply_perturbations(&base, &all, &mut b);
+        // The original three are unchanged by adding new dispersions.
+        assert_eq!(pa.wind_azimuth_deg, pb.wind_azimuth_deg);
+        assert_eq!(pa.rail_elevation_deg, pb.rail_elevation_deg);
+        assert_eq!(pa.impulse_scale, pb.impulse_scale);
+        assert_eq!(pa.drag_scale, 1.0);
+        assert_eq!(pa.main_deploy_offset_m, 0.0);
+        assert!(pb.drag_scale != 1.0 && pb.dry_mass_scale != 1.0 && pb.chute_cd_scale != 1.0 && pb.main_deploy_offset_m != 0.0 && pb.wind_speed_scale != 1.0);
+    }
+
+    #[test]
+    fn drag_dispersion_has_the_requested_spread() {
+        let sig = PerturbationSigmas { drag_pct_sigma: 5.0, ..Default::default() };
+        let mut rng = Mulberry32::new(7);
+        let xs: Vec<f64> = (0..20000).map(|_| apply_perturbations(&PerturbedParams::default(), &sig, &mut rng).drag_scale).collect();
+        let mean = xs.iter().sum::<f64>() / xs.len() as f64;
+        let sd = (xs.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (xs.len() - 1) as f64).sqrt();
+        assert!((mean - 1.0).abs() < 0.002, "mean {mean}");
+        assert!((sd - 0.05).abs() < 0.002, "sd {sd}");
+    }
+
+    #[test]
+    fn negative_new_sigma_is_refused() {
+        let s = PerturbationSigmas { dry_mass_pct_sigma: -1.0, ..Default::default() };
+        assert!(validate_sigmas(&s).is_err());
     }
 }

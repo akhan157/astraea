@@ -63,10 +63,10 @@
             <li><span class="stage-n">01</span><strong>Mission</strong><span>Target altitude, launch site and conditions.</span></li>
             <li><span class="stage-n">02</span><strong>Airframe</strong><span>Parametric nose cones, tubes, transitions and fins with live CG and CP.</span></li>
             <li><span class="stage-n">03</span><strong>Motor</strong><span>Certified curves, ThrustCurve.org search, a curve editor and propellant chemistry.</span></li>
-            <li><span class="stage-n">04</span><strong>Aero</strong><span>Barrowman stability, transonic drag and fin flutter.</span></li>
+            <li><span class="stage-n">04</span><strong>Aero</strong><span>Barrowman stability, built-up drag and fin flutter.</span></li>
             <li><span class="stage-n">05</span><strong>Flight</strong><span>6-DOF trajectory, events, and Monte Carlo dispersion.</span></li>
             <li><span class="stage-n">06</span><strong>Recovery</strong><span>Dual deployment, bay packing and ejection-charge estimates.</span></li>
-            <li><span class="stage-n">07</span><strong>Verify</strong><span>Requirement checks, and comparison with real flight logs.</span></li>
+            <li><span class="stage-n">07</span><strong>Verify</strong><span>NASA SL, IREC and Tripoli rulesets, per-section landing energy, a PDR/FRR summary, and flight-log comparison.</span></li>
             <li><span class="stage-n">08</span><strong>Build</strong><span>Project files, dimensioned drawings, a printable nose cone, STEP, and OpenRocket or RockSim files.</span></li>
           </ol>
         </div>
@@ -95,7 +95,7 @@
               <p>A quaternion rigid-body model integrated with an adaptive Dormand–Prince solver, with root-found events for rail exit, burnout, apogee, deployment and touchdown. Scrub the flight in 3D and read altitude, airspeed, Mach, angle of attack and dynamic pressure at any instant.</p>
               <ul class="checks">
                 <li>Transonic and supersonic drag build-up</li>
-                <li>Wind, rail angle and launch-site altitude</li>
+                <li>Layered upper-air wind, rail angle and launch-site altitude</li>
                 <li>Every result states whether it stayed inside the model's envelope</li>
               </ul>
             </div>
@@ -106,10 +106,10 @@
             <div class="feature-text">
               <p class="kicker">Dispersion</p>
               <h3>Explore the modeled landing spread.</h3>
-              <p>Monte Carlo re-flies the design up to 1,000 times with varied wind direction, rail angle and motor impulse, spread across your CPU cores. Landing points, 50/90/99% containment rings and mean drift build up live, and a cancel never leaves a partial answer behind.</p>
+              <p>Monte Carlo re-flies the design up to 1,000 times through a layered upper-air wind profile, varying wind direction and speed, rail angle, motor impulse, drag, dry mass, parachute drag and deployment altitude, spread across your CPU cores. Landing points, containment from the pad against your waiver radius and P10/P50/P90 apogee build up live, and a cancel never leaves a partial answer behind.</p>
               <ul class="checks">
                 <li>Seeded and reproducible run for run</li>
-                <li>The rings show the modeled spread, not a calibrated probability</li>
+                <li>Model error is shown separately, as a calibrated 90% interval on each run</li>
               </ul>
             </div>
             <figure class="shot"><img src="/landing/montecarlo.webp" width="1912" height="1244" loading="lazy" alt="Monte Carlo landing dispersion: scattered landing points with 50, 90 and 99 percent containment rings and summary statistics." /></figure>
@@ -132,7 +132,7 @@
             <div class="feature-text">
               <p class="kicker">Verification</p>
               <h3>Checked against requirements, then compared with real flights.</h3>
-              <p>Every run is graded against clear gates: rail exit speed, fin flutter margin, landing speed and energy, and the model's own envelope, each with where to change the design. Then load an altimeter or GPS log, overlay it on the simulation and fit an effective drag coefficient from the coast phase.</p>
+              <p>Every run is graded against the ruleset you fly under, NASA Student Launch, IREC or Tripoli, with each threshold cited: rail exit speed, static margin, drift, descent time and the landing energy of every recovery section, plus fin flutter and the model's own envelope. Export a PDR/FRR summary when you're done. Then load an altimeter or GPS log, overlay it on the simulation and fit an effective drag coefficient from the coast phase.</p>
               <ul class="checks">
                 <li>Imported logs keep their original bytes and a SHA-256</li>
                 <li>Fitted drag is a reviewed candidate, never applied silently</li>
@@ -167,7 +167,7 @@
           <p class="kicker">Built honestly</p>
           <h2>A design tool, not a flight certificate.</h2>
           <p data-beta-notice>
-            <strong>Beta.</strong> Default model: apogee error averaged 5.6% across 20 published rockets (18 of 20 within 10%) with site temperature set and the nozzle exit set where the design has one, 5.9% (16 of 20) with them blank. Development data: the model was chosen on these flights; blind test pending. Shapes it cannot model use legacy drag, which has no blind test on those shapes; on one small rocket with freeform fins it predicted about 26% low (10 flights, development comparison). Not flight approval.
+            <strong>Beta.</strong> Default model: apogee error averaged 5.6% across 20 published rockets (18 of 20 within 10%) with site temperature set and the nozzle exit set where the design has one, 5.9% (16 of 20) with them blank. Development data: the model was chosen on these flights. Public blind test (B1–B6): 6 collegiate vehicles across 3 sources, 9 scored flights; 1 of 6 vehicles within 10% (B1 +4.1%; B2–B6 ran +26% to +755% high from unmeasured archive inputs and off-nominal flights), 2 of 9 inside the 90% interval (1.0 blind gate open). Shapes it cannot model use legacy drag, which has no blind test on those shapes; on one small rocket with freeform fins it predicted about 26% low (10 flights, development comparison). Not flight approval.
             <a class="text-link" href="https://github.com/akhan157/astraea/blob/main/docs/accuracy.md">How accurate is it?</a>
           </p>
           <p>

@@ -16,6 +16,7 @@ import { OverflowFold } from '../kit/Caveat';
 import { StabilityStrip } from './Airframe';
 import { WithDock, StageHeader } from './common';
 import { AeroControls } from './AeroControls';
+import { AirbrakesPanel } from './AirbrakesPanel';
 import { MomentArmHistoryPanel } from '../evidence/MomentArmHistoryPanel';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { aeroModelDefect } from '../../application/aeroModel';
@@ -51,7 +52,8 @@ export function AeroStage() {
           { id: 'breakdown', label: 'Stability breakdown', body: <Breakdown /> },
           { id: 'history', label: 'Flight model history', body: <MomentArmHistoryPanel history={run?.momentArmHistory} engineIdentity={run?.engineIdentity} inputKey={run?.inputKey} stale={!!run && fresh.state !== 'current'} /> },
           { id: 'flutter', label: 'Fin flutter', body: <FlutterPanel /> },
-          { id: 'inputs', label: 'Aerodynamic inputs', body: <AeroControls /> }
+          { id: 'inputs', label: 'Aerodynamic inputs', body: <AeroControls /> },
+          { id: 'airbrakes', label: 'Air brakes', body: <AirbrakesPanel /> }
         ]} />
     </div>
   );

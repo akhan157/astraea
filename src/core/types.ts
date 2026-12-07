@@ -45,7 +45,8 @@ export type ComponentType =
   | 'ellipticalfinset'
   | 'freeformfinset'
   | 'masscomponent'
-  | 'parachute';
+  | 'parachute'
+  | 'internal';
 
 export interface BaseComponent {
   id: string;
@@ -210,6 +211,44 @@ export interface ParachuteComponent extends BaseComponent {
   deployRole?: ParachuteDeployRole;
 }
 
+/** Internal structural parts (OpenRocket inner components). */
+export const INTERNAL_PART_KINDS = ['innertube', 'tubecoupler', 'centeringring', 'bulkhead', 'engineblock', 'shockcord', 'streamer'] as const;
+export type InternalPartKind = (typeof INTERNAL_PART_KINDS)[number];
+
+/** Plain names for the internal part kinds. */
+export const INTERNAL_PART_LABELS: Readonly<Record<InternalPartKind, string>> = {
+  innertube: 'Inner tube',
+  tubecoupler: 'Tube coupler',
+  centeringring: 'Centering ring',
+  bulkhead: 'Bulkhead',
+  engineblock: 'Engine block',
+  shockcord: 'Shock cord',
+  streamer: 'Streamer',
+};
+
+/**
+ * An internal structural part: mass and position only, never aerodynamics.
+ * Annular parts (inner tube, coupler, centering ring, bulkhead, engine block)
+ * get their mass from the material and the annulus `outerDiameter`,
+ * `innerDiameter`, `length` in the engine; shock cords and streamers carry a
+ * declared `mass`. Placed like mass components: `axialOffset` from the front
+ * of the last body tube before it.
+ */
+export interface InternalComponent extends BaseComponent {
+  type: 'internal';
+  part: InternalPartKind;
+  length: number;          // meters (cord/streamer: packed length)
+  outerDiameter?: number;  // meters (annular parts)
+  innerDiameter?: number;  // meters (annular parts; bulkhead 0)
+  mass?: number;           // kg (shock cord, streamer)
+  axialOffset: number;     // meters from parent body tube front
+  /** The OpenRocket motor mount flag on an inner tube: its bore limits the motor diameter. */
+  isMotorMount?: boolean;
+  /** Streamer drag coefficient and strip size, kept from the file for reference. */
+  stripLengthM?: number;
+  stripWidthM?: number;
+}
+
 /** Deployment event a parachute is bound to (see ParachuteComponent.deployRole). */
 export type ParachuteDeployRole = 'drogue' | 'main';
 
@@ -221,7 +260,8 @@ export type RocketComponent =
   | EllipticalFinSetComponent
   | FreeformFinSetComponent
   | MassComponent
-  | ParachuteComponent;
+  | ParachuteComponent
+  | InternalComponent;
 
 /**
  * Surface finishes the calibrated drag method knows, from smoothest to
@@ -254,6 +294,17 @@ export interface RocketVehicle {
   forceTurbulentFlow?: boolean;
   /** Nozzle exit diameter, meters; absent = no sustainer nozzle. */
   nozzleExitDiameter?: number;
+  /** Air brakes (coverage-10pct R10); absent = none. */
+  airbrakes?: Airbrakes;
+  /** Serial stages (coverage-10pct R8); absent = a single-stage vehicle. */
+  staging?: VehicleStaging;
+  /**
+   * Measured mass and CG (collegiate 1.0): a weighed and balanced rocket, or
+   * one section of it, replaces the estimated mass properties of the parts it
+   * covers, lighter or heavier. Absent = estimated mass properties only. See
+   * MeasuredMassGroup and crates/astraea-core/src/measured_mass.rs.
+   */
+  measuredMass?: MeasuredMassGroup[];
   /**
    * Use the declared nozzle exit diameter for the in-flight back-pressure
    * thrust term. `true` = on, for every drag choice. Absent = the drag choice
@@ -280,6 +331,67 @@ export interface RocketVehicle {
  * Launch-site conditions. Altitude is the pad elevation ASL and feeds every
  * flight as the atmosphere's base altitude.
  */
+/**
+ * Air brakes: extra axial drag CD(level, Mach) × refAreaM2 while deployed
+ * (never under a parachute). Exactly one of `schedule` (time since launch s,
+ * level 0..1; closed outside it) or `targetApogeeM` (deploys after burnout in
+ * proportion to the predicted closed-brake overshoot, full open at `bandM`,
+ * default 5 % of the target).
+ */
+export interface Airbrakes {
+  refAreaM2: number;
+  /** Deployment levels of the CD rows, rising from 0 to 1. */
+  levels: number[];
+  /** Mach values of the CD columns, rising. */
+  machs: number[];
+  /** cd[i][j] at levels[i], machs[j]. */
+  cd: number[][];
+  schedule?: [number, number][];
+  targetApogeeM?: number;
+  bandM?: number;
+  /** When deployed, the table CD replaces the airframe drag (whole-vehicle table). */
+  overrideAirframeDrag?: boolean;
+}
+
+/**
+ * Serial stages of a vehicle, top (sustainer) first. The motor chosen for the
+ * vehicle flies the bottom stage; every upper stage carries its own motor
+ * record so the project stays self-contained. Flight stage j flies stages
+ * 0..N−1−j (see `application/staging.ts`).
+ */
+/**
+ * One measurement. `componentIds` absent or empty = the whole vehicle without
+ * its motor. A measured mass scales the covered parts' estimated masses (their
+ * CG unchanged); a measured CG shifts their mass stations together (their mass
+ * unchanged). Groups apply in order, inner first.
+ */
+export interface MeasuredMassGroup {
+  name: string;
+  componentIds?: string[];
+  /** Measured total mass of the group, kg (motor excluded). */
+  massKg?: number;
+  /** Measured CG, metres from the group's front station (the nose tip for the whole vehicle). */
+  cgFromFrontM?: number;
+  /** Where the numbers came from: typed in by the team, or an OpenRocket override. */
+  source: 'measured' | 'openrocket';
+}
+
+export interface VehicleStaging {
+  stages: VehicleStage[];
+}
+
+export interface VehicleStage {
+  name: string;
+  /** Component ids of this stage, in vehicle order. */
+  componentIds: string[];
+  /** Upper stages only: the motor this stage flies (the bottom stage uses the vehicle's motor). */
+  motor?: import('../propulsion/motorDatabase').MotorSpec;
+  /** From the stage below separating to this stage's ignition, s. */
+  ignitionDelayS: number;
+  /** From this stage's burnout to its separation from the stage above, s (bottom-most first). */
+  separationDelayS: number;
+}
+
 export interface LaunchSite {
   /** meters above sea level */
   altitudeM: number;

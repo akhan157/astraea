@@ -2,6 +2,72 @@
 
 User-facing changes. Detailed internal engineering notes live in `docs/internal/`.
 
+## 0.12.0 — 2026-12-07
+
+> **Preview release, not 1.0.** The public blind test of the default model is
+> now on record and the 1.0 accuracy gate is **not** met: across 6 collegiate
+> vehicles from 3 sources, 1 of 6 landed within ±10 % (B1 +4.1 %) and 2 of 9
+> scored flights fell inside the 90 % interval. Read
+> [docs/accuracy.md](docs/accuracy.md) before relying on a prediction.
+
+### Added
+
+- **Trade studies (Flight → Trade study).** Parameter sweeps with overlay
+  charts, a target-apogee solver, a motor finder and an A-vs-B comparison. The
+  study is kept while you move between stages; it is not saved in the project
+  file, so reloading the app clears it.
+- **Competition rulesets (Verify → Requirements).** NASA Student Launch and
+  Spaceport America Cup checks, per-section recovery landing energy, and a
+  PDR/FRR summary.
+- **Staged rockets.** Serial two-stage vehicles import from OpenRocket, save in
+  the project file and fly in Flight.
+- **Air brakes, hybrid and liquid motors, motor clusters.** Scheduled or
+  apogee-targeting drag brakes; motors with mass tables and a moving CG
+  (including RockSim `.rse` files); symmetric clusters of identical motors.
+- **Measured mass and CG overrides** as first-class inputs, imported from
+  OpenRocket overrides.
+- **Layered upper-air wind** in the 6-DOF and engineering dispersions (motor,
+  mass, Cd, wind) in Monte Carlo.
+- **Calibrated apogee interval.** Flight results show a 90 % apogee range from
+  leave-one-airframe-out calibration, with the blind result stated beside it.
+- **Recovery guidance.** Effective parachute Cd and landing-energy guidance in
+  Verify and Recovery, after the blind test showed descent rates
+  under-predicted.
+
+### Changed
+
+- **OpenRocket import is close to drop-in:** internal structure, parts inside
+  nose cones and transitions, automatic radii, ring bores, parachute mass,
+  bottom-seated fins, fin tabs, launch lugs and rail buttons, surface finish,
+  and motor matching.
+- **One default aero model in the UI.** Research model toggles are behind an
+  opt-in palette setting.
+- Imperial and SI units across the trade study, rulesets and Monte Carlo.
+- **Expand the Flight panel.** The button at the right of the Flight tabs gives
+  the panel the full stage height, for reading a trade study or Monte Carlo
+  setup whole; press it again to restore.
+
+### Fixed
+
+- Verify no longer marks an over-stable margin (above 3 cal) as a **fail** in
+  Requirements while the stability check calls the same margin **Caution**. It
+  is a caution in both: safe to fly, worth a look.
+- Small and short windows: the stage rail scrolls, the Flight tabs scroll
+  sideways, and on phone-width windows the top bar and status bar keep every
+  control (Project, Search, Run, Copilot, Inspector, units) reachable.
+- The Flight header keeps the first finding's status and **Go to** button on
+  screen at 1280 px; the motor catalog shows full designations instead of
+  cutting them off.
+
+### Known limits
+
+- Transonic flight on boattailed rockets reads 13–15 % high; this is a stated
+  scope boundary, not fixed in this release.
+- macOS hardware acceptance, code signing and a real-feed updater run on every
+  platform are still open.
+
+Projects saved by 0.10 and 0.11 open unchanged.
+
 ## 0.11.1 — 2026-11-17
 
 > **Updating from 0.10.x? Save first.** Before you click **Install and restart**,

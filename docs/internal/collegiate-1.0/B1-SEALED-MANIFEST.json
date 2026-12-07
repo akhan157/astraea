@@ -1,0 +1,128 @@
+{
+  "repo": "UND-ARC/RocketModels-2023",
+  "commit": "922c084fbb21583d8e84417a35de42a03bdbea58",
+  "harvestedAt": "2026-12-06T01:19:42.971Z",
+  "inputs": [
+    {
+      "path": "NASA/OpenRocket/NASA_Rocket_FRR_L1420_Nose_Shift.ork",
+      "file": "NASA_Rocket_FRR_L1420_Nose_Shift.ork",
+      "bytes": 3297,
+      "sha256": "07583093c99ae89ca73fec8ae5f85e85f4ef93794908caffd22e93d50e806695",
+      "lfsOid": "07583093c99ae89ca73fec8ae5f85e85f4ef93794908caffd22e93d50e806695"
+    },
+    {
+      "path": "NASA/OpenRocket/NASA_Rocket_V1.ork",
+      "file": "NASA_Rocket_V1.ork",
+      "bytes": 3659,
+      "sha256": "06b2dc38890052e5f29bbf9ae1bcd933752b307c57903a9b0d5f236f7cbe0a23",
+      "lfsOid": "06b2dc38890052e5f29bbf9ae1bcd933752b307c57903a9b0d5f236f7cbe0a23"
+    },
+    {
+      "path": "NASA/OpenRocket/NASA_Rocket_V2_L1420.ork",
+      "file": "NASA_Rocket_V2_L1420.ork",
+      "bytes": 3564,
+      "sha256": "95d9724cbad907c2f22371a33d6c63d63779ae2d90d8068af3aaf916ca3ab015",
+      "lfsOid": "95d9724cbad907c2f22371a33d6c63d63779ae2d90d8068af3aaf916ca3ab015"
+    },
+    {
+      "path": "NASA/OpenRocket/NASA_Rocket_V3_L1420.ork",
+      "file": "NASA_Rocket_V3_L1420.ork",
+      "bytes": 3440,
+      "sha256": "3044e715ba054c42f850d31bb048183f3f1f09f6d75e0be359688430c9dfe5a6",
+      "lfsOid": "3044e715ba054c42f850d31bb048183f3f1f09f6d75e0be359688430c9dfe5a6"
+    },
+    {
+      "path": "NASA/OpenRocket/NASA_Rocket_V4_L1420.ork",
+      "file": "NASA_Rocket_V4_L1420.ork",
+      "bytes": 2628,
+      "sha256": "a298a7afa5b862101fb876b08905edd3367de8b3b3f3440cfbd84b6f8f2385f5",
+      "lfsOid": "a298a7afa5b862101fb876b08905edd3367de8b3b3f3440cfbd84b6f8f2385f5"
+    }
+  ],
+  "sealed": [
+    {
+      "path": "NASA/Flight Data/Full Scale 2; 4-2-2023/Primary.csv",
+      "file": "Full_Scale_2_4-2-2023_Primary.csv",
+      "bytes": 170913,
+      "sha256": "ba1cfad9ade2ee2b4a97ec922a3160258d632e01c1eccbbaa00555de16aac035",
+      "lfsOid": null
+    },
+    {
+      "path": "NASA/Flight Data/Full Scale 2; 4-2-2023/Primary.pf2",
+      "file": "Full_Scale_2_4-2-2023_Primary.pf2",
+      "bytes": 197100,
+      "sha256": "e882865b3162608e359ff79fbb80103044c5a5e40710ee6b15c7631c51fed23f",
+      "lfsOid": null
+    },
+    {
+      "path": "NASA/Flight Data/Full Scale 2; 4-2-2023/Secondary.csv",
+      "file": "Full_Scale_2_4-2-2023_Secondary.csv",
+      "bytes": 171706,
+      "sha256": "2dff62a73710ba5afb2d53d9afa9a00f6201af6c48b7c9c379ab88d2f03f55ab",
+      "lfsOid": null
+    },
+    {
+      "path": "NASA/Flight Data/Full Scale 2; 4-2-2023/Secondary.pf2",
+      "file": "Full_Scale_2_4-2-2023_Secondary.pf2",
+      "bytes": 198021,
+      "sha256": "1a994115da66d146eccc54dd681e2d5e46433d68477bb4f80a8f1bd843079528",
+      "lfsOid": null
+    },
+    {
+      "path": "NASA/Flight Data/Full Scale/2023_3_5_FRR/Primary.csv",
+      "file": "Full_Scale_2023_3_5_FRR_Primary.csv",
+      "bytes": 74095,
+      "sha256": "a17f2b2ce493086fb402d8fb144ed5510c4928f22926f3f3517ad1ff9f6e02d0",
+      "lfsOid": null
+    },
+    {
+      "path": "NASA/Flight Data/Full Scale/2023_3_5_FRR/Primary.pf2",
+      "file": "Full_Scale_2023_3_5_FRR_Primary.pf2",
+      "bytes": 85795,
+      "sha256": "c3d55c649e1eff1ab0c5ea09ca535203949c358d30705ad81cbbbf90c179234e",
+      "lfsOid": null
+    },
+    {
+      "path": "NASA/Flight Data/Full Scale/2023_3_5_FRR/Secondary.csv",
+      "file": "Full_Scale_2023_3_5_FRR_Secondary.csv",
+      "bytes": 74191,
+      "sha256": "915627939064fdfe03640e7d6c7a8bbb3f84d09e0a9cea7b84913cab5678c120",
+      "lfsOid": null
+    },
+    {
+      "path": "NASA/Flight Data/Full Scale/2023_3_5_FRR/Secondary.pf2",
+      "file": "Full_Scale_2023_3_5_FRR_Secondary.pf2",
+      "bytes": 85911,
+      "sha256": "8cf0d5256d3aadc48fc650c1ea08ad74b51b8b853435bff6ede1aa2c589e0e94",
+      "lfsOid": null
+    },
+    {
+      "path": "NASA/Flight Data/Full Scale/NSLI Launch/NASAFLIGHT_Primary.csv",
+      "file": "Full_Scale_NSLI_Launch_NASAFLIGHT_Primary.csv",
+      "bytes": 59329,
+      "sha256": "c5276e4f0e45958461c0bbebbe35c7c4d9b4dba4e596ef25ea0642a09a955a97",
+      "lfsOid": null
+    },
+    {
+      "path": "NASA/Flight Data/Full Scale/NSLI Launch/NASAFLIGHT_Primary.pf2",
+      "file": "Full_Scale_NSLI_Launch_NASAFLIGHT_Primary.pf2",
+      "bytes": 68906,
+      "sha256": "f50508cd6dd0bd905261ed46a03dfb523999355fe45d810284bc4b5ef232008a",
+      "lfsOid": null
+    },
+    {
+      "path": "NASA/Flight Data/Full Scale/NSLI Launch/NASAFLIGHT_Secondary.csv",
+      "file": "Full_Scale_NSLI_Launch_NASAFLIGHT_Secondary.csv",
+      "bytes": 59367,
+      "sha256": "c3c39be0c57bca58178332edeaef16d81c89b1bc23800d5abf75b167383722a1",
+      "lfsOid": null
+    },
+    {
+      "path": "NASA/Flight Data/Full Scale/NSLI Launch/NASAFLIGHT_Secondary.pf2",
+      "file": "Full_Scale_NSLI_Launch_NASAFLIGHT_Secondary.pf2",
+      "bytes": 68944,
+      "sha256": "f85ca8dc5421a126d1de4f66eb5d4a82974adb1e58cb72e4f2d77ec8dfb29e3f",
+      "lfsOid": null
+    }
+  ]
+}

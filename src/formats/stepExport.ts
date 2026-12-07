@@ -546,6 +546,7 @@ export function tessellateVehicle(vehicle: RocketVehicle, options: TessellationO
         checkPositive(c.thickness, 'thickness', c.name);
         break;
       case 'masscomponent':
+      case 'internal':
       case 'parachute':
         // Internal payload / recovery: not part of the outer mold line.
         break;
@@ -655,6 +656,7 @@ export function tessellateVehicle(vehicle: RocketVehicle, options: TessellationO
         break;
       }
       case 'masscomponent':
+      case 'internal':
       case 'parachute':
         break;
     }

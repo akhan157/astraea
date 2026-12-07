@@ -257,6 +257,19 @@ export interface SixDofOptions {
    */
   nozzleExitDiameter?: number;
   /**
+   * Measured atmosphere column `[altitude m ASL, pressure Pa, temperature K]`
+   * (e.g. a radiosonde sounding for the launch). Absent keeps every other path
+   * exactly; present replaces the flight air. The first knot must be at or
+   * below the launch site. Research input: no UI sets it yet.
+   */
+  atmosphereTable?: Array<[number, number, number]>;
+  /**
+   * Layered wind `[altitude m ASL, speed m/s, direction FROM deg]` flown at
+   * every altitude by the Rust engine (the TS oracle does not model it).
+   * Absent keeps the surface power-law wind.
+   */
+  windTable?: Array<[number, number, number]>;
+  /**
    * Axial-drag source for this flight. Absent keeps the legacy tables; the only
    * supported value is `'calibrated'` (derived from `vehicle.flightDragSource`).
    */
@@ -567,7 +580,7 @@ function simulateFlightStages(
     description: `Motor ${motor.designation} ignited at ${(railElevationDeg).toFixed(1)}° rail elevation. Liftoff mass: ${(vehicleDryMass + motor.totalMass).toFixed(2)} kg.`,
   });
 
-  const maxSimTime = 300.0; // 5 min max
+  const maxSimTime = 3600.0; // 1 h max (mirrors the engine; was 300 s)
 
   // Shared loads configuration (macro evaluations and the stage RHS).
   let flightCfg = {

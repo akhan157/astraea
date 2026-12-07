@@ -438,7 +438,7 @@ async function noseJourney(page, state) {
 async function enableBuiltUpDrag(page) {
   await stage(page, 'Aero');
   await page.getByRole('tab', { name: 'Aerodynamic inputs', exact: true }).click();
-  const model = page.getByRole('checkbox', { name: 'Use built-up aero model (beta)', exact: true });
+  const model = page.getByRole('checkbox', { name: 'Research: built-up panels (hybrid)', exact: true });
   await model.check();
   const optIn = page.getByRole('checkbox', { name: 'Use built-up drag in flights', exact: true });
   await optIn.waitFor({ timeout: 15_000 });
@@ -451,7 +451,7 @@ async function enableBuiltUpDrag(page) {
 async function clearBuiltUpDrag(page) {
   await stage(page, 'Aero');
   await page.getByRole('tab', { name: 'Aerodynamic inputs', exact: true }).click();
-  await page.getByRole('checkbox', { name: 'Use built-up aero model (beta)', exact: true }).uncheck();
+  await page.getByRole('checkbox', { name: 'Research: built-up panels (hybrid)', exact: true }).uncheck();
   assert.equal(await page.getByRole('checkbox', { name: 'Use built-up drag in flights', exact: true }).count(), 0,
     'clearing the model also clears the flight-drag opt-in');
 }

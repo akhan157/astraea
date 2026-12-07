@@ -1,0 +1,93 @@
+{
+ "frozenCommitRule": "Prediction = linear interpolation of indicatedM in padElevationM at the pressure altitude of the logged pad pressure; logs opened only after this file is committed.",
+ "codeCommit": "9980d43100d8dc5d221221c415657e6f462c31a9",
+ "engineSha256": "d7f88b339bcf931320ddfc61ef6070b9dc954f750836b60539aeec829b79f903",
+ "rows": [
+  {
+   "id": "u-adventurer-j825r",
+   "airframe": "adventurer",
+   "status": "U",
+   "motor": "J825R",
+   "padElevationM": 844.1147282403643,
+   "measuredM": 2561.031798504948,
+   "predictedM": 2845.5546226149927,
+   "errorPct": 11.109695095396344,
+   "eligible": true,
+   "reasons": []
+  },
+  {
+   "id": "u-adventurer-j570w",
+   "airframe": "adventurer",
+   "status": "U",
+   "motor": "J570W",
+   "padElevationM": 832.3773681736836,
+   "measuredM": 2662.4322509661415,
+   "predictedM": 3078.530952910357,
+   "errorPct": 15.628517938558684,
+   "eligible": true,
+   "reasons": []
+  },
+  {
+   "id": "u-adventurer-j530",
+   "airframe": "adventurer",
+   "status": "U",
+   "motor": "J530",
+   "padElevationM": 828.2273751126686,
+   "measuredM": 2856.529235315273,
+   "predictedM": 3249.650158531217,
+   "errorPct": 13.76218798518809,
+   "eligible": true,
+   "reasons": []
+  },
+  {
+   "id": "u-vulcanite-g78g",
+   "airframe": "vulcanite-std",
+   "status": "U",
+   "motor": "G78G",
+   "padElevationM": 790.2341030147114,
+   "measuredM": 453.6974967810926,
+   "predictedM": 420.6106435593202,
+   "errorPct": -7.292712315258088,
+   "eligible": true,
+   "reasons": []
+  },
+  {
+   "id": "u-vulcanite-j270w",
+   "airframe": "vulcanite-std",
+   "status": "U",
+   "motor": "J270W",
+   "padElevationM": 856.3178125601191,
+   "measuredM": 1836.700243359612,
+   "predictedM": 1810.4902579138552,
+   "errorPct": -1.4270148621429168,
+   "eligible": true,
+   "reasons": []
+  },
+  {
+   "id": "u-vulcanite-h128w",
+   "airframe": "vulcanite-std",
+   "status": "U",
+   "motor": "H128W",
+   "padElevationM": 854.3281673671546,
+   "measuredM": 631.8982494794988,
+   "predictedM": 693.4326658579153,
+   "errorPct": 9.738026087127638,
+   "eligible": true,
+   "reasons": []
+  },
+  {
+   "id": "u-dx3std-g138t",
+   "airframe": "minidx3-std",
+   "status": "U",
+   "motor": "G138T",
+   "padElevationM": 852.0676772003441,
+   "measuredM": null,
+   "predictedM": 1315.8404584893715,
+   "errorPct": null,
+   "eligible": false,
+   "reasons": [
+    "A3: no descending sample ≥1 s after the peak"
+   ]
+  }
+ ]
+}

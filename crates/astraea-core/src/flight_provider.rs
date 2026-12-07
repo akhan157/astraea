@@ -205,6 +205,9 @@ impl CandidateOptions {
             drag_cd_scale: None,
             launch_site_temperature_c: None,
             nozzle_exit_diameter: None,
+            atmosphere_table: None,
+            wind_table: None,
+            wind_speed_scale: None,
             record_telemetry: false,
             record_moment_arm_history: false,
         })
@@ -1611,6 +1614,7 @@ mod tests {
             aero_powered_cd: vec![0.5; 25],
             aero_coasting_cd: vec![0.5; 25],
             supersonic_normal: None,
+            airbrakes: None,
         }
     }
 
@@ -1630,6 +1634,7 @@ mod tests {
                 crate::six_dof::ThrustPoint { time: 0.9, thrust: 12.0 },
                 crate::six_dof::ThrustPoint { time: 1.0, thrust: 0.0 },
             ],
+            mass_table: None,
         }
     }
 
@@ -2420,7 +2425,7 @@ mod tests {
             rail_length: Some(1.0), rail_elevation_deg: Some(90.0), rail_azimuth_deg: Some(0.0),
             launch_altitude_asl: None, wind_speed_surface: Some(0.0), wind_azimuth_deg: Some(90.0),
             main_deploy_altitude_agl: Some(250.0), time_step: None, fin_cant_angle_deg: None,
-            drag_cd_scale: None, launch_site_temperature_c: None, nozzle_exit_diameter: None,
+            drag_cd_scale: None, launch_site_temperature_c: None, nozzle_exit_diameter: None, atmosphere_table: None, wind_table: None, wind_speed_scale: None,
             record_telemetry: false, record_moment_arm_history: false,
         };
         let before = simulate_flight(&vehicle, &motor, &legacy_options).unwrap();

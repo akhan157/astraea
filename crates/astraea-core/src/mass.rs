@@ -166,6 +166,8 @@ pub struct VehicleComponent {
 #[derive(Debug, Clone, Default)]
 pub struct Vehicle {
     pub components: Vec<VehicleComponent>,
+    /// Measured mass/CG groups (see [`crate::measured_mass`]); empty = estimates only.
+    pub measured: Vec<crate::measured_mass::MeasuredMassGroup>,
 }
 
 /// Per-component mass result. Lengths in meters, mass in kg.
@@ -230,9 +232,9 @@ fn check_cg_override(cg_override: Option<f64>, kind: &str) -> Result<(), String>
 
 fn check_mass_override(mass_override: Option<f64>, kind: &str) -> Result<(), String> {
     if let Some(m) = mass_override {
-        if !(m > 0.0 && m.is_finite()) {
+        if !(m >= 0.0 && m.is_finite()) {
             return Err(format!(
-                "vehicle geometry: {kind} massOverride must be finite and positive (got {m})"
+                "vehicle geometry: {kind} massOverride must be finite and non-negative (got {m})"
             ));
         }
     }
@@ -557,6 +559,29 @@ fn compute_elliptical_fin_mass(
     })
 }
 
+/// Apply measured mass/CG groups to the per-component records (in place).
+fn apply_measured(
+    groups: &[crate::measured_mass::MeasuredMassGroup],
+    results: &mut [ComponentMassResult],
+) -> Result<(), String> {
+    if groups.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<String> = results.iter().map(|r| r.id.clone()).collect();
+    let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let mut mass: Vec<f64> = results.iter().map(|r| r.mass).collect();
+    let mut cg: Vec<f64> = results.iter().map(|r| r.global_cg).collect();
+    let start: Vec<f64> = results.iter().map(|r| r.axial_start).collect();
+    let end: Vec<f64> = results.iter().map(|r| r.axial_end).collect();
+    crate::measured_mass::apply_measured_groups(groups, &id_refs, &mut mass, &mut cg, &start, &end)?;
+    for (i, r) in results.iter_mut().enumerate() {
+        r.mass = mass[i];
+        r.global_cg = cg[i];
+        r.local_cg = cg[i] - r.axial_start;
+    }
+    Ok(())
+}
+
 /// Aggregate all components into an axial chain: total mass and CG.
 ///
 /// Nosecone/bodytube/transition segments advance the chain; fin sets, mass
@@ -819,6 +844,7 @@ pub fn aggregate_mass(vehicle: &Vehicle) -> Result<VehicleMassRollup, String> {
         });
     }
 
+    apply_measured(&vehicle.measured, &mut results)?;
     let total_mass: f64 = results.iter().map(|r| r.mass).sum();
     let total_moment: f64 = results.iter().map(|r| r.mass * r.global_cg).sum();
     // Every component mass is validated positive above: a nonpositive total
@@ -879,7 +905,7 @@ mod tests {
     }
 
     fn base_vehicle() -> Vehicle {
-        Vehicle {
+        Vehicle { measured: Vec::new(),
             components: vec![
                 VehicleComponent {
                     id: "nc".to_string(),
@@ -910,7 +936,7 @@ mod tests {
     }
 
     fn single(component: Component, id: &str, material: &str) -> Vehicle {
-        Vehicle {
+        Vehicle { measured: Vec::new(),
             components: vec![VehicleComponent {
                 id: id.to_string(),
                 material_id: material.to_string(),
@@ -922,7 +948,7 @@ mod tests {
     #[test]
     fn solid_cone_centroid_at_three_quarters_not_two_thirds() {
         // Oracle anchor: node-computed solid conical nosecone, L=0.2 D=0.05 PLA.
-        let rollup = aggregate_mass(&Vehicle {
+        let rollup = aggregate_mass(&Vehicle { measured: Vec::new(),
             components: vec![nosecone(None)],
         })
         .unwrap();
@@ -932,11 +958,11 @@ mod tests {
 
     #[test]
     fn hollow_shell_lighter_with_forward_centroid() {
-        let solid = aggregate_mass(&Vehicle {
+        let solid = aggregate_mass(&Vehicle { measured: Vec::new(),
             components: vec![nosecone(None)],
         })
         .unwrap();
-        let hollow = aggregate_mass(&Vehicle {
+        let hollow = aggregate_mass(&Vehicle { measured: Vec::new(),
             components: vec![nosecone(Some((None, None, true, NoseShape::Conical)))],
         })
         .unwrap();
@@ -956,7 +982,7 @@ mod tests {
             (NoseShape::VonKarman, 0.26998061866787293, 0.5 * 0.2),
             (NoseShape::Elliptical, 0.26998061866787293, 0.5 * 0.2),
         ] {
-            let rollup = aggregate_mass(&Vehicle {
+            let rollup = aggregate_mass(&Vehicle { measured: Vec::new(),
                 components: vec![nosecone(Some((None, None, false, shape)))],
             })
             .unwrap();
@@ -1142,7 +1168,7 @@ mod tests {
 
     #[test]
     fn override_branches_honor_cg_override() {
-        let rollup = aggregate_mass(&Vehicle {
+        let rollup = aggregate_mass(&Vehicle { measured: Vec::new(),
             components: vec![nosecone(Some((Some(0.5), Some(0.07), false, NoseShape::Conical)))],
         })
         .unwrap();
@@ -1153,7 +1179,7 @@ mod tests {
     #[test]
     fn rejects_nonpositive_and_nonfinite_dimensions() {
         // Zero nosecone length.
-        let mut bad = Vehicle {
+        let mut bad = Vehicle { measured: Vec::new(),
             components: vec![nosecone(None)],
         };
         if let Component::Nosecone { length, .. } = &mut bad.components[0].component {
@@ -1162,7 +1188,7 @@ mod tests {
         assert!(aggregate_mass(&bad).unwrap_err().contains("finite and positive"));
 
         // Negative base diameter.
-        let mut bad = Vehicle {
+        let mut bad = Vehicle { measured: Vec::new(),
             components: vec![nosecone(None)],
         };
         if let Component::Nosecone { base_diameter, .. } = &mut bad.components[0].component {
@@ -1171,7 +1197,7 @@ mod tests {
         assert!(aggregate_mass(&bad).unwrap_err().contains("finite and positive"));
 
         // Negative hollow wall.
-        let mut bad = Vehicle {
+        let mut bad = Vehicle { measured: Vec::new(),
             components: vec![nosecone(Some((None, None, true, NoseShape::Conical)))],
         };
         if let Component::Nosecone { wall_thickness, .. } = &mut bad.components[0].component {
@@ -1180,7 +1206,7 @@ mod tests {
         assert!(aggregate_mass(&bad).unwrap_err().contains("wallThickness"));
 
         // Through-wall hollow wall (0.05 > r=0.025).
-        let mut bad = Vehicle {
+        let mut bad = Vehicle { measured: Vec::new(),
             components: vec![nosecone(Some((None, None, true, NoseShape::Conical)))],
         };
         if let Component::Nosecone { wall_thickness, .. } = &mut bad.components[0].component {
@@ -1204,7 +1230,7 @@ mod tests {
         assert!(err.contains("positive wall"), "unexpected: {}", err);
 
         // Empty vehicle.
-        let err = aggregate_mass(&Vehicle { components: vec![] }).unwrap_err();
+        let err = aggregate_mass(&Vehicle { measured: Vec::new(), components: vec![] }).unwrap_err();
         assert!(err.contains("no components"), "unexpected: {}", err);
     }
 
@@ -1302,26 +1328,27 @@ mod tests {
         .unwrap_err();
         assert!(err.contains("positive wall"), "unexpected: {}", err);
 
-        // Nonpositive override throws rather than falling through.
-        let err = aggregate_mass(&Vehicle {
-            components: vec![nosecone(Some((Some(0.0), None, false, NoseShape::Conical)))],
+        // Negative override throws rather than falling through; 0.0 is valid
+        // when a part's mass is weighed inside another assembly or motor.
+        let err = aggregate_mass(&Vehicle { measured: Vec::new(),
+            components: vec![nosecone(Some((Some(-0.1), None, false, NoseShape::Conical)))],
         })
         .unwrap_err();
         assert!(
-            err.contains("massOverride must be finite and positive"),
+            err.contains("massOverride must be finite and non-negative"),
             "unexpected: {}", err
         );
 
         // Duplicate component ids throw.
         let dup = nosecone(None);
-        let err = aggregate_mass(&Vehicle {
+        let err = aggregate_mass(&Vehicle { measured: Vec::new(),
             components: vec![dup.clone(), dup],
         })
         .unwrap_err();
         assert!(err.contains("duplicate component id"), "unexpected: {}", err);
 
         // Unknown component types throw instead of rolling up zero mass.
-        let err = aggregate_mass(&Vehicle {
+        let err = aggregate_mass(&Vehicle { measured: Vec::new(),
             components: vec![VehicleComponent {
                 id: "x".to_string(),
                 material_id: "cardboard".to_string(),

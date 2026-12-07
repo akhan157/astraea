@@ -5,6 +5,7 @@ import type { DragCalibration } from './dragCalibration';
 import type { AeroModelSelection } from './aeroModel';
 import { assertVehicleRunOptions, flightRunOptions, hashHex, stableStringify, withResolvedDragChoice, type LaunchOptions } from './caseResolver';
 import { WEATHER_SNAPSHOT_IDS } from './weatherSnapshots';
+import { flightWindTable } from './flightWind';
 import type { Workspace, EnsembleSettings } from './workspace';
 import type { Mission } from './mission';
 import type { SixDofOptions } from '../sim/sixDofSimulator';
@@ -35,7 +36,7 @@ interface RunInputPayload {
   aeroModel?: AeroModelSelection;
   /** Actual executed sampler; requested settings remain in context.workspace. */
   ensemble?: EnsembleSettings;
-  weatherModel: 'surface-power-law-only';
+  weatherModel: ArchivedWeatherModel;
   /** Only active manual/forecast profiles; historical case pins stay at project level. */
   context: { workspace: Workspace; mission: Mission; weather: ProjectSnapshot[] };
 }
@@ -43,12 +44,16 @@ interface RunInputPayload {
 /**
  * Archived engine options: every option the console pins at dispatch, plus the
  * vehicle-owned physics inputs, which are optional because a run that sent none
- * must archive exactly the pre-bundle payload.
+ * must archive exactly the pre-bundle payload. `atmosphereTable` is a research
+ * input no console path sets, so archives never carry it.
  */
 export type ArchivedEngineOptions = Required<
-  Omit<SixDofOptions, 'launchSiteTemperatureC' | 'nozzleExitDiameter' | 'flightDragSource'>
+  Omit<SixDofOptions, 'launchSiteTemperatureC' | 'nozzleExitDiameter' | 'flightDragSource' | 'atmosphereTable' | 'windTable'>
 > &
-  Pick<SixDofOptions, 'launchSiteTemperatureC' | 'nozzleExitDiameter' | 'flightDragSource'>;
+  Pick<SixDofOptions, 'launchSiteTemperatureC' | 'nozzleExitDiameter' | 'flightDragSource' | 'windTable'>;
+
+/** Which wind a legacy archive flew: the surface power law, or a layered profile (`engineOptions.windTable`). */
+export type ArchivedWeatherModel = 'surface-power-law-only' | 'layered-profile';
 
 /** Historical captures stay version1; version2 explicitly pins the legacy model. */
 export type LegacyRunInputs = RunInputPayload & (
@@ -116,6 +121,11 @@ export function captureRunInputs(
   const declared = project.vehicle;
   const vehicle = withResolvedDragChoice(declared, calibration);
   assertVehicleRunOptions('captureRunInputs', vehicle, dispatchedOptions ?? {});
+  // The flown wind table is project-owned: the archive must be exactly what the one derivation gives.
+  const derivedWind = flightWindTable(project.workspace, project.snapshots);
+  if (JSON.stringify(dispatchedOptions?.windTable) !== JSON.stringify(derivedWind)) {
+    throw new Error('captureRunInputs: dispatched wind table does not match the project wind profile');
+  }
   const launch = project.workspace.launch;
   // One derivation for the archive and the dispatch request: the vehicle owns
   // the launch-site inputs and the two physics opt-ins. A caller-supplied
@@ -151,7 +161,7 @@ export function captureRunInputs(
     ...(project.aeroModel === undefined ? {} : { aeroModel: project.aeroModel }),
     ...(ensemble === undefined ? {} : { ensemble }),
     ...(reportMomentArmHistory === undefined ? {} : { reportMomentArmHistory }),
-    weatherModel: 'surface-power-law-only' as const,
+    weatherModel: (dispatchedOptions?.windTable === undefined ? 'surface-power-law-only' : 'layered-profile') as ArchivedWeatherModel,
     context: { workspace: project.workspace, mission: project.mission, weather: activeWeather(project.snapshots) },
   });
   return freeze(archive);
