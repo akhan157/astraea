@@ -23,7 +23,7 @@ import { downloadText, projectFileName } from '../../io/files';
 import { flightWindSource, flightWindTable } from '../../application/flightWind';
 import type { Dispersion } from '../data/contract';
 
-const STATUS_COLOR: Record<RuleCheck['status'], string> = { pass: C.ok, fail: C.bad, unknown: C.unknown, info: C.muted };
+const STATUS_COLOR: Record<RuleCheck['status'], string> = { pass: C.ok, fail: C.bad, caution: C.warn, unknown: C.unknown, info: C.muted };
 
 function formatCheckValue(v: number, unit: RuleCheck['unit'], units: Units): string {
   const k = kindOf(unit);

@@ -6,6 +6,7 @@ import { calibrationJourney, previewJourneys, shareFlightJourney } from './previ
 import { accuracyBundleJourneys, previewDepth } from './preview-depth.mjs';
 import { isHarnessNoise } from './browser-harness-noise.mjs';
 import { collegiateJourneys } from './collegiate-journeys.mjs';
+import { responsiveJourneys } from './responsive-journeys.mjs';
 
 // Vite preview does not apply Pages' _headers. Exercise the built app with
 // the exact production CSP, including worker and WebAssembly restrictions.
@@ -66,7 +67,8 @@ try {
   // baseline smoke assertion above are always the same ones).
   const only = process.env.ASTRAEA_ONLY_JOURNEYS;
   if (only === undefined || only === 'collegiate') await collegiateJourneys(browser, origin);
-  if (only !== 'collegiate') {
+  if (only === undefined || only === 'responsive') await responsiveJourneys(browser, origin);
+  if (only !== 'collegiate' && only !== 'responsive') {
     if (only !== 'accuracy') {
       await previewJourneys(page, origin);
       await previewDepth(page, origin);

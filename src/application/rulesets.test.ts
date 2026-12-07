@@ -3,6 +3,7 @@ import { RULESETS, evaluateRuleset, recoverySections, rulesetOf } from './rulese
 import { verificationReportHtml, verificationReportMarkdown } from './verificationReport';
 import { parseWorkspace } from './workspace';
 import { DEFAULT_WORKSPACE } from './workspace';
+import { MARGIN_MAX, MARGIN_MIN } from '../console/data/adapter';
 
 describe('competition rulesets', () => {
   it('NASA SL thresholds convert from the handbook units', () => {
@@ -28,6 +29,21 @@ describe('competition rulesets', () => {
     expect(by).toMatchObject({ railExitMinMps: 'pass', marginMinCal: 'fail', driftMaxM: 'pass', descentTimeMaxS: 'fail', sectionEnergyMaxJ: 'pass', apogee: 'info' });
     expect(evaluateRuleset(RULESETS['irec-10k'], {}).every((c) => c.status === 'unknown')).toBe(true);
     expect(evaluateRuleset(rulesetOf('custom', { driftMaxM: 100 }), { driftM: 150 })).toEqual([expect.objectContaining({ id: 'driftMaxM', status: 'fail' })]);
+  });
+
+  it('treats an over-stable margin as caution, the verdict the Verify stability gate gives (issue #20)', () => {
+    // The generic screen band is the band the stability gate uses.
+    expect(RULESETS.generic.thresholds.marginMinCal).toBe(MARGIN_MIN);
+    expect(RULESETS.generic.thresholds.marginMaxCal).toBe(MARGIN_MAX);
+    const status = (margin: number) => Object.fromEntries(evaluateRuleset(RULESETS.generic, { marginAtRailExitCal: margin }).map((c) => [c.id, c.status]));
+    // 3.23 cal: the default NASA Student Launch template; the gate says Caution, so must this table.
+    expect(status(3.23)).toMatchObject({ marginMinCal: 'pass', marginMaxCal: 'caution' });
+    expect(status(3.0)).toMatchObject({ marginMinCal: 'pass', marginMaxCal: 'pass' });
+    // Under-stable stays a fail: that one is a rule, not a screen.
+    expect(status(0.8)).toMatchObject({ marginMinCal: 'fail', marginMaxCal: 'pass' });
+    expect(evaluateRuleset(RULESETS.generic, { marginAtRailExitCal: 3.23 }).find((c) => c.id === 'marginMaxCal')?.threshold).toBe('≤ 3.00 cal');
+    // Custom limits other than the over-stable screen still fail when exceeded.
+    expect(evaluateRuleset(rulesetOf('custom', { landingSpeedMaxMps: 5 }), { landingSpeedMps: 6 })[0].status).toBe('fail');
   });
 
   it('splits sections at the nose and body tubes, honours joins and adds the motor case to its mount', () => {

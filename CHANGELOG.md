@@ -14,7 +14,8 @@ User-facing changes. Detailed internal engineering notes live in `docs/internal/
 
 - **Trade studies (Flight → Trade study).** Parameter sweeps with overlay
   charts, a target-apogee solver, a motor finder and an A-vs-B comparison. The
-  study is saved with the project.
+  study is kept while you move between stages; it is not saved in the project
+  file, so reloading the app clears it.
 - **Competition rulesets (Verify → Requirements).** NASA Student Launch and
   Spaceport America Cup checks, per-section recovery landing energy, and a
   PDR/FRR summary.
@@ -42,6 +43,21 @@ User-facing changes. Detailed internal engineering notes live in `docs/internal/
 - **One default aero model in the UI.** Research model toggles are behind an
   opt-in palette setting.
 - Imperial and SI units across the trade study, rulesets and Monte Carlo.
+- **Expand the Flight panel.** The button at the right of the Flight tabs gives
+  the panel the full stage height, for reading a trade study or Monte Carlo
+  setup whole; press it again to restore.
+
+### Fixed
+
+- Verify no longer marks an over-stable margin (above 3 cal) as a **fail** in
+  Requirements while the stability check calls the same margin **Caution**. It
+  is a caution in both: safe to fly, worth a look.
+- Small and short windows: the stage rail scrolls, the Flight tabs scroll
+  sideways, and on phone-width windows the top bar and status bar keep every
+  control (Project, Search, Run, Copilot, Inspector, units) reachable.
+- The Flight header keeps the first finding's status and **Go to** button on
+  screen at 1280 px; the motor catalog shows full designations instead of
+  cutting them off.
 
 ### Known limits
 

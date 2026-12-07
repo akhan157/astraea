@@ -25,7 +25,7 @@ export interface ReportInputs {
 
 const f = (v: number | undefined | null, d = 1) => (v === undefined || v === null || !Number.isFinite(v) ? '—' : v.toFixed(d));
 const ft = (m: number | undefined) => (m === undefined || !Number.isFinite(m) ? '' : ` (${(m / 0.3048).toFixed(0)} ft)`);
-const STATUS: Record<RuleCheck['status'], string> = { pass: 'PASS', fail: 'FAIL', unknown: 'UNKNOWN', info: 'INFO' };
+const STATUS: Record<RuleCheck['status'], string> = { pass: 'PASS', fail: 'FAIL', caution: 'CAUTION', unknown: 'UNKNOWN', info: 'INFO' };
 
 export function verificationReportMarkdown(r: ReportInputs): string {
   const L: string[] = [];
@@ -108,11 +108,11 @@ export function verificationReportHtml(r: ReportInputs): string {
       while (i < lines.length && lines[i].startsWith('|')) { rows.push(lines[i++].split('|').slice(1, -1).map((c) => c.trim())); }
       i--;
       const [head, , ...body] = rows;
-      out.push(`<table><thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${body.map((row) => `<tr>${row.map((c) => `<td class="${/^(PASS|FAIL|UNKNOWN|INFO)$/.test(c) ? c.toLowerCase() : ''}">${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+      out.push(`<table><thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${body.map((row) => `<tr>${row.map((c) => `<td class="${/^(PASS|FAIL|CAUTION|UNKNOWN|INFO)$/.test(c) ? c.toLowerCase() : ''}">${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
     } else if (line.trim() !== '') out.push(`<p>${inline(line)}</p>`);
   }
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Verification summary — ${esc(r.vehicleName)}</title>
-<style>body{font:14px/1.5 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;color:#111;background:#fff}table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ccc;padding:4px 8px;text-align:left;vertical-align:top}th{background:#f3f3f3}td.pass{color:#0a7a2f;font-weight:600}td.fail{color:#b00020;font-weight:600}td.unknown{color:#8a6d00}blockquote{border-left:4px solid #e0a800;margin:8px 0;padding:4px 12px;background:#fff8e1}code{font-size:12px}@media print{body{margin:0}}</style></head><body>
+<style>body{font:14px/1.5 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;color:#111;background:#fff}table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ccc;padding:4px 8px;text-align:left;vertical-align:top}th{background:#f3f3f3}td.pass{color:#0a7a2f;font-weight:600}td.fail{color:#b00020;font-weight:600}td.caution{color:#a35c00;font-weight:600}td.unknown{color:#8a6d00}blockquote{border-left:4px solid #e0a800;margin:8px 0;padding:4px 12px;background:#fff8e1}code{font-size:12px}@media print{body{margin:0}}</style></head><body>
 ${out.join('\n')}
 </body></html>`;
 }

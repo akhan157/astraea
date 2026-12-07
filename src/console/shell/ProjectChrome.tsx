@@ -206,7 +206,7 @@ export function VehicleNameField() {
         // the last one the user actually typed.
         if (name.trim().length === 0) rename(lastNamed.current);
       }}
-      className="w-[96px] rounded px-2 py-1 text-[12.5px] outline-none xl:w-[150px]"
+      className="w-[72px] min-w-0 shrink rounded px-2 py-1 text-[12.5px] outline-none sm:w-[96px] xl:w-[150px]"
       style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.fg }}
     />
   );
@@ -243,10 +243,10 @@ export function ProjectMenu() {
       <Popover.Trigger asChild>
         <button
           aria-label="Project menu"
-          className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-[12px] hover:bg-white/5"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded px-2 py-1 text-[12px] hover:bg-white/5"
           style={{ border: `1px solid ${C.line}`, color: C.fg }}
         >
-          <FolderOpen size={13} color={C.muted} /> Project
+          <FolderOpen size={13} color={C.muted} /><span className="hidden sm:inline">Project</span>
         </button>
       </Popover.Trigger>
       <Popover.Portal>
