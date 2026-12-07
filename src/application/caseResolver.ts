@@ -20,7 +20,7 @@
  * fits the bore and at least 50% of its length is retained by the mount.
  */
 
-import type { BodyTubeComponent, RocketVehicle } from '../core/types';
+import type { BodyTubeComponent, InternalComponent, RocketVehicle } from '../core/types';
 import type { DragCalibration } from './dragCalibration';
 import { aeroModelKey, type AeroModelSelection } from './aeroModel';
 import type { MotorSpec } from '../propulsion/motorDatabase';
@@ -86,6 +86,13 @@ export interface LaunchCase {
    * changing the model (or its term sources) changes `runKey`.
    */
   aeroModel?: AeroModelSelection;
+  /**
+   * Layered wind profile flown (altitude m AGL, speed m/s, direction from °),
+   * when the workspace flies one. Part of the case identity, so every key
+   * (runKey, mcKey) is self-contained. Absent = the surface power-law wind,
+   * and existing keys do not move.
+   */
+  windTable?: ReadonlyArray<readonly [number, number, number]>;
   /** Ensemble methodology + captured wind dependency (Monte-Carlo paths only). */
   ensemble?: McEnsembleInput;
   /**
@@ -286,6 +293,8 @@ export interface MountAssessment {
   boreM: number | null;
   solidMount: boolean;
   ambiguous: boolean;
+  /** An imported OpenRocket inner tube flagged as the motor mount (no body-tube mount set): its bore limits the motor. */
+  innerMount?: InternalComponent;
 }
 
 export interface PreflightIssue {
@@ -384,11 +393,24 @@ export function assessMounts(vehicle: RocketVehicle): MountAssessment {
     const boreM = raw > 0 ? raw : null;
     return { mounts, boreM, solidMount: raw <= 0, ambiguous: false };
   }
+  if (mounts.length === 0) {
+    const inner = vehicle.components.filter((c): c is InternalComponent => c.type === 'internal' && c.part === 'innertube' && c.isMotorMount === true);
+    if (inner.length > 1) return { mounts, boreM: null, solidMount: false, ambiguous: true };
+    if (inner.length === 1 && (inner[0].innerDiameter ?? 0) > 0) {
+      return { mounts, boreM: inner[0].innerDiameter!, solidMount: false, ambiguous: false, innerMount: inner[0] };
+    }
+  }
   return { mounts, boreM: null, solidMount: false, ambiguous: mounts.length > 1 };
 }
 /** Why motor `m` cannot seat on this vehicle, or null if it can. */
 export function reasonMotorExcluded(mounts: MountAssessment, m: MotorSpec): string | null {
   const mount = mounts.mounts[0];
+  if (!mount && mounts.innerMount && mounts.boreM !== null && m.diameter > mounts.boreM + 1e-9) {
+    return `motor ⌀${(m.diameter * 1000).toFixed(0)} mm exceeds inner-tube mount '${mounts.innerMount.name}' bore ⌀${(mounts.boreM * 1000).toFixed(0)} mm`;
+  }
+  if (!mount && mounts.innerMount && Math.min(m.length, mounts.innerMount.length) < 0.5 * m.length) {
+    return `motor length ${(m.length * 1000).toFixed(0)} mm is not retained by inner-tube mount '${mounts.innerMount.name}' (needs >= 50% of ${(mounts.innerMount.length * 1000).toFixed(0)} mm)`;
+  }
   if (!mount) return null; // aft-end fallback: no bore constraint
   if (mounts.solidMount || mounts.boreM === null) {
     return `mount '${mount.name}' is a solid tube (no bore) — no motor can be seated`;
@@ -545,6 +567,8 @@ export function snapshotCase(resolved: ResolvedCase): RunSnapshot {
     ...(aeroModel === undefined ? {} : { aeroModel }),
     // Absent for an explicit drag choice, so those keys do not move.
     ...(resolved.case.defaultDragSource === undefined ? {} : { defaultDragSource: resolved.case.defaultDragSource }),
+    // Absent for the surface wind, so those keys do not move.
+    ...(resolved.case.windTable === undefined ? {} : { windTable: resolved.case.windTable }),
   });
   const ensemble = resolved.case.ensemble;
   const mcCanonical = ensemble === undefined ? undefined : stableStringify(ensemble);

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useSessionStore } from '../../state/session';
 /**
  * Lane flight-layout: at the desktop default size (1280×800) the Flight canvas
  * used to be 167 px tall with a 57 px free region, so the fitted rocket was
@@ -109,6 +110,7 @@ function dockStyleHeight(): string | undefined {
 
 describe('Flight chrome on short windows', () => {
   it('puts the chooser and the readiness line in one row, with the same text', () => {
+    useSessionStore.getState().setResearchMode(true);
     stubMatchMedia(true);
     render(<FlightStage />);
     const row = document.querySelector('[data-flight-chrome="row"]');
@@ -121,6 +123,15 @@ describe('Flight chrome on short windows', () => {
     // Only the merged row carries the chooser: it is not rendered twice.
     expect(screen.getAllByText('Change flight model…')).toHaveLength(1);
     expect(screen.queryByText('Flight model: Legacy (supported)')).toBeNull();
+    useSessionStore.getState().setResearchMode(false);
+  });
+
+  it('hides the research flight-model chooser by default', () => {
+    useSessionStore.getState().setResearchMode(false);
+    stubMatchMedia(false);
+    render(<FlightStage />);
+    expect(screen.queryByText('Change flight model…')).toBeNull();
+    expect(screen.getByLabelText('Run inputs')).toBeTruthy();
   });
 
   it('keeps two rows on a tall window', () => {

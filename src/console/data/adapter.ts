@@ -42,7 +42,8 @@ import { describeDragCalibration, type DragCalibration } from '../../application
 import { aeroModelDefect, isUsableAeroModel, type AeroModelSelection } from '../../application/aeroModel';
 import { calibrationEngineStatus, flightModelBindingStatus } from '../../application/calibrationApplicability';
 import { getEngineIdentity } from '../../engine';
-import { runEnsembleChunkRecorded, simulateFlightRecorded, stabilityOf } from '../../tauri/bridge';
+import { runEnsembleChunkRecorded, simulateFlightRecorded, simulateStagedFlightRecorded, stabilityOf } from '../../tauri/bridge';
+import { flightStagesOf } from '../../application/staging';
 import { compareEngineIdentity, describeEngineIdentity, type EngineIdentity } from '../../engine/identity';
 import type { ChannelId, Confidence, Dispersion, FlightEvent, FlightEventKind, FlightRun, FlutterHistory, FlutterPoint, Gate, Result, RunSummary, Series, StabilityBreakdown, Validity } from './contract';
 
@@ -69,6 +70,8 @@ export interface LaunchConfig {
   mainDeployAltitudeAGL: number;
   /** Factor on the airframe drag coefficient from the project's drag calibration; absent = the model's own drag. */
   dragCdScale?: number;
+  /** Layered wind flown at every altitude; absent = the surface wind with power-law shear. */
+  windTable?: Array<[number, number, number]>;
 }
 
 /** Native flight options: never aero model, altitude, or temperature (vehicle-derived). */
@@ -82,6 +85,7 @@ export function sixDofOptions(o: LaunchConfig): SixDofOptions {
     finCantAngleDeg: o.finCantAngleDeg,
     mainDeployAltitudeAGL: o.mainDeployAltitudeAGL,
     ...(o.dragCdScale === undefined ? {} : { dragCdScale: o.dragCdScale }),
+    ...(o.windTable === undefined ? {} : { windTable: o.windTable.map((row) => [...row] as [number, number, number]) }),
   };
 }
 
@@ -237,17 +241,29 @@ function aeroLevel(aero: { confidence: Confidence; reason: string }, summary: { 
 
 export function stabilityBreakdown(analysis: StabilityAnalysis, vehicle: RocketVehicle): StabilityBreakdown {
   const explained = explainStabilityAnalysis(vehicle, analysis);
-  const anyOverride = vehicle.components.some((c) => c.massOverride !== undefined);
-  const allOverridden = vehicle.components.length > 0 && vehicle.components.every((c) => c.massOverride !== undefined);
+  const measuredGroups = vehicle.measuredMass ?? [];
+  const allComponentIds = vehicle.components.map((c) => c.id);
+  const measuredMassIds = new Set<string>();
+  const measuredCgIds = new Set<string>();
+  for (const g of measuredGroups) {
+    const targets = !g.componentIds || g.componentIds.length === 0 ? allComponentIds : g.componentIds;
+    if (g.massKg !== undefined) for (const id of targets) measuredMassIds.add(id);
+    if (g.cgFromFrontM !== undefined) for (const id of targets) measuredCgIds.add(id);
+  }
+  const anyOverride = vehicle.components.some((c) => c.massOverride !== undefined) || measuredMassIds.size > 0;
+  const allOverridden = vehicle.components.length > 0 && vehicle.components.every((c) => c.massOverride !== undefined || measuredMassIds.has(c.id));
+  const allCgMeasured = vehicle.components.length > 0 && vehicle.components.every((c) => c.cgOverride !== undefined || measuredCgIds.has(c.id));
+  const cgMeasuredTag = { confidence: 'measured' as const, reason: 'Measured dry CG entered or imported from OpenRocket override.' };
   const rows = explained.components.map((c) => {
     const comp = vehicle.components.find((x) => x.id === c.id);
-    const mc = comp?.massOverride !== undefined ? MASS_MEASURED : MASS_MODELED;
+    const mc = comp?.massOverride !== undefined || measuredMassIds.has(c.id) ? MASS_MEASURED : MASS_MODELED;
+    const cc = comp?.cgOverride !== undefined || measuredCgIds.has(c.id) ? cgMeasuredTag : CG_MODELED;
     return {
       partId: c.id,
       name: c.name,
       type: c.type,
       mass: r(c.massKg, 'kg', mc),
-      cg: r(c.cgM, 'm', CG_MODELED),
+      cg: r(c.cgM, 'm', cc),
       cnAlpha: analysis.contributions.find((row) => row.id === c.id)?.cna == null
         ? unknown(0, '1/rad', 'The native engine did not publish a normal-force slope for this part.')
         : r(c.cnAlpha, '1/rad', { confidence: 'modeled', reason: 'Barrowman normal-force slope, subsonic.' }),
@@ -257,7 +273,7 @@ export function stabilityBreakdown(analysis: StabilityAnalysis, vehicle: RocketV
   });
   return {
     rows,
-    cg: r(explained.totalCgM, 'm', CG_MODELED),
+    cg: r(explained.totalCgM, 'm', allCgMeasured ? cgMeasuredTag : CG_MODELED),
     cp: analysis.cpUnavailable !== undefined
       ? unknown(Number.NaN, 'm', analysis.cpUnavailable)
       : r(explained.totalCpM, 'm', { confidence: 'modeled', reason: 'Geometry-only subsonic Barrowman CP; not the solver CP history.' }),
@@ -373,7 +389,11 @@ export async function runFlight(
   // The vehicle this run flies, resolved once: the bridge request, its admission rule and the
   // recorded metadata (physics options, confidence text) all use it, so they cannot disagree.
   const flown = dispatchVehicle(vehicle, sixDofOptions(options), calibration);
-  const { value: res, engineIdentity } = await simulateFlightRecorded(flown, motor, sixDofOptions(options), reportMomentArmHistory, aeroModel);
+  // A staged vehicle (coverage-10pct R8) flies the staged engine command; the
+  // selected motor flies its bottom stage. Result conversion is shared.
+  const { value: res, engineIdentity } = flown.staging && flown.staging.stages.length > 1
+    ? await simulateStagedFlightRecorded(flightStagesOf(flown, motor), sixDofOptions(options))
+    : await simulateFlightRecorded(flown, motor, sixDofOptions(options), reportMomentArmHistory, aeroModel);
   const durationMs = performance.now() - t0;
   return toFlightRun(res, flown, motorProvenance, inputKey, rev, durationMs, shearOverridePa, calibration, options, engineIdentity, aeroModel);
 }

@@ -11,6 +11,7 @@
  * `useWS()` is the single hook the shell reads: it mirrors the prototype's
  * `useWS()` so the stage components keep reading the same way.
  */
+import { ENGINEERING_SIGMA_KEYS } from '../application/workspace';
 import { create } from 'zustand';
 import { engineAvailable } from '../engine';
 import { withWeatherProfile, type WeatherProfileKind } from '../application/weatherSnapshots';
@@ -59,7 +60,7 @@ export const STAGES: { id: StageId; label: string; key: string }[] = [
 /** Plain names of part types, for History entries and menus. */
 export const PART_TYPE_LABEL: Record<ComponentType, string> = {
   nosecone: 'Nose cone', bodytube: 'Body tube', transition: 'Transition', trapezoidfinset: 'Trapezoidal fin set',
-  ellipticalfinset: 'Elliptical fin set', freeformfinset: 'Freeform fin set', masscomponent: 'Mass item', parachute: 'Parachute',
+  ellipticalfinset: 'Elliptical fin set', freeformfinset: 'Freeform fin set', masscomponent: 'Mass item', parachute: 'Parachute', internal: 'Internal part',
 };
 
 /** Starting templates offered in the rail, the palette and the Mission stage. */
@@ -135,6 +136,8 @@ function launchCaseInput(project: ProjectEnvelope, design: Design): LaunchCase {
     // K3: a vehicle with no drag choice flies the built-up default. Its results must not
     // read as current for a result computed before that default existed.
     ...(design.vehicle.flightDragSource === undefined ? { defaultDragSource: 'built-up' as const } : {}),
+    // The flown wind profile is part of the case, so every key derived from it is self-contained.
+    ...(design.options.windTable === undefined ? {} : { windTable: design.options.windTable }),
   };
 }
 
@@ -179,7 +182,8 @@ export function resolveRun(
   }
   // The fin shear-modulus override changes the flutter result without changing
   // the geometry/motor/launch case, so it joins the key explicitly.
-  return { resolved, inputKey: shearPa === undefined ? runKey : `${runKey}|shear:${shearPa}` };
+  const key = runKey;
+  return { resolved, inputKey: shearPa === undefined ? key : `${key}|shear:${shearPa}` };
 }
 
 export interface CandidateReadiness {
@@ -606,6 +610,20 @@ export const consoleActions = {
       return { ...project, vehicle };
     }),
 
+  /** Fly the saved wind profile at every altitude ('profile'), or the surface wind (undefined). */
+  setWindModel: (model: 'profile' | undefined, label: string): void =>
+    editProject(label, 'ws:windModel', (project) => {
+      const { windModel: _drop, ...rest } = project.workspace;
+      return { ...project, workspace: model === undefined ? rest : { ...rest, windModel: model } };
+    }),
+
+  /** Landing boundary (waiver) radius in metres; undefined clears it. Display only. */
+  setWaiverRadius: (radiusM: number | undefined, label: string): void =>
+    editProject(label, 'ws:waiverRadiusM', (project) => {
+      const { waiverRadiusM: _drop, ...rest } = project.workspace;
+      return { ...project, workspace: radiusM === undefined ? rest : { ...rest, waiverRadiusM: radiusM } };
+    }),
+
   setWorkspace: (patch: Partial<Workspace>, label: string): void =>
     editProject(label, `ws:${Object.keys(patch).sort().join(',')}`, (project) => ({
       ...project,
@@ -614,8 +632,8 @@ export const consoleActions = {
 
   /**
    * Store one wind profile (manual table or fetched sounding) as the project's
-   * weather snapshot of that kind; an empty profile removes it. Profiles are
-   * inspection data and are not part of the run key.
+   * weather snapshot of that kind; an empty profile removes it. A profile joins
+   * the run key only when the workspace flies it (`windModel: 'profile'`).
    */
   setWeatherProfile: (kind: WeatherProfileKind, layers: ReadonlyArray<WindLayer>, source: string, label: string): void =>
     editProject(label, `weather:${kind}`, (project) => withWeatherProfile(project, kind, layers, source)),
@@ -907,7 +925,7 @@ export const useConsoleJobs = create<ConsoleJobState>((set, get) => ({
     const withJob = (patch: Partial<Job<Dispersion>>): void =>
       set((s) => (useProjectStore.getState().projectEpoch === epoch && s.jobs.mc?.id === job.id ? { jobs: { ...s.jobs, mc: { ...s.jobs.mc, ...patch } } } : {}));
     runMonteCarlo(
-      { vehicle: runInputs!.vehicle, motor: runInputs!.motorRecord.motor, options: { ...design.options }, nRuns: total, seed: runInputs!.ensemble!.seed, sigmas: { windAzimuthDegSigma: config.windAzimuthDegSigma, railAngleDegSigma: config.railAngleDegSigma, impulsePctSigma: config.impulsePctSigma }, dragCalibration: runInputs!.dragCalibration, aeroModel: design.aeroModel },
+      { vehicle: runInputs!.vehicle, motor: runInputs!.motorRecord.motor, options: { ...design.options }, nRuns: total, seed: runInputs!.ensemble!.seed, sigmas: { windAzimuthDegSigma: config.windAzimuthDegSigma, railAngleDegSigma: config.railAngleDegSigma, impulsePctSigma: config.impulsePctSigma, ...Object.fromEntries(ENGINEERING_SIGMA_KEYS.filter((k) => (config[k] ?? 0) > 0).map((k) => [k, config[k]])) }, dragCalibration: runInputs!.dragCalibration, aeroModel: design.aeroModel },
       abort.signal,
       {
         onProgress: (done, landings, failed, runs) => withJob({ done, progress: done / total, partial: partialDispersion(landings, failed, design.dragCalibration, runs, total) }),

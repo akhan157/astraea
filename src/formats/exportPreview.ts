@@ -94,6 +94,7 @@ export function describeRktPreview(vehicle: RocketVehicle): OmissionPreview {
         break;
       case 'trapezoidfinset':
       case 'masscomponent':
+      case 'internal':
       case 'parachute':
         if (!attachedTubeSeen) {
           refused.push(

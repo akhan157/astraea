@@ -64,3 +64,24 @@ describe('vehicle-level freshness changes', () => {
     expect(changes[0].input).toBe('geometry');
   });
 });
+
+describe('flown wind profile in the design diff (collegiate 1.0 M2)', () => {
+  it('compares the wind table by value and notices it being added or removed', async () => {
+    const { diffDesigns } = await import('./diff');
+    const { designOf } = await import('./design');
+    const { createProjectEnvelope } = await import('../formats/projectJson');
+    const { withWeatherProfile } = await import('../application/weatherSnapshots');
+    const { DEFAULT_WORKSPACE } = await import('../application/workspace');
+    const { DEFAULT_MISSION } = await import('../application/mission');
+    const { PRESET_ESTES_ALPHA } = await import('../state/presets');
+    const layers = [{ altitudeM: 0, speedMs: 2, directionFromDeg: 270, tempC: 15, pressureHpa: 1013 }, { altitudeM: 500, speedMs: 8, directionFromDeg: 270, tempC: 10, pressureHpa: 950 }];
+    const make = (profile: boolean) => withWeatherProfile(createProjectEnvelope({ vehicle: PRESET_ESTES_ALPHA, workspace: { ...structuredClone(DEFAULT_WORKSPACE), ...(profile ? { windModel: 'profile' as const } : {}) } }), 'manual', layers, 'manual', '2026-12-05T00:00:00.000Z');
+    const on1 = designOf(make(true), DEFAULT_MISSION);
+    const on2 = designOf(make(true), DEFAULT_MISSION);
+    expect(on1.options.windTable).not.toBe(on2.options.windTable);
+    expect(diffDesigns(on1, on2).filter((c) => c.field === 'windTable')).toEqual([]);
+    const off = designOf(make(false), DEFAULT_MISSION);
+    expect(diffDesigns(on1, off).map((c) => c.field)).toContain('windTable');
+    expect(diffDesigns(off, on1).map((c) => c.field)).toContain('windTable');
+  });
+});

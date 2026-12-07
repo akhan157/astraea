@@ -256,6 +256,19 @@ describe('projectJson envelope round-trip', () => {
     expect(back.schemaVersion).toBe(PROJECT_SCHEMA_VERSION);
   });
 
+  it('round-trips air brakes and refuses a malformed set (coverage-10pct R10)', () => {
+    const airbrakes = { refAreaM2: 0.008, levels: [0, 1], machs: [0.1, 0.9], cd: [[0, 0], [1.1, 1.3]], targetApogeeM: 1500, bandM: 40, overrideAirframeDrag: true };
+    const base = envelope({});
+    const withBrakes = { ...base, vehicle: { ...base.vehicle, airbrakes } };
+    expect(readProject(writeProject(withBrakes)).vehicle.airbrakes).toEqual(airbrakes);
+    const bad = JSON.parse(writeProject(withBrakes));
+    bad.vehicle.airbrakes.cd = [[0, 0]];
+    expect(() => readProject(JSON.stringify(bad))).toThrow(/one row per level/);
+    delete bad.vehicle.airbrakes.targetApogeeM;
+    bad.vehicle.airbrakes.cd = [[0, 0], [1, 1]];
+    expect(() => readProject(JSON.stringify(bad))).toThrow(/exactly one of schedule or targetApogeeM/);
+  });
+
   it('rejects an invalid envelope at write', () => {
     expect(() => writeProject(envelope({ revision: 0 }))).toThrow(/positive integer/);
     const badMotor = envelope({

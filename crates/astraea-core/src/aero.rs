@@ -253,6 +253,8 @@ pub struct Vehicle {
     /// Calibrated design inputs the geometry does not carry. `None` selects
     /// every method default (byte-identical to a vehicle without design inputs).
     pub design_inputs: Option<VehicleDesignInputs>,
+    /// Measured mass/CG groups (see [`crate::measured_mass`]); empty = estimates only.
+    pub measured: Vec<crate::measured_mass::MeasuredMassGroup>,
 }
 
 // ---------------------------------------------------------------------------
@@ -324,9 +326,9 @@ fn check_cg_override(cg_override: Option<f64>, kind: &str) -> Result<(), String>
 
 fn check_mass_override(mass_override: Option<f64>, kind: &str) -> Result<(), String> {
     if let Some(m) = mass_override {
-        if !(m > 0.0 && m.is_finite()) {
+        if !(m >= 0.0 && m.is_finite()) {
             return Err(format!(
-                "vehicle geometry: {kind} massOverride must be finite and positive (got {m})"
+                "vehicle geometry: {kind} massOverride must be finite and non-negative (got {m})"
             ));
         }
     }
@@ -916,6 +918,20 @@ fn aggregate_mass_rollup(vehicle: &Vehicle) -> Result<VehicleMassRollup, String>
         });
     }
 
+    if !vehicle.measured.is_empty() {
+        let ids: Vec<String> = results.iter().map(|r| r.id.clone()).collect();
+        let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let mut mass: Vec<f64> = results.iter().map(|r| r.mass).collect();
+        let mut cg: Vec<f64> = results.iter().map(|r| r.global_cg).collect();
+        let start: Vec<f64> = results.iter().map(|r| r.axial_start).collect();
+        let end: Vec<f64> = results.iter().map(|r| r.axial_end).collect();
+        crate::measured_mass::apply_measured_groups(&vehicle.measured, &id_refs, &mut mass, &mut cg, &start, &end)?;
+        for (i, r) in results.iter_mut().enumerate() {
+            r.mass = mass[i];
+            r.global_cg = cg[i];
+            r.local_cg = cg[i] - r.axial_start;
+        }
+    }
     let total_mass: f64 = results.iter().map(|r| r.mass).sum();
     let total_moment: f64 = results.iter().map(|r| r.mass * r.global_cg).sum();
     // Every component mass is validated positive above: a nonpositive total
@@ -2141,11 +2157,6 @@ fn fin_edge_drag_from_sweep(
 ) -> (f64, f64) {
     let m2 = mach * mach;
     let m4 = m2 * m2;
-    let stagnation_cd = if mach <= 1.0 {
-        0.85 * (1.0 + m2 / 4.0 + m4 / 40.0)
-    } else {
-        0.85 * (1.84 - 0.76 / m2 + 0.166 / m4 + 0.035 / (m4 * m2))
-    };
     let rounded_le_cd = if mach < 0.9 {
         (1.0 - m2).powf(-0.417) - 1.0
     } else if mach < 1.0 {
@@ -2155,13 +2166,24 @@ fn fin_edge_drag_from_sweep(
     };
     let base_cd = if mach <= 1.0 { 0.12 + 0.13 * m2 } else { 0.25 / mach };
     let (le, te) = match cross_section {
-        FinCrossSection::Square => (stagnation_cd, base_cd),
+        FinCrossSection::Square => (square_fin_leading_edge_pressure(mach), base_cd),
         FinCrossSection::Rounded => (rounded_le_cd, base_cd / 2.0),
         FinCrossSection::Airfoil => (rounded_le_cd, 0.0),
         FinCrossSection::DoubleWedge => (0.0, 0.0),
     };
     let edge_area_ratio = span * thickness * f64::from(fin_count) / ref_area.max(0.0001);
     (le * cos2_sweep * edge_area_ratio, te * edge_area_ratio)
+}
+
+/// Niskanen (2009), §3.4.4, before sweep and frontal-area scaling.
+pub(crate) fn square_fin_leading_edge_pressure(mach: f64) -> f64 {
+    let m2 = mach * mach;
+    let m4 = m2 * m2;
+    if mach <= 1.0 {
+        0.85 * (1.0 + m2 / 4.0 + m4 / 40.0)
+    } else {
+        0.85 * (1.84 - 0.76 / m2 + 0.166 / m4 + 0.035 / (m4 * m2))
+    }
 }
 
 /// Base drag coefficient with motor power-on plume and boattail reduction.
@@ -2864,7 +2886,7 @@ mod tests {
 
     /// Mirrors the `testRocket` in `src/aero/barrowman.test.ts`.
     fn alpha_vehicle() -> Vehicle {
-        Vehicle {
+        Vehicle { measured: Vec::new(),
             components: vec![
                 vc(
                     "nc",
@@ -2916,7 +2938,7 @@ mod tests {
 
     /// Mirrors `PRESET_NASA_STUDENT_LAUNCH` in `src/store/rocketStore.ts`.
     fn nsl_vehicle() -> Vehicle {
-        Vehicle {
+        Vehicle { measured: Vec::new(),
             components: vec![
                 vc(
                     "nsl-nc",
@@ -3105,7 +3127,7 @@ mod tests {
     #[test]
     fn stability_finless_guards_division_by_zero() {
         // barrowman.test.ts finless rocket: finite CP and margin.
-        let v = Vehicle {
+        let v = Vehicle { measured: Vec::new(),
             components: vec![
                 vc(
                     "nc",
@@ -3150,7 +3172,7 @@ mod tests {
     #[test]
     fn stability_tube_only_uses_two_thirds_fallback() {
         // No lifting surfaces at all: ΣCNa = 0 → CP = 2/3 · L.
-        let v = Vehicle {
+        let v = Vehicle { measured: Vec::new(),
             components: vec![vc(
                 "bt",
                 "b",
@@ -3174,7 +3196,7 @@ mod tests {
     #[test]
     fn stability_boattail_matches_oracle() {
         // Contracting transition contributes negative CNa.
-        let v = Vehicle {
+        let v = Vehicle { measured: Vec::new(),
             components: vec![
                 vc(
                     "nc",
@@ -3251,7 +3273,7 @@ mod tests {
 
     #[test]
     fn stability_elliptical_vehicle_matches_oracle() {
-        let v = Vehicle {
+        let v = Vehicle { measured: Vec::new(),
             components: vec![
                 vc(
                     "nc",
@@ -3330,7 +3352,7 @@ mod tests {
     fn stability_fails_closed_with_oracle_messages() {
         // Empty vehicle.
         expect_err(
-            Vehicle {
+            Vehicle { measured: Vec::new(),
                 components: vec![],
                 design_inputs: None,
             },
@@ -3352,7 +3374,7 @@ mod tests {
             )
         };
         expect_err(
-            Vehicle {
+            Vehicle { measured: Vec::new(),
                 components: vec![tube("a"), tube("a")],
                 design_inputs: None,
             },
@@ -3360,7 +3382,7 @@ mod tests {
         );
         // Unknown material.
         expect_err(
-            Vehicle {
+            Vehicle { measured: Vec::new(),
                 components: vec![vc(
                     "a",
                     "a",
@@ -3379,7 +3401,7 @@ mod tests {
         );
         // Unknown component type.
         expect_err(
-            Vehicle {
+            Vehicle { measured: Vec::new(),
                 components: vec![vc(
                     "a",
                     "a",
@@ -3410,14 +3432,14 @@ mod tests {
             )
         };
         expect_err(
-            Vehicle {
+            Vehicle { measured: Vec::new(),
                 components: vec![nose(0.0)],
                 design_inputs: None,
             },
             "vehicle geometry: nosecone length must be finite and positive (got 0)",
         );
         expect_err(
-            Vehicle {
+            Vehicle { measured: Vec::new(),
                 components: vec![nose(f64::NAN)],
                 design_inputs: None,
             },
@@ -3425,7 +3447,7 @@ mod tests {
         );
         // Degenerate fin count.
         expect_err(
-            Vehicle {
+            Vehicle { measured: Vec::new(),
                 components: vec![
                     nose(0.15),
                     vc(
@@ -3464,7 +3486,7 @@ mod tests {
         );
         // NaN axial offset fails closed (never hides behind `|| 0`).
         expect_err(
-            Vehicle {
+            Vehicle { measured: Vec::new(),
                 components: vec![
                     nose(0.15),
                     vc(
@@ -3503,7 +3525,7 @@ mod tests {
         );
         // Through-wall body tube.
         expect_err(
-            Vehicle {
+            Vehicle { measured: Vec::new(),
                 components: vec![vc(
                     "bt",
                     "b",
@@ -3522,7 +3544,7 @@ mod tests {
         );
         // Negative fin tip chord.
         expect_err(
-            Vehicle {
+            Vehicle { measured: Vec::new(),
                 components: vec![
                     nose(0.15),
                     vc(
@@ -3561,7 +3583,7 @@ mod tests {
         );
         // Transition with no positive diameter.
         expect_err(
-            Vehicle {
+            Vehicle { measured: Vec::new(),
                 components: vec![vc(
                     "t",
                     "t",
@@ -3999,7 +4021,7 @@ mod tests {
 
     #[test]
     fn boat_tail_surface_drag_is_separate_from_base_pressure_drag() {
-        let vehicle = Vehicle {
+        let vehicle = Vehicle { measured: Vec::new(),
             components: vec![
                 vc(
                     "nc",
@@ -4098,7 +4120,7 @@ mod tests {
 
     #[test]
     fn aero_curves_fail_closed_on_bad_geometry() {
-        let err = aero_curves(&Vehicle {
+        let err = aero_curves(&Vehicle { measured: Vec::new(),
             components: vec![],
             design_inputs: None,
         }, false).unwrap_err();

@@ -84,11 +84,12 @@ describe('built-up flight drag through the real engine', () => {
     const nasa = await flight('nasaStudent', 'default');
     expect(nasa.manifest.axialDrag).toMatch(/^calibrated /);
     expect(builtUpDragWasRefused(physicsOptionsOf(template('nasaStudent', 'default').vehicle), nasa.manifest)).toBe(false);
-    // Spaceport's fins sit on the boattail: the default falls back to its legacy tables and says why.
+    // Spaceport lists its fins after the boattail; they sit on the fuselage, so the
+    // built-up method flies them (coverage-10pct R4) and names its double-wedge assumption.
     const spaceport = await flight('spaceport', 'default');
-    expect(spaceport.manifest.axialDrag).toContain('legacy drag used (refused: ');
-    expect(builtUpDragWasRefused(physicsOptionsOf(template('spaceport', 'default').vehicle), spaceport.manifest)).toBe(true);
-    expect(spaceport.apogeeAltitude).toBe((await flight('spaceport', false)).apogeeAltitude);
+    expect(spaceport.manifest.axialDrag).toMatch(/^calibrated /);
+    expect(spaceport.manifest.axialDrag).toContain('symmetric double wedge assumed');
+    expect(builtUpDragWasRefused(physicsOptionsOf(template('spaceport', 'default').vehicle), spaceport.manifest)).toBe(false);
   });
 
   it('names the drag source it used and moves a supported flight', async () => {
@@ -121,13 +122,20 @@ describe('built-up flight drag through the real engine', () => {
   });
 
   it('refuses a shape by flying its own legacy tables and saying so', async () => {
-    // Spaceport America as shipped: its fins sit on the boattail transition.
-    const legacy = await flight('spaceport', false);
-    const requested = await flight('spaceport', true);
-
-    expect(requested.manifest.axialDrag).not.toMatch(/^calibrated /);
-    expect(requested.manifest.axialDrag).toContain('legacy drag used (refused: ');
-    expect(builtUpDragWasRefused(physicsOptionsOf(template('spaceport', true).vehicle), requested.manifest)).toBe(true);
+    // A second fin set on the same tube is outside the built-up method.
+    const twoFins = (optIn: boolean | 'default') => {
+      const c = template('spaceport', optIn);
+      const fins = c.vehicle.components.find((x) => x.type === 'trapezoidfinset')!;
+      return { ...c, vehicle: { ...c.vehicle, components: [...c.vehicle.components, { ...fins, id: 'second-fins', axialOffset: 0.5 }] } };
+    };
+    const legacyCase = twoFins(false); const requestedCase = twoFins(true);
+    const legacy = await simulateFlight(legacyCase.vehicle, legacyCase.motor, legacyCase.options);
+    const requested = await simulateFlight(requestedCase.vehicle, requestedCase.motor, requestedCase.options,
+      { modelId: 'aero-buildup', modelVersion: AERO_MODEL_VERSION, terms: { transonic: 'legacy' } });
+    const manifest = requested.runManifest as unknown as Record<string, string>;
+    expect(manifest.axialDrag).not.toMatch(/^calibrated /);
+    expect(manifest.axialDrag).toContain('legacy drag used (refused: ');
+    expect(builtUpDragWasRefused(physicsOptionsOf(requestedCase.vehicle), manifest)).toBe(true);
     // A refused shape is bit-identical to its own flight without the opt-in.
     expect(requested.apogeeAltitude).toBe(legacy.apogeeAltitude);
     expect(requested.maxMach).toBe(legacy.maxMach);

@@ -164,8 +164,9 @@ export function parseRavenFip(text: string, altitudeChannel: string, velocityCha
     for (const name of names) {
       if (i >= cells.length) break;
       if (cells[i] === '') { if (cells[i + 1] && cells[i + 1] !== '') throw new Error(`Raven line ${line + 1}: value without time`); i += 2; continue; }
-      const t = Number(cells[i]); const v = Number(cells[i + 1]); const flag = cells[i + 2];
-      if (!Number.isFinite(t) || !Number.isFinite(v) || !flag?.startsWith('b')) throw new Error(`Raven line ${line + 1}: malformed ${name} channel`);
+      // Raven writes missing values as the MSVC NaN spellings (-1.#QNAN, 1.#IND).
+      const t = Number(cells[i]); const v = /^-?1\.#(QNAN|SNAN|IND)/i.test(cells[i + 1] ?? '') ? Number.NaN : Number(cells[i + 1]); const flag = cells[i + 2];
+      if (!Number.isFinite(t) || !(Number.isFinite(v) || Number.isNaN(v) && /#/.test(cells[i + 1])) || !flag?.startsWith('b')) throw new Error(`Raven line ${line + 1}: malformed ${name} channel`);
       const ch = series.get(name)!;
       if (ch.length && t <= ch[ch.length - 1].t) throw new Error(`Raven line ${line + 1}: ${name} timestamps are not increasing`);
       ch.push({ t, v, flag }); i += 3;
@@ -272,7 +273,7 @@ export function summarizeTrajectoryPhases(
 
 interface LoadedInputSource { identity: InputSource & { bytes: number }; data: Uint8Array }
 
-async function loadInputSource(dataRoot: string, source: InputSource): Promise<LoadedInputSource> {
+export async function loadInputSource(dataRoot: string, source: InputSource): Promise<LoadedInputSource> {
   const path = join(dataRoot, source.path);
   let bytes: Uint8Array;
   try { bytes = new Uint8Array(await readFile(path)); }
@@ -287,7 +288,7 @@ interface ModelInputs {
   reconstruction?: DevelopmentReport['model']['reconstruction'];
 }
 
-function modelInputs(spec: DevelopmentCase, data: CaseData, motorSource?: LoadedInputSource): ModelInputs {
+export function modelInputs(spec: DevelopmentCase, data: CaseData, motorSource?: LoadedInputSource): ModelInputs {
   if (spec.modelId === 'mini-dx3-ork-derived-v1') {
     const hPa = 915.76; const elevation = 44330.77 * (1 - (hPa / 1013.25) ** 0.190263);
     const vehicle = { ...miniDx3({ mass: 0.34471, cg: 0.508 }, G69N.id), launchSite: { altitudeM: elevation } };

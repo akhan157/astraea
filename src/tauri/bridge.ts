@@ -124,6 +124,46 @@ export async function simulateFlightRecorded(
     momentArmHistory: parseMomentArmHistory(recorded.value.momentArmHistory) } };
 }
 
+/** One stage of a serial staged flight (coverage-10pct R8). */
+export interface StagedFlightStage {
+  /** The vehicle that flies while this stage is active (stage 1 = the whole stack). */
+  vehicle: RocketVehicle;
+  motor: MotorSpec;
+  /** From this stage becoming active to its motor's ignition, s. */
+  ignitionDelayS?: number;
+  /** From this stage's burnout to separation, s (ignored for the last stage). */
+  separationDelayS?: number;
+}
+
+/**
+ * Serial staged flight in the production engine. Run options derive from the
+ * first stage's vehicle (launch site, drag choice); every stage is projected
+ * with the same vehicle/motor DTOs as a single-stage flight.
+ */
+export async function simulateStagedFlight(
+  stages: readonly StagedFlightStage[], options: SixDofOptions = {},
+): Promise<SixDofSimulationResult> {
+  return (await simulateStagedFlightRecorded(stages, options)).value;
+}
+
+/** The staged flight plus the identity captured by its actual invocation. */
+export async function simulateStagedFlightRecorded(
+  stages: readonly StagedFlightStage[], options: SixDofOptions = {},
+): Promise<RecordedEngineResult<SixDofSimulationResult>> {
+  if (stages.length === 0) throw new Error('simulateStagedFlight: at least one stage is required');
+  const first = dispatchVehicle(stages[0].vehicle, options);
+  const recorded = await engineInvokeRecorded<SixDofSimulationResult>('simulate_staged_flight', {
+    stages: stages.map((st) => ({
+      vehicle: vehicleDto(dispatchVehicle(st.vehicle, options)),
+      motor: motorDto(st.motor),
+      ignitionDelayS: st.ignitionDelayS ?? 0,
+      separationDelayS: st.separationDelayS ?? 0,
+    })),
+    options: deriveRunOptions('simulateStagedFlight', first, options),
+  });
+  return recorded;
+}
+
 /**
  * Explicit candidate invocation (untagged request or the E1 profile envelope)
  * plus the invocation-bound executable identity.

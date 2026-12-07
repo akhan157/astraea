@@ -22,6 +22,8 @@ export interface VehicleDto {
   surfaceFinish?: string;
   forceTurbulentFlow?: boolean;
   nozzleExitDiameter?: number;
+  airbrakes?: RocketVehicle['airbrakes'];
+  measuredMass?: Array<{ name: string; componentIds?: string[]; massKg?: number; cgFromFrontM?: number }>;
 }
 
 export function vehicleDto(vehicle: RocketVehicle): VehicleDto {
@@ -33,6 +35,11 @@ export function vehicleDto(vehicle: RocketVehicle): VehicleDto {
       : {}),
     ...(vehicle.nozzleExitDiameter !== undefined
       ? { nozzleExitDiameter: vehicle.nozzleExitDiameter }
+      : {}),
+    ...(vehicle.airbrakes !== undefined ? { airbrakes: vehicle.airbrakes } : {}),
+    // The engine needs the numbers, not where they came from.
+    ...(vehicle.measuredMass !== undefined && vehicle.measuredMass.length > 0
+      ? { measuredMass: vehicle.measuredMass.map(({ name, componentIds, massKg, cgFromFrontM }) => ({ name, ...(componentIds && componentIds.length > 0 ? { componentIds: [...componentIds] } : {}), ...(massKg !== undefined ? { massKg } : {}), ...(cgFromFrontM !== undefined ? { cgFromFrontM } : {}) })) }
       : {}),
   };
 }
@@ -53,5 +60,8 @@ export function motorDto(motor: MotorSpec): Record<string, unknown> {
     dryMass: motor.dryMass,
     maxThrust: motor.maxThrust,
     thrustCurve: motor.thrustCurve.map((p) => ({ time: p.time, thrust: p.thrust })),
+    ...(motor.massTable !== undefined
+      ? { massTable: motor.massTable.map((p) => ({ time: p.time, massKg: p.massKg, cgFromAftM: p.cgFromAftM })) }
+      : {}),
   };
 }

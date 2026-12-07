@@ -26,6 +26,7 @@
  * (the store composes it), keeping the module pure and testable.
  */
 
+import { flightWindTable } from '../application/flightWind';
 import type {
   RocketVehicle,
   RocketComponent,
@@ -35,7 +36,7 @@ import type {
   FinPoint,
   ParachuteDeployRole,
 } from '../core/types';
-import { SURFACE_FINISH_NAMES, AIRFOIL_SECTION_NAMES } from '../core/types';
+import { SURFACE_FINISH_NAMES, AIRFOIL_SECTION_NAMES, INTERNAL_PART_KINDS } from '../core/types';
 import { validateFreeformPoints } from '../aero/finPlanform';
 import { stringifyReportJson } from './reportJson';
 import {
@@ -709,6 +710,7 @@ const COMPONENT_TYPES: ReadonlyArray<ComponentType> = [
   'freeformfinset',
   'masscomponent',
   'parachute',
+  'internal',
 ];
 
 const NOSECONE_SHAPES: ReadonlyArray<NoseconeShape> = [
@@ -866,8 +868,113 @@ function validateVehicle(value: unknown): RocketVehicle {
     }
     vehicle.flightDragSource = value.flightDragSource;
   }
+  if (value.airbrakes !== undefined) {
+    vehicle.airbrakes = validateAirbrakes(value.airbrakes);
+  }
+  if (value.staging !== undefined) {
+    vehicle.staging = validateStaging(value.staging, new Set(vehicle.components.map((c) => c.id)));
+  }
+  if (value.measuredMass !== undefined) {
+    vehicle.measuredMass = validateMeasuredMass(value.measuredMass, new Set(vehicle.components.map((c) => c.id)));
+  }
   verifyUniqueIds(vehicle.components, 'component');
   return vehicle;
+}
+
+/** Measured mass/CG groups: known parts, finite positive mass, finite CG, at least one of the two. */
+function validateMeasuredMass(value: unknown, componentIds: ReadonlySet<string>): NonNullable<RocketVehicle['measuredMass']> {
+  if (!Array.isArray(value)) throw new InvalidProjectError('vehicle.measuredMass must be an array');
+  return value.map((raw, k) => {
+    const what = `vehicle.measuredMass[${k}]`;
+    if (!isRecord(raw)) throw new InvalidProjectError(`${what} must be an object`);
+    const g: NonNullable<RocketVehicle['measuredMass']>[number] = {
+      name: requireString(raw.name, `${what}.name`),
+      source: raw.source === 'openrocket' ? 'openrocket' : raw.source === 'measured' ? 'measured' : (() => { throw new InvalidProjectError(`${what}.source must be 'measured' or 'openrocket'`); })(),
+    };
+    if (raw.componentIds !== undefined) {
+      if (!Array.isArray(raw.componentIds)) throw new InvalidProjectError(`${what}.componentIds must be an array`);
+      g.componentIds = raw.componentIds.map((id, i) => {
+        const s = requireString(id, `${what}.componentIds[${i}]`);
+        if (!componentIds.has(s)) throw new InvalidProjectError(`${what} references unknown component '${s}'`);
+        return s;
+      });
+    }
+    if (raw.massKg !== undefined) {
+      if (typeof raw.massKg !== 'number' || !Number.isFinite(raw.massKg) || !(raw.massKg > 0)) throw new InvalidProjectError(`${what}.massKg must be a finite positive number`);
+      g.massKg = raw.massKg;
+    }
+    if (raw.cgFromFrontM !== undefined) {
+      if (typeof raw.cgFromFrontM !== 'number' || !Number.isFinite(raw.cgFromFrontM)) throw new InvalidProjectError(`${what}.cgFromFrontM must be a finite number`);
+      g.cgFromFrontM = raw.cgFromFrontM;
+    }
+    if (g.massKg === undefined && g.cgFromFrontM === undefined) throw new InvalidProjectError(`${what} must give a mass, a CG or both`);
+    return g;
+  });
+}
+
+/** Serial stages (coverage-10pct R8): every stage's parts exist, delays are finite, upper stages carry a valid motor. */
+function validateStaging(value: unknown, componentIds: ReadonlySet<string>): NonNullable<RocketVehicle['staging']> {
+  if (!isRecord(value) || !Array.isArray(value.stages) || value.stages.length < 2) {
+    throw new InvalidProjectError('vehicle.staging.stages must list at least two stages');
+  }
+  const n = value.stages.length;
+  const seen = new Set<string>();
+  const stages = value.stages.map((raw, k) => {
+    const what = `vehicle.staging.stages[${k}]`;
+    if (!isRecord(raw)) throw new InvalidProjectError(`${what} must be an object`);
+    if (!Array.isArray(raw.componentIds) || raw.componentIds.length === 0) throw new InvalidProjectError(`${what}.componentIds must be a non-empty array`);
+    const ids = raw.componentIds.map((id, i) => {
+      const s = requireString(id, `${what}.componentIds[${i}]`);
+      if (!componentIds.has(s)) throw new InvalidProjectError(`${what} references unknown component '${s}'`);
+      if (seen.has(s)) throw new InvalidProjectError(`${what}: component '${s}' belongs to two stages`);
+      seen.add(s);
+      return s;
+    });
+    const stage: NonNullable<RocketVehicle['staging']>['stages'][number] = {
+      name: requireString(raw.name, `${what}.name`),
+      componentIds: ids,
+      ignitionDelayS: requireNonNegative(raw.ignitionDelayS, `${what}.ignitionDelayS`),
+      separationDelayS: requireNonNegative(raw.separationDelayS, `${what}.separationDelayS`),
+    };
+    if (k < n - 1) {
+      if (!isRecord(raw.motor)) throw new InvalidProjectError(`${what}.motor is required for an upper stage`);
+      try { validateMotorSpec(raw.motor as unknown as MotorSpec); } catch (err) { throw new InvalidProjectError(`${what}.motor fails motor validation: ${(err as Error).message}`); }
+      stage.motor = raw.motor as unknown as MotorSpec;
+    }
+    return stage;
+  });
+  return { stages };
+}
+
+/** Air brakes (coverage-10pct R10): structure and finiteness; the engine owns the physics checks. */
+function validateAirbrakes(value: unknown): NonNullable<RocketVehicle['airbrakes']> {
+  if (!isRecord(value)) throw new InvalidProjectError('vehicle.airbrakes must be an object');
+  const nums = (v: unknown, what: string): number[] => {
+    if (!Array.isArray(v) || v.length === 0) throw new InvalidProjectError(`${what} must be a non-empty array`);
+    return v.map((x, i) => requireFinite(x, `${what}[${i}]`));
+  };
+  const levels = nums(value.levels, 'vehicle.airbrakes.levels');
+  const machs = nums(value.machs, 'vehicle.airbrakes.machs');
+  if (!Array.isArray(value.cd) || value.cd.length !== levels.length) throw new InvalidProjectError('vehicle.airbrakes.cd must have one row per level');
+  const cd = value.cd.map((row, i) => {
+    const r = nums(row, `vehicle.airbrakes.cd[${i}]`);
+    if (r.length !== machs.length) throw new InvalidProjectError(`vehicle.airbrakes.cd[${i}] must have one value per Mach`);
+    return r;
+  });
+  const ab: NonNullable<RocketVehicle['airbrakes']> = { refAreaM2: requireNonNegative(value.refAreaM2, 'vehicle.airbrakes.refAreaM2'), levels, machs, cd };
+  if (value.schedule !== undefined) {
+    if (!Array.isArray(value.schedule)) throw new InvalidProjectError('vehicle.airbrakes.schedule must be an array');
+    ab.schedule = value.schedule.map((p, i) => {
+      const pair = nums(p, `vehicle.airbrakes.schedule[${i}]`);
+      if (pair.length !== 2) throw new InvalidProjectError(`vehicle.airbrakes.schedule[${i}] must be [time, level]`);
+      return [pair[0], pair[1]] as [number, number];
+    });
+  }
+  if (value.targetApogeeM !== undefined) ab.targetApogeeM = requireFinite(value.targetApogeeM, 'vehicle.airbrakes.targetApogeeM');
+  if (value.bandM !== undefined) ab.bandM = requireFinite(value.bandM, 'vehicle.airbrakes.bandM');
+  if (value.overrideAirframeDrag !== undefined) ab.overrideAirframeDrag = requireBoolean(value.overrideAirframeDrag, 'vehicle.airbrakes.overrideAirframeDrag');
+  if ((ab.schedule === undefined) === (ab.targetApogeeM === undefined)) throw new InvalidProjectError('vehicle.airbrakes needs exactly one of schedule or targetApogeeM');
+  return ab;
 }
 
 /**
@@ -1087,6 +1194,21 @@ function validateComponentGeometry(
           ? { deployRole: requireOneOf(comp.deployRole, PARACHUTE_DEPLOY_ROLES, `${ctx}.deployRole`) }
           : {}),
       };
+    case 'internal': {
+      const part = requireOneOf(comp.part, INTERNAL_PART_KINDS, `${ctx}.part`);
+      const annular = part !== 'shockcord' && part !== 'streamer';
+      return {
+        part,
+        length: requirePositive(comp.length, `${ctx}.length`),
+        axialOffset: requireNonNegative(comp.axialOffset, `${ctx}.axialOffset`),
+        ...(annular || comp.outerDiameter !== undefined ? { outerDiameter: requirePositive(comp.outerDiameter, `${ctx}.outerDiameter`) } : {}),
+        ...(annular || comp.innerDiameter !== undefined ? { innerDiameter: requireNonNegative(comp.innerDiameter ?? 0, `${ctx}.innerDiameter`) } : {}),
+        ...(!annular || comp.mass !== undefined ? { mass: requirePositive(comp.mass, `${ctx}.mass`) } : {}),
+        ...(comp.isMotorMount === true ? { isMotorMount: true } : {}),
+        ...(comp.stripLengthM !== undefined ? { stripLengthM: requirePositive(comp.stripLengthM, `${ctx}.stripLengthM`) } : {}),
+        ...(comp.stripWidthM !== undefined ? { stripWidthM: requirePositive(comp.stripWidthM, `${ctx}.stripWidthM`) } : {}),
+      };
+    }
   }
 }
 
@@ -1391,7 +1513,7 @@ function validateRunInputs(raw: unknown): RunInputs {
   const derivedPhysics = flown.flightDragSource === undefined && options.flightDragSource === undefined
     ? preSwitchFlightRunOptions(flown)
     : flightRunOptions(flown);
-  const physicsOptions: Pick<ArchivedEngineOptions, 'launchSiteTemperatureC' | 'nozzleExitDiameter' | 'flightDragSource'> = {};
+  const physicsOptions: Pick<ArchivedEngineOptions, 'launchSiteTemperatureC' | 'nozzleExitDiameter' | 'flightDragSource' | 'windTable'> = {};
   if (derivedPhysics.launchSiteTemperatureC === undefined) {
     if (options.launchSiteTemperatureC !== undefined) {
       throw new InvalidProjectError('case inputs engine option launchSiteTemperatureC is not derived by the archived vehicle launch site');
@@ -1436,13 +1558,24 @@ function validateRunInputs(raw: unknown): RunInputs {
   const weather = validateSnapshots(raw.context.weather);
   if (weather.some((s) => s.kind !== 'weather')) throw new InvalidProjectError('case input context contains non-weather snapshots');
   verifyUniqueIds(weather, 'case weather snapshot');
+  // Layered wind: the archived table must be exactly what the archived
+  // workspace and weather derive, and the weather model must name it.
+  const weatherModel = requireOneOf(raw.weatherModel, ['surface-power-law-only', 'layered-profile'] as const, 'inputs.weatherModel');
+  const derivedWind = flightWindTable(workspace, weather);
+  if (JSON.stringify(options.windTable) !== JSON.stringify(derivedWind)) {
+    throw new InvalidProjectError('case inputs engine option windTable disagrees with the archived wind profile');
+  }
+  if ((weatherModel === 'layered-profile') !== (derivedWind !== undefined)) {
+    throw new InvalidProjectError('case inputs weatherModel disagrees with the archived wind profile');
+  }
+  if (derivedWind !== undefined) physicsOptions.windTable = derivedWind;
   return {
     ...model,
     capturedAt: requireIso(raw.capturedAt, 'inputs.capturedAt'),
     inputKey: requireString(raw.inputKey, 'inputs.inputKey'),
     vehicle, motorRecord: validateMotorRecord(raw.motorRecord, 0), launch, engineOptions: { ...engineOptions, ...physicsOptions },
     ...(Object.hasOwn(raw, 'reportMomentArmHistory') ? { reportMomentArmHistory: raw.reportMomentArmHistory as boolean } : {}),
-    weatherModel: requireOneOf(raw.weatherModel, ['surface-power-law-only'] as const, 'inputs.weatherModel'),
+    weatherModel,
     context: { workspace, mission, weather },
     ...(raw.finShearModulusPa === undefined ? {} : { finShearModulusPa: requirePositive(raw.finShearModulusPa, 'inputs.finShearModulusPa') }),
     ...(dragCalibration === undefined ? {} : { dragCalibration }),

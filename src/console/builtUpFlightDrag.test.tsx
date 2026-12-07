@@ -94,7 +94,7 @@ describe('built-up flight drag refusal matrix', () => {
     await run();
     expect(useConsoleJobs.getState().jobs.runError).toBe(
       'Built-up flight drag is on, but the built-up aero model is not selected. '
-        + 'Turn on "Use built-up aero model (beta)" in Aero, or turn built-up flight drag off.',
+        + 'Turn on "Research: built-up panels (hybrid)" in Aero, or turn built-up flight drag off.',
     );
     expect(flights()).toHaveLength(0);
     expect(useAnalysisStore.getState().history).toHaveLength(0);

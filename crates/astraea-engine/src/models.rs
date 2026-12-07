@@ -97,6 +97,55 @@ pub struct FrontendComponent {
     /// list-order rule (see `recovery_chutes`), so existing files fly as before.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deploy_role: Option<String>,
+    /// Internal structural part kind (`type: "internal"`): `innertube`,
+    /// `tubecoupler`, `centeringring`, `bulkhead`, `engineblock`, `shockcord`
+    /// or `streamer`. Internal parts carry mass only; they never touch the aero.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
+}
+
+/// Mass, length and axial offset of an internal structural part.
+///
+/// Annular parts (inner tube, coupler, centering ring, bulkhead, engine block)
+/// take `material density × π/4 (OD² − ID²) × length` with a uniform CG at
+/// mid-length, unless `massOverride` is set. Shock cords and streamers carry
+/// their declared `mass` (the importer computes it from the cord's line or the
+/// streamer's surface density). Fails closed on missing or invalid geometry.
+pub fn internal_part_mass(c: &FrontendComponent) -> Result<(f64, f64, Option<f64>), String> {
+    let id = &c.id;
+    let part = c.part.as_deref().ok_or_else(|| format!("vehicle geometry: internal part '{id}' has no part kind"))?;
+    let length = c.length.unwrap_or(0.01);
+    if !(length.is_finite() && length > 0.0) {
+        return Err(format!("vehicle geometry: internal part '{id}' length must be positive"));
+    }
+    if let Some(m) = c.mass_override {
+        if !(m.is_finite() && m >= 0.0) {
+            return Err(format!("vehicle geometry: internal part '{id}' mass override must be non-negative"));
+        }
+        return Ok((m, length, c.axial_offset));
+    }
+    match part {
+        "innertube" | "tubecoupler" | "centeringring" | "bulkhead" | "engineblock" => {
+            let od = req(c.outer_diameter, "outerDiameter", id)?;
+            let idia = if part == "bulkhead" { c.inner_diameter.unwrap_or(0.0) } else { req(c.inner_diameter, "innerDiameter", id)? };
+            if !(od.is_finite() && od > 0.0 && idia.is_finite() && idia >= 0.0 && idia < od) {
+                return Err(format!("vehicle geometry: internal part '{id}' needs 0 <= innerDiameter < outerDiameter"));
+            }
+            let material = c.material_id.as_deref().unwrap_or("cardboard");
+            let rho = astraea_core::mass::material_density(material)
+                .ok_or_else(|| format!("vehicle geometry: unknown materialId '{material}'"))?;
+            let mass = rho * std::f64::consts::PI / 4.0 * (od * od - idia * idia) * length;
+            Ok((mass, length, c.axial_offset))
+        }
+        "shockcord" | "streamer" => {
+            let m = req(c.mass, "mass", id)?;
+            if !(m.is_finite() && m > 0.0) {
+                return Err(format!("vehicle geometry: internal part '{id}' mass must be positive"));
+            }
+            Ok((m, length, c.axial_offset))
+        }
+        other => Err(format!("vehicle geometry: unknown internal part kind '{other}' (id '{id}')")),
+    }
 }
 
 /// The parachute a flight opens at apogee and the one it opens at the main
@@ -174,6 +223,77 @@ pub struct FrontendVehicle {
     /// Nozzle exit diameter (m); absent keeps the method default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nozzle_exit_diameter: Option<f64>,
+    /// Air brakes (coverage-10pct R10); absent flies exactly as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub airbrakes: Option<FrontendAirbrakes>,
+    /// Measured mass/CG groups (collegiate 1.0); absent = estimated mass properties only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measured_mass: Option<Vec<FrontendMeasuredMass>>,
+}
+
+/// A measured mass and/or CG for a group of components (`componentIds` empty
+/// or absent = the whole vehicle without its motor). The CG is metres from the
+/// group's front station (the nose tip for the whole vehicle).
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontendMeasuredMass {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component_ids: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mass_kg: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cg_from_front_m: Option<f64>,
+}
+
+pub fn measured_groups(fv: &FrontendVehicle) -> Result<Vec<astraea_core::measured_mass::MeasuredMassGroup>, String> {
+    let Some(groups) = &fv.measured_mass else { return Ok(Vec::new()) };
+    groups
+        .iter()
+        .map(|g| {
+            if g.mass_kg.is_none() && g.cg_from_front_m.is_none() {
+                return Err(format!("vehicle geometry: measured group '{}' gives neither a mass nor a CG", g.name));
+            }
+            Ok(astraea_core::measured_mass::MeasuredMassGroup {
+                name: g.name.clone(),
+                component_ids: g.component_ids.clone().unwrap_or_default(),
+                mass: g.mass_kg,
+                cg_from_front: g.cg_from_front_m,
+            })
+        })
+        .collect()
+}
+
+/// Air brakes on the vehicle: a CD table over deployment level × Mach on its
+/// own reference area, and either a time schedule or a target apogee.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontendAirbrakes {
+    pub ref_area_m2: f64,
+    pub levels: Vec<f64>,
+    pub machs: Vec<f64>,
+    pub cd: Vec<Vec<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<Vec<[f64; 2]>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_apogee_m: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub band_m: Option<f64>,
+    #[serde(default)]
+    pub override_airframe_drag: bool,
+}
+
+fn to_airbrakes(a: &FrontendAirbrakes) -> Result<astraea_core::six_dof::Airbrakes, String> {
+    use astraea_core::six_dof::{AirbrakeMode, Airbrakes};
+    let mode = match (&a.schedule, a.target_apogee_m) {
+        (Some(s), None) => AirbrakeMode::Schedule(s.iter().map(|p| (p[0], p[1])).collect()),
+        (None, Some(t)) => AirbrakeMode::TargetApogee { target_agl_m: t, band_m: a.band_m.unwrap_or(0.05 * t) },
+        _ => return Err("air brakes: give exactly one of a schedule or a target apogee".to_string()),
+    };
+    let ab = Airbrakes { ref_area_m2: a.ref_area_m2, levels: a.levels.clone(), machs: a.machs.clone(), cd: a.cd.clone(), mode, override_airframe: a.override_airframe_drag };
+    ab.validate()?;
+    Ok(ab)
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -195,6 +315,17 @@ pub struct FrontendMotor {
     pub dry_mass: f64,
     pub max_thrust: Option<f64>,
     pub thrust_curve: Vec<FrontendThrustPoint>,
+    /// Tank-motor mass table (coverage-10pct R11/R12); absent = solid law.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mass_table: Option<Vec<FrontendMotorMassPoint>>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontendMotorMassPoint {
+    pub time: f64,
+    pub mass_kg: f64,
+    pub cg_from_aft_m: f64,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -222,6 +353,14 @@ pub struct FlightOptionsDto {
     /// (that one stays the aero method's design input): the flight path never
     /// reads the vehicle field, so no existing project changes.
     pub nozzle_exit_diameter: Option<f64>,
+    /// Measured atmosphere column `[[altitude m ASL, pressure Pa, temperature K], ...]`
+    /// (a radiosonde sounding). Absent keeps every other path bit for bit; present
+    /// replaces the flight air. The first knot must be at or below the launch site.
+    pub atmosphere_table: Option<Vec<[f64; 3]>>,
+    /// Layered wind `[[altitude m ASL, speed m/s, direction FROM deg], ...]`.
+    /// Absent keeps the surface power-law wind bit for bit; present replaces
+    /// the wind at every altitude (Open-Meteo sounding or a measured profile).
+    pub wind_table: Option<Vec<[f64; 3]>>,
     /// Axial-drag source for this flight (R44). Absent keeps the legacy
     /// 25-station build-up tables bit for bit; `"calibrated"` fills them from
     /// the in-repo calibrated method at the run's own ascent altitudes. Any
@@ -249,6 +388,11 @@ pub struct SigmasDto {
     pub wind_azimuth_deg_sigma: Option<f64>,
     pub rail_angle_deg_sigma: Option<f64>,
     pub impulse_pct_sigma: Option<f64>,
+    pub wind_speed_pct_sigma: Option<f64>,
+    pub drag_pct_sigma: Option<f64>,
+    pub dry_mass_pct_sigma: Option<f64>,
+    pub chute_cd_pct_sigma: Option<f64>,
+    pub main_deploy_alt_sigma_m: Option<f64>,
 }
 
 /// One absolute run range of a `per-run-v2` ensemble (S5 background host).
@@ -305,6 +449,10 @@ pub struct RunOutcomeDto {
     pub enveloped: Option<bool>,
     pub off_nominal_excursion: Option<bool>,
     pub failure_message: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub apogee_m: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub landing_speed_mps: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -372,6 +520,8 @@ pub fn to_run_outcome_dto(r: &astraea_core::monte_carlo::ClassifiedRun) -> RunOu
         enveloped: r.enveloped,
         off_nominal_excursion: r.off_nominal_excursion,
         failure_message: r.failure_message.clone(),
+        apogee_m: r.apogee_m,
+        landing_speed_mps: r.landing_speed_mps,
     }
 }
 
@@ -568,6 +718,11 @@ pub fn to_mass_vehicle(fv: &FrontendVehicle) -> Result<astraea_core::mass::Vehic
                 length: c.length,
                 axial_offset: c.axial_offset,
             },
+            "internal" => {
+                let (mass, length, axial_offset) = internal_part_mass(c)?;
+                if mass == 0.0 { continue; }
+                C::MassComp { mass, length: Some(length), axial_offset }
+            }
             "parachute" => C::Parachute {
                 mass: req(c.mass, "mass", &c.id)?,
                 diameter: req(c.diameter, "diameter", &c.id)?,
@@ -584,7 +739,7 @@ pub fn to_mass_vehicle(fv: &FrontendVehicle) -> Result<astraea_core::mass::Vehic
             component: comp,
         });
     }
-    Ok(astraea_core::mass::Vehicle { components })
+    Ok(astraea_core::mass::Vehicle { components, measured: measured_groups(fv)? })
 }
 
 // ---------------------------------------------------------------------------
@@ -726,6 +881,11 @@ pub fn to_aero_vehicle(fv: &FrontendVehicle) -> Result<astraea_core::aero::Vehic
                 length: c.length,
                 axial_offset: c.axial_offset,
             },
+            "internal" => {
+                let (mass, length, axial_offset) = internal_part_mass(c)?;
+                if mass == 0.0 { continue; }
+                C::MassComp { mass, length: Some(length), axial_offset }
+            }
             "parachute" => C::Parachute {
                 mass: req(c.mass, "mass", &c.id)?,
                 diameter: req(c.diameter, "diameter", &c.id)?,
@@ -764,6 +924,7 @@ pub fn to_aero_vehicle(fv: &FrontendVehicle) -> Result<astraea_core::aero::Vehic
     Ok(astraea_core::aero::Vehicle {
         components,
         design_inputs,
+        measured: measured_groups(fv)?,
     })
 }
 
@@ -807,6 +968,11 @@ pub(crate) fn to_motor_unvalidated(fm: &FrontendMotor) -> Result<astraea_core::s
                 thrust: p.thrust,
             })
             .collect(),
+        mass_table: fm.mass_table.as_ref().map(|t| {
+            t.iter()
+                .map(|p| astraea_core::six_dof::MotorMassPoint { time: p.time, mass: p.mass_kg, cg_from_aft: p.cg_from_aft_m })
+                .collect()
+        }),
     };
     Ok(motor)
 }
@@ -906,7 +1072,46 @@ pub fn prepare_flight_vehicle(
             ids.join(", ")
         ));
     }
+    // An imported OpenRocket inner tube flagged as the motor mount (no body-tube
+    // mount set) seats the motor at its own aft end, with its bore and length.
+    let inner_mounts: Vec<&FrontendComponent> = fv
+        .components
+        .iter()
+        .filter(|c| c.kind == "internal" && c.part.as_deref() == Some("innertube") && c.is_motor_mount == Some(true))
+        .collect();
+    if mounts.is_empty() && inner_mounts.len() > 1 {
+        let ids: Vec<&str> = inner_mounts.iter().map(|m| m.id.as_str()).collect();
+        return Err(format!(
+            "prepareVehicle: {} inner-tube motor mounts flagged ({}) — assignment must be unique",
+            inner_mounts.len(),
+            ids.join(", ")
+        ));
+    }
     let motor_aft_station_from_nose = match mounts.first() {
+        None if inner_mounts.len() == 1 => {
+            let mount = inner_mounts[0];
+            let rec = rollup.components.iter().find(|r| r.id == mount.id).ok_or_else(|| {
+                format!("prepareVehicle: inner-tube mount '{}' has no mass-rollup record", mount.id)
+            })?;
+            let bore = mount.inner_diameter.unwrap_or(0.0);
+            if !(bore > 0.0) {
+                return Err(format!("prepareVehicle: inner-tube mount '{}' has no bore", mount.id));
+            }
+            if !(fm.diameter <= bore) {
+                return Err(format!(
+                    "prepareVehicle: motor diameter {} m exceeds inner-tube mount '{}' bore {bore} m",
+                    fm.diameter, mount.id
+                ));
+            }
+            let overlap = fm.length.min(rec.length);
+            if !(overlap >= 0.5 * fm.length) {
+                return Err(format!(
+                    "prepareVehicle: motor length {} m is not retained by inner-tube mount '{}' (overlap {overlap} m < 50%)",
+                    fm.length, mount.id
+                ));
+            }
+            rec.axial_start + rec.length
+        }
         None => rollup.total_length,
         Some(mount) => {
             let rec = rollup
@@ -932,7 +1137,29 @@ pub fn prepare_flight_vehicle(
                     fm.diameter, mount.id
                 ));
             }
-            let overlap = fm.length.min(rec.length);
+            // Retained length: the mount plus the contiguous chain ahead of it
+            // that the motor passes through (mirrors TS `retainedLength`).
+            let mut start = rec.axial_start;
+            if let Some(i) = rollup.components.iter().position(|r| r.id == mount.id) {
+                for r in rollup.components[..i].iter().rev() {
+                    let Some(c) = fv.components.iter().find(|c| c.id == r.id) else { continue };
+                    if !(r.length > 0.0) { continue; }
+                    if c.kind != "bodytube" && c.kind != "transition" {
+                        if c.kind == "nosecone" { break; }
+                        continue;
+                    }
+                    if (r.axial_start + r.length - start).abs() > 1e-9 { break; }
+                    let clear = if c.kind == "bodytube" {
+                        c.inner_diameter.unwrap_or_else(|| (c.outer_diameter.unwrap_or(0.0) - 0.003).max(0.0))
+                    } else {
+                        c.fore_diameter.unwrap_or(0.0).min(c.aft_diameter.unwrap_or(0.0))
+                            - 2.0 * c.wall_thickness.unwrap_or(0.0015)
+                    };
+                    if !(fm.diameter <= clear) { break; }
+                    start = r.axial_start;
+                }
+            }
+            let overlap = fm.length.min(mount_end - start);
             if !(overlap >= 0.5 * fm.length) {
                 return Err(format!(
                     "prepareVehicle: motor length {} m is not retained by mount '{}' (overlap {overlap} m < 50%)",
@@ -988,6 +1215,7 @@ pub fn prepare_flight_vehicle(
             body_attached_abs_cna: body_abs_cna,
             boattail_lift: astraea_core::six_dof::BoattailLift::Suppressed,
         }),
+        airbrakes: fv.airbrakes.as_ref().map(to_airbrakes).transpose()?,
     })
 }
 
@@ -1364,6 +1592,8 @@ pub enum ResolvedFlightDrag {
         site_temperature_c: Option<f64>,
         tip_radius_m: Option<f64>,
         ladder_state: std::cell::Cell<u8>,
+        /// Fin sets modelled as their equivalent trapezoid (coverage-10pct R2/R3).
+        fin_conversions: Vec<String>,
     },
 }
 
@@ -1502,6 +1732,7 @@ pub fn resolve_flight_drag(
             site_temperature_c,
             tip_radius_m,
             ladder_state: std::cell::Cell::new(0),
+            fin_conversions: astraea_core::aero_model::fin_conversions(&aero),
         }),
         Err(e) => Ok(ResolvedFlightDrag::Refused {
             reason: e.to_string(),
@@ -1601,6 +1832,7 @@ impl ResolvedFlightDrag {
                 tip_radius_m,
                 nozzle_in,
                 ladder_state,
+                fin_conversions,
                 ..
             } => {
                 if ladder_state.get() == 2 { return format!("{LEGACY}; legacy drag used (refused: no eligible ascent ladder rows in either phase)"); }
@@ -1633,10 +1865,12 @@ impl ResolvedFlightDrag {
                     None => "method reference air at altitude above sea level".to_string(),
                 };
                 let cross_phase = if ladder_state.get() == 1 { "; cross-phase nearest fill" } else { "" };
+                let fins: String = fin_conversions.iter().map(|n| format!("; {n}")).collect();
                 format!(
                     "calibrated build-up axial drag (alpha = 0) from the in-repo method port; \
                      {ladder} (median AGL per Mach bin over the baseline pass, minimum 5 rows per \
-                     bin, nearest-station fill){cross_phase}{sharing}; {radius}; {nozzle}; {air}; not a validated \
+                     bin, nearest-station fill){cross_phase}{sharing}{fins}; {radius}; {nozzle}; {air}; \
+                     Niskanen square-fin pressure above Mach 0.9; not a validated \
                      model"
                 )
             }
@@ -1646,6 +1880,24 @@ impl ResolvedFlightDrag {
 
 /// R44: write the resolved drag source into the result's model manifest.
 /// `text` comes from the same `ResolvedFlightDrag` that filled the tables.
+/// Coverage-10pct R10: name the air-brake model the run flew, if any.
+pub fn apply_airbrakes(dto: &mut FlightResultDto, ab: Option<&astraea_core::six_dof::Airbrakes>) {
+    let Some(ab) = ab else { return };
+    let mode = match &ab.mode {
+        astraea_core::six_dof::AirbrakeMode::Schedule(p) => format!("time schedule of {} points", p.len()),
+        astraea_core::six_dof::AirbrakeMode::TargetApogee { target_agl_m, band_m } =>
+            format!("apogee controller, target {target_agl_m} m AGL, full open at {band_m} m predicted overshoot (closed while powered or descending)"),
+    };
+    let how = if ab.override_airframe { "replaces the airframe drag while deployed" } else { "adds to the airframe drag while deployed" };
+    dto.run_manifest.insert(
+        "airbrakes".to_string(),
+        serde_json::Value::String(format!(
+            "air brakes: CD table {}×{} (level × Mach) on {} m², {how}; {mode}; never under a canopy",
+            ab.levels.len(), ab.machs.len(), ab.ref_area_m2
+        )),
+    );
+}
+
 pub fn apply_axial_drag(dto: &mut FlightResultDto, text: &str) {
     dto.run_manifest.insert(
         "axialDrag".to_string(),
@@ -1678,6 +1930,19 @@ pub fn apply_flight_physics(
             )),
         );
     }
+    let measured = physics.terms.as_ref().and_then(|t| t.measured.as_ref());
+    if let Some(m) = measured {
+        let k = m.knots();
+        dto.run_manifest.insert(
+            "atmosphere".to_string(),
+            serde_json::Value::String(format!(
+                "measured atmosphere table: {} knots from {} to {} m ASL (T linear, ln p linear \
+                 in altitude; isothermal hydrostatic above the top knot); density and speed of \
+                 sound from p and T; replaces the site-anchored lapse for the flight air",
+                k.len(), k[0][0], k[k.len() - 1][0]
+            )),
+        );
+    }
     let pressure_text = match (physics.nozzle_exit_diameter_m, physics.exit_area_m2) {
         (None, _) => {
             "no back-pressure term: no flight nozzleExitDiameter supplied (A_e = 0)".to_string()
@@ -1688,7 +1953,9 @@ pub fn apply_flight_physics(
         (Some(d), Some(a)) => format!(
             "A_e = {a} m^2 from nozzleExitDiameter {d} m; p_ref = 101325 Pa; \
              p_amb from the {} atmosphere at altitude ASL, while motor thrust > 0",
-            if physics.site_temperature_k.is_some() {
+            if measured.is_some() {
+                "measured-table"
+            } else if physics.site_temperature_k.is_some() {
                 "site-anchored"
             } else {
                 "ISA-1976"
@@ -2192,7 +2459,27 @@ mod dto_tests {
                 FrontendThrustPoint { time: 1.50, thrust: 4.2 },
                 FrontendThrustPoint { time: 1.86, thrust: 0.0 },
             ],
+            mass_table: None,
         }
+    }
+
+    /// Mirrors the TS `retains a motor across a short aft fin can` test: the
+    /// retained length runs forward through contiguous parts the motor clears.
+    #[test]
+    fn motor_retention_spans_the_contiguous_chain_ahead_of_the_mount() {
+        let vehicle = |body_bore: f64| -> FrontendVehicle {
+            serde_json::from_value(serde_json::json!({"components": [
+                {"id":"n","name":"n","type":"nosecone","materialId":"cardboard","shape":"ogive","length":0.2,"baseDiameter":0.042,"wallThickness":0.001,"isHollow":true},
+                {"id":"b","name":"b","type":"bodytube","materialId":"cardboard","length":0.6,"outerDiameter":0.042,"innerDiameter":body_bore},
+                {"id":"f","name":"f","type":"bodytube","materialId":"cardboard","length":0.1,"outerDiameter":0.042,"innerDiameter":0.040,"isMotorMount":true}
+            ]})).unwrap()
+        };
+        let mut motor = c6_motor();
+        motor.length = 0.3;
+        motor.diameter = 0.038;
+        assert!(prepare_flight_vehicle(&vehicle(0.040), &motor).is_ok());
+        let err = prepare_flight_vehicle(&vehicle(0.030), &motor).unwrap_err();
+        assert!(err.contains("not retained by mount 'f'"), "{err}");
     }
 
     #[test]
@@ -2404,6 +2691,9 @@ mod dto_tests {
             drag_cd_scale: None,
             launch_site_temperature_c: None,
             nozzle_exit_diameter: None,
+            atmosphere_table: None,
+            wind_table: None,
+            wind_speed_scale: None,
             record_telemetry: false,
             record_moment_arm_history: false,
         }
@@ -2476,8 +2766,9 @@ mod dto_tests {
             wind_azimuth_deg_sigma: 5.0,
             rail_angle_deg_sigma: 1.0,
             impulse_pct_sigma: 2.0,
+            ..Default::default()
         };
-        let base = PerturbedParams { wind_azimuth_deg: None, rail_elevation_deg: None, impulse_scale: 1.0 };
+        let base = PerturbedParams { wind_azimuth_deg: None, rail_elevation_deg: None, impulse_scale: 1.0, ..Default::default() };
         let version = parse_sampling_version("per-run-v2").unwrap();
         let result = run_ensemble(&base, &sigmas, 8, 7, version, &fly).unwrap();
         let dto = to_dispersion_dto(
@@ -2510,7 +2801,7 @@ mod dto_tests {
 
     #[test]
     fn unknown_type_fails_closed() {
-        let fv = FrontendVehicle {
+        let fv = FrontendVehicle { measured_mass: None,
             components: vec![FrontendComponent {
                 id: "x".to_string(),
                 name: "Warp".to_string(),
@@ -2550,10 +2841,12 @@ mod dto_tests {
                 leading_edge_radius: None,
                 tip_radius: None,
                 deploy_role: None,
+                part: None,
             }],
             surface_finish: None,
             force_turbulent_flow: None,
             nozzle_exit_diameter: None,
+            airbrakes: None,
         };
         let mv = to_mass_vehicle(&fv).unwrap();
         let err = astraea_core::mass::aggregate_mass(&mv).unwrap_err();
@@ -2739,4 +3032,93 @@ mod dto_tests {
         assert!((got - 1000.0 / 0.3048).abs() < 1e-9, "station altitude must be feet, got {got}");
     }
 
+}
+
+#[cfg(test)]
+mod internal_part_tests {
+    use super::*;
+
+    fn part(json: serde_json::Value) -> FrontendComponent {
+        serde_json::from_value(json).unwrap()
+    }
+
+    #[test]
+    fn annular_parts_take_material_mass_and_cords_their_declared_mass() {
+        let ring = part(serde_json::json!({"id":"cr","name":"CR","type":"internal","part":"centeringring","materialId":"plywood","length":0.01,"outerDiameter":0.1,"innerDiameter":0.05,"axialOffset":0.2}));
+        let (m, l, off) = internal_part_mass(&ring).unwrap();
+        let rho = astraea_core::mass::material_density("plywood").unwrap();
+        assert!((m - rho * std::f64::consts::PI / 4.0 * (0.01 - 0.0025) * 0.01).abs() < 1e-12);
+        assert_eq!((l, off), (0.01, Some(0.2)));
+        let cord = part(serde_json::json!({"id":"sc","name":"Cord","type":"internal","part":"shockcord","length":0.05,"mass":0.108,"axialOffset":0.1}));
+        assert_eq!(internal_part_mass(&cord).unwrap().0, 0.108);
+        let bad = part(serde_json::json!({"id":"b","name":"B","type":"internal","part":"innertube","length":0.1,"outerDiameter":0.05,"innerDiameter":0.06,"axialOffset":0.0}));
+        assert!(internal_part_mass(&bad).is_err());
+        let unknown = part(serde_json::json!({"id":"u","name":"U","type":"internal","part":"sleeve","length":0.1,"axialOffset":0.0}));
+        assert!(internal_part_mass(&unknown).is_err());
+    }
+}
+
+#[cfg(test)]
+mod measured_mass_tests {
+    use super::*;
+
+    fn vehicle(measured: serde_json::Value) -> FrontendVehicle {
+        serde_json::from_value(serde_json::json!({
+            "components": [
+                {"id":"nc","name":"Nose","type":"nosecone","materialId":"pla_3dprint","shape":"ogive","length":0.3,"baseDiameter":0.1,"wallThickness":0.002,"isHollow":true},
+                {"id":"bt","name":"Tube","type":"bodytube","materialId":"cardboard","length":1.0,"outerDiameter":0.1,"innerDiameter":0.096,"isMotorMount":true},
+                {"id":"m","name":"Avionics","type":"masscomponent","materialId":"aluminum","mass":0.5,"length":0.1,"axialOffset":0.2},
+                {"id":"f","name":"Fins","type":"trapezoidfinset","materialId":"plywood","finCount":3,"rootChord":0.15,"tipChord":0.07,"span":0.1,"sweepLength":0.06,"thickness":0.004,"axialOffset":0.85}
+            ],
+            "measuredMass": measured
+        })).unwrap()
+    }
+
+    #[test]
+    fn downward_and_cg_only_and_whole_vehicle_measurements_reach_mass_and_stability() {
+        let base = crate::commands::aggregate_mass(vehicle(serde_json::Value::Null)).unwrap();
+        let est = base.total_mass;
+        // Whole-vehicle, lighter than the estimate (the UND-ARC V4 case).
+        let light = crate::commands::aggregate_mass(vehicle(serde_json::json!([{"name":"Rocket","massKg": est * 0.8}]))).unwrap();
+        assert!((light.total_mass - est * 0.8).abs() < 1e-12);
+        assert!((light.cg - base.cg).abs() < 1e-12, "mass-only keeps the CG");
+        // CG-only.
+        let cg = crate::commands::aggregate_mass(vehicle(serde_json::json!([{"name":"Rocket","cgFromFrontM": 0.7}]))).unwrap();
+        assert!((cg.total_mass - est).abs() < 1e-12);
+        assert!((cg.cg - 0.7).abs() < 1e-12);
+        // Stability (static margin) sees the measured CG.
+        let s0 = crate::commands::stability(vehicle(serde_json::Value::Null), None).unwrap();
+        let s1 = crate::commands::stability(vehicle(serde_json::json!([{"name":"Rocket","massKg": est * 1.1, "cgFromFrontM": 0.7}])), None).unwrap();
+        assert!((s1.cg - 0.7).abs() < 1e-12);
+        assert!((s1.total_mass - est * 1.1).abs() < 1e-12);
+        assert!((s1.cp - s0.cp).abs() < 1e-12, "a mass measurement never moves the CP");
+        // A group measured from its own front.
+        let g = crate::commands::aggregate_mass(vehicle(serde_json::json!([{"name":"Booster","componentIds":["bt","m","f"],"massKg":1.0,"cgFromFrontM":0.5}]))).unwrap();
+        let group: Vec<_> = g.components.iter().filter(|c| c.id != "nc").collect();
+        let gm: f64 = group.iter().map(|c| c.mass).sum();
+        let gx: f64 = group.iter().map(|c| c.mass * c.global_cg).sum::<f64>() / gm;
+        assert!((gm - 1.0).abs() < 1e-12);
+        assert!((gx - 0.8).abs() < 1e-12, "0.3 m nose + 0.5 m into the group");
+        // Fail closed.
+        assert!(crate::commands::aggregate_mass(vehicle(serde_json::json!([{"name":"Empty"}]))).is_err());
+        assert!(crate::commands::aggregate_mass(vehicle(serde_json::json!([{"name":"Bad","massKg":-1.0}]))).is_err());
+        assert!(crate::commands::aggregate_mass(vehicle(serde_json::json!([{"name":"Far","cgFromFrontM":5.0}]))).is_err());
+    }
+
+    #[test]
+    fn measured_mass_changes_the_flight() {
+        let opts = || FlightOptionsDto::default();
+        let a = crate::commands::simulate_flight(vehicle(serde_json::Value::Null), c6_like(), opts()).unwrap();
+        let est = crate::commands::aggregate_mass(vehicle(serde_json::Value::Null)).unwrap().total_mass;
+        let b = crate::commands::simulate_flight(vehicle(serde_json::json!([{"name":"Rocket","massKg": est * 0.7}])), c6_like(), opts()).unwrap();
+        assert!(b.apogee_altitude > a.apogee_altitude, "a lighter measured rocket flies higher");
+    }
+
+    fn c6_like() -> FrontendMotor {
+        serde_json::from_value(serde_json::json!({
+            "id":"h","designation":"H128","manufacturer":"T","impulseClass":"H","diameter":0.029,"length":0.194,
+            "burnTime":1.5,"totalImpulse":200.0,"avgThrust":133.0,"propellantMass":0.094,"totalMass":0.2,"dryMass":0.106,"maxThrust":180.0,
+            "thrustCurve":[{"time":0.0,"thrust":0.0},{"time":0.05,"thrust":180.0},{"time":1.4,"thrust":120.0},{"time":1.5,"thrust":0.0}]
+        })).unwrap()
+    }
 }

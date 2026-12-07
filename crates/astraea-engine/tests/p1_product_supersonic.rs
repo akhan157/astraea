@@ -175,6 +175,9 @@ fn core_options(o: &FlightOptionsDto) -> SixDofOptions {
         drag_cd_scale: o.drag_cd_scale,
         launch_site_temperature_c: o.launch_site_temperature_c,
         nozzle_exit_diameter: o.nozzle_exit_diameter,
+        atmosphere_table: o.atmosphere_table.clone(),
+        wind_table: o.wind_table.clone(),
+        wind_speed_scale: None,
         record_telemetry: true,
         record_moment_arm_history: true,
     }
@@ -775,11 +778,13 @@ fn monte_carlo(
         wind_azimuth_deg_sigma: SIGMA_WIND_DEG,
         rail_angle_deg_sigma: SIGMA_RAIL_DEG,
         impulse_pct_sigma: SIGMA_IMPULSE_PCT,
+        ..Default::default()
     };
     let base = PerturbedParams {
         wind_azimuth_deg: options.wind_azimuth_deg,
         rail_elevation_deg: options.rail_elevation_deg,
         impulse_scale: 1.0,
+        ..Default::default()
     };
     let core_base = core_options(options);
     let mut per_run: Vec<Value> = Vec::new();

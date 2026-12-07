@@ -57,7 +57,7 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
     const xml = sampleOrkXml
       .replace('<parachute>', `<innertube><name>Motor mount</name><motormount><motor configid="a"><type>single</type>
         <manufacturer>AeroTech</manufacturer><designation>H128W</designation></motor></motormount></innertube>
-        <centeringring><name>CR fore</name></centeringring><launchlug><name>Lug &amp; guide</name></launchlug><parachute>`)
+        <centeringring><name>CR fore</name></centeringring><launchlug><name>Lug &amp; guide</name><radius>0.004</radius><length>0.03</length><overridemass>0.005</overridemass></launchlug><ringtail><name>Aft ring</name></ringtail><parachute>`)
       .replace('</stage>\n    </subcomponents>', `</stage>
       <stage><name>Booster</name><subcomponents><bodytube><name>Booster tube</name><length>0.2</length><radius>0.02</radius></bodytube></subcomponents></stage>
     </subcomponents>`)
@@ -66,19 +66,86 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
     zip.file('rocket.ork', xml);
     const { vehicle, losses } = await parseOrkFileWithReport(await zip.generateAsync({ type: 'uint8array' }));
     expect(vehicle.components.some((c) => c.name === 'Booster tube')).toBe(true);
+    // Inner tubes, centering rings, and launch lugs are imported; truly unsupported tags are reported.
     expect(losses.skippedParts).toEqual([
-      { kind: 'innertube', name: 'Motor mount' },
-      { kind: 'centeringring', name: 'CR fore' },
-      { kind: 'launchlug', name: 'Lug & guide' },
+      { kind: 'ringtail', name: 'Aft ring' },
     ]);
+    const mainTube = vehicle.components.find((c) => c.type === 'bodytube' && c.name === 'Main Tube') as { launchLugDiameter?: number } | undefined;
+    expect(mainTube?.launchLugDiameter).toBeCloseTo(0.008, 6);
+    const mount = vehicle.components.find((c) => c.name === 'Motor mount');
+    expect(mount).toMatchObject({ type: 'internal', part: 'innertube', isMotorMount: true });
+    expect(vehicle.components.find((c) => c.name === 'CR fore')).toMatchObject({ type: 'internal', part: 'centeringring' });
     expect(losses.mergedStages).toEqual(['Sustainer', 'Booster']);
     expect(losses.fileMotors).toEqual(['AeroTech H128W']);
     expect(losses.simulations).toEqual(['Windy day']);
     const lines = describeImportLosses(losses).join('\n');
-    expect(lines).toMatch(/Dropped parts \(no Astraea equivalent, so their mass is not counted\): inner tube “Motor mount”; centering ring “CR fore”; launch lug “Lug & guide”\./);
+    expect(lines).toMatch(/Dropped parts \(no Astraea equivalent, so their mass is not counted\): ringtail “Aft ring”\./);
     expect(lines).toMatch(/Stages merged into one airframe: “Sustainer”, “Booster”\./);
     expect(lines).toMatch(/Motor named in the file, not applied: AeroTech H128W\./);
     expect(lines).toMatch(/Simulation in the file, not imported: “Windy day”\./);
+  });
+
+  it('imports OpenRocket <finish>, <railbutton>, contiguous-run lugs, and fin tab mass', async () => {
+    const xml = sampleOrkXml
+      .replace('<shape>OGIVE</shape>', '<shape>OGIVE</shape><finish>normal</finish>')
+      .replace('<radius>0.02</radius>', '<radius>0.02</radius><finish>normal</finish>')
+      .replace(
+        '<parachute>',
+        `<railbutton><name>1010 Button</name><outerdiameter>0.0095</outerdiameter><totalheight>0.008</totalheight><overridemass>0.003</overridemass></railbutton><parachute>`,
+      )
+      .replace(
+        '<thickness>0.003</thickness>',
+        '<thickness>0.003175</thickness><material type="bulk" density="1850.0">Fiberglass</material><tabheight>0.03302</tabheight><tablength>0.254</tablength>',
+      );
+    const zip = new JSZip();
+    zip.file('rocket.ork', xml);
+    const { vehicle, losses } = await parseOrkFileWithReport(await zip.generateAsync({ type: 'uint8array' }));
+    expect(vehicle.surfaceFinish).toBe('Rough Camouflage Paint');
+    expect(losses.skippedParts).toEqual([]);
+    const tube = vehicle.components.find((c) => c.type === 'bodytube') as { railGuideDiameter?: number; railGuideHeight?: number } | undefined;
+    expect(tube?.railGuideDiameter).toBeCloseTo(0.0095, 6);
+    expect(tube?.railGuideHeight).toBeCloseTo(0.008, 6);
+    const btnMass = vehicle.components.find((c) => c.type === 'masscomponent' && c.name === '1010 Button') as { mass: number } | undefined;
+    expect(btnMass?.mass).toBeCloseTo(0.003, 6);
+    const tabMass = vehicle.components.find((c) => c.type === 'masscomponent' && c.name === 'Tail Fins tabs') as { mass: number } | undefined;
+    // 4 fins * 0.03302 * 0.254 * 0.003175 * 1850 = 0.19705 kg
+    expect(tabMass?.mass).toBeCloseTo(4 * 0.03302 * 0.254 * 0.003175 * 1850, 5);
+  });
+
+  it('consolidates rail/lug hardware across contiguous body tubes and omits fin tab mass when overridemass is set', async () => {
+    const xml = `<?xml version="1.0" encoding="utf-8"?>
+<openrocket version="1.9">
+  <rocket>
+    <name>Multi-Tube</name>
+    <subcomponents>
+      <stage>
+        <name>Sustainer</name>
+        <subcomponents>
+          <nosecone><name>Nose</name><shape>OGIVE</shape><length>0.2</length><aftradius>0.05</aftradius><thickness>0.002</thickness><finish>unfinished</finish></nosecone>
+          <bodytube><name>Upper</name><length>0.4</length><radius>0.05</radius><thickness>0.002</thickness><finish>unfinished</finish>
+            <subcomponents>
+              <launchlug><name>Fore Lug</name><radius>0.004</radius><length>0.03</length><overridemass>0.005</overridemass></launchlug>
+            </subcomponents>
+          </bodytube>
+          <bodytube><name>Lower</name><length>0.4</length><radius>0.05</radius><thickness>0.002</thickness><finish>unfinished</finish>
+            <subcomponents>
+              <launchlug><name>Aft Lug</name><radius>0.005</radius><length>0.03</length><overridemass>0.006</overridemass></launchlug>
+              <trapezoidfinset><name>Fins</name><fincount>4</fincount><rootchord>0.2</rootchord><tipchord>0.1</tipchord><height>0.1</height><sweeplength>0.05</sweeplength><thickness>0.003</thickness><overridemass>0.5</overridemass><tabheight>0.03</tabheight><tablength>0.15</tablength></trapezoidfinset>
+            </subcomponents>
+          </bodytube>
+        </subcomponents>
+      </stage>
+    </subcomponents>
+  </rocket>
+</openrocket>`;
+    const zip = new JSZip();
+    zip.file('rocket.ork', xml);
+    const { vehicle } = await parseOrkFileWithReport(await zip.generateAsync({ type: 'uint8array' }));
+    expect(vehicle.surfaceFinish).toBe('Galvanized Metal');
+    const tubes = vehicle.components.filter((c) => c.type === 'bodytube') as Array<{ name: string; launchLugDiameter?: number }>;
+    expect(tubes[0].launchLugDiameter).toBeCloseTo(0.01, 6);
+    expect(tubes[1].launchLugDiameter).toBeUndefined();
+    expect(vehicle.components.some((c) => c.name === 'Fins tabs')).toBe(false);
   });
 
   it('refuses a malformed freeform outline with a specific reason and rejects unsupported fin geometry', async () => {
@@ -91,17 +158,111 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
     await expect(parseOrkFile(await unsupported.generateAsync({ type: 'uint8array' }))).rejects.toThrow(/Unsupported fin geometry 'tubefinset'/);
   });
 
+  it('maps OpenRocket deploy events to parachute roles (coverage-10pct R13)', async () => {
+    const zip = new JSZip();
+    const chutes = '<parachute><name>Big</name><diameter>1.1</diameter><cd>0.75</cd><deployevent>altitude</deployevent><deployaltitude>200.0</deployaltitude></parachute>'
+      + '<parachute><name>Small</name><diameter>0.3</diameter><cd>0.75</cd><deployevent>apogee</deployevent></parachute>';
+    zip.file('rocket.ork', sampleOrkXml.replace('<trapezoidfinset>', `${chutes}<trapezoidfinset>`));
+    const { vehicle, losses } = await parseOrkFileWithReport(await zip.generateAsync({ type: 'uint8array' }));
+    const roles = Object.fromEntries(vehicle.components.filter((c) => c.type === 'parachute').map((c) => [c.name, (c as { deployRole?: string }).deployRole]));
+    expect(roles).toMatchObject({ Big: 'main', Small: 'drogue' });
+    expect(losses.defaulted.join(' ')).toMatch(/deploys at 200 m/);
+  });
+
+  it('exports chutes and mass parts inside their body tube with the deploy event Astraea flies, and marks the mount', async () => {
+    const zip = new JSZip();
+    zip.file('rocket.ork', sampleOrkXml);
+    const v = await parseOrkFile(await zip.generateAsync({ type: 'uint8array' }));
+    const tubeAt = v.components.findIndex((c) => c.type === 'bodytube');
+    v.components = v.components.map((c, i) => (i === tubeAt ? { ...c, isMotorMount: true } : c));
+    v.components.splice(tubeAt + 1, 0, { id: 'ballast', name: 'Ballast', type: 'masscomponent', mass: 0.1, length: 0.02, axialOffset: 0.01, materialId: 'cardboard' });
+    const xml = await (await JSZip.loadAsync(await exportToOrk(v))).file('rocket.ork')!.async('string');
+    const tube = xml.slice(xml.indexOf('<bodytube>'), xml.indexOf('</bodytube>'));
+    expect(tube).toContain('<masscomponent>');
+    expect(tube).toContain('<parachute>');
+    expect(tube).toContain('<deployevent>apogee</deployevent>');
+    expect(tube).toContain('<motormount>');
+    const back = await parseOrkFile(await exportToOrk(v));
+    expect(aggregateVehicleMass(back).totalMass).toBeCloseTo(aggregateVehicleMass(v).totalMass, 9);
+  });
+
+  it('imports a rocket-level mass and CG override as a whole-vehicle measured group', async () => {
+    const zip = new JSZip();
+    zip.file('rocket.ork', sampleOrkXml.replace('<rocket>', '<rocket><overridemass>1.05</overridemass><overridecg>0.38</overridecg>'));
+    const { vehicle, losses } = await parseOrkFileWithReport(await zip.generateAsync({ type: 'uint8array' }));
+    const rollup = aggregateVehicleMass(vehicle);
+    expect(rollup.totalMass).toBeCloseTo(1.05, 9);
+    expect(rollup.cg).toBeCloseTo(0.38, 9);
+    expect(vehicle.measuredMass).toEqual([{ name: 'Estes Alpha Replica', massKg: 1.05, cgFromFrontM: 0.38, source: 'openrocket' }]);
+    expect(losses.overrides).toHaveLength(1);
+  });
+
+  it('keeps a stage mass and CG override as a first-class measured group and round-trips via .ork', async () => {
+    const zip = new JSZip();
+    zip.file('rocket.ork', sampleOrkXml.replace('<stage>', '<stage><overridemass>1.05</overridemass><overridesubcomponentsmass>true</overridesubcomponentsmass><overridecg>0.4</overridecg><overridesubcomponentscg>true</overridesubcomponentscg>'));
+    const { vehicle, losses } = await parseOrkFileWithReport(await zip.generateAsync({ type: 'uint8array' }));
+    const rollup = aggregateVehicleMass(vehicle);
+    expect(rollup.totalMass).toBeCloseTo(1.05, 9);
+    expect(rollup.cg).toBeCloseTo(0.4, 9);
+    expect(vehicle.components.some((c) => /mass\/CG override/.test(c.name))).toBe(false);
+    expect(vehicle.measuredMass).toHaveLength(1);
+    expect(losses.overrides).toHaveLength(1);
+    const back = await parseOrkFile(await exportToOrk(vehicle));
+    const backRollup = aggregateVehicleMass(back);
+    expect(backRollup.totalMass).toBeCloseTo(1.05, 9);
+    expect(backRollup.cg).toBeCloseTo(0.4, 9);
+  });
+
+  it('supports a stage CG-only override without changing total mass', async () => {
+    const baseZip = new JSZip();
+    baseZip.file('rocket.ork', sampleOrkXml);
+    const baseRollup = aggregateVehicleMass(await parseOrkFile(await baseZip.generateAsync({ type: 'uint8array' })));
+    const zip = new JSZip();
+    zip.file('rocket.ork', sampleOrkXml.replace('<stage>', '<stage><overridecg>0.42</overridecg>'));
+    const vehicle = await parseOrkFile(await zip.generateAsync({ type: 'uint8array' }));
+    const rollup = aggregateVehicleMass(vehicle);
+    expect(rollup.totalMass).toBeCloseTo(baseRollup.totalMass, 9);
+    expect(rollup.cg).toBeCloseTo(0.42, 9);
+  });
+
+  it('supports a downward stage mass override lighter than its estimated parts (UND-ARC V4 case)', async () => {
+    const baseZip = new JSZip();
+    baseZip.file('rocket.ork', sampleOrkXml);
+    const baseRollup = aggregateVehicleMass(await parseOrkFile(await baseZip.generateAsync({ type: 'uint8array' })));
+    const targetMass = baseRollup.totalMass * 0.5;
+    const zip = new JSZip();
+    zip.file('rocket.ork', sampleOrkXml.replace('<stage>', `<stage><overridemass>${targetMass}</overridemass>`));
+    const vehicle = await parseOrkFile(await zip.generateAsync({ type: 'uint8array' }));
+    const rollup = aggregateVehicleMass(vehicle);
+    expect(rollup.totalMass).toBeCloseTo(targetMass, 9);
+    expect(rollup.cg).toBeCloseTo(baseRollup.cg, 9);
+  });
+
+  it('still fails closed on an impossible stage CG outside the vehicle', async () => {
+    const zip = new JSZip();
+    zip.file('rocket.ork', sampleOrkXml.replace('<stage>', '<stage><overridecg>9.9</overridecg>'));
+    await expect(parseOrkFile(await zip.generateAsync({ type: 'uint8array' }))).rejects.toThrow(/lies outside its parts/);
+  });
+
+  it('keeps a component CG override as cgOverride', async () => {
+    const zip = new JSZip();
+    zip.file('rocket.ork', sampleOrkXml.replace('<nosecone>', '<nosecone><overridecg>0.01</overridecg>'));
+    const vehicle = await parseOrkFile(await zip.generateAsync({ type: 'uint8array' }));
+    expect(vehicle.components.find((c) => c.type === 'nosecone')?.cgOverride).toBe(0.01);
+  });
+
   it.each([
-    ['rocket mass', '<rocket>', '<rocket><overridemass>1.05</overridemass>'],
-    ['stage mass', '<stage>', '<stage><overridemass>1.05</overridemass>'],
-    ['stage CG', '<stage>', '<stage><overridecg>0.7</overridecg>'],
-    ['component CG', '<nosecone>', '<nosecone><overridecg>0</overridecg>'],
     ['subcomponent mass', '<bodytube>', '<bodytube><overridesubcomponentsmass>true</overridesubcomponentsmass>'],
     ['subcomponent CG', '<bodytube>', '<bodytube><overridesubcomponentscg>true</overridesubcomponentscg>'],
-  ])('refuses unrepresentable %s overrides', async (_label, from, to) => {
-    const zip = new JSZip();
-    zip.file('rocket.ork', sampleOrkXml.replace(from, to));
-    await expect(parseOrkFile(await zip.generateAsync({ type: 'uint8array' }))).rejects.toThrow(/Unsupported mass\/CG override/);
+  ])('treats a %s flag with no override value as no change', async (_label, from, to) => {
+    const plain = new JSZip();
+    plain.file('rocket.ork', sampleOrkXml);
+    const flagged = new JSZip();
+    flagged.file('rocket.ork', sampleOrkXml.replace(from, to));
+    const a = aggregateVehicleMass(await parseOrkFile(await plain.generateAsync({ type: 'uint8array' })));
+    const b = aggregateVehicleMass(await parseOrkFile(await flagged.generateAsync({ type: 'uint8array' })));
+    expect(b.totalMass).toBe(a.totalMass);
+    expect(b.cg).toBe(a.cg);
   });
 
   it.each([0, 0.0123])('preserves structural mass overrides of %s, including fins, on round trip', async (mass) => {
@@ -282,6 +443,19 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
     const after = aggregateVehicleMass(importedVehicle);
     expect(after.totalMass).toBeCloseTo(before.totalMass, 6);
     expect(after.totalLength).toBeCloseTo(before.totalLength, 6);
+  });
+
+  it.each([
+    ['bottom', '-0.00762', 0.50 - 0.09 - 0.00762],
+    ['middle', '0.02', (0.50 - 0.09) / 2 + 0.02],
+    ['top', '0.05', 0.05],
+  ])('seats a fin set by the file\'s %s position method (child-element attributes are read)', async (method, value, expected) => {
+    const zip = new JSZip();
+    const xml = sampleOrkXml.replace(/<trapezoidfinset>/, `<trapezoidfinset><axialoffset method="${method}">${value}</axialoffset>`);
+    zip.file('rocket.ork', xml);
+    const vehicle = await parseOrkFile(await zip.generateAsync({ type: 'uint8array' }));
+    const fins = vehicle.components.find((c) => c.type === 'trapezoidfinset');
+    expect(fins?.axialOffset).toBeCloseTo(expected, 9);
   });
 
   it('round-trips a freeform outline through ORK without changing its points or physical aggregates', async () => {

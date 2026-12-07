@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import { RULESETS, evaluateRuleset, recoverySections, rulesetOf } from './rulesets';
+import { verificationReportHtml, verificationReportMarkdown } from './verificationReport';
+import { parseWorkspace } from './workspace';
+import { DEFAULT_WORKSPACE } from './workspace';
+
+describe('competition rulesets', () => {
+  it('NASA SL thresholds convert from the handbook units', () => {
+    const t = RULESETS['nasa-sl'].thresholds;
+    expect(t.railExitMinMps).toBeCloseTo(15.85, 2); // 52 ft/s
+    expect(t.sectionEnergyMaxJ).toBeCloseTo(101.69, 2); // 75 ft-lbf
+    expect(t.driftMaxM).toBeCloseTo(762, 0); // 2500 ft
+    expect(t.marginMinCal).toBe(2);
+  });
+
+  it('every threshold a ruleset sets has a citation', () => {
+    for (const rs of Object.values(RULESETS)) {
+      for (const key of Object.keys(rs.thresholds)) {
+        if (key === 'apogeeMaxM') continue;
+        expect(rs.citations[key as keyof typeof rs.citations], `${rs.id}.${key}`).toBeTruthy();
+      }
+    }
+  });
+
+  it('evaluates pass, fail, unknown and informational apogee', () => {
+    const checks = evaluateRuleset(RULESETS['nasa-sl'], { railExitMps: 20, marginAtRailExitCal: 1.8, driftM: 500, descentTimeS: 95, maxSectionEnergyJ: 80, apogeeM: 2000 });
+    const by = Object.fromEntries(checks.map((c) => [c.id, c.status]));
+    expect(by).toMatchObject({ railExitMinMps: 'pass', marginMinCal: 'fail', driftMaxM: 'pass', descentTimeMaxS: 'fail', sectionEnergyMaxJ: 'pass', apogee: 'info' });
+    expect(evaluateRuleset(RULESETS['irec-10k'], {}).every((c) => c.status === 'unknown')).toBe(true);
+    expect(evaluateRuleset(rulesetOf('custom', { driftMaxM: 100 }), { driftM: 150 })).toEqual([expect.objectContaining({ id: 'driftMaxM', status: 'fail' })]);
+  });
+
+  it('splits sections at the nose and body tubes, honours joins and adds the motor case to its mount', () => {
+    const parts = [
+      { id: 'n', name: 'Nose', type: 'nosecone', mass: 1 },
+      { id: 'p', name: 'Payload', type: 'bodytube', mass: 2 },
+      { id: 'c', name: 'Chute', type: 'parachute', mass: 0.5 },
+      { id: 'b', name: 'Booster', type: 'bodytube', mass: 3 },
+      { id: 'f', name: 'Fins', type: 'trapezoidfinset', mass: 1 },
+    ];
+    const split = recoverySections(parts, new Set(), 0.5, 'b', 6);
+    expect(split.map((s) => [s.name, s.massKg])).toEqual([['Nose', 1], ['Payload', 2.5], ['Booster', 4.5]]);
+    expect(split[2].energyJ).toBeCloseTo(0.5 * 4.5 * 36, 9);
+    const joined = recoverySections(parts, new Set(['p']), 0, undefined, undefined);
+    expect(joined.map((s) => [s.name, s.massKg])).toEqual([['Nose', 3.5], ['Booster', 4]]);
+    expect(joined[0].energyJ).toBeNull();
+  });
+
+  it('workspace keeps the ruleset, custom rules and joins; strict parsing refuses bad ones', () => {
+    const ws = { ...DEFAULT_WORKSPACE, ruleset: 'nasa-sl' as const, customRules: { driftMaxM: 700 }, sectionJoins: ['p'] };
+    expect(parseWorkspace(JSON.parse(JSON.stringify(ws)))).toEqual(ws);
+    expect(() => parseWorkspace({ ...ws, ruleset: 'nar' })).toThrow(/ruleset/);
+    expect(() => parseWorkspace({ ...ws, customRules: { driftMaxM: -1 } })).toThrow(/customRules/);
+  });
+
+  it('the PDR/FRR summary carries checks, sections, limits and provenance', () => {
+    const rs = RULESETS['nasa-sl'];
+    const inputs = {
+      vehicleName: 'Test <Vehicle>', appVersion: '0.12.0', generatedAt: '2026-12-05T00:00:00Z', motor: 'AeroTech K550W', ruleset: rs,
+      checks: evaluateRuleset(rs, { railExitMps: 20, landingSpeedMps: 5 }),
+      sections: recoverySections([{ id: 'n', name: 'Nose', type: 'nosecone', mass: 2 }], new Set(), 0, undefined, 5),
+      vehicle: { lengthM: 2, diameterM: 0.1, liftoffMassKg: 10, cgM: 1.2, cpM: 1.5, marginCal: 3 },
+      flight: { apogeeM: 1500, railExitMps: 20, landingSpeedMps: 5, validity: 'PASS' },
+      windModel: 'surface', uncertaintyLine: 'within ±10 %', provenance: { inputKey: 'abc', engine: 'wasm', runAt: '2026-12-05T00:00:00Z' },
+    };
+    const md = verificationReportMarkdown(inputs);
+    expect(md).toMatch(/Ruleset: \*\*NASA Student Launch\*\*/);
+    expect(md).toMatch(/\| Rail exit speed \| 20.0 m\/s \| ≥ 15.8 m\/s \| PASS \|/);
+    expect(md).toMatch(/\| Nose \| 2.000 kg \| 25.0 J \(18.4 ft-lbf\) \|/);
+    expect(md).toMatch(/not flight-validated/);
+    expect(md).toMatch(/Run input key: `abc`/);
+    const html = verificationReportHtml(inputs);
+    expect(html).toMatch(/<td class="pass">PASS<\/td>/);
+    expect(html).toContain('Test &lt;Vehicle&gt;');
+    expect(html).not.toContain('<Vehicle>');
+  });
+});

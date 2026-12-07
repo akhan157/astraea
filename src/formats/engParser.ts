@@ -100,10 +100,31 @@ function buildMotorSpec(parts: MotorParts, Err: ErrorCtor): MotorSpec {
   // trapezoidal integrator (a ≈16 ms ramp contributes ≈0.009 N·s), and the
   // record still passes the same fail-closed validateMotorSpec afterwards.
   // Negative-time starts are NOT anchored: checkCurve still rejects them.
-  const points =
+  let points =
     parts.points.length > 0 && parts.points[0].time > 0
       ? [{ time: 0, thrust: 0 }, ...parts.points]
-      : parts.points;
+      : parts.points.map((p) => ({ ...p }));
+  // OpenMotor's RASP exporter emits a 0.01 N ignition floor at t=0 (e.g.
+  // "0 0.01" on a multi-kN motor) so legacy RASP88 parsers do not see "0 0".
+  // Clamp a negligible ignition floor (<= 0.05 N and <= 0.01% of peak thrust)
+  // to zero while still rejecting genuine non-zero t=0 jumps.
+  if (points.length >= 2 && points[0].time === 0 && points[0].thrust > 0) {
+    const peak = Math.max(...points.map((p) => p.thrust));
+    if (points[0].thrust <= 0.05 && peak > 0 && points[0].thrust <= 1e-4 * peak) {
+      points[0] = { time: 0, thrust: 0 };
+    }
+  }
+  // Certified ThrustCurve.org files (e.g. Cesaroni CTI) sometimes end with a
+  // vertical drop to zero at the same timestamp as the last positive sample
+  // ("3.00 85.00" then "3.00 0.00"). Nudge the terminal zero by 0.1 ms so
+  // times stay strictly increasing without altering impulse (< 0.01%).
+  if (points.length >= 2) {
+    const last = points[points.length - 1];
+    const prev = points[points.length - 2];
+    if (last.time === prev.time && last.thrust === 0 && prev.thrust > 0) {
+      points[points.length - 1] = { time: last.time + 1e-4, thrust: 0 };
+    }
+  }
   checkCurve(points, Err);
 
   const motor: MotorSpec = {
@@ -347,10 +368,62 @@ function collectDataPoints(node: unknown, out: ThrustPoint[]): void {
  * thrust, and peak-thrust fields are display data only — impulse metrics are
  * derived from the curve, exactly as in the .eng adapter.
  */
+/**
+ * The RockSim engine-database layout ThrustCurve.org and RockSim actually
+ * publish: `<engine-database><engine-list><engine code mfg dia len initWt
+ * propWt Type …><data><eng-data t f m cg/>`. Everything is in attributes;
+ * `m` is the propellant mass remaining (g) and `cg` the motor CG from its
+ * forward end (mm). For a motor typed `hybrid` (or `liquid`) those samples
+ * become the motor's mass table (coverage-10pct R11): mass and CG then follow
+ * the file instead of the solid impulse-proportional law. Returns null when
+ * the text is not this layout.
+ */
+function parseRseEngineDatabase(text: string): MotorSpec | null {
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '' }).parse(text);
+  } catch {
+    return null;
+  }
+  const list = ((parsed['engine-database'] as Record<string, unknown> | undefined)?.['engine-list']) as Record<string, unknown> | undefined;
+  const raw = list?.engine;
+  if (!raw) return null;
+  const engines = Array.isArray(raw) ? raw : [raw];
+  if (engines.length !== 1) throw new InvalidRseFileError(`file holds ${engines.length} engines; import one engine per file`);
+  const e = engines[0] as Record<string, unknown>;
+  const num = (k: string) => asNumber(e[k]);
+  const dia = num('dia'); const len = num('len'); const initWt = num('initWt'); const propWt = num('propWt');
+  if (!(dia! > 0) || !(len! > 0)) throw new InvalidRseFileError('engine dia and len must be present and positive (mm)');
+  if (!(propWt! > 0) || !(initWt! >= propWt!)) throw new InvalidRseFileError('engine initWt and propWt must be present, positive, and ordered (g)');
+  const mfg = String(e.mfg ?? 'Unknown').trim(); const code = String(e.code ?? '').trim();
+  const designation = [mfg && mfg !== 'Unknown' ? mfg : null, code].filter((x): x is string => !!x).join(' ') || 'Unnamed Motor';
+  const data = (e.data as Record<string, unknown> | undefined)?.['eng-data'];
+  const rows = (Array.isArray(data) ? data : data ? [data] : []) as Record<string, unknown>[];
+  const samples = rows.map((r) => ({ t: asNumber(r.t), f: asNumber(r.f), m: asNumber(r.m), cg: asNumber(r.cg) }));
+  if (samples.length < 2 || samples.some((x) => x.t === undefined || x.f === undefined)) throw new InvalidRseFileError('engine data needs at least two <eng-data t f> samples');
+  const points: ThrustPoint[] = samples.map((x) => ({ time: x.t!, thrust: x.f! }));
+  const motor = buildMotorSpec({ designation, manufacturer: mfg, diameter: dia! / 1000, length: len! / 1000, propellantMass: propWt! / 1000, totalMass: initWt! / 1000, points }, InvalidRseFileError);
+  const type = String(e.Type ?? e.type ?? '').toLowerCase();
+  if ((type === 'hybrid' || type === 'liquid') && samples.every((x) => x.m !== undefined && x.cg !== undefined)) {
+    const dry = motor.dryMass;
+    const lengthM = len! / 1000;
+    const table = samples.map((x) => ({ time: x.t!, massKg: dry + Math.max(0, x.m!) / 1000, cgFromAftM: Math.min(lengthM, Math.max(0, lengthM - x.cg! / 1000)) }));
+    if (table[0].time > 0) table.unshift({ ...table[0], time: 0 });
+    // Pin the ends to the record's own loaded and dry masses (the file's first/last m).
+    table[0] = { ...table[0], massKg: motor.totalMass };
+    const end = { time: Math.max(table.at(-1)!.time, motor.burnTime), massKg: dry, cgFromAftM: table.at(-1)!.cgFromAftM };
+    if (table.at(-1)!.time >= end.time) table[table.length - 1] = end; else table.push(end);
+    motor.massTable = table;
+  }
+  return motor;
+}
+
 export function parseRseXml(text: string): MotorSpec {
   if (typeof text !== 'string' || text.trim().length === 0) {
     throw new InvalidRseFileError('input must be a non-empty string');
   }
+  const database = parseRseEngineDatabase(text);
+  if (database) return database;
 
   let parsed: Record<string, unknown>;
   try {

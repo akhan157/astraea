@@ -20,7 +20,8 @@ export const ADDABLE_COMPONENTS: { type: ComponentType; label: string }[] = [
   { type: 'ellipticalfinset', label: 'Elliptical fin set' },
   { type: 'freeformfinset', label: 'Freeform fin set' },
   { type: 'parachute', label: 'Recovery parachute' },
-  { type: 'masscomponent', label: 'Internal mass / avionics' }
+  { type: 'masscomponent', label: 'Internal mass / avionics' },
+  { type: 'internal', label: 'Internal structure (bulkhead, ring, coupler, inner tube, cord)' }
 ];
 
 /** Smallest unused `<type>-<n>` id, so new parts never collide with existing ones. */
@@ -58,6 +59,8 @@ export function defaultComponent(type: ComponentType, id: string, referenceDiame
       return { id, name: 'Recovery Parachute', type, diameter: 0.45, cd: 0.8, mass: 0.025, axialOffset: 0.05, materialId: 'cardboard' };
     case 'masscomponent':
       return { id, name: 'Altimeter Bay Mass', type, mass: 0.05, length: 0.05, axialOffset: 0.05, materialId: 'cardboard' };
+    case 'internal':
+      return { id, name: 'Bulkhead', type, part: 'bulkhead', length: 0.006, outerDiameter: Math.max(0.005, d - STARTER_TUBE_WALL_M), innerDiameter: 0, axialOffset: 0.05, materialId: 'plywood' };
   }
 }
 
@@ -123,6 +126,7 @@ function starterRootChord(component: RocketComponent): number {
 function internalExtent(component: RocketComponent): number {
   if (component.type === 'parachute') return component.packedLengthM ?? 0.05;
   if (component.type === 'masscomponent') return component.length;
+  if (component.type === 'internal') return component.length;
   return 0;
 }
 
@@ -168,6 +172,11 @@ export function fittedComponent(components: readonly RocketComponent[], type: Co
     case 'freeformfinset': {
       if (parent === null || !positive(parent.length)) return starter;
       return { ...starter, axialOffset: Math.max(0, parent.length - starterRootChord(starter)) };
+    }
+    case 'internal': {
+      if (parent === null || !positive(parent.length)) return starter;
+      const bore = parent.innerDiameter > 0 ? parent.innerDiameter : parent.outerDiameter - STARTER_TUBE_WALL_M;
+      return { ...starter, outerDiameter: Math.max(0.005, bore), axialOffset: Math.max(0, Math.min(starter.axialOffset, parent.length - starter.length)) };
     }
     case 'parachute':
     case 'masscomponent': {

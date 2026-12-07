@@ -59,6 +59,16 @@ export interface PerturbationSigmas {
    * sigma varies this scenario's impulse only.
    */
   impulsePctSigma?: number;
+  /**
+   * Engineering dispersions applied by the Rust engine only (this TS oracle
+   * does not sample them). Drawn after the three above, so leaving them unset
+   * keeps every seeded landing bit for bit.
+   */
+  windSpeedPctSigma?: number;
+  dragPctSigma?: number;
+  dryMassPctSigma?: number;
+  chuteCdPctSigma?: number;
+  mainDeployAltSigmaM?: number;
 }
 
 /** Symmetric 2x2 covariance matrix of the landing cloud (East, North). */
@@ -140,6 +150,10 @@ export interface MonteCarloRunOutcome {
   enveloped: boolean | null;
   offNominalExcursion: boolean | null;
   failureMessage: string | null;
+  /** Engine-reported per-run apogee, m AGL (absent on older records and failures). */
+  apogeeM?: number;
+  /** Engine-reported per-run landing speed, m/s. */
+  landingSpeedMps?: number;
 }
 
 export interface MonteCarloOutcomeCounts {
@@ -378,7 +392,7 @@ export function computeDispersionStatistics(landings: readonly LandingPoint[]): 
   };
 }
 
-function validateSigmas(perturbations: PerturbationSigmas): Required<PerturbationSigmas> {
+function validateSigmas(perturbations: PerturbationSigmas): Required<Pick<PerturbationSigmas, 'windAzimuthDegSigma' | 'railAngleDegSigma' | 'impulsePctSigma'>> {
   const resolved = {
     windAzimuthDegSigma: perturbations.windAzimuthDegSigma ?? 0,
     railAngleDegSigma: perturbations.railAngleDegSigma ?? 0,
@@ -403,7 +417,7 @@ function validateSigmas(perturbations: PerturbationSigmas): Required<Perturbatio
  */
 function applyPerturbations(
   baseInput: MonteCarloSimInput,
-  sigmas: Required<PerturbationSigmas>,
+  sigmas: Required<Pick<PerturbationSigmas, 'windAzimuthDegSigma' | 'railAngleDegSigma' | 'impulsePctSigma'>>,
   rng: () => number
 ): MonteCarloSimInput {
   const input: MonteCarloSimInput = structuredClone(baseInput);
@@ -545,7 +559,7 @@ function computationalFailure(runIndex: number, message: string): MonteCarloRunO
 
 function runSingleLanding(
   baseInput: MonteCarloSimInput,
-  sigmas: Required<PerturbationSigmas>,
+  sigmas: Required<Pick<PerturbationSigmas, 'windAzimuthDegSigma' | 'railAngleDegSigma' | 'impulsePctSigma'>>,
   rng: () => number,
   runLabel: string,
   runIndex: number

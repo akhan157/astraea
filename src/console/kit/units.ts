@@ -40,6 +40,7 @@ export function toSI(display: number, kind: Kind, units: Units): number {
     case 'dist': return imp ? display / 3.28084 : display;
     case 'speed': return imp ? display / 3.28084 : display;
     case 'mass': return imp ? display / 2.20462 : display;
+    case 'energy': return imp ? display / 0.737562 : display;
     case 'modulus': return display * 1e9;
     default: return display;
   }

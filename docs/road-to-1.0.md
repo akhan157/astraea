@@ -74,5 +74,17 @@ flights exist to set one.
 
 The native-acceptance row above records the 2026-10-22 state. In a 2026-10-30 Windows 11 VM check, a fresh 0.9.0 package installed and launched with no blank WebView, ran a flight under the production CSP, and saved/opened a project; the 0.10.0 rebuild installs, launches and runs the sample project (2026-11-02). Signed upgrade, hardware-GPU, accessibility and migration/recovery checks remain open.
 
+## Status (2026-12-06)
+
+| Criterion | Status |
+|---|---|
+| Vehicles tested blind (current engine) | **6 of 6** collegiate vehicles across **3 independent sources** (`UND-ARC`, `burnoutlabs`, `osu-bsli`, `B1–B6`, 9 scored flights + 1 unscorable), plus Madcow Mini DX3 (Oct 2026, legacy model) |
+| Per-vehicle ±10 % median bar | **FAIL (1 of 6):** `B1` +4.1 %; `B2` +26.0 %; `B3` +39.3 %; `B4` +99.9 %; `B5` +754.9 %; `B6` +104.3 % |
+| Overall vehicle-weighted bias (±5 %) | **FAIL:** +171.4 % across all 6 vehicles (+23.1 % across clean nominal `B1–B3` only) |
+| Honest uncertainty (≥ 80 % in 90 % interval) | **FAIL:** 2 of 9 scored flights (22.2 %) inside (`B1-FRR`, `B1-FS2`); 0 of 6 in `B2–B6`. LOAO development coverage remains 88.8 % of airframes |
+| Descent-rate bias | Audited (`AUDIT-B1-descent-rate.md`); under-predicted 0.9–1.9 m/s on B1 and 2.7–3.8 m/s on B3/B4; effective-Cd / landing-energy guidance surfaced in Verify and Recovery |
+| Speed range & R6 transonic | Collegiate 1.0 scope ends at Mach 2.5; R6 3-mesh Euler convergence pilot failed `< 5 %` gate (14.0–119.6 % fine-grid shifts, `RESULTS-R6-pilot.md`), surrogate halted and transonic-boattail bias (13–15 % high) locked as an explicit scope boundary |
+| Native acceptance | Windows verified in a VM; macOS hardware acceptance, signing and the real-feed updater still need the owner |
+
 Help reach 1.0: [share a flight](team-data-request.md) or use **Share this
 flight** in the app's Verify stage.

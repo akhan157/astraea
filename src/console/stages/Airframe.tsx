@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Columns2, ScanEye, Box } from 'lucide-react';
 import { useWS, undoHistory } from '../store';
-import { useChangedParts, useCommittedStability, useCommittedLiftoffStability, useLiftoffStability, useStability, useChanges, usePreviewVehicle } from '../hooks';
+import { useChangedParts, useCommittedStability, useCommittedLiftoffStability, useLiftoffStability, useStability, useChanges, usePreviewVehicle, useUnits } from '../hooks';
 import { stabilityAdvice } from '../data/liftoffStability';
 import { MARGIN_MAX, MARGIN_MIN } from '../data/adapter';
 import { Viewport } from '../viewport/Viewport';
@@ -10,6 +10,8 @@ import { useLayout } from '../viewport/Vehicle3D';
 import { C } from '../kit/theme';
 import { Segmented } from '../kit/Fields';
 import { ResultValue, DeltaChip, ValueUnit } from '../kit/Value';
+import { show, toSI } from '../kit/units';
+import type { MeasuredMassGroup } from '../../core/types';
 import { DataTable } from '../kit/Table';
 import { ShareBar } from '../kit/Charts';
 import { WithDock, StageHeader } from './common';
@@ -102,14 +104,62 @@ export function AirframeStage() {
 
 function MassBudget() {
   const s = useWS();
+  const units = useUnits();
   const stab = useStability();
   const cStab = useCommittedStability();
   const lay = useLayout(s.design.vehicle, s.design.aeroModel);
+  const [massDraft, setMassDraft] = useState('');
+  const [cgDraft, setCgDraft] = useState('');
+  const [measuredErr, setMeasuredErr] = useState<string | null>(null);
   if (!stab || !lay) return null;
   const motor = s.motor();
   if (motor === null) return null;
   const total = stab.totalMass.value;
   const rows = [...stab.rows].sort((a, b) => b.mass.value - a.mass.value);
+  const groups = s.design.vehicle.measuredMass ?? [];
+  const wholeIdx = groups.findIndex((g) => !g.componentIds || g.componentIds.length === 0);
+  const whole = wholeIdx >= 0 ? groups[wholeIdx] : undefined;
+  const massUnit = units === 'imperial' ? 'lb' : 'kg';
+  const lenUnit = units === 'imperial' ? 'in' : 'mm';
+
+  const applyWholeMeasured = () => {
+    setMeasuredErr(null);
+    const mTrim = massDraft.trim();
+    const cTrim = cgDraft.trim();
+    const mVal = mTrim === '' ? whole?.massKg : toSI(Number(mTrim), 'mass', units);
+    const cVal = cTrim === '' ? whole?.cgFromFrontM : toSI(Number(cTrim), 'len', units);
+    if (mTrim !== '' && (!(mVal !== undefined && Number.isFinite(mVal) && mVal > 0))) {
+      setMeasuredErr(`Measured dry mass must be a positive number (${massUnit}).`);
+      return;
+    }
+    if (cTrim !== '' && (!(cVal !== undefined && Number.isFinite(cVal) && cVal >= 0 && cVal <= stab.length + 1e-6))) {
+      setMeasuredErr(`Measured CG must be between 0 and ${show(stab.length, 'len', units).text} ${lenUnit}.`);
+      return;
+    }
+    if (mVal === undefined && cVal === undefined) {
+      setMeasuredErr('Enter a measured dry mass, a measured CG, or both.');
+      return;
+    }
+    const nextGroup: MeasuredMassGroup = {
+      name: s.design.vehicle.name || 'Whole rocket',
+      ...(mVal !== undefined ? { massKg: mVal } : {}),
+      ...(cVal !== undefined ? { cgFromFrontM: cVal } : {}),
+      source: 'measured',
+    };
+    const next = wholeIdx >= 0
+      ? groups.map((g, i) => (i === wholeIdx ? nextGroup : g))
+      : [...groups, nextGroup];
+    s.setVehicle({ measuredMass: next }, 'Set measured dry mass / CG');
+    setMassDraft('');
+    setCgDraft('');
+  };
+
+  const removeGroup = (idx: number) => {
+    setMeasuredErr(null);
+    const next = groups.filter((_, i) => i !== idx);
+    s.setVehicle({ measuredMass: next.length > 0 ? next : undefined }, 'Clear measured mass / CG');
+  };
+
   return (
     <div>
       <DataTable rows={rows} rowKey={(r) => r.partId} activeKey={s.selectedId} onRowHover={(k) => s.set({ hoverId: k })} onRowClick={(k) => s.set({ selectedId: k })} dense
@@ -120,11 +170,54 @@ function MassBudget() {
           { key: 'cg', label: 'CG from nose', align: 'right', width: '108px', render: (r) => <ResultValue r={r.cg} kind="len" label={`${r.name} CG`} /> },
           { key: 'd', label: 'Δ run', align: 'right', width: '68px', render: (r) => { const was = cStab?.rows.find((x) => x.partId === r.partId); return was ? <DeltaChip now={r.mass.value} was={was.mass.value} kind="mass" /> : null; } }
         ]} />
-      <div className="flex items-center gap-6 px-3 py-2 text-[12px]" style={{ color: C.muted }}>
+      <div className="flex flex-wrap items-center gap-6 px-3 py-2 text-[12px]" style={{ color: C.muted }}>
         <span>Dry total <ResultValue r={stab.totalMass} /></span>
+        <span>Dry CG <ResultValue r={stab.cg} kind="len" /></span>
         <span>Motor at liftoff <ValueUnit value={motor.totalMass} kind="mass" /> <span style={{ color: C.dim }}>({motor.designation}, catalog)</span></span>
         <span>Liftoff mass <ValueUnit value={total + motor.totalMass} kind="mass" /></span>
-        <span>Fineness L/D <span className="font-geist-mono tnum" style={{ color: C.fg }}>{stab.refDiameter > 0 ? (stab.length / stab.refDiameter).toFixed(1) : '—'}</span> <span style={{ color: C.dim }}>({stab.length.toFixed(3)} m / ⌀{stab.refDiameter.toFixed(3)} m)</span></span>
+        <span>Fineness L/D <span className="font-geist-mono tnum" style={{ color: C.fg }}>{stab.refDiameter > 0 ? (stab.length / stab.refDiameter).toFixed(1) : '—'}</span> <span style={{ color: C.dim }}>({show(stab.length, 'len', units).text} {lenUnit} / ⌀{show(stab.refDiameter, 'len', units).text} {lenUnit})</span></span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-[11px]" data-measured-mass-bar style={{ borderTop: `1px solid ${C.line}`, background: C.panel }}>
+        <span className="font-medium" style={{ color: C.fg }}>Measured override</span>
+        <span className="rounded px-1.5 py-0.5 text-[10px]" style={{ background: 'rgba(61,214,140,0.14)', color: C.ok }}>Measured</span>
+        <label className="flex items-center gap-1" style={{ color: C.muted }}>
+          Dry mass ({massUnit})
+          <input
+            aria-label={`Measured dry mass (${massUnit})`}
+            type="text"
+            inputMode="decimal"
+            value={massDraft}
+            onChange={(e) => setMassDraft(e.target.value)}
+            placeholder={whole?.massKg !== undefined ? show(whole.massKg, 'mass', units).text : show(total, 'mass', units).text}
+            className="w-20 rounded px-1.5 py-0.5 font-geist-mono text-[11px]"
+            style={{ background: C.bg, border: `1px solid ${C.line}`, color: C.fg }}
+          />
+        </label>
+        <label className="flex items-center gap-1" style={{ color: C.muted }}>
+          Dry CG ({lenUnit})
+          <input
+            aria-label={`Measured dry CG (${lenUnit})`}
+            type="text"
+            inputMode="decimal"
+            value={cgDraft}
+            onChange={(e) => setCgDraft(e.target.value)}
+            placeholder={whole?.cgFromFrontM !== undefined ? show(whole.cgFromFrontM, 'len', units).text : show(stab.cg.value, 'len', units).text}
+            className="w-20 rounded px-1.5 py-0.5 font-geist-mono text-[11px]"
+            style={{ background: C.bg, border: `1px solid ${C.line}`, color: C.fg }}
+          />
+        </label>
+        <button type="button" onClick={applyWholeMeasured} className="rounded px-2 py-0.5 text-[11px] font-medium" style={{ background: C.line, color: C.fg }}>Apply</button>
+        {groups.map((g, i) => (
+          <span key={`${g.name}-${i}`} className="inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-[10.5px]" style={{ background: C.bg, border: `1px solid ${C.line}`, color: C.fg }}>
+            <span style={{ color: C.ok }}>Measured</span>
+            <span>{g.name || 'Vehicle'}</span>
+            {g.massKg !== undefined && <span className="font-geist-mono">{show(g.massKg, 'mass', units).text} {massUnit}</span>}
+            {g.cgFromFrontM !== undefined && <span className="font-geist-mono">CG {show(g.cgFromFrontM, 'len', units).text} {lenUnit}</span>}
+            {g.source === 'openrocket' && <span style={{ color: C.dim }}>(.ork)</span>}
+            <button type="button" onClick={() => removeGroup(i)} aria-label={`Clear measured override ${g.name || 'Vehicle'}`} style={{ color: C.dim }}>×</button>
+          </span>
+        ))}
+        {measuredErr && <span style={{ color: C.bad }}>{measuredErr}</span>}
       </div>
     </div>
   );

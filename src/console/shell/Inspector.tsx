@@ -1,3 +1,4 @@
+import { INTERNAL_PART_KINDS, INTERNAL_PART_LABELS, type InternalPartKind } from '../../core/types';
 import { useRef, useState, type ReactNode } from 'react';
 import type { RocketComponent } from '../../core/types';
 import { STANDARD_MATERIALS, AIRFOIL_SECTION_NAMES } from '../../core/types';
@@ -41,10 +42,11 @@ const SPECS: Record<RocketComponent['type'], { title: string; fields: Spec[] }[]
     { title: 'Construction', fields: [{ ...LEN('thickness', 'Thickness', 0.0005, 0.03), ...FINE }, LEN('axialOffset', 'Position from tube front', 0, 6)] }
   ],
   masscomponent: [{ title: 'Load', fields: [{ field: 'mass', label: 'Mass', kind: 'mass', min: 0, max: 100, sliderStepMetric: 0.005, sliderStepImperial: 0.01 }, LEN('length', 'Length', 0.005, 3), LEN('axialOffset', 'Position from tube front', 0, 6)] }],
+  internal: [{ title: 'Internal part', fields: [LEN('length', 'Length', 0.001, 3), LEN('outerDiameter', 'Outer diameter', 0.001, 1), LEN('innerDiameter', 'Inner diameter', 0, 1), { field: 'mass', label: 'Mass (cord, streamer)', kind: 'mass', min: 0, max: 20, sliderStepMetric: 0.005, sliderStepImperial: 0.01 }, LEN('axialOffset', 'Position from tube front', 0, 6)] }],
   parachute: [{ title: 'Canopy', fields: [LEN('diameter', 'Diameter', 0.1, 10), { field: 'cd', label: 'Drag coefficient', kind: 'raw', min: 0.3, max: 2.5, digits: 2, step: 0.05, sliderStepMetric: 0.01, sliderStepImperial: 0.01 }, { field: 'mass', label: 'Packed mass', kind: 'mass', min: 0, max: 20, sliderStepMetric: 0.005, sliderStepImperial: 0.01 }, LEN('axialOffset', 'Position from tube front', 0, 6)] }]
 };
 
-const TYPE_LABEL: Record<RocketComponent['type'], string> = { nosecone: 'Nose cone', bodytube: 'Body tube', transition: 'Transition', trapezoidfinset: 'Trapezoidal fin set', ellipticalfinset: 'Elliptical fin set', freeformfinset: 'Freeform fin set', masscomponent: 'Mass item', parachute: 'Parachute' };
+const TYPE_LABEL: Record<RocketComponent['type'], string> = { nosecone: 'Nose cone', bodytube: 'Body tube', transition: 'Transition', trapezoidfinset: 'Trapezoidal fin set', ellipticalfinset: 'Elliptical fin set', freeformfinset: 'Freeform fin set', masscomponent: 'Mass item', parachute: 'Parachute', internal: 'Internal part' };
 
 export function PartInspector({ extra }: { extra?: ReactNode }) {
   const committed = useWS();
@@ -341,6 +343,26 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
         </InspectorSection>
       ))}
 
+      {c.type === 'internal' && (
+        <div className="px-4 py-2 text-[12px]" data-internal-kind>
+          <label className="flex items-center justify-between gap-2">
+            <span style={{ color: C.muted }}>Part kind</span>
+            <SelectField ariaLabel="Internal part kind" width={170} value={c.part} options={INTERNAL_PART_KINDS.map((k) => ({ value: k, label: INTERNAL_PART_LABELS[k] }))} onChange={(v) => {
+              const part = v as InternalPartKind;
+              const annular = part !== 'shockcord' && part !== 'streamer';
+              s.setComponent(c.id, {
+                part,
+                ...(annular ? { outerDiameter: c.outerDiameter ?? 0.05, innerDiameter: part === 'bulkhead' ? 0 : (c.innerDiameter ?? 0) } : { mass: c.mass ?? 0.05 }),
+              } as Partial<RocketComponent>, `${c.name} · Kind`);
+            }} />
+          </label>
+          <p className="mt-1 text-[11px] leading-relaxed" style={{ color: C.dim }}>
+            {c.part === 'shockcord' || c.part === 'streamer'
+              ? 'Carries its declared mass. Internal parts move the CG and inertia; they never change drag or CP.'
+              : 'Mass comes from the material and the annulus (outer and inner diameter, length) in the engine. Internal parts move the CG; they never change drag or CP.'}
+          </p>
+        </div>
+      )}
       {c.type === 'parachute' && <ParachuteRole chute={c} components={s.design.vehicle.components} mainDeployAltitudeM={s.design.options.mainDeployAltitudeAGL} units={units} changed={isChanged('deployRole')} onRevert={() => revert('deployRole')} onRoleChange={(role) => s.setComponent(c.id, { deployRole: role } as Partial<RocketComponent>, `${c.name} · Role`)} />}
       {c.type === 'parachute' && (
         <InspectorSection title="Packing">

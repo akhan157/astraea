@@ -22,7 +22,7 @@ fn vc(id: &str, component: Component) -> VehicleComponent {
 }
 
 fn main() {
-    let vehicle = Vehicle {
+    let vehicle = Vehicle { measured: Vec::new(),
         components: vec![
             vc(
                 "bench-nose",

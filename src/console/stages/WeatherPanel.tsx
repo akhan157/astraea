@@ -18,6 +18,7 @@ import { useProjectStore } from '../../state/project';
 import { weatherLayers, weatherSnapshot } from '../../application/weatherSnapshots';
 import { consoleActions, useWS } from '../store';
 import { C } from '../kit/theme';
+import { Checkbox } from '../kit/Controls';
 
 /** "34.7304° N, 86.5861° W". */
 export function formatCoordinates(site: { latDeg: number; lonDeg: number }): string {
@@ -94,6 +95,7 @@ export function WeatherPanel() {
   const place = weatherPlace(site, missionSite);
   // Profiles live in the project as weather snapshots, so they persist with it.
   const project = useProjectStore((state) => state.project);
+  const windModel = project.workspace.windModel;
   const manual = useMemo(() => weatherLayers(project, 'manual'), [project]);
   const forecast = useMemo(() => weatherLayers(project, 'forecast'), [project]);
   const forecastSource = weatherSnapshot(project, 'forecast')?.source ?? null;
@@ -111,7 +113,12 @@ export function WeatherPanel() {
   const enu = wind ? windToENU(wind.speedMs, wind.directionFromDeg) : null;
   return <section className="space-y-3 p-4 text-[12px]">
     <h3>Weather and wind profile</h3>
-    <p style={{ color: C.muted }}>Profiles are inspection data. The engine consumes only the surface wind selected below, with its own shear model; it does not ingest wind layers.</p>
+    <p style={{ color: C.muted }}>
+      {windModel === 'profile'
+        ? 'Runs fly this profile at every altitude (the forecast sounding when saved, otherwise the manual table). Altitudes are metres above sea level.'
+        : 'Runs fly the surface wind with a power-law shear. Turn on “Fly this profile in runs” to fly the layers below in the 6-DOF and Monte Carlo.'}
+    </p>
+    <Checkbox ariaLabel="Fly this profile in runs" checked={windModel === 'profile'} onChange={(on) => consoleActions.setWindModel(on ? 'profile' : undefined, on ? 'Fly the saved wind profile' : 'Fly the surface wind')}>Fly this profile in runs</Checkbox>
     <div role="status" data-weather-place={place.tone} className="flex flex-wrap items-center gap-2" style={{ color: PLACE_COLOR[place.tone] }}>
       <span>{place.text}</span>
       {place.suggestion && <button className="rounded border px-2 py-0.5" style={{ color: C.fg }} onClick={() => {

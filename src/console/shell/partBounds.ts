@@ -50,6 +50,7 @@ export function childAxialExtent(component: RocketComponent): number {
     case 'freeformfinset':
       return freeformExtents(component.points).rootChord;
     case 'masscomponent':
+    case 'internal':
       return component.length;
     case 'parachute':
       return component.packedLengthM ?? 0.05;

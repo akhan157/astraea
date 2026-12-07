@@ -169,7 +169,7 @@ describe('importProjectFile', () => {
     expect(details).toMatch(/Stages merged into one airframe: “Stage 3 \(sustainer\)”, “Stage 2”/);
     expect(details).toMatch(/Motor named in the file, not applied: aerotech_h128w/);
     expect(details).toMatch(/Materials set to defaults/);
-    expect(report()?.motorNote).toMatch(/the file names aerotech_h128w, which was not applied/);
+    expect(report()?.motorNote).toMatch(/the file names aerotech_h128w, which is not in the built-in catalog/);
   });
 
   it('offers Undo for a geometry import only while it is the latest edit', async () => {

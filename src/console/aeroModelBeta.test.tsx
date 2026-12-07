@@ -146,7 +146,7 @@ describe('built-up aero model beta', () => {
 
   it('lets the default airfoil-fin template enable the beta', () => {
     render(<AeroControls />);
-    const toggle = screen.getByRole('checkbox', { name: 'Use built-up aero model (beta)' }) as HTMLInputElement;
+    const toggle = screen.getByRole('checkbox', { name: 'Research: built-up panels (hybrid)' }) as HTMLInputElement;
     expect(toggle.disabled).toBe(false);
     expect(toggle.checked).toBe(false);
     fireEvent.click(toggle);

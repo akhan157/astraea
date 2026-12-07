@@ -156,7 +156,10 @@ describe('Mass fidelity: cone centroid, hollowing, and fail-closed geometry (Rou
       }],
     })).toThrow(/positive wall/);
     // Nonpositive/NaN overrides throw rather than falling through.
-    expect(() => aggregateVehicleMass(coneVehicle({ massOverride: 0 }))).toThrow(/massOverride must be finite and positive/);
+    expect(() => aggregateVehicleMass(coneVehicle({ massOverride: -0.1 }))).toThrow(/massOverride must be finite and non-negative/);
+    // A 0 kg override contributes 0 kg (does not fall through to material mass),
+    // so a vehicle whose only component is 0 kg fails the total-mass guard.
+    expect(() => aggregateVehicleMass(coneVehicle({ massOverride: 0 }))).toThrow(/total mass must be positive/);
     // Duplicate component identities throw.
     const dup = coneVehicle();
     expect(() => aggregateVehicleMass({
