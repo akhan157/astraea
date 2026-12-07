@@ -74,6 +74,7 @@ export function MissionStage() {
                 <div className="text-[13px]">{p.label}</div>
                 <div className="mt-1 text-[11.5px] leading-snug" style={{ color: C.muted }}>{p.mission.name}</div>
                 <div className="mt-2 font-geist-mono text-[11px]" style={{ color: C.dim }}>{s.motors[p.motorId]?.designation} · {p.mission.site}</div>
+                {p.practice && <div className="mt-1 text-[11px]" style={{ color: C.dim }}>{p.practice.tag}</div>}
               </button>
             ))}
           </div>
