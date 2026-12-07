@@ -129,7 +129,12 @@ export function rulesetOf(id: RulesetId | undefined, custom?: RulesetThresholds)
   return RULESETS[id ?? 'generic'] ?? RULESETS.generic;
 }
 
-export type CheckStatus = 'pass' | 'fail' | 'unknown' | 'info';
+/**
+ * `caution` is for screens that are not rules: exceeding one is safe to fly but
+ * worth a look (an over-stable margin), the same verdict the Verify stability
+ * gate gives for the same value.
+ */
+export type CheckStatus = 'pass' | 'fail' | 'caution' | 'unknown' | 'info';
 
 export interface RuleCheck {
   id: keyof RulesetThresholds | 'apogee';
@@ -164,13 +169,14 @@ export function evaluateRuleset(rs: Ruleset, x: RuleInputs): RuleCheck[] {
     if (min === undefined) return;
     out.push({ id, label, value: finite(v) ? v : null, unit, threshold: `≥ ${min.toFixed(unit === 'cal' ? 2 : 1)} ${unit}`, min, status: !finite(v) ? 'unknown' : v >= min ? 'pass' : 'fail', citation: rs.citations[id] });
   };
-  const atMost = (id: keyof RulesetThresholds, label: string, v: number | undefined, max: number | undefined, unit: RuleCheck['unit']) => {
+  const atMost = (id: keyof RulesetThresholds, label: string, v: number | undefined, max: number | undefined, unit: RuleCheck['unit'], over: 'fail' | 'caution' = 'fail') => {
     if (max === undefined) return;
-    out.push({ id, label, value: finite(v) ? v : null, unit, threshold: `≤ ${max.toFixed(1)} ${unit}`, max, status: !finite(v) ? 'unknown' : v <= max ? 'pass' : 'fail', citation: rs.citations[id] });
+    out.push({ id, label, value: finite(v) ? v : null, unit, threshold: `≤ ${max.toFixed(unit === 'cal' ? 2 : 1)} ${unit}`, max, status: !finite(v) ? 'unknown' : v <= max ? 'pass' : over, citation: rs.citations[id] });
   };
   atLeast('railExitMinMps', 'Rail exit speed', x.railExitMps, t.railExitMinMps, 'm/s');
   atLeast('marginMinCal', 'Static margin (liftoff, motor loaded)', x.marginAtRailExitCal, t.marginMinCal, 'cal');
-  atMost('marginMaxCal', 'Static margin, over-stable screen (liftoff)', x.marginAtRailExitCal, t.marginMaxCal, 'cal');
+  // Over-stable is a screen, not a rule: safe to fly, so caution (as the Verify stability gate says), never fail.
+  atMost('marginMaxCal', 'Static margin, over-stable screen (liftoff)', x.marginAtRailExitCal, t.marginMaxCal, 'cal', 'caution');
   atMost('driftMaxM', 'Drift from pad', x.driftM, t.driftMaxM, 'm');
   atMost('descentTimeMaxS', 'Descent time', x.descentTimeS, t.descentTimeMaxS, 's');
   atMost('landingSpeedMaxMps', 'Landing speed', x.landingSpeedMps, t.landingSpeedMaxMps, 'm/s');
