@@ -37,10 +37,62 @@ import { replaceDesign } from './StartChooser';
 
 /** Row tint by pick state: action-needed outranks selected. */
 const STATE_BG: Record<PickState, string> = {
-  selected: 'rgba(110,231,247,0.08)',
-  'action-needed': 'rgba(245,180,60,0.10)',
+  selected: `color-mix(in srgb, ${C.accent} 10%, transparent)`,
+  'action-needed': `color-mix(in srgb, ${C.changed} 12%, transparent)`,
   candidate: 'transparent'
 };
+
+export interface TreeRowMeta {
+  depth: 0 | 1;
+  parentId: string | null;
+  isLastChild: boolean;
+  hasChildren: boolean;
+}
+
+const HULL_CONTAINERS = new Set<RocketComponent['type']>(['bodytube', 'transition']);
+
+/**
+ * Computes visual parent-child nesting metadata for the flat axial assembly list.
+ * Attached parts (fins, parachutes, mass items, internal structure) indent under
+ * their enclosing body tube or transition when `enabled` is true (`filter === 'all'`),
+ * while preserving the exact flat DOM order and roving-tabindex semantics.
+ */
+export function computeTreeHierarchy(components: readonly RocketComponent[], enabled: boolean): TreeRowMeta[] {
+  if (!enabled) {
+    return components.map(() => ({ depth: 0, parentId: null, isLastChild: false, hasChildren: false }));
+  }
+  const meta: TreeRowMeta[] = [];
+  let currentParentId: string | null = null;
+  const parentIndex = new Map<string, number>();
+
+  for (let i = 0; i < components.length; i += 1) {
+    const c = components[i];
+    if (HULL_CONTAINERS.has(c.type)) {
+      currentParentId = c.id;
+      parentIndex.set(c.id, i);
+      meta.push({ depth: 0, parentId: null, isLastChild: false, hasChildren: false });
+    } else if (c.type === 'nosecone') {
+      currentParentId = null;
+      meta.push({ depth: 0, parentId: null, isLastChild: false, hasChildren: false });
+    } else if (currentParentId !== null) {
+      meta.push({ depth: 1, parentId: currentParentId, isLastChild: false, hasChildren: false });
+      const pIdx = parentIndex.get(currentParentId);
+      if (pIdx !== undefined) meta[pIdx].hasChildren = true;
+    } else {
+      meta.push({ depth: 0, parentId: null, isLastChild: false, hasChildren: false });
+    }
+  }
+
+  for (let i = 0; i < meta.length; i += 1) {
+    if (meta[i].depth !== 1) continue;
+    const next = meta[i + 1];
+    if (!next || next.depth !== 1 || next.parentId !== meta[i].parentId) {
+      meta[i].isLastChild = true;
+    }
+  }
+
+  return meta;
+}
 
 export function PartsTree() {
   const vehicle = useWS((s) => s.design.vehicle);
@@ -71,6 +123,7 @@ export function PartsTree() {
   const stateOf = (c: RocketComponent): PickState => pickStateFor(c, selectedId, mounts);
   const byFamily = vehicle.components.filter((c) => matchesFilter(c, filter));
   const visible = byFamily.filter((c) => c.name.toLowerCase().includes(nameFilter.trim().toLowerCase()));
+  const hierarchy = useMemo(() => computeTreeHierarchy(visible, filter === 'all'), [visible, filter]);
   const hiddenRepair = filter === 'all' ? [] : vehicle.components.filter((c) => !matchesFilter(c, filter) && stateOf(c) === 'action-needed');
   const actionNeeded = vehicle.components.filter((c) => stateOf(c) === 'action-needed');
   const structuralLocked = filter !== 'all';
@@ -161,22 +214,36 @@ export function PartsTree() {
         {visible.map((c, idx) => {
           const I = PART_ICON[c.type];
           const m = lay?.parts[c.id]?.mass ?? 0;
-          const inside = c.type === 'parachute' || c.type === 'masscomponent';
+          const rowMeta = hierarchy[idx];
+          const nested = rowMeta.depth === 1;
           const state = stateOf(c);
           const isSelected = c.id === selectedId;
           return (
             <ContextMenu.Root key={c.id}>
             <ContextMenu.Trigger asChild>
-            <div role="treeitem" aria-label={c.name} aria-selected={isSelected} data-component-id={c.id} data-state={state}
+            <div role="treeitem" aria-label={c.name} aria-selected={isSelected} aria-level={rowMeta.depth + 1}
+              data-component-id={c.id} data-state={state} data-depth={rowMeta.depth} data-parent-id={rowMeta.parentId ?? undefined}
               tabIndex={c.id === tabbableId ? 0 : -1}
               ref={(el) => { if (el) rowRefs.current.set(c.id, el); else rowRefs.current.delete(c.id); }}
               onClick={() => select(c.id)}
               onKeyDown={(e) => onRowKeyDown(e, c, idx)}
               onPointerEnter={() => set({ hoverId: c.id })} onPointerLeave={() => set({ hoverId: null })}
               className="group relative mx-1.5 flex cursor-pointer items-center gap-2 rounded px-2 py-[5px] text-[12.5px]"
-              style={{ background: state !== 'candidate' ? STATE_BG[state] : hoverId === c.id ? C.hover : undefined, paddingLeft: inside ? 22 : 8 }}>
+              style={{ background: state !== 'candidate' ? STATE_BG[state] : hoverId === c.id ? C.hover : undefined, paddingLeft: nested ? 26 : 8 }}>
+              {nested && (
+                <span aria-hidden="true" data-tree-guide="" className="pointer-events-none absolute inset-y-0 left-0 w-6">
+                  <span
+                    className="absolute left-[13px] w-px"
+                    style={{ top: 0, height: rowMeta.isLastChild ? '50%' : '100%', background: C.lineStrong }}
+                  />
+                  <span
+                    className="absolute top-1/2 left-[13px] h-px w-[9px]"
+                    style={{ background: C.lineStrong }}
+                  />
+                </span>
+              )}
               <I size={13} color={isSelected ? C.accent : C.dim} strokeWidth={1.6} />
-              <span title={c.name} className="min-w-0 flex-1 truncate" style={{ color: isSelected ? C.fg : '#C9CDD2' }}>{c.name}</span>
+              <span title={c.name} className="min-w-0 flex-1 truncate" style={{ color: C.fg, fontWeight: isSelected ? 500 : undefined }}>{c.name}</span>
               {state === 'action-needed' && <span title="Needs action — inspect the motor mount" className="rounded px-1 text-[9px]" style={{ background: 'rgba(245,180,60,0.2)', color: C.changed }}>needs action</span>}
               {isSelected && !partInspectorStage && (
                 <button type="button" onClick={(e) => { e.stopPropagation(); editInAirframe(c.id); }} className="shrink-0 rounded px-1.5 text-[10.5px] hover:bg-white/5" style={{ border: `1px solid ${C.line}`, color: C.accent }} title={`Edit ${c.name} in the Airframe stage`}>Edit in Airframe</button>

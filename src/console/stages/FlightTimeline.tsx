@@ -1,14 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pause, Play } from 'lucide-react';
+import { Download, FileImage, Pause, Play } from 'lucide-react';
 import { useSessionStore } from '../../state/session';
-import type { FlightRun } from '../data/contract';
+import type { FlightEvent, FlightRun } from '../data/contract';
 import { useWS } from '../store';
 import { Viewport } from '../viewport/Viewport';
 import { canopyAt } from '../viewport/canopy';
 import { EventStrip, TimeStack, type Pane } from '../kit/Charts';
 import { ValueUnit } from '../kit/Value';
 import { C } from '../kit/theme';
+import { show } from '../kit/units';
 import { Checkbox, Range } from '../kit/Controls';
+import { saveProjectTo } from '../../io/files';
+import {
+  STANDARD_GRAVITY,
+  flightCsvFilename,
+  flightSvgFilename,
+  formatFlightCsv,
+  formatFlightSvg,
+  type ExportChannelId,
+} from './flightExport';
 
 function nearestSample(times: number[], t: number): number {
   let low = 0;
@@ -126,24 +136,215 @@ export function FlightPose({ run }: { run: FlightRun }) {
 
 export function FlightTimeline({ run, descent = false }: { run: FlightRun; descent?: boolean }) {
   const cursor = useSessionStore((s) => s.scrubT);
+  const units = useSessionStore((s) => s.units);
+  const theme = useSessionStore((s) => s.theme);
   const set = useSessionStore((s) => s.setConsole);
+  const vehicleName = useWS((s) => s.design.vehicle.name);
+  const [hoverT, setHoverT] = useState<number | null>(null);
+  const [hoverEvent, setHoverEvent] = useState<FlightEvent['kind'] | null>(null);
+  const [showAccel, setShowAccel] = useState(false);
+  const [showQ, setShowQ] = useState(true);
+  const [showAoa, setShowAoa] = useState(true);
+  const [exportStatus, setExportStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+
+  const t = run.series.t;
+  const channels = run.series.channels;
+  const hasAccel = !descent && (channels.accel?.value.length ?? 0) === t.length && t.length > 0;
+  const hasQ = !descent && (channels.q?.value.length ?? 0) === t.length && t.length > 0;
+  const hasAoa = !descent && (channels.aoa?.value.length ?? 0) === t.length && t.length > 0;
+
+  const activeChannelIds = useMemo<ExportChannelId[]>(() => [
+    'altitude',
+    'airspeed',
+    ...(!descent ? (['mach'] as const) : []),
+    ...(hasAccel && showAccel ? (['accel'] as const) : []),
+    ...(hasQ && showQ ? (['q'] as const) : []),
+    ...(hasAoa && showAoa ? (['aoa'] as const) : []),
+  ], [descent, hasAccel, showAccel, hasQ, showQ, hasAoa, showAoa]);
+
   const panes = useMemo<Pane[]>(() => {
-    const channels = run.series.channels;
-    return [
+    const out: Pane[] = [
       { id: 'altitude', label: 'Altitude', kind: 'dist', values: channels.altitude.value, color: C.s1 },
       { id: 'speed', label: 'Airspeed', kind: 'speed', values: channels.airspeed.value, color: C.s1 },
-      ...descent ? [] : [
-        { id: 'mach', label: 'Mach', kind: 'mach' as const, values: channels.mach.value, color: C.s1 },
-        { id: 'aoa', label: 'Angle of attack', kind: 'angle' as const, values: channels.aoa.value, color: C.s3 },
-        { id: 'pressure', label: 'Dynamic pressure', kind: 'press' as const, values: channels.q.value, color: C.s2 },
-      ],
     ];
-  }, [run, descent]);
-  if (run.series.t.length === 0) return <p role="status" className="p-4">This run carries no display samples; rerun in the native app.</p>;
-  const end = run.series.t[run.series.t.length - 1];
-  return <div className="p-2">
-    <EventStrip events={run.events} tMax={end} cursor={cursor} onPick={(t) => set({ scrubT: t })} width={680} />
-    <TimeStack t={run.series.t} panes={panes} events={run.events} cursor={cursor} onCursor={(t) => set({ scrubT: t })} tMax={end} paneHeight={64} highlight={[0, run.events.find((e) => e.kind === 'burnout')?.t ?? 0]} />
-    <p className="px-3 text-[11px]" style={{ color: C.dim }}>Bounded native display samples. Max-Q is the sampled dynamic-pressure peak. Click, drag or use arrow keys to scrub.</p>
-  </div>;
+    if (!descent) {
+      out.push({ id: 'mach', label: 'Mach', kind: 'mach', values: channels.mach.value, color: C.s1 });
+      if (hasAccel && showAccel) {
+        out.push({
+          id: 'accel',
+          label: 'Accel',
+          kind: 'g',
+          values: channels.accel.value.map((a) => a / STANDARD_GRAVITY),
+          color: C.s2,
+        });
+      }
+      if (hasQ && showQ) {
+        out.push({ id: 'pressure', label: 'Dynamic pressure', kind: 'press', values: channels.q.value, color: C.s2 });
+      }
+      if (hasAoa && showAoa) {
+        out.push({ id: 'aoa', label: 'AoA', kind: 'angle', values: channels.aoa.value, color: C.s3 });
+      }
+    }
+    return out;
+  }, [channels, descent, hasAccel, showAccel, hasQ, showQ, hasAoa, showAoa]);
+
+  if (t.length === 0) return <p role="status" className="p-4">This run carries no display samples; rerun in the native app.</p>;
+  const end = t[t.length - 1];
+  const activeT = hoverT ?? cursor;
+  const sampleIdx = activeT === null ? null : nearestSample(t, activeT);
+  const pressUnit = show(1, 'press', units).unit;
+
+  const exportCsv = async () => {
+    setExportStatus(null);
+    try {
+      const name = flightCsvFilename(vehicleName, run.runNumber);
+      const csv = formatFlightCsv(run);
+      const res = await saveProjectTo(name, csv, 'text/csv');
+      if (res.via !== 'cancelled') {
+        setExportStatus({ kind: 'ok', text: `Exported ${t.length} samples to ${res.name ?? name}.` });
+      }
+    } catch (err) {
+      setExportStatus({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
+  const exportSvg = async () => {
+    setExportStatus(null);
+    try {
+      const name = flightSvgFilename(vehicleName, run.runNumber);
+      const svg = formatFlightSvg(run, { units, channels: activeChannelIds, theme, vehicleName });
+      const res = await saveProjectTo(name, svg, 'image/svg+xml');
+      if (res.via !== 'cancelled') {
+        setExportStatus({ kind: 'ok', text: `Exported flight chart to ${res.name ?? name}.` });
+      }
+    } catch (err) {
+      setExportStatus({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
+  const channelBtnStyle = (active: boolean) => ({
+    border: `1px solid ${active ? C.accent : C.line}`,
+    background: active ? `color-mix(in srgb, ${C.accent} 12%, ${C.panel})` : C.sunken,
+    color: active ? C.fg : C.muted,
+  });
+
+  return (
+    <div className="p-2 space-y-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1">
+        {!descent ? (
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Telemetry channels">
+            <span className="text-[10.5px] tracking-wide uppercase" style={{ color: C.dim }}>Channels</span>
+            {hasAccel && (
+              <button
+                type="button"
+                aria-pressed={showAccel}
+                data-channel-toggle="accel"
+                onClick={() => setShowAccel((v) => !v)}
+                className="rounded px-2 py-0.5 text-[11px] font-medium hover:bg-white/5"
+                style={channelBtnStyle(showAccel)}
+              >
+                Accel (G)
+              </button>
+            )}
+            {hasQ && (
+              <button
+                type="button"
+                aria-pressed={showQ}
+                data-channel-toggle="q"
+                onClick={() => setShowQ((v) => !v)}
+                className="rounded px-2 py-0.5 text-[11px] font-medium hover:bg-white/5"
+                style={channelBtnStyle(showQ)}
+              >
+                Dynamic pressure ({pressUnit})
+              </button>
+            )}
+            {hasAoa && (
+              <button
+                type="button"
+                aria-pressed={showAoa}
+                data-channel-toggle="aoa"
+                onClick={() => setShowAoa((v) => !v)}
+                className="rounded px-2 py-0.5 text-[11px] font-medium hover:bg-white/5"
+                style={channelBtnStyle(showAoa)}
+              >
+                AoA (°)
+              </button>
+            )}
+          </div>
+        ) : <span />}
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => void exportCsv()}
+            className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium hover:bg-white/5"
+            style={{ border: `1px solid ${C.line}`, background: C.sunken, color: C.fg }}
+            title="Export sampled flight telemetry as CSV (PDR/DTEG-ready)"
+          >
+            <Download size={11} aria-hidden="true" />
+            Export flight CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => void exportSvg()}
+            className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium hover:bg-white/5"
+            style={{ border: `1px solid ${C.line}`, background: C.sunken, color: C.fg }}
+            title="Export stacked telemetry plots as a standalone vector SVG"
+          >
+            <FileImage size={11} aria-hidden="true" />
+            Export flight SVG
+          </button>
+        </div>
+      </div>
+
+      {exportStatus && (
+        <p
+          role={exportStatus.kind === 'err' ? 'alert' : 'status'}
+          className="px-3 text-[11px]"
+          style={{ color: exportStatus.kind === 'err' ? C.bad : C.ok }}
+        >
+          {exportStatus.text}
+        </p>
+      )}
+
+      <div
+        data-flight-readout="true"
+        className="mx-3 flex flex-wrap items-center gap-x-4 gap-y-0.5 rounded px-2.5 py-1 font-geist-mono tnum text-[11px]"
+        style={{ background: C.sunken, border: `1px solid ${C.line}`, color: sampleIdx !== null ? C.fg : C.dim }}
+      >
+        {sampleIdx !== null ? (
+          <>
+            <span style={{ color: C.accent }}>t = {t[sampleIdx].toFixed(2)} s</span>
+            {panes.map((p) => {
+              const formatted = show(p.values[sampleIdx], p.kind, units, p.digits);
+              return (
+                <span key={p.id} className="inline-flex items-center gap-1">
+                  <span style={{ color: C.muted }}>{p.label}</span>
+                  <span>{formatted.text}</span>
+                  {formatted.unit && <span style={{ color: C.dim }}>{formatted.unit}</span>}
+                </span>
+              );
+            })}
+          </>
+        ) : (
+          <span>Hover or click any chart to inspect synchronized telemetry · {t.length} samples (0–{end.toFixed(1)} s)</span>
+        )}
+      </div>
+
+      <EventStrip events={run.events} tMax={end} cursor={cursor} onPick={(nextT) => set({ scrubT: nextT })} onHoverEvent={setHoverEvent} />
+      <TimeStack
+        t={t}
+        panes={panes}
+        events={run.events}
+        cursor={cursor}
+        onCursor={(nextT) => set({ scrubT: nextT })}
+        onHover={setHoverT}
+        highlightEvent={hoverEvent}
+        tMax={end}
+        paneHeight={64}
+        highlight={[0, run.events.find((e) => e.kind === 'burnout')?.t ?? 0]}
+      />
+      <p className="px-3 text-[11px]" style={{ color: C.dim }}>Bounded native display samples. Max-Q is the sampled dynamic-pressure peak. Click, drag or use arrow keys to scrub.</p>
+    </div>
+  );
 }

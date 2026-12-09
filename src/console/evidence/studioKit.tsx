@@ -99,7 +99,7 @@ export function Note({ children, tone = 'dim', role }: { children: ReactNode; to
 export function Notice({ children, tone, role }: { children: ReactNode; tone: 'bad' | 'warn' | 'accent'; role?: 'alert' | 'status' }): JSX.Element {
   const color = toneColor(tone);
   return (
-    <div role={role} className="rounded-md px-2.5 py-1.5 text-[11.5px] leading-snug" style={{ color, border: `1px solid ${color}55`, background: `${color}0d` }}>
+    <div role={role} className="rounded-md px-2.5 py-1.5 text-[11.5px] leading-snug" style={{ color, border: `1px solid color-mix(in srgb, ${color} 35%, transparent)`, background: `color-mix(in srgb, ${color} 8%, transparent)` }}>
       {children}
     </div>
   );

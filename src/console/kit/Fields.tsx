@@ -361,7 +361,7 @@ export function Button({ children, onClick, primary, disabled, title, small, typ
   return (
     <button type={type} onClick={onClick} disabled={disabled} title={title}
       className={cn('inline-flex items-center gap-1.5 rounded font-medium transition-colors disabled:opacity-40', small ? 'px-2 py-0.5 text-[11.5px]' : 'px-3 py-1.5 text-[12.5px]', !primary && 'hover:bg-white/5')}
-      style={primary ? { background: C.accent, color: '#06222A' } : { border: `1px solid ${C.line}`, color: C.fg }}>
+      style={primary ? { background: C.accent, color: C.accentFg } : { border: `1px solid ${C.line}`, color: C.fg }}>
       {children}
     </button>
   );

@@ -33,9 +33,28 @@ export type Units = UnitSystem;
 
 export type ContrastMode = 'standard' | 'more';
 
+export type ThemeMode = 'dark' | 'light';
+
 const CONTRAST_KEY = 'astraea.contrast.v1';
 
+const THEME_KEY = 'astraea.theme.v1';
+
 const RESEARCH_KEY = 'astraea.research-models.v1';
+
+function loadTheme(): ThemeMode {
+  try {
+    return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
+
+/** Sync the active console theme onto `<html data-theme="...">`. */
+export function applyThemeToDocument(theme: ThemeMode): void {
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.dataset.theme = theme;
+  }
+}
 
 /**
  * Research model options (legacy aero toggle, experimental candidate flight
@@ -131,7 +150,7 @@ const DEFAULT_TRADE_STUDY: TradeStudySession = {
 
 /** Patch accepted by `setConsole`: the console shell's UI-only fields. */
 export interface SessionConsolePatch extends Partial<
-  Pick<SessionState, 'stage' | 'selectedId' | 'hoverId' | 'scrubT' | 'leftOpen' | 'rightOpen' | 'onboarding' | 'selectedGate' | 'units' | 'confidenceStyle'>
+  Pick<SessionState, 'stage' | 'selectedId' | 'hoverId' | 'scrubT' | 'leftOpen' | 'rightOpen' | 'onboarding' | 'selectedGate' | 'units' | 'confidenceStyle' | 'theme'>
 > {}
 
 interface SessionState {
@@ -139,6 +158,8 @@ interface SessionState {
   selectStudio: (studio: StudioId) => void;
   units: UnitSystem;
   setUnits: (units: UnitSystem) => void;
+  theme: ThemeMode;
+  setTheme: (theme: ThemeMode) => void;
   contrast: ContrastMode;
   setContrast: (contrast: ContrastMode) => void;
   /** Show developer/research model options (display preference only). */
@@ -203,6 +224,9 @@ interface SessionState {
 
 let noticeCounter = 0;
 
+const initialTheme = loadTheme();
+applyThemeToDocument(initialTheme);
+
 export const useSessionStore = create<SessionState>((set, get) => ({
   studio: 'airframe',
   selectStudio: (studio) => set({ studio }),
@@ -214,6 +238,16 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       // Display preference only; a storage failure never blocks engineering work.
     }
     set({ units });
+  },
+  theme: initialTheme,
+  setTheme: (theme) => {
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // Display preference only; a storage failure never blocks engineering work.
+    }
+    applyThemeToDocument(theme);
+    set({ theme });
   },
   contrast: loadContrast(),
   setContrast: (contrast) => {
@@ -288,10 +322,12 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   setConsole: (patch) => {
     if (patch.units !== undefined) get().setUnits(patch.units);
     if (patch.confidenceStyle !== undefined) get().setConfidenceStyle(patch.confidenceStyle);
+    if (patch.theme !== undefined) get().setTheme(patch.theme);
     set((state) => {
       const next = { ...patch };
       delete next.units;
       delete next.confidenceStyle;
+      delete next.theme;
       return { ...state, ...next };
     });
   },

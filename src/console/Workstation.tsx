@@ -355,7 +355,7 @@ export default function Workstation() {
         <div role="dialog" aria-modal="true" aria-labelledby="desktop-window-notice" className="w-full max-w-sm rounded-lg p-6 text-center shadow-2xl" style={{ background: C.panel, border: `1px solid ${C.lineStrong}` }}>
           <h1 id="desktop-window-notice" className="text-[15px] font-medium">Astraea is designed for a desktop-size window</h1>
           <p className="mt-2 text-[12.5px] leading-relaxed" style={{ color: C.muted }}>The workstation needs room for the parts tree, the stage workspace and the inspector. Widen the window for the intended layout.</p>
-          <button autoFocus onClick={() => setSmallDismissed(true)} className="mt-4 rounded-md px-3 py-1.5 text-[12.5px] font-medium" style={{ background: C.accent, color: '#06222A' }}>Continue anyway</button>
+          <button autoFocus onClick={() => setSmallDismissed(true)} className="mt-4 rounded-md px-3 py-1.5 text-[12.5px] font-medium" style={{ background: C.accent, color: C.accentFg }}>Continue anyway</button>
         </div>
       </div>
     );
@@ -370,7 +370,7 @@ export default function Workstation() {
       <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden font-geist text-[13px]" style={{ background: C.bg, color: C.fg }}>
         {dragging && <DropOverlay />}
         <TopBar onPalette={() => setPalette(true)} onToggleLeft={toggleLeft} onToggleRight={toggleRight} />
-        <div data-beta-notice className="shrink-0 border-b border-white/10 px-3 py-1 text-[11px] [&>[data-caveat]]:flex [&>[data-caveat]]:flex-wrap [&>[data-caveat]]:items-center [&>[data-caveat]]:gap-x-2 [&>[data-caveat]>button]:shrink-0 [&>[data-caveat]>div]:w-full [&>[data-caveat]>span]:min-w-0 [&>[data-caveat]>span]:flex-1">
+        <div data-beta-notice className="shrink-0 px-3 py-1 text-[11px] [&>[data-caveat]]:flex [&>[data-caveat]]:flex-wrap [&>[data-caveat]]:items-center [&>[data-caveat]]:gap-x-2 [&>[data-caveat]>button]:shrink-0 [&>[data-caveat]>div]:w-full [&>[data-caveat]>span]:min-w-0 [&>[data-caveat]>span]:flex-1" style={{ borderBottom: `1px solid ${C.line}` }}>
           <Caveat tone="warn" summary={
             <span className="flex min-w-0 items-center gap-2">
               <span className="min-w-0 truncate" title={BETA_ACCURACY_CLAIM}>{BETA_BANNER_SHORT}</span>

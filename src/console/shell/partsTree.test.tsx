@@ -11,7 +11,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { PartsTree } from './PartsTree';
+import { PartsTree, computeTreeHierarchy } from './PartsTree';
 import { consoleActions } from '../store';
 import { useProjectStore } from '../../state/project';
 import { useSessionStore } from '../../state/session';
@@ -253,5 +253,37 @@ describe('parts tree filter and mount repair', () => {
     renderTree();
     fireEvent.change(screen.getByLabelText('Filter parts by name'), { target: { value: 'zzz-no-such-part' } });
     expect(document.querySelector('[data-tree-filter-empty="true"]')).toBeTruthy();
+  });
+});
+
+describe('parts tree visual hierarchy', () => {
+  it('indents attached parts under their enclosing body tube or transition when filter is all', () => {
+    const comps = components();
+    const meta = computeTreeHierarchy(comps, true);
+    expect(meta).toHaveLength(comps.length);
+    // Nosecone is top-level
+    expect(meta[0]).toEqual({ depth: 0, parentId: null, isLastChild: false, hasChildren: false });
+    // Every fin set, parachute, mass item, or internal part following a tube nests at depth 1
+    const finIdx = comps.findIndex((c) => c.type === 'trapezoidfinset');
+    expect(finIdx).toBeGreaterThan(0);
+    expect(meta[finIdx].depth).toBe(1);
+    expect(meta[finIdx].parentId).not.toBeNull();
+
+    // Disabled (filtered view) flattens all rows to depth 0
+    const flat = computeTreeHierarchy(comps, false);
+    expect(flat.every((m) => m.depth === 0 && m.parentId === null)).toBe(true);
+  });
+
+  it('renders tree guides in All view and flattens them when filtered by family', () => {
+    renderTree();
+    const fin = components().find((c) => c.type === 'trapezoidfinset')!;
+    expect(row(fin.id).getAttribute('data-depth')).toBe('1');
+    expect(row(fin.id).getAttribute('aria-level')).toBe('2');
+    expect(row(fin.id).querySelector('[data-tree-guide]')).not.toBeNull();
+
+    fireEvent.click(screen.getByTitle(/Fin-set components/));
+    expect(row(fin.id).getAttribute('data-depth')).toBe('0');
+    expect(row(fin.id).getAttribute('aria-level')).toBe('1');
+    expect(row(fin.id).querySelector('[data-tree-guide]')).toBeNull();
   });
 });

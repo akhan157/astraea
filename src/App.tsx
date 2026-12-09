@@ -26,7 +26,7 @@ export function WorkingSessionNote() {
 }
 
 export const App: React.FC = () => (
-  <div className="flex flex-col h-screen w-screen overflow-hidden bg-zinc-950 text-zinc-100 relative">
+  <div className="flex flex-col h-screen w-screen overflow-hidden relative" style={{ background: C.bg, color: C.fg }}>
     <UpdateBanner />
     <BrowserPreviewBanner />
     <ImportReportBanner />

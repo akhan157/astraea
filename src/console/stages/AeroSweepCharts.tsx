@@ -191,7 +191,7 @@ export function AeroSweepCharts({
             ))}
             {hasSonic && (
               <g>
-                <line x1={sonicX} x2={sonicX} y1={PAD.t} y2={CHART_H - PAD.b} stroke="rgba(255,255,255,0.14)" strokeDasharray="3 3" />
+                <line x1={sonicX} x2={sonicX} y1={PAD.t} y2={CHART_H - PAD.b} stroke={C.lineStrong} strokeDasharray="3 3" />
                 <text x={sonicX + 3} y={PAD.t + 9} style={axisText}>M 1</text>
               </g>
             )}
@@ -236,7 +236,7 @@ export function AeroSweepCharts({
               ))}
               {hasSonic && (
                 <g>
-                  <line x1={sonicX} x2={sonicX} y1={PAD.t} y2={CHART_H - PAD.b} stroke="rgba(255,255,255,0.14)" strokeDasharray="3 3" />
+                  <line x1={sonicX} x2={sonicX} y1={PAD.t} y2={CHART_H - PAD.b} stroke={C.lineStrong} strokeDasharray="3 3" />
                   <text x={sonicX + 3} y={PAD.t + 9} style={axisText}>M 1</text>
                 </g>
               )}

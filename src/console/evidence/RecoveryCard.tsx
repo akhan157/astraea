@@ -45,7 +45,7 @@ const PROVENANCE_META: Record<DerivedProvenance, { label: string; tone: Tone }> 
 function Pill({ tone, children }: { tone: Tone; children: React.ReactNode }): React.JSX.Element {
   const color = toneColor(tone);
   return (
-    <span className="rounded px-1.5 py-px text-[9.5px] font-semibold" style={{ color, border: `1px solid ${color}55`, background: `${color}14` }}>
+    <span className="rounded px-1.5 py-px text-[9.5px] font-semibold" style={{ color, border: `1px solid color-mix(in srgb, ${color} 35%, transparent)`, background: `color-mix(in srgb, ${color} 10%, transparent)` }}>
       {children}
     </span>
   );
@@ -211,7 +211,7 @@ export function RecoveryCard(): React.JSX.Element {
         </div>
       )}
       {selectedBay?.ambiguityNote && (
-        <p role="status" className="rounded-md px-2.5 py-1.5 text-[11px]" style={{ color: C.warn, border: `1px solid ${C.warn}55`, background: `${C.warn}0d` }}>
+        <p role="status" className="rounded-md px-2.5 py-1.5 text-[11px]" style={{ color: C.warn, border: `1px solid color-mix(in srgb, ${C.warn} 35%, transparent)`, background: `color-mix(in srgb, ${C.warn} 8%, transparent)` }}>
           {selectedBay.ambiguityNote}
         </p>
       )}

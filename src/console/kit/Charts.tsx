@@ -26,20 +26,44 @@ const nearest = (arr: number[], x: number) => {
 const PAD = { l: 48, r: 14 };
 const axisText = { fontSize: 10, fontFamily: "'Geist Mono', ui-monospace, Menlo, monospace", fill: C.dim } as const;
 
+export const EVENT_COLOR: Record<FlightEvent['kind'], string> = {
+  ignition: C.s2,
+  rail_exit: C.s3,
+  burnout: C.s2,
+  max_q: C.s3,
+  apogee_drogue: C.accent,
+  main: C.s1,
+  touchdown: C.ok,
+};
+
 /* ───────────── stacked time panes ───────────── */
 
 export interface Pane { id: string; label: string; kind: Kind; values: number[]; color: string; digits?: number; note?: ReactNode; threshold?: { value: number; label: string } }
 
-export function TimeStack({ t, panes, events = [], cursor, onCursor, paneHeight = 74, tMax, highlight }: {
-  t: number[]; panes: Pane[]; events?: FlightEvent[]; cursor: number | null; onCursor: (t: number | null) => void; paneHeight?: number; tMax?: number; highlight?: [number, number];
+export function TimeStack({ t, panes, events = [], cursor, onCursor, onHover, highlightEvent = null, paneHeight = 74, tMax, highlight }: {
+  t: number[]; panes: Pane[]; events?: FlightEvent[]; cursor: number | null; onCursor: (t: number | null) => void;
+  onHover?: (t: number | null) => void; highlightEvent?: FlightEvent['kind'] | null;
+  paneHeight?: number; tMax?: number; highlight?: [number, number];
 }) {
   const units = useSessionStore((s) => s.units);
   const ref = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(720);
   const [hover, setHover] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      if (el.clientWidth > 60) setW((prev) => (Math.abs(el.clientWidth - prev) > 2 ? el.clientWidth : prev));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   const t1 = tMax ?? t[t.length - 1] ?? 1;
   const inner = Math.max(100, w - PAD.l - PAD.r);
-  const X = (x: number) => PAD.l + (x / t1) * inner;
+  const X = (x: number) => PAD.l + (x / Math.max(t1, 1e-6)) * inner;
   const tFromPx = (px: number) => Math.max(0, Math.min(t1, ((px - PAD.l) / inner) * t1));
   const shownT = hover ?? cursor;
   const idx = shownT === null ? null : nearest(t, shownT);
@@ -57,18 +81,23 @@ export function TimeStack({ t, panes, events = [], cursor, onCursor, paneHeight 
   const xt = ticks(0, t1, 8);
   const totalH = panes.length * paneHeight + 24;
 
+  const updateHover = (next: number | null) => {
+    setHover(next);
+    onHover?.(next);
+  };
+
   return (
-    <div ref={(el) => { (ref as { current: HTMLDivElement | null }).current = el; if (el && Math.abs(el.clientWidth - w) > 2) setW(el.clientWidth); }}
+    <div ref={ref}
       className="relative select-none"
-      onPointerMove={(e) => { const r = ref.current!.getBoundingClientRect(); const tt = tFromPx(e.clientX - r.left); setHover(tt); if (dragging.current) onCursor(tt); }}
-      onPointerLeave={() => setHover(null)}
-      onPointerDown={(e) => { dragging.current = true; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); const r = ref.current!.getBoundingClientRect(); onCursor(tFromPx(e.clientX - r.left)); }}
+      onPointerMove={(e) => { const r = ref.current!.getBoundingClientRect(); const tt = tFromPx(e.clientX - r.left); updateHover(tt); if (dragging.current) onCursor(tt); }}
+      onPointerLeave={() => updateHover(null)}
+      onPointerDown={(e) => { dragging.current = true; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); const r = ref.current!.getBoundingClientRect(); const tt = tFromPx(e.clientX - r.left); updateHover(tt); onCursor(tt); }}
       onPointerUp={() => { dragging.current = false; }}
       onKeyDown={(e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); onCursor(Math.max(0, Math.min(t1, (cursor ?? 0) + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 1 : 0.1)))); } }}
       tabIndex={0} role="slider" aria-label="Flight time" aria-valuemin={0} aria-valuemax={t1} aria-valuenow={cursor ?? 0}
       style={{ cursor: 'crosshair', outline: 'none' }}>
       <svg width={w} height={totalH} style={{ display: 'block' }}>
-        {highlight && <rect x={X(highlight[0])} y={0} width={Math.max(1, X(highlight[1]) - X(highlight[0]))} height={totalH - 24} fill="rgba(255,255,255,0.025)" />}
+        {highlight && highlight[1] > highlight[0] && <rect x={X(highlight[0])} y={0} width={Math.max(1, X(highlight[1]) - X(highlight[0]))} height={totalH - 24} fill={C.hover} />}
         {conv.map((p, i) => {
           const y0 = i * paneHeight + 6, h = paneHeight - 22, top = y0 + 8;
           const Y = (v: number) => top + h - ((v - p.lo) / (p.hi - p.lo)) * h;
@@ -76,7 +105,7 @@ export function TimeStack({ t, panes, events = [], cursor, onCursor, paneHeight 
           let d = '';
           for (let k = 0; k < t.length; k++) { if (t[k] > t1) break; d += `${k ? 'L' : 'M'}${X(t[k]).toFixed(1)} ${Y(p.vals[k]).toFixed(1)}`; }
           return (
-            <g key={p.id}>
+            <g key={p.id} data-pane-id={p.id}>
               {yt.map((v) => <g key={v}><line x1={PAD.l} x2={w - PAD.r} y1={Y(v)} y2={Y(v)} stroke={C.line} /><text x={PAD.l - 6} y={Y(v) + 3} textAnchor="end" style={axisText}>{v.toLocaleString('en-US', { maximumFractionDigits: 2 })}</text></g>)}
               {p.threshold && <g><line x1={PAD.l} x2={w - PAD.r} y1={Y(p.threshold.value * p.f)} y2={Y(p.threshold.value * p.f)} stroke={C.bad} strokeDasharray="4 3" strokeWidth={1} /><text x={w - PAD.r - 2} y={Y(p.threshold.value * p.f) - 3} textAnchor="end" style={{ ...axisText, fill: C.bad }}>{p.threshold.label}</text></g>}
               <path d={d} fill="none" stroke={p.color} strokeWidth={1.75} strokeLinejoin="round" />
@@ -84,14 +113,28 @@ export function TimeStack({ t, panes, events = [], cursor, onCursor, paneHeight 
             </g>
           );
         })}
-        {events.filter((e) => e.t <= t1).map((e) => (
-          <g key={e.kind}>
-            <line x1={X(e.t)} x2={X(e.t)} y1={0} y2={totalH - 24} stroke="rgba(255,255,255,0.10)" />
-          </g>
-        ))}
+        {events.filter((e) => e.t <= t1).map((e) => {
+          const emphasized = highlightEvent === e.kind || (cursor !== null && Math.abs(cursor - e.t) < t1 / 400);
+          const color = EVENT_COLOR[e.kind] ?? C.lineStrong;
+          return (
+            <g key={e.kind} data-event-marker={e.kind}>
+              <line
+                x1={X(e.t)}
+                x2={X(e.t)}
+                y1={0}
+                y2={totalH - 24}
+                stroke={emphasized ? color : C.lineStrong}
+                strokeWidth={emphasized ? 1.5 : 1}
+                strokeDasharray={emphasized ? undefined : '3 3'}
+                strokeOpacity={emphasized ? 0.95 : 0.75}
+              />
+              <circle cx={X(e.t)} cy={3} r={emphasized ? 3 : 2} fill={color} />
+            </g>
+          );
+        })}
         {xt.map((v) => <text key={v} x={X(v)} y={totalH - 8} textAnchor="middle" style={axisText}>{v}s</text>)}
         {cursor !== null && <line x1={X(cursor)} x2={X(cursor)} y1={0} y2={totalH - 24} stroke={C.accent} strokeWidth={1.25} />}
-        {hover !== null && hover !== cursor && <line x1={X(hover)} x2={X(hover)} y1={0} y2={totalH - 24} stroke="rgba(255,255,255,0.25)" />}
+        {hover !== null && hover !== cursor && <line x1={X(hover)} x2={X(hover)} y1={0} y2={totalH - 24} stroke={C.muted} strokeWidth={1} strokeDasharray="2 2" />}
         {idx !== null && conv.map((p, i) => {
           const y0 = i * paneHeight + 6, h = paneHeight - 22, top = y0 + 8;
           const Y = (v: number) => top + h - ((v - p.lo) / (p.hi - p.lo)) * h;
@@ -99,7 +142,7 @@ export function TimeStack({ t, panes, events = [], cursor, onCursor, paneHeight 
         })}
       </svg>
       {idx !== null && (
-        <div className="pointer-events-none absolute top-1 rounded px-2 py-1.5 text-[11px] shadow-lg" style={{ left: Math.min(X(t[idx]) + 10, w - 170), background: C.raised, border: `1px solid ${C.lineStrong}` }}>
+        <div data-time-stack-tooltip="true" className="pointer-events-none absolute top-1 rounded px-2 py-1.5 text-[11px] shadow-lg" style={{ left: Math.max(PAD.l + 4, Math.min(X(t[idx]) + 10, w - 184)), background: C.raised, border: `1px solid ${C.lineStrong}` }}>
           <div className="mb-0.5 font-geist-mono" style={{ color: C.muted }}>t = {t[idx].toFixed(2)} s</div>
           {conv.map((p) => (
             <div key={p.id} className="flex items-center gap-2 font-geist-mono tnum">
@@ -113,74 +156,47 @@ export function TimeStack({ t, panes, events = [], cursor, onCursor, paneHeight 
   );
 }
 
-/* ───────────── events strip (sits above a TimeStack, same x scale) ───────────── */
+/* ───────────── events strip (non-overlapping inline chips synced with TimeStack markers) ───────────── */
 
-/* Conservative text estimate for a 10.5px Geist label; overestimates slightly
- * so placement never relies on a glyph being narrower than predicted. */
-const LABEL_CHAR_W = 6.8;
-const LABEL_PAD = 14;
-const LABEL_GAP = 3;
-const LABEL_ROW_H = 18;
-const MAX_LABEL_ROWS = 3;
-/** Label placement order: the events that define the flight win the space. */
-const LABEL_PRIORITY: readonly FlightEvent['kind'][] = ['apogee_drogue', 'burnout', 'main', 'touchdown', 'rail_exit', 'ignition', 'max_q'];
-
-export function EventStrip({ events, tMax, cursor, onPick, width }: { events: FlightEvent[]; tMax: number; cursor: number | null; onPick: (t: number) => void; width: number }) {
-  const [w, setW] = useState(width);
-  const inner = Math.max(100, w - PAD.l - PAD.r);
-  const X = (x: number) => PAD.l + (x / tMax) * inner;
-  const shown = events.filter((e) => e.t <= tMax);
-  // Place labels in priority order (flight-defining events first). Each label
-  // takes the first row with a free slot that still covers its event time,
-  // sliding up to its own width; labels that fit nowhere become a tick with
-  // the text in the tooltip and accessible name, never an overlapping box.
-  const rows: Array<Array<[number, number]>> = Array.from({ length: MAX_LABEL_ROWS }, () => []);
-  const placed: { e: FlightEvent; left: number; row: number }[] = [];
-  const ticks: FlightEvent[] = [];
-  const byPriority = [...shown].sort((a, b) => LABEL_PRIORITY.indexOf(a.kind) - LABEL_PRIORITY.indexOf(b.kind));
-  for (const e of byPriority) {
-    const label = `${e.label} ${e.t.toFixed(1)}s`;
-    const width = Math.min(w, Math.ceil(label.length * LABEL_CHAR_W) + LABEL_PAD);
-    const x = X(e.t);
-    const lo = Math.max(0, x - width), hi = Math.min(w - width, x);
-    const ideal = Math.max(lo, Math.min(hi, x - width / 2));
-    let slot: { left: number; row: number } | null = null;
-    for (let r = 0; r < MAX_LABEL_ROWS && slot === null; r++) {
-      const candidates = [ideal, ...rows[r].flatMap(([a, b]) => [b + LABEL_GAP, a - LABEL_GAP - width])]
-        .filter((left) => left >= lo && left <= hi)
-        .sort((p, q) => Math.abs(p - ideal) - Math.abs(q - ideal));
-      const left = candidates.find((c) => rows[r].every(([a, b]) => c + width + LABEL_GAP <= a || c >= b + LABEL_GAP));
-      if (left !== undefined) slot = { left, row: r };
-    }
-    if (slot === null) ticks.push(e);
-    else { placed.push({ e, ...slot }); rows[slot.row].push([slot.left, slot.left + width]); }
-  }
-  const labelRows = rows.reduce((n, row, i) => (row.length ? i + 1 : n), 0);
-  const tickRow = labelRows;
-  const height = Math.max(20, labelRows * LABEL_ROW_H + (ticks.length ? 14 : 2));
+export function EventStrip({ events, tMax, cursor, onPick, onHoverEvent }: {
+  events: FlightEvent[]; tMax: number; cursor: number | null; onPick: (t: number) => void;
+  width?: number; onHoverEvent?: (kind: FlightEvent['kind'] | null) => void;
+}) {
+  const shown = useMemo(
+    () => [...events].filter((e) => e.t <= tMax).sort((a, b) => a.t - b.t),
+    [events, tMax],
+  );
+  if (shown.length === 0) return null;
   return (
     <div
-      ref={(el) => { if (el && el.clientWidth > 0 && Math.abs(el.clientWidth - w) > 2) setW(el.clientWidth); }}
-      className="relative" style={{ width: '100%', height }}
+      role="group"
+      aria-label="Flight events"
+      data-event-strip="inline"
+      className="flex flex-wrap items-center gap-1.5 px-3 py-1"
     >
-      {placed.map(({ e, left, row }) => {
+      {shown.map((e) => {
         const active = cursor !== null && Math.abs(cursor - e.t) < tMax / 400;
+        const dotColor = EVENT_COLOR[e.kind] ?? C.muted;
         return (
-          <button key={e.kind} onClick={() => onPick(e.t)} className="absolute rounded px-1.5 py-[1px] text-[10.5px] leading-none whitespace-nowrap hover:bg-white/5"
-            style={{ left, top: row * LABEL_ROW_H + 1, color: active ? C.accent : C.muted, border: `1px solid ${active ? 'rgba(110,231,247,.5)' : C.line}`, background: C.panel }}
-            title={`${e.label} · t = ${e.t.toFixed(2)} s`}>
-            {e.label} <span className="font-geist-mono" style={{ color: C.dim }}>{e.t.toFixed(1)}s</span>
-          </button>
-        );
-      })}
-      {ticks.map((e) => {
-        const active = cursor !== null && Math.abs(cursor - e.t) < tMax / 400;
-        return (
-          <button key={e.kind} onClick={() => onPick(e.t)} aria-label={`${e.label} · t = ${e.t.toFixed(2)} s`}
+          <button
+            key={e.kind}
+            type="button"
+            onClick={() => onPick(e.t)}
+            onPointerEnter={() => onHoverEvent?.(e.kind)}
+            onPointerLeave={() => onHoverEvent?.(null)}
+            onFocus={() => onHoverEvent?.(e.kind)}
+            onBlur={() => onHoverEvent?.(null)}
+            className="inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 text-[10.5px] leading-tight whitespace-nowrap hover:bg-white/5"
+            style={{
+              color: active ? C.fg : C.muted,
+              border: `1px solid ${active ? C.accent : C.line}`,
+              background: active ? `color-mix(in srgb, ${C.accent} 10%, ${C.panel})` : C.sunken,
+            }}
             title={`${e.label} · t = ${e.t.toFixed(2)} s`}
-            className="absolute flex h-3 w-2 items-end justify-center rounded-sm hover:bg-white/10"
-            style={{ left: X(e.t) - 4, top: tickRow * LABEL_ROW_H + 1 }}>
-            <span className="block h-2 w-[2px] rounded-full" style={{ background: active ? C.accent : C.lineStrong }} />
+          >
+            <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: dotColor }} />
+            <span>{e.label}</span>
+            <span className="font-geist-mono tnum" style={{ color: C.dim }}>{e.t.toFixed(1)}s</span>
           </button>
         );
       })}
@@ -269,7 +285,7 @@ export function LandingScatter({ landings, mean, rings, boundaryM }: { landings:
 
 export function ShareBar({ pct, color = C.s1, max = 100 }: { pct: number; color?: string; max?: number }) {
   return (
-    <span className="relative block h-[6px] w-full overflow-hidden rounded-full" style={{ background: 'rgba(255,255,255,0.05)' }}>
+    <span className="relative block h-[6px] w-full overflow-hidden rounded-full" style={{ background: C.hover }}>
       <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.max(0, Math.min(100, (Math.abs(pct) / max) * 100))}%`, background: color }} />
     </span>
   );

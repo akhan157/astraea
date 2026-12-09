@@ -54,7 +54,7 @@ export const GATE_ICON: Record<GateStatus, { I: typeof CheckCircle2; c: string; 
 /** A status word in its colour, so colour is never the only signal. */
 export function GateStatusText({ status }: { status: GateStatus }) {
   const { c, t } = GATE_ICON[status];
-  return <span data-gate-status={status} className="shrink-0 rounded px-1.5 py-px text-[10.5px] font-medium" style={{ color: c, border: `1px solid ${c}55` }}>{t}</span>;
+  return <span data-gate-status={status} className="shrink-0 rounded px-1.5 py-px text-[10.5px] font-medium" style={{ color: c, border: `1px solid color-mix(in srgb, ${c} 35%, transparent)` }}>{t}</span>;
 }
 /**
  * A gate's reason. Only a passing (or not-applicable) gate folds to one

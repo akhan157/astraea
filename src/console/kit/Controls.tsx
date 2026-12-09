@@ -67,7 +67,7 @@ export function Checkbox({ checked, onChange, ariaLabel, children, className, di
           aria-hidden="true"
           className="pointer-events-none grid h-3.5 w-3.5 place-items-center rounded-[3px] border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-con-accent peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-con-panel"
           style={checked
-            ? { borderColor: C.accent, background: C.accent, color: '#06222A' }
+            ? { borderColor: C.accent, background: C.accent, color: C.accentFg }
             : { borderColor: invalid ? C.bad : C.lineStrong, background: C.sunken }}
         >
           {checked && <Check size={10} strokeWidth={3} />}
@@ -129,7 +129,7 @@ export function Range({ value, min, max, step, onChange, ariaLabel, className, d
       <span
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 h-1.5 rounded-full"
-        style={{ background: `linear-gradient(to right, ${C.accent} 0 ${pct}%, rgba(255,255,255,0.12) ${pct}% 100%)` }}
+        style={{ background: `linear-gradient(to right, ${C.accent} 0 ${pct}%, ${C.lineStrong} ${pct}% 100%)` }}
       />
       <span
         aria-hidden="true"

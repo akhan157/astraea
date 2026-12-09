@@ -8,7 +8,8 @@
  * inputs parse; "Apply" and "Remove" are one undoable step each. The run's
  * model manifest names the air-brake model that flew.
  */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { AlertCircle, CheckCircle2, Sparkles } from 'lucide-react';
 import type { Airbrakes } from '../../core/types';
 import { useProjectStore } from '../../state/project';
 import { usePreviewDesign } from '../hooks';
@@ -18,6 +19,29 @@ import { Button } from '../kit/Fields';
 const AREA = 'w-full rounded px-2 py-1 font-geist-mono text-[12px] outline-none';
 const FIELD = 'w-[96px] rounded px-2 py-1 font-geist-mono text-[12.5px] outline-none';
 const STYLE = { background: C.sunken, border: `1px solid ${C.line}`, color: C.fg } as const;
+
+/** Realistic starter subsonic/transonic drag-brake table (3 deployment levels × 4 Mach values). */
+export const EXAMPLE_AIRBRAKES_PRESET = {
+  areaCm2: '32',
+  table: [
+    '0, 0.1, 0.00',
+    '0, 0.5, 0.00',
+    '0, 0.85, 0.00',
+    '0, 1.1, 0.00',
+    '0.5, 0.1, 0.55',
+    '0.5, 0.5, 0.60',
+    '0.5, 0.85, 0.72',
+    '0.5, 1.1, 0.80',
+    '1, 0.1, 1.15',
+    '1, 0.5, 1.22',
+    '1, 0.85, 1.42',
+    '1, 1.1, 1.55',
+  ].join('\n'),
+  schedule: '3.5, 0\n4.0, 1\n11.0, 1\n12.0, 0',
+  target: '1500',
+  band: '75',
+  override: false,
+} as const;
 
 const rows = (text: string, width: number, what: string): number[][] => {
   const out = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
@@ -72,6 +96,30 @@ export function AirbrakesPanel() {
   const [override, setOverride] = useState(current?.overrideAirframeDrag === true);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const hasAnyInput = areaCm2.trim() !== '' || table.trim() !== '' || (mode === 'schedule' ? schedule.trim() !== '' : target.trim() !== '');
+  const validation = useMemo<{ ok: true; summary: string } | { ok: false; error: string } | null>(() => {
+    if (!hasAnyInput) return null;
+    try {
+      const parsed = parseAirbrakes({ areaCm2, table, mode, schedule, target, band, override });
+      return {
+        ok: true,
+        summary: `Valid table: ${parsed.levels.length} levels × ${parsed.machs.length} Mach values · ${mode === 'schedule' ? `${parsed.schedule?.length ?? 0} schedule points` : `target ${parsed.targetApogeeM} m AGL`}`,
+      };
+    } catch (err) {
+      return { ok: false, error: (err as Error).message };
+    }
+  }, [hasAnyInput, areaCm2, table, mode, schedule, target, band, override]);
+
+  const loadExample = () => {
+    setArea(EXAMPLE_AIRBRAKES_PRESET.areaCm2);
+    setTable(EXAMPLE_AIRBRAKES_PRESET.table);
+    setSchedule(EXAMPLE_AIRBRAKES_PRESET.schedule);
+    setTarget(EXAMPLE_AIRBRAKES_PRESET.target);
+    setBand(EXAMPLE_AIRBRAKES_PRESET.band);
+    setOverride(EXAMPLE_AIRBRAKES_PRESET.override);
+    setMessage({ ok: true, text: 'Loaded example subsonic/transonic drag-brake table (3 levels × 4 Mach). Review values and click Apply.' });
+  };
+
   const apply = () => {
     try {
       const ab = parseAirbrakes({ areaCm2, table, mode, schedule, target, band, override });
@@ -91,10 +139,16 @@ export function AirbrakesPanel() {
 
   return (
     <div className="flex flex-col gap-2 p-4 text-[12px]" data-testid="airbrakes-panel" style={{ color: C.fg }}>
-      <p style={{ color: C.muted }}>
-        Drag added while the brakes are out: CD at each deployment level (0 closed, 1 fully open) and Mach, on the
-        reference area below. Never applied under a parachute.
-      </p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <p className="min-w-0 flex-1" style={{ color: C.muted }}>
+          Drag added while the brakes are out: CD at each deployment level (0 closed, 1 fully open) and Mach, on the
+          reference area below. Never applied under a parachute.
+        </p>
+        <Button small onClick={loadExample} title="Populate a realistic subsonic/transonic starter drag-brake table and schedule">
+          <Sparkles size={11} aria-hidden="true" />
+          Load example table
+        </Button>
+      </div>
       <label className="flex items-center gap-2">Reference area (cm²)
         <input className={FIELD} style={STYLE} value={areaCm2} onChange={(e) => setArea(e.target.value)} aria-label="Air-brake reference area" />
       </label>
@@ -123,11 +177,34 @@ export function AirbrakesPanel() {
           </label>
         </div>
       )}
+      {validation && (
+        <div
+          data-testid="airbrakes-validation"
+          role={validation.ok ? 'status' : 'alert'}
+          className="flex items-start gap-2 rounded-md px-2.5 py-1.5 text-[11.5px]"
+          style={validation.ok
+            ? { color: C.ok, border: `1px solid color-mix(in srgb, ${C.ok} 35%, transparent)`, background: `color-mix(in srgb, ${C.ok} 8%, transparent)` }
+            : { color: C.bad, border: `1px solid color-mix(in srgb, ${C.bad} 35%, transparent)`, background: `color-mix(in srgb, ${C.bad} 8%, transparent)` }}
+        >
+          {validation.ok ? <CheckCircle2 size={13} className="mt-0.5 shrink-0" aria-hidden="true" /> : <AlertCircle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />}
+          <span>{validation.ok ? validation.summary : validation.error}</span>
+        </div>
+      )}
       <div className="flex gap-2">
         <Button onClick={apply} primary>Apply</Button>
         {current && <Button onClick={remove}>Remove air brakes</Button>}
       </div>
-      {message && <p data-testid="airbrakes-message" style={{ color: message.ok ? C.muted : C.bad }}>{message.text}</p>}
+      {message && (
+        <p
+          data-testid="airbrakes-message"
+          className="rounded-md px-2.5 py-1.5 text-[11.5px]"
+          style={message.ok
+            ? { color: C.muted, border: `1px solid ${C.line}`, background: C.sunken }
+            : { color: C.bad, border: `1px solid color-mix(in srgb, ${C.bad} 35%, transparent)`, background: `color-mix(in srgb, ${C.bad} 8%, transparent)` }}
+        >
+          {message.text}
+        </p>
+      )}
     </div>
   );
 }

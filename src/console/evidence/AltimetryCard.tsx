@@ -4,10 +4,11 @@
  * and show sample count + apogee with the log's provenance. Each successful
  * import is reported upward so the calibration card works from the same bytes.
  */
-import { useRef, useState, type JSX } from 'react';
+import { useRef, useState, type DragEvent, type JSX } from 'react';
 import { useProjectStore } from '../../state/project';
-import { Activity, ClipboardPaste } from 'lucide-react';
+import { Activity, ClipboardPaste, Upload } from 'lucide-react';
 import { parseTrajectoryCsv, resample, type AltitudeSample, type LogUnitOverrides, type TrajectoryParse, type TrajectorySample } from '../../evidence/altimetry';
+import { gpsAltitudeSeries, gpsToEnu, parseGpxTrack } from '../../evidence/gpsTrack';
 import { buildLogProvenance, UNAVAILABLE_HASH, type LogProvenance } from '../../evidence/logProvenance';
 import { C } from '../kit/theme';
 import { Button } from '../kit/Fields';
@@ -35,10 +36,33 @@ function ProjectAltimetryCard(): JSX.Element {
   const [resampled, setResampled] = useState<AltitudeSample[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [unitOverrides, setUnitOverrides] = useState<LogUnitOverrides>(remembered?.unitOverrides ?? {});
+  const [draggingOver, setDraggingOver] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   // The picked file's own bytes while the text still is that file; null once the text is pasted or edited.
   const fileBytes = useRef<Uint8Array | null>(remembered !== null && remembered.sourceName !== null ? remembered.log.originalBytes : null);
   const parseSeq = useRef(0);
   const csvDirty = csvTextDirty && parsed !== null;
+
+  /** Parse either an altimeter CSV or a GPX track XML document. */
+  const parseInput = (text: string, fileName: string | null): { result: TrajectoryParse; ledgerKind: 'altimeter-csv' | 'gps-gpx' } => {
+    const trimmed = text.trim();
+    const isGpx = (fileName !== null && /\.gpx$/i.test(fileName)) || trimmed.startsWith('<');
+    if (isGpx) {
+      const fixes = parseGpxTrack(trimmed);
+      const { enu } = gpsToEnu(fixes);
+      const samples = gpsAltitudeSeries(enu).map((s) => ({ timeS: s.timeS, altitudeM: s.altitudeM }));
+      return {
+        ledgerKind: 'gps-gpx',
+        result: {
+          samples,
+          hasVelocity: false,
+          timeUnit: { unit: 's', basis: 'header' },
+          altitudeUnit: { unit: 'm', basis: 'header' },
+        },
+      };
+    }
+    return { ledgerKind: 'altimeter-csv', result: parseTrajectoryCsv(text, unitOverrides) };
+  };
 
   /** Parse `text`, then record its provenance; a newer import wins over a slow checksum. */
   const ingest = async (
@@ -46,6 +70,7 @@ function ProjectAltimetryCard(): JSX.Element {
     fileName: string | null,
     seq: number,
     result: TrajectoryParse,
+    ledgerKind: 'altimeter-csv' | 'gps-gpx' = 'altimeter-csv',
   ): Promise<void> => {
     const epoch = useProjectStore.getState().projectEpoch;
     const { samples, hasVelocity, ...units } = result;
@@ -64,7 +89,7 @@ function ProjectAltimetryCard(): JSX.Element {
       sourceName: fileName,
       unitOverrides,
     });
-    await recordEvidence(text, 'altimeter-csv', fileName, samples.length, units, originalBytes);
+    await recordEvidence(text, ledgerKind, fileName, samples.length, units, originalBytes);
   };
 
   const handleParse = async () => {
@@ -72,7 +97,8 @@ function ProjectAltimetryCard(): JSX.Element {
     setCsvTextDirty(false);
     try {
       // Parsed before the first await, so a bad paste reports its error in the same turn.
-      await ingest(csvText, sourceName, seq, parseTrajectoryCsv(csvText, unitOverrides));
+      const { result, ledgerKind } = parseInput(csvText, sourceName);
+      await ingest(csvText, sourceName, seq, result, ledgerKind);
     } catch (err) {
       // A failed parse keeps the last successful import on screen, labeled
       // separately — a bad paste must never wipe prior evidence.
@@ -88,15 +114,35 @@ function ProjectAltimetryCard(): JSX.Element {
     // A newer paste/import or project replacement wins over the file read.
     if (parseSeq.current !== seq || useProjectStore.getState().projectEpoch !== epoch) return;
     try {
-      const result = parseTrajectoryCsv(text, unitOverrides); // a rejected file throws before any state moves
+      const { result, ledgerKind } = parseInput(text, file.name); // a rejected file throws before any state moves
       fileBytes.current = bytes;
       setCsvText(text);
       setCsvTextDirty(false);
       setSourceName(file.name);
-      await ingest(text, file.name, seq, result);
+      await ingest(text, file.name, seq, result, ledgerKind);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
+  };
+
+  const onDropzoneDragOver = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDraggingOver(true);
+  };
+
+  const onDropzoneDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDraggingOver(false);
+  };
+
+  const onDropzoneDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDraggingOver(false);
+    const dropped = e.dataTransfer?.files?.[0];
+    if (dropped !== undefined) void handleFile(dropped);
   };
 
   const handleResample = () => {
@@ -131,6 +177,42 @@ function ProjectAltimetryCard(): JSX.Element {
       kicker="Import a flight log · parse · resample onto a uniform time grid"
       icon={<Activity className="h-4 w-4" />}
     >
+      <div
+        role="button"
+        tabIndex={0}
+        data-altimetry-dropzone="true"
+        data-dragging={draggingOver ? 'true' : undefined}
+        aria-label="Drop altimeter CSV or GPX file, or click to choose a file"
+        onClick={() => fileInputRef.current?.click()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            fileInputRef.current?.click();
+          }
+        }}
+        onDragEnter={onDropzoneDragOver}
+        onDragOver={onDropzoneDragOver}
+        onDragLeave={onDropzoneDragLeave}
+        onDrop={onDropzoneDrop}
+        className="flex cursor-pointer items-center gap-3 rounded-md px-3 py-2.5 text-[11.5px] transition-colors"
+        style={{
+          border: `1.5px dashed ${draggingOver ? C.accent : C.lineStrong}`,
+          background: draggingOver ? `color-mix(in srgb, ${C.accent} 10%, ${C.sunken})` : C.sunken,
+          color: C.fg,
+        }}
+      >
+        <Upload size={16} color={draggingOver ? C.accent : C.muted} className="shrink-0" aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <div className="font-medium">
+            {draggingOver ? 'Release to import flight log' : 'Drop an altimeter CSV or GPX track here, or click to browse'}
+          </div>
+          <div className="text-[11px]" style={{ color: C.dim }}>
+            Accepts .csv, .gpx, .txt, .log (or paste CSV/GPX text below)
+            {sourceName ? ` · Loaded: ${sourceName}` : ''}
+          </div>
+        </div>
+      </div>
+
       <textarea
         value={csvText}
         onChange={(e) => {
@@ -210,8 +292,9 @@ function ProjectAltimetryCard(): JSX.Element {
         <label className="inline-flex cursor-pointer items-center gap-1.5 rounded px-2 py-0.5 text-[11.5px] font-medium hover:bg-white/5" style={{ border: `1px solid ${C.line}` }}>
           Import file
           <input
+            ref={fileInputRef}
             type="file"
-            accept=".csv,.txt,.log,text/csv,text/plain"
+            accept=".csv,.gpx,.txt,.log,text/csv,text/plain,application/gpx+xml,application/xml,text/xml"
             aria-label="Flight log file"
             className="hidden"
             onChange={(e) => {
