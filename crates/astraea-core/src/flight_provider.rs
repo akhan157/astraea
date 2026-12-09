@@ -200,6 +200,7 @@ impl CandidateOptions {
             wind_speed_surface: Some(environment.wind_speed_surface_mps),
             wind_azimuth_deg: Some(environment.wind_azimuth_deg),
             main_deploy_altitude_agl: Some(self.main_deploy_altitude_agl_m),
+            drogue_deploy_delay_s: None,
             time_step: Some(self.time_step_s),
             fin_cant_angle_deg: Some(0.0),
             drag_cd_scale: None,
@@ -2424,7 +2425,7 @@ mod tests {
         let legacy_options = SixDofOptions {
             rail_length: Some(1.0), rail_elevation_deg: Some(90.0), rail_azimuth_deg: Some(0.0),
             launch_altitude_asl: None, wind_speed_surface: Some(0.0), wind_azimuth_deg: Some(90.0),
-            main_deploy_altitude_agl: Some(250.0), time_step: None, fin_cant_angle_deg: None,
+            main_deploy_altitude_agl: Some(250.0), drogue_deploy_delay_s: None, time_step: None, fin_cant_angle_deg: None,
             drag_cd_scale: None, launch_site_temperature_c: None, nozzle_exit_diameter: None, atmosphere_table: None, wind_table: None, wind_speed_scale: None,
             record_telemetry: false, record_moment_arm_history: false,
         };

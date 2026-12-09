@@ -340,6 +340,8 @@ pub struct FlightOptionsDto {
     pub wind_azimuth_deg: Option<f64>,
     #[serde(rename = "mainDeployAltitudeAGL")]
     pub main_deploy_altitude_agl: Option<f64>,
+    /// Delay between physical apogee and drogue parachute deployment, s (default 0).
+    pub drogue_deploy_delay_s: Option<f64>,
     pub time_step: Option<f64>,
     pub fin_cant_angle_deg: Option<f64>,
     /// Airframe axial-drag multiplier (default 1.0). Positive finite when present.
@@ -393,6 +395,7 @@ pub struct SigmasDto {
     pub dry_mass_pct_sigma: Option<f64>,
     pub chute_cd_pct_sigma: Option<f64>,
     pub main_deploy_alt_sigma_m: Option<f64>,
+    pub drogue_delay_sigma_s: Option<f64>,
 }
 
 /// One absolute run range of a `per-run-v2` ensemble (S5 background host).
@@ -2686,6 +2689,7 @@ mod dto_tests {
             wind_speed_surface: Some(0.0),
             wind_azimuth_deg: Some(90.0),
             main_deploy_altitude_agl: Some(250.0),
+            drogue_deploy_delay_s: None,
             time_step: None,
             fin_cant_angle_deg: None,
             drag_cd_scale: None,

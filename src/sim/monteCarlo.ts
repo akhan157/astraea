@@ -69,6 +69,8 @@ export interface PerturbationSigmas {
   dryMassPctSigma?: number;
   chuteCdPctSigma?: number;
   mainDeployAltSigmaM?: number;
+  /** 1σ drogue deployment delay after physical apogee, s (clamped >= 0). */
+  drogueDelaySigmaS?: number;
 }
 
 /** Symmetric 2x2 covariance matrix of the landing cloud (East, North). */

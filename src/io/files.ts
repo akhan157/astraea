@@ -532,6 +532,7 @@ const SAVE_TYPES: Record<string, Omit<SaveType, 'extensions'>> = {
   stl: { description: 'STL mesh', mime: 'model/stl' },
   svg: { description: 'SVG drawing', mime: 'image/svg+xml' },
   png: { description: 'PNG image', mime: 'image/png' },
+  csv: { description: 'CSV table', mime: 'text/csv' },
   kml: { description: 'KML flight track', mime: 'application/vnd.google-earth.kml+xml' },
 };
 

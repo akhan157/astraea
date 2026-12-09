@@ -59,6 +59,13 @@ export interface McEnsembleInput {
   windAzimuthDegSigma: number;
   railAngleDegSigma: number;
   impulsePctSigma: number;
+  /** Optional engineering dispersions; absent keeps pre-existing mcKey hashes unchanged. */
+  windSpeedPctSigma?: number;
+  dragPctSigma?: number;
+  dryMassPctSigma?: number;
+  chuteCdPctSigma?: number;
+  mainDeployAltSigmaM?: number;
+  drogueDelaySigmaS?: number;
   /** Complete captured wind dependency; empty sounding = manual table drive. */
   wind: {
     probeAltitudeM: number;
@@ -601,6 +608,12 @@ export function snapshotCase(resolved: ResolvedCase): RunSnapshot {
               windAzimuthDegSigma: ensemble.windAzimuthDegSigma,
               railAngleDegSigma: ensemble.railAngleDegSigma,
               impulsePctSigma: ensemble.impulsePctSigma,
+              windSpeedPctSigma: ensemble.windSpeedPctSigma,
+              dragPctSigma: ensemble.dragPctSigma,
+              dryMassPctSigma: ensemble.dryMassPctSigma,
+              chuteCdPctSigma: ensemble.chuteCdPctSigma,
+              mainDeployAltSigmaM: ensemble.mainDeployAltSigmaM,
+              drogueDelaySigmaS: ensemble.drogueDelaySigmaS,
             }),
           ),
           mcCanonical,

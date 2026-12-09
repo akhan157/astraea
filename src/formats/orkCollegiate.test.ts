@@ -253,3 +253,52 @@ describe('second independent review fixes (DeepSeek V4.1 Flash, 2026-12-05)', ()
     expect((await aggregateMassOf(again.vehicle)).totalMass).toBeCloseTo((await aggregateMassOf(vehicle)).totalMass, 6);
   });
 });
+
+describe('fin root fillets and cant handling (1.0 adoption)', () => {
+  it('accepts collegiate .ork files with <filletradius> on trapezoidal and freeform fins with an explicit disclosed loss note', async () => {
+    const trapXml = COLLEGIATE_ORK_XML.replace(
+      '<crosssection>square</crosssection>',
+      '<crosssection>square</crosssection><filletradius>0.008</filletradius>',
+    );
+    const trapFile = new File([(await orkBytes(trapXml)) as Uint8Array<ArrayBuffer>], 'fillets-trap.ork');
+    const trapImported = await importVehicleFile(trapFile);
+    expect(trapImported.vehicle.components.some((c) => c.type === 'trapezoidfinset' && c.name === 'Fins')).toBe(true);
+    expect(trapImported.warnings.join(' ')).toMatch(/Fin root fillets on “Fins” \(radius 8\.0 mm\) are not modelled/);
+
+    const freeformXml = COLLEGIATE_ORK_XML.replace(
+      /<trapezoidfinset>[\s\S]*?<\/trapezoidfinset>/,
+      `<freeformfinset><name>Clipped Fins</name><fincount>4</fincount><thickness>0.004</thickness><crosssection>rounded</crosssection>
+        <filletradius>0.006</filletradius><axialoffset method="absolute">1.55</axialoffset>
+        <material type="bulk" density="1850.0">Fiberglass</material>
+        <finpoints><point x="0" y="0"/><point x="0.15" y="0.12"/><point x="0.23" y="0.12"/><point x="0.25" y="0"/></finpoints>
+      </freeformfinset>`,
+    );
+    const { vehicle, losses } = await parseOrkFileWithReport(await orkBytes(freeformXml));
+    expect(vehicle.components.some((c) => c.type === 'freeformfinset' && c.name === 'Clipped Fins')).toBe(true);
+    expect(losses.defaulted.join(' ')).toMatch(/Fin root fillets on “Clipped Fins” \(radius 6\.0 mm\) are not modelled/);
+
+    // Zero fillet radius produces no fillet warning.
+    const zeroXml = COLLEGIATE_ORK_XML.replace(
+      '<crosssection>square</crosssection>',
+      '<crosssection>square</crosssection><filletradius>0.0</filletradius>',
+    );
+    const zero = await parseOrkFileWithReport(await orkBytes(zeroXml));
+    expect(zero.losses.defaulted.join(' ')).not.toMatch(/fillet/i);
+  });
+
+  it('keeps nonzero fin <cant> fail-closed rather than silently flying spin-stabilized fins uncanted', async () => {
+    const cantTrapXml = COLLEGIATE_ORK_XML.replace(
+      '<crosssection>square</crosssection>',
+      '<crosssection>square</crosssection><cant>2.0</cant>',
+    );
+    await expect(parseOrkFileWithReport(await orkBytes(cantTrapXml))).rejects.toThrow(/is canted; import refused/);
+
+    const cantFreeformXml = COLLEGIATE_ORK_XML.replace(
+      /<trapezoidfinset>[\s\S]*?<\/trapezoidfinset>/,
+      `<freeformfinset><name>Spin Fins</name><fincount>3</fincount><thickness>0.003</thickness><cant>1.5</cant>
+        <finpoints><point x="0" y="0"/><point x="0.08" y="0.06"/><point x="0.12" y="0"/></finpoints>
+      </freeformfinset>`,
+    );
+    await expect(parseOrkFileWithReport(await orkBytes(cantFreeformXml))).rejects.toThrow(/is canted; import refused/);
+  });
+});

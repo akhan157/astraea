@@ -52,6 +52,7 @@ fn core_options(o: &FlightOptionsDto) -> SixDofOptions {
         wind_speed_surface: o.wind_speed_surface,
         wind_azimuth_deg: o.wind_azimuth_deg,
         main_deploy_altitude_agl: o.main_deploy_altitude_agl,
+        drogue_deploy_delay_s: o.drogue_deploy_delay_s,
         time_step: o.time_step,
         fin_cant_angle_deg: o.fin_cant_angle_deg,
         drag_cd_scale: o.drag_cd_scale,

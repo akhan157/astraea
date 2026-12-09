@@ -38,10 +38,11 @@ export interface EnsembleSettings {
   dryMassPctSigma?: number;
   chuteCdPctSigma?: number;
   mainDeployAltSigmaM?: number;
+  drogueDelaySigmaS?: number;
 }
 
 /** The optional engineering dispersion keys, in engine draw order. */
-export const ENGINEERING_SIGMA_KEYS = ['windSpeedPctSigma', 'dragPctSigma', 'dryMassPctSigma', 'chuteCdPctSigma', 'mainDeployAltSigmaM'] as const;
+export const ENGINEERING_SIGMA_KEYS = ['windSpeedPctSigma', 'dragPctSigma', 'dryMassPctSigma', 'chuteCdPctSigma', 'mainDeployAltSigmaM', 'drogueDelaySigmaS'] as const;
 export type EngineeringSigmaKey = (typeof ENGINEERING_SIGMA_KEYS)[number];
 
 /**
@@ -54,6 +55,7 @@ export const RECOMMENDED_ENGINEERING_SIGMAS: Readonly<Record<EngineeringSigmaKey
   dryMassPctSigma: { value: 2, why: 'As-built dry mass uncertainty when the vehicle is weighed; use more if it is estimated.' },
   chuteCdPctSigma: { value: 10, why: 'Manufacturer parachute Cd ratings commonly vary ±10 % with packing, shroud length and swing.' },
   mainDeployAltSigmaM: { value: 15, why: 'Barometric altimeter deployment altitude scatter (sensor + vent lag), about ±15 m.' },
+  drogueDelaySigmaS: { value: 1, why: 'Apogee detection and ejection charge delay scatter after apogee (clamped ≥ 0 s), typically ~1 s.' },
 };
 
 /** Aero screening limits: criteria the UI evaluates, never the solver. */
@@ -275,13 +277,18 @@ export function toMcEnsembleInput(
   ensemble: EnsembleSettings,
   wind: McEnsembleInput['wind'],
 ): McEnsembleInput {
-  return {
+  const out: McEnsembleInput = {
     nRuns: ensemble.nRuns,
     windAzimuthDegSigma: ensemble.windAzimuthDegSigma,
     railAngleDegSigma: ensemble.railAngleDegSigma,
     impulsePctSigma: ensemble.impulsePctSigma,
     wind,
   };
+  for (const key of ENGINEERING_SIGMA_KEYS) {
+    const v = ensemble[key];
+    if (v !== undefined && v > 0) out[key] = v;
+  }
+  return out;
 }
 
 function strictObject(value: unknown, path: string): Record<string, unknown> {

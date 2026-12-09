@@ -15,8 +15,16 @@ import { backPressureNozzleActive, effectiveFlightDragSource, nozzleInFlightDoma
 import { useProjectStore } from '../../state/project';
 import { useSessionStore } from '../../state/session';
 import { AeroModelProvenanceButton } from '../evidence/AeroModelProvenance';
+import { saveProjectTo } from '../../io/files';
+import {
+  aeroSweepCsvFilename,
+  formatAeroSweepCsv,
+  summaryMachRows,
+  type AeroSweepPoint,
+} from './aeroSweep';
+import { AeroSweepCharts } from './AeroSweepCharts';
 
-interface CoefficientRow { mach: number; off: number; on: number; cp: number }
+type CoefficientRow = AeroSweepPoint;
 
 /** The current hybrid: built-up method plus the legacy drag override. */
 const BETA_SELECTION: AeroModelSelection = Object.freeze({
@@ -39,8 +47,15 @@ export function AeroControls() {
   const candidateSelected = useWS((s) => isCandidateFlightModel(resolveFlightModel(s.design.flightModel)));
   const stability = useStabilityOf(vehicle, aeroModel);
   const cpSupported = stability.breakdown !== null && Number.isFinite(stability.breakdown.cp.value);
-  const [preview, setPreview] = useState<{ vehicle: typeof vehicle; rows: CoefficientRow[]; reason: string; breakdownUnavailable: boolean } | null>(null);
+  const [preview, setPreview] = useState<{
+    vehicle: typeof vehicle;
+    rows: CoefficientRow[];
+    sweep: CoefficientRow[];
+    reason: string;
+    breakdownUnavailable: boolean;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [exportStatus, setExportStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const previewStale = preview !== null && preview.vehicle !== vehicle;
   useEffect(() => {
     let live = true;
@@ -68,7 +83,8 @@ export function AeroControls() {
           if (rows.some((row) => ![row.mach, row.off, row.on, row.cp].every(Number.isFinite))) throw new Error('The engine returned incomplete coefficients.');
           if (live) setPreview({
             vehicle,
-            rows: rows.filter((p) => [0.5, 0.9, 1.2, 2, 3].some((m) => Math.abs(p.mach - m) < 1e-8)),
+            rows: summaryMachRows(rows),
+            sweep: rows,
             reason: aeroConfidence(undefined, aeroModel).reason,
             breakdownUnavailable: off.breakdownUnavailable === true || on.breakdownUnavailable === true,
           });
@@ -124,6 +140,19 @@ export function AeroControls() {
   // cleared).
   const researchMode = useSessionStore((st) => st.researchMode);
   const showModelToggles = researchMode || aeroModel !== undefined || storedDragChoice !== undefined || holdsCalibration || defect !== null;
+  const exportAeroCsv = async (): Promise<void> => {
+    if (!preview || preview.sweep.length === 0) return;
+    setExportStatus(null);
+    try {
+      const csv = formatAeroSweepCsv(preview.sweep, { cpSupported });
+      const res = await saveProjectTo(aeroSweepCsvFilename(vehicle.name), csv, 'text/csv');
+      if (res.via !== 'cancelled') {
+        setExportStatus({ kind: 'ok', text: `Exported ${preview.sweep.length} Mach rows to ${res.name ?? aeroSweepCsvFilename(vehicle.name)}.` });
+      }
+    } catch (err) {
+      setExportStatus({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+    }
+  };
   return <div className="p-4">
     <section className="mb-4" aria-label="Vehicle aero inputs">
       <div className="mb-1 text-[10.5px] tracking-[0.12em] uppercase" style={{ color: C.dim }}>Vehicle aero inputs</div>
@@ -292,15 +321,36 @@ export function AeroControls() {
       </p>
       <div className="overflow-auto">
         {error ? <p role="alert" style={{ color: C.bad }}>Aero preview unavailable: {error}</p> : preview ? <div aria-busy={previewStale} data-aero-preview={previewStale ? 'updating' : 'current'}>
-          <p className="mb-2 text-[11.5px]" role={previewStale ? 'status' : undefined} style={{ color: previewStale ? C.changed : C.muted }}>
-            {previewStale ? 'Updating coefficients for the current geometry…' : preview.reason}
-          </p>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11.5px]" role={previewStale ? 'status' : undefined} style={{ color: previewStale ? C.changed : C.muted }}>
+              {previewStale ? 'Updating coefficients for the current geometry…' : preview.reason}
+            </p>
+            <button
+              type="button"
+              onClick={() => void exportAeroCsv()}
+              disabled={previewStale || preview.sweep.length === 0}
+              className="rounded px-2.5 py-1 text-[11.5px] hover:bg-white/5 disabled:opacity-50"
+              style={{ border: `1px solid ${C.lineStrong}`, color: C.fg }}
+            >
+              Export aero CSV
+            </button>
+          </div>
+          {exportStatus && (
+            <p
+              className="mb-2 text-[11px]"
+              role={exportStatus.kind === 'err' ? 'alert' : 'status'}
+              style={{ color: exportStatus.kind === 'err' ? C.bad : C.ok }}
+            >
+              {exportStatus.text}
+            </p>
+          )}
           {!cpSupported && <p className="mb-2 text-[11.5px]" style={{ color: C.unknown }}>CP unavailable: {stability.breakdown?.cp.reason ?? stability.error ?? 'Geometry CP support has not been established.'}</p>}
           <table aria-label="Aerodynamic coefficient preview" className="w-full text-left text-[12px]" style={{ opacity: previewStale ? 0.5 : 1 }}>
             <caption className="mb-2 text-left text-[11px]" style={{ color: C.dim }}>{previewStale ? 'Previous geometry; updating.' : 'Pad coefficients on a sea-level standard day; in-flight Cd also varies with altitude.'}</caption>
             <thead><tr>{['Mach', 'Cd off', 'Cd on', 'CP mm'].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead>
             <tbody>{preview.rows.map((row) => <tr key={row.mach} className="font-geist-mono"><td className="p-2">{row.mach.toFixed(2)}</td><td className="p-2">{row.off.toFixed(3)}</td><td className="p-2">{row.on.toFixed(3)}</td><td className="p-2">{cpSupported ? (row.cp * 1000).toFixed(0) : 'N/A'}</td></tr>)}</tbody>
           </table>
+          <AeroSweepCharts points={preview.sweep} cpSupported={cpSupported} stale={previewStale} />
         </div> : <p role="status" style={{ color: C.dim }}>Loading native coefficients…</p>}
       </div>
     </div>

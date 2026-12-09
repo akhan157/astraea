@@ -2910,6 +2910,10 @@ pub struct SixDofOptions {
     pub wind_speed_surface: Option<f64>,
     pub wind_azimuth_deg: Option<f64>,
     pub main_deploy_altitude_agl: Option<f64>,
+    /// Delay between physical apogee (v_z = 0) and drogue parachute deployment,
+    /// seconds (default 0.0). Must be finite and nonnegative; `None` or `Some(0.0)`
+    /// deploys at apogee bit-identically to the undelayed path.
+    pub drogue_deploy_delay_s: Option<f64>,
     pub time_step: Option<f64>,
     pub fin_cant_angle_deg: Option<f64>,
     /// Launch-site air temperature, °C (R42). `None` keeps the product ISA-1976
@@ -3339,6 +3343,13 @@ fn simulate_driver(
             format_js_num(main_deploy_alt)
         ));
     }
+    let drogue_deploy_delay_s = finite_opt(options.drogue_deploy_delay_s, 0.0, "drogueDeployDelayS")?;
+    if !(drogue_deploy_delay_s >= 0.0) {
+        return Err(format!(
+            "simulate6DofFlight: drogueDeployDelayS must be nonnegative (got {})",
+            format_js_num(drogue_deploy_delay_s)
+        ));
+    }
     let dt = finite_opt(options.time_step, 0.01, "timeStep")?;
     if !(dt >= 1e-6) {
         return Err(format!("simulate6DofFlight: timeStep must be at least 1e-6 s (got {})", format_js_num(dt)));
@@ -3413,6 +3424,7 @@ fn simulate_driver(
     let mut burnout_vel = 0.0f64;
     let mut is_apogee_reached = false;
     let mut is_drogue_deployed = false;
+    let mut drogue_deploy_target: Option<(f64, f64, f64)> = None;
     let mut is_main_deployed = false;
     let mut event_state = EventState::newton();
     let mut prev_sample = EventSamplePair { t: 0.0, altitude_along_rail: 0.0, vertical_velocity: 0.0, altitude: 0.0 };
@@ -3478,6 +3490,34 @@ fn simulate_driver(
         let mut bracket_probe_validity: Vec<StageValidity> = Vec::new();
 
         while b_t < t {
+            if let Some((target_t, peak_alt, peak_time)) = drogue_deploy_target {
+                if !is_drogue_deployed && target_t <= b_t {
+                    is_drogue_deployed = true;
+                    drogue_deploy_target = None;
+                    if vehicle.drogue.is_some() {
+                        events.push(SimEvent {
+                            time: b_t,
+                            name: "Apogee & Drogue Deployment".to_string(),
+                            altitude: b_state.r.z,
+                            velocity: b_state.v.norm(),
+                            description: format!(
+                                "Physical peak {:.0}m ({:.0} ft) AGL at {:.2}s; recovery activated at {:.2}s (alt {:.0}m, delay {:.2}s). High-speed drogue parachute ejected.",
+                                peak_alt, peak_alt * 3.28084, peak_time, b_t, b_state.r.z, drogue_deploy_delay_s
+                            ),
+                        });
+                    }
+                    continue;
+                }
+            }
+            let deploying_drogue_here = matches!(
+                drogue_deploy_target,
+                Some((target_t, _, _)) if !is_drogue_deployed && target_t <= t
+            );
+            let step_t = if deploying_drogue_here {
+                drogue_deploy_target.unwrap().0
+            } else {
+                t
+            };
             // Endpoint probe under CURRENT (pre-transition) flags.
             let snap_has_rail = b_event.has_left_rail;
             let snap_drogue = is_drogue_deployed;
@@ -3519,7 +3559,7 @@ fn simulate_driver(
                     }
                     Ok(fl.loads)
                 };
-                integrate_rigid_adaptive(&b_state, &loads, b_t, t, &tol, MAX_ADAPTIVE_STEP_CAP_S.min(t - b_t), INITIAL_ADAPTIVE_STEP_CAP_S.min(t - b_t), &cut_knots, apply_split, diagnostics.as_deref_mut())?
+                integrate_rigid_adaptive(&b_state, &loads, b_t, step_t, &tol, MAX_ADAPTIVE_STEP_CAP_S.min(step_t - b_t), INITIAL_ADAPTIVE_STEP_CAP_S.min(step_t - b_t), &cut_knots, apply_split, diagnostics.as_deref_mut())?
             };
             e_state = probe.state;
             bracket_probe_validity = probe.committed_validity.clone();
@@ -3528,7 +3568,7 @@ fn simulate_driver(
                 &b_event,
                 &b_sample,
                 &EventInput {
-                    t,
+                    t: step_t,
                     altitude_along_rail: e_state.r.dot(&rail_vector),
                     rail_length,
                     burn_time: motor.burn_time,
@@ -3550,7 +3590,7 @@ fn simulate_driver(
                     // Refine touchdown root on the current path.
                     let snapped = snap_for_refine(b_event.has_left_rail, is_drogue_deployed, is_main_deployed);
                     let refin = refine_crossing(
-                        &b_state, b_t, t, &AstraeaEvent::Touchdown, &rail_vector, rail_length, main_deploy_alt,
+                        &b_state, b_t, step_t, &AstraeaEvent::Touchdown, &rail_vector, rail_length, main_deploy_alt,
                         launch_altitude_asl, wind_speed_surface, wind_azimuth_deg, fin_cant_rad,
                         snapped, drag_cd_scale, evaluator, &cut_knots, apply_split, diagnostics.as_deref_mut(),
                     )?;
@@ -3570,6 +3610,34 @@ fn simulate_driver(
                             _ => {}
                         }
                     }
+                    if deploying_drogue_here {
+                        let (target_t, peak_alt, peak_time) = drogue_deploy_target.unwrap();
+                        is_drogue_deployed = true;
+                        drogue_deploy_target = None;
+                        if vehicle.drogue.is_some() {
+                            events.push(SimEvent {
+                                time: target_t,
+                                name: "Apogee & Drogue Deployment".to_string(),
+                                altitude: e_state.r.z,
+                                velocity: e_state.v.norm(),
+                                description: format!(
+                                    "Physical peak {:.0}m ({:.0} ft) AGL at {:.2}s; recovery activated at {:.2}s (alt {:.0}m, delay {:.2}s). High-speed drogue parachute ejected.",
+                                    peak_alt, peak_alt * 3.28084, peak_time, target_t, e_state.r.z, drogue_deploy_delay_s
+                                ),
+                            });
+                        }
+                        b_t = step_t;
+                        b_state = e_state;
+                        b_sample = EventSamplePair {
+                            t: step_t,
+                            altitude_along_rail: e_state.r.dot(&rail_vector),
+                            vertical_velocity: e_state.v.z,
+                            altitude: e_state.r.z,
+                        };
+                        if b_t < t {
+                            continue;
+                        }
+                    }
                 }
                 break;
             }
@@ -3579,7 +3647,7 @@ fn simulate_driver(
                 det.events.iter().map(|e| (e.name, e.time, false)).collect();
             if abnormal_contact {
                 let frac = (0.0 - b_state.r.z) / (e_state.r.z - b_state.r.z);
-                candidates.push((AstraeaEvent::Touchdown, b_t + frac * (t - b_t), true));
+                candidates.push((AstraeaEvent::Touchdown, b_t + frac * (step_t - b_t), true));
             }
             // Roots (computed once, reused for selection AND service).
             struct Root {
@@ -3610,7 +3678,7 @@ fn simulate_driver(
                 } else {
                     let snapped = snap_for_refine(b_event.has_left_rail, is_drogue_deployed, is_main_deployed);
                     let refin = refine_crossing(
-                        &b_state, b_t, t, name, &rail_vector, rail_length, main_deploy_alt,
+                        &b_state, b_t, step_t, name, &rail_vector, rail_length, main_deploy_alt,
                         launch_altitude_asl, wind_speed_surface, wind_azimuth_deg, fin_cant_rad,
                         snapped, drag_cd_scale, evaluator, &cut_knots, apply_split, diagnostics.as_deref_mut(),
                     )?;
@@ -3756,18 +3824,22 @@ fn simulate_driver(
                             (serve_root.r.z, serve_at)
                         };
                         is_apogee_reached = true;
-                        is_drogue_deployed = true;
-                        if vehicle.drogue.is_some() {
-                            events.push(SimEvent {
-                                time: ev_time,
-                                name: "Apogee & Drogue Deployment".to_string(),
-                                altitude: serve_root.r.z,
-                                velocity: serve_root.v.norm(),
-                                description: format!(
-                                    "Physical peak {:.0}m ({:.0} ft) AGL at {:.2}s; recovery activated at {:.2}s (alt {:.0}m). High-speed drogue parachute ejected.",
-                                    served_peak.0, served_peak.0 * 3.28084, served_peak.1, ev_time, serve_root.r.z
-                                ),
-                            });
+                        if drogue_deploy_delay_s > 0.0 {
+                            drogue_deploy_target = Some((ev_time + drogue_deploy_delay_s, served_peak.0, served_peak.1));
+                        } else {
+                            is_drogue_deployed = true;
+                            if vehicle.drogue.is_some() {
+                                events.push(SimEvent {
+                                    time: ev_time,
+                                    name: "Apogee & Drogue Deployment".to_string(),
+                                    altitude: serve_root.r.z,
+                                    velocity: serve_root.v.norm(),
+                                    description: format!(
+                                        "Physical peak {:.0}m ({:.0} ft) AGL at {:.2}s; recovery activated at {:.2}s (alt {:.0}m). High-speed drogue parachute ejected.",
+                                        served_peak.0, served_peak.0 * 3.28084, served_peak.1, ev_time, serve_root.r.z
+                                    ),
+                                });
+                            }
                         }
                     }
                     AstraeaEvent::MainDeploy => {
@@ -4842,6 +4914,7 @@ mod tests {
             wind_speed_surface: Some(0.0),
             wind_azimuth_deg: Some(90.0),
             main_deploy_altitude_agl: Some(250.0),
+            drogue_deploy_delay_s: None,
             time_step: None,
             fin_cant_angle_deg: None,
             drag_cd_scale: None,
@@ -6227,5 +6300,33 @@ mod wind_profile_tests {
         o.wind_table = Some(vec![[0.0, 0.0, 0.0]]);
         let calm = simulate_flight(&v, &m, &o).unwrap();
         assert!((calm.apogee_altitude - base.apogee_altitude).abs() < 1e-6);
+    }
+
+    #[test]
+    fn drogue_deploy_delay_zero_is_bit_identical_and_positive_delay_defers_drogue() {
+        let v = estes_alpha_vehicle();
+        let m = estes_c6_motor();
+        let mut o = opts();
+        o.wind_speed_surface = Some(6.0);
+        o.wind_azimuth_deg = Some(270.0);
+        o.main_deploy_altitude_agl = Some(40.0);
+        let absent = simulate_flight(&v, &m, &o).unwrap();
+        let zero = simulate_flight(&v, &m, &SixDofOptions { drogue_deploy_delay_s: Some(0.0), ..o.clone() }).unwrap();
+        assert_eq!(absent.apogee_altitude.to_bits(), zero.apogee_altitude.to_bits());
+        assert_eq!(absent.apogee_time.to_bits(), zero.apogee_time.to_bits());
+        assert_eq!(absent.landing_position.x.to_bits(), zero.landing_position.x.to_bits());
+        assert_eq!(absent.landing_position.y.to_bits(), zero.landing_position.y.to_bits());
+
+        let delayed = simulate_flight(&v, &m, &SixDofOptions { drogue_deploy_delay_s: Some(1.2), ..o.clone() }).unwrap();
+        let drogue_zero = absent.events.iter().find(|e| e.name == "Apogee & Drogue Deployment").expect("undelayed drogue event");
+        let drogue_delayed = delayed.events.iter().find(|e| e.name == "Apogee & Drogue Deployment").expect("delayed drogue event");
+        assert!((delayed.apogee_altitude - absent.apogee_altitude).abs() < 1e-9, "apogee unaffected by post-apogee delay");
+        assert!((drogue_delayed.time - (drogue_zero.time + 1.2)).abs() < 1e-6, "drogue time {} vs expected {}", drogue_delayed.time, drogue_zero.time + 1.2);
+        assert!(drogue_delayed.altitude < drogue_zero.altitude - 1.0, "delayed drogue deploys lower ({} vs {})", drogue_delayed.altitude, drogue_zero.altitude);
+        assert!((delayed.landing_position.x - absent.landing_position.x).abs() > 0.5, "delayed drogue alters wind drift");
+
+        // Negative or non-finite delay is refused fail-closed.
+        assert!(simulate_flight(&v, &m, &SixDofOptions { drogue_deploy_delay_s: Some(-0.5), ..o.clone() }).is_err());
+        assert!(simulate_flight(&v, &m, &SixDofOptions { drogue_deploy_delay_s: Some(f64::NAN), ..o }).is_err());
     }
 }

@@ -449,7 +449,7 @@ function MonteCarlo() {
           </p>
         )}
         <div className="space-y-1.5 text-[11px] leading-relaxed" style={{ color: C.dim }}>
-          <p>Every σ above is sampled independently, with no correlation: wind direction (rotates a flown wind profile), rail elevation, one uniform thrust-curve scale, and — when set — wind speed (scales the whole profile), airframe drag Cd (model discrepancy), dry mass, parachute Cd and main-deploy altitude. Everything else is fixed: atmosphere, CG/geometry, rail length and azimuth, drogue deployment at apogee.</p>
+          <p>Every σ above is sampled independently, with no correlation: wind direction (rotates a flown wind profile), rail elevation, one uniform thrust-curve scale, and — when set — wind speed (scales the whole profile), airframe drag Cd (model discrepancy), dry mass, parachute Cd, main-deploy altitude and drogue deployment delay (clamped ≥ 0 s after apogee). Everything else is fixed: atmosphere, CG/geometry, rail length and azimuth.</p>
           <p>The sigmas are declared scenario assumptions, not measured distributions or certification tolerances; percentages and radii are sample fractions over supported nominal terminals only, not a landing-probability or coverage guarantee. Time-limit endpoints are not landings; unsupported, non-nominal and failed runs stay in the ledger; cancel discards the partial cloud and records a failed attempt.</p>
         </div>
       </div>
@@ -490,6 +490,7 @@ const ENGINEERING_LABELS: Record<EngineeringSigmaKey, string> = {
   dryMassPctSigma: 'Dry mass σ (%)',
   chuteCdPctSigma: 'Parachute Cd σ (%)',
   mainDeployAltSigmaM: 'Main deploy σ (m)',
+  drogueDelaySigmaS: 'Drogue delay σ (s)',
 };
 
 /** Plain-language labels for the dispersion controls; the archived keys stay internal. */

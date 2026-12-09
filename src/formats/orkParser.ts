@@ -663,6 +663,19 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
     components.push(tabComp); stageOf[tabComp.id] = Math.max(0, currentStage);
   };
 
+  const checkFinCantAndFillets = (sub: Record<string, unknown>, finName: string): void => {
+    if (parseNum(sub.cant, 0) !== 0) {
+      throw new InvalidOrkFileError(`Fin set '${finName}' is canted; import refused rather than flying it uncanted.`);
+    }
+    const filletRadius = parseNum(sub.filletradius, 0);
+    if (filletRadius > 0) {
+      const mm = (filletRadius * 1000).toFixed(1);
+      losses.defaulted.push(
+        `Fin root fillets on “${finName}” (radius ${mm} mm) are not modelled — their mass and interference drag are omitted; add a measured mass override if you weighed the fin can.`,
+      );
+    }
+  };
+
   // Recursively collect components from subcomponents trees. `node` is the
   // ordered child list (preserveOrder format); each entry is one component
   // or container in exact document order.
@@ -857,6 +870,8 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         }
       } else if (key === 'trapezoidfinset') {
         recordFinish(sub);
+        const finName = name || 'Trapezoidal Fins';
+        checkFinCantAndFillets(sub, finName);
         const finCount = Math.max(1, Math.min(24, Math.round(parseNum(sub.fincount, 3))));
         const rootChord = parseNum(sub.rootchord, 0.08);
         const tipChord = parseNum(sub.tipchord, 0.03);
@@ -873,7 +888,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
 
         const fins: TrapezoidFinSetComponent = {
           id,
-          name: name || 'Trapezoidal Fins',
+          name: finName,
           type: 'trapezoidfinset',
           finCount,
           rootChord,
@@ -890,6 +905,8 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         pushFinTabMass(sub, fins, rootChord);
       } else if (key === 'ellipticalfinset') {
         recordFinish(sub);
+        const finName = name || 'Elliptical Fins';
+        checkFinCantAndFillets(sub, finName);
         const finCount = Math.max(1, Math.min(24, Math.round(parseNum(sub.fincount, 3))));
         const rootChord = parseNum(sub.rootchord, 0.08);
         const span = parseNum(sub.height, 0.06);
@@ -899,7 +916,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
 
         const fins: EllipticalFinSetComponent = {
           id,
-          name: name || 'Elliptical Fins',
+          name: finName,
           type: 'ellipticalfinset',
           finCount,
           rootChord,
@@ -913,12 +930,8 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         pushFinTabMass(sub, fins, rootChord);
       } else if (key === 'freeformfinset') {
         recordFinish(sub);
-        if (parseNum(sub.cant, 0) !== 0) {
-          throw new InvalidOrkFileError(`Fin set '${name}' is canted; import refused rather than flying it uncanted.`);
-        }
-        if (parseNum(sub.filletradius, 0) !== 0) {
-          throw new InvalidOrkFileError(`Fin set '${name}' has root fillets; import refused rather than dropping their mass.`);
-        }
+        const finName = name || 'Freeform Fins';
+        checkFinCantAndFillets(sub, finName);
         const points = parseFinPoints(sub.finpoints, name);
         let rootChord: number;
         try {
@@ -928,7 +941,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         }
         const fins: FreeformFinSetComponent = {
           id,
-          name: name || 'Freeform Fins',
+          name: finName,
           type: 'freeformfinset',
           finCount: Math.max(1, Math.min(24, Math.round(parseNum(sub.fincount, 3)))),
           points,
