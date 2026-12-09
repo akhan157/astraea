@@ -33,6 +33,7 @@ fn opts(o: &FlightOptionsDto) -> astraea_core::six_dof::SixDofOptions {
         wind_speed_surface: o.wind_speed_surface,
         wind_azimuth_deg: o.wind_azimuth_deg,
         main_deploy_altitude_agl: o.main_deploy_altitude_agl,
+        drogue_deploy_delay_s: o.drogue_deploy_delay_s,
         time_step: o.time_step,
         fin_cant_angle_deg: o.fin_cant_angle_deg,
         drag_cd_scale: o.drag_cd_scale,
@@ -438,6 +439,10 @@ impl EnsembleParts {
             // The engine requires a positive deploy altitude; floor a large negative draw at 1 m.
             o.main_deploy_altitude_agl = Some((base + p.main_deploy_offset_m).max(1.0));
         }
+        if p.drogue_deploy_delay_s != 0.0 {
+            let base = o.drogue_deploy_delay_s.unwrap_or(0.0);
+            o.drogue_deploy_delay_s = Some((base + p.drogue_deploy_delay_s).max(0.0));
+        }
         let vehicle = if p.dry_mass_scale != 1.0 || p.chute_cd_scale != 1.0 {
             let mut v = self.vehicle.clone();
             v.dry_mass *= p.dry_mass_scale;
@@ -529,6 +534,7 @@ fn ensemble_parts(
             dry_mass_pct_sigma: sigmas.dry_mass_pct_sigma.unwrap_or(0.0),
             chute_cd_pct_sigma: sigmas.chute_cd_pct_sigma.unwrap_or(0.0),
             main_deploy_alt_sigma_m: sigmas.main_deploy_alt_sigma_m.unwrap_or(0.0),
+            drogue_delay_sigma_s: sigmas.drogue_delay_sigma_s.unwrap_or(0.0),
         },
         vehicle: flight_vehicle,
         options: core_options,
@@ -712,6 +718,7 @@ mod ensemble_chunk_tests {
             wind_speed_surface: Some(3.0),
             wind_azimuth_deg: Some(270.0),
             main_deploy_altitude_agl: Some(250.0),
+            drogue_deploy_delay_s: None,
             time_step: None,
             fin_cant_angle_deg: None,
             drag_cd_scale: None,
@@ -956,6 +963,32 @@ mod ensemble_chunk_tests {
         assert!(a.iter().all(|v| (v - a[0]).abs() < 1e-9));
         let spread = b.iter().cloned().fold(f64::MIN, f64::max) - b.iter().cloned().fold(f64::MAX, f64::min);
         assert!(spread > 0.5, "deploy dispersion must move the landing (spread {spread} m)");
+    }
+
+    #[test]
+    fn drogue_delay_sigma_replays_bit_for_bit_at_zero_and_varies_drift_when_nonzero() {
+        let mut o = options();
+        o.wind_speed_surface = Some(8.0);
+        o.wind_azimuth_deg = Some(270.0);
+        o.main_deploy_altitude_agl = Some(40.0);
+        let req = |s: SigmasDto| EnsembleRequest {
+            vehicle: vehicle(), motor: motor(), options: o.clone(), sigmas: s,
+            n_runs: 10, seed: 11, version: "per-run-v2".to_string(),
+        };
+        let absent = run_ensemble_classified(req(SigmasDto { wind_azimuth_deg_sigma: Some(5.0), ..SigmasDto::default() })).unwrap();
+        let zero = run_ensemble_classified(req(SigmasDto { wind_azimuth_deg_sigma: Some(5.0), drogue_delay_sigma_s: Some(0.0), ..SigmasDto::default() })).unwrap();
+        assert_eq!(absent.landings.len(), zero.landings.len());
+        for (a, b) in absent.landings.iter().zip(zero.landings.iter()) {
+            assert_eq!(a.x.to_bits(), b.x.to_bits());
+            assert_eq!(a.y.to_bits(), b.y.to_bits());
+        }
+        let base_off = run_ensemble_classified(req(SigmasDto::default())).unwrap();
+        let delayed = run_ensemble_classified(req(SigmasDto { drogue_delay_sigma_s: Some(1.2), ..SigmasDto::default() })).unwrap();
+        let xs = |r: &ClassifiedDispersionResultDto| -> Vec<f64> { r.runs.iter().filter_map(|x| x.endpoint.as_ref().map(|p| p.x)).collect() };
+        let (a, b) = (xs(&base_off), xs(&delayed));
+        assert!(a.iter().all(|v| (v - a[0]).abs() < 1e-9));
+        let spread = b.iter().cloned().fold(f64::MIN, f64::max) - b.iter().cloned().fold(f64::MAX, f64::min);
+        assert!(spread > 0.5, "drogue delay dispersion must spread landing drift (spread {spread} m)");
     }
 
     #[test]

@@ -39,6 +39,8 @@ pub struct PerturbedParams {
     pub chute_cd_scale: f64,
     /// Additive offset on the main-deploy altitude, m.
     pub main_deploy_offset_m: f64,
+    /// Drogue deployment delay after physical apogee, s (clamped >= 0).
+    pub drogue_deploy_delay_s: f64,
 }
 
 impl Default for PerturbedParams {
@@ -52,6 +54,7 @@ impl Default for PerturbedParams {
             dry_mass_scale: 1.0,
             chute_cd_scale: 1.0,
             main_deploy_offset_m: 0.0,
+            drogue_deploy_delay_s: 0.0,
         }
     }
 }
@@ -70,6 +73,9 @@ pub struct PerturbationSigmas {
     pub dry_mass_pct_sigma: f64,
     pub chute_cd_pct_sigma: f64,
     pub main_deploy_alt_sigma_m: f64,
+    /// 1σ drogue deployment delay after apogee, s (clamped >= 0). Drawn last
+    /// so ensembles leaving it at 0 replay bit for bit.
+    pub drogue_delay_sigma_s: f64,
 }
 
 impl Default for PerturbationSigmas {
@@ -83,6 +89,7 @@ impl Default for PerturbationSigmas {
             dry_mass_pct_sigma: 0.0,
             chute_cd_pct_sigma: 0.0,
             main_deploy_alt_sigma_m: 0.0,
+            drogue_delay_sigma_s: 0.0,
         }
     }
 }
@@ -450,6 +457,7 @@ fn validate_sigmas(sigmas: &PerturbationSigmas) -> Result<(), String> {
         ("dryMassPctSigma", sigmas.dry_mass_pct_sigma),
         ("chuteCdPctSigma", sigmas.chute_cd_pct_sigma),
         ("mainDeployAltSigmaM", sigmas.main_deploy_alt_sigma_m),
+        ("drogueDelaySigmaS", sigmas.drogue_delay_sigma_s),
     ] {
         if !value.is_finite() || value < 0.0 {
             return Err(format!(
@@ -551,6 +559,11 @@ pub fn apply_perturbations(
     if sigmas.main_deploy_alt_sigma_m > 0.0 {
         let z = gaussian(rng);
         out.main_deploy_offset_m += sigmas.main_deploy_alt_sigma_m * z;
+    }
+    if sigmas.drogue_delay_sigma_s > 0.0 {
+        let z = gaussian(rng);
+        // Drogue deployment occurs at or after apogee; clamp negative draws at 0.
+        out.drogue_deploy_delay_s = (out.drogue_deploy_delay_s + sigmas.drogue_delay_sigma_s * z).max(0.0);
     }
     out
 }
@@ -1715,5 +1728,46 @@ mod engineering_dispersion_tests {
     fn negative_new_sigma_is_refused() {
         let s = PerturbationSigmas { dry_mass_pct_sigma: -1.0, ..Default::default() };
         assert!(validate_sigmas(&s).is_err());
+        let d = PerturbationSigmas { drogue_delay_sigma_s: -0.1, ..Default::default() };
+        assert!(validate_sigmas(&d).is_err());
+    }
+
+    #[test]
+    fn drogue_delay_sigma_draws_last_and_clamps_nonnegative() {
+        let base = PerturbedParams::default();
+        let prev_all = PerturbationSigmas {
+            wind_azimuth_deg_sigma: 5.0,
+            rail_angle_deg_sigma: 1.0,
+            impulse_pct_sigma: 2.0,
+            wind_speed_pct_sigma: 20.0,
+            drag_pct_sigma: 5.0,
+            dry_mass_pct_sigma: 2.0,
+            chute_cd_pct_sigma: 10.0,
+            main_deploy_alt_sigma_m: 15.0,
+            drogue_delay_sigma_s: 0.0,
+        };
+        let with_drogue = PerturbationSigmas { drogue_delay_sigma_s: 1.5, ..prev_all };
+        let mut ra = Mulberry32::new(99);
+        let mut rb = Mulberry32::new(99);
+        let pa = apply_perturbations(&base, &prev_all, &mut ra);
+        let pb = apply_perturbations(&base, &with_drogue, &mut rb);
+        // Every earlier draw is bit-identical when drogue_delay_sigma_s is turned on.
+        assert_eq!(pa.wind_azimuth_deg, pb.wind_azimuth_deg);
+        assert_eq!(pa.rail_elevation_deg, pb.rail_elevation_deg);
+        assert_eq!(pa.impulse_scale, pb.impulse_scale);
+        assert_eq!(pa.wind_speed_scale, pb.wind_speed_scale);
+        assert_eq!(pa.drag_scale, pb.drag_scale);
+        assert_eq!(pa.dry_mass_scale, pb.dry_mass_scale);
+        assert_eq!(pa.chute_cd_scale, pb.chute_cd_scale);
+        assert_eq!(pa.main_deploy_offset_m, pb.main_deploy_offset_m);
+        assert_eq!(pa.drogue_deploy_delay_s, 0.0);
+
+        let sig = PerturbationSigmas { drogue_delay_sigma_s: 1.5, ..Default::default() };
+        let mut rng = Mulberry32::new(123);
+        let draws: Vec<f64> = (0..1000).map(|_| apply_perturbations(&base, &sig, &mut rng).drogue_deploy_delay_s).collect();
+        assert!(draws.iter().all(|&d| d >= 0.0 && d.is_finite()), "all sampled delays must be >= 0");
+        let zeros = draws.iter().filter(|&&d| d == 0.0).count();
+        let positives = draws.iter().filter(|&&d| d > 0.0).count();
+        assert!(zeros > 350 && positives > 350, "half-clamped Gaussian should have both 0 and >0 draws (zeros={zeros}, pos={positives})");
     }
 }

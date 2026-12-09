@@ -235,6 +235,8 @@ export interface SixDofOptions {
   windSpeedSurface?: number;      // m/s at ground level (default 3.0 m/s)
   windAzimuthDeg?: number;        // direction wind is coming from (degrees from North)
   mainDeployAltitudeAGL?: number; // meters AGL
+  /** Delay between physical apogee and drogue parachute deployment, s (default 0). */
+  drogueDeployDelayS?: number;
   timeStep?: number;              // seconds (default 0.01s)
   finCantAngleDeg?: number;       // fin cant angle for spin stabilization (degrees, default 0)
   /**

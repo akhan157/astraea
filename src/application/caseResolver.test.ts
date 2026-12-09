@@ -293,6 +293,10 @@ describe('caseResolver snapshots', () => {
     expect(snapshotAt({ ensemble: { windAzimuthDegSigma: 7 } }).mcKey).not.toBe(ensSnap.mcKey);
     expect(snapshotAt({ ensemble: { railAngleDegSigma: 2 } }).mcKey).not.toBe(ensSnap.mcKey);
     expect(snapshotAt({ ensemble: { impulsePctSigma: 5 } }).mcKey).not.toBe(ensSnap.mcKey);
+    expect(snapshotAt({ ensemble: { drogueDelaySigmaS: 1.5 } }).mcKey).not.toBe(ensSnap.mcKey);
+    expect(snapshotAt({ ensemble: { drogueDelaySigmaS: 1.5 } }).ensemblePerturbationKey).not.toBe(ensSnap.ensemblePerturbationKey);
+    expect(snapshotAt({ ensemble: { drogueDelaySigmaS: 1.5 } }).runKey).toBe(ensSnap.runKey);
+    expect(snapshotAt({ ensemble: { drogueDelaySigmaS: undefined } }).mcKey).toBe(ensSnap.mcKey);
     expect(
       snapshotAt({ wind: { windRows: [{ altitudeM: 0, speedMs: 4, directionFromDeg: 90 }] } }).mcKey,
     ).not.toBe(ensSnap.mcKey);

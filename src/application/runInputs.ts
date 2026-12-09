@@ -48,9 +48,9 @@ interface RunInputPayload {
  * input no console path sets, so archives never carry it.
  */
 export type ArchivedEngineOptions = Required<
-  Omit<SixDofOptions, 'launchSiteTemperatureC' | 'nozzleExitDiameter' | 'flightDragSource' | 'atmosphereTable' | 'windTable'>
+  Omit<SixDofOptions, 'launchSiteTemperatureC' | 'nozzleExitDiameter' | 'flightDragSource' | 'atmosphereTable' | 'windTable' | 'drogueDeployDelayS'>
 > &
-  Pick<SixDofOptions, 'launchSiteTemperatureC' | 'nozzleExitDiameter' | 'flightDragSource' | 'windTable'>;
+  Pick<SixDofOptions, 'launchSiteTemperatureC' | 'nozzleExitDiameter' | 'flightDragSource' | 'windTable' | 'drogueDeployDelayS'>;
 
 /** Which wind a legacy archive flew: the surface power law, or a layered profile (`engineOptions.windTable`). */
 export type ArchivedWeatherModel = 'surface-power-law-only' | 'layered-profile';

@@ -109,6 +109,24 @@ describe('the WASM engine flies layered wind', { timeout: 120_000 }, () => {
     expect(c.p50).toBeLessThanOrEqual(c.p90);
     expect(padContainment(pts, c.p50)!.fraction).toBeGreaterThanOrEqual(0.5);
   });
+
+  it('drogueDelaySigmaS preserves zero-sigma replay and varies drift when nonzero', async () => {
+    const d = designOf(project(false), DEFAULT_MISSION);
+    const signal = new AbortController().signal;
+    const base = {
+      vehicle: d.vehicle,
+      motor: CERTIFIED_MOTORS.estes_c6,
+      options: { ...d.options, windSpeedSurface: 8, windAzimuthDeg: 270, mainDeployAltitudeAGL: 40 },
+      nRuns: 10,
+      seed: 19,
+    };
+    const off = await runMonteCarlo({ ...base, sigmas: { windAzimuthDegSigma: 5, railAngleDegSigma: 0, impulsePctSigma: 0 } }, signal);
+    const zero = await runMonteCarlo({ ...base, sigmas: { windAzimuthDegSigma: 5, railAngleDegSigma: 0, impulsePctSigma: 0, drogueDelaySigmaS: 0 } }, signal);
+    expect(zero.landings).toEqual(off.landings);
+    const delayed = await runMonteCarlo({ ...base, sigmas: { windAzimuthDegSigma: 0, railAngleDegSigma: 0, impulsePctSigma: 0, drogueDelaySigmaS: 1.2 } }, signal);
+    const xs = delayed.landings.map((p) => p.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(0.5);
+  });
 });
 
 describe('percentiles', () => {
