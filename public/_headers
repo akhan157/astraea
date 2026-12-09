@@ -11,3 +11,7 @@
 # Hashed build assets never change under the same name.
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+# Service worker updates must be revalidated so offline caches refresh cleanly.
+/sw.js
+  Cache-Control: no-cache

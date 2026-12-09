@@ -18,7 +18,7 @@ import { Plus, Trash2, ChevronUp, ChevronDown, LayoutTemplate, X, AlertTriangle 
 import type { RocketComponent } from '../../core/types';
 import { useWS, PRESETS } from '../store';
 import { useChanges, useStability } from '../hooks';
-import { useLayout } from '../viewport/Vehicle3D';
+import { useLayout } from '../viewport/layout';
 import { C } from '../kit/theme';
 import { show } from '../kit/units';
 import { assessMounts } from '../../application/caseResolver';

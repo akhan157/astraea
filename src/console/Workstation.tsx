@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Tooltip } from 'radix-ui';
 import { X } from 'lucide-react';
 import { committedRun, consoleSessionState, STAGES, useConsoleJobs, useWS } from './store';
@@ -10,13 +10,7 @@ import { Toasts } from './shell/Toasts';
 import { StartChooser, openStartChooser } from './shell/StartChooser';
 import { useRecoveryNote } from '../state/workingSession';
 import { AirframeStage } from './stages/Airframe';
-import { AeroStage } from './stages/Aero';
-import { FlightStage, FlightInspector } from './stages/Flight';
-import { MissionStage, MissionInspector } from './stages/Mission';
-import { MotorStage, MotorInspector } from './stages/Motor';
-import { RecoveryStage } from './stages/Recovery';
 import { VerifyStage, VerifyInspector } from './stages/Verify';
-import { BuildStage, BuildInspector } from './stages/Build';
 import { Caveat } from './kit/Caveat';
 import { hasToured, Onboarding } from './shell/Onboarding';
 import { AeroModelProvenanceDialog } from './evidence/AeroModelProvenance';
@@ -24,6 +18,71 @@ import { DropOverlay, useProjectDrop } from './shell/ProjectChrome';
 import { stagedCount, useProjectStore } from '../state/project';
 import { ACCURACY_URL } from '../lib/links';
 import { BETA_ACCURACY_CLAIM, BETA_BANNER_SHORT } from './evidenceClaims';
+
+// Code-split heavy non-initial stages so first paint only ships the shell +
+// Airframe. Airframe's 3D Three.js scene is itself lazy-loaded inside Viewport.
+// Once a stage module finishes loading (via idle prefetch or on-demand click),
+// we cache the resolved module so stage switches render synchronously with zero
+// Suspense flash.
+function splitStage<M extends Record<string, unknown>, K extends keyof M>(
+  importer: () => Promise<M>,
+  exportName: K,
+): { preload: () => Promise<M>; Component: React.ComponentType } {
+  let mod: M | null = null;
+  let pending: Promise<M> | null = null;
+  const preload = () => (pending ??= importer().then((m) => { mod = m; return m; }));
+  const Lazy = lazy(() => preload().then((m) => ({ default: m[exportName] as React.ComponentType })));
+  const Component: React.ComponentType = () => {
+    if (mod !== null) {
+      const Resolved = mod[exportName] as React.ComponentType;
+      return <Resolved />;
+    }
+    return <Lazy />;
+  };
+  return { preload, Component };
+}
+
+let missionMod: Promise<typeof import('./stages/Mission')> | null = null;
+let motorMod: Promise<typeof import('./stages/Motor')> | null = null;
+let aeroMod: Promise<typeof import('./stages/Aero')> | null = null;
+let flightMod: Promise<typeof import('./stages/Flight')> | null = null;
+let recoveryMod: Promise<typeof import('./stages/Recovery')> | null = null;
+let buildMod: Promise<typeof import('./stages/Build')> | null = null;
+
+const loadMission = () => (missionMod ??= import('./stages/Mission'));
+const loadMotor = () => (motorMod ??= import('./stages/Motor'));
+const loadAero = () => (aeroMod ??= import('./stages/Aero'));
+const loadFlight = () => (flightMod ??= import('./stages/Flight'));
+const loadRecovery = () => (recoveryMod ??= import('./stages/Recovery'));
+const loadBuild = () => (buildMod ??= import('./stages/Build'));
+
+const { Component: MissionStage, preload: preloadMission } = splitStage(loadMission, 'MissionStage');
+const { Component: MissionInspector, preload: preloadMissionInsp } = splitStage(loadMission, 'MissionInspector');
+const { Component: MotorStage, preload: preloadMotor } = splitStage(loadMotor, 'MotorStage');
+const { Component: MotorInspector, preload: preloadMotorInsp } = splitStage(loadMotor, 'MotorInspector');
+const { Component: AeroStage, preload: preloadAero } = splitStage(loadAero, 'AeroStage');
+const { Component: FlightStage, preload: preloadFlight } = splitStage(loadFlight, 'FlightStage');
+const { Component: FlightInspector, preload: preloadFlightInsp } = splitStage(loadFlight, 'FlightInspector');
+const { Component: RecoveryStage, preload: preloadRecovery } = splitStage(loadRecovery, 'RecoveryStage');
+const { Component: BuildStage, preload: preloadBuild } = splitStage(loadBuild, 'BuildStage');
+const { Component: BuildInspector, preload: preloadBuildInsp } = splitStage(loadBuild, 'BuildInspector');
+
+const STAGE_PREFETCHERS = [
+  preloadMission, preloadMissionInsp,
+  preloadMotor, preloadMotorInsp,
+  preloadAero,
+  preloadFlight, preloadFlightInsp,
+  preloadRecovery,
+  preloadBuild, preloadBuildInsp,
+];
+
+function StageLoading({ label }: { label: string }) {
+  return (
+    <div className="flex min-h-0 flex-1 items-center justify-center text-[12px]" style={{ color: C.dim }}>
+      Loading {label}…
+    </div>
+  );
+}
 
 function Splitter({ width, setWidth, min, max, invert }: { width: number; setWidth: (w: number) => void; min: number; max: number; invert?: boolean }) {
   const start = useRef<{ x: number; w: number } | null>(null);
@@ -122,6 +181,23 @@ export default function Workstation() {
   // One real run on load, so there is a committed baseline to compare against.
   // A run without the native backend fails closed and surfaces its error.
   useEffect(() => { if (!committedRun()) void useConsoleJobs.getState().run(); }, []);
+
+  // Warm the lazy stage chunks on idle after first paint so stage switches are
+  // instant and the PWA service worker caches every stage for offline launch-field use.
+  useEffect(() => {
+    if (import.meta.env.MODE === 'test') return;
+    const warm = () => {
+      for (const load of STAGE_PREFETCHERS) void load().catch(() => undefined);
+    };
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void }).requestIdleCallback;
+    const cic = (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+    if (typeof ric === 'function') {
+      const id = ric(warm, { timeout: 600 });
+      return () => cic?.(id);
+    }
+    const timer = window.setTimeout(warm, 150);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   // Collapse into a drawer at the moment the breakpoint is crossed. Layout
   // effects run before paint, so the wide layout never flashes under the
@@ -312,7 +388,9 @@ export default function Workstation() {
               their R3F viewports release GL contexts instead of lingering
               hidden with live contexts that steal probe and event targets. */}
             <div key={s.stage} className="min-h-0 flex-1 flex-col" style={{ display: 'flex' }}>
-              {center[s.stage]}
+              <Suspense fallback={<StageLoading label={STAGES.find((x) => x.id === s.stage)?.label ?? s.stage} />}>
+                {center[s.stage]}
+              </Suspense>
             </div>
             <Onboarding />
           </main>
@@ -322,11 +400,21 @@ export default function Workstation() {
             <div ref={inspectorPanel} data-inspector-panel aria-hidden={s.rightOpen ? undefined : true} inert={!s.rightOpen}
               className="h-full shrink-0 overflow-hidden transition-[width,opacity] duration-[160ms] ease-out motion-reduce:transition-none"
               style={{ width: s.rightOpen ? right : 0, opacity: s.rightOpen ? 1 : 0 }}>
-              <div style={{ width: right }} className="h-full">{inspector[s.stage]}</div>
+              <div style={{ width: right }} className="h-full">
+                <Suspense fallback={<StageLoading label="inspector" />}>
+                  {inspector[s.stage]}
+                </Suspense>
+              </div>
             </div>
           </>}
           {leftDrawer && <PanelDrawer side="left" label="Parts panel" width={Math.min(left, 320)} onClose={toggleLeft}><PartsTree /></PanelDrawer>}
-          {rightDrawer && <PanelDrawer side="right" label="Inspector" width={Math.min(right, 400)} onClose={toggleRight}>{inspector[s.stage]}</PanelDrawer>}
+          {rightDrawer && (
+            <PanelDrawer side="right" label="Inspector" width={Math.min(right, 400)} onClose={toggleRight}>
+              <Suspense fallback={<StageLoading label="inspector" />}>
+                {inspector[s.stage]}
+              </Suspense>
+            </PanelDrawer>
+          )}
         </div>
         <StatusBar />
         <Palette open={palette} setOpen={setPalette} openShortcuts={() => setShortcuts(true)} />

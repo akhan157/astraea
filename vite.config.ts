@@ -35,9 +35,9 @@ export default defineConfig({
     }
   },
   build: {
-    // The three.js chunk (~940 kB) is the 3D viewport the default Airframe
-    // stage renders on load, so it cannot be deferred; everything else is
-    // under 500 kB.
+    // The lazy-loaded three.js chunk (~984 kB) renders the 3D viewport on
+    // demand without blocking initial paint; every initial chunk is well under
+    // 500 kB.
     chunkSizeWarningLimit: 1000,
     // The landing-entry budget check reads the actual built import graph.
     // Output-only artifact; it changes no runtime asset or hash.

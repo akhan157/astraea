@@ -1,0 +1,18 @@
+{
+  "name": "Astraea",
+  "short_name": "Astraea",
+  "description": "Open-source rocket engineering workstation: parametric airframe design, 6-DOF flight simulation, Monte Carlo dispersion and flight-log verification.",
+  "start_url": "/app/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0B0C0E",
+  "theme_color": "#0B0C0E",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
