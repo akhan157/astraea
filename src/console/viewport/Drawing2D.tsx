@@ -5,7 +5,7 @@
 import type { RocketVehicle, TrapezoidFinSetComponent, EllipticalFinSetComponent, FreeformFinSetComponent } from '../../core/types';
 import type { AeroModelSelection } from '../../application/aeroModel';
 import { freeformExtents } from '../../aero/finPlanform';
-import { noseR, useLayoutSnapshot } from './Vehicle3D';
+import { noseR, useLayoutSnapshot } from './layout';
 import { useWS } from '../store';
 import { C } from '../kit/theme';
 import { show } from '../kit/units';

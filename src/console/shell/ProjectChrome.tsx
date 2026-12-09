@@ -14,12 +14,21 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Popover } from 'radix-ui';
-import { Upload, FolderOpen, Save, FileDown, FileUp, X, Bug, CheckCircle2, AlertTriangle, Undo2 } from 'lucide-react';
+import { Upload, FolderOpen, Save, FileDown, FileUp, X, Bug, CheckCircle2, AlertTriangle, Undo2, Bookmark, Trash2 } from 'lucide-react';
 import { reportProblemUrl } from '../../lib/links';
 import { isDesktop, openExternal } from '../../desktop/external';
 import { isEngineAvailable } from '../../io/backend';
 import { OPEN_FILE_ACCEPT } from '../../io/files';
-import { useProjectStore, type FileStatus } from '../../state/project';
+import { adoptProject, exportableProject, useProjectStore, type FileStatus } from '../../state/project';
+import {
+  deleteProjectSlot,
+  listSavedProjects,
+  loadProjectSlot,
+  MAX_LIBRARY_SLOTS,
+  saveProjectSlot,
+  useProjectLibraryVersion,
+  type SavedProjectSummary,
+} from '../../state/projectLibrary';
 import {
   useProjectIo,
   importProjectFile,
@@ -222,15 +231,29 @@ function fileStateLabel(file: FileStatus): string {
 
 const STATUS_COLOR: Record<ProjectStatus['kind'], string> = { ok: C.ok, info: C.muted, cancelled: C.muted, error: C.bad };
 
+function formatLibraryDate(iso: string): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return '';
+  return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
 /**
- * Project menu: open or import, the browser's own copy, and a file copy. The
- * browser slot and a file are different places with different lifetimes, so
- * each is named for where it puts the project, never a bare "Save".
+ * Project menu: open or import, the browser's own copy, a multi-project browser
+ * library, and a file copy. The browser slot and a file are different places
+ * with different lifetimes, so each is named for where it puts the project,
+ * never a bare "Save".
  */
 export function ProjectMenu() {
   const status = useProjectIo((s) => s.status);
+  const setStatus = useProjectIo((s) => s.setStatus);
   const file = useProjectStore((s) => s.file);
+  const vehicleName = useWS((s) => s.design.vehicle.name);
+  const libraryVersion = useProjectLibraryVersion((s) => s.version);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [slotName, setSlotName] = useState(vehicleName);
+  const [savedProjects, setSavedProjects] = useState<SavedProjectSummary[]>([]);
+  const [libraryBusy, setLibraryBusy] = useState(false);
   // Replacing a design with unsaved edits asks first, inline, so the outcome
   // still lands in this menu once it runs.
   const [pendingReplace, setPendingReplace] = useState<{ label: string; run: () => void } | null>(null);
@@ -238,8 +261,69 @@ export function ProjectMenu() {
     if (!hasUnsavedEdits()) { run(); return; }
     setPendingReplace({ label, run });
   };
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    setSlotName(vehicleName);
+  }, [menuOpen, vehicleName]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    let active = true;
+    void listSavedProjects()
+      .then((list) => { if (active) setSavedProjects(list); })
+      .catch(() => { if (active) setSavedProjects([]); });
+    return () => { active = false; };
+  }, [menuOpen, libraryVersion]);
+
+  const handleSaveToLibrary = async (): Promise<void> => {
+    if (libraryBusy) return;
+    setLibraryBusy(true);
+    try {
+      const saved = await saveProjectSlot(slotName, exportableProject());
+      setStatus({ kind: 'ok', message: `Saved “${saved.name}” to browser library` });
+    } catch (err) {
+      setStatus({ kind: 'error', message: `Save to library failed: ${err instanceof Error ? err.message : String(err)}` });
+    } finally {
+      setLibraryBusy(false);
+    }
+  };
+
+  const handleOpenFromLibrary = async (entry: SavedProjectSummary): Promise<void> => {
+    if (libraryBusy) return;
+    setLibraryBusy(true);
+    try {
+      const loaded = await loadProjectSlot(entry.id);
+      if (loaded === null) {
+        setStatus({ kind: 'info', message: `“${entry.name}” is no longer in the browser library.` });
+        return;
+      }
+      adoptProject(loaded);
+      setStatus({ kind: 'ok', message: `Opened “${entry.name}” from browser library` });
+    } catch (err) {
+      setStatus({ kind: 'error', message: `Open failed: ${err instanceof Error ? err.message : String(err)}. Your current design was not replaced.` });
+    } finally {
+      setLibraryBusy(false);
+    }
+  };
+
+  const handleDeleteFromLibrary = async (entry: SavedProjectSummary): Promise<void> => {
+    if (libraryBusy) return;
+    setLibraryBusy(true);
+    try {
+      const removed = await deleteProjectSlot(entry.id);
+      setStatus(removed
+        ? { kind: 'info', message: `Removed “${entry.name}” from browser library` }
+        : { kind: 'info', message: `“${entry.name}” was already removed.` });
+    } catch (err) {
+      setStatus({ kind: 'error', message: `Delete failed: ${err instanceof Error ? err.message : String(err)}` });
+    } finally {
+      setLibraryBusy(false);
+    }
+  };
+
   return (
-    <Popover.Root>
+    <Popover.Root open={menuOpen} onOpenChange={setMenuOpen}>
       <Popover.Trigger asChild>
         <button
           aria-label="Project menu"
@@ -253,7 +337,7 @@ export function ProjectMenu() {
         <Popover.Content
           sideOffset={6}
           align="start"
-          className="z-50 w-[330px] rounded-lg p-2 shadow-2xl"
+          className="z-50 max-h-[calc(100vh-72px)] w-[336px] overflow-y-auto rounded-lg p-2 shadow-2xl thin-scroll"
           style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}
         >
           {pendingReplace && (
@@ -300,6 +384,82 @@ export function ProjectMenu() {
             hook="open"
             onClick={() => askReplace('the copy saved in this browser', () => void openProjectFromSlot())}
           />
+          <div className="my-1 h-px" style={{ background: C.line }} />
+          <div className="flex items-center justify-between px-2 pb-1 pt-1.5 text-[10.5px] uppercase tracking-wide" style={{ color: C.dim }}>
+            <span>Browser library</span>
+            <span className="font-geist-mono normal-case">{savedProjects.length}/{MAX_LIBRARY_SLOTS}</span>
+          </div>
+          <div className="px-2 pb-1.5">
+            <form
+              className="flex items-center gap-1.5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleSaveToLibrary();
+              }}
+            >
+              <input
+                type="text"
+                aria-label="Library project name"
+                placeholder="Subscale, Rev A, Full-scale…"
+                value={slotName}
+                onChange={(e) => setSlotName(e.target.value)}
+                className="min-w-0 flex-1 rounded px-2 py-1 text-[12px] outline-none"
+                style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.fg }}
+              />
+              <button
+                type="submit"
+                disabled={libraryBusy}
+                data-project="library-save"
+                className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11.5px] font-medium hover:bg-white/5 disabled:opacity-50"
+                style={{ border: `1px solid ${C.lineStrong}`, color: C.fg }}
+              >
+                <Bookmark size={11} /> Save to library
+              </button>
+            </form>
+            {savedProjects.length === 0 ? (
+              <p className="mt-1.5 text-[10.5px]" style={{ color: C.dim }}>
+                Save named copies (Subscale, Rev A, Rev B) to switch without files.
+              </p>
+            ) : (
+              <div className="mt-1.5 max-h-[148px] space-y-0.5 overflow-y-auto thin-scroll" data-project-library-list="true">
+                {savedProjects.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-white/5"
+                    style={{ border: `1px solid ${C.line}` }}
+                  >
+                    <button
+                      type="button"
+                      disabled={libraryBusy}
+                      data-project="library-open"
+                      data-library-id={entry.id}
+                      onClick={() => askReplace(`“${entry.name}” from the browser library`, () => void handleOpenFromLibrary(entry))}
+                      className="min-w-0 flex-1 text-left"
+                      title={`Open ${entry.name} (${entry.vehicleName})`}
+                    >
+                      <span className="block truncate text-[12px] font-medium">{entry.name}</span>
+                      <span className="block truncate text-[10px]" style={{ color: C.dim }}>
+                        {entry.vehicleName !== entry.name ? `${entry.vehicleName} · ` : ''}{entry.componentCount} parts · {formatLibraryDate(entry.updatedAt)}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={libraryBusy}
+                      data-project="library-delete"
+                      data-library-id={entry.id}
+                      aria-label={`Delete ${entry.name} from browser library`}
+                      title={`Delete ${entry.name} from browser library`}
+                      onClick={() => void handleDeleteFromLibrary(entry)}
+                      className="shrink-0 rounded p-1 hover:bg-white/10 disabled:opacity-50"
+                      style={{ color: C.dim }}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
           <div className="my-1 h-px" style={{ background: C.line }} />
           <div className="px-2 pb-1 pt-1.5 text-[10.5px] uppercase tracking-wide" style={{ color: C.dim }}>
             Files

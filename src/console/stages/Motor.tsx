@@ -148,15 +148,21 @@ export function MotorStage() {
           </div>
         </div>
         <div className="flex min-h-0 flex-col" style={{ borderTop: `1px solid ${C.line}` }}>
-          <div className="flex items-center gap-3 px-3 pt-2">
-            <Segmented value={tool} onChange={setTool} size="sm" options={[
+          <div className="flex flex-wrap items-center gap-2.5 px-3 pt-2">
+            <Segmented ariaLabel="Commercial motor tools" value={tool} onChange={setTool} size="sm" options={[
               { value: 'thrustcurve', label: 'ThrustCurve' },
               { value: 'editor', label: 'Curve editor' },
               { value: 'cluster', label: 'Cluster' },
-              { value: 'chamber', label: 'Chamber & nozzle' },
-              { value: 'grain', label: 'BATES grain' },
-              { value: 'recipe', label: 'Propellant recipe' }
             ] satisfies { value: ToolId; label: string }[]} />
+            <span aria-hidden="true" className="h-4 w-px" style={{ background: C.line }} />
+            <div className="flex items-center gap-1.5" data-motor-srad-group="true">
+              <span className="text-[10px] font-medium tracking-[0.08em] uppercase" style={{ color: C.dim }}>Experimental SRAD</span>
+              <Segmented ariaLabel="Experimental SRAD tools" value={tool} onChange={setTool} size="sm" options={[
+                { value: 'chamber', label: 'Chamber & nozzle' },
+                { value: 'grain', label: 'BATES grain' },
+                { value: 'recipe', label: 'Propellant recipe' },
+              ] satisfies { value: ToolId; label: string }[]} />
+            </div>
             <span className="hidden text-[10.5px] 2xl:inline" style={{ color: C.dim }}>Computed by the engine from the curve or design you enter.</span>
           </div>
           <div className="min-h-0 max-h-[46vh] overflow-auto thin-scroll">

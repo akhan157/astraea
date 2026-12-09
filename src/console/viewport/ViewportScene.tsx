@@ -1,0 +1,541 @@
+/**
+ * Lazy-loaded Three.js / React Three Fiber 3D scene for `Viewport`. Keeping
+ * all Three.js, drei, and R3F imports in this module lets the workstation shell
+ * paint without waiting for the ~1 MB 3D stack on cold load.
+ */
+import { memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { OrbitControls, Grid, GizmoHelper, GizmoViewcube, Environment, Lightformer } from '@react-three/drei';
+import * as THREE from 'three';
+import type { RocketVehicle } from '../../core/types';
+import type { MotorSpec } from '../../propulsion/motorDatabase';
+import type { AeroModelSelection } from '../../application/aeroModel';
+import { attitudeToThree, VehicleModel } from './Vehicle3D';
+import { useLayoutSnapshot, type LayoutSnapshot, type Look } from './layout';
+import { vehicleBounds, type Bounds } from './appearance';
+import {
+  FIT_FRACTION, FULL_VIEW, cameraBox, convexHull, editNeedsRefit, envelopePoints, envelopeRadius, fitDistance, framePoints, ndcBoxToPixels,
+  pixelsToNdcBox, projectedBox, projectedFraction, projectedPoints, rotatePoints, silhouettePoints, upFor, type Rect, type Vector,
+} from './framing';
+import { viewcubeRect } from './overlays';
+import { ensureViewportRenderer, releaseViewportRenderer } from './viewportRenderer';
+import { C } from '../kit/theme';
+import { CANOPY_LINES, canopyGeometry, canopyPoints, type CanopyGeometry, type OpenCanopy } from './canopy';
+import {
+  deviceDpr,
+  FULL_CUBE,
+  MAX_QUALITY,
+  nextQuality,
+  renderDpr,
+  type CubeSize,
+  type QualityState,
+  type ViewPreset,
+} from './ViewportQuality';
+
+const FIT_FOV = 32;
+/** Degrees the camera must turn before the orbit probe counts a change. */
+const ORBIT_TURN_EPSILON = 1;
+/** Cube-map resolution for the procedural studio environment (CPU blend once). */
+const ENV_RESOLUTION = 256;
+/** A frame interval longer than this is an idle gap of the demand loop, not a slow frame. */
+const IDLE_GAP_S = 0.1;
+/** Frame intervals averaged before the quality level moves. */
+const QUALITY_WINDOW = 30;
+
+const DIRECTIONS: Record<'horizontal' | 'upright', Record<ViewPreset, [number, number, number]>> = {
+  horizontal: { iso: [0.18, 0.32, 0.82], side: [0, 0, 1], top: [0, 1, 0.001], aft: [-1, 0, 0.001] },
+  upright: { iso: [0.62, 0.2, 0.62], side: [0, 0, 1], top: [0.001, 1, 0], aft: [0.001, -1, 0] },
+};
+
+interface OrbitLike {
+  object: THREE.PerspectiveCamera;
+  target: THREE.Vector3;
+  update: () => void;
+  addEventListener?: (type: 'start' | 'change' | 'end', listener: () => void) => void;
+  removeEventListener?: (type: 'start' | 'change' | 'end', listener: () => void) => void;
+}
+
+const clamp = (value: number, low: number, high: number): number => Math.min(high, Math.max(low, value));
+
+const StudioEnvironment = memo(function StudioEnvironment() {
+  const invalidate = useThree((state) => state.invalidate);
+  useEffect(() => { invalidate(); }, [invalidate]);
+  return (
+    <Environment resolution={ENV_RESOLUTION} frames={1} background={false} environmentIntensity={1}>
+      <Lightformer form="rect" intensity={4} color="#FFFFFF" scale={[7, 1.2, 1]} position={[2.6, 2.2, 2.4]} />
+      <Lightformer form="rect" intensity={2.0} color="#CFE8FF" scale={[1.0, 6, 1]} position={[-3.0, 1.0, -2.6]} />
+      <Lightformer form="rect" intensity={1.1} color="#FFFFFF" scale={[9, 9, 1]} position={[0.6, 6, 1.2]} />
+      <Lightformer form="rect" intensity={0.45} color="#9FB6CC" scale={[7, 3, 1]} position={[0, -2.6, 2.8]} />
+    </Environment>
+  );
+});
+
+function untoneMapped(mesh: THREE.Mesh | null): void {
+  const material = mesh?.material;
+  if (material && !Array.isArray(material) && material.toneMapped) {
+    material.toneMapped = false;
+    material.needsUpdate = true;
+  }
+}
+
+function QualityMonitor({ level, onChange }: { level: number; onChange: (level: number) => void }) {
+  const controls = useThree((state) => state.controls) as unknown as {
+    addEventListener?: (type: 'start' | 'end', listener: () => void) => void;
+    removeEventListener?: (type: 'start' | 'end', listener: () => void) => void;
+  } | null;
+  const active = useRef(false);
+  const samples = useRef<number[]>([]);
+  const state = useRef<QualityState>({ level, fast: 0 });
+  if (state.current.level !== level) state.current = { level, fast: 0 };
+  useEffect(() => {
+    if (!controls?.addEventListener) return;
+    const start = () => { active.current = true; samples.current = []; };
+    const end = () => { active.current = false; samples.current = []; };
+    controls.addEventListener('start', start);
+    controls.addEventListener('end', end);
+    return () => {
+      controls.removeEventListener?.('start', start);
+      controls.removeEventListener?.('end', end);
+    };
+  }, [controls]);
+  useFrame((_, delta) => {
+    if (!active.current || delta <= 0 || delta > IDLE_GAP_S) return;
+    samples.current.push(delta);
+    if (samples.current.length < QUALITY_WINDOW) return;
+    const mean = samples.current.reduce((sum, value) => sum + value, 0) / samples.current.length;
+    samples.current = [];
+    const previous = state.current.level;
+    state.current = nextQuality(state.current, mean);
+    if (state.current.level !== previous) onChange(state.current.level);
+  });
+  return null;
+}
+
+interface FitFrame {
+  direction: Vector; distance: number; shift: Vector;
+  fov: number; aspect: number; width: number; height: number;
+}
+
+function writeFrameReport(el: HTMLElement | null, frame: FitFrame | null, points: readonly Vector[], pose: { w: number; x: number; y: number; z: number } | null, attitudeLabel: string): void {
+  if (!el || !frame || points.length < 2) return;
+  const posed = pose ? rotatePoints(points, pose) : points;
+  const canvas = { width: frame.width, height: frame.height };
+  const box = projectedBox(posed, frame.direction, frame.fov, frame.aspect, frame.distance, frame.shift);
+  const px = ndcBoxToPixels(box, canvas);
+  const screen = projectedPoints(posed, frame.direction, frame.fov, frame.aspect, frame.distance, frame.shift, canvas);
+  const hull = convexHull(screen);
+  el.setAttribute('data-rocket-bbox', `${px.x0.toFixed(1)},${px.y0.toFixed(1)},${px.x1.toFixed(1)},${px.y1.toFixed(1)}`);
+  el.setAttribute('data-rocket-hull', hull.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+  el.setAttribute('data-pose-q', attitudeLabel);
+}
+
+function CameraFit({ preset, nonce, fitNonce, vehicleKey, bounds, points, extra, upright, overlays, chromeReady, reserveGizmo, cube = FULL_CUBE, frame, attitude, probe }: {
+  preset: ViewPreset; nonce: number;
+  extra: readonly Vector[];
+  fitNonce: number;
+  vehicleKey: string;
+  bounds: Bounds; points: readonly Vector[]; upright: boolean;
+  overlays: readonly Rect[]; chromeReady: boolean;
+  reserveGizmo: boolean;
+  cube?: CubeSize;
+  frame: RefObject<FitFrame | null>;
+  attitude: RefObject<{ w: number; x: number; y: number; z: number } | null>;
+  probe: RefObject<HTMLDivElement | null>;
+}) {
+  const { camera, controls, size } = useThree() as unknown as {
+    camera: THREE.PerspectiveCamera;
+    controls: OrbitLike | null;
+    size: { width: number; height: number };
+  };
+  const invalidate = useThree((state) => state.invalidate);
+  const lastKey = useRef<string | null>(null);
+  const lastFitNonce = useRef(fitNonce);
+  const lastContext = useRef<{ width: number; height: number; overlays: readonly Rect[]; chromeReady: boolean; reserveGizmo: boolean; controls: OrbitLike | null } | null>(null);
+  const lastWorld = useRef<Vector[] | null>(null);
+  const lastRegion = useRef<Rect | null>(null);
+  const refits = useRef(0);
+  const lastFit = useRef(0);
+  const zoom = useRef(1);
+  const writing = useRef(false);
+  const liveDir = useRef<THREE.Vector3 | null>(null);
+  const orbitVersion = useRef(0);
+  const orbitTurned = useRef(0);
+
+  useEffect(() => {
+    const el = probe.current;
+    if (el) {
+      el.setAttribute('data-orbit-version', String(orbitVersion.current));
+      el.setAttribute('data-orbit-turned', orbitTurned.current.toFixed(2));
+    }
+    if (!controls?.addEventListener) return;
+    liveDir.current = controls.object.position.clone().sub(controls.target).normalize();
+    const onChange = () => {
+      const direction = controls.object.position.clone().sub(controls.target).normalize();
+      const previous = liveDir.current;
+      liveDir.current = direction;
+      if (writing.current) return;
+      if (previous) {
+        const degrees = THREE.MathUtils.radToDeg(direction.angleTo(previous));
+        if (degrees > ORBIT_TURN_EPSILON) {
+          orbitVersion.current += 1;
+          orbitTurned.current += degrees;
+          probe.current?.setAttribute('data-orbit-version', String(orbitVersion.current));
+          probe.current?.setAttribute('data-orbit-turned', orbitTurned.current.toFixed(2));
+        }
+      }
+      if (lastFit.current <= 1e-6) return;
+      const distance = controls.object.position.distanceTo(controls.target);
+      zoom.current = clamp(distance / lastFit.current, 0.4, 3);
+    };
+    controls.addEventListener('change', onChange);
+    return () => controls.removeEventListener?.('change', onChange);
+  }, [controls, probe]);
+
+  useEffect(() => {
+    if (size.width <= 0 || size.height <= 0) return;
+    if (points.length < 2) return;
+    if (upright && !chromeReady) return;
+    const aspect = size.width / size.height;
+    if (camera.aspect !== aspect) { camera.aspect = aspect; camera.updateProjectionMatrix(); }
+
+    const key = `${preset}|${nonce}|${upright ? 'upright' : 'horizontal'}|${vehicleKey}`;
+    const snap = lastKey.current !== key;
+    const fitRequested = !snap && lastFitNonce.current !== fitNonce;
+    const previous = lastContext.current;
+    const resized = previous === null || previous.width !== size.width || previous.height !== size.height
+      || previous.overlays !== overlays || previous.chromeReady !== chromeReady || previous.reserveGizmo !== reserveGizmo
+      || previous.controls !== controls;
+    const base = new THREE.Vector3(0, upright ? bounds.halfLength : 0, 0);
+    const envelope = upright ? [...envelopePoints(envelopeRadius(bounds.halfLength, bounds.radius)), ...extra] : [];
+    const world: Vector[] = upright
+      ? envelope.map((p) => ({ x: p.x + base.x, y: p.y + base.y, z: p.z + base.z }))
+      : [...points];
+    const target = base.clone();
+    const direction = new THREE.Vector3(...DIRECTIONS[upright ? 'upright' : 'horizontal'][preset]).normalize();
+    const orbitTarget = controls?.target ?? base;
+    const current = camera.position.clone().sub(orbitTarget);
+    const currentDistance = current.length();
+    if (!snap && currentDistance > 1e-4) direction.copy(current).normalize();
+
+    const reason: 'snap' | 'fit' | 'resize' | 'edit' = snap ? 'snap' : fitRequested ? 'fit' : resized ? 'resize' : 'edit';
+    if (reason === 'edit') {
+      const view = upright && lastRegion.current ? pixelsToNdcBox(lastRegion.current, size) : FULL_VIEW;
+      const before = lastWorld.current === null ? null : cameraBox(lastWorld.current, camera);
+      const after = cameraBox(world, camera);
+      if (!editNeedsRefit(before, after, view)) {
+        lastWorld.current = world;
+        const fit = upright
+          ? framePoints(envelope, direction, camera.fov, size, reserveGizmo ? [...overlays, viewcubeRect(size.width, size.height, cube.margin, cube.size)] : overlays, FIT_FRACTION).distance
+          : fitDistance(points, direction, camera.fov, aspect, FIT_FRACTION);
+        if (fit > 1e-6 && currentDistance > 1e-4) {
+          lastFit.current = fit;
+          zoom.current = clamp(currentDistance / fit, 0.4, 3);
+        }
+        const shift = orbitTarget.clone().sub(base);
+        frame.current = {
+          direction: { x: direction.x, y: direction.y, z: direction.z },
+          distance: currentDistance,
+          shift: { x: shift.x, y: shift.y, z: shift.z },
+          fov: camera.fov,
+          aspect,
+          width: size.width,
+          height: size.height,
+        };
+        const live = attitude.current;
+        const scene = live ? attitudeToThree(live) : null;
+        writeFrameReport(
+          probe.current, frame.current, points,
+          scene ? { w: scene.w, x: scene.x, y: scene.y, z: scene.z } : null,
+          live ? `${live.w.toFixed(6)},${live.x.toFixed(6)},${live.y.toFixed(6)},${live.z.toFixed(6)}` : '',
+        );
+        const el = probe.current;
+        if (el) {
+          el.setAttribute('data-camera-refit', 'hold');
+          el.setAttribute('data-camera-length', (bounds.halfLength * 2).toFixed(4));
+          const span = projectedFraction(points, direction, camera.fov, aspect, currentDistance);
+          el.setAttribute('data-fit-fraction', Math.max(span.x, span.y).toFixed(4));
+        }
+        invalidate();
+        return;
+      }
+    }
+
+    if (reason !== 'resize') zoom.current = 1;
+    let distance: number;
+    let region: Rect = { x0: 0, y0: 0, x1: size.width, y1: size.height };
+    const shift = new THREE.Vector3();
+    let achieved: { x: number; y: number };
+    if (upright) {
+      const free = reserveGizmo ? [...overlays, viewcubeRect(size.width, size.height, cube.margin, cube.size)] : overlays;
+      const framed = framePoints(envelope, direction, camera.fov, size, free, FIT_FRACTION);
+      lastFit.current = framed.distance;
+      shift.set(framed.shift.x, framed.shift.y, framed.shift.z).multiplyScalar(zoom.current);
+      region = framed.region;
+      distance = Math.max(framed.distance * zoom.current, 1e-3);
+      achieved = framed.span;
+    } else {
+      lastFit.current = fitDistance(points, direction, camera.fov, aspect, FIT_FRACTION);
+      distance = Math.max(lastFit.current * zoom.current, 1e-3);
+      achieved = projectedFraction(points, direction, camera.fov, aspect, distance);
+    }
+
+    target.add(shift);
+    camera.position.copy(target).addScaledVector(direction, distance);
+    camera.up.set(...upFor(direction));
+    controls?.target.copy(target);
+    writing.current = true;
+    controls?.update();
+    writing.current = false;
+    camera.updateMatrixWorld();
+    invalidate();
+    lastKey.current = key;
+    lastFitNonce.current = fitNonce;
+    lastContext.current = { width: size.width, height: size.height, overlays, chromeReady, reserveGizmo, controls };
+    lastWorld.current = world;
+    lastRegion.current = region;
+    refits.current += 1;
+
+    frame.current = {
+      direction: { x: direction.x, y: direction.y, z: direction.z },
+      distance,
+      shift: { x: shift.x, y: shift.y, z: shift.z },
+      fov: camera.fov,
+      aspect,
+      width: size.width,
+      height: size.height,
+    };
+    const live = attitude.current;
+    const scene = live ? attitudeToThree(live) : null;
+    writeFrameReport(
+      probe.current, frame.current, points,
+      scene ? { w: scene.w, x: scene.x, y: scene.y, z: scene.z } : null,
+      live ? `${live.w.toFixed(6)},${live.x.toFixed(6)},${live.y.toFixed(6)},${live.z.toFixed(6)}` : '',
+    );
+
+    const el = probe.current;
+    if (el) {
+      el.setAttribute('data-camera-dir', `${direction.x.toFixed(4)},${direction.y.toFixed(4)},${direction.z.toFixed(4)}`);
+      el.setAttribute('data-camera-distance', distance.toFixed(4));
+      el.setAttribute('data-camera-length', (bounds.halfLength * 2).toFixed(4));
+      el.setAttribute('data-camera-target', `${target.x.toFixed(4)},${target.y.toFixed(4)},${target.z.toFixed(4)}`);
+      el.setAttribute('data-camera-fov', camera.fov.toFixed(2));
+      el.setAttribute('data-camera-aspect', aspect.toFixed(4));
+      el.setAttribute('data-camera-pose', upright ? 'upright' : 'horizontal');
+      el.setAttribute('data-fit-fraction', Math.max(achieved.x, achieved.y).toFixed(4));
+      el.setAttribute('data-safe-region', `${region.x0.toFixed(1)},${region.y0.toFixed(1)},${region.x1.toFixed(1)},${region.y1.toFixed(1)}`);
+      el.setAttribute('data-viewport-size', `${size.width.toFixed(1)},${size.height.toFixed(1)}`);
+      el.setAttribute('data-camera-refit', reason);
+      el.setAttribute('data-camera-refits', String(refits.current));
+    }
+  }, [preset, nonce, fitNonce, vehicleKey, bounds.halfLength, bounds.radius, points, extra, upright, overlays, chromeReady, reserveGizmo, cube.margin, cube.size, frame, attitude, camera, controls, size, size.width, size.height, probe, invalidate]);
+
+  return null;
+}
+
+function RocketFrameProbe({ frame, points, attitude, probe }: {
+  frame: RefObject<FitFrame | null>;
+  points: readonly Vector[];
+  attitude?: { w: number; x: number; y: number; z: number } | null;
+  probe: RefObject<HTMLDivElement | null>;
+}) {
+  useEffect(() => {
+    const scene = attitude ? attitudeToThree(attitude) : null;
+    writeFrameReport(
+      probe.current, frame.current, points,
+      scene ? { w: scene.w, x: scene.x, y: scene.y, z: scene.z } : null,
+      attitude ? `${attitude.w.toFixed(6)},${attitude.x.toFixed(6)},${attitude.y.toFixed(6)},${attitude.z.toFixed(6)}` : '',
+    );
+  }, [frame, points, attitude, attitude?.w, attitude?.x, attitude?.y, attitude?.z, probe]);
+  return null;
+}
+
+function CanopyModel({ geometry }: { geometry: CanopyGeometry }) {
+  const lines = useMemo(() => {
+    const array = new Float32Array(CANOPY_LINES * 6);
+    for (let i = 0; i < CANOPY_LINES; i++) {
+      const a = (i / CANOPY_LINES) * Math.PI * 2;
+      array.set([0, 0, 0, Math.cos(a) * geometry.radius, geometry.rimY, Math.sin(a) * geometry.radius], i * 6);
+    }
+    return array;
+  }, [geometry.radius, geometry.rimY]);
+  return (
+    <group>
+      <mesh position={[0, geometry.rimY, 0]}>
+        <sphereGeometry args={[geometry.radius, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
+        <meshStandardMaterial color={C.s3} side={THREE.DoubleSide} roughness={0.8} metalness={0} transparent opacity={0.9} />
+      </mesh>
+      <lineSegments>
+        <bufferGeometry key={`${geometry.radius}|${geometry.rimY}`}>
+          <bufferAttribute attach="attributes-position" args={[lines, 3]} />
+        </bufferGeometry>
+        <lineBasicMaterial color={C.muted} />
+      </lineSegments>
+    </group>
+  );
+}
+
+function GhostVehicleModel({ vehicle, aeroModel, look }: { vehicle: RocketVehicle; aeroModel?: AeroModelSelection; look: Look }) {
+  const snapshot: LayoutSnapshot | null = useLayoutSnapshot(vehicle, aeroModel);
+  if (snapshot === null) return null;
+  return <VehicleModel vehicle={snapshot.vehicle} layout={snapshot.layout} look={look} />;
+}
+
+export interface ViewportSceneProps {
+  snapshot: LayoutSnapshot | null;
+  aeroModel?: AeroModelSelection;
+  ghostAeroModel?: AeroModelSelection;
+  motor?: MotorSpec;
+  ghost?: RocketVehicle | null;
+  look?: Look;
+  shownCg?: number;
+  shownCp?: number;
+  attitude?: { w: number; x: number; y: number; z: number } | null;
+  canopy: OpenCanopy | null;
+  showGhost: boolean;
+  ghostOpacity?: number;
+  preset: ViewPreset;
+  nonce: number;
+  fitNonce: number;
+  cubeSize: CubeSize;
+  epoch: number;
+  cssArea: number;
+  chrome: { rects: Rect[]; ready: boolean };
+  shell: RefObject<HTMLDivElement | null>;
+  onPick?: (id: string) => void;
+  onHover?: (id: string | null) => void;
+  onContext?: (id: string, at: { x: number; y: number }) => void;
+  onRegisterRecover: (fn: () => boolean) => void;
+  onRendererUnavailable: (unavailable: boolean) => void;
+}
+
+export default function ViewportScene({
+  snapshot, aeroModel, ghostAeroModel, motor, ghost, look, shownCg, shownCp, attitude, canopy,
+  showGhost, ghostOpacity, preset, nonce, fitNonce, cubeSize, epoch, cssArea, chrome, shell,
+  onPick, onHover, onContext, onRegisterRecover, onRendererUnavailable,
+}: ViewportSceneProps) {
+  const canvasHost = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    onRegisterRecover(() => {
+      releaseViewportRenderer();
+      return ensureViewportRenderer() !== null;
+    });
+  }, [onRegisterRecover]);
+
+  const shared = useMemo(() => ensureViewportRenderer(), [epoch]);
+  const contextLost = shared !== null && shared.renderer.getContext().isContextLost();
+  const unavailable = shared === null || contextLost;
+
+  useEffect(() => {
+    onRendererUnavailable(unavailable);
+  }, [unavailable, onRendererUnavailable]);
+
+  const length = snapshot?.layout.length ?? 1;
+  const bounds = snapshot === null ? { halfLength: 0.5, radius: 0.1 } : vehicleBounds(snapshot.vehicle, snapshot.layout);
+  const upright = attitude !== undefined && attitude !== null;
+  const points = useMemo(() => (snapshot === null ? [] : silhouettePoints(snapshot.vehicle, snapshot.layout, upright)), [snapshot, upright]);
+  const canopyDiameter = upright && canopy ? canopy.diameterM : null;
+  const canopyGeom = useMemo(
+    () => (canopyDiameter === null ? null : canopyGeometry(canopyDiameter, envelopeRadius(bounds.halfLength, bounds.radius))),
+    [canopyDiameter, bounds.halfLength, bounds.radius],
+  );
+  const extra = useMemo(() => (canopyGeom === null ? [] : canopyPoints(canopyGeom)), [canopyGeom]);
+
+  const pose = useRef<THREE.Group>(null);
+  const frame = useRef<FitFrame | null>(null);
+  const attitudeRef = useRef(attitude ?? null);
+  attitudeRef.current = attitude ?? null;
+
+  const [quality, setQuality] = useState(MAX_QUALITY);
+  const [native, setNative] = useState(deviceDpr);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    let query: MediaQueryList | null = null;
+    const watch = () => {
+      query?.removeEventListener('change', onChange);
+      query = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      query.addEventListener('change', onChange);
+    };
+    function onChange() { setNative(deviceDpr()); watch(); }
+    watch();
+    return () => query?.removeEventListener('change', onChange);
+  }, []);
+  const dpr = renderDpr(quality, native, cssArea);
+  const requestFrame = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (pose.current && attitude) {
+      pose.current.quaternion.copy(attitudeToThree(attitude));
+      requestFrame.current?.();
+    }
+  }, [attitude]);
+
+  useLayoutEffect(() => {
+    const host = canvasHost.current;
+    if (!host || shared === null || unavailable) return;
+    const { canvas } = shared;
+    if (canvas.parentElement !== host) host.prepend(canvas);
+    return () => {
+      if (canvas.parentElement === host) canvas.remove();
+    };
+  }, [shared, unavailable, canvasHost]);
+
+  useLayoutEffect(() => {
+    const host = canvasHost.current;
+    if (!host || shared === null || unavailable) return;
+    for (const canvas of Array.from(host.querySelectorAll('canvas'))) {
+      if (canvas === shared.canvas) continue;
+      canvas.style.visibility = 'hidden';
+      canvas.setAttribute('aria-hidden', 'true');
+    }
+  });
+
+  if (unavailable || shared === null) return null;
+
+  const groundY = upright ? -0.002 : -Math.max(0.15, length * 0.12);
+  const span = Math.max(length, bounds.radius * 4);
+
+  return (
+    <div ref={canvasHost} className="absolute inset-0">
+      <Canvas key={epoch} gl={shared.renderer} eventSource={canvasHost} style={{ position: 'absolute', inset: 0 }} camera={{ fov: FIT_FOV, near: 0.01, far: 200, position: [2, 1.5, 2] }}
+        frameloop="demand" dpr={dpr} onPointerMissed={() => onPick?.('')}
+        onCreated={({ gl, invalidate }) => {
+          gl.toneMapping = THREE.NeutralToneMapping;
+          gl.toneMappingExposure = 1;
+          requestFrame.current = invalidate;
+        }}>
+        <StudioEnvironment />
+        <QualityMonitor level={quality} onChange={setQuality} />
+        <hemisphereLight args={['#CFE8FF', '#1A1D22', 0.3]} />
+        <directionalLight position={[span * 0.85, (upright ? length * 0.55 : 0) + span * 0.95, span * 0.8]} intensity={1.2} />
+        <directionalLight color="#6EE7F7" position={[-span * 0.9, span * 0.35, -span * 0.8]} intensity={0.7} />
+        <directionalLight position={[-span * 0.4, -span * 0.3, span * 1.1]} intensity={0.2} />
+        <Suspense fallback={null}>
+          {attitude ? (
+            <group position={[0, length / 2, 0]}>
+              {canopyGeom && <CanopyModel geometry={canopyGeom} />}
+              <group ref={pose}>
+                <group position={[0, -length / 2, 0]}>
+                  {snapshot && <VehicleModel vehicle={snapshot.vehicle} layout={snapshot.layout} motor={motor} look={look} cg={shownCg} cp={shownCp} onPick={onPick} onHover={onHover} />}
+                </group>
+              </group>
+            </group>
+          ) : (
+            <group rotation={[0, 0, -Math.PI / 2]} position={[-length / 2, 0, 0]}>
+              {snapshot && <VehicleModel vehicle={snapshot.vehicle} layout={snapshot.layout} motor={motor} look={look} cg={shownCg} cp={shownCp} onPick={onPick} onHover={onHover} onContext={onContext} />}
+              {showGhost && ghost && <GhostVehicleModel vehicle={ghost} aeroModel={ghostAeroModel ?? aeroModel} look={{ ghost: true, opacity: ghostOpacity }} />}
+            </group>
+          )}
+        </Suspense>
+        <Grid ref={untoneMapped} position={[0, groundY, 0]} args={[10, 10]} cellSize={0.1} cellThickness={0.5} cellColor="#1C2025" sectionSize={0.5} sectionThickness={0.8} sectionColor="#262B31" fadeDistance={length * 4 + 4} infiniteGrid />
+        <OrbitControls makeDefault enableDamping dampingFactor={0.12} />
+        <CameraFit preset={preset} nonce={nonce} fitNonce={fitNonce} vehicleKey={snapshot?.vehicle.id ?? ''} bounds={bounds} points={points} extra={extra} upright={upright} overlays={chrome.rects} chromeReady={chrome.ready} reserveGizmo={upright} cube={cubeSize} frame={frame} attitude={attitudeRef} probe={shell} />
+        <RocketFrameProbe frame={frame} points={points} attitude={attitude} probe={shell} />
+        <GizmoHelper alignment="bottom-right" margin={[cubeSize.margin, cubeSize.margin]}>
+          <group scale={cubeSize.scale}>
+            <GizmoViewcube color="#16191D" textColor="#8B9199" strokeColor="#3D4249" hoverColor="#22414A" opacity={0.95} />
+          </group>
+        </GizmoHelper>
+      </Canvas>
+    </div>
+  );
+}

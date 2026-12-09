@@ -11,7 +11,7 @@
  */
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children }: { children?: React.ReactNode }) => <div data-testid="canvas">{children}</div>,
@@ -26,12 +26,13 @@ vi.mock('@react-three/drei', () => ({
   GizmoViewcube: () => null,
 }));
 
-import { useStartChooser } from './StartChooser';
+import { openStartChooser, useStartChooser } from './StartChooser';
 import { App } from '../../App';
 import { createProjectEnvelope, writeProject, PROJECT_SCHEMA_VERSION } from '../../formats/projectJson';
 import { PROJECT_STORAGE_KEY } from '../../formats/projectStorage';
 import { useProjectStore } from '../../state/project';
 import { useProjectIo, resetProjectSlot } from '../../state/projectIo';
+import { resetProjectLibrary } from '../../state/projectLibrary';
 import { useSessionStore } from '../../state/session';
 import { useAnalysisStore } from '../../state/analysis';
 import { setTestEngine } from '../../engine';
@@ -104,6 +105,7 @@ beforeEach(() => {
   consoleJobStub();
   useProjectIo.setState({ report: null, status: null });
   resetProjectSlot();
+  resetProjectLibrary();
   useSessionStore.getState().setConsole({ stage: 'airframe', selectedId: null });
   useAnalysisStore.getState().reset();
   useProjectStore.getState().editProject({
@@ -395,5 +397,49 @@ describe('browser preview and WebGL', () => {
     fireEvent.keyDown(document.body, { key: '8' });
     expect(useSessionStore.getState().stage).toBe('build');
     expect(screen.getByTitle(/Run the 6-DOF simulation/)).toBeTruthy();
+  });
+});
+
+describe('browser project library', () => {
+  it('saves named projects, switches between them in the menu and start screen, and deletes slots', async () => {
+    render(<App />);
+    openMenu();
+
+    // Save first named slot ("Subscale Rev A").
+    const nameInput = await screen.findByLabelText('Library project name') as HTMLInputElement;
+    fireEvent.change(nameInput, { target: { value: 'Subscale Rev A' } });
+    fireEvent.click(document.querySelector('[data-project="library-save"]') as HTMLElement);
+    await waitFor(() => expect(statusText()).toMatch(/Saved “Subscale Rev A” to browser library/));
+
+    // Rename the active vehicle and save a second named slot ("Full-scale Rev B").
+    fireEvent.change(vehicleNameField(), { target: { value: 'Full-scale 6in' } });
+    await waitFor(() => expect(useProjectStore.getState().project.vehicle.name).toBe('Full-scale 6in'));
+    fireEvent.change(nameInput, { target: { value: 'Full-scale Rev B' } });
+    fireEvent.click(document.querySelector('[data-project="library-save"]') as HTMLElement);
+    await waitFor(() => expect(statusText()).toMatch(/Saved “Full-scale Rev B” to browser library/));
+
+    // Open the first slot back from the menu list.
+    const openButtons = Array.from(document.querySelectorAll('[data-project="library-open"]')) as HTMLElement[];
+    const subscaleBtn = openButtons.find((el) => el.textContent?.includes('Subscale Rev A'));
+    expect(subscaleBtn).toBeTruthy();
+    fireEvent.click(subscaleBtn!);
+    confirmReplaceIfAsked();
+    await waitFor(() => expect(useProjectStore.getState().project.vehicle.name).toBe(OTHER_NAME));
+    expect(statusText()).toMatch(/Opened “Subscale Rev A” from browser library/);
+
+    // Delete "Subscale Rev A" from the menu library list.
+    fireEvent.click(screen.getByLabelText('Delete Subscale Rev A from browser library'));
+    await waitFor(() => expect(statusText()).toMatch(/Removed “Subscale Rev A” from browser library/));
+
+    // StartChooser lists remaining saved browser projects and opens them.
+    act(() => openStartChooser());
+    const startLib = await waitFor(() => {
+      const el = document.querySelector('[data-start-library="true"]');
+      expect(el).toBeTruthy();
+      return el as HTMLElement;
+    });
+    expect(startLib.textContent).toContain('Full-scale Rev B');
+    fireEvent.click(within(startLib).getByRole('button', { name: /^Full-scale Rev B/ }));
+    await waitFor(() => expect(useProjectStore.getState().project.vehicle.name).toBe('Full-scale 6in'));
   });
 });

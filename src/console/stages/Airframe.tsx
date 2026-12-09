@@ -6,7 +6,7 @@ import { stabilityAdvice } from '../data/liftoffStability';
 import { MARGIN_MAX, MARGIN_MIN } from '../data/adapter';
 import { Viewport } from '../viewport/Viewport';
 import { Drawing2D } from '../viewport/Drawing2D';
-import { useLayout } from '../viewport/Vehicle3D';
+import { useLayout } from '../viewport/layout';
 import { C } from '../kit/theme';
 import { Segmented } from '../kit/Fields';
 import { ResultValue, DeltaChip, ValueUnit } from '../kit/Value';

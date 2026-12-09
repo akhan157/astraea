@@ -11,7 +11,7 @@ import { FieldRow, InspectorSection, NumberField, OptionalNumberField, Segmented
 import { captureTubeAnchor, parentAxialBounds, tubeChildEnds, tubeLengthFloor, tubeLengthPatches, type TubeAnchor } from './partBounds';
 import { ResultValue } from '../kit/Value';
 import { PART_ICON } from './Shell';
-import { FlutterInspector } from '../stages/Aero';
+import { FlutterInspector } from '../stages/FlutterInspector';
 import { FreeformPointsEditor } from './FreeformPointsEditor';
 import { ParachuteRole } from './ParachuteRole';
 
