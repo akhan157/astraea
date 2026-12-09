@@ -1,0 +1,700 @@
+{
+  "harvestedAt": "2026-12-09T23:01:07.593Z",
+  "inputsRoot": "/tmp/astraea-b7-b14-inputs",
+  "sealedRoot": "/tmp/astraea-b7-b14-sealed",
+  "vehicles": [
+    {
+      "id": "B7-NCSU-SLI-2024-Subscale",
+      "source": "matthewsimpsonaero/High-Powered-Rocketry",
+      "commit": "0538a52ab0192d803c29e8243b4ff1de6f4b3ea9",
+      "inputs": [
+        {
+          "repo": "matthewsimpsonaero/High-Powered-Rocketry",
+          "commit": "0538a52ab0192d803c29e8243b4ff1de6f4b3ea9",
+          "path": "OpenRocket/SubScale_v3_2.ork",
+          "file": "SubScale_v3_2.ork",
+          "bytes": 4072,
+          "sha256": "bfac6dacbb7c3691b2dfa49a5cd8c56d7abef84d392749d627a19ccaddf312c7",
+          "lfsOid": null
+        },
+        {
+          "repo": "matthewsimpsonaero/High-Powered-Rocketry",
+          "commit": "0538a52ab0192d803c29e8243b4ff1de6f4b3ea9",
+          "path": "RASAero/AeroTech_J500G.eng",
+          "file": "AeroTech_J500G.eng",
+          "bytes": 402,
+          "sha256": "1f23e0e8848da26a65242554e3daca949786bcc475ee2b169ce47dd433338227",
+          "lfsOid": null
+        },
+        {
+          "repo": "matthewsimpsonaero/High-Powered-Rocketry",
+          "commit": "0538a52ab0192d803c29e8243b4ff1de6f4b3ea9",
+          "path": "RASAero/Subscale.CDX1",
+          "file": "Subscale.CDX1",
+          "bytes": 4487,
+          "sha256": "a0cb085db2b4adc497f0d58764564069ffa47365a738765a8baf49178d9d4d96",
+          "lfsOid": null
+        },
+        {
+          "repo": "matthewsimpsonaero/High-Powered-Rocketry",
+          "commit": "0538a52ab0192d803c29e8243b4ff1de6f4b3ea9",
+          "path": "MATLAB/CDR/SubScale_Data_Processing.m",
+          "file": "SubScale_Data_Processing.m",
+          "bytes": 2051,
+          "sha256": "10d08f75eb0224c64b0c639a9f21de09555f311dd996f24ddef5fa771e3e9112",
+          "lfsOid": null
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "matthewsimpsonaero/High-Powered-Rocketry",
+          "commit": "0538a52ab0192d803c29e8243b4ff1de6f4b3ea9",
+          "path": "MATLAB/CDR/dtl31.csv",
+          "file": "MATLAB_CDR_dtl31.csv",
+          "bytes": 12776,
+          "sha256": "da740ef6647fcc7b07e9c30c5620ac88267c698f442c5cbb59c8e4170e7fd168",
+          "lfsOid": null
+        }
+      ]
+    },
+    {
+      "id": "B8-NCSU-SLI-2024-Full",
+      "source": "matthewsimpsonaero/High-Powered-Rocketry",
+      "commit": "0538a52ab0192d803c29e8243b4ff1de6f4b3ea9",
+      "inputs": [
+        {
+          "repo": "matthewsimpsonaero/High-Powered-Rocketry",
+          "commit": "0538a52ab0192d803c29e8243b4ff1de6f4b3ea9",
+          "path": "OpenRocket/FullScale_v4_1_as_built.ork",
+          "file": "FullScale_v4_1_as_built.ork",
+          "bytes": 28388,
+          "sha256": "1e26a5aa5639801a69ffb697900d204c7c596ffa4c4df06113d21c01bb60f4e5",
+          "lfsOid": null
+        },
+        {
+          "repo": "matthewsimpsonaero/High-Powered-Rocketry",
+          "commit": "0538a52ab0192d803c29e8243b4ff1de6f4b3ea9",
+          "path": "OpenRocket/FullScale_v4_1.ork",
+          "file": "FullScale_v4_1.ork",
+          "bytes": 28357,
+          "sha256": "af257383425f88ee953240248be33af9a424eddd8b59adbdc646e697f56765a0",
+          "lfsOid": null
+        },
+        {
+          "repo": "matthewsimpsonaero/High-Powered-Rocketry",
+          "commit": "0538a52ab0192d803c29e8243b4ff1de6f4b3ea9",
+          "path": "RASAero/FullScale.CDX1",
+          "file": "FullScale.CDX1",
+          "bytes": 5507,
+          "sha256": "a1697353af581d729dad53a786e398c58e41103f03468a2d5e3f3ba703603969",
+          "lfsOid": null
+        },
+        {
+          "repo": "matthewsimpsonaero/High-Powered-Rocketry",
+          "commit": "0538a52ab0192d803c29e8243b4ff1de6f4b3ea9",
+          "path": "RASAero/Full Scale Flight Profile.CDX1",
+          "file": "Full_Scale_Flight_Profile.CDX1",
+          "bytes": 5488,
+          "sha256": "5f208323ac10c0d0fa0f39c09af23e3d76f7ad1b614a65732e10fe37cf123852",
+          "lfsOid": null
+        },
+        {
+          "repo": "matthewsimpsonaero/High-Powered-Rocketry",
+          "commit": "0538a52ab0192d803c29e8243b4ff1de6f4b3ea9",
+          "path": "MATLAB/FRR/VDF_Drag_Processing.m",
+          "file": "VDF_Drag_Processing.m",
+          "bytes": 2670,
+          "sha256": "f13ff5f021c4288f7341778c660ace7c6907505d8cd0fbc2da0076070367ba30",
+          "lfsOid": null
+        },
+        {
+          "repo": "matthewsimpsonaero/High-Powered-Rocketry",
+          "commit": "0538a52ab0192d803c29e8243b4ff1de6f4b3ea9",
+          "path": "MATLAB/PLAR/FlightProfile.m",
+          "file": "FlightProfile.m",
+          "bytes": 1709,
+          "sha256": "36f0154b905d2aee3d7b296df4d11d8dbaa314a4f6716fb1818572fbc781bf96",
+          "lfsOid": null
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "matthewsimpsonaero/High-Powered-Rocketry",
+          "commit": "0538a52ab0192d803c29e8243b4ff1de6f4b3ea9",
+          "path": "MATLAB/FRR/VDF_Flight_Data.csv",
+          "file": "MATLAB_FRR_VDF_Flight_Data.csv",
+          "bytes": 64868,
+          "sha256": "c074a7b24a7406c0316b8d456e9553a7d67cae7a2bf86983cf4a17ba7c54c23e",
+          "lfsOid": null
+        },
+        {
+          "repo": "matthewsimpsonaero/High-Powered-Rocketry",
+          "commit": "0538a52ab0192d803c29e8243b4ff1de6f4b3ea9",
+          "path": "MATLAB/FRR/dtl34.csv",
+          "file": "MATLAB_FRR_dtl34.csv",
+          "bytes": 18540,
+          "sha256": "b4c68397f04f806f82f9b00ffc8d0ce67bc248e7d9f3f94af326b9660ef084f1",
+          "lfsOid": null
+        },
+        {
+          "repo": "matthewsimpsonaero/High-Powered-Rocketry",
+          "commit": "0538a52ab0192d803c29e8243b4ff1de6f4b3ea9",
+          "path": "MATLAB/PLAR/HuntsvilleFlight.csv",
+          "file": "MATLAB_PLAR_HuntsvilleFlight.csv",
+          "bytes": 68740,
+          "sha256": "f358614bf10a2884897244e29d39fd8e79d69c414a1dfb31dee6e7e5860c7a1a",
+          "lfsOid": null
+        }
+      ]
+    },
+    {
+      "id": "B9-Rose-Hulman-2024-USLI",
+      "source": "Rose-Rocketry/2024-USLI-Vehicle",
+      "commit": "885c080af2722b079c2ac8ea52197ecaa0f02cad",
+      "inputs": [
+        {
+          "repo": "Rose-Rocketry/2024-USLI-Vehicle",
+          "commit": "885c080af2722b079c2ac8ea52197ecaa0f02cad",
+          "path": "openrocket files/As-Built Design.ork",
+          "file": "As-Built_Design.ork",
+          "bytes": 471872,
+          "sha256": "022f528018fa96ff79099e0cf754e2cf94d47e12ae393d225f7418c0d077efad",
+          "lfsOid": null
+        },
+        {
+          "repo": "Rose-Rocketry/2024-USLI-Vehicle",
+          "commit": "885c080af2722b079c2ac8ea52197ecaa0f02cad",
+          "path": "openrocket files/Flight-Config Windowbreaker Mk1.ork",
+          "file": "Flight-Config_Windowbreaker_Mk1.ork",
+          "bytes": 596975,
+          "sha256": "b468af7fb20eb790c8fa2f28660a583521fdc303483c31b09a094f39628419d9",
+          "lfsOid": null
+        },
+        {
+          "repo": "Rose-Rocketry/2024-USLI-Vehicle",
+          "commit": "885c080af2722b079c2ac8ea52197ecaa0f02cad",
+          "path": "openrocket files/Preflight-Config Windowbreaker Mk1.ork",
+          "file": "Preflight-Config_Windowbreaker_Mk1.ork",
+          "bytes": 598148,
+          "sha256": "b651b485963ccaba4c8822a71e3f7bf2893f3fd93d50e2125418808e778cde12",
+          "lfsOid": null
+        },
+        {
+          "repo": "Rose-Rocketry/2024-USLI-Vehicle",
+          "commit": "885c080af2722b079c2ac8ea52197ecaa0f02cad",
+          "path": "openrocket files/3-23-2024 Flight.ork",
+          "file": "3-23-2024_Flight.ork",
+          "bytes": 676526,
+          "sha256": "82b46ec74a4a82915c7071bb9bad376d39cab83b38aeae0d9ed6947d7513860c",
+          "lfsOid": null
+        },
+        {
+          "repo": "Rose-Rocketry/2024-USLI-Vehicle",
+          "commit": "885c080af2722b079c2ac8ea52197ecaa0f02cad",
+          "path": "massaudit.txt",
+          "file": "massaudit.txt",
+          "bytes": 464,
+          "sha256": "a75e23779e344d0c4b6d77a95fb436c9c30d2baee2a1cef790004d3c9211944a",
+          "lfsOid": null
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "Rose-Rocketry/2024-USLI-Vehicle",
+          "commit": "885c080af2722b079c2ac8ea52197ecaa0f02cad",
+          "path": "Altimeter Files/2024-02-11-serial-8636-flight-0004.csv",
+          "file": "Altimeter_Files_2024-02-11-serial-8636-flight-0004.csv",
+          "bytes": 250057,
+          "sha256": "98461fff034fb52d344d0c1b04b88169d364b0ce693478d11a2ada0070f2cfe3",
+          "lfsOid": null
+        }
+      ]
+    },
+    {
+      "id": "B10-NUSTARS-IREC-2026",
+      "source": "NUSTARS/launch-vehicle",
+      "commit": "3f16c0083267d1b42fb3911bb37a14ca66b3ef5d",
+      "inputs": [
+        {
+          "repo": "NUSTARS/launch-vehicle",
+          "commit": "3f16c0083267d1b42fb3911bb37a14ca66b3ef5d",
+          "path": "openrocket-files/IREC_25-26/FT1.ork",
+          "file": "FT1.ork",
+          "bytes": 6892,
+          "sha256": "2c69f96c200156b4280731a9d724265062120d139e73bde86a499c4cd3f4dd6b",
+          "lfsOid": null
+        },
+        {
+          "repo": "NUSTARS/launch-vehicle",
+          "commit": "3f16c0083267d1b42fb3911bb37a14ca66b3ef5d",
+          "path": "openrocket-files/IREC_25-26/84_ORK_PR3.ork",
+          "file": "84_ORK_PR3.ork",
+          "bytes": 4932,
+          "sha256": "260acb6e5d447dac762988c8adb6f0fb6cceea0fd3ceb0bc5a37282d7a57398a",
+          "lfsOid": null
+        },
+        {
+          "repo": "NUSTARS/launch-vehicle",
+          "commit": "3f16c0083267d1b42fb3911bb37a14ca66b3ef5d",
+          "path": "openrocket-files/IREC_25-26/IREC_current.ork",
+          "file": "IREC_current.ork",
+          "bytes": 5104,
+          "sha256": "88ffbfbd1ee7aa1df6c3224b4c628a5f51b917c0e14f234a215d6a3c0e54d371",
+          "lfsOid": null
+        },
+        {
+          "repo": "NUSTARS/launch-vehicle",
+          "commit": "3f16c0083267d1b42fb3911bb37a14ca66b3ef5d",
+          "path": "plotting/data-2026/FT1/FT1_properties.txt",
+          "file": "FT1_properties.txt",
+          "bytes": 185,
+          "sha256": "386d1424975a627fdc56186ba434d33bc026dad9d526a834723e30a4e4c3f9a7",
+          "lfsOid": null
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "NUSTARS/launch-vehicle",
+          "commit": "3f16c0083267d1b42fb3911bb37a14ca66b3ef5d",
+          "path": "plotting/data-2026/FT1/2026-03-08-serial-16162-flight-0003.csv",
+          "file": "plotting_data-2026_FT1_2026-03-08-serial-16162-flight-0003.csv",
+          "bytes": 2264308,
+          "sha256": "68cb7883ce9b937caae0901164d08925353ec54bc41a23995774ed34a35d5a17",
+          "lfsOid": null
+        },
+        {
+          "repo": "NUSTARS/launch-vehicle",
+          "commit": "3f16c0083267d1b42fb3911bb37a14ca66b3ef5d",
+          "path": "plotting/data-2026/Midland/Rocket_TeleMega.csv",
+          "file": "plotting_data-2026_Midland_Rocket_TeleMega.csv",
+          "bytes": 2550812,
+          "sha256": "bb221fdc08730ad874611d2fba29e76fd8275647696711742eef55668df7dfb1",
+          "lfsOid": null
+        },
+        {
+          "repo": "NUSTARS/launch-vehicle",
+          "commit": "3f16c0083267d1b42fb3911bb37a14ca66b3ef5d",
+          "path": "plotting/data-2026/Midland/Rocket_BlRv_LR.csv",
+          "file": "plotting_data-2026_Midland_Rocket_BlRv_LR.csv",
+          "bytes": 5728162,
+          "sha256": "c81f6955043256f9af703e0a84419758c1ddad002e92ddd757a8c5182fb1f795",
+          "lfsOid": null
+        }
+      ]
+    },
+    {
+      "id": "B11-RIT-OTIS-IREC-2025",
+      "source": "RIT-Launch-Initiative/irec-2025-analysis",
+      "commit": "d9698ffbb52a1b0b0799f52d6f97feac02affb6c",
+      "inputs": [
+        {
+          "repo": "RIT-Launch-Initiative/irec-2025-analysis",
+          "commit": "d9698ffbb52a1b0b0799f52d6f97feac02affb6c",
+          "path": "rocket_files/IREC_2025_M6000ST-0.ork",
+          "file": "IREC_2025_M6000ST-0.ork",
+          "bytes": 519200,
+          "sha256": "61edab72bddf2188b69983964039a5f8a410e824ca435c62228e7c2c06cb73ed",
+          "lfsOid": null
+        },
+        {
+          "repo": "RIT-Launch-Initiative/irec-2025-analysis",
+          "commit": "d9698ffbb52a1b0b0799f52d6f97feac02affb6c",
+          "path": "RASAeroII/AeroTech_M6000ST.eng",
+          "file": "AeroTech_M6000ST.eng",
+          "bytes": 667,
+          "sha256": "3ba4e7b3845d080f1a8c3daa6dc31435a660af5ef5b7a43b0f877121950311c1",
+          "lfsOid": null
+        },
+        {
+          "repo": "RIT-Launch-Initiative/irec-2025-analysis",
+          "commit": "d9698ffbb52a1b0b0799f52d6f97feac02affb6c",
+          "path": "RASAeroII/IREC2025.CDX1",
+          "file": "IREC2025.CDX1",
+          "bytes": 5296,
+          "sha256": "30e09aff782280c74dbd7e5ed723aa91f3a2e3ad1d6665ed53e04bd9745345f6",
+          "lfsOid": null
+        },
+        {
+          "repo": "RIT-Launch-Initiative/irec-2025-analysis",
+          "commit": "d9698ffbb52a1b0b0799f52d6f97feac02affb6c",
+          "path": "rocket_files/Thrust_curves/M6000_THRUST_CURVE_ENGINE_FILE.eng",
+          "file": "M6000_THRUST_CURVE_ENGINE_FILE.eng",
+          "bytes": 677,
+          "sha256": "e25820ae49ef9b96b129bbe8b151cd61d94e962e0321ad3fd47a178ef4971ab0",
+          "lfsOid": null
+        },
+        {
+          "repo": "RIT-Launch-Initiative/irec-2025-analysis",
+          "commit": "d9698ffbb52a1b0b0799f52d6f97feac02affb6c",
+          "path": "scripts/irec/prelaunch.m",
+          "file": "prelaunch.m",
+          "bytes": 10347,
+          "sha256": "49a29115ebdce872b4e59b83b3090ead1b4784e4ad12fe52b0ff90ac18947109",
+          "lfsOid": null
+        },
+        {
+          "repo": "RIT-Launch-Initiative/IREC-2026-Systems",
+          "commit": "4aee9d9cb23b34f75edb2c983073ef8a7ab9e291",
+          "path": "Post-mortem/post-flight/data/otis.ork",
+          "file": "otis.ork",
+          "bytes": 19159,
+          "sha256": "cd36427aada4fbed25df0d4f8a5bff5a2f28221af273d66c811d7ca6a2331fc0",
+          "lfsOid": null
+        },
+        {
+          "repo": "RIT-Launch-Initiative/IREC-2026-Systems",
+          "commit": "4aee9d9cb23b34f75edb2c983073ef8a7ab9e291",
+          "path": "Post-mortem/post-flight/data/otis.CDX1",
+          "file": "otis.CDX1",
+          "bytes": 9402,
+          "sha256": "1f25ca4d57972fe3a710f25980b02c7c354a33e1252ed7cd9d3e9ca158e5fd30",
+          "lfsOid": null
+        },
+        {
+          "repo": "RIT-Launch-Initiative/IREC-2026-Systems",
+          "commit": "4aee9d9cb23b34f75edb2c983073ef8a7ab9e291",
+          "path": "Post-mortem/post-flight/data/AeroTech_M6000ST_PS.eng",
+          "file": "AeroTech_M6000ST_PS.eng",
+          "bytes": 848,
+          "sha256": "c32856abecec1b256b18d3449dba3165707aaa6c89a84834007082ad957de186",
+          "lfsOid": null
+        },
+        {
+          "repo": "RIT-Launch-Initiative/IREC-2026-Systems",
+          "commit": "4aee9d9cb23b34f75edb2c983073ef8a7ab9e291",
+          "path": "Post-mortem/post-flight/load_conditions.m",
+          "file": "load_conditions.m",
+          "bytes": 622,
+          "sha256": "8478c63c54e697db1cac0eaf31010343e4cc2b6e6488b2964e9adf32415fca82",
+          "lfsOid": null
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "RIT-Launch-Initiative/flight-data",
+          "commit": "ffa9f44fe03ab0938ae882648164b15e0872adcb",
+          "path": "2025/OTIS/RRC3/OTIS Primary RRC3.csv",
+          "file": "2025_OTIS_RRC3_OTIS_Primary_RRC3.csv",
+          "bytes": 155492,
+          "sha256": "cc00986e65bd01817ed9284d5001ea10a25f4876286d52a06ff4c8c695551d34",
+          "lfsOid": null
+        },
+        {
+          "repo": "RIT-Launch-Initiative/flight-data",
+          "commit": "ffa9f44fe03ab0938ae882648164b15e0872adcb",
+          "path": "2025/OTIS/RRC3/OTIS Secondary RRC3.csv",
+          "file": "2025_OTIS_RRC3_OTIS_Secondary_RRC3.csv",
+          "bytes": 156782,
+          "sha256": "4d6fc6be67f7752487efdd3b1063d01d9487a418ea917b3870b9f081bf735590",
+          "lfsOid": null
+        },
+        {
+          "repo": "RIT-Launch-Initiative/flight-data",
+          "commit": "ffa9f44fe03ab0938ae882648164b15e0872adcb",
+          "path": "2025/OTIS/FeatherWeights/rocket_received.csv",
+          "file": "2025_OTIS_FeatherWeights_rocket_received.csv",
+          "bytes": 4860,
+          "sha256": "68fe100867346a8d10fad9c749aa1dc3534c44fc9697d92d904824a4a468c5a2",
+          "lfsOid": null
+        }
+      ]
+    },
+    {
+      "id": "B12-RIT-OMEN-IREC-2024",
+      "source": "RIT-Launch-Initiative/irec-2025-analysis",
+      "commit": "d9698ffbb52a1b0b0799f52d6f97feac02affb6c",
+      "inputs": [
+        {
+          "repo": "RIT-Launch-Initiative/irec-2025-analysis",
+          "commit": "d9698ffbb52a1b0b0799f52d6f97feac02affb6c",
+          "path": "rocket_files/omen.ork",
+          "file": "omen_2025_analysis.ork",
+          "bytes": 5609015,
+          "sha256": "270202849012b76363b822c0f02b2ca1c8b4430312019c1dbf4e4badde4a483c",
+          "lfsOid": null
+        },
+        {
+          "repo": "RIT-Launch-Initiative/irec-2025-analysis",
+          "commit": "d9698ffbb52a1b0b0799f52d6f97feac02affb6c",
+          "path": "RASAeroII/IREC2024.CDX1",
+          "file": "IREC2024.CDX1",
+          "bytes": 15785,
+          "sha256": "4b1cb49b924f1dd1e563277f20810116b658c240133951d20dbe77928e43c9c2",
+          "lfsOid": null
+        },
+        {
+          "repo": "RIT-Launch-Initiative/IREC-2026-Systems",
+          "commit": "4aee9d9cb23b34f75edb2c983073ef8a7ab9e291",
+          "path": "Post-mortem/post-flight/data/omen.ork",
+          "file": "omen_postflight.ork",
+          "bytes": 5424,
+          "sha256": "bf64b6550d21fb316be0227347368a7b3f8a59d42c95c1dc8e601501e92005a3",
+          "lfsOid": null
+        },
+        {
+          "repo": "RIT-Launch-Initiative/IREC-2026-Systems",
+          "commit": "4aee9d9cb23b34f75edb2c983073ef8a7ab9e291",
+          "path": "Post-mortem/post-flight/data/omen.CDX1",
+          "file": "omen.CDX1",
+          "bytes": 7176,
+          "sha256": "ffb30b5b2a71a455b73753ef9fc1b20a055b1158350149d36976fa4fb790d634",
+          "lfsOid": null
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "RIT-Launch-Initiative/flight-data",
+          "commit": "ffa9f44fe03ab0938ae882648164b15e0872adcb",
+          "path": "2024/OMEN/OMEN_RRC3_Secondary_SN2.csv",
+          "file": "2024_OMEN_OMEN_RRC3_Secondary_SN2.csv",
+          "bytes": 136718,
+          "sha256": "55f87fe0b94db161a457d8422f5fc43a24d0eeb60aae5b22d589d4c1f7a9605b",
+          "lfsOid": null
+        }
+      ]
+    },
+    {
+      "id": "B13-Stanford-SSI-4in",
+      "source": "stanford-ssi/rockets-irec",
+      "commit": "336746a74845c1d72cb5ac3dcdccf55bb72458fc",
+      "inputs": [
+        {
+          "repo": "stanford-ssi/rockets-irec",
+          "commit": "336746a74845c1d72cb5ac3dcdccf55bb72458fc",
+          "path": "Trajectory_Sims/Open_Rocket/Test Launches/IREC_30K_4in_Launch2a.ork",
+          "file": "IREC_30K_4in_Launch2a.ork",
+          "bytes": 2627,
+          "sha256": "8449ad78ac6fe4f24db154820c8efd5dfb09c17fbaa3229756144db8c6f7482f",
+          "lfsOid": null
+        },
+        {
+          "repo": "stanford-ssi/rockets-irec",
+          "commit": "336746a74845c1d72cb5ac3dcdccf55bb72458fc",
+          "path": "Trajectory_Sims/official_irec_flights/Flight 2/IREC_30K_4in_Launch2a.ork",
+          "file": "Flight2_IREC_30K_4in_Launch2a.ork",
+          "bytes": 2830,
+          "sha256": "47529d850ca1ea20ed33a1ee4db0f230a321161c736a410cb6be33dd5cb1818d",
+          "lfsOid": null
+        },
+        {
+          "repo": "stanford-ssi/rockets-irec",
+          "commit": "336746a74845c1d72cb5ac3dcdccf55bb72458fc",
+          "path": "Trajectory_Sims/Open_Rocket/Test Launches/IREC_30K_4in_Launch3b_M2500.ork",
+          "file": "IREC_30K_4in_Launch3b_M2500.ork",
+          "bytes": 3532,
+          "sha256": "b2e3901abceb4f4c8110a752dcd36409d453beb55d5f0f8b5306f9c3d4776769",
+          "lfsOid": null
+        },
+        {
+          "repo": "stanford-ssi/rockets-irec",
+          "commit": "336746a74845c1d72cb5ac3dcdccf55bb72458fc",
+          "path": "Trajectory_Sims/RASAero/Test Launches/IREC_30K_4in_Launch3b.CDX1",
+          "file": "IREC_30K_4in_Launch3b.CDX1",
+          "bytes": 7495,
+          "sha256": "f82ef6eefacd0f3c5602c325b48f75fa79b842ea6f4c7686c6914c7087cff0aa",
+          "lfsOid": null
+        },
+        {
+          "repo": "stanford-ssi/rockets-irec",
+          "commit": "336746a74845c1d72cb5ac3dcdccf55bb72458fc",
+          "path": "Drag_Fin/Motors/AeroTech_M2500.eng",
+          "file": "AeroTech_M2500.eng",
+          "bytes": 632,
+          "sha256": "6ea2989a7112f870c56f0ae6ce25a84453524f7fd53adfd4e119a3784950e950",
+          "lfsOid": null
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "stanford-ssi/rockets-irec",
+          "commit": "336746a74845c1d72cb5ac3dcdccf55bb72458fc",
+          "path": "Avionics/Flight_Data/FAR_2017-4-15/FAR_4-15-17_Strato.csv",
+          "file": "Avionics_Flight_Data_FAR_2017-4-15_FAR_4-15-17_Strato.csv",
+          "bytes": 72237,
+          "sha256": "d3ab08b54243659c2d8944686ca80e980ade5afb1dd45db713768fafa7d87652",
+          "lfsOid": null
+        },
+        {
+          "repo": "stanford-ssi/rockets-irec",
+          "commit": "336746a74845c1d72cb5ac3dcdccf55bb72458fc",
+          "path": "Avionics/Flight_Data/FAR_2017-4-15/FAR_4-15-17_Raven.csv",
+          "file": "Avionics_Flight_Data_FAR_2017-4-15_FAR_4-15-17_Raven.csv",
+          "bytes": 11226554,
+          "sha256": "31f063cc173e614759492b62b296f1e1d1b54c2a62e242934596f48b2522c20c",
+          "lfsOid": null
+        },
+        {
+          "repo": "stanford-ssi/rockets-irec",
+          "commit": "336746a74845c1d72cb5ac3dcdccf55bb72458fc",
+          "path": "Avionics/Flight_Data/FAR_2017-5-20/FAR_2017-5-20_Strato.pf2",
+          "file": "Avionics_Flight_Data_FAR_2017-5-20_FAR_2017-5-20_Strato.pf2",
+          "bytes": 183355,
+          "sha256": "ab1df9652b1d33f686696055469b8308bc435162a707fab82c635322f5ec8e0a",
+          "lfsOid": null
+        },
+        {
+          "repo": "stanford-ssi/rockets-irec",
+          "commit": "336746a74845c1d72cb5ac3dcdccf55bb72458fc",
+          "path": "Avionics/Flight_Data/FAR_2017-5-20/FAR_2017-5-20_Skybass/bmp.csv",
+          "file": "Avionics_Flight_Data_FAR_2017-5-20_FAR_2017-5-20_Skybass_bmp.csv",
+          "bytes": 34537087,
+          "sha256": "47f7e2fe2d0414a398f5a4ba87171052194d854557ab8ab2bed387525f506ebc",
+          "lfsOid": null
+        }
+      ]
+    },
+    {
+      "id": "B14-EPFL-Wildhorn-2022",
+      "source": "M0WW0M/European-FlightData",
+      "commit": "7b8ade67b0a4bcb3890128897433bdf8a9e40958",
+      "inputs": [
+        {
+          "repo": "M0WW0M/European-FlightData",
+          "commit": "7b8ade67b0a4bcb3890128897433bdf8a9e40958",
+          "path": "EPFL/Wildhorn - 2022/Simulation_Data/Simulations_OpenRocket-Beta_EPFL_ROCKET_TEAM_12.ork",
+          "file": "Simulations_OpenRocket-Beta_EPFL_ROCKET_TEAM_12.ork",
+          "bytes": 1533956,
+          "sha256": "ca03eada681b6240bad9d179aef0101bb82459ef6947b759b8bf0da3d00194e4",
+          "lfsOid": null
+        },
+        {
+          "repo": "M0WW0M/European-FlightData",
+          "commit": "7b8ade67b0a4bcb3890128897433bdf8a9e40958",
+          "path": "EPFL/Wildhorn - 2022/Simulation_Data/Simulations_RASAero_EPFL_ROCKET_TEAM_12.CDX1",
+          "file": "Simulations_RASAero_EPFL_ROCKET_TEAM_12.CDX1",
+          "bytes": 5572,
+          "sha256": "7506beee0d09ff61dc84e5df0566ef1a7e5f3c646012e08539f16f85edb97b04",
+          "lfsOid": null
+        },
+        {
+          "repo": "M0WW0M/European-FlightData",
+          "commit": "7b8ade67b0a4bcb3890128897433bdf8a9e40958",
+          "path": "EPFL/Wildhorn - 2022/Simulation_Data/README.txt",
+          "file": "README.txt",
+          "bytes": 96,
+          "sha256": "b26094f855bde0d4f9a8cc540a3ed2aec3fe6b61388d166741a5a3faf19d1d49",
+          "lfsOid": null
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "M0WW0M/European-FlightData",
+          "commit": "7b8ade67b0a4bcb3890128897433bdf8a9e40958",
+          "path": "EPFL/Wildhorn - 2022/SRAD_Telemetry_Logging_Data/Wildhorn_Telemetry_RAW.csv",
+          "file": "EPFL_Wildhorn_-_2022_SRAD_Telemetry_Logging_Data_Wildhorn_Telemetry_RAW.csv",
+          "bytes": 42448,
+          "sha256": "0e2537156abd776a6aca12fe1c8f5918fae443a7c3a5b39d004173aa39cd7c90",
+          "lfsOid": null
+        }
+      ]
+    },
+    {
+      "id": "B10-Reserve-NASA-SLI-2026",
+      "source": "saividyud/NASA_25-26_Rocket_Simulations",
+      "commit": "5ec2189860f108cb7411d37641159bb40b4887e4",
+      "inputs": [
+        {
+          "repo": "saividyud/NASA_25-26_Rocket_Simulations",
+          "commit": "5ec2189860f108cb7411d37641159bb40b4887e4",
+          "path": "Monte Carlo Sims FRR/NASA 25-26 FRR Rocket FINAL (1.444lbs Ballast).ork",
+          "file": "NASA_25-26_FRR_Rocket_FINAL_1.444lbs_Ballast_.ork",
+          "bytes": 153803,
+          "sha256": "4f03fcf5dda8093a92be0b868994faaa73dc58fe19d2d144867b8f7144bbd56a",
+          "lfsOid": null
+        },
+        {
+          "repo": "saividyud/NASA_25-26_Rocket_Simulations",
+          "commit": "5ec2189860f108cb7411d37641159bb40b4887e4",
+          "path": "Monte Carlo Sims FRR/NASA 25-26 March 29th FINALIZED (0.584lbs Ballast).ork",
+          "file": "NASA_25-26_March_29th_FINALIZED_0.584lbs_Ballast_.ork",
+          "bytes": 150978,
+          "sha256": "e847b79abcb976cabe4ea01f8b85586ac10c386114a85949fd8fbd7d45f85fcc",
+          "lfsOid": null
+        },
+        {
+          "repo": "saividyud/NASA_25-26_Rocket_Simulations",
+          "commit": "5ec2189860f108cb7411d37641159bb40b4887e4",
+          "path": "Monte Carlo Sims FRR/NASA 25-26 THE FINAL OPENROCKET (1.34bs Ballast).ork",
+          "file": "NASA_25-26_THE_FINAL_OPENROCKET_1.34bs_Ballast_.ork",
+          "bytes": 5437,
+          "sha256": "3391259a2901906c28936cd96f687c76f05eecde70349e773e569acffd12adb6",
+          "lfsOid": null
+        },
+        {
+          "repo": "saividyud/NASA_25-26_Rocket_Simulations",
+          "commit": "5ec2189860f108cb7411d37641159bb40b4887e4",
+          "path": "Monte Carlo Sims FRR/Full Scale Test Flight.ork",
+          "file": "Full_Scale_Test_Flight.ork",
+          "bytes": 5456,
+          "sha256": "731f8f0c4865a6d1801a62fe92e6074120b239abe13ca7b99bcf16464dc6671b",
+          "lfsOid": null
+        },
+        {
+          "repo": "saividyud/NASA_25-26_Rocket_Simulations",
+          "commit": "5ec2189860f108cb7411d37641159bb40b4887e4",
+          "path": "Rocket EOM Solver/AeroTech_L1940X.eng",
+          "file": "AeroTech_L1940X.eng",
+          "bytes": 451,
+          "sha256": "e55d0be026c30aafa82203ea76625a781653ee7dcffd9f5f9c0f821de02b0298",
+          "lfsOid": null
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "saividyud/NASA_25-26_Rocket_Simulations",
+          "commit": "5ec2189860f108cb7411d37641159bb40b4887e4",
+          "path": "Full Scale Flight Analysis/Full Scale Flight 1.csv",
+          "file": "Full_Scale_Flight_Analysis_Full_Scale_Flight_1.csv",
+          "bytes": 1238437,
+          "sha256": "091416562386c8ca387838fa8c087638e30273fa3ee0a2cfe38b52be2f33bbc1",
+          "lfsOid": null
+        },
+        {
+          "repo": "saividyud/NASA_25-26_Rocket_Simulations",
+          "commit": "5ec2189860f108cb7411d37641159bb40b4887e4",
+          "path": "Full Scale Flight Analysis/flight data.csv",
+          "file": "Full_Scale_Flight_Analysis_flight_data.csv",
+          "bytes": 132724,
+          "sha256": "7e7df671ac0ab9ad3e17e9dffa619a8fef8fe7862b3c9c96c013468e8f9082af",
+          "lfsOid": null
+        },
+        {
+          "repo": "saividyud/NASA_25-26_Rocket_Simulations",
+          "commit": "5ec2189860f108cb7411d37641159bb40b4887e4",
+          "path": "Full Scale Flight Analysis 2/Primary Flight Data 3.csv",
+          "file": "Full_Scale_Flight_Analysis_2_Primary_Flight_Data_3.csv",
+          "bytes": 857672,
+          "sha256": "f931f58145df29ef743a4127e26905cbf6aa9952055481d7aec5ff02dbb65bf0",
+          "lfsOid": null
+        },
+        {
+          "repo": "saividyud/NASA_25-26_Rocket_Simulations",
+          "commit": "5ec2189860f108cb7411d37641159bb40b4887e4",
+          "path": "Full Scale Flight Analysis 2/Secondary Flight Data 3.csv",
+          "file": "Full_Scale_Flight_Analysis_2_Secondary_Flight_Data_3.csv",
+          "bytes": 276889,
+          "sha256": "fbf4235ccdda04c5532cba4978e2c799f8ce1f7d09e6cb28dc7210fa1009c1da",
+          "lfsOid": null
+        },
+        {
+          "repo": "saividyud/NASA_25-26_Rocket_Simulations",
+          "commit": "5ec2189860f108cb7411d37641159bb40b4887e4",
+          "path": "Full Scale Flight Analysis 3/Primary Flight Data 3.csv",
+          "file": "Full_Scale_Flight_Analysis_3_Primary_Flight_Data_3.csv",
+          "bytes": 1441354,
+          "sha256": "bcd94259e1ee3013413782f57a9aca3ae2cba000a06c3e87029efe58befc477a",
+          "lfsOid": null
+        },
+        {
+          "repo": "saividyud/NASA_25-26_Rocket_Simulations",
+          "commit": "5ec2189860f108cb7411d37641159bb40b4887e4",
+          "path": "Full Scale Flight Analysis 3/Secondary Flight Data 3.csv",
+          "file": "Full_Scale_Flight_Analysis_3_Secondary_Flight_Data_3.csv",
+          "bytes": 265033,
+          "sha256": "fbc9951b98ece4e173ed9ad28ca8ba824025dbd9b6a05fb3c7af32e0306dadaa",
+          "lfsOid": null
+        }
+      ]
+    }
+  ]
+}
