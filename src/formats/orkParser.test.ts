@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import JSZip from 'jszip';
-import { parseOrkFile, parseOrkFileWithReport, exportToOrk, InvalidOrkFileError } from './orkParser';
+import { parseOrkFile, parseOrkFileWithReport, exportToOrk, InvalidOrkFileError, MAX_ORK_XML_BYTES } from './orkParser';
 import { describeImportLosses } from './importLosses';
 import { RocketVehicle } from '../core/types';
 import { aggregateVehicleMass } from '../core/mass';
@@ -583,5 +583,27 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
     const afterAero = computeRocketStability(importedVehicle);
     expect(afterAero.cp).toBeCloseTo(beforeAero.cp, 3);
     expect(afterAero.staticMarginCalibers).toBeCloseTo(beforeAero.staticMarginCalibers, 2);
+  });
+
+  describe('hostile archives', () => {
+    it('refuses rocket XML that decompresses past the size cap', async () => {
+      const zip = new JSZip();
+      zip.file('rocket.ork', ' '.repeat(MAX_ORK_XML_BYTES + 1));
+      const bomb = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 9 } });
+      // The compressed file fits easily inside the 8 MiB import budget.
+      expect(bomb.byteLength).toBeLessThan(1024 * 1024);
+      await expect(parseOrkFileWithReport(bomb)).rejects.toThrow(/expands past 64 MB/);
+    }, 30_000);
+
+    it('refuses a billion-laughs entity expansion', async () => {
+      const lol = Array.from({ length: 9 }, (_, i) =>
+        `<!ENTITY l${i + 1} "${`&l${i};`.repeat(10)}">`).join('');
+      const xml = `<?xml version="1.0"?><!DOCTYPE openrocket [<!ENTITY l0 "lol">${lol}]>` +
+        '<openrocket version="1.8"><rocket><name>&l9;</name></rocket></openrocket>';
+      const zip = new JSZip();
+      zip.file('rocket.ork', xml);
+      await expect(parseOrkFileWithReport(await zip.generateAsync({ type: 'uint8array' })))
+        .rejects.toThrow(InvalidOrkFileError);
+    });
   });
 });

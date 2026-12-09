@@ -31,6 +31,53 @@ import { decodeXmlText, emptyImportLosses, type ImportLosses } from './importLos
 import { aggregateVehicleMass } from '../core/mass';
 import { recoveryChutes } from '../sim/parachuteRoles';
 
+/**
+ * Largest decompressed rocket XML accepted from an .ork archive. Real files
+ * are well under 1 MiB; the 8 MiB compressed import budget alone does not
+ * bound this, because DEFLATE can expand about 1000:1.
+ */
+export const MAX_ORK_XML_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Decompresses one archive entry, aborting as soon as the output passes
+ * `limit` bytes. The size declared in the zip header is not trusted.
+ */
+interface JSZipStream {
+  on(event: 'data', cb: (chunk: Uint8Array) => void): JSZipStream;
+  on(event: 'error', cb: (err: Error) => void): JSZipStream;
+  on(event: 'end', cb: () => void): JSZipStream;
+  pause(): JSZipStream;
+  resume(): JSZipStream;
+}
+
+async function readBoundedText(entry: JSZip.JSZipObject, limit: number): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  await new Promise<void>((resolve, reject) => {
+    // `internalStream` is public JSZip API (documented) but missing from its typings.
+    const stream = (entry as unknown as { internalStream(type: 'uint8array'): JSZipStream }).internalStream('uint8array');
+    stream
+      .on('data', (chunk: Uint8Array) => {
+        total += chunk.length;
+        if (total > limit) {
+          stream.pause();
+          reject(new InvalidOrkFileError(
+            `Rocket XML inside the archive expands past ${limit / (1024 * 1024)} MB and was not read`,
+          ));
+          return;
+        }
+        chunks.push(chunk);
+      })
+      .on('error', (err: Error) => reject(new InvalidOrkFileError(`Archive extraction failed: ${err.message}`)))
+      .on('end', () => resolve())
+      .resume();
+  });
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+  return new TextDecoder('utf-8').decode(bytes);
+}
+
 export class InvalidOrkFileError extends Error {
   constructor(message: string) {
     super(`Invalid OpenRocket (.ork) file: ${message}`);
@@ -524,7 +571,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
     throw new InvalidOrkFileError('No rocket.ork XML file found inside archive');
   }
 
-  const xmlText = await xmlEntry.async('string');
+  const xmlText = await readBoundedText(xmlEntry, MAX_ORK_XML_BYTES);
   const named = orkMotorsAndSimulations(xmlText);
   losses.fileMotors.push(...named.motors);
   losses.simulations.push(...named.simulations);
@@ -537,6 +584,9 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
     // bodytube otherwise collapse into one bodytube list at its first
     // occurrence, silently reordering the axial chain).
     preserveOrder: true,
+    // OpenRocket never writes DOCTYPE entities. Keep the predefined XML
+    // entities (&amp; etc.) but bound any DTD-declared ones tightly.
+    processEntities: { enabled: true, maxEntityCount: 64, maxTotalExpansions: 10_000 },
   });
 
   let parsedXml: unknown;

@@ -19,8 +19,10 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+# Read-only by default; only the bundle job, which uploads the release
+# assets, gets write access.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -54,6 +56,8 @@ jobs:
 
   bundle:
     needs: [preflight, ci]
+    permissions:
+      contents: write
     timeout-minutes: 60
     strategy:
       fail-fast: false
