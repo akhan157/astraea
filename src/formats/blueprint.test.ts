@@ -337,4 +337,22 @@ describe('vehicle blueprint SVG export', () => {
       exportBlueprintSvg(AXIAL_VEHICLE, { theme: 'sepia' } as unknown as BlueprintExportOptions),
     ).toThrow(/theme must be "light" or "dark"/);
   });
+
+  it('bounds grid-line generation for extreme vehicle lengths', () => {
+    const huge = vehicle('Huge', [
+      {
+        id: 'bt-huge',
+        name: 'Giant Tube',
+        type: 'bodytube',
+        length: 1_000_000,
+        outerDiameter: 1,
+        innerDiameter: 0.9,
+        materialId: 'cardboard',
+      },
+    ]);
+    const svg = exportBlueprintSvg(huge);
+    const gridCount = (svg.match(/class="bp-grid"/g) ?? []).length;
+    expect(gridCount).toBeGreaterThan(0);
+    expect(gridCount).toBeLessThanOrEqual(200);
+  });
 });

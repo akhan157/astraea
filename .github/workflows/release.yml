@@ -46,7 +46,8 @@ jobs:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           node scripts/release-preflight.mjs ${TAG:+--tag "$TAG"} --notes-out "$RUNNER_TEMP/notes.md"
-          { echo 'notes<<RELEASE_NOTES_EOF'; cat "$RUNNER_TEMP/notes.md"; echo 'RELEASE_NOTES_EOF'; } >> "$GITHUB_OUTPUT"
+          delim="EOF_$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+          { printf 'notes<<%s\n' "$delim"; cat "$RUNNER_TEMP/notes.md"; printf '\n%s\n' "$delim"; } >> "$GITHUB_OUTPUT"
 
   ci:
     needs: preflight
@@ -56,6 +57,7 @@ jobs:
 
   bundle:
     needs: [preflight, ci]
+    environment: release
     permissions:
       contents: write
     timeout-minutes: 60

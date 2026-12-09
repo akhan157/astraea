@@ -398,7 +398,7 @@ function buildMeasuredMassGroups(
 
 function orderedNodeToLegacy(entry: Record<string, unknown>): { tag: string; plain: Record<string, unknown> } {
   const tag = Object.keys(entry).find((k) => k !== ATTR_GROUP_KEY) ?? '';
-  const plain: Record<string, unknown> = {};
+  const plain: Record<string, unknown> = Object.create(null);
   // Keys already collected into a repeat array. A structural value is itself
   // an array (its raw child list), so "is it an array?" cannot tell a repeat
   // array from a first value: pushing into it would splice the second
@@ -421,7 +421,11 @@ function orderedNodeToLegacy(entry: Record<string, unknown>): { tag: string; pla
           : kidRec[tagKey]]
         : [ATTR_GROUP_KEY, kidRec[ATTR_GROUP_KEY]];
       if (k === ATTR_GROUP_KEY) {
-        Object.assign(plain, (v ?? {}) as Record<string, unknown>);
+        if (v && typeof v === 'object') {
+          for (const [ak, av] of Object.entries(v as Record<string, unknown>)) {
+            if (ak !== '__proto__' && ak !== 'constructor' && ak !== 'prototype') plain[ak] = av;
+          }
+        }
         continue;
       }
       if (k === '#text') {
@@ -853,7 +857,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         }
       } else if (key === 'trapezoidfinset') {
         recordFinish(sub);
-        const finCount = Math.round(parseNum(sub.fincount, 3));
+        const finCount = Math.max(1, Math.min(24, Math.round(parseNum(sub.fincount, 3))));
         const rootChord = parseNum(sub.rootchord, 0.08);
         const tipChord = parseNum(sub.tipchord, 0.03);
         const span = parseNum(sub.height, 0.06);
@@ -886,7 +890,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         pushFinTabMass(sub, fins, rootChord);
       } else if (key === 'ellipticalfinset') {
         recordFinish(sub);
-        const finCount = Math.round(parseNum(sub.fincount, 3));
+        const finCount = Math.max(1, Math.min(24, Math.round(parseNum(sub.fincount, 3))));
         const rootChord = parseNum(sub.rootchord, 0.08);
         const span = parseNum(sub.height, 0.06);
         const thickness = parseNum(sub.thickness, 0.002);
@@ -926,7 +930,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           id,
           name: name || 'Freeform Fins',
           type: 'freeformfinset',
-          finCount: Math.round(parseNum(sub.fincount, 3)),
+          finCount: Math.max(1, Math.min(24, Math.round(parseNum(sub.fincount, 3)))),
           points,
           thickness: parseNum(sub.thickness, 0.002),
           crossSection: mapFinCrossSection(sub.crosssection as string),

@@ -279,4 +279,28 @@ describe('exportStep', () => {
     expect(() => exportStep([nanVertex])).toThrow(RangeError);
     expect(() => exportStep([])).toThrow(/at least one solid/);
   });
+
+  it('escapes single quotes, backslashes, and control characters in STEP solid names', () => {
+    const { solids } = tessellateVehicle(fixtureVehicle());
+    const crafted: TessellatedSolid = {
+      ...solids[0],
+      name: "Fin'1\\evil\n#99=INJECTED();",
+    };
+    const step = exportStep([crafted]);
+    expect(step).toContain("MANIFOLD_SOLID_BREP('Fin''1\\\\evil #99=INJECTED();',");
+    expect(step).not.toContain('\n#99=INJECTED();');
+  });
+
+  it('bounds pathological finCount values during tessellation', () => {
+    const base = fixtureVehicle();
+    const hostile: RocketVehicle = {
+      ...base,
+      components: base.components.map((c) =>
+        c.type === 'trapezoidfinset' ? { ...c, finCount: 100_000 } : c,
+      ),
+    };
+    const { solids } = tessellateVehicle(hostile);
+    const finSolids = solids.filter((s) => s.kind === 'trapezoidfinset');
+    expect(finSolids.length).toBe(24);
+  });
 });

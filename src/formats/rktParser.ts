@@ -76,6 +76,7 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
     attributeNamePrefix: '@_',
     textNodeName: '#text',
     preserveOrder: true,
+    processEntities: { enabled: true, maxEntityCount: 64, maxTotalExpansions: 10_000 },
   });
   // Object-mode XML groups repeated tags (tube/transition/tube becomes
   // tube/tube/transition). Retain sibling order alongside the field lookup.
@@ -256,7 +257,7 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
         const subId = `rkt-${subKey.toLowerCase()}-${Math.random().toString(36).substring(2, 9)}`;
 
         if (subKey.toLowerCase().includes('finset')) {
-          const finCount = Math.round(parseFloat(String(subPart.FinCount || 3)) || 3);
+          const finCount = Math.max(1, Math.min(24, Math.round(parseFloat(String(subPart.FinCount || 3)) || 3)));
           const rootChord = parseMm(subPart.RootChord, 80);
           const tipChord = parseMm(subPart.TipChord, 30);
           const span = parseMm(subPart.SemiSpan, 60);
