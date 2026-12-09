@@ -617,12 +617,13 @@ export function tessellateVehicle(vehicle: RocketVehicle, options: TessellationO
         const rootR = bodyD / 2;
         const fx = tubeFront + c.axialOffset;
         const planform = trapezoidPlanform(fx, rootR, c);
-        for (let k = 0; k < c.finCount; k++) {
+        const finCount = Math.min(24, Math.max(0, Math.round(c.finCount)));
+        for (let k = 0; k < finCount; k++) {
           solids.push({
             id: `${c.id}-fin-${k + 1}`,
-            name: `${c.name} (fin ${k + 1}/${c.finCount})`,
+            name: `${c.name} (fin ${k + 1}/${finCount})`,
             kind: 'trapezoidfinset',
-            meshTriangles: finSolidMesh(planform, c.thickness, k, c.finCount),
+            meshTriangles: finSolidMesh(planform, c.thickness, k, finCount),
           });
         }
         break;
@@ -631,12 +632,13 @@ export function tessellateVehicle(vehicle: RocketVehicle, options: TessellationO
         const rootR = bodyD / 2;
         const fx = tubeFront + c.axialOffset;
         const planform = ellipticalPlanform(fx, rootR, c, finArcPoints);
-        for (let k = 0; k < c.finCount; k++) {
+        const finCount = Math.min(24, Math.max(0, Math.round(c.finCount)));
+        for (let k = 0; k < finCount; k++) {
           solids.push({
             id: `${c.id}-fin-${k + 1}`,
-            name: `${c.name} (fin ${k + 1}/${c.finCount})`,
+            name: `${c.name} (fin ${k + 1}/${finCount})`,
             kind: 'ellipticalfinset',
-            meshTriangles: finSolidMesh(planform, c.thickness, k, c.finCount),
+            meshTriangles: finSolidMesh(planform, c.thickness, k, finCount),
           });
         }
         break;
@@ -645,12 +647,13 @@ export function tessellateVehicle(vehicle: RocketVehicle, options: TessellationO
         const rootR = bodyD / 2;
         const fx = tubeFront + c.axialOffset;
         const planform = c.points.map((q) => ({ x: fx + q.x, y: rootR + q.y }));
-        for (let k = 0; k < c.finCount; k++) {
+        const finCount = Math.min(24, Math.max(0, Math.round(c.finCount)));
+        for (let k = 0; k < finCount; k++) {
           solids.push({
             id: `${c.id}-fin-${k + 1}`,
-            name: `${c.name} (fin ${k + 1}/${c.finCount})`,
+            name: `${c.name} (fin ${k + 1}/${finCount})`,
             kind: 'freeformfinset',
-            meshTriangles: freeformFinSolidMesh(planform, c.thickness, k, c.finCount),
+            meshTriangles: freeformFinSolidMesh(planform, c.thickness, k, finCount),
           });
         }
         break;
@@ -825,7 +828,9 @@ export function exportStep(solids: TessellatedSolid[]): string {
     const oeBase = faceBase + 3 * F;
     const edgeBase = oeBase + 3 * F;
     const vertBase = edgeBase + 5 * E;
-    const esc = (s: string): string => s.replace(/"/g, "''");
+    // ISO 10303-21 single-quoted string literal: strip control chars, escape \ and '.
+    const esc = (s: string): string =>
+      s.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\\/g, '\\\\').replace(/'/g, "''");
 
     lines.push(`#${sId}=MANIFOLD_SOLID_BREP('${esc(m.solid.name)}',#${shellId});`);
     const faceIds = Array.from({ length: F }, (_, k) => `#${faceBase + 3 * k}`).join(',');

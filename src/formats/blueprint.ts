@@ -504,12 +504,19 @@ export function exportBlueprintSvg(vehicle: RocketVehicle, options: BlueprintExp
   const viewBottom = Math.ceil((bottom + marginX) * 100) / 100;
   const viewW = viewRight - viewX, viewH = viewBottom - viewY;
 
-  // Dimension grid every 0.1 m along the airframe body.
+  // Dimension grid every 0.1 m along the airframe body, bounded so malformed
+  // extreme-length imports cannot spin the SVG builder.
+  const MAX_BLUEPRINT_GRID_LINES = 200;
   const gridEls: string[] = [];
-  for (let gx = 0.1; gx < totalLength; gx += 0.1) {
-    gridEls.push(
-      `<line class="bp-grid" x1="${n2(PX(gx))}" y1="${n2(viewY)}" x2="${n2(PX(gx))}" y2="${n2(viewBottom)}" />`,
-    );
+  if (Number.isFinite(totalLength) && totalLength > 0) {
+    const gridStep = totalLength / 0.1 > MAX_BLUEPRINT_GRID_LINES
+      ? totalLength / MAX_BLUEPRINT_GRID_LINES
+      : 0.1;
+    for (let gx = gridStep; gx < totalLength && gridEls.length < MAX_BLUEPRINT_GRID_LINES; gx += gridStep) {
+      gridEls.push(
+        `<line class="bp-grid" x1="${n2(PX(gx))}" y1="${n2(viewY)}" x2="${n2(PX(gx))}" y2="${n2(viewBottom)}" />`,
+      );
+    }
   }
 
   return [

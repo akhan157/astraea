@@ -41,10 +41,56 @@ jobs:
           test "$draft" = false || { echo "$TAG is a draft; publish it first"; exit 1; }
       - name: Fetch latest.json from the published release
         run: gh release download "$TAG" --pattern latest.json --dir feed
-      - name: Refuse a feed whose version does not match the tag
+      - name: Verify feed manifest, URLs, and minisign key ID
         run: |
-          version=$(jq -r .version feed/latest.json)
-          test "v${version#v}" = "$TAG" || { echo "latest.json version $version != $TAG"; exit 1; }
+          python3 - <<'PY'
+          import base64, json, os, sys
+
+          tag = os.environ["TAG"]
+          repo = os.environ["GH_REPO"]
+          expected_key_id = "D20343727B047CFA"
+          expected_platforms = {
+              "darwin-aarch64", "darwin-aarch64-app",
+              "darwin-x86_64", "darwin-x86_64-app",
+              "linux-x86_64", "linux-x86_64-appimage", "linux-x86_64-deb", "linux-x86_64-rpm",
+              "windows-x86_64", "windows-x86_64-msi", "windows-x86_64-nsis",
+          }
+
+          with open("feed/latest.json", "r", encoding="utf-8") as fh:
+              feed = json.load(fh)
+
+          version = str(feed.get("version", ""))
+          if f"v{version.lstrip('v')}" != tag:
+              sys.exit(f"latest.json version {version!r} != {tag!r}")
+
+          platforms = feed.get("platforms")
+          if not isinstance(platforms, dict):
+              sys.exit("latest.json missing platforms object")
+
+          missing = sorted(expected_platforms - set(platforms.keys()))
+          if missing:
+              sys.exit(f"latest.json missing platforms: {missing}")
+
+          prefix = f"https://github.com/{repo}/releases/download/{tag}/"
+          for name, entry in platforms.items():
+              url = entry.get("url", "") if isinstance(entry, dict) else ""
+              sig = entry.get("signature", "") if isinstance(entry, dict) else ""
+              if not isinstance(url, str) or not url.startswith(prefix):
+                  sys.exit(f"platform {name} URL {url!r} does not start with {prefix!r}")
+              if not isinstance(sig, str) or not sig.strip():
+                  sys.exit(f"platform {name} has empty signature")
+              sig_text = base64.b64decode(sig).decode("utf-8")
+              sig_lines = [line.strip() for line in sig_text.splitlines() if line.strip()]
+              if len(sig_lines) < 2:
+                  sys.exit(f"platform {name} signature has unexpected format")
+              raw = base64.b64decode(sig_lines[1])
+              if len(raw) < 10:
+                  sys.exit(f"platform {name} signature payload too short")
+              key_id = raw[2:10][::-1].hex().upper()
+              if key_id != expected_key_id:
+                  sys.exit(f"platform {name} signature key ID {key_id} != {expected_key_id}")
+          print(f"Verified {len(platforms)} platforms for {tag} (key {expected_key_id})")
+          PY
       - name: Publish to the update-feed release
         run: |
           gh release view update-feed >/dev/null 2>&1 || \

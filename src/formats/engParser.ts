@@ -381,7 +381,11 @@ function collectDataPoints(node: unknown, out: ThrustPoint[]): void {
 function parseRseEngineDatabase(text: string): MotorSpec | null {
   let parsed: Record<string, unknown>;
   try {
-    parsed = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '' }).parse(text);
+    parsed = new XMLParser({
+      ignoreAttributes: false,
+      attributeNamePrefix: '',
+      processEntities: { enabled: true, maxEntityCount: 64, maxTotalExpansions: 10_000 },
+    }).parse(text);
   } catch {
     return null;
   }
@@ -427,7 +431,10 @@ export function parseRseXml(text: string): MotorSpec {
 
   let parsed: Record<string, unknown>;
   try {
-    parsed = new XMLParser({ ignoreAttributes: true }).parse(text);
+    parsed = new XMLParser({
+      ignoreAttributes: true,
+      processEntities: { enabled: true, maxEntityCount: 64, maxTotalExpansions: 10_000 },
+    }).parse(text);
   } catch (err) {
     throw new InvalidRseFileError(`XML parse failed: ${(err as Error).message}`);
   }

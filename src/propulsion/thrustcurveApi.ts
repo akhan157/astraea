@@ -163,6 +163,10 @@ async function waitForSlot(intervalMs: number): Promise<() => void> {
   };
 }
 
+const REQUEST_TIMEOUT_MS = 15_000;
+const MAX_SIMFILE_BYTES = 4 * 1024 * 1024;
+const MAX_SIMFILE_BASE64_CHARS = Math.ceil((MAX_SIMFILE_BYTES * 4) / 3) + 4;
+
 /**
  * POSTs a JSON body, serving and storing through the TTL cache. Throws
  * ThrustCurveApiError on transport failure, non-2xx (surfacing Retry-After),
@@ -183,10 +187,15 @@ async function postJson(
   const release = await waitForSlot(minIntervalMs);
   let res: Response;
   try {
+    const signal =
+      typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+        : undefined;
     res = await fetchImpl(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      ...(signal ? { signal } : {}),
     });
   } catch (err) {
     release();
@@ -473,6 +482,12 @@ function pickSimfile(results: unknown, motorId: string, format: string): { data:
 }
 
 function decodeSimfileData(data: string, motorId: string): string {
+  if (data.length > MAX_SIMFILE_BASE64_CHARS) {
+    throw new ThrustCurveApiError(
+      `ThrustCurve API returned an oversized simfile for motor ${motorId}`,
+      200,
+    );
+  }
   try {
     const binary = atob(data);
     const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));

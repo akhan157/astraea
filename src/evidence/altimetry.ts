@@ -137,6 +137,10 @@ export interface AltimeterParse {
 
 const TOLERANCE_S = 1e-9;
 
+/** Upper bounds for untrusted CSV flight logs (covers >40 min at 100 Hz). */
+export const MAX_ALTIMETRY_CSV_BYTES = 16 * 1024 * 1024;
+export const MAX_ALTIMETRY_CSV_ROWS = 250_000;
+
 /**
  * Parse an altimeter/flight-log CSV into altitude samples.
  *
@@ -193,10 +197,16 @@ function parseLogCore(
   text: string,
   overrides: LogUnitOverrides,
 ): { samples: TrajectorySample[]; timeUnit: ResolvedLogUnit<LogTimeUnit>; altitudeUnit: ResolvedLogUnit<LogAltitudeUnit> } {
+  if (text.length > MAX_ALTIMETRY_CSV_BYTES) {
+    throw new Error(`Altimetry CSV exceeds the ${MAX_ALTIMETRY_CSV_BYTES / (1024 * 1024)} MB size limit.`);
+  }
   const samples: TrajectorySample[] = [];
   let velIdx = -1;
   let velFeet = false;
   const lines = text.split(/\r?\n/);
+  if (lines.length > MAX_ALTIMETRY_CSV_ROWS) {
+    throw new Error(`Altimetry CSV exceeds the ${MAX_ALTIMETRY_CSV_ROWS.toLocaleString('en-US')} row limit.`);
+  }
 
   let timeIdx = -1;
   let altIdx = -1;

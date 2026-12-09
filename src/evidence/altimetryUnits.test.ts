@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseAltimeterCsv, parseAltimeterCsvDetailed } from './altimetry';
+import { MAX_ALTIMETRY_CSV_BYTES, MAX_ALTIMETRY_CSV_ROWS, parseAltimeterCsv, parseAltimeterCsvDetailed } from './altimetry';
 import { buildLogProvenance, LOG_ALTITUDE_UNIT_ASSUMPTION, LOG_TIME_UNIT_ASSUMPTION } from './logProvenance';
 
 describe('altimeter log units', () => {
@@ -44,5 +44,12 @@ describe('altimeter log units', () => {
     const d = await buildLogProvenance({ rawText: 'x', fileName: null, rowCount: 2 });
     expect(d.timeUnitAssumption).toBe(LOG_TIME_UNIT_ASSUMPTION);
     expect(d.altitudeUnitAssumption).toBe(LOG_ALTITUDE_UNIT_ASSUMPTION);
+  });
+
+  it('refuses oversized CSV payloads and excessive row counts', () => {
+    const tooBig = 'a'.repeat(MAX_ALTIMETRY_CSV_BYTES + 1);
+    expect(() => parseAltimeterCsv(tooBig)).toThrow(/size limit/);
+    const tooManyRows = 'time,altitude\n' + '0,0\n'.repeat(MAX_ALTIMETRY_CSV_ROWS);
+    expect(() => parseAltimeterCsv(tooManyRows)).toThrow(/row limit/);
   });
 });

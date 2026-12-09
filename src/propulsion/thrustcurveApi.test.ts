@@ -434,3 +434,13 @@ describe('matchManufacturer', () => {
     expect(matchManufacturer('C6', list)).toBeNull();
   });
 });
+
+describe('ThrustCurve payload bounds', () => {
+  it('refuses oversized base64 simfile responses before decoding', async () => {
+    const hugeBase64 = 'A'.repeat(6 * 1024 * 1024);
+    const fn = vi.fn(async () => jsonResponse({ results: [{ motorId: 'oversized-id', format: 'RASP', source: 'cert', data: hugeBase64 }] }));
+    const err = await caught(downloadMotorSimfile('oversized-id', fn, { baseUrl: 'https://bounds.test' }));
+    expect(err).toBeInstanceOf(ThrustCurveApiError);
+    expect((err as Error).message).toContain('oversized simfile');
+  });
+});

@@ -25,6 +25,7 @@ concurrency:
 
 jobs:
   deploy:
+    environment: production-web
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -78,4 +79,4 @@ jobs:
           packageManager: npm
           wranglerVersion: '4.151.3'
           workingDirectory: ${{ runner.temp }}/cloudflare-tools
-          command: pages deploy ${{ github.workspace }}/dist --project-name=astraea --branch=${{ github.ref_name }}
+          command: pages deploy ${{ github.workspace }}/dist --project-name=astraea --branch=main
