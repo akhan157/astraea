@@ -1,6 +1,6 @@
 # How accurate is Astraea?
 
-Default model: apogee error averaged 5.6% across 20 published rockets (18 of 20 within 10%) with site temperature set and the nozzle exit set where the design has one, 5.9% (16 of 20) with them blank. Development data: the model was chosen on these flights. Public blind test (B1–B6): 6 collegiate vehicles across 3 sources, 9 scored flights; 1 of 6 vehicles within 10% (B1 +4.1%; B2–B6 ran +26% to +755% high from unmeasured archive inputs and off-nominal flights), 2 of 9 inside the 90% interval (1.0 blind gate open). Shapes it cannot model use legacy drag, which has no blind test on those shapes; on one small rocket with freeform fins it predicted about 26% low (10 flights, development comparison). Not flight approval.
+Default model: apogee error averaged 5.6% across 20 published rockets (18 of 20 within 10%) with site temperature set and the nozzle exit set where the design has one, 5.9% (16 of 20) with them blank. Development data: the model was chosen on these flights. Public blind tests on the frozen 1.0 engine: cohort `B1–B6` (6 vehicles across 3 sources, 9 scored flights; unmeasured archive inputs and off-nominal flights) met ±10% on 1 of 6 vehicles and 2 of 9 inside the 90% interval; cohort `B7–B14` (8 curated measured-mass vehicles across 6 new sources, 13 flights, Mach 0.28–1.44; telemetry-audited on frozen Commit-1 predictions) reached +2.80% overall vehicle-weighted bias (PASS), 5 of 8 vehicles within ±10% (FAIL; 4 of 5 subsonic `M < 0.80`), and 10 of 13 (76.9%) inside the 90% interval (FAIL full cohort; 7 of 8 = 87.5% subsonic `M < 0.80`). The 1.0 blind gate remains open on the full cohort. Shapes it cannot model use legacy drag, which has no blind test on those shapes; on one small rocket with freeform fins it predicted about 26% low (10 flights, development comparison). Not flight approval.
 
 ## Calibrated prediction interval (December 2026)
 
@@ -41,6 +41,54 @@ Custody was automated self-custody, not an independent human custodian.
 - Full records: `docs/internal/collegiate-1.0/RESULTS-B1-und-arc-blind.md`,
   `docs/internal/collegiate-1.0/RESULTS-B2-B6-blind.md`, and
   `docs/internal/collegiate-1.0/AUDIT-B1-descent-rate.md`.
+
+## Public blind cohort B7–B14 (December 2026, frozen 1.0 engine)
+
+Eight additional distinct collegiate vehicles across six independent public
+GitHub sources (`matthewsimpsonaero`, `saividyud`, `NUSTARS`,
+`RIT-Launch-Initiative`, `stanford-ssi`, `M0WW0M`), covering 13 flights from
+Mach 0.28 subscale through Mach 1.44 supersonic boattail flights. Raw flight
+logs were sealed by SHA-256 hash (mode `0400`) before any prediction;
+predictions against the frozen 1.0 WASM engine (`0183d6e4…`, zero physics/drag
+edits) and the scoring script were committed (`d8693c8`) before unsealing;
+zero prediction or model changes were made after unsealing. Primary candidate
+`Rose-Rocketry/2024-USLI-Vehicle` was excluded pre-seal (ambiguous flight-motor
+linkage and `.ork` crash; never unsealed) and swapped with `B9-Reserve`
+(`saividyud/NASA_25-26_Rocket_Simulations`); `stanford-ssi` `SA_2017-6-22` was
+excluded pre-seal. Custody was automated self-custody.
+
+Three pure telemetry-file parser bugs in the frozen scoring script (`\r`-only
+line endings on Eggtimer Quasar `B7`, column-0 read on PerfectFlite `.pf2`
+`B13-L3b`, and pre-GPS-lock `0 m` baseline on `B14`) are retained verbatim in
+`B7-B14-SCORES.json` (12 scored + 1 unscorable, 4/8 within ±10 %, 8/12 = 66.7 %
+in 90 % interval); the table below reports the audited telemetry extraction
+against the exact same frozen `d8693c8` predictions:
+
+| Vehicle | Source | Scored flights | Peak Mach | Median apogee error | Inside 90 % interval | Notes |
+|---|---|---:|---:|---:|---|---|
+| `B7` NC State SL Subscale | `matthewsimpsonaero` | 1 | 0.28 | **+4.3 %** | 1 / 1 | Audited `FAlt` (`+2.0 %` raw `Alt`); Eggtimer `\r` lines unscorable in frozen script |
+| `B8` NC State SL Full | `matthewsimpsonaero` | 2 | 0.51 | **+4.4 %** | 2 / 2 | VDF +3.4 % (Quasar agrees within 0.04 %), Huntsville +5.4 % |
+| `B9-Reserve` NASA SL 2026 | `saividyud` | 3 | 0.57 | **+4.8 %** | 2 / 3 | FS1 −1.2 %, FS2 +4.8 %, FS3 +24.1 % (high drift 428 m); 4-pt freeform → equiv. trapezoid |
+| `B10` NUSTARS IREC 2026 | `NUSTARS` | 2 | 0.83 | **+8.6 %** | 1 / 2 | FT1 −3.3 % (measured 33.5 lb pad mass), Midland +20.6 % (unweighed `.ork`); main descent +0.07/+0.26 m/s |
+| `B11` RIT OTIS (boattail) | `RIT-Launch-Initiative` | 1 | 0.86 | **+12.0 %** | 1 / 1 | Dual RRC3 agree within 0.07 %; inside 90 % interval |
+| `B12` RIT OMEN (boattail) | `RIT-Launch-Initiative` | 1 | 0.97 | **−1.9 %** | 1 / 1 | Transonic boattail (R6 boundary); `M6000ST` sensitivity −4.2 % |
+| `B13` Stanford SSI 4" | `stanford-ssi` | 2 | 1.26 | **+11.3 %** | 2 / 2 | L2a +12.4 % (`M=0.59`), L3b +10.1 % audited `.pf2` header (`+7.8 %` vs BMP, `M=1.26`; frozen script col-0 bug) |
+| `B14` EPFL Wildhorn (boattail) | `M0WW0M` | 1 | 1.44 | **−21.1 %** | 0 / 1 | Supersonic boattail (`M=1.44`, unvalidated drag band; audited AGL, −22.4 % frozen ASL) |
+
+- **1.0 blind gate result on `B7–B14`: FAIL / OPEN (full cohort).** Breadth
+  passed (8 vehicles, 6 sources; combined `B1–B14`: 14 vehicles, 9 sources) and
+  audited vehicle-weighted overall bias passed at **+2.80 %** (target ±5 %),
+  but per-vehicle ±10 % passed on **5 of 8** vehicles (`B11`, `B13`, `B14`
+  missed) and 90 % interval coverage was **10 of 13 (76.9 %)** — one flight
+  short of the ≥ 80 % bar.
+- **Subsonic `M < 0.80` subset (`B7`, `B8`, `B9-Reserve`, `B10-FT1`, `B13-L2a`):**
+  vehicle-weighted bias **+4.52 %** (PASS), 90 % interval coverage **7 of 8
+  (87.5 %)** (PASS), and **4 of 5** vehicles within ±10 % (`B13-L2a` at +12.4 %
+  is the lone miss). Every clean nominal measured-mass subsonic flight (`B7`,
+  `B8`, `B9-FS1/FS2`, `B10-FT1`) landed within −3.3 % to +5.4 %.
+- Full records: `docs/internal/collegiate-1.0/RUN-RECORD-B7-B14-blind.md`,
+  `docs/internal/collegiate-1.0/RESULTS-B7-B14-blind.md`, and
+  `docs/internal/collegiate-1.0/B7-B14-SCORES.json`.
 
 ## Speed-range boundary
 
