@@ -111,12 +111,20 @@ function isAppShellDocument(request, pathname) {
 async function cacheFirst(request) {
   const cached = await matchCached(request);
   if (cached) return cached;
-  const response = await fetch(request);
-  if (isCacheableSameOrigin(response)) {
-    const copy = response.clone();
-    caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => undefined);
+  try {
+    const response = await fetch(request);
+    if (isCacheableSameOrigin(response)) {
+      const copy = response.clone();
+      caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => undefined);
+    }
+    return response;
+  } catch {
+    const lateCached = await matchCached(request);
+    if (lateCached) return lateCached;
+    // Resolve cleanly instead of rejecting event.respondWith(), which causes
+    // Firefox to log a ServiceWorker error when a tab navigates/closes mid-prefetch.
+    return new Response('', { status: 503, statusText: 'Service Unavailable' });
   }
-  return response;
 }
 
 async function networkFirstDocument(request, pathname) {
@@ -154,7 +162,7 @@ async function networkFirstStatic(request) {
   } catch {
     const cached = await matchCached(request);
     if (cached) return cached;
-    throw new Error('Offline and not cached');
+    return new Response('', { status: 503, statusText: 'Service Unavailable' });
   }
 }
 
