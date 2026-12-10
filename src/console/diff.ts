@@ -86,6 +86,16 @@ export function diffDesigns(a: Design, b: Design): Change[] {
       out.push({ id: `vehicle:${field}`, field, label: FIELD_LABELS[field] ?? field, from: before ?? null, to: after ?? null, input: 'geometry' });
     }
   }
+  if (stableStringify(a.vehicle.staging ?? null) !== stableStringify(b.vehicle.staging ?? null)) {
+    out.push({
+      id: 'vehicle:staging',
+      field: 'staging',
+      label: 'Staging configuration',
+      from: a.vehicle.staging ? `${a.vehicle.staging.stages.length} stages` : 'single stage',
+      to: b.vehicle.staging ? `${b.vehicle.staging.stages.length} stages` : 'single stage',
+      input: 'geometry',
+    });
+  }
   if (a.shearPa !== b.shearPa) out.push({ id: 'shear', field: 'shearPa', label: FIELD_LABELS.shearPa, from: a.shearPa, to: b.shearPa, input: 'fin material' });
   if (stableStringify(a.dragCalibration ?? null) !== stableStringify(b.dragCalibration ?? null)) {
     out.push({

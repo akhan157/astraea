@@ -14,10 +14,12 @@
  * with a reason rather than approximated.
  */
 import { aggregateVehicleMass } from '../core/mass';
-import type { MassComponent, RocketComponent, RocketVehicle, VehicleStaging } from '../core/types';
+import type { BodyTubeComponent, MassComponent, RocketComponent, RocketVehicle, TrapezoidFinSetComponent, VehicleStaging } from '../core/types';
 import type { MotorSpec } from '../propulsion/motorDatabase';
 import type { OrkStage } from '../formats/orkParser';
-import type { StagedFlightStage } from '../tauri/bridge';
+import type { BoosterRecoverySpec, StagedFlightStage } from '../tauri/bridge';
+import { resolveRecoveryChutes } from '../sim/parachuteRoles';
+import { nextComponentId } from '../state/componentOps';
 
 const IGNITION_OK = new Set(['automatic', 'burnout', 'separation', 'launch']);
 const SEPARATION_OK = new Set(['burnout', 'upperignition']);
@@ -124,6 +126,37 @@ function buildFlightStages(
       }
       return g.componentIds.every((id) => keep.has(id)) ? [g] : [];
     });
+    // Extract booster-stage parachutes for post-separation booster propagation
+    // (and treat them as inert mass on the combined stack so sustainer + booster
+    // chute roles can never clash before separation).
+    let boosterRecovery: BoosterRecoverySpec | undefined;
+    if (bottom > 0) {
+      const boosterIds = new Set(stages[bottom].componentIds);
+      const boosterComps = vehicle.components.filter((c) => boosterIds.has(c.id));
+      const boosterChutes = resolveRecoveryChutes(boosterComps);
+      if (boosterChutes.ok && (boosterChutes.drogue || boosterChutes.main)) {
+        boosterRecovery = {
+          ...(boosterChutes.drogue ? { drogue: { diameter: boosterChutes.drogue.diameter, cd: boosterChutes.drogue.cd } } : {}),
+          ...(boosterChutes.main ? { mainChute: { diameter: boosterChutes.main.diameter, cd: boosterChutes.main.cd } } : {}),
+        };
+      }
+      comps = comps.map((c) => {
+        if (c.type === 'parachute' && boosterIds.has(c.id)) {
+          const massComp: MassComponent = {
+            id: c.id,
+            name: c.name,
+            type: 'masscomponent',
+            mass: c.mass,
+            length: c.packedLengthM ?? 0.05,
+            axialOffset: c.axialOffset,
+            materialId: c.materialId,
+          };
+          return massComp;
+        }
+        return c;
+      });
+    }
+    const maxIgnitionTiltDeg = j === 0 ? undefined : stages[bottom].maxIgnitionTiltDeg;
     out.push({
       vehicle: {
         ...vehicle,
@@ -136,7 +169,210 @@ function buildFlightStages(
       // motor ignites after its own ignition delay (0 for the first stage).
       ignitionDelayS: j === 0 ? 0 : stages[bottom].ignitionDelayS,
       separationDelayS: bottom > 0 ? stages[bottom].separationDelayS : 0,
+      ...(maxIgnitionTiltDeg === undefined ? {} : { maxIgnitionTiltDeg }),
+      ...(boosterRecovery === undefined ? {} : { boosterRecovery }),
     });
   }
   return out;
+}
+
+/**
+ * Native 2-stage authoring: convert a single-stage vehicle into a 2-stage
+ * stack by keeping all existing components in Stage 2 (Sustainer) and appending
+ * a fitted Booster stage (body tube + trapezoidal fin set) as Stage 1.
+ * The vehicle's currently selected motor flies the Booster; `defaultUpperMotor`
+ * is seeded onto the Sustainer so the 2-stage vehicle is immediately flyable.
+ */
+export function addBoosterStageToVehicle(
+  vehicle: RocketVehicle,
+  defaultUpperMotor: MotorSpec,
+): { vehicle: RocketVehicle; selectId: string } {
+  if (vehicle.staging && vehicle.staging.stages.length >= 2) {
+    const boosterFirst = vehicle.staging.stages.at(-1)?.componentIds[0] ?? vehicle.components[0]?.id ?? '';
+    return { vehicle, selectId: boosterFirst };
+  }
+  const existing = vehicle.components;
+  const lastTube = [...existing].reverse().find((c): c is BodyTubeComponent => c.type === 'bodytube');
+  const od = lastTube?.outerDiameter ?? 0.054;
+  const wall = lastTube && lastTube.outerDiameter > lastTube.innerDiameter
+    ? lastTube.outerDiameter - lastTube.innerDiameter
+    : 0.003;
+  const boosterLen = Math.max(0.14, Math.min(0.6, (lastTube?.length ?? 0.4) * 0.45));
+
+  const boosterTubeId = nextComponentId(existing, 'bodytube');
+  const boosterTube: BodyTubeComponent = {
+    id: boosterTubeId,
+    name: 'Booster Tube',
+    type: 'bodytube',
+    length: boosterLen,
+    outerDiameter: od,
+    innerDiameter: Math.max(0.005, od - wall),
+    isMotorMount: true,
+    materialId: lastTube?.materialId ?? 'cardboard',
+    color: '#e2e8f0',
+  };
+
+  const withTube: RocketComponent[] = [
+    ...existing.map((c) => (c.type === 'bodytube' ? { ...c, isMotorMount: false } : c)),
+    boosterTube,
+  ];
+  const boosterFinId = nextComponentId(withTube, 'trapezoidfinset');
+  const rootChord = Math.min(boosterLen * 0.65, Math.max(0.06, od * 2.2));
+  const boosterFins: TrapezoidFinSetComponent = {
+    id: boosterFinId,
+    name: 'Booster Fins',
+    type: 'trapezoidfinset',
+    finCount: 4,
+    rootChord,
+    tipChord: rootChord * 0.45,
+    span: Math.max(0.04, od * 1.4),
+    sweepLength: rootChord * 0.4,
+    thickness: Math.max(0.002, Math.min(0.005, od * 0.05)),
+    crossSection: 'rounded',
+    axialOffset: Math.max(0, boosterLen - rootChord),
+    materialId: 'plywood',
+    color: '#f59e0b',
+  };
+
+  const components: RocketComponent[] = [...withTube, boosterFins];
+  const staging: VehicleStaging = {
+    stages: [
+      {
+        name: 'Sustainer',
+        componentIds: existing.map((c) => c.id),
+        motor: defaultUpperMotor,
+        ignitionDelayS: 0.5,
+        separationDelayS: 0,
+      },
+      {
+        name: 'Booster',
+        componentIds: [boosterTubeId, boosterFinId],
+        ignitionDelayS: 0,
+        separationDelayS: 0.2,
+      },
+    ],
+  };
+  return {
+    vehicle: { ...vehicle, components, staging },
+    selectId: boosterTubeId,
+  };
+}
+
+/**
+ * Remove the bottom-most Booster stage and return cleanly to a single-stage
+ * vehicle, restoring the motor-mount flag on the Sustainer's aft-most tube.
+ */
+export function removeBoosterStageFromVehicle(
+  vehicle: RocketVehicle,
+): { vehicle: RocketVehicle; selectId: string | null } {
+  const staging = vehicle.staging;
+  if (!staging || staging.stages.length < 2) {
+    return { vehicle, selectId: vehicle.components[0]?.id ?? null };
+  }
+  const sustainerIds = new Set(staging.stages[0].componentIds);
+  const kept = vehicle.components.filter((c) => sustainerIds.has(c.id));
+  const lastTubeId = [...kept].reverse().find((c) => c.type === 'bodytube')?.id;
+  const components = kept.map((c) =>
+    c.type === 'bodytube' && lastTubeId ? { ...c, isMotorMount: c.id === lastTubeId } : c,
+  );
+  const { staging: _removed, ...rest } = vehicle;
+  return {
+    vehicle: { ...rest, components },
+    selectId: lastTubeId ?? components[0]?.id ?? null,
+  };
+}
+
+/**
+ * Reassign one component between stages in a multi-stage vehicle, keeping
+ * every stage's `componentIds` in canonical vehicle order.
+ */
+export function assignComponentToStage(
+  vehicle: RocketVehicle,
+  componentId: string,
+  targetStageIndex: number,
+): RocketVehicle {
+  const staging = vehicle.staging;
+  if (!staging || targetStageIndex < 0 || targetStageIndex >= staging.stages.length) {
+    return vehicle;
+  }
+  const order = new Map(vehicle.components.map((c, i) => [c.id, i]));
+  const stages = staging.stages.map((st, idx) => {
+    const filtered = st.componentIds.filter((id) => id !== componentId);
+    if (idx === targetStageIndex) {
+      filtered.push(componentId);
+      filtered.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+    }
+    return { ...st, componentIds: filtered };
+  });
+  return { ...vehicle, staging: { ...staging, stages } };
+}
+
+/**
+ * Add a forward canard trapezoidal fin set on the first body tube, sized
+ * conservatively (~45% of body diameter span) so it renders and simulates
+ * cleanly with NACA 1307 downwash.
+ */
+export function addCanardFinSetToVehicle(
+  vehicle: RocketVehicle,
+): { vehicle: RocketVehicle; selectId: string } {
+  const existing = vehicle.components;
+  const firstTubeIdx = existing.findIndex((c): c is BodyTubeComponent => c.type === 'bodytube');
+  const tube = firstTubeIdx >= 0 ? (existing[firstTubeIdx] as BodyTubeComponent) : undefined;
+  const od = tube?.outerDiameter ?? 0.054;
+  const id = nextComponentId(existing, 'trapezoidfinset');
+  const rootChord = Math.max(0.03, Math.min(0.12, od * 1.1));
+  const canard: TrapezoidFinSetComponent = {
+    id,
+    name: 'Forward Canards',
+    type: 'trapezoidfinset',
+    finCount: 4,
+    rootChord,
+    tipChord: rootChord * 0.45,
+    span: Math.max(0.02, Math.min(0.08, od * 0.65)),
+    sweepLength: rootChord * 0.35,
+    thickness: Math.max(0.0015, Math.min(0.004, od * 0.04)),
+    crossSection: 'rounded',
+    axialOffset: Math.min(0.04, Math.max(0, (tube?.length ?? 0.2) * 0.1)),
+    materialId: 'plywood',
+    color: '#38bdf8',
+  };
+  // Insert right after the first body tube so the canard attaches to it in axial order.
+  const insertAt = firstTubeIdx >= 0 ? firstTubeIdx + 1 : existing.length;
+  const components = [
+    ...existing.slice(0, insertAt),
+    canard,
+    ...existing.slice(insertAt),
+  ];
+  let next: RocketVehicle = { ...vehicle, components };
+  if (next.staging && next.staging.stages.length >= 2) {
+    next = assignComponentToStage(next, id, 0);
+  }
+  return { vehicle: next, selectId: id };
+}
+
+/** Keep `vehicle.staging` synchronized when a new part is appended via Add part. */
+export function syncStagingOnAdd(vehicle: RocketVehicle, addedId: string): RocketVehicle {
+  const staging = vehicle.staging;
+  if (!staging || staging.stages.length < 2) return vehicle;
+  // Appended parts sit at the tail (Booster stage).
+  return assignComponentToStage(vehicle, addedId, staging.stages.length - 1);
+}
+
+/** Keep `vehicle.staging` synchronized when a part is removed. */
+export function syncStagingOnRemove(vehicle: RocketVehicle, removedId: string): RocketVehicle {
+  const staging = vehicle.staging;
+  if (!staging || staging.stages.length < 2) return vehicle;
+  const stages = staging.stages.map((st) => ({
+    ...st,
+    componentIds: st.componentIds.filter((id) => id !== removedId),
+  }));
+  // If a stage loses its last body tube, revert cleanly to single-stage.
+  const valid = stages.every((st) =>
+    st.componentIds.some((id) => vehicle.components.find((c) => c.id === id)?.type === 'bodytube'),
+  );
+  if (!valid) {
+    const { staging: _dropped, ...rest } = vehicle;
+    return rest;
+  }
+  return { ...vehicle, staging: { ...staging, stages } };
 }

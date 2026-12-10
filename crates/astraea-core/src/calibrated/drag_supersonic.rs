@@ -597,15 +597,19 @@ pub fn evaluate_drag_supersonic(
     let mut dc: Option<f64> = None;
     let mut h_last: Option<f64> = None;
     let mut c_last = 0.0;
+    let mut body_after_last_reducer = false;
     for part in chain.iter() {
         if part.kind == PartKind::Reducer {
             dc = Some(part.diameter);
             h_last = Some(part.diameter);
             c_last = part.length;
+            body_after_last_reducer = false;
+        } else if part.kind == PartKind::Body && dc.is_some() {
+            body_after_last_reducer = true;
         }
     }
     if let (Some(dc_v), Some(h_v)) = (dc, h_last) {
-        if cb < h_v {
+        if !body_after_last_reducer && cb < h_v {
             let db_deg = ((h_v - cb) / 2.0 / c_last).atan() * 180.0 / PI;
             let ratio: f64;
             if db_deg > 17.5 {
@@ -630,8 +634,8 @@ pub fn evaluate_drag_supersonic(
     let mut fin_base = 0.0;
     let d2 = fin_base_pressure_number(mach);
     for part in chain.iter() {
-        if (part.kind == PartKind::Body || part.kind == PartKind::Reducer) && part.fin.is_some() {
-            let fin = part.fin.as_ref().unwrap();
+        if part.kind == PartKind::Body || part.kind == PartKind::Reducer {
+            for fin in part.fins() {
             let body_d = fin.parent_diameter;
             let cr = fin.chord;
             let ct = fin.tip;
@@ -724,6 +728,7 @@ pub fn evaluate_drag_supersonic(
                     | Airfoil::Rounded
             ) {
                 fin_base += -d2 * (t * span * n as f64) / ce;
+            }
             }
         }
     }

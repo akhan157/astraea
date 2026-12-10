@@ -16,9 +16,10 @@ export function Drawing2D({ vehicle, aeroModel, selectedId, onPick }: { vehicle:
   if (snapshot === null) return null;
   const lay = snapshot.layout;
   const drawn = snapshot.vehicle;
-  const fin = drawn.components.find((c): c is TrapezoidFinSetComponent | EllipticalFinSetComponent | FreeformFinSetComponent => c.type === 'trapezoidfinset' || c.type === 'ellipticalfinset' || c.type === 'freeformfinset');
-  const finSpan = (f: NonNullable<typeof fin>) => (f.type === 'freeformfinset' ? freeformExtents(f.points).span : f.span);
-  const finRoot = (f: NonNullable<typeof fin>) => (f.type === 'freeformfinset' ? freeformExtents(f.points).rootChord : f.rootChord);
+  const fins = drawn.components.filter((c): c is TrapezoidFinSetComponent | EllipticalFinSetComponent | FreeformFinSetComponent => c.type === 'trapezoidfinset' || c.type === 'ellipticalfinset' || c.type === 'freeformfinset');
+  const finSpan = (f: TrapezoidFinSetComponent | EllipticalFinSetComponent | FreeformFinSetComponent) => (f.type === 'freeformfinset' ? freeformExtents(f.points).span : f.span);
+  const finRoot = (f: TrapezoidFinSetComponent | EllipticalFinSetComponent | FreeformFinSetComponent) => (f.type === 'freeformfinset' ? freeformExtents(f.points).rootChord : f.rootChord);
+  const fin = fins.reduce<TrapezoidFinSetComponent | EllipticalFinSetComponent | FreeformFinSetComponent | undefined>((best, cur) => (!best || finSpan(cur) >= finSpan(best) ? cur : best), undefined);
   const maxSpan = fin ? finSpan(fin) : 0;
   const W = 1000, H = 300, pad = 60;
   const sc = (W - pad * 2 - 220) / lay.length;
@@ -83,9 +84,14 @@ export function Drawing2D({ vehicle, aeroModel, selectedId, onPick }: { vehicle:
       <g>
         <text x={ax - 80} y={24} style={{ fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif", fontSize: 11, fill: C.dim, letterSpacing: '0.1em' }}>AFT</text>
         <circle cx={ax} cy={ay} r={r0 * aR} fill={baseFill} stroke={baseStroke} strokeWidth={1.25} />
-        {fin && Array.from({ length: fin.finCount }).map((_, i) => {
-          const a = (i / fin.finCount) * Math.PI * 2 - Math.PI / 2, t = Math.max(1.5, fin.thickness * aR);
-          return <rect key={i} x={ax + r0 * aR} y={ay - t / 2} width={finSpan(fin) * aR} height={t} transform={`rotate(${(a * 180) / Math.PI} ${ax} ${ay})`} fill={selectedId === fin.id ? C.accent : baseStroke} onClick={() => onPick(fin.id)} style={{ cursor: 'pointer' }} />;
+        {fins.map((f) => {
+          const fp = lay.parts[f.id];
+          const fr0 = fp ? lay.radiusAt(fp.start + 0.001) : r0;
+          const span = finSpan(f);
+          return Array.from({ length: f.finCount }).map((_, i) => {
+            const a = (i / f.finCount) * Math.PI * 2 - Math.PI / 2, t = Math.max(1.5, f.thickness * aR);
+            return <rect key={`${f.id}-${i}`} x={ax + fr0 * aR} y={ay - t / 2} width={span * aR} height={t} transform={`rotate(${(a * 180) / Math.PI} ${ax} ${ay})`} fill={selectedId === f.id ? C.accent : baseStroke} fillOpacity={f.id === fin?.id ? 1 : 0.65} onClick={() => onPick(f.id)} style={{ cursor: 'pointer' }} />;
+          });
         })}
         {fin && <text x={ax} y={ay + (r0 + maxSpan) * aR + 22} textAnchor="middle" style={{ fontFamily: "'Geist Mono', ui-monospace, Menlo, monospace", fontSize: 11, fill: C.fg }}>{fin.finCount} × {dim(fin.thickness)}</text>}
       </g>

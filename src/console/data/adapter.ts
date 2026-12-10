@@ -330,6 +330,14 @@ const EVENT_KIND: Record<string, FlightEventKind> = {
   'Main Parachute Deployment': 'main',
   'Ground Touchdown': 'touchdown',
 };
+
+function eventKindOf(name: string): FlightEventKind | undefined {
+  if (Object.hasOwn(EVENT_KIND, name)) return EVENT_KIND[name];
+  if (/^Stage \d+ separation$/.test(name)) return 'stage_separation';
+  if (/^Stage \d+ ignition lockout$/.test(name)) return 'stage_lockout';
+  if (/^Stage \d+ ignition$/.test(name)) return 'stage_ignition';
+  return undefined;
+}
 export const eventLabel = (k: FlightEventKind) => EVENT_LABEL[k];
 
 /**
@@ -421,7 +429,7 @@ export function toFlightRun(
   const aero2 = aeroLevel(aero, res);
 
   const events: FlightEvent[] = res.events
-    .map((e) => ({ kind: EVENT_KIND[e.name], e }))
+    .map((e) => ({ kind: eventKindOf(e.name), e }))
     .filter((x): x is { kind: FlightEventKind; e: (typeof res.events)[number] } => x.kind !== undefined)
     .map(({ kind, e }) => ({ t: e.time, kind, label: EVENT_LABEL[kind], altitude: e.altitude, velocity: e.velocity }))
     .sort((a, b) => a.t - b.t);
@@ -501,6 +509,10 @@ export function toFlightRun(
     ...(sentPhysicsOptions === undefined ? {} : { physicsOptions: sentPhysicsOptions }), durationMs,
     ...(calibration === undefined ? {} : { dragCalibration: calibration }),
     ...(momentArmHistory === undefined ? {} : { momentArmHistory }),
+    ...(res.ignitionLockedOut === undefined ? {} : { ignitionLockedOut: res.ignitionLockedOut }),
+    ...(res.ignitionTiltDeg === undefined ? {} : { ignitionTiltDeg: res.ignitionTiltDeg }),
+    ...(res.lockoutReason === undefined ? {} : { lockoutReason: res.lockoutReason }),
+    ...(res.boosterTrajectory === undefined ? {} : { boosterTrajectory: res.boosterTrajectory }),
   };
 }
 

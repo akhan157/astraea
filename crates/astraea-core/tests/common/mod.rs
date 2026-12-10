@@ -79,6 +79,7 @@ fn part_of(v: &Value) -> Part {
             None | Some(Value::Null) => None,
             Some(f) => Some(fin_of(f)),
         },
+        extra_fins: Vec::new(),
     }
 }
 

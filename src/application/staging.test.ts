@@ -8,7 +8,14 @@ import { simulateFlight, simulateStagedFlight } from '../tauri/bridge';
 import { parseOrkFileWithReport } from '../formats/orkParser';
 import { aggregateVehicleMass } from '../core/mass';
 import { CERTIFIED_MOTORS } from '../propulsion/motorDatabase';
-import { flightStagesOf, stagedFromOrk } from './staging';
+import {
+  addBoosterStageToVehicle,
+  addCanardFinSetToVehicle,
+  assignComponentToStage,
+  flightStagesOf,
+  removeBoosterStageFromVehicle,
+  stagedFromOrk,
+} from './staging';
 import { importVehicleFile } from '../io/files';
 import { createProjectEnvelope, readProject, writeProject } from '../formats/projectJson';
 import { DEFAULT_WORKSPACE } from './workspace';
@@ -111,6 +118,77 @@ describe('serial staging from an ORK (coverage-10pct R8)', () => {
     expect(back.staging).toEqual(imported.vehicle.staging);
     const r = await simulateStagedFlight(flightStagesOf({ ...back, launchSite: { altitudeM: 0 } }, booster), { railLength: 1.83, railElevationDeg: 88, windSpeedSurface: 0 });
     expect(r.events.some((e) => e.name === 'Stage 2 ignition')).toBe(true);
+  });
+
+  it('enforces upper-stage ignition tilt lockout and computes booster ground-impact trajectory via WASM', async () => {
+    const { vehicle, stages } = await load();
+    const base = { ...vehicle, launchSite: { altitudeM: 0 } };
+    const [s1, s2] = stagedFromOrk(base, stages, [sustainer, booster]);
+
+    // 1. Vertical launch with generous 30 deg limit: clears lockout & returns booster trajectory.
+    const cleared = await simulateStagedFlight(
+      [s1, { ...s2, maxIgnitionTiltDeg: 30 }],
+      { railLength: 1.83, railElevationDeg: 88, windSpeedSurface: 0 },
+    );
+    expect(cleared.ignitionLockedOut).toBe(false);
+    expect(cleared.ignitionTiltDeg).toBeDefined();
+    expect(cleared.ignitionTiltDeg!).toBeLessThan(15);
+    expect(cleared.lockoutReason).toBeUndefined();
+    expect(cleared.boosterTrajectory).toBeDefined();
+    expect(cleared.boosterTrajectory!.terminated).toBe(true);
+    expect(cleared.boosterTrajectory!.apogeeAltitude).toBeGreaterThanOrEqual(cleared.boosterTrajectory!.separationAltitude);
+    expect(cleared.boosterTrajectory!.impactTime).toBeGreaterThan(cleared.boosterTrajectory!.separationTime);
+    expect(cleared.boosterTrajectory!.points.length).toBeGreaterThanOrEqual(3);
+    expect(cleared.boosterTrajectory!.points.at(-1)!.altitude).toBeCloseTo(0, 6);
+
+    // 2. Tilted launch (74 deg rail + 5 m/s wind) with 10 deg limit: locks out upper stage!
+    const tiltedOpts = { railLength: 1.83, railElevationDeg: 74, windSpeedSurface: 5 };
+    const locked = await simulateStagedFlight(
+      [s1, { ...s2, maxIgnitionTiltDeg: 10 }],
+      tiltedOpts,
+    );
+    expect(locked.ignitionLockedOut).toBe(true);
+    expect(locked.ignitionTiltDeg!).toBeGreaterThan(10);
+    expect(locked.lockoutReason).toMatch(/locked out/i);
+    expect(locked.events.some((e) => e.name === 'Stage 2 ignition lockout')).toBe(true);
+    expect(locked.events.some((e) => e.name === 'Stage 2 ignition')).toBe(false);
+    expect(locked.apogeeAltitude).toBeLessThan(cleared.apogeeAltitude);
+    expect(locked.terminationReason).toBe('touchdown');
+  });
+
+  it('authors native 2-stage rockets and forward canards cleanly and flies them through WASM', async () => {
+    const { vehicle, stages } = await load();
+    // Start from the sustainer alone (pure single-stage vehicle).
+    const [, s2] = stagedFromOrk({ ...vehicle, launchSite: { altitudeM: 0 } }, stages, [sustainer, booster]);
+    const singleStage = { ...s2.vehicle, staging: undefined };
+
+    const { vehicle: withCanards } = addCanardFinSetToVehicle(singleStage);
+    expect(withCanards.components.filter((c) => c.type === 'trapezoidfinset')).toHaveLength(2);
+
+    const { vehicle: twoStage } = addBoosterStageToVehicle(withCanards, sustainer);
+    expect(twoStage.staging?.stages).toHaveLength(2);
+    expect(twoStage.staging?.stages[0].name).toBe('Sustainer');
+    expect(twoStage.staging?.stages[1].name).toBe('Booster');
+
+    const boosterTubeId = twoStage.staging!.stages[1].componentIds[0];
+    const reassigned = assignComponentToStage(twoStage, boosterTubeId, 0);
+    expect(reassigned.staging!.stages[0].componentIds).toContain(boosterTubeId);
+    const restored = assignComponentToStage(reassigned, boosterTubeId, 1);
+    expect(restored.staging!.stages[1].componentIds).toContain(boosterTubeId);
+
+    const flightStages = flightStagesOf(restored, booster);
+    expect(flightStages).toHaveLength(2);
+    const result = await simulateStagedFlight(flightStages, {
+      railLength: 1.83,
+      railElevationDeg: 88,
+      windSpeedSurface: 0,
+    });
+    expect(result.terminationReason).toBe('touchdown');
+    expect(result.boosterTrajectory?.terminated).toBe(true);
+
+    const { vehicle: backToSingle } = removeBoosterStageFromVehicle(restored);
+    expect(backToSingle.staging).toBeUndefined();
+    expect(backToSingle.components.length).toBe(withCanards.components.length);
   });
 });
 

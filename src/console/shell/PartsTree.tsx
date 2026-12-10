@@ -104,6 +104,20 @@ export function PartsTree() {
   const addComponent = useWS((s) => s.addComponent);
   const removeComponent = useWS((s) => s.removeComponent);
   const moveComponent = useWS((s) => s.moveComponent);
+  const addBoosterStage = useWS((s) => s.addBoosterStage);
+  const addCanards = useWS((s) => s.addCanards);
+  const staging = vehicle.staging && vehicle.staging.stages.length >= 2 ? vehicle.staging : null;
+  const stageBadgeOf = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!staging) return map;
+    const n = staging.stages.length;
+    staging.stages.forEach((st, idx) => {
+      // Top stage is Sustainer (S2 in 2-stage), bottom is Booster (S1).
+      const code = `S${n - idx}`;
+      st.componentIds.forEach((id) => map.set(id, code));
+    });
+    return map;
+  }, [staging]);
   const changes = useChanges();
   const stab = useStability();
   const changed = useMemo(() => new Set(changes.map((c) => c.partId)), [changes]);
@@ -244,6 +258,19 @@ export function PartsTree() {
               )}
               <I size={13} color={isSelected ? C.accent : C.dim} strokeWidth={1.6} />
               <span title={c.name} className="min-w-0 flex-1 truncate" style={{ color: C.fg, fontWeight: isSelected ? 500 : undefined }}>{c.name}</span>
+              {stageBadgeOf.has(c.id) && (
+                <span
+                  data-stage-badge={stageBadgeOf.get(c.id)}
+                  title={stageBadgeOf.get(c.id) === 'S1' ? 'Booster stage (Stage 1)' : 'Sustainer stage (upper stage)'}
+                  className="shrink-0 rounded px-1 font-geist-mono text-[9.5px]"
+                  style={{
+                    background: stageBadgeOf.get(c.id) === 'S1' ? 'rgba(245,158,11,0.16)' : `color-mix(in srgb, ${C.accent} 14%, transparent)`,
+                    color: stageBadgeOf.get(c.id) === 'S1' ? C.changed : C.accent,
+                  }}
+                >
+                  {stageBadgeOf.get(c.id)}
+                </span>
+              )}
               {state === 'action-needed' && <span title="Needs action — inspect the motor mount" className="rounded px-1 text-[9px]" style={{ background: 'rgba(245,180,60,0.2)', color: C.changed }}>needs action</span>}
               {isSelected && !partInspectorStage && (
                 <button type="button" onClick={(e) => { e.stopPropagation(); editInAirframe(c.id); }} className="shrink-0 rounded px-1.5 text-[10.5px] hover:bg-white/5" style={{ border: `1px solid ${C.line}`, color: C.accent }} title={`Edit ${c.name} in the Airframe stage`}>Edit in Airframe</button>
@@ -286,6 +313,15 @@ export function PartsTree() {
                   <button onClick={() => runOp(addComponent(type, refDiameter))} className="block w-full rounded px-2.5 py-1.5 text-left text-[12.5px] hover:bg-white/5">{label}</button>
                 </Popover.Close>
               ))}
+              <div className="my-1 h-px" style={{ background: C.line }} />
+              <Popover.Close asChild>
+                <button onClick={() => addCanards()} className="block w-full rounded px-2.5 py-1.5 text-left text-[12.5px] hover:bg-white/5">Forward canards (fin set)</button>
+              </Popover.Close>
+              {!staging && (
+                <Popover.Close asChild>
+                  <button onClick={() => addBoosterStage()} className="block w-full rounded px-2.5 py-1.5 text-left text-[12.5px] hover:bg-white/5" style={{ color: C.accent }}>Add booster stage (2-stage)</button>
+                </Popover.Close>
+              )}
               <div className="px-2.5 py-1.5 text-[10.5px]" style={{ color: C.dim }}>Undoable. The new part is selected for editing.</div>
             </Popover.Content>
           </Popover.Portal>

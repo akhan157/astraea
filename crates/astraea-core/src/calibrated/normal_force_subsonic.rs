@@ -348,6 +348,9 @@ pub fn component_values(design: &Design, rogers: bool) -> Result<ComponentValues
         u: plan.u,
     });
 
+    let multi_fin = design.total_fin_sets() > 1;
+    let mut deferred_fins: Vec<(&Fin, FinSlots)> = Vec::new();
+
     // Body / expansion / reducer chain (axial order).
     for (i, part) in chain.iter().enumerate().skip(1) {
         if part.kind == PartKind::Body {
@@ -361,19 +364,23 @@ pub fn component_values(design: &Design, rogers: bool) -> Result<ComponentValues
                 v: part.length * part.diameter,
                 u: part.location + 0.5 * part.length,
             });
-            if let Some(fin) = &part.fin {
+            for fin in part.fins() {
                 if fin.count != 0 && fin.chord != 0.0 {
                     let fc = fin_coeffs(fin, cc, ce, rogers);
-                    comps.push(ComponentCoeff {
-                        o: 0.0,
-                        p: fc.p,
-                        q: fc.q,
-                        r: 0.0,
-                        s: fc.s,
-                        t: fc.t,
-                        v: 0.0,
-                        u: 0.0,
-                    });
+                    if multi_fin {
+                        deferred_fins.push((fin, fc));
+                    } else {
+                        comps.push(ComponentCoeff {
+                            o: 0.0,
+                            p: fc.p,
+                            q: fc.q,
+                            r: 0.0,
+                            s: fc.s,
+                            t: fc.t,
+                            v: 0.0,
+                            u: 0.0,
+                        });
+                    }
                 }
             }
         } else if part.kind == PartKind::Expansion {
@@ -442,11 +449,39 @@ pub fn component_values(design: &Design, rogers: bool) -> Result<ComponentValues
                 v,
                 u,
             });
-            if part.fin.is_some() {
+            if part.fin.is_some() || !part.extra_fins.is_empty() {
                 return Err(CalibratedError::Unsupported(
                     "BoatTail fin sets are not proven against ground truth".into(),
                 ));
             }
+        }
+    }
+
+    if multi_fin {
+        // Apply NACA Report 1307 wing-tail downwash in ascending axial order
+        // (forward-most fin sets first) so component listing order cannot hide
+        // upstream downwash.
+        deferred_fins.sort_by(|a, b| {
+            a.0.leading_edge
+                .partial_cmp(&b.0.leading_edge)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let mut upstream: Vec<(&Fin, f64)> = Vec::with_capacity(deferred_fins.len());
+        for (fin, fc) in deferred_fins {
+            let eff = super::downwash::aft_effectiveness(&upstream, fin, ce);
+            let p_eff = fc.p * eff;
+            let q_eff = fc.q * eff;
+            comps.push(ComponentCoeff {
+                o: 0.0,
+                p: p_eff,
+                q: q_eff,
+                r: 0.0,
+                s: fc.s,
+                t: fc.t,
+                v: 0.0,
+                u: 0.0,
+            });
+            upstream.push((fin, p_eff));
         }
     }
 

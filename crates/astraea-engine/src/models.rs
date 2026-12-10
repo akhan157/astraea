@@ -1373,6 +1373,62 @@ pub struct FlightEventDto {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct BoosterPointDto {
+    pub time: f64,
+    pub x: f64,
+    pub y: f64,
+    pub altitude: f64,
+    pub speed: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoosterTrajectoryDto {
+    pub separation_time: f64,
+    pub separation_altitude: f64,
+    pub apogee_altitude: f64,
+    pub apogee_time: f64,
+    pub landing_position: Vec3Dto,
+    pub landing_distance: f64,
+    pub landing_velocity: f64,
+    pub impact_time: f64,
+    pub descent_time: f64,
+    pub booster_mass: f64,
+    pub has_recovery: bool,
+    pub terminated: bool,
+    pub points: Vec<BoosterPointDto>,
+}
+
+fn to_booster_trajectory_dto(b: &astraea_core::six_dof::BoosterTrajectory) -> BoosterTrajectoryDto {
+    BoosterTrajectoryDto {
+        separation_time: b.separation_time,
+        separation_altitude: b.separation_altitude,
+        apogee_altitude: b.apogee_altitude,
+        apogee_time: b.apogee_time,
+        landing_position: Vec3Dto { x: b.landing_position.x, y: b.landing_position.y, z: 0.0 },
+        landing_distance: b.landing_distance,
+        landing_velocity: b.landing_velocity,
+        impact_time: b.impact_time,
+        descent_time: b.descent_time,
+        booster_mass: b.booster_mass,
+        has_recovery: b.has_recovery,
+        terminated: b.terminated,
+        points: b
+            .points
+            .iter()
+            .map(|p| BoosterPointDto {
+                time: p.time,
+                x: p.x,
+                y: p.y,
+                altitude: p.altitude,
+                speed: p.speed,
+            })
+            .collect(),
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FlightResultDto {
     #[serde(rename = "apogeeAltitude")]
     pub apogee_altitude: f64,
@@ -1436,6 +1492,14 @@ pub struct FlightResultDto {
     pub telemetry: Vec<TelemetryPointDto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moment_arm_history: Option<crate::moment_arm_history::MomentArmHistoryDto>,
+    #[serde(rename = "ignitionLockedOut", skip_serializing_if = "Option::is_none")]
+    pub ignition_locked_out: Option<bool>,
+    #[serde(rename = "ignitionTiltDeg", skip_serializing_if = "Option::is_none")]
+    pub ignition_tilt_deg: Option<f64>,
+    #[serde(rename = "lockoutReason", skip_serializing_if = "Option::is_none")]
+    pub lockout_reason: Option<String>,
+    #[serde(rename = "boosterTrajectory", skip_serializing_if = "Option::is_none")]
+    pub booster_trajectory: Option<BoosterTrajectoryDto>,
 }
 
 pub fn to_flight_dto(r: &astraea_core::six_dof::SimulationResult) -> FlightResultDto {
@@ -1574,6 +1638,14 @@ pub fn to_flight_dto(r: &astraea_core::six_dof::SimulationResult) -> FlightResul
             .collect(),
         telemetry: Vec::new(),
         moment_arm_history: None,
+        ignition_locked_out: if r.ignition_locked_out || r.ignition_tilt_deg.is_some() {
+            Some(r.ignition_locked_out)
+        } else {
+            None
+        },
+        ignition_tilt_deg: r.ignition_tilt_deg,
+        lockout_reason: r.lockout_reason.clone(),
+        booster_trajectory: r.booster_trajectory.as_ref().map(to_booster_trajectory_dto),
     }
 }
 
@@ -1652,6 +1724,20 @@ fn station_altitudes(
     burn: f64,
     powered: bool,
 ) -> Vec<Option<f64>> {
+    station_altitudes_window(rows, f64::NEG_INFINITY, burn, powered, DRAG_MIN_ROWS)
+}
+
+/// Per-station median AGL altitude of one phase within a stage's active slice.
+/// A row is powered iff `ign <= row.time < burn`; otherwise it is coasting.
+/// Passing `ign = f64::NEG_INFINITY, min_rows = DRAG_MIN_ROWS` reproduces the
+/// single-stage `station_altitudes` rule bit-for-bit.
+fn station_altitudes_window(
+    rows: &[&astraea_core::telemetry::TelemetryPoint],
+    ign: f64,
+    burn: f64,
+    powered: bool,
+    min_rows: usize,
+) -> Vec<Option<f64>> {
     let mut vals: Vec<Option<f64>> = vec![None; DRAG_STATIONS];
     for (i, slot) in vals.iter_mut().enumerate() {
         // Exact 1/6-Mach spacing: i = 0..=24 matches legacy `i * 4.0 / 24.0`
@@ -1659,7 +1745,8 @@ fn station_altitudes(
         let m = i as f64 * 4.0 / 24.0;
         let mut win = Vec::new();
         for row in rows {
-            if (row.time < burn) != powered
+            let is_powered_row = row.time >= ign && row.time < burn;
+            if is_powered_row != powered
                 || row.mach <= 0.02
                 || row.angle_of_attack_deg.abs() > 2.0
             {
@@ -1669,7 +1756,7 @@ fn station_altitudes(
                 win.push(row.altitude / 0.3048);
             }
         }
-        if win.len() >= DRAG_MIN_ROWS {
+        if win.len() >= min_rows {
             *slot = Some(drag_median(win));
         }
     }
@@ -1809,13 +1896,81 @@ impl ResolvedFlightDrag {
         }
         if p_empty { powered_alt.clone_from(&coasting_alt); ladder_state.set(1); }
         if c_empty { coasting_alt.clone_from(&powered_alt); ladder_state.set(1); }
+        Self::evaluate_ladder(design, *nozzle_in, *site, offset_ft, &powered_alt, &coasting_alt)
+    }
+
+    /// Stage-sliced calibrated drag tables for multi-stage flights.
+    ///
+    /// Slices `pass1.telemetry` strictly to stage `k`'s active interval
+    /// `[stage_start, stage_end]` (capped at `pass1.apogee_time`) and splits
+    /// powered vs coasting using stage `k`'s own `[stage_ignition, stage_burnout)`
+    /// burn window. If the stage slice is too sparse (< 5 rows per Mach bin in
+    /// both phases), relaxes to >= 1 row per bin within the stage slice before
+    /// falling back to the full baseline ascent ladder so short stages never
+    /// fail spuriously.
+    pub fn tables_for_stage(
+        &self,
+        pass1: &astraea_core::six_dof::SimulationResult,
+        stage_start: f64,
+        stage_ignition: f64,
+        stage_burnout: f64,
+        stage_end: f64,
+    ) -> Result<Option<(Vec<f64>, Vec<f64>)>, String> {
+        let ResolvedFlightDrag::Calibrated {
+            design,
+            nozzle_in,
+            site,
+            site_ft,
+            ladder_state,
+            ..
+        } = self
+        else {
+            return Ok(None);
+        };
+        let upper_t = stage_end.min(pass1.apogee_time);
+        let stage_rows: Vec<&astraea_core::telemetry::TelemetryPoint> = pass1
+            .telemetry
+            .iter()
+            .filter(|p| p.time >= stage_start && p.time <= upper_t)
+            .collect();
+        let offset_ft = if site.is_some() { 0.0 } else { *site_ft };
+        let mut powered_alt =
+            station_altitudes_window(&stage_rows, stage_ignition, stage_burnout, true, DRAG_MIN_ROWS);
+        let mut coasting_alt =
+            station_altitudes_window(&stage_rows, stage_ignition, stage_burnout, false, DRAG_MIN_ROWS);
+        let mut p_empty = powered_alt.iter().all(Option::is_none);
+        let mut c_empty = coasting_alt.iter().all(Option::is_none);
+        if p_empty && c_empty && !stage_rows.is_empty() {
+            // Relax minimum bin density within the stage's own slice before widening.
+            powered_alt = station_altitudes_window(&stage_rows, stage_ignition, stage_burnout, true, 1);
+            coasting_alt = station_altitudes_window(&stage_rows, stage_ignition, stage_burnout, false, 1);
+            p_empty = powered_alt.iter().all(Option::is_none);
+            c_empty = coasting_alt.iter().all(Option::is_none);
+        }
+        if p_empty && c_empty {
+            // Safe fallback if this stage had no eligible ascent rows at all.
+            return self.tables(pass1, stage_burnout);
+        }
+        if p_empty { powered_alt.clone_from(&coasting_alt); ladder_state.set(1); }
+        if c_empty { coasting_alt.clone_from(&powered_alt); ladder_state.set(1); }
+        Self::evaluate_ladder(design, *nozzle_in, *site, offset_ft, &powered_alt, &coasting_alt)
+    }
+
+    fn evaluate_ladder(
+        design: &astraea_core::calibrated::Design,
+        nozzle_in: Option<f64>,
+        site: Option<astraea_core::calibrated::Site>,
+        offset_ft: f64,
+        powered_alt: &[Option<f64>],
+        coasting_alt: &[Option<f64>],
+    ) -> Result<Option<(Vec<f64>, Vec<f64>)>, String> {
         let mut powered = Vec::with_capacity(DRAG_STATIONS);
         let mut coasting = Vec::with_capacity(DRAG_STATIONS);
         for i in 0..DRAG_STATIONS {
             let mach = (i as f64 * 4.0 / 24.0).max(0.01);
             for (out, alt, is_powered) in [
-                (&mut powered, &powered_alt, true),
-                (&mut coasting, &coasting_alt, false),
+                (&mut powered, powered_alt, true),
+                (&mut coasting, coasting_alt, false),
             ] {
                 let Some(a) = alt[i] else {
                     return Err(format!(
@@ -1830,9 +1985,9 @@ impl ResolvedFlightDrag {
                         mach,
                         alpha_deg: 0.0,
                         method: astraea_core::calibrated::CpMethod::Barrowman,
-                        nozzle_exit_in: *nozzle_in,
+                        nozzle_exit_in: nozzle_in,
                         altitude_ft: Some(a + offset_ft),
-                        site: *site,
+                        site,
                     },
                 )
                 .map_err(|e| {

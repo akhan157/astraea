@@ -145,10 +145,12 @@ export function FlightTimeline({ run, descent = false }: { run: FlightRun; desce
   const [showAccel, setShowAccel] = useState(false);
   const [showQ, setShowQ] = useState(true);
   const [showAoa, setShowAoa] = useState(true);
+  const [showBooster, setShowBooster] = useState(true);
   const [exportStatus, setExportStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   const t = run.series.t;
   const channels = run.series.channels;
+  const hasBooster = (run.boosterTrajectory?.points.length ?? 0) > 1;
   const hasAccel = !descent && (channels.accel?.value.length ?? 0) === t.length && t.length > 0;
   const hasQ = !descent && (channels.q?.value.length ?? 0) === t.length && t.length > 0;
   const hasAoa = !descent && (channels.aoa?.value.length ?? 0) === t.length && t.length > 0;
@@ -163,8 +165,18 @@ export function FlightTimeline({ run, descent = false }: { run: FlightRun; desce
   ], [descent, hasAccel, showAccel, hasQ, showQ, hasAoa, showAoa]);
 
   const panes = useMemo<Pane[]>(() => {
+    const booster = run.boosterTrajectory;
+    const boosterOverlay = hasBooster && showBooster && booster
+      ? {
+          label: 'Booster',
+          color: C.changed,
+          t: booster.points.map((p) => p.time),
+          values: booster.points.map((p) => p.altitude),
+          dashed: true,
+        }
+      : undefined;
     const out: Pane[] = [
-      { id: 'altitude', label: 'Altitude', kind: 'dist', values: channels.altitude.value, color: C.s1 },
+      { id: 'altitude', label: 'Altitude', kind: 'dist', values: channels.altitude.value, color: C.s1, ...(boosterOverlay ? { overlay: boosterOverlay } : {}) },
       { id: 'speed', label: 'Airspeed', kind: 'speed', values: channels.airspeed.value, color: C.s1 },
     ];
     if (!descent) {
@@ -186,7 +198,7 @@ export function FlightTimeline({ run, descent = false }: { run: FlightRun; desce
       }
     }
     return out;
-  }, [channels, descent, hasAccel, showAccel, hasQ, showQ, hasAoa, showAoa]);
+  }, [channels, descent, hasAccel, showAccel, hasQ, showQ, hasAoa, showAoa, hasBooster, showBooster, run.boosterTrajectory]);
 
   if (t.length === 0) return <p role="status" className="p-4">This run carries no display samples; rerun in the native app.</p>;
   const end = t[t.length - 1];
@@ -268,6 +280,18 @@ export function FlightTimeline({ run, descent = false }: { run: FlightRun; desce
                 style={channelBtnStyle(showAoa)}
               >
                 AoA (°)
+              </button>
+            )}
+            {hasBooster && (
+              <button
+                type="button"
+                aria-pressed={showBooster}
+                data-channel-toggle="booster"
+                onClick={() => setShowBooster((v) => !v)}
+                className="rounded px-2 py-0.5 text-[11px] font-medium hover:bg-white/5"
+                style={channelBtnStyle(showBooster)}
+              >
+                Booster altitude
               </button>
             )}
           </div>

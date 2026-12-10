@@ -1089,12 +1089,17 @@ fn component_sums(design: &Design, mach: f64) -> Result<SupersonicComponents, Ca
 
     let nose_len = l;
     let nose_dia = d;
+    let multi_fin = design.total_fin_sets() > 1;
+    let mut deferred_fins: Vec<(&Fin, f64, f64, f64, f64)> = Vec::new();
     for (i, part) in chain.iter().enumerate().skip(1) {
         if part.kind == PartKind::Expansion {
             let front = part.diameter;
             let rear = part.aft_diameter();
             let mut follower = 0.0;
             for later in chain.iter().skip(i + 1) {
+                if later.kind == PartKind::Expansion || later.kind == PartKind::Reducer {
+                    break;
+                }
                 if later.kind == PartKind::Body {
                     follower += later.length;
                 }
@@ -1111,60 +1116,85 @@ fn component_sums(design: &Design, mach: f64) -> Result<SupersonicComponents, Ca
             cp_sum += o;
             ci_sum += o * st;
         }
-        if (part.kind == PartKind::Body || part.kind == PartKind::Reducer) && part.fin.is_some() {
-            let fin = part.fin.as_ref().expect("fin checked");
-            // [W14 correction] (docs/re/engine/supersonic-frustum-cp.md §8
-            // item 2): the interference-ai loop is guarded by the h()==b()
-            // shortcut — cylindrical FinCan roots (parent == rear) keep
-            // ai = parent and never run the loop, even if a part origin
-            // falls inside the root span (torrent). Only overhanging
-            // tapered roots (ARCAS) take the loop.
-            let tapered = (fin.chord - fin.location).max(0.0) > 0.0
-                && fin.rear_diameter != fin.parent_diameter;
-            let loop_ai = if tapered {
-                taper_loop_ai(design, fin.leading_edge, fin.chord)
-            } else {
-                None
-            };
-            let r = supersonic_fin_inputs(
-                fin,
-                nose_len,
-                nose_dia,
-                fin.leading_edge,
-                fin.parent_diameter,
-                fin.rear_diameter,
-                loop_ai,
-            );
-            let a1 = (mach * mach - 1.0).sqrt();
-            let tanm = r.m.tan();
-            let num = a1 / tanm;
-            let num2 = tanm / a1;
-            let d4 = if num2 <= 1.0 {
-                fin_cna_cubic_value(r.mc, num2) / a1
-            } else {
-                fin_cna_ladder_value(r.mc, r.ao, num) / tanm
-            };
-            let mult = fin_count_multiplier(fin.count)?;
-            let split = interference_split(r.ai_d, r.ak);
-            let area_scale = (2.0 * r.am) / ce;
-            let mut p = split.a8 * d4 * area_scale * mult;
-            let mut q = split.b3 * d4 * area_scale * mult;
-            let num7 = fin_cp_num7(r.ao, r.mc);
-            let num14 = fin_cp_num14(r.ao, r.mc);
-            let frac = fin_cp_fraction(num7, num14, num, num2);
-            let mut s = r.al + frac * r.ah;
-            let mut t = s;
-            if let Some(alternate) = modified_newtonian_fin_load(fin, &r, mach, ce, mult) {
-                let aa = (r.m.tan().powi(2) + 1.0).sqrt();
-                if alternate.coefficient * alternate.station > p * s + q * t && mach >= aa {
-                    p = alternate.coefficient;
-                    s = alternate.station;
-                    q = 0.0;
-                    t = 0.0;
+        if part.kind == PartKind::Body || part.kind == PartKind::Reducer {
+            for fin in part.fins() {
+                if fin.count == 0 || fin.chord == 0.0 {
+                    continue;
+                }
+                // [W14 correction] (docs/re/engine/supersonic-frustum-cp.md §8
+                // item 2): the interference-ai loop is guarded by the h()==b()
+                // shortcut — cylindrical FinCan roots (parent == rear) keep
+                // ai = parent and never run the loop, even if a part origin
+                // falls inside the root span (torrent). Only overhanging
+                // tapered roots (ARCAS) take the loop.
+                let tapered = (fin.chord - fin.location).max(0.0) > 0.0
+                    && fin.rear_diameter != fin.parent_diameter;
+                let loop_ai = if tapered {
+                    taper_loop_ai(design, fin.leading_edge, fin.chord)
+                } else {
+                    None
+                };
+                let r = supersonic_fin_inputs(
+                    fin,
+                    nose_len,
+                    nose_dia,
+                    fin.leading_edge,
+                    fin.parent_diameter,
+                    fin.rear_diameter,
+                    loop_ai,
+                );
+                let a1 = (mach * mach - 1.0).sqrt();
+                let tanm = r.m.tan();
+                let num = a1 / tanm;
+                let num2 = tanm / a1;
+                let d4 = if num2 <= 1.0 {
+                    fin_cna_cubic_value(r.mc, num2) / a1
+                } else {
+                    fin_cna_ladder_value(r.mc, r.ao, num) / tanm
+                };
+                let mult = fin_count_multiplier(fin.count)?;
+                let split = interference_split(r.ai_d, r.ak);
+                let area_scale = (2.0 * r.am) / ce;
+                let mut p = split.a8 * d4 * area_scale * mult;
+                let mut q = split.b3 * d4 * area_scale * mult;
+                let num7 = fin_cp_num7(r.ao, r.mc);
+                let num14 = fin_cp_num14(r.ao, r.mc);
+                let frac = fin_cp_fraction(num7, num14, num, num2);
+                let mut s = r.al + frac * r.ah;
+                let mut t = s;
+                if let Some(alternate) = modified_newtonian_fin_load(fin, &r, mach, ce, mult) {
+                    let aa = (r.m.tan().powi(2) + 1.0).sqrt();
+                    if alternate.coefficient * alternate.station > p * s + q * t && mach >= aa {
+                        p = alternate.coefficient;
+                        s = alternate.station;
+                        q = 0.0;
+                        t = 0.0;
+                    }
+                }
+                if multi_fin {
+                    deferred_fins.push((fin, p, q, s, t));
+                } else {
+                    cp_sum += p + q;
+                    ci_sum += p * s + q * t;
                 }
             }
-            cp_sum += p + q;
-            ci_sum += p * s + q * t;
+        }
+    }
+
+    if multi_fin {
+        deferred_fins.sort_by(|a, b| {
+            a.0.leading_edge
+                .partial_cmp(&b.0.leading_edge)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let mut upstream: Vec<(&Fin, f64)> = Vec::with_capacity(deferred_fins.len());
+        for (fin, p, q, s, t) in deferred_fins {
+            let eff = super::downwash::aft_effectiveness(&upstream, fin, ce);
+            let p_eff = p * eff;
+            let q_eff = q * eff;
+            cp_sum += p_eff + q_eff;
+            ci_sum += p_eff * s + q_eff * t;
+            upstream.push((fin, p_eff));
         }
     }
 

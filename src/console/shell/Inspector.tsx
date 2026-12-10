@@ -514,7 +514,156 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
           <div className="text-[11.5px] leading-relaxed" style={{ color: C.muted }}>Not computed. NACA TN-4197 flutter speed is defined for a trapezoidal planform and Astraea does not substitute an equivalent one for a freeform outline.</div>
         </InspectorSection>
       )}
+      {s.design.vehicle.staging && s.design.vehicle.staging.stages.length >= 2 && (
+        <StagingInspectorSection componentId={c.id} />
+      )}
       {extra}
     </div>
+  );
+}
+
+function StagingInspectorSection({ componentId }: { componentId: string }) {
+  const s = useWS();
+  const staging = s.design.vehicle.staging;
+  if (!staging || staging.stages.length < 2) return null;
+  const sustainer = staging.stages[0];
+  const booster = staging.stages[staging.stages.length - 1];
+  const currentStageIdx = staging.stages.findIndex((st) => st.componentIds.includes(componentId));
+  const motorList = Object.values(s.motors);
+
+  const patchStages = (
+    updater: (stages: NonNullable<typeof staging>['stages']) => NonNullable<typeof staging>['stages'],
+    label: string,
+  ) => {
+    s.setVehicle({ staging: { ...staging, stages: updater(staging.stages) } }, label);
+  };
+
+  return (
+    <InspectorSection title="Two-stage staging">
+      <FieldRow label="Part stage" hint="Assign this part to the Sustainer (upper stage) or Booster (Stage 1).">
+        <Segmented
+          size="sm"
+          value={String(currentStageIdx < 0 ? 0 : currentStageIdx)}
+          onChange={(v) => s.assignComponentStage(componentId, Number(v))}
+          options={staging.stages.map((st, idx) => ({ value: String(idx), label: st.name }))}
+        />
+      </FieldRow>
+      <FieldRow label="Sustainer motor" hint="Upper-stage motor. The workspace Motor stage selects the Booster (Stage 1) motor.">
+        <SelectField
+          value={sustainer.motor?.id ?? ''}
+          width={165}
+          ariaLabel="Sustainer motor"
+          onChange={(id) => {
+            const m = s.motors[id];
+            if (!m) return;
+            patchStages(
+              (stages) => stages.map((st, idx) => (idx === 0 ? { ...st, motor: m } : st)),
+              `Sustainer motor · ${m.designation}`,
+            );
+          }}
+          options={motorList.map((m) => ({ value: m.id, label: m.designation }))}
+        />
+      </FieldRow>
+      <FieldRow label="Separation delay" hint="Seconds from Booster burnout to stage separation.">
+        <NumberField
+          value={booster.separationDelayS}
+          kind="time"
+          min={0}
+          max={30}
+          digits={2}
+          step={0.1}
+          onChange={(v) =>
+            patchStages(
+              (stages) => stages.map((st, idx) => (idx === stages.length - 1 ? { ...st, separationDelayS: Math.max(0, v) } : st)),
+              'Booster separation delay',
+            )
+          }
+        />
+      </FieldRow>
+      <FieldRow label="Ignition delay" hint="Seconds from stage separation to Sustainer motor ignition.">
+        <NumberField
+          value={sustainer.ignitionDelayS}
+          kind="time"
+          min={0}
+          max={30}
+          digits={2}
+          step={0.1}
+          onChange={(v) =>
+            patchStages(
+              (stages) => stages.map((st, idx) => (idx === 0 ? { ...st, ignitionDelayS: Math.max(0, v) } : st)),
+              'Sustainer ignition delay',
+            )
+          }
+        />
+      </FieldRow>
+      <FieldRow
+        label="Max ignition tilt lockout"
+        hint="Locks out upper-stage ignition if zenith tilt exceeds this angle at scheduled ignition. Clear to disable."
+      >
+        {sustainer.maxIgnitionTiltDeg === undefined ? (
+          <button
+            type="button"
+            aria-label="Enable max ignition tilt lockout"
+            onClick={() =>
+              patchStages(
+                (stages) => stages.map((st, idx) => (idx === 0 ? { ...st, maxIgnitionTiltDeg: 20 } : st)),
+                'Enable max ignition tilt lockout',
+              )
+            }
+            className="rounded px-2 py-1 text-[11.5px] hover:bg-white/5"
+            style={{ border: `1px solid ${C.line}`, color: C.muted }}
+          >
+            Set limit
+          </button>
+        ) : (
+          <span className="flex items-center gap-1">
+            <NumberField
+              value={sustainer.maxIgnitionTiltDeg}
+              kind="angle"
+              min={0}
+              max={90}
+              digits={1}
+              step={1}
+              onChange={(v) =>
+                patchStages(
+                  (stages) => stages.map((st, idx) => (idx === 0 ? { ...st, maxIgnitionTiltDeg: Math.max(0, Math.min(90, v)) } : st)),
+                  'Max ignition tilt lockout',
+                )
+              }
+            />
+            <button
+              type="button"
+              aria-label="Clear max ignition tilt lockout"
+              onClick={() =>
+                patchStages(
+                  (stages) =>
+                    stages.map((st, idx) => {
+                      if (idx !== 0) return st;
+                      const { maxIgnitionTiltDeg: _drop, ...rest } = st;
+                      return rest;
+                    }),
+                  'Disable max ignition tilt lockout',
+                )
+              }
+              className="text-[11px]"
+              style={{ color: C.dim }}
+              title="Disable tilt lockout"
+            >
+              ×
+            </button>
+          </span>
+        )}
+      </FieldRow>
+      <div className="pt-1">
+        <button
+          type="button"
+          onClick={() => s.removeBoosterStage()}
+          className="w-full rounded px-2 py-1 text-[11.5px] hover:bg-white/5"
+          style={{ border: `1px solid ${C.line}`, color: C.muted }}
+        >
+          Remove booster stage
+        </button>
+      </div>
+    </InspectorSection>
   );
 }

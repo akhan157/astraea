@@ -213,14 +213,73 @@ function Events({ run }: { run: FlightRun }) {
   return (
     <div className="min-h-0">
       <PanelHeader title="Flight events" sub={`${rows.length} markers · max-Q is derived from recorded samples`} />
-      <DataTable rows={rows} rowKey={(e) => e.kind} dense
+      <StagingNotices run={run} />
+      <DataTable rows={rows} rowKey={(e) => `${e.kind}-${e.t}`} dense
         columns={[
           { key: 't', label: 'Time', width: '90px', render: (e: FlightEvent) => <span className="font-geist-mono">{e.t.toFixed(2)} s</span> },
           { key: 'e', label: 'Event', width: 'minmax(120px,1fr)', render: (e) => e.label },
           { key: 'a', label: 'Altitude', align: 'right', width: '110px', render: (e) => <ValueUnit value={e.altitude} kind="dist" /> },
           { key: 'v', label: 'Speed', align: 'right', width: '110px', render: (e) => <ValueUnit value={e.velocity} kind="speed" /> },
         ]} />
+      <BoosterSummaryCard run={run} />
       {run.flutter && <p className="px-3 py-2 text-[11.5px]" style={{ color: C.dim }}>{run.flutter.provenance}</p>}
+    </div>
+  );
+}
+
+/** Upper-stage ignition tilt-lockout notice (only rendered on staged runs with tilt lockout). */
+function StagingNotices({ run }: { run: FlightRun }) {
+  if (run.ignitionLockedOut === undefined && run.lockoutReason === undefined) return null;
+  if (run.ignitionLockedOut) {
+    return (
+      <div
+        role="status"
+        data-ignition-lockout="true"
+        className="mx-3 my-2 rounded px-3 py-2 text-[11.5px]"
+        style={{ background: 'rgba(239,68,68,0.10)', border: `1px solid rgba(239,68,68,0.45)`, color: C.fg }}
+      >
+        <span className="font-semibold" style={{ color: C.bad }}>Upper-stage ignition locked out</span>
+        {run.lockoutReason ? ` · ${run.lockoutReason}` : ''}
+      </div>
+    );
+  }
+  if (run.ignitionTiltDeg !== undefined) {
+    return (
+      <div
+        role="status"
+        data-ignition-tilt-cleared="true"
+        className="mx-3 my-2 rounded px-3 py-1.5 text-[11px]"
+        style={{ background: 'rgba(61,214,140,0.08)', border: `1px solid rgba(61,214,140,0.3)`, color: C.muted }}
+      >
+        Upper-stage ignition cleared at <span className="font-geist-mono" style={{ color: C.fg }}>{run.ignitionTiltDeg.toFixed(1)}°</span> zenith tilt.
+      </div>
+    );
+  }
+  return null;
+}
+
+/** Post-separation jettisoned booster landing summary (only rendered on multi-stage flights). */
+function BoosterSummaryCard({ run }: { run: FlightRun }) {
+  const b = run.boosterTrajectory;
+  if (!b) return null;
+  return (
+    <div
+      data-booster-summary="true"
+      className="mx-3 my-2 rounded p-3 text-[11.5px]"
+      style={{ background: C.sunken, border: `1px solid ${C.line}` }}
+    >
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="font-medium" style={{ color: C.fg }}>Jettisoned booster landing</span>
+        <span className="text-[10.5px]" style={{ color: C.dim }}>
+          {b.hasRecovery ? 'Booster parachute recovery' : 'Ballistic / tumble descent'} · separated at T+{b.separationTime.toFixed(2)} s
+        </span>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Stat label="Booster apogee"><ValueUnit value={b.apogeeAltitude} kind="dist" /></Stat>
+        <Stat label="Landing distance"><ValueUnit value={b.landingDistance} kind="dist" /></Stat>
+        <Stat label="Flight time"><span className="font-geist-mono tnum" style={{ color: C.fg }}>{b.impactTime.toFixed(1)} s</span></Stat>
+        <Stat label="Impact speed"><ValueUnit value={b.landingVelocity} kind="speed" /></Stat>
+      </div>
     </div>
   );
 }
@@ -294,6 +353,8 @@ export function ResultsTable({ run }: { run: FlightRun }) {
           },
           { key: 'c', label: 'Basis', width: '1.6fr', render: (r) => { const res = run.summary[r.id] as Result; return <span data-result-basis className="block break-words text-[11.5px] leading-snug" style={{ color: C.dim }} title={res.reason}>{res.reason}</span>; } },
         ]} />
+      <StagingNotices run={run} />
+      <BoosterSummaryCard run={run} />
       {axialDragText(run.manifest.axialDrag) === undefined
         ? null
         : <AxialDragLine physics={run.physicsOptions} manifest={run.manifest} value={axialDragText(run.manifest.axialDrag) ?? ''} />}
