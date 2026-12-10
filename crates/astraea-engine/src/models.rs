@@ -145,8 +145,8 @@ pub fn internal_part_mass(c: &FrontendComponent) -> Result<(f64, f64, Option<f64
         }
         "shockcord" | "streamer" => {
             let m = req(c.mass, "mass", id)?;
-            if !(m.is_finite() && m > 0.0) {
-                return Err(format!("vehicle geometry: internal part '{id}' mass must be positive"));
+            if !(m.is_finite() && m >= 0.0) {
+                return Err(format!("vehicle geometry: internal part '{id}' mass must be non-negative"));
             }
             Ok((m, length, c.axial_offset))
         }
@@ -737,7 +737,6 @@ pub fn to_mass_vehicle(fv: &FrontendVehicle) -> Result<astraea_core::mass::Vehic
             },
             "internal" => {
                 let (mass, length, axial_offset) = internal_part_mass(c)?;
-                if mass == 0.0 { continue; }
                 C::MassComp { mass, length: Some(length), axial_offset }
             }
             "parachute" => C::Parachute {
@@ -902,7 +901,6 @@ pub fn to_aero_vehicle(fv: &FrontendVehicle) -> Result<astraea_core::aero::Vehic
             },
             "internal" => {
                 let (mass, length, axial_offset) = internal_part_mass(c)?;
-                if mass == 0.0 { continue; }
                 C::MassComp { mass, length: Some(length), axial_offset }
             }
             "parachute" => C::Parachute {
@@ -3240,10 +3238,45 @@ mod internal_part_tests {
         assert_eq!((l, off), (0.01, Some(0.2)));
         let cord = part(serde_json::json!({"id":"sc","name":"Cord","type":"internal","part":"shockcord","length":0.05,"mass":0.108,"axialOffset":0.1}));
         assert_eq!(internal_part_mass(&cord).unwrap().0, 0.108);
+        // Explicit zero-mass shockcord and zero-mass inner-tube motor mount are valid.
+        let zero_cord = part(serde_json::json!({"id":"sc0","name":"Cord 0","type":"internal","part":"shockcord","length":0.05,"mass":0.0,"axialOffset":0.1}));
+        assert_eq!(internal_part_mass(&zero_cord).unwrap().0, 0.0);
+        let neg_cord = part(serde_json::json!({"id":"scneg","name":"Cord neg","type":"internal","part":"shockcord","length":0.05,"mass":-0.01,"axialOffset":0.1}));
+        assert!(internal_part_mass(&neg_cord).is_err());
         let bad = part(serde_json::json!({"id":"b","name":"B","type":"internal","part":"innertube","length":0.1,"outerDiameter":0.05,"innerDiameter":0.06,"axialOffset":0.0}));
         assert!(internal_part_mass(&bad).is_err());
         let unknown = part(serde_json::json!({"id":"u","name":"U","type":"internal","part":"sleeve","length":0.1,"axialOffset":0.0}));
         assert!(internal_part_mass(&unknown).is_err());
+    }
+
+    #[test]
+    fn zero_mass_inner_tube_motor_mount_stays_in_mass_rollup_and_prepares_flight() {
+        let fv: FrontendVehicle = serde_json::from_value(serde_json::json!({
+            "components": [
+                {"id":"nc","name":"Nose","type":"nosecone","materialId":"fiberglass","shape":"ogive","length":0.3,"baseDiameter":0.1,"wallThickness":0.002,"isHollow":true,"massOverride":0.5},
+                {"id":"bt","name":"Tube","type":"bodytube","materialId":"fiberglass","length":1.0,"outerDiameter":0.1,"innerDiameter":0.096,"massOverride":1.5},
+                {"id":"mmt","name":"Motor Tube","type":"internal","part":"innertube","materialId":"cardboard","length":0.4,"outerDiameter":0.058,"innerDiameter":0.054,"axialOffset":0.6,"isMotorMount":true,"massOverride":0.0},
+                {"id":"sc","name":"Cord","type":"internal","part":"shockcord","materialId":"cardboard","length":0.05,"mass":0.0,"axialOffset":0.1},
+                {"id":"bal","name":"Ballast","type":"masscomponent","materialId":"cardboard","length":0.03,"mass":0.0,"axialOffset":0.1},
+                {"id":"ch","name":"Chute","type":"parachute","materialId":"cardboard","diameter":0.9,"cd":1.5,"mass":0.0,"axialOffset":0.2},
+                {"id":"f","name":"Fins","type":"trapezoidfinset","materialId":"fiberglass","finCount":4,"rootChord":0.15,"tipChord":0.07,"span":0.1,"sweepLength":0.06,"thickness":0.004,"axialOffset":0.85}
+            ]
+        })).unwrap();
+        let rollup = crate::commands::aggregate_mass(fv.clone()).unwrap();
+        assert!(rollup.components.iter().any(|c| c.id == "mmt" && c.mass == 0.0));
+        let motor: FrontendMotor = serde_json::from_value(serde_json::json!({
+            "designation": "Test J500",
+            "diameter": 0.054,
+            "length": 0.3,
+            "burnTime": 1.0,
+            "propellantMass": 0.3,
+            "totalMass": 0.6,
+            "dryMass": 0.3,
+            "maxThrust": 500.0,
+            "thrustCurve": [{"time":0.0,"thrust":0.0},{"time":0.5,"thrust":500.0},{"time":1.0,"thrust":0.0}]
+        })).unwrap();
+        let prepared = prepare_flight_vehicle(&fv, &motor).expect("zero-mass inner-tube mount prepares cleanly");
+        assert!((prepared.motor_aft_station_from_nose - 1.3).abs() < 1e-9);
     }
 }
 

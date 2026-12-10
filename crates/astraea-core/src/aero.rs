@@ -302,6 +302,15 @@ fn require_finite_positive(value: f64, what: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn require_finite_non_negative(value: f64, what: &str) -> Result<(), String> {
+    if !value.is_finite() || value < 0.0 {
+        return Err(format!(
+            "vehicle geometry: {what} must be finite and non-negative (got {value})"
+        ));
+    }
+    Ok(())
+}
+
 /// Axial offset that fails closed on nonfinite values: absent (`None`)
 /// defaults to `0.0`, but a present nonfinite offset throws.
 fn axial_offset_of(offset: Option<f64>, id: &str) -> Result<f64, String> {
@@ -910,7 +919,7 @@ fn aggregate_mass_rollup(vehicle: &Vehicle) -> Result<VehicleMassRollup, String>
                 length,
                 axial_offset,
             } => {
-                require_finite_positive(*mass, &format!("masscomponent '{id}' mass"))?;
+                require_finite_non_negative(*mass, &format!("masscomponent '{id}' mass"))?;
                 let comp_length = length.unwrap_or(POINT_LENGTH);
                 require_finite_positive(
                     comp_length,
@@ -925,7 +934,7 @@ fn aggregate_mass_rollup(vehicle: &Vehicle) -> Result<VehicleMassRollup, String>
                 cd,
                 axial_offset,
             } => {
-                require_finite_positive(*mass, &format!("parachute '{id}' mass"))?;
+                require_finite_non_negative(*mass, &format!("parachute '{id}' mass"))?;
                 require_finite_positive(*diameter, &format!("parachute '{id}' diameter"))?;
                 require_finite_positive(*cd, &format!("parachute '{id}' cd"))?;
                 let axial_start = last_body_tube_start + axial_offset_of(*axial_offset, id)?;
@@ -1126,12 +1135,17 @@ pub fn compute_transition_aero(
 
     // Barrowman frustum CP:
     // x_cp = x_front + (L/3) * [ 1 + (1 - d1/d2) / (1 - (d1/d2)^2) ]
-    let ratio = d1 / d2;
-    let denom = 1.0 - ratio * ratio;
-    let cp_local = if denom.abs() > 0.0001 {
-        (l / 3.0) * (1.0 + (1.0 - ratio) / denom)
+    // For a closed rear cone (d2 == 0), the exact limit as d2 -> 0 is L/3.
+    let cp_local = if !(d2 > 0.0) {
+        l / 3.0
     } else {
-        l / 2.0
+        let ratio = d1 / d2;
+        let denom = 1.0 - ratio * ratio;
+        if denom.abs() > 0.0001 {
+            (l / 3.0) * (1.0 + (1.0 - ratio) / denom)
+        } else {
+            l / 2.0
+        }
     };
     CnaCp {
         cna,
@@ -3247,6 +3261,12 @@ mod tests {
         let c = compute_transition_aero(0.152, 0.152, 0.12, 0.75, 0.152);
         assert_rel(c.cna, 0.0);
         assert_rel(c.cp, 0.81);
+        // Closed rear cone (aft_diameter == 0, e.g. B9 side housing rear cone):
+        // finite Barrowman limit L/3 instead of NaN from d1/0.
+        let closed = compute_transition_aero(0.03556, 0.0, 0.10795, 1.0, 0.161);
+        assert!(closed.cna.is_finite() && closed.cna < 0.0);
+        assert!(closed.cp.is_finite());
+        assert_rel(closed.cp, 1.0 + 0.10795 / 3.0);
     }
 
     // -- Trapezoid fin aero (barrowman.test.ts anchor vehicle) ---------

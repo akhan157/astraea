@@ -11,6 +11,9 @@
 
 use crate::aero::{Component, ComponentDesignInputs, FinCrossSection, NoseShape, Vehicle};
 use crate::fin_planform::{analyze_freeform_planform, FinPoint, FreeformPlanform};
+use crate::calibrated::from_vehicle::{
+    is_negligible_step_transition, is_small_non_structural_shroud,
+};
 use crate::calibrated::{
     design_from_vehicle, CalibratedError, ComponentInput, Design, VehicleInput,
 };
@@ -339,29 +342,81 @@ pub struct AeroSupport {
 /// pre-run support surface both print these, so the conversion is never silent.
 pub fn fin_conversions(vehicle: &Vehicle) -> Vec<String> {
     let mut notes = Vec::new();
-    for vc in &vehicle.components {
-        let converted = match &vc.component {
-            Component::FreeformFin { points, .. } => analyze_freeform_planform(points)
-                .ok()
-                .map(|p| ("freeform", equivalent_trapezoid(&p))),
-            Component::EllipticalFin { root_chord, span, .. } => {
-                analyze_freeform_planform(&elliptical_fin_points(*root_chord, *span, 64))
-                    .ok()
-                    .map(|p| ("elliptical", equivalent_trapezoid(&p)))
+    let externals: Vec<usize> = vehicle
+        .components
+        .iter()
+        .enumerate()
+        .filter(|(_, vc)| !matches!(vc.component, Component::MassComp { .. } | Component::Parachute { .. }))
+        .map(|(i, _)| i)
+        .collect();
+    let mut running_dia_m = match externals.first().map(|&i| &vehicle.components[i].component) {
+        Some(Component::Nosecone { base_diameter, .. }) => *base_diameter,
+        _ => 0.0,
+    };
+    for (pos, &gi) in externals.iter().enumerate() {
+        let vc = &vehicle.components[gi];
+        let has_more = pos + 1 < externals.len();
+        match &vc.component {
+            Component::Transition { length, fore_diameter, aft_diameter, .. } => {
+                if is_negligible_step_transition(*length, *aft_diameter, running_dia_m, None, has_more) {
+                    notes.push(format!(
+                        "sub-cm/flat step transition '{}' (length {:.1} mm, {:.1}->{:.1} mm) smoothed into adjacent body run for calibrated drag",
+                        vc.id,
+                        length * 1000.0,
+                        fore_diameter * 1000.0,
+                        aft_diameter * 1000.0,
+                    ));
+                } else if aft_diameter.is_finite() && *aft_diameter > 0.0 {
+                    running_dia_m = *aft_diameter;
+                }
+                continue;
             }
-            _ => None,
-        };
-        if let Some((kind, t)) = converted {
-            notes.push(converted_fin_note(&vc.id, kind, &t));
-        }
-        let section = match &vc.component {
-            Component::TrapezoidFin { cross_section, .. } | Component::FreeformFin { cross_section, .. } => Some(*cross_section),
-            _ => None,
-        };
-        let given = vehicle.design_inputs.as_ref().and_then(|i| i.components.get(&vc.id))
-            .map_or(false, |d| d.leading_edge_bevel.is_some() || d.trailing_edge_bevel.is_some());
-        if matches!(section, Some(FinCrossSection::DoubleWedge)) && !given {
-            notes.push(format!("fin set '{}': double-wedge bevels not given, symmetric double wedge assumed (bevels at half the root chord)", vc.id));
+            Component::TrapezoidFin { fin_count, span, root_chord, cross_section, .. } => {
+                if is_small_non_structural_shroud(f64::from(*fin_count), Some(*span), Some(*root_chord), running_dia_m) {
+                    notes.push(format!(
+                        "small protuberance shroud '{}' ({}x, span {:.1} mm) omitted from calibrated fin drag (preserved in mass and stability)",
+                        vc.id,
+                        fin_count,
+                        span * 1000.0,
+                    ));
+                    continue;
+                }
+                let given = vehicle.design_inputs.as_ref().and_then(|i| i.components.get(&vc.id))
+                    .map_or(false, |d| d.leading_edge_bevel.is_some() || d.trailing_edge_bevel.is_some());
+                if matches!(cross_section, FinCrossSection::DoubleWedge) && !given {
+                    notes.push(format!("fin set '{}': double-wedge bevels not given, symmetric double wedge assumed (bevels at half the root chord)", vc.id));
+                }
+                continue;
+            }
+            Component::FreeformFin { fin_count, points, cross_section, .. } => {
+                if let Ok(p) = analyze_freeform_planform(points) {
+                    let t = equivalent_trapezoid(&p);
+                    if is_small_non_structural_shroud(f64::from(*fin_count), Some(t.span), Some(t.root_chord), running_dia_m) {
+                        notes.push(format!(
+                            "small protuberance shroud '{}' ({}x, span {:.1} mm) omitted from calibrated fin drag (preserved in mass and stability)",
+                            vc.id,
+                            fin_count,
+                            t.span * 1000.0,
+                        ));
+                        continue;
+                    }
+                    notes.push(converted_fin_note(&vc.id, "freeform", &t));
+                }
+                let given = vehicle.design_inputs.as_ref().and_then(|i| i.components.get(&vc.id))
+                    .map_or(false, |d| d.leading_edge_bevel.is_some() || d.trailing_edge_bevel.is_some());
+                if matches!(cross_section, FinCrossSection::DoubleWedge) && !given {
+                    notes.push(format!("fin set '{}': double-wedge bevels not given, symmetric double wedge assumed (bevels at half the root chord)", vc.id));
+                }
+                continue;
+            }
+            Component::EllipticalFin { root_chord, span, .. } => {
+                if let Ok(p) = analyze_freeform_planform(&elliptical_fin_points(*root_chord, *span, 64)) {
+                    let t = equivalent_trapezoid(&p);
+                    notes.push(converted_fin_note(&vc.id, "elliptical", &t));
+                }
+                continue;
+            }
+            _ => {}
         }
     }
     notes

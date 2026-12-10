@@ -386,5 +386,66 @@ describe('RockSim engine-database .rse (the published ThrustCurve layout)', () =
     const two = db('hybrid', ROWS).replace('</engine-list>', '<engine code="X"/></engine-list>');
     expect(() => parseRseXml(two)).toThrow(InvalidRseFileError);
   });
+
+  it('deduplicates/nudges duplicate interior ThrustCurve .rse timestamps (B13 K1620 pattern) while rejecting decreasing timestamps', () => {
+    // Exact B13 CTI K1620-Vmax pattern: two samples at t=0.08 s with distinct thrust.
+    const dupRows = [
+      '<eng-data t="0." f="0." m="1212." cg="120."/>',
+      '<eng-data t="0.07" f="1440.22" m="1181.81" cg="120."/>',
+      '<eng-data t="0.08" f="1436.37" m="1174.65" cg="120."/>',
+      '<eng-data t="0.08" f="1827.48" m="1174.65" cg="120."/>',
+      '<eng-data t="0.09" f="1418.68" m="1166.56" cg="120."/>',
+      '<eng-data t="0.09" f="1418.68" m="1166.56" cg="120."/>',
+      '<eng-data t="1.531" f="0." m="0." cg="120."/>',
+    ].join('');
+    const xml = `<engine-database><engine-list><engine code="K1620-Vmax" mfg="CTI" dia="98." len="240." initWt="3077." propWt="1212." Type="unspecified"><data>${dupRows}</data></engine></engine-list></engine-database>`;
+    const m = parseRseXml(xml);
+    expect(m.designation).toBe('CTI K1620-Vmax');
+    // Peak value 1827.48 is preserved, identical (0.09, 1418.68) collapsed, all times strictly increasing.
+    expect(m.maxThrust).toBeCloseTo(1827.48, 6);
+    expect(m.thrustCurve).toHaveLength(6);
+    for (let i = 1; i < m.thrustCurve.length; i++) {
+      expect(m.thrustCurve[i].time).toBeGreaterThan(m.thrustCurve[i - 1].time);
+    }
+    expect(m.thrustCurve[2].time).toBeCloseTo(0.08, 9);
+    expect(m.thrustCurve[3].time).toBeCloseTo(0.0801, 9);
+    expect(() => validateMotorSpec(m)).not.toThrow();
+
+    // Hybrid mass table also stays strictly increasing under duplicate interior timestamps.
+    const hybridDup = db('hybrid', [
+      '<eng-data t="0." f="0." m="95." cg="200."/>',
+      '<eng-data t="0.5" f="150." m="60." cg="210."/>',
+      '<eng-data t="0.5" f="165." m="59." cg="210."/>',
+      '<eng-data t="2." f="0." m="0." cg="240."/>',
+    ].join(''));
+    const hm = parseRseXml(hybridDup);
+    for (let i = 1; i < hm.massTable!.length; i++) {
+      expect(hm.massTable![i].time).toBeGreaterThan(hm.massTable![i - 1].time);
+    }
+    expect(() => validateMotorSpec(hm)).not.toThrow();
+
+    // Tightly spaced interior duplicates (< 0.1 ms gap) still remain strictly ordered before next sample.
+    const tightEng = [
+      'Tight 38 200 V 100 100 100 0.1 0.2',
+      '0.0 0.0',
+      '0.08000 100.0',
+      '0.08000 150.0',
+      '0.08005 120.0',
+      '1.0 0.0',
+    ].join('\n');
+    const tm = parseRaspEng(tightEng);
+    for (let i = 1; i < tm.thrustCurve.length; i++) {
+      expect(tm.thrustCurve[i].time).toBeGreaterThan(tm.thrustCurve[i - 1].time);
+    }
+
+    // Genuinely decreasing (out-of-order) timestamps MUST still fail closed!
+    const decreasingRse = db('reloadable', [
+      '<eng-data t="0." f="0." m="95." cg="200."/>',
+      '<eng-data t="0.5" f="150." m="60." cg="210."/>',
+      '<eng-data t="0.4" f="140." m="55." cg="215."/>',
+      '<eng-data t="2." f="0." m="0." cg="240."/>',
+    ].join(''));
+    expect(() => parseRseXml(decreasingRse)).toThrow(InvalidRseFileError);
+  });
 });
 

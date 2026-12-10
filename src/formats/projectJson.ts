@@ -1232,7 +1232,7 @@ function validateComponentGeometry(
         axialOffset: requireNonNegative(comp.axialOffset, `${ctx}.axialOffset`),
         ...(annular || comp.outerDiameter !== undefined ? { outerDiameter: requirePositive(comp.outerDiameter, `${ctx}.outerDiameter`) } : {}),
         ...(annular || comp.innerDiameter !== undefined ? { innerDiameter: requireNonNegative(comp.innerDiameter ?? 0, `${ctx}.innerDiameter`) } : {}),
-        ...(!annular || comp.mass !== undefined ? { mass: requirePositive(comp.mass, `${ctx}.mass`) } : {}),
+        ...(!annular || comp.mass !== undefined ? { mass: requireNonNegative(comp.mass, `${ctx}.mass`) } : {}),
         ...(comp.isMotorMount === true ? { isMotorMount: true } : {}),
         ...(comp.stripLengthM !== undefined ? { stripLengthM: requirePositive(comp.stripLengthM, `${ctx}.stripLengthM`) } : {}),
         ...(comp.stripWidthM !== undefined ? { stripWidthM: requirePositive(comp.stripWidthM, `${ctx}.stripWidthM`) } : {}),

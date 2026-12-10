@@ -246,6 +246,15 @@ fn check_mass_override(mass_override: Option<f64>, kind: &str) -> Result<(), Str
     Ok(())
 }
 
+fn require_finite_non_negative(value: f64, what: &str) -> Result<(), String> {
+    if !value.is_finite() || value < 0.0 {
+        return Err(format!(
+            "vehicle geometry: {what} must be finite and non-negative (got {value})"
+        ));
+    }
+    Ok(())
+}
+
 struct MassCg {
     mass: f64,
     local_cg: f64,
@@ -835,7 +844,7 @@ pub fn aggregate_mass(vehicle: &Vehicle) -> Result<VehicleMassRollup, String> {
                 length,
                 axial_offset,
             } => {
-                require_finite_positive(*mass, &format!("masscomponent '{id}' mass"))?;
+                require_finite_non_negative(*mass, &format!("masscomponent '{id}' mass"))?;
                 let comp_length = length.unwrap_or(POINT_LENGTH);
                 require_finite_positive(
                     comp_length,
@@ -851,7 +860,7 @@ pub fn aggregate_mass(vehicle: &Vehicle) -> Result<VehicleMassRollup, String> {
                 cd,
                 axial_offset,
             } => {
-                require_finite_positive(*mass, &format!("parachute '{id}' mass"))?;
+                require_finite_non_negative(*mass, &format!("parachute '{id}' mass"))?;
                 require_finite_positive(*diameter, &format!("parachute '{id}' diameter"))?;
                 require_finite_positive(*cd, &format!("parachute '{id}' cd"))?;
                 let axial_start =
@@ -1395,5 +1404,75 @@ mod tests {
         })
         .unwrap_err();
         assert!(err.contains("unknown component type"), "unexpected: {}", err);
+    }
+
+    #[test]
+    fn zero_mass_non_structural_components_preserve_zero_and_still_reject_negative() {
+        let base = Vehicle {
+            measured: Vec::new(),
+            components: vec![
+                nosecone(Some((Some(0.5), None, false, NoseShape::Conical))),
+                VehicleComponent {
+                    id: "ballast".to_string(),
+                    material_id: "cardboard".to_string(),
+                    component: Component::MassComp {
+                        mass: 0.0,
+                        length: Some(0.05),
+                        axial_offset: Some(0.1),
+                    },
+                },
+                VehicleComponent {
+                    id: "chute".to_string(),
+                    material_id: "cardboard".to_string(),
+                    component: Component::Parachute {
+                        mass: 0.0,
+                        diameter: 0.6,
+                        cd: 1.55,
+                        axial_offset: Some(0.2),
+                    },
+                },
+            ],
+        };
+        let rollup = aggregate_mass(&base).expect("zero-mass non-structural parts accepted");
+        assert_rel(rollup.total_mass, 0.5);
+        assert_eq!(rollup.components[1].mass, 0.0);
+        assert_eq!(rollup.components[2].mass, 0.0);
+
+        let neg_mass = Vehicle {
+            measured: Vec::new(),
+            components: vec![
+                nosecone(Some((Some(0.5), None, false, NoseShape::Conical))),
+                VehicleComponent {
+                    id: "neg".to_string(),
+                    material_id: "cardboard".to_string(),
+                    component: Component::MassComp {
+                        mass: -0.01,
+                        length: Some(0.05),
+                        axial_offset: Some(0.1),
+                    },
+                },
+            ],
+        };
+        let err = aggregate_mass(&neg_mass).unwrap_err();
+        assert!(err.contains("finite and non-negative"), "unexpected: {err}");
+
+        let neg_chute = Vehicle {
+            measured: Vec::new(),
+            components: vec![
+                nosecone(Some((Some(0.5), None, false, NoseShape::Conical))),
+                VehicleComponent {
+                    id: "neg-chute".to_string(),
+                    material_id: "cardboard".to_string(),
+                    component: Component::Parachute {
+                        mass: -0.01,
+                        diameter: 0.6,
+                        cd: 1.55,
+                        axial_offset: Some(0.1),
+                    },
+                },
+            ],
+        };
+        let err = aggregate_mass(&neg_chute).unwrap_err();
+        assert!(err.contains("finite and non-negative"), "unexpected: {err}");
     }
 }

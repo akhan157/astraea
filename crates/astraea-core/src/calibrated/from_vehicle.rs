@@ -13,6 +13,72 @@ use super::CalibratedError;
 
 const INCH_M: f64 = 0.0254;
 
+/// Maximum span (m) of a 1- or 2-element protuberance-like non-structural
+/// shroud (e.g. a small camera fairing mounted on a nosecone or body tube).
+pub const MAX_SHROUD_SPAN_M: f64 = 0.04;
+/// Maximum span-to-reference-diameter ratio of a small non-structural shroud.
+pub const MAX_SHROUD_SPAN_RATIO: f64 = 0.25;
+/// Maximum root chord (m) of a small non-structural shroud.
+pub const MAX_SHROUD_CHORD_M: f64 = 0.15;
+
+/// True when a fin-like component is a small 1- or 2-element protuberance
+/// shroud (such as a camera fairing on a nosecone) rather than a structural
+/// stabilizing fin set. Structural fin sets (3+ fins, or large 1–2 fin
+/// surfaces) never match and remain fail-closed.
+pub fn is_small_non_structural_shroud(
+    fin_count: f64,
+    span_m: Option<f64>,
+    root_chord_m: Option<f64>,
+    ref_diameter_m: f64,
+) -> bool {
+    if fin_count != 1.0 && fin_count != 2.0 {
+        return false;
+    }
+    let (Some(span), Some(chord)) = (span_m, root_chord_m) else {
+        return false;
+    };
+    span.is_finite()
+        && span > 0.0
+        && span <= MAX_SHROUD_SPAN_M
+        && chord.is_finite()
+        && chord > 0.0
+        && chord <= MAX_SHROUD_CHORD_M
+        && ref_diameter_m.is_finite()
+        && ref_diameter_m > 0.0
+        && (span / ref_diameter_m) <= MAX_SHROUD_SPAN_RATIO
+}
+
+/// True when a non-CDX1 transition is either cylindrical within sub-mm
+/// tolerance (<= 0.5 mm diameter delta) or an interior sub-cm radial step ring
+/// (< 10 mm long, <= 10 mm and <= 8% diameter step) that should merge smoothly
+/// into the adjacent body run rather than triggering a bogus detached-shock
+/// frustum or legacy drag fallback.
+pub fn is_negligible_step_transition(
+    length_m: f64,
+    aft_diameter_m: f64,
+    running_diameter_m: f64,
+    calibrated_location: Option<f64>,
+    has_more_externals: bool,
+) -> bool {
+    if calibrated_location.is_some() {
+        return false;
+    }
+    if !(length_m.is_finite() && length_m > 0.0
+        && aft_diameter_m.is_finite() && aft_diameter_m > 0.0
+        && running_diameter_m.is_finite() && running_diameter_m > 0.0)
+    {
+        return false;
+    }
+    let delta = (aft_diameter_m - running_diameter_m).abs();
+    // Flat / sub-mm tolerance cylindrical transition.
+    if delta <= 0.0005 {
+        return true;
+    }
+    // Interior sub-cm radial step ring (e.g. coupler/separation lip < 10 mm).
+    let max_d = running_diameter_m.max(aft_diameter_m);
+    has_more_externals && length_m < 0.01 && delta <= 0.01 && (delta / max_d) <= 0.08
+}
+
 /// SI vehicle input (metres, m^2), camelCase JSON of `RocketVehicle`.
 #[derive(Clone, Debug, Default)]
 pub struct VehicleInput {
@@ -278,7 +344,11 @@ impl Tail {
         while self.pos < ext.len() {
             let mgi = ext[self.pos];
             match &v.components[mgi] {
-                ComponentInput::TrapezoidFinSet { .. } => {
+                ComponentInput::TrapezoidFinSet { fin_count, span, root_chord, .. } => {
+                    if is_small_non_structural_shroud(*fin_count, *span, *root_chord, self.fincan_dia * INCH_M) {
+                        self.pos += 1;
+                        continue;
+                    }
                     self.follower_fins.push(AttachedFin { index: mgi, tube_front: self.follower_front });
                     self.pos += 1;
                 }
@@ -504,7 +574,11 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                 cursor = cursor.max(tube_front + len);
                 pos += 1;
             }
-            ComponentInput::TrapezoidFinSet { .. } => {
+            ComponentInput::TrapezoidFinSet { fin_count, span, root_chord, .. } => {
+                if is_small_non_structural_shroud(*fin_count, *span, *root_chord, running * INCH_M) {
+                    pos += 1;
+                    continue;
+                }
                 if body.is_none() {
                     return Err(CalibratedError::Unsupported(format!(
                         "fin set '{}' does not follow a body tube",
@@ -514,6 +588,31 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                 if let Some(b) = &mut body {
                     b.fins.push(AttachedFin { index: gi, tube_front: last_tube_front });
                 }
+                pos += 1;
+            }
+            ComponentInput::Transition { id, length, fore_diameter, aft_diameter, calibrated_location } => {
+                let Some(b) = &mut body else { break; };
+                let (Some(len_m), Some(fore_m), Some(aft_m)) = (*length, *fore_diameter, *aft_diameter) else {
+                    break;
+                };
+                if !is_negligible_step_transition(
+                    len_m,
+                    aft_m,
+                    running * INCH_M,
+                    *calibrated_location,
+                    pos + 1 < externals.len(),
+                ) {
+                    break;
+                }
+                // Validate finite inputs via standard converters and absorb
+                // the negligible step ring's length into the contiguous body run.
+                let t_len = req_inches(Some(len_m), &format!("transition '{id}'.length"))?;
+                req_inches(Some(fore_m), &format!("transition '{id}'.foreDiameter"))?;
+                req_inches(Some(aft_m), &format!("transition '{id}'.aftDiameter"))?;
+                let loc = opt_station(*calibrated_location, &format!("transition '{id}'.noseStationM"))?
+                    .unwrap_or(cursor);
+                b.length += t_len;
+                cursor = cursor.max(loc + t_len);
                 pos += 1;
             }
             ComponentInput::EllipticalFinSet { .. } => {
@@ -588,6 +687,23 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
         match classify(gi, tail.running) {
             "fincan" => tail.consume_fincan(v, &externals)?,
             "boat" => tail.consume_boat(v, &externals)?,
+            "flat" => {
+                let negligible = match &v.components[gi] {
+                    ComponentInput::Transition { length, aft_diameter, calibrated_location, .. } => {
+                        is_negligible_step_transition(
+                            length.unwrap_or(f64::NAN),
+                            aft_diameter.unwrap_or(f64::NAN),
+                            tail.running * INCH_M,
+                            *calibrated_location,
+                            tail.pos + 1 < externals.len(),
+                        )
+                    }
+                    _ => false,
+                };
+                if !negligible {
+                    return Err(flat_error(gi));
+                }
+            }
             _ => return Err(flat_error(gi)),
         }
     }
@@ -596,7 +712,23 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
         match classify(gi, tail.running) {
             "fincan" if tail.expansion.is_none() => tail.consume_fincan(v, &externals)?,
             "boat" if tail.boat.is_none() => tail.consume_boat(v, &externals)?,
-            "flat" => return Err(flat_error(gi)),
+            "flat" => {
+                let negligible = match &v.components[gi] {
+                    ComponentInput::Transition { length, aft_diameter, calibrated_location, .. } => {
+                        is_negligible_step_transition(
+                            length.unwrap_or(f64::NAN),
+                            aft_diameter.unwrap_or(f64::NAN),
+                            tail.running * INCH_M,
+                            *calibrated_location,
+                            tail.pos + 1 < externals.len(),
+                        )
+                    }
+                    _ => false,
+                };
+                if !negligible {
+                    return Err(flat_error(gi));
+                }
+            }
             // Additional transitions (e.g. multi-stage interstage stacks) are
             // consumed by the general multi-section continuation loop below.
             _ => {}
@@ -608,8 +740,10 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
     // R4; ARCAS is laid out this way).
     while tail.pos < externals.len() && tail.follower.is_none() && tail.boat.is_some() {
         let gi = externals[tail.pos];
-        if matches!(v.components[gi], ComponentInput::TrapezoidFinSet { .. }) {
-            body.fins.push(AttachedFin { index: gi, tube_front: last_tube_front });
+        if let ComponentInput::TrapezoidFinSet { fin_count, span, root_chord, .. } = &v.components[gi] {
+            if !is_small_non_structural_shroud(*fin_count, *span, *root_chord, body.diameter * INCH_M) {
+                body.fins.push(AttachedFin { index: gi, tube_front: last_tube_front });
+            }
             tail.pos += 1;
         } else {
             break;
@@ -923,8 +1057,34 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                                 ext_cursor = ext_cursor.max(tube_front + len);
                                 ext_pos += 1;
                             }
-                            ComponentInput::TrapezoidFinSet { .. } => {
+                            ComponentInput::TrapezoidFinSet { fin_count, span, root_chord, .. } => {
+                                if is_small_non_structural_shroud(*fin_count, *span, *root_chord, ext_running * INCH_M) {
+                                    ext_pos += 1;
+                                    continue;
+                                }
                                 seg_fins.push(AttachedFin { index: c_gi, tube_front: seg_last_tube_front });
+                                ext_pos += 1;
+                            }
+                            ComponentInput::Transition { id, length, fore_diameter, aft_diameter, calibrated_location } => {
+                                let (Some(len_m), Some(fore_m), Some(aft_m)) = (*length, *fore_diameter, *aft_diameter) else {
+                                    break;
+                                };
+                                if !is_negligible_step_transition(
+                                    len_m,
+                                    aft_m,
+                                    ext_running * INCH_M,
+                                    *calibrated_location,
+                                    ext_pos + 1 < externals.len(),
+                                ) {
+                                    break;
+                                }
+                                let t_len = req_inches(Some(len_m), &format!("transition '{id}'.length"))?;
+                                req_inches(Some(fore_m), &format!("transition '{id}'.foreDiameter"))?;
+                                req_inches(Some(aft_m), &format!("transition '{id}'.aftDiameter"))?;
+                                let loc = opt_station(*calibrated_location, &format!("transition '{id}'.noseStationM"))?
+                                    .unwrap_or(ext_cursor);
+                                seg_len += t_len;
+                                ext_cursor = ext_cursor.max(loc + t_len);
                                 ext_pos += 1;
                             }
                             ComponentInput::EllipticalFinSet { .. } => {
@@ -965,7 +1125,32 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                     let aft = req_inches(*aft_diameter, &format!("transition '{id}'.aftDiameter"))?;
                     let loc = opt_station(*calibrated_location, &format!("transition '{id}'.noseStationM"))?
                         .unwrap_or(ext_cursor);
-                    if aft > ext_running {
+                    if is_negligible_step_transition(
+                        length.unwrap_or(f64::NAN),
+                        aft_diameter.unwrap_or(f64::NAN),
+                        ext_running * INCH_M,
+                        *calibrated_location,
+                        ext_pos + 1 < externals.len(),
+                    ) {
+                        if let Some(last) = chain.last_mut().filter(|p| p.kind == PartKind::Body) {
+                            last.length += t_len;
+                        } else {
+                            chain.push(Part {
+                                kind: PartKind::Body,
+                                length: t_len,
+                                diameter: ext_running,
+                                rear_diameter: None,
+                                blunt_radius: None,
+                                location: loc,
+                                rail_diameter: Some(0.0),
+                                rail_height: Some(0.0),
+                                lug_diameter: Some(0.0),
+                                shoe_area: Some(0.0),
+                                fin: None,
+                                extra_fins: Vec::new(),
+                            });
+                        }
+                    } else if aft > ext_running {
                         let followed_by_tube = ext_pos + 1 < externals.len()
                             && matches!(v.components[externals[ext_pos + 1]], ComponentInput::BodyTube { .. });
                         let next_dia = if followed_by_tube { ext_running + (aft - fore) } else { aft };
@@ -980,7 +1165,11 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                     ext_cursor = ext_cursor.max(loc + t_len);
                     ext_pos += 1;
                 }
-                ComponentInput::TrapezoidFinSet { .. } => {
+                ComponentInput::TrapezoidFinSet { fin_count, span, root_chord, .. } => {
+                    if is_small_non_structural_shroud(*fin_count, *span, *root_chord, ext_running * INCH_M) {
+                        ext_pos += 1;
+                        continue;
+                    }
                     // Trailing fin set listed after a terminal reducer attaches
                     // to the last Body part before it.
                     let Some(parent_part) = chain.iter_mut().rev().find(|p| p.kind == PartKind::Body) else {

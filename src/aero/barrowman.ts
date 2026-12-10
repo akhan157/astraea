@@ -90,14 +90,19 @@ export function computeTransitionAero(
 
   // Barrowman frustum CP formula:
   // x_cp = x_front + (L/3) * [ 1 + (1 - d1/d2) / (1 - (d1/d2)^2) ]
+  // For a closed rear cone (d2 == 0), the exact limit as d2 -> 0 is L/3.
   let cpLocal: number;
-  const ratio = d1 / d2;
-  const denom = 1.0 - ratio * ratio;
-
-  if (Math.abs(denom) > 0.0001) {
-    cpLocal = (l / 3.0) * (1.0 + (1.0 - ratio) / denom);
+  if (!(d2 > 0)) {
+    cpLocal = l / 3.0;
   } else {
-    cpLocal = l / 2.0;
+    const ratio = d1 / d2;
+    const denom = 1.0 - ratio * ratio;
+
+    if (Math.abs(denom) > 0.0001) {
+      cpLocal = (l / 3.0) * (1.0 + (1.0 - ratio) / denom);
+    } else {
+      cpLocal = l / 2.0;
+    }
   }
 
   return { cna, cp: axialStart + cpLocal };

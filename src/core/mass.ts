@@ -52,6 +52,12 @@ function requireFinitePositive(value: number, what: string): void {
   }
 }
 
+function requireFiniteNonNegative(value: number, what: string): void {
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error(`vehicle geometry: ${what} must be finite and non-negative (got ${value})`);
+  }
+}
+
 /**
  * Axial offset that fails closed on NaN (audit §5.4): `?? 0` keeps the
  * absent-offset default, but a present nonfinite offset throws instead of
@@ -481,7 +487,7 @@ export function aggregateVehicleMass(vehicle: RocketVehicle): VehicleMassRollup 
       }
 
       case 'masscomponent': {
-        requireFinitePositive(comp.mass, `masscomponent '${comp.id}' mass`);
+        requireFiniteNonNegative(comp.mass, `masscomponent '${comp.id}' mass`);
         const compLength = comp.length ?? 0.05;
         requireFinitePositive(compLength, `masscomponent '${comp.id}' length`);
         mass = comp.mass;
@@ -492,7 +498,7 @@ export function aggregateVehicleMass(vehicle: RocketVehicle): VehicleMassRollup 
       }
 
       case 'parachute': {
-        requireFinitePositive(comp.mass, `parachute '${comp.id}' mass`);
+        requireFiniteNonNegative(comp.mass, `parachute '${comp.id}' mass`);
         requireFinitePositive(comp.diameter, `parachute '${comp.id}' diameter`);
         requireFinitePositive(comp.cd, `parachute '${comp.id}' cd`);
         mass = comp.mass;
@@ -514,7 +520,7 @@ export function aggregateVehicleMass(vehicle: RocketVehicle): VehicleMassRollup 
           if (!(od > 0 && id >= 0 && id < od)) throw new Error(`vehicle geometry: internal part '${comp.id}' needs 0 <= innerDiameter < outerDiameter`);
           mass = material.density * Math.PI / 4 * (od * od - id * id) * length;
         }
-        requireFinitePositive(mass, `internal part '${comp.id}' mass`);
+        requireFiniteNonNegative(mass, `internal part '${comp.id}' mass`);
         localCG = length / 2;
         axialStart = lastBodyTubeStart + axialOffsetOf(comp, comp.id);
         break;
