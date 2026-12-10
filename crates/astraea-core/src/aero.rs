@@ -78,6 +78,9 @@ pub enum NoseShape {
     Parabolic,
     VonKarman,
     Elliptical,
+    LvHaack,
+    PowerLaw,
+    SecantOgive,
 }
 
 /// Fin cross-section. Mirrors `FinCrossSection` in `src/core/types.ts`.
@@ -107,6 +110,8 @@ pub enum Component {
         base_diameter: f64,
         wall_thickness: f64,
         is_hollow: bool,
+        shape_parameter: Option<f64>,
+        ogive_radius_ratio: Option<f64>,
         mass_override: Option<f64>,
         cg_override: Option<f64>,
     },
@@ -347,6 +352,8 @@ fn compute_nosecone_mass(
     base_diameter: f64,
     wall_thickness: f64,
     is_hollow: bool,
+    shape_parameter: Option<f64>,
+    ogive_radius_ratio: Option<f64>,
     mass_override: Option<f64>,
     cg_override: Option<f64>,
 ) -> Result<MassCg, String> {
@@ -356,6 +363,12 @@ fn compute_nosecone_mass(
     require_finite_positive(base_diameter, "nosecone baseDiameter")?;
     check_cg_override(cg_override, "nosecone")?;
     check_mass_override(mass_override, "nosecone")?;
+    if shape == NoseShape::PowerLaw {
+        crate::nose_geometry::resolve_power_law_exponent(shape_parameter)?;
+    }
+    if shape == NoseShape::SecantOgive {
+        crate::nose_geometry::resolve_ogive_radius_ratio(ogive_radius_ratio)?;
+    }
     if is_hollow
         && (!wall_thickness.is_finite()
             || !(wall_thickness > 0.0)
@@ -377,6 +390,20 @@ fn compute_nosecone_mass(
         NoseShape::Ogive => (0.57 * PI * r * r * l, 0.466),
         NoseShape::Parabolic => (0.5 * PI * r * r * l, 2.0 / 3.0),
         NoseShape::VonKarman | NoseShape::Elliptical => (0.55 * PI * r * r * l, 0.5),
+        NoseShape::LvHaack => {
+            let (vol_frac, cg_frac) = crate::nose_geometry::lv_haack_volume_and_cg_frac();
+            (vol_frac * PI * r * r * l, cg_frac)
+        }
+        NoseShape::PowerLaw => {
+            let n = crate::nose_geometry::resolve_power_law_exponent(shape_parameter)?;
+            let (vol_frac, cg_frac) = crate::nose_geometry::power_law_volume_and_cg_frac(n);
+            (vol_frac * PI * r * r * l, cg_frac)
+        }
+        NoseShape::SecantOgive => {
+            let k = crate::nose_geometry::resolve_ogive_radius_ratio(ogive_radius_ratio)?;
+            let props = crate::nose_geometry::secant_ogive_properties(l, r, k);
+            (props.volume, props.solid_cg_frac)
+        }
     };
     let mut local_cg = centroid_frac * l;
 
@@ -723,6 +750,8 @@ fn aggregate_mass_rollup(vehicle: &Vehicle) -> Result<VehicleMassRollup, String>
                 base_diameter,
                 wall_thickness,
                 is_hollow,
+                shape_parameter,
+                ogive_radius_ratio,
                 mass_override,
                 cg_override,
             } => {
@@ -732,6 +761,8 @@ fn aggregate_mass_rollup(vehicle: &Vehicle) -> Result<VehicleMassRollup, String>
                     *base_diameter,
                     *wall_thickness,
                     *is_hollow,
+                    *shape_parameter,
+                    *ogive_radius_ratio,
                     *mass_override,
                     *cg_override,
                 )?;
@@ -1025,14 +1056,38 @@ pub struct CnaCp {
 /// Nosecone center of pressure relative to the nose tip.
 ///
 /// * conical → 2/3 L; ogive → 0.466 L; parabolic / von Kármán → L/2;
-///   elliptical → L/3.
+///   elliptical → L/3; LV-Haack → 7/16 L (0.4375 L); Power Law → (2n/(2n+1)) L;
+///   Secant Ogive → numerical Barrowman `L * (1 - V / (pi * R^2 * L))`.
 pub fn compute_nosecone_cp(shape: NoseShape, length: f64) -> f64 {
+    compute_nosecone_cp_with_params(shape, length, length / 3.0, None, None)
+}
+
+/// Nosecone center of pressure relative to the nose tip with explicit profile
+/// parameters (`shape_parameter` for Power Law, `ogive_radius_ratio` and
+/// `base_diameter` for Secant Ogive).
+pub fn compute_nosecone_cp_with_params(
+    shape: NoseShape,
+    length: f64,
+    base_diameter: f64,
+    shape_parameter: Option<f64>,
+    ogive_radius_ratio: Option<f64>,
+) -> f64 {
     match shape {
         NoseShape::Conical => (2.0 / 3.0) * length,
         NoseShape::Ogive => 0.466 * length,
         NoseShape::Parabolic => 0.5 * length,
         NoseShape::Elliptical => (1.0 / 3.0) * length,
         NoseShape::VonKarman => 0.5 * length,
+        NoseShape::LvHaack => crate::nose_geometry::lv_haack_cp_frac() * length,
+        NoseShape::PowerLaw => {
+            let n = shape_parameter.unwrap_or(crate::nose_geometry::DEFAULT_POWER_LAW_EXPONENT);
+            crate::nose_geometry::power_law_cp_frac(n) * length
+        }
+        NoseShape::SecantOgive => {
+            let k = ogive_radius_ratio.unwrap_or(crate::nose_geometry::DEFAULT_OGIVE_RADIUS_RATIO);
+            let props = crate::nose_geometry::secant_ogive_properties(length, base_diameter * 0.5, k);
+            props.cp_fraction * length
+        }
     }
 }
 
@@ -1288,7 +1343,12 @@ enum BodySection {
     /// Conical transition: linear diameter between the fore and aft ends.
     Taper { fore: f64, aft: f64 },
     /// Nosecone: published profile law from the tip (zero radius) to the base.
-    Nose { shape: NoseShape, base: f64 },
+    Nose {
+        shape: NoseShape,
+        base: f64,
+        shape_parameter: Option<f64>,
+        ogive_radius_ratio: Option<f64>,
+    },
 }
 
 /// One body component's axial span and local diameter law.
@@ -1301,10 +1361,17 @@ struct BodySpan {
 
 /// Published nose profile radius at fractional station `u` (0 tip, 1 base).
 ///
-/// The five laws mirror the app's procedural nose geometry
-/// (`src/console/viewport/Vehicle3D.tsx::noseR` and
+/// Mirrors the app's procedural nose geometry
+/// (`src/console/viewport/layout.ts::noseR` and
 /// `src/formats/stepExport.ts::noseconeRadius`); ogive is a tangent ogive.
-fn nose_profile_radius(shape: NoseShape, length: f64, base_radius: f64, u: f64) -> f64 {
+fn nose_profile_radius(
+    shape: NoseShape,
+    length: f64,
+    base_radius: f64,
+    u: f64,
+    shape_parameter: Option<f64>,
+    ogive_radius_ratio: Option<f64>,
+) -> f64 {
     let u = u.clamp(0.0, 1.0);
     match shape {
         NoseShape::Conical => base_radius * u,
@@ -1324,6 +1391,15 @@ fn nose_profile_radius(shape: NoseShape, length: f64, base_radius: f64, u: f64) 
             let inv = 1.0 - u;
             base_radius * (1.0 - inv * inv).max(0.0).sqrt()
         }
+        NoseShape::LvHaack => crate::nose_geometry::lv_haack_radius(base_radius, u),
+        NoseShape::PowerLaw => {
+            let n = shape_parameter.unwrap_or(crate::nose_geometry::DEFAULT_POWER_LAW_EXPONENT);
+            crate::nose_geometry::power_law_radius(base_radius, n, u)
+        }
+        NoseShape::SecantOgive => {
+            let k = ogive_radius_ratio.unwrap_or(crate::nose_geometry::DEFAULT_OGIVE_RADIUS_RATIO);
+            crate::nose_geometry::secant_ogive_radius(length, base_radius, k, u * length)
+        }
     }
 }
 
@@ -1339,8 +1415,20 @@ impl BodySpan {
         match self.section {
             BodySection::Constant(diameter) => diameter,
             BodySection::Taper { fore, aft } => fore + (aft - fore) * u,
-            BodySection::Nose { shape, base } => {
-                2.0 * nose_profile_radius(shape, length, base * 0.5, u)
+            BodySection::Nose {
+                shape,
+                base,
+                shape_parameter,
+                ogive_radius_ratio,
+            } => {
+                2.0 * nose_profile_radius(
+                    shape,
+                    length,
+                    base * 0.5,
+                    u,
+                    shape_parameter,
+                    ogive_radius_ratio,
+                )
             }
         }
     }
@@ -1444,6 +1532,8 @@ pub fn compute_rocket_stability(vehicle: &Vehicle) -> Result<StabilityAnalysis, 
                 shape,
                 length,
                 base_diameter,
+                shape_parameter,
+                ogive_radius_ratio,
                 ..
             } => {
                 body_spans.push(BodySpan {
@@ -1452,6 +1542,8 @@ pub fn compute_rocket_stability(vehicle: &Vehicle) -> Result<StabilityAnalysis, 
                     section: BodySection::Nose {
                         shape: *shape,
                         base: *base_diameter,
+                        shape_parameter: *shape_parameter,
+                        ogive_radius_ratio: *ogive_radius_ratio,
                     },
                 });
                 span_x += *length;
@@ -1500,9 +1592,17 @@ pub fn compute_rocket_stability(vehicle: &Vehicle) -> Result<StabilityAnalysis, 
                 shape,
                 length,
                 base_diameter,
+                shape_parameter,
+                ogive_radius_ratio,
                 ..
             } => {
-                let cp_local = compute_nosecone_cp(*shape, *length);
+                let cp_local = compute_nosecone_cp_with_params(
+                    *shape,
+                    *length,
+                    *base_diameter,
+                    *shape_parameter,
+                    *ogive_radius_ratio,
+                );
                 let cp_global = current_axial_x + cp_local;
                 // Nosecone normal force derivative: CNa = 2.0 * (d_base / d_ref)^2
                 let cna = 2.0 * (*base_diameter / ref_diameter).powi(2);
@@ -1998,6 +2098,18 @@ pub fn compute_nosecone_wave_drag(
     base_diameter: f64,
     mach: f64,
 ) -> f64 {
+    compute_nosecone_wave_drag_with_params(shape, length, base_diameter, mach, None, None)
+}
+
+/// Nosecone wave drag coefficient with explicit profile parameters.
+pub fn compute_nosecone_wave_drag_with_params(
+    shape: NoseShape,
+    length: f64,
+    base_diameter: f64,
+    mach: f64,
+    shape_parameter: Option<f64>,
+    ogive_radius_ratio: Option<f64>,
+) -> f64 {
     if mach < 0.8 {
         return 0.005;
     }
@@ -2007,9 +2119,27 @@ pub fn compute_nosecone_wave_drag(
 
     let shape_factor = match shape {
         NoseShape::VonKarman => 0.55,
+        NoseShape::LvHaack => 0.62,
         NoseShape::Ogive => 0.72,
         NoseShape::Parabolic => 0.85,
         NoseShape::Conical | NoseShape::Elliptical => 1.25,
+        NoseShape::PowerLaw => {
+            let n = shape_parameter
+                .unwrap_or(crate::nose_geometry::DEFAULT_POWER_LAW_EXPONENT)
+                .clamp(0.0, 1.0);
+            if n <= 0.5 {
+                1.60 + (0.85 - 1.60) * (n / 0.5)
+            } else if n <= 0.75 {
+                0.85 + (0.70 - 0.85) * ((n - 0.5) / 0.25)
+            } else {
+                0.70 + (1.25 - 0.70) * ((n - 0.75) / 0.25)
+            }
+        }
+        NoseShape::SecantOgive => {
+            let k = ogive_radius_ratio.unwrap_or(crate::nose_geometry::DEFAULT_OGIVE_RADIUS_RATIO);
+            let w = crate::nose_geometry::secant_ogive_blend_weight(k);
+            (1.0 - w) * 0.72 + w * 1.25
+        }
     };
 
     if (0.8..=1.1).contains(&mach) {
@@ -2441,6 +2571,14 @@ pub struct AeroCurveResult {
     pub supersonic_cd_mach2: f64,
 }
 
+/// Extended default Mach ceiling for aerodynamic curve sweeps.
+/// Note: extending the curve ceiling to Mach 6.0 does NOT claim flight-validated
+/// empirical accuracy above the demonstrated corpus (M <= 3.11).
+pub const AERO_CURVE_MAX_MACH: f64 = 6.0;
+/// Default station count for 0.1-Mach grid from M = 0.0 to M = 6.0 (indices
+/// 0..=40 coincide bit-for-bit with the legacy 41-point M = 0.0..=4.0 grid).
+pub const AERO_CURVE_POINTS: usize = 61;
+
 /// Complete high-Mach drag breakdown and CP curve from M = 0 to M = 4.0.
 ///
 /// Uses the default sea-level atmosphere for skin friction. A tunnel condition
@@ -2451,7 +2589,22 @@ pub fn compute_aerodynamic_curves(
     is_motor_burning: bool,
     mach_points_count: usize,
 ) -> Result<AeroCurveResult, String> {
-    compute_aerodynamic_curves_inner(vehicle, is_motor_burning, mach_points_count, None)
+    compute_aerodynamic_curves_inner(vehicle, is_motor_burning, mach_points_count, 4.0, None)
+}
+
+/// Complete high-Mach drag breakdown and CP curve from M = 0 to `max_mach`.
+///
+/// When `max_mach == 6.0` and `mach_points_count` is `61` (or `37`), the Mach
+/// nodes are computed with the exact same spacing formula as the legacy
+/// `M <= 4.0` grids (`(i / 40) * 4.0` or `(i / 24) * 4.0`) so every node at
+/// `M <= 4.0` is bit-for-bit identical to the pre-extension curve.
+pub fn compute_aerodynamic_curves_with_max_mach(
+    vehicle: &Vehicle,
+    is_motor_burning: bool,
+    mach_points_count: usize,
+    max_mach: f64,
+) -> Result<AeroCurveResult, String> {
+    compute_aerodynamic_curves_inner(vehicle, is_motor_burning, mach_points_count, max_mach, None)
 }
 
 /// Aerodynamic curves at a tunnel's published Reynolds number per unit length.
@@ -2465,6 +2618,7 @@ pub fn compute_aerodynamic_curves_at_reynolds(
         vehicle,
         is_motor_burning,
         mach_points_count,
+        4.0,
         Some(reynolds_per_meter),
     )
 }
@@ -2577,6 +2731,7 @@ fn compute_aerodynamic_curves_inner(
     vehicle: &Vehicle,
     is_motor_burning: bool,
     mach_points_count: usize,
+    max_mach: f64,
     reynolds_per_meter: Option<f64>,
 ) -> Result<AeroCurveResult, String> {
     let mass_rollup = aggregate_mass_rollup(vehicle)?;
@@ -2594,8 +2749,10 @@ fn compute_aerodynamic_curves_inner(
             shape,
             length,
             base_diameter,
+            shape_parameter,
+            ogive_radius_ratio,
             ..
-        } => Some((*shape, *length, *base_diameter)),
+        } => Some((*shape, *length, *base_diameter, *shape_parameter, *ogive_radius_ratio)),
         _ => None,
     });
     // First trapezoid or freeform fin set drives the fin drag terms.
@@ -2714,8 +2871,15 @@ fn compute_aerodynamic_curves_inner(
     let mut mach_at_max_cd = 1.0;
 
     for i in 0..mach_points_count {
-        // Mirror TS exactly (`(i / (count - 1)) * 4.0`, IEEE division).
-        let mach = (i as f64 / (mach_points_count as f64 - 1.0)) * 4.0;
+        // Keep exact legacy IEEE grid nodes on M <= 4.0 when extending the
+        // 41-point (step 0.1) or 25-point (step 1/6) grids to M = 6.0.
+        let mach = if max_mach == 6.0 && mach_points_count == 61 {
+            (i as f64 / 40.0) * 4.0
+        } else if max_mach == 6.0 && mach_points_count == 37 {
+            (i as f64 / 24.0) * 4.0
+        } else {
+            (i as f64 / (mach_points_count as f64 - 1.0)) * max_mach
+        };
         mach_points.push(mach);
 
 
@@ -2744,8 +2908,15 @@ fn compute_aerodynamic_curves_inner(
 
         // 2. Pressure drag (nosecone, fins, and transonic boat-tail surface).
         let mut wave_cd = 0.0;
-        if let Some((shape, length, base)) = nose {
-            wave_cd += compute_nosecone_wave_drag(shape, length, base, mach);
+        if let Some((shape, length, base, shape_parameter, ogive_radius_ratio)) = nose {
+            wave_cd += compute_nosecone_wave_drag_with_params(
+                shape,
+                length,
+                base,
+                mach,
+                shape_parameter,
+                ogive_radius_ratio,
+            );
         }
         if let Some(f) = &fins {
             let area_ratio = fin_planform.map_or(1.0, |planform| planform.area_ratio);
@@ -2821,12 +2992,15 @@ fn compute_aerodynamic_curves_inner(
     })
 }
 
-/// Coarse drag-curve API: Mach 0–4 breakdown with the default 41 stations.
+/// Coarse drag-curve API: Mach 0–6 breakdown with 61 stations (0.1 Mach steps).
+/// Stations 0..=40 coincide bit-for-bit with the legacy 0–4 Mach grid.
+/// Note: extending the curve ceiling to Mach 6.0 does NOT claim flight-validated
+/// accuracy above the demonstrated corpus (M <= 3.11).
 pub fn aero_curves(
     vehicle: &Vehicle,
     motor_burning: bool,
 ) -> Result<AeroCurveResult, String> {
-    compute_aerodynamic_curves(vehicle, motor_burning, 41)
+    compute_aerodynamic_curves_with_max_mach(vehicle, motor_burning, AERO_CURVE_POINTS, AERO_CURVE_MAX_MACH)
 }
 
 // ---------------------------------------------------------------------------
@@ -2898,6 +3072,8 @@ mod tests {
                         base_diameter: 0.04,
                         wall_thickness: 0.002,
                         is_hollow: true,
+                        shape_parameter: None,
+                        ogive_radius_ratio: None,
                         mass_override: None,
                         cg_override: None,
                     },
@@ -2950,6 +3126,8 @@ mod tests {
                         base_diameter: 0.152,
                         wall_thickness: 0.0035,
                         is_hollow: true,
+                        shape_parameter: None,
+                        ogive_radius_ratio: None,
                         mass_override: None,
                         cg_override: None,
                     },
@@ -3139,6 +3317,8 @@ mod tests {
                         base_diameter: 0.04,
                         wall_thickness: 0.002,
                         is_hollow: true,
+                        shape_parameter: None,
+                        ogive_radius_ratio: None,
                         mass_override: None,
                         cg_override: None,
                     },
@@ -3208,6 +3388,8 @@ mod tests {
                         base_diameter: 0.06,
                         wall_thickness: 0.002,
                         is_hollow: false,
+                        shape_parameter: None,
+                        ogive_radius_ratio: None,
                         mass_override: None,
                         cg_override: None,
                     },
@@ -3285,6 +3467,8 @@ mod tests {
                         base_diameter: 0.04,
                         wall_thickness: 0.002,
                         is_hollow: true,
+                        shape_parameter: None,
+                        ogive_radius_ratio: None,
                         mass_override: None,
                         cg_override: None,
                     },
@@ -3426,6 +3610,8 @@ mod tests {
                     base_diameter: 0.04,
                     wall_thickness: 0.002,
                     is_hollow: false,
+                    shape_parameter: None,
+                    ogive_radius_ratio: None,
                     mass_override: None,
                     cg_override: None,
                 },
@@ -4033,6 +4219,8 @@ mod tests {
                         base_diameter: 0.06,
                         wall_thickness: 0.002,
                         is_hollow: false,
+                        shape_parameter: None,
+                        ogive_radius_ratio: None,
                         mass_override: None,
                         cg_override: None,
                     },
@@ -4210,20 +4398,20 @@ mod tests {
         // Cone: diameter is linear from 0 at the tip to 0.08 at the base.
         let cone = [BodySpan {
             start: 0.0, end: 0.4,
-            section: BodySection::Nose { shape: NoseShape::Conical, base: 0.08 },
+            section: BodySection::Nose { shape: NoseShape::Conical, base: 0.08, shape_parameter: None, ogive_radius_ratio: None },
         }];
         assert!((mounting_body_diameter(&cone, 0.1, 0.2, 0.08) - 0.04).abs() < 1e-12);
         // Von Karman at u = 0.5: r = R / sqrt(2), diameter = 0.08 / sqrt(2).
         let vk = [BodySpan {
             start: 0.0, end: 0.4,
-            section: BodySection::Nose { shape: NoseShape::VonKarman, base: 0.08 },
+            section: BodySection::Nose { shape: NoseShape::VonKarman, base: 0.08, shape_parameter: None, ogive_radius_ratio: None },
         }];
         let expected = 0.08 / 2.0_f64.sqrt();
         assert!((mounting_body_diameter(&vk, 0.1, 0.2, 0.08) - expected).abs() < 1e-12);
         // Elliptical at u = 0.5: r = R * sqrt(3) / 2.
         let ell = [BodySpan {
             start: 0.0, end: 0.4,
-            section: BodySection::Nose { shape: NoseShape::Elliptical, base: 0.08 },
+            section: BodySection::Nose { shape: NoseShape::Elliptical, base: 0.08, shape_parameter: None, ogive_radius_ratio: None },
         }];
         let expected = 0.08 * 3.0_f64.sqrt() / 2.0;
         assert!((mounting_body_diameter(&ell, 0.1, 0.2, 0.08) - expected).abs() < 1e-12);
@@ -4231,11 +4419,67 @@ mod tests {
         // rho = (R^2 + L^2) / 2R; r = sqrt(rho^2 - (L/2)^2) + R - rho.
         let ogive = [BodySpan {
             start: 0.0, end: 0.4,
-            section: BodySection::Nose { shape: NoseShape::Ogive, base: 0.08 },
+            section: BodySection::Nose { shape: NoseShape::Ogive, base: 0.08, shape_parameter: None, ogive_radius_ratio: None },
         }];
         let (l, r) = (0.4_f64, 0.04_f64);
         let rho = (r * r + l * l) / (2.0 * r);
         let expected = 2.0 * ((rho * rho - (l * 0.5) * (l * 0.5)).sqrt() + r - rho);
         assert!((mounting_body_diameter(&ogive, 0.1, 0.2, 0.08) - expected).abs() < 1e-12);
+    }
+
+    #[test]
+    fn extended_nose_shapes_cp_and_wave_drag_are_physically_consistent() {
+        let l = 0.30;
+        let d = 0.10;
+        assert!((compute_nosecone_cp_with_params(NoseShape::LvHaack, l, d, None, None) - 0.4375 * l).abs() < 1e-12);
+        assert!((compute_nosecone_cp_with_params(NoseShape::PowerLaw, l, d, Some(0.5), None) - 0.5 * l).abs() < 1e-12);
+        assert!((compute_nosecone_cp_with_params(NoseShape::PowerLaw, l, d, Some(1.0), None) - (2.0 / 3.0) * l).abs() < 1e-12);
+
+        let sec1 = compute_nosecone_cp_with_params(NoseShape::SecantOgive, l, d, None, Some(1.0));
+        let sec_inf = compute_nosecone_cp_with_params(NoseShape::SecantOgive, l, d, None, Some(1e5));
+        // Exact analytical tangent ogive Barrowman CP = L - V / (pi * R^2) for L/D = 3,
+        // approaching the slender-body 7/15 ≈ 0.46667*L limit at high L/D.
+        let r = d * 0.5;
+        let rho = (r * r + l * l) / (2.0 * r);
+        let theta = (l / rho).asin();
+        let v_ogive = std::f64::consts::PI
+            * (l * (rho * rho + (rho - r) * (rho - r) - l * l / 3.0)
+                - (rho - r) * (l * (rho * rho - l * l).sqrt() + rho * rho * theta));
+        let exact_ogive_cp = l - v_ogive / (std::f64::consts::PI * r * r);
+        assert!((sec1 - exact_ogive_cp).abs() < 1e-6 * l);
+        let sec1_slender = compute_nosecone_cp_with_params(NoseShape::SecantOgive, 1.0, 0.1, None, Some(1.0));
+        assert!((sec1_slender - 0.466 * 1.0).abs() < 0.001);
+        assert!((sec_inf - (2.0 / 3.0) * l).abs() < 1e-4 * l);
+
+        // Wave drag continuity for SecantOgive at k=1 -> Ogive and large k -> Conical.
+        let cd_ogive = compute_nosecone_wave_drag(NoseShape::Ogive, l, d, 2.5);
+        let cd_cone = compute_nosecone_wave_drag(NoseShape::Conical, l, d, 2.5);
+        let cd_sec1 = compute_nosecone_wave_drag_with_params(NoseShape::SecantOgive, l, d, 2.5, None, Some(1.0));
+        let cd_sec2 = compute_nosecone_wave_drag_with_params(NoseShape::SecantOgive, l, d, 2.5, None, Some(2.0));
+        let cd_sec_hi = compute_nosecone_wave_drag_with_params(NoseShape::SecantOgive, l, d, 2.5, None, Some(1e5));
+        assert!((cd_sec1 - cd_ogive).abs() < 1e-14);
+        assert!(cd_sec2 > cd_sec1 && cd_sec2 < cd_cone);
+        assert!((cd_sec_hi - cd_cone).abs() < 1e-4);
+    }
+
+    #[test]
+    fn aero_curves_reach_mach_6_while_preserving_m_le_4_nodes_bit_for_bit() {
+        let v = nsl_vehicle();
+        let legacy_4 = compute_aerodynamic_curves(&v, false, 41).unwrap();
+        let full_6 = aero_curves(&v, false).unwrap();
+        assert_eq!(full_6.mach_points.len(), AERO_CURVE_POINTS);
+        assert_eq!(full_6.mach_points[0], 0.0);
+        assert_eq!(full_6.mach_points[40], 4.0);
+        assert_eq!(full_6.mach_points[60], 6.0);
+        for i in 0..=40 {
+            assert_eq!(full_6.mach_points[i].to_bits(), legacy_4.mach_points[i].to_bits(), "mach[{i}]");
+            assert_eq!(full_6.drag_curves[i].total_cd.to_bits(), legacy_4.drag_curves[i].total_cd.to_bits(), "cd[{i}]");
+            assert_eq!(full_6.drag_curves[i].cp.to_bits(), legacy_4.drag_curves[i].cp.to_bits(), "cp[{i}]");
+        }
+        for i in 41..=60 {
+            let p = &full_6.drag_curves[i];
+            assert!(p.total_cd.is_finite() && p.total_cd > 0.0, "M={}: cd={}", p.mach, p.total_cd);
+            assert!(p.cp.is_finite() && p.cp > 0.0, "M={}: cp={}", p.mach, p.cp);
+        }
     }
 }

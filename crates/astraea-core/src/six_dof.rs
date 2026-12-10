@@ -1115,25 +1115,11 @@ pub fn clamp_rail_base_contact(pos: &mut Vec3, vel: &mut Vec3, rail: &Vec3) {
 // ---------------------------------------------------------------------------
 
 fn atmosphere_at(altitude: f64) -> (f64, f64) {
-    // returns (density kg/m^3, speedOfSound m/s), ISA-1976
-    let h = altitude.max(0.0);
-    let t0 = 288.15f64;
-    let p0 = 101325.0f64;
-    let lapse = 0.0065f64;
-    let g0 = 9.80665f64;
-    let r = 287.05287f64;
-    let gamma = 1.4f64;
-    if h <= 11000.0 {
-        let t = t0 - lapse * h;
-        let p = p0 * (t / t0).powf(g0 / (r * lapse));
-        (p / (r * t), (gamma * r * t).sqrt())
-    } else {
-        let t11 = 216.65f64;
-        let p11 = 22632.1f64;
-        let dh = h - 11000.0;
-        let p = p11 * ((-g0 * dh) / (r * t11)).exp();
-        (p / (r * t11), (gamma * r * t11).sqrt())
-    }
+    // Returns (density kg/m^3, speedOfSound m/s) from the 7-layer US Standard
+    // Atmosphere 1976 (0–84.852 km geopotential / ~86 km geometric). Below 11 km
+    // this evaluates the exact pre-existing troposphere formula bit-for-bit.
+    let air = crate::calibrated::atmosphere::us76_geopotential(altitude);
+    (air.density_kg_m3, air.speed_of_sound_mps)
 }
 
 /// Power-law wind shear: v(h) = v_surf * (h/2)^0.14, blowing TOWARD azimuth.
@@ -1658,19 +1644,42 @@ pub fn estes_alpha_vehicle() -> Vehicle {
     }
 }
 
+/// Extended drag-table station count (0..=6.0 at 1/6 Mach spacing).
+/// Stations 0..=24 coincide bit-for-bit with the legacy 25-station 0..=4.0 grid.
+pub const DRAG_TABLE_STATIONS: usize = 37;
+/// Extended drag-table and 6-DOF evaluation Mach ceiling.
+/// Note: extending the evaluation ceiling to Mach 6.0 does NOT claim
+/// flight-validated empirical accuracy above the demonstrated corpus (M <= 3.11).
+pub const DRAG_TABLE_MAX_MACH: f64 = 6.0;
+const LEGACY_DRAG_TABLE_STATIONS: usize = 25;
+const LEGACY_DRAG_TABLE_MAX_MACH: f64 = 4.0;
+
 fn aero_at_mach(mach: f64, powered: bool, vehicle: &Vehicle) -> f64 {
     let cds = if powered { &vehicle.aero_powered_cd } else { &vehicle.aero_coasting_cd };
     let n = cds.len();
     if n == 0 {
         return 0.35;
     }
-    if mach <= 0.0 {
+    if n == 1 || mach <= 0.0 {
         return cds[0];
     }
-    if mach >= 4.0 {
+    let (mach_max, pos) = if n == DRAG_TABLE_STATIONS {
+        // Exact 1/6 Mach spacing over [0, 6.0]: computing `mach / 4.0 * 24.0`
+        // keeps every M <= 4.0 lookup bit-for-bit identical to the 25-station
+        // [0, 4.0] grid while mapping [0, 6.0] cleanly onto [0, 36.0].
+        (
+            DRAG_TABLE_MAX_MACH,
+            mach / LEGACY_DRAG_TABLE_MAX_MACH * (LEGACY_DRAG_TABLE_STATIONS - 1) as f64,
+        )
+    } else {
+        (
+            LEGACY_DRAG_TABLE_MAX_MACH,
+            mach / LEGACY_DRAG_TABLE_MAX_MACH * (n - 1) as f64,
+        )
+    };
+    if mach >= mach_max {
         return cds[n - 1];
     }
-    let pos = mach / 4.0 * (n - 1) as f64;
     let i = (pos.floor() as usize).min(n - 2);
     let f = pos - i as f64;
     cds[i] + f * (cds[i + 1] - cds[i])
@@ -2166,23 +2175,10 @@ impl DiagnosticTerms {
     }
 }
 
-/// ISA-1976 pressure only (Pa); the product density/speed-of-sound path is
-/// untouched. Used by the R41 back-pressure term and the anchored column.
+/// US Standard Atmosphere 1976 pressure only (Pa), unified with the 7-layer
+/// fallback atmosphere. Used by the R41 back-pressure term and the anchored column.
 fn isa_pressure_at(altitude: f64) -> f64 {
-    let h = altitude.max(0.0);
-    let t0 = 288.15f64;
-    let p0 = 101325.0f64;
-    let lapse = 0.0065f64;
-    let g0 = 9.80665f64;
-    let r = 287.05287f64;
-    if h <= 11000.0 {
-        let t = t0 - lapse * h;
-        p0 * (t / t0).powf(g0 / (r * lapse))
-    } else {
-        let t11 = 216.65f64;
-        let p11 = 22632.1f64;
-        p11 * ((-g0 * (h - 11000.0)) / (r * t11)).exp()
-    }
+    crate::calibrated::atmosphere::us76_geopotential(altitude).pressure_pa
 }
 
 /// `(density kg/m3, speed of sound m/s, pressure Pa)` of the site-anchored
@@ -2792,10 +2788,11 @@ fn compute_flight_loads_with_terms(
     } else {
         None
     };
-    // Atmosphere domain: ISA-1976 branches end at 20 km.
+    // Atmosphere domain: 7-layer US Standard Atmosphere 1976 covers 0–86 km geometric
+    // (84.852 km geopotential); isothermal continuation above 86 km is extrapolated.
     let altitude_class: Option<StageValidity> = if alt_asl > 100000.0 {
         Some(StageValidity::Unsupported)
-    } else if alt_asl > 20000.0 {
+    } else if alt_asl > 86000.0 {
         Some(StageValidity::Extrapolated)
     } else {
         None
@@ -2804,9 +2801,11 @@ fn compute_flight_loads_with_terms(
     let aero_negligible = !recovery
         && q_inf * vehicle.ref_area() * (cna_slope.abs() + cd.abs()) < AERO_NEGLIGIBLE_WEIGHT_FRACTION * mass * G0;
     let envelope_incidence = if aero_negligible { 0.0 } else { incidence_for_validity };
-    let envelope: StageValidity = if mach > 6.0 || envelope_incidence > 30.0 {
+    // Evaluation ceiling is Mach 6.0 (matching the extended drag tables); empirical
+    // flight-validated accuracy is only demonstrated across the corpus up to M <= 3.11.
+    let envelope: StageValidity = if mach > DRAG_TABLE_MAX_MACH || envelope_incidence > 30.0 {
         StageValidity::Unsupported
-    } else if mach > 4.0 || envelope_incidence > 15.0 {
+    } else if envelope_incidence > 15.0 {
         StageValidity::Extrapolated
     } else {
         StageValidity::Valid
@@ -4130,7 +4129,7 @@ fn simulate_driver(
     let landing_ke = 0.5 * landing_mass * landing_speed * landing_speed;
     let drift = (pos.x * pos.x + pos.y * pos.y).sqrt();
     let terminated = event_state.touched_down;
-    let enveloped = max_mach <= 4.0 && max_alpha_deg <= 30.0;
+    let enveloped = max_mach <= DRAG_TABLE_MAX_MACH && max_alpha_deg <= 30.0;
     let finite_landing = landing_ke.is_finite() && landing_speed.is_finite();
     let off_nominal = saw_unsupported || saw_extrapolated;
     let validity = if saw_unsupported {
@@ -6328,5 +6327,86 @@ mod wind_profile_tests {
         // Negative or non-finite delay is refused fail-closed.
         assert!(simulate_flight(&v, &m, &SixDofOptions { drogue_deploy_delay_s: Some(-0.5), ..o.clone() }).is_err());
         assert!(simulate_flight(&v, &m, &SixDofOptions { drogue_deploy_delay_s: Some(f64::NAN), ..o }).is_err());
+    }
+
+    #[test]
+    fn mach6_drag_table_interpolates_above_mach4_and_matches_legacy_below_mach4_bit_for_bit() {
+        let mut v25 = estes_alpha_vehicle();
+        let mut v37 = v25.clone();
+        v37.aero_powered_cd = (0..DRAG_TABLE_STATIONS).map(|i| 0.50 - 0.005 * i as f64).collect();
+        v37.aero_coasting_cd = (0..DRAG_TABLE_STATIONS).map(|i| 0.60 - 0.005 * i as f64).collect();
+        v25.aero_powered_cd = v37.aero_powered_cd[..25].to_vec();
+        v25.aero_coasting_cd = v37.aero_coasting_cd[..25].to_vec();
+
+        // Exact bit-for-bit identity for every M <= 4.0 lookup.
+        for m in [0.0, 0.15, 0.5, 1.0, 1.83, 2.75, 3.99, 4.0] {
+            assert_eq!(
+                aero_at_mach(m, true, &v37).to_bits(),
+                aero_at_mach(m, true, &v25).to_bits(),
+                "powered M={m}"
+            );
+            assert_eq!(
+                aero_at_mach(m, false, &v37).to_bits(),
+                aero_at_mach(m, false, &v25).to_bits(),
+                "coasting M={m}"
+            );
+        }
+
+        // Above Mach 4.0, 37-station table continues interpolating smoothly to Mach 6.0.
+        let cd_4 = aero_at_mach(4.0, false, &v37);
+        let cd_5 = aero_at_mach(5.0, false, &v37);
+        let cd_6 = aero_at_mach(6.0, false, &v37);
+        assert!((cd_5 - (0.60 - 0.005 * 30.0)).abs() < 1e-12, "M=5.0: {cd_5}");
+        assert!((cd_6 - (0.60 - 0.005 * 36.0)).abs() < 1e-12, "M=6.0: {cd_6}");
+        assert!(cd_5 < cd_4 && cd_6 < cd_5);
+        assert_eq!(aero_at_mach(7.0, false, &v37), cd_6);
+    }
+
+    #[test]
+    fn six_dof_loads_accept_mach5_and_86km_us76_fallback_while_preserving_precedence() {
+        let mut v = estes_alpha_vehicle();
+        v.aero_powered_cd = (0..DRAG_TABLE_STATIONS).map(|i| 0.45 - 0.004 * i as f64).collect();
+        v.aero_coasting_cd = (0..DRAG_TABLE_STATIONS).map(|i| 0.55 - 0.004 * i as f64).collect();
+        let m = estes_c6_motor();
+
+        // Mach 5.0 at 45 km ASL (stratosphere): Valid under extended M <= 6.0 and 86 km US76.
+        let air_45km = crate::calibrated::atmosphere::us76_geopotential(45_000.0);
+        let speed_m5 = 5.0 * air_45km.speed_of_sound_mps;
+        let st_m5 = RigidState {
+            r: Vec3 { x: 0.0, y: 0.0, z: 45_000.0 },
+            v: Vec3 { x: 0.0, y: speed_m5, z: 0.0 },
+            q: Quat { w: 1.0, x: 0.0, y: 0.0, z: 0.0 },
+            w: Vec3::zero(),
+        };
+        let loads_m5 = compute_flight_loads(
+            5.0, &st_m5, false, false, false, 0.0, 0.0, 0.0, 0.0, &v, &m, 1.0,
+        ).unwrap();
+        assert!((loads_m5.mach - 5.0).abs() < 1e-9, "mach={}", loads_m5.mach);
+        assert_eq!(loads_m5.loads.validity, StageValidity::Valid);
+
+        // Above Mach 6.0 remains Unsupported.
+        let st_m65 = RigidState {
+            v: Vec3 { x: 0.0, y: 6.5 * air_45km.speed_of_sound_mps, z: 0.0 },
+            ..st_m5
+        };
+        let loads_m65 = compute_flight_loads(
+            5.0, &st_m65, false, false, false, 0.0, 0.0, 0.0, 0.0, &v, &m, 1.0,
+        ).unwrap();
+        assert_eq!(loads_m65.loads.validity, StageValidity::Unsupported);
+
+        // Fallback atmosphere at 45 km matches 7-layer US76, not 11 km isothermal (216.65 K).
+        let (rho_45, sos_45) = atmosphere_at(45_000.0);
+        assert!((rho_45 - air_45km.density_kg_m3).abs() < 1e-15);
+        assert!((sos_45 - air_45km.speed_of_sound_mps).abs() < 1e-15);
+        assert!(sos_45 > 320.0, "stratosphere at 45 km is warmer than 216.65 K tropopause: sos={sos_45}");
+
+        // Site-anchored and measured sounding precedence over fallback remains intact.
+        let anchored = LaunchAnchoredAtmosphere { site_altitude_m: 0.0, site_temperature_k: 300.0 };
+        let measured = MeasuredAtmosphere::new(&[[0.0, 100_000.0, 310.0], [10_000.0, 26_000.0, 230.0]], 0.0).unwrap();
+        let only_anchored = DiagnosticTerms { thrust_pressure: None, atmosphere: Some(anchored), measured: None, wind: None };
+        let both = DiagnosticTerms { thrust_pressure: None, atmosphere: Some(anchored), measured: Some(measured.clone()), wind: None };
+        assert_eq!(active_air_at(None, 500.0), None);
+        assert_eq!(active_air_at(Some(&only_anchored), 500.0), Some(anchored_air_at(&anchored, 500.0)));
+        assert_eq!(active_air_at(Some(&both), 500.0), Some(measured.air_at(500.0)));
     }
 }

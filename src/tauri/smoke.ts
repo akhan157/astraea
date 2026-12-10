@@ -151,7 +151,7 @@ export const smokeCases: SmokeCase[] = [
     name: 'aero_curves carries the base-drag peak',
     check: async () => {
       const c = await aeroCurvesOf(V(barrowmanAlphaVehicle()), false);
-      if (c.machPoints.length !== 41) throw new Error(`smoke: machPoints ${c.machPoints.length} != 41`);
+      if (c.machPoints.length !== 61) throw new Error(`smoke: machPoints ${c.machPoints.length} != 61`);
       if (!(c.maxTransonicCd > 0.3)) throw new Error(`smoke: maxTransonicCd ${c.maxTransonicCd} too small`);
     },
   },

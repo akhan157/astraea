@@ -75,7 +75,7 @@ fn nose_cp_fraction(shape: NoseShape) -> Option<f64> {
         NoseShape::LvHaack => 0.4415,
         NoseShape::Parabolic => 0.5,
         NoseShape::Elliptical => 0.333,
-        NoseShape::PowerLaw => return None,
+        NoseShape::PowerLaw | NoseShape::SecantOgive => return None,
     })
 }
 
@@ -87,7 +87,7 @@ fn nose_cp_slope(shape: NoseShape) -> Option<f64> {
         NoseShape::LvHaack => 1.65,
         NoseShape::Parabolic => 1.85,
         NoseShape::Elliptical => 1.4,
-        NoseShape::PowerLaw => return None,
+        NoseShape::PowerLaw | NoseShape::SecantOgive => return None,
     })
 }
 
@@ -126,6 +126,7 @@ fn nose_planform(
     d: f64,
     x: f64,
     power_law_exponent: Option<f64>,
+    ogive_radius_ratio: Option<f64>,
 ) -> Result<NosePlanform, CalibratedError> {
     match shape {
         NoseShape::Conical => Ok(NosePlanform {
@@ -150,6 +151,14 @@ fn nose_planform(
             Ok(NosePlanform {
                 v: v_coef * l * d,
                 u: x + u_coef * l,
+            })
+        }
+        NoseShape::SecantOgive => {
+            let k = ogive_radius_ratio.unwrap_or(crate::nose_geometry::DEFAULT_OGIVE_RADIUS_RATIO);
+            let props = crate::nose_geometry::secant_ogive_properties(l, d / 2.0, k);
+            Ok(NosePlanform {
+                v: props.planform_area,
+                u: x + props.planform_centroid,
             })
         }
         // Tangent Ogive / Von Karman Ogive / LV-Haack
@@ -298,16 +307,25 @@ pub fn component_values(design: &Design, rogers: bool) -> Result<ComponentValues
     } else {
         None
     };
+    let ogive_radius_ratio = if nose_shape == NoseShape::SecantOgive {
+        Some(design.ogive_radius_ratio()?)
+    } else {
+        None
+    };
     let (f, k) = if let Some(exponent) = power_law_exponent {
         let (_, _, slope) = power_law_nose_parameters(exponent)?;
         let mut vol_fraction = std::f64::consts::PI * d * d * l / (4.0 * (2.0 * exponent + 1.0));
         vol_fraction /= std::f64::consts::PI * (d / 2.0).powf(2.0);
         vol_fraction /= l;
         (1.0 - vol_fraction, slope)
+    } else if let Some(ratio) = ogive_radius_ratio {
+        let props = crate::nose_geometry::secant_ogive_properties(l, d / 2.0, ratio);
+        let w = crate::nose_geometry::secant_ogive_blend_weight(ratio);
+        (props.cp_fraction, (1.0 - w) * 1.75 + w * 2.8)
     } else {
         (
-            nose_cp_fraction(nose_shape).expect("non-Power-Law nose CP fraction"),
-            nose_cp_slope(nose_shape).expect("non-Power-Law nose CP slope"),
+            nose_cp_fraction(nose_shape).expect("non-Power-Law/SecantOgive nose CP fraction"),
+            nose_cp_slope(nose_shape).expect("non-Power-Law/SecantOgive nose CP slope"),
         )
     };
     let nose_r: f64;
@@ -318,7 +336,7 @@ pub fn component_values(design: &Design, rogers: bool) -> Result<ComponentValues
         nose_r = x + f * l;
     }
 
-    let plan = nose_planform(nose_shape, l, d, x, power_law_exponent)?;
+    let plan = nose_planform(nose_shape, l, d, x, power_law_exponent, ogive_radius_ratio)?;
     comps.push(ComponentCoeff {
         o: nose_o,
         p: 0.0,

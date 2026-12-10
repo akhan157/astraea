@@ -3,7 +3,15 @@
  * Normalized Axial Component Tree (Single Source of Truth)
  */
 
-export type NoseconeShape = 'conical' | 'ogive' | 'parabolic' | 'vonkarman' | 'elliptical';
+export type NoseconeShape =
+  | 'conical'
+  | 'ogive'
+  | 'parabolic'
+  | 'vonkarman'
+  | 'elliptical'
+  | 'lvhaack'
+  | 'powerlaw'
+  | 'secantogive';
 
 export type FinCrossSection = 'square' | 'rounded' | 'double_wedge' | 'airfoil';
 
@@ -66,6 +74,16 @@ export interface NoseconeComponent extends BaseComponent {
   baseDiameter: number;    // meters
   wallThickness: number;   // meters
   isHollow: boolean;
+  /**
+   * Power Law exponent `n` in `[0, 1]` (default `0.5`). Used when `shape === 'powerlaw'`.
+   */
+  shapeParameter?: number;
+  /**
+   * Secant Ogive radius ratio `k = rho / rho_tan >= 1.0` (default `1.5`, where
+   * `k = 1.0` equals tangent ogive and `k -> infinity` approaches conical).
+   * Used when `shape === 'secantogive'`.
+   */
+  ogiveRadiusRatio?: number;
   /**
    * Blunt tip radius, meters. Absent is a sharp tip. Used by the built-up
    * method's wave-drag term above about Mach 0.9; it changes neither the drawn

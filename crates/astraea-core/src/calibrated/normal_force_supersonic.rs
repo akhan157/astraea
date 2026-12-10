@@ -112,11 +112,28 @@ pub fn nose_supersonic_cna_value(
     v: f64,
     power_law_exponent: Option<f64>,
 ) -> Result<f64, CalibratedError> {
+    nose_supersonic_cna_value_with_params(shape, u, v, power_law_exponent, None)
+}
+
+/// Unscaled nose supersonic CNa value with optional Power Law exponent and
+/// Secant Ogive radius ratio.
+pub fn nose_supersonic_cna_value_with_params(
+    shape: NoseShape,
+    u: f64,
+    v: f64,
+    power_law_exponent: Option<f64>,
+    ogive_radius_ratio: Option<f64>,
+) -> Result<f64, CalibratedError> {
     match shape {
         NoseShape::TangentOgive => Ok(ogive_branch(u, v)),
         NoseShape::VonKarmanOgive | NoseShape::LvHaack => Ok(von_karman_branch(u, v)),
         NoseShape::Conical => Ok(conical_branch(u, v)),
         NoseShape::Parabolic | NoseShape::Elliptical => Ok(ogive_branch(u, v)),
+        NoseShape::SecantOgive => {
+            let k = ogive_radius_ratio.unwrap_or(crate::nose_geometry::DEFAULT_OGIVE_RADIUS_RATIO);
+            let w = crate::nose_geometry::secant_ogive_blend_weight(k);
+            Ok((1.0 - w) * ogive_branch(u, v) + w * conical_branch(u, v))
+        }
         NoseShape::PowerLaw => {
             let exponent = power_law_exponent.ok_or_else(|| {
                 CalibratedError::Unsupported(
@@ -189,9 +206,24 @@ fn conical_cp_fraction(u: f64, v3: f64) -> f64 {
 
 /// Nose supersonic CP fraction of nose length.
 pub fn nose_supersonic_cp_fraction(shape: NoseShape, u: f64, v3: f64) -> Result<f64, CalibratedError> {
+    nose_supersonic_cp_fraction_with_params(shape, u, v3, None)
+}
+
+/// Nose supersonic CP fraction with optional Secant Ogive radius ratio.
+pub fn nose_supersonic_cp_fraction_with_params(
+    shape: NoseShape,
+    u: f64,
+    v3: f64,
+    ogive_radius_ratio: Option<f64>,
+) -> Result<f64, CalibratedError> {
     match shape {
         NoseShape::VonKarmanOgive | NoseShape::LvHaack => Ok(von_karman_cp_fraction(u, v3)),
         NoseShape::Conical => Ok(conical_cp_fraction(u, v3)),
+        NoseShape::SecantOgive => {
+            let k = ogive_radius_ratio.unwrap_or(crate::nose_geometry::DEFAULT_OGIVE_RADIUS_RATIO);
+            let w = crate::nose_geometry::secant_ogive_blend_weight(k);
+            Ok((1.0 - w) * ogive_cp_fraction(u, v3) + w * conical_cp_fraction(u, v3.min(10.0)))
+        }
         // In i.cs:2097-2106 Tangent Ogive skips the switch; the
         // Parabolic/Elliptical `break` exits only the switch. These shapes
         // fall through to the shared ogive table at i.cs:2198-2220.
@@ -998,9 +1030,20 @@ fn component_sums(design: &Design, mach: f64) -> Result<SupersonicComponents, Ca
     } else {
         None
     };
-    let nose_value = nose_supersonic_cna_value(nose_shape, u, v, power_law_exponent)?;
+    let ogive_radius_ratio = if nose_shape == NoseShape::SecantOgive {
+        Some(design.ogive_radius_ratio()?)
+    } else {
+        None
+    };
+    let nose_value = nose_supersonic_cna_value_with_params(
+        nose_shape,
+        u,
+        v,
+        power_law_exponent,
+        ogive_radius_ratio,
+    )?;
     let nose_o = nose_value * (PI_ENG * (d / 2.0).powf(2.0) / ce);
-    let nose_r = x + nose_supersonic_cp_fraction(nose_shape, u, v3)? * l;
+    let nose_r = x + nose_supersonic_cp_fraction_with_params(nose_shape, u, v3, ogive_radius_ratio)? * l;
 
     let mut cp_sum = nose_o;
     let mut ci_sum = nose_o * nose_r;
@@ -1018,6 +1061,11 @@ fn component_sums(design: &Design, mach: f64) -> Result<SupersonicComponents, Ca
             let exponent = design.power_law_exponent()?;
             let (v_coef, u_coef, _) = power_law_nose_parameters(exponent)?;
             (v_coef * l * d, x + u_coef * l)
+        }
+        NoseShape::SecantOgive => {
+            let ratio = design.ogive_radius_ratio()?;
+            let props = crate::nose_geometry::secant_ogive_properties(l, d / 2.0, ratio);
+            (props.planform_area, x + props.planform_centroid)
         }
         _ => ((2.0 / 3.0) * l * d, x + 0.625 * l),
     };

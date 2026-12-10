@@ -86,15 +86,44 @@ export class InvalidOrkFileError extends Error {
 }
 
 /**
- * Maps OpenRocket nosecone shape string to Astraea shape
+ * Maps OpenRocket nosecone shape string + optional `<shapeparameter>` to Astraea shape.
+ * - `haack` with C > 1e-6 (e.g. C = 1/3) -> `'lvhaack'`; C = 0 or absent -> `'vonkarman'`
+ * - `power` / `powerlaw` -> `'powerlaw'` (preserves `shapeParameter` in `[0, 1]`, default `0.5`)
+ * - `secantogive` -> `'secantogive'` (preserves `ogiveRadiusRatio >= 1.0`, default `1.5`)
  */
-function mapNoseconeShape(orkShape: string | undefined): NoseconeShape {
-  const shape = (orkShape || '').toUpperCase();
-  if (shape.includes('CONICAL')) return 'conical';
-  if (shape.includes('PARABOLIC') || shape.includes('POWER')) return 'parabolic';
-  if (shape.includes('HAACK') || shape.includes('VONKARMAN') || shape.includes('VON_KARMAN')) return 'vonkarman';
-  if (shape.includes('ELLIPSOID') || shape.includes('ELLIPTICAL')) return 'elliptical';
-  return 'ogive';
+function mapNoseconeShape(
+  orkShape: string | undefined,
+  rawParam: unknown,
+): { shape: NoseconeShape; shapeParameter?: number; ogiveRadiusRatio?: number } {
+  const shape = (orkShape || '').trim().toUpperCase();
+  const parsedParam =
+    rawParam !== undefined && rawParam !== '' && rawParam !== null
+      ? parseFloat(String(rawParam))
+      : undefined;
+  const finiteParam = parsedParam !== undefined && Number.isFinite(parsedParam) ? parsedParam : undefined;
+
+  if (shape.includes('CONICAL')) return { shape: 'conical' };
+  if (shape.includes('LVHAACK') || shape.includes('LV_HAACK') || shape.includes('LV-HAACK')) {
+    return { shape: 'lvhaack' };
+  }
+  if (shape.includes('HAACK')) {
+    if (finiteParam !== undefined && finiteParam > 1e-6) {
+      return { shape: 'lvhaack' };
+    }
+    return { shape: 'vonkarman' };
+  }
+  if (shape.includes('VONKARMAN') || shape.includes('VON_KARMAN')) return { shape: 'vonkarman' };
+  if (shape.includes('POWER')) {
+    const n = finiteParam !== undefined ? Math.min(1, Math.max(0, finiteParam)) : 0.5;
+    return { shape: 'powerlaw', shapeParameter: n };
+  }
+  if (shape.includes('PARABOLIC')) return { shape: 'parabolic' };
+  if (shape.includes('ELLIPSOID') || shape.includes('ELLIPTICAL')) return { shape: 'elliptical' };
+  if (shape.includes('SECANT')) {
+    const k = finiteParam !== undefined && finiteParam >= 1 ? finiteParam : 1.5;
+    return { shape: 'secantogive', ogiveRadiusRatio: k };
+  }
+  return { shape: 'ogive' };
 }
 
 /**
@@ -766,19 +795,21 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         const length = parseNum(sub.length, 0.15);
         const aftRadius = nextRadius().aft;
         const thickness = parseNum(sub.thickness, 0.002);
-        const shape = mapNoseconeShape(sub.shape as string);
+        const mapped = mapNoseconeShape(sub.shape as string, sub.shapeparameter);
 
         const nose: NoseconeComponent = {
           id,
           name: name || 'Nose Cone',
           type: 'nosecone',
-          shape,
+          shape: mapped.shape,
           length,
           baseDiameter: aftRadius * 2,
           wallThickness: thickness,
           isHollow: thickness > 0,
           materialId: resolveMaterialId(sub, 'cardboard'),
           massOverride: ownMass,
+          ...(mapped.shapeParameter !== undefined ? { shapeParameter: mapped.shapeParameter } : {}),
+          ...(mapped.ogiveRadiusRatio !== undefined ? { ogiveRadiusRatio: mapped.ogiveRadiusRatio } : {}),
         };
         components.push(nose); stageOf[nose.id] = Math.max(0, currentStage);
         const noseFront = chainX;
@@ -1321,13 +1352,28 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
 
   for (const comp of vehicle.components) {
     if (comp.type === 'nosecone') {
+      const orkShapeTag =
+        comp.shape === 'vonkarman' || comp.shape === 'lvhaack'
+          ? 'haack'
+          : comp.shape === 'powerlaw'
+            ? 'power'
+            : comp.shape.toUpperCase();
       const kids = [
         textEl('name', comp.name, 6),
-        textEl('shape', comp.shape.toUpperCase(), 6),
+        textEl('shape', orkShapeTag, 6),
         textEl('length', comp.length, 6),
         textEl('aftradius', comp.baseDiameter / 2, 6),
         textEl('thickness', comp.wallThickness, 6),
       ];
+      if (comp.shape === 'vonkarman') {
+        kids.push(textEl('shapeparameter', 0, 6));
+      } else if (comp.shape === 'lvhaack') {
+        kids.push(textEl('shapeparameter', 0.333333, 6));
+      } else if (comp.shape === 'powerlaw') {
+        kids.push(textEl('shapeparameter', comp.shapeParameter ?? 0.5, 6));
+      } else if (comp.shape === 'secantogive') {
+        kids.push(textEl('shapeparameter', comp.ogiveRadiusRatio ?? 1.5, 6));
+      }
       if (comp.massOverride !== undefined) kids.push(textEl('overridemass', comp.massOverride, 6));
       const mat = materialXml(comp.materialId, 6);
       if (mat) kids.push(mat);

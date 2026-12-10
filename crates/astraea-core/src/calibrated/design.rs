@@ -16,6 +16,7 @@ pub enum NoseShape {
     Parabolic,
     Elliptical,
     PowerLaw,
+    SecantOgive,
 }
 
 impl NoseShape {
@@ -29,6 +30,7 @@ impl NoseShape {
             "Parabolic" => NoseShape::Parabolic,
             "Elliptical" => NoseShape::Elliptical,
             "Power Law" => NoseShape::PowerLaw,
+            "Secant Ogive" => NoseShape::SecantOgive,
             other => return Err(CalibratedError::Unsupported(format!("unsupported NoseCone shape: {other}"))),
         })
     }
@@ -194,6 +196,9 @@ pub struct Design {
     pub nose_shape: NoseShape,
     /// CDX1 PowerLaw exponent, required when `nose_shape` is `PowerLaw`.
     pub nose_power_law_exponent: Option<f64>,
+    /// Secant ogive radius ratio `k = rho / rho_tan >= 1.0` (default `1.5`),
+    /// used when `nose_shape` is `SecantOgive`.
+    pub nose_ogive_radius_ratio: Option<f64>,
     pub surface: SurfaceFinish,
     pub turbulence: bool,
     /// Sustainer nozzle exit diameter (in); 0 when absent.
@@ -223,6 +228,20 @@ impl Design {
             None => Err(CalibratedError::Unsupported(
                 "power-law nose requires its exponent".into(),
             )),
+        }
+    }
+
+    /// Validated Secant Ogive radius ratio `k >= 1.0` (defaults to `1.5` when absent).
+    pub fn ogive_radius_ratio(&self) -> Result<f64, CalibratedError> {
+        let k = self
+            .nose_ogive_radius_ratio
+            .unwrap_or(crate::nose_geometry::DEFAULT_OGIVE_RADIUS_RATIO);
+        if k.is_finite() && k >= 1.0 {
+            Ok(k)
+        } else {
+            Err(CalibratedError::Design(format!(
+                "Secant Ogive radius ratio must be finite and >= 1.0 (got {k})"
+            )))
         }
     }
 }

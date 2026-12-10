@@ -109,16 +109,26 @@ describe('describeRktPreview', () => {
     expect(preview.refused[0]).toContain('body tube');
   });
 
-  it('notes von Karman nosecones exporting as ogive', () => {
-    const vehicle: RocketVehicle = {
+  it('notes secant ogive nosecones exporting as ogive while von Karman exports natively as Haack', () => {
+    const vkVehicle: RocketVehicle = {
       ...PRESET_ESTES_ALPHA,
       components: PRESET_ESTES_ALPHA.components.map((c) =>
         c.type === 'nosecone' ? { ...c, shape: 'vonkarman' as const } : c,
       ),
     };
-    const preview = describeRktPreview(vehicle);
-    expect(preview.canExport).toBe(true);
-    expect(preview.omissions.join('\n')).toMatch(/ogive/);
+    const vkPreview = describeRktPreview(vkVehicle);
+    expect(vkPreview.canExport).toBe(true);
+    expect(vkPreview.omissions.join('\n')).not.toMatch(/ogive/);
+
+    const secVehicle: RocketVehicle = {
+      ...PRESET_ESTES_ALPHA,
+      components: PRESET_ESTES_ALPHA.components.map((c) =>
+        c.type === 'nosecone' ? { ...c, shape: 'secantogive' as const, ogiveRadiusRatio: 1.5 } : c,
+      ),
+    };
+    const secPreview = describeRktPreview(secVehicle);
+    expect(secPreview.canExport).toBe(true);
+    expect(secPreview.omissions.join('\n')).toMatch(/ogive/);
   });
 });
 

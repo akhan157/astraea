@@ -74,7 +74,7 @@ export function describeRktPreview(vehicle: RocketVehicle): OmissionPreview {
   const refused: string[] = [];
   const omissions: string[] = [];
   let attachedTubeSeen = false;
-  let vonKarman = 0;
+  let secantOgive = 0;
   for (const comp of vehicle.components) {
     refused.push(...rktOverrideRefusals(comp));
     // Captured up front: every union member carries both, and the default
@@ -84,7 +84,7 @@ export function describeRktPreview(vehicle: RocketVehicle): OmissionPreview {
     switch (comp.type) {
       case 'nosecone':
         attachedTubeSeen = false;
-        if (comp.shape === 'vonkarman') vonKarman++;
+        if (comp.shape === 'secantogive') secantOgive++;
         break;
       case 'bodytube':
         attachedTubeSeen = true;
@@ -135,10 +135,10 @@ export function describeRktPreview(vehicle: RocketVehicle): OmissionPreview {
       'and hollow interiors are not serialized.',
   );
   omissions.push('All components land in a single Stage3Parts block (no staging).');
-  if (vonKarman > 0) {
+  if (secantOgive > 0) {
     omissions.push(
-      `${vonKarman} von K\u00e1rm\u00e1n nosecone${vonKarman === 1 ? '' : 's'} export as ogive ` +
-        '(ShapeCode 1): RockSim has no von K\u00e1rm\u00e1n code.',
+      `${secantOgive} secant ogive nosecone${secantOgive === 1 ? '' : 's'} export as ogive ` +
+        '(ShapeCode 1): RockSim has no secant ogive code.',
     );
   }
   return preview('RockSim (.rkt)', `${slugify(vehicle.name)}.rkt`, refused, omissions);

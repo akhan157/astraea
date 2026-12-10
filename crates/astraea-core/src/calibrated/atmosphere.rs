@@ -220,3 +220,193 @@ pub fn flight_air(site: &Site, altitude_agl_m: f64) -> FlightAir {
         pressure: pressure_psi(site.pressure_offset_ft + h_ft) * PSI_TO_PA,
     }
 }
+
+// ---------------------------------------------------------------------------
+// US Standard Atmosphere 1976 (7-layer geopotential model, 0–86 km geometric /
+// 0–84.852 km geopotential). Shared SI atmosphere for 6-DOF fallback.
+// ---------------------------------------------------------------------------
+
+/// Standard Earth radius (m) for US76 geometric-to-geopotential conversion.
+pub const US76_EARTH_RADIUS_M: f64 = 6_356_766.0;
+/// Top geopotential altitude (m) of the 7-layer US76 table (~86 km geometric).
+pub const US76_TOP_GEOPOTENTIAL_M: f64 = 84_852.0;
+/// Standard gravity (m/s^2).
+pub const US76_G0: f64 = 9.80665;
+/// Specific gas constant for dry air (J/(kg*K)).
+pub const US76_R: f64 = 287.05287;
+/// Ratio of specific heats for dry air.
+pub const US76_GAMMA: f64 = 1.4;
+
+/// SI state of the 7-layer US Standard Atmosphere 1976.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Us76Air {
+    pub temperature_k: f64,
+    pub pressure_pa: f64,
+    pub density_kg_m3: f64,
+    pub speed_of_sound_mps: f64,
+}
+
+/// Layer definition: `(base_geopotential_m, base_temperature_k, lapse_k_per_m)`.
+const US76_LAYERS: [(f64, f64, f64); 7] = [
+    (0.0, 288.15, -0.0065),       // 0: Troposphere (0–11 km)
+    (11_000.0, 216.65, 0.0),      // 1: Tropopause (11–20 km)
+    (20_000.0, 216.65, 0.0010),   // 2: Stratosphere 1 (20–32 km)
+    (32_000.0, 228.65, 0.0028),   // 3: Stratosphere 2 (32–47 km)
+    (47_000.0, 270.65, 0.0),      // 4: Stratopause (47–51 km)
+    (51_000.0, 270.65, -0.0028),  // 5: Mesosphere 1 (51–71 km)
+    (71_000.0, 214.65, -0.0020),  // 6: Mesosphere 2 (71–84.852 km)
+];
+
+/// Convert geometric altitude (m) to US76 geopotential altitude (m).
+pub fn geometric_to_geopotential(z_m: f64) -> f64 {
+    let z = z_m.max(0.0);
+    (US76_EARTH_RADIUS_M * z) / (US76_EARTH_RADIUS_M + z)
+}
+
+fn step_layer_pressure(p_base: f64, t_base: f64, lapse: f64, dh: f64) -> (f64, f64) {
+    if lapse == 0.0 {
+        let p = p_base * ((-US76_G0 * dh) / (US76_R * t_base)).exp();
+        (t_base, p)
+    } else {
+        let t = t_base + lapse * dh;
+        let p = p_base * (t / t_base).powf(-US76_G0 / (US76_R * lapse));
+        (t, p)
+    }
+}
+
+/// Evaluate the 7-layer US Standard Atmosphere 1976 at geopotential altitude
+/// `h_geopotential_m` (metres, clamped below at 0 m).
+///
+/// Layer 0 (0–11 km) uses the exact pre-existing sea-level-to-11 km expression
+/// so every flight staying below 11 km remains bit-for-bit identical. Above
+/// 84.852 km geopotential (~86 km geometric), the profile continues
+/// isothermally at the 84.852 km temperature (186.946 K).
+pub fn us76_geopotential(h_geopotential_m: f64) -> Us76Air {
+    let h = h_geopotential_m.max(0.0);
+    if h <= 11_000.0 {
+        let t0 = 288.15f64;
+        let p0 = 101_325.0f64;
+        let lapse = 0.0065f64;
+        let t = t0 - lapse * h;
+        let p = p0 * (t / t0).powf(US76_G0 / (US76_R * lapse));
+        return Us76Air {
+            temperature_k: t,
+            pressure_pa: p,
+            density_kg_m3: p / (US76_R * t),
+            speed_of_sound_mps: (US76_GAMMA * US76_R * t).sqrt(),
+        };
+    }
+
+    // Chain exact base pressures from sea level through each layer boundary so
+    // the profile is C0 continuous everywhere with zero table-rounding jumps.
+    let mut p_base = 101_325.0 * (216.65_f64 / 288.15_f64).powf(US76_G0 / (US76_R * 0.0065));
+    for idx in 1..US76_LAYERS.len() {
+        let (h_lo, t_lo, lapse) = US76_LAYERS[idx];
+        let h_hi = if idx + 1 < US76_LAYERS.len() {
+            US76_LAYERS[idx + 1].0
+        } else {
+            US76_TOP_GEOPOTENTIAL_M
+        };
+        if h <= h_hi {
+            let (t, p) = step_layer_pressure(p_base, t_lo, lapse, h - h_lo);
+            return Us76Air {
+                temperature_k: t,
+                pressure_pa: p,
+                density_kg_m3: p / (US76_R * t),
+                speed_of_sound_mps: (US76_GAMMA * US76_R * t).sqrt(),
+            };
+        }
+        let (_, p_next) = step_layer_pressure(p_base, t_lo, lapse, h_hi - h_lo);
+        p_base = p_next;
+    }
+
+    // Above 84.852 km geopotential (~86 km geometric): isothermal continuation
+    // at the mesopause boundary temperature for smooth high-altitude decay.
+    let (h6, t6, l6) = US76_LAYERS[6];
+    let t_top = t6 + l6 * (US76_TOP_GEOPOTENTIAL_M - h6);
+    let (t, p) = step_layer_pressure(p_base, t_top, 0.0, h - US76_TOP_GEOPOTENTIAL_M);
+    Us76Air {
+        temperature_k: t,
+        pressure_pa: p,
+        density_kg_m3: p / (US76_R * t),
+        speed_of_sound_mps: (US76_GAMMA * US76_R * t).sqrt(),
+    }
+}
+
+/// Evaluate the 7-layer US Standard Atmosphere 1976 at geometric altitude `z_m` (m).
+pub fn us76_geometric(z_m: f64) -> Us76Air {
+    us76_geopotential(geometric_to_geopotential(z_m))
+}
+
+#[cfg(test)]
+mod us76_tests {
+    use super::*;
+
+    #[test]
+    fn us76_matches_standard_table_across_all_seven_layers() {
+        // US Standard Atmosphere 1976 (NASA-TM-X-74335) reference values at
+        // geopotential altitudes: 0, 11, 20, 32, 47, 51, 71, 84.852 km.
+        let cases: [(f64, f64, f64, f64, f64); 8] = [
+            // (h_geopot_m, T_K, P_Pa, rho_kg_m3, a_m_s)
+            (0.0, 288.15, 101_325.0, 1.2250, 340.294),
+            (11_000.0, 216.65, 22_632.06, 0.36392, 295.070),
+            (20_000.0, 216.65, 5_474.89, 0.088035, 295.070),
+            (32_000.0, 228.65, 868.02, 0.013225, 303.131),
+            (47_000.0, 270.65, 110.906, 0.0014275, 329.799),
+            (51_000.0, 270.65, 66.939, 0.00086161, 329.799),
+            (71_000.0, 214.65, 3.9564, 6.4211e-5, 293.704),
+            (84_852.0, 186.946, 0.37338, 6.9579e-6, 274.095),
+        ];
+
+        for (h, t_ref, p_ref, rho_ref, a_ref) in cases {
+            let air = us76_geopotential(h);
+            assert!(
+                (air.temperature_k - t_ref).abs() < 0.02,
+                "H={h}m T: got {}, expected {t_ref}",
+                air.temperature_k
+            );
+            assert!(
+                ((air.pressure_pa - p_ref) / p_ref).abs() < 1e-3,
+                "H={h}m P: got {}, expected {p_ref}",
+                air.pressure_pa
+            );
+            assert!(
+                ((air.density_kg_m3 - rho_ref) / rho_ref).abs() < 1e-3,
+                "H={h}m rho: got {}, expected {rho_ref}",
+                air.density_kg_m3
+            );
+            assert!(
+                ((air.speed_of_sound_mps - a_ref) / a_ref).abs() < 1e-4,
+                "H={h}m a: got {}, expected {a_ref}",
+                air.speed_of_sound_mps
+            );
+        }
+    }
+
+    #[test]
+    fn us76_is_c0_continuous_across_all_layer_boundaries() {
+        let boundaries = [11_000.0, 20_000.0, 32_000.0, 47_000.0, 51_000.0, 71_000.0, 84_852.0];
+        let eps = 1e-6;
+        for b in boundaries {
+            let lo = us76_geopotential(b - eps);
+            let at = us76_geopotential(b);
+            let hi = us76_geopotential(b + eps);
+            assert!((lo.temperature_k - at.temperature_k).abs() < 1e-7, "T jump below {b}");
+            assert!((hi.temperature_k - at.temperature_k).abs() < 1e-7, "T jump above {b}");
+            assert!(((lo.pressure_pa - at.pressure_pa) / at.pressure_pa).abs() < 1e-7, "P jump below {b}");
+            assert!(((hi.pressure_pa - at.pressure_pa) / at.pressure_pa).abs() < 1e-7, "P jump above {b}");
+            assert!(((lo.density_kg_m3 - at.density_kg_m3) / at.density_kg_m3).abs() < 1e-7, "rho jump below {b}");
+            assert!(((hi.density_kg_m3 - at.density_kg_m3) / at.density_kg_m3).abs() < 1e-7, "rho jump above {b}");
+            assert!((lo.speed_of_sound_mps - at.speed_of_sound_mps).abs() < 1e-7, "a jump below {b}");
+            assert!((hi.speed_of_sound_mps - at.speed_of_sound_mps).abs() < 1e-7, "a jump above {b}");
+        }
+    }
+
+    #[test]
+    fn us76_geometric_conversion_maps_86km_to_84852m() {
+        let h = geometric_to_geopotential(86_000.0);
+        assert!((h - 84_852.0458).abs() < 0.01, "got {h}");
+        let air = us76_geometric(86_000.0);
+        assert!(air.pressure_pa > 0.0 && air.density_kg_m3 > 0.0 && air.speed_of_sound_mps > 200.0);
+    }
+}

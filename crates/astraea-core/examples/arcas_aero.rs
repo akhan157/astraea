@@ -89,8 +89,11 @@ fn parse_nose_shape(s: &str) -> Result<NoseShape, String> {
         "parabolic" => Ok(NoseShape::Parabolic),
         "vonkarman" | "von_karman" | "vonKarman" => Ok(NoseShape::VonKarman),
         "elliptical" => Ok(NoseShape::Elliptical),
+        "lvhaack" | "lv_haack" | "lvHaack" => Ok(NoseShape::LvHaack),
+        "powerlaw" | "power_law" | "powerLaw" => Ok(NoseShape::PowerLaw),
+        "secantogive" | "secant_ogive" | "secantOgive" => Ok(NoseShape::SecantOgive),
         other => Err(format!(
-            "unknown shape '{other}' (expected: conical, ogive, parabolic, vonkarman, elliptical)"
+            "unknown shape '{other}' (expected: conical, ogive, parabolic, vonkarman, elliptical, lvhaack, powerlaw, secantogive)"
         )),
     }
 }
@@ -115,6 +118,8 @@ fn convert_component(ic: InputComponent) -> Result<VehicleComponent, String> {
                 .ok_or_else(|| format!("'{id}': nosecone missing baseDiameter"))?,
             wall_thickness: ic.wall_thickness.unwrap_or(0.002),
             is_hollow: ic.is_hollow.unwrap_or(false),
+            shape_parameter: None,
+            ogive_radius_ratio: None,
             mass_override: ic.mass_override,
             cg_override: ic.cg_override,
         },

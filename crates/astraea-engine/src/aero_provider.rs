@@ -37,8 +37,11 @@ pub const REFERENCE_ATMOSPHERE: &str = "sea-level standard day (ISA 1976)";
 /// Mach used for the lowest grid point. The method is undefined at exactly
 /// zero airspeed; the reported grid keeps 0 and this is the evaluation Mach.
 const MIN_EVAL_MACH: f64 = 0.01;
-/// Mach ceiling of the panel grid (matches the legacy curve range).
-const CURVE_MAX_MACH: f64 = 4.0;
+/// Extended Mach ceiling of the 61-point panel grid (0.1 Mach spacing).
+/// Note: extending the panel Mach ceiling to 6.0 does NOT claim flight-validated
+/// accuracy above the demonstrated corpus (M <= 3.11).
+pub const CURVE_MAX_MACH: f64 = 6.0;
+const LEGACY_CURVE_MAX_MACH: f64 = 4.0;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -196,7 +199,26 @@ fn summarize(drag_curves: Vec<DragBreakdown>) -> AeroCurveResult {
 }
 
 /// Drag/CP curves over the panel grid.
+///
+/// A 61-point grid spans Mach 0.0..=6.0 in 0.1-Mach steps (preserving the exact
+/// legacy 0.0..=4.0 nodes on indices 0..=40); other point counts retain the
+/// legacy 0.0..=4.0 span for backward-compatible tests.
 pub fn curves(vehicle: &Vehicle, powered: bool, points: usize) -> Result<ProviderCurves, String> {
+    let max_mach = if points == astraea_core::aero::AERO_CURVE_POINTS {
+        CURVE_MAX_MACH
+    } else {
+        LEGACY_CURVE_MAX_MACH
+    };
+    curves_with_max_mach(vehicle, powered, points, max_mach)
+}
+
+/// Drag/CP curves over `[0, max_mach]` with `points` evenly spaced stations.
+pub fn curves_with_max_mach(
+    vehicle: &Vehicle,
+    powered: bool,
+    points: usize,
+    max_mach: f64,
+) -> Result<ProviderCurves, String> {
     if points < 2 {
         return Err(format!("aero curves: point count must be at least 2 (got {points})"));
     }
@@ -205,7 +227,11 @@ pub fn curves(vehicle: &Vehicle, powered: bool, points: usize) -> Result<Provide
     let mut drag_curves = Vec::with_capacity(points);
     let mut breakdown_available = true;
     for index in 0..points {
-        let mach = CURVE_MAX_MACH * index as f64 / (points - 1) as f64;
+        let mach = if max_mach == CURVE_MAX_MACH && points == astraea_core::aero::AERO_CURVE_POINTS {
+            (index as f64 / 40.0) * 4.0
+        } else {
+            max_mach * index as f64 / (points - 1) as f64
+        };
         let point = evaluate(&design, &eval_options(mach)).map_err(map_error)?;
         let cp_m = point.cp04_in * 0.0254;
         let (friction, wave, base_cd, protuberance) = match point.components {
@@ -253,8 +279,14 @@ pub fn curves(vehicle: &Vehicle, powered: bool, points: usize) -> Result<Provide
 /// added on top. No component split is published inside the band: mixing two
 /// sources under a "built-up" label would be false.
 pub fn composed_curves(vehicle: &Vehicle, powered: bool, points: usize) -> Result<ProviderCurves, String> {
-    let mut provider = curves(vehicle, powered, points)?;
-    let legacy = astraea_core::aero::compute_aerodynamic_curves(vehicle, powered, points)?;
+    let max_mach = if points == astraea_core::aero::AERO_CURVE_POINTS {
+        CURVE_MAX_MACH
+    } else {
+        LEGACY_CURVE_MAX_MACH
+    };
+    let mut provider = curves_with_max_mach(vehicle, powered, points, max_mach)?;
+    let legacy =
+        astraea_core::aero::compute_aerodynamic_curves_with_max_mach(vehicle, powered, points, max_mach)?;
     if legacy.drag_curves.len() != provider.curves.drag_curves.len() {
         return Err(format!(
             "composed curves: legacy grid has {} points, provider grid has {}",

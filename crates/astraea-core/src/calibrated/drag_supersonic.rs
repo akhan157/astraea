@@ -6,7 +6,7 @@
 use super::atmosphere::Site;
 use super::design::{Airfoil, Design, NoseShape, PartKind};
 use super::drag_subsonic::{
-    adjusted_fin_areas, equivalent_diameter, frustum_wetted_ratio, nose_wetted_ratio_with_exponent,
+    adjusted_fin_areas, equivalent_diameter, frustum_wetted_ratio, nose_wetted_ratio_with_params,
 };
 use super::friction::skin_friction;
 use super::{atmosphere, CalibratedError};
@@ -96,7 +96,7 @@ pub fn power_on_magnitude(m: f64) -> f64 {
 
 /// Nose wave-drag fit (without bluntness), divided by 0.7*M^2.
 pub fn nose_wave_fit(shape: NoseShape, m: f64, d: f64, l: f64) -> Result<f64, CalibratedError> {
-    nose_wave_fit_with_exponent(shape, m, d, l, None)
+    nose_wave_fit_with_params(shape, m, d, l, None, None)
 }
 
 /// Nose wave-drag fit with the CDX1 Power Law exponent when that shape is used.
@@ -107,21 +107,49 @@ pub fn nose_wave_fit_with_exponent(
     l: f64,
     power_law_exponent: Option<f64>,
 ) -> Result<f64, CalibratedError> {
+    nose_wave_fit_with_params(shape, m, d, l, power_law_exponent, None)
+}
+
+/// Nose wave-drag fit with optional Power Law exponent and Secant Ogive radius ratio.
+///
+/// For `SecantOgive`, blends smoothly and monotonically between the tangent
+/// ogive fit (`k = 1`, weight `w = 0`) and the conical fit (`k -> infinity`,
+/// `w -> 1`) using the curvature-ratio weight `w = 1 - 1 / k`.
+pub fn nose_wave_fit_with_params(
+    shape: NoseShape,
+    m: f64,
+    d: f64,
+    l: f64,
+    power_law_exponent: Option<f64>,
+    ogive_radius_ratio: Option<f64>,
+) -> Result<f64, CalibratedError> {
     let x = (m * d) / l;
-    let num: f64 = match shape {
-        NoseShape::TangentOgive => {
-            if x <= 1.1053 {
-                0.013881 + 0.016821 * x + 0.57574 * x * x
-            } else {
-                0.098737 + 0.043618 * x + 0.48204 * x * x
-            }
+    let tangent_ogive_num = || {
+        if x <= 1.1053 {
+            0.013881 + 0.016821 * x + 0.57574 * x * x
+        } else {
+            0.098737 + 0.043618 * x + 0.48204 * x * x
         }
-        NoseShape::Conical => {
-            if x <= 1.4792 {
-                0.016351 + 0.11179 * x + 0.38354 * x * x
-            } else {
-                0.080555 + 0.12364 * x + 0.34619 * x * x
+    };
+    let conical_num = || {
+        if x <= 1.4792 {
+            0.016351 + 0.11179 * x + 0.38354 * x * x
+        } else {
+            0.080555 + 0.12364 * x + 0.34619 * x * x
+        }
+    };
+    let num: f64 = match shape {
+        NoseShape::TangentOgive => tangent_ogive_num(),
+        NoseShape::Conical => conical_num(),
+        NoseShape::SecantOgive => {
+            let k = ogive_radius_ratio.unwrap_or(crate::nose_geometry::DEFAULT_OGIVE_RADIUS_RATIO);
+            if !k.is_finite() || k < 1.0 {
+                return Err(CalibratedError::Design(format!(
+                    "Secant Ogive radius ratio must be finite and >= 1.0 (got {k})"
+                )));
             }
+            let w = crate::nose_geometry::secant_ogive_blend_weight(k);
+            (1.0 - w) * tangent_ogive_num() + w * conical_num()
         }
         NoseShape::VonKarmanOgive => {
             if x <= 1.8203 {
@@ -432,6 +460,7 @@ pub fn reducer_pressure_ao(
                     | NoseShape::LvHaack
                     | NoseShape::Parabolic
                     | NoseShape::Elliptical
+                    | NoseShape::SecantOgive
             ) {
                 let k = ((0.002 * f * f - 0.0218 * f + 0.0704) / 0.0152)
                     * (if m >= 1.25 {
@@ -528,12 +557,13 @@ pub fn evaluate_drag_supersonic(
     let mut wetted = 0.0;
     for part in chain.iter() {
         if part.kind == PartKind::Nose {
-            wetted += nose_wetted_ratio_with_exponent(
+            wetted += nose_wetted_ratio_with_params(
                 design.nose_shape,
                 part.length,
                 part.diameter,
                 ce,
                 design.nose_power_law_exponent,
+                design.nose_ogive_radius_ratio,
             )?;
         } else if part.kind == PartKind::Body {
             wetted += (PI_T * part.diameter * part.length) / ce;
@@ -545,12 +575,13 @@ pub fn evaluate_drag_supersonic(
 
     // Nose wave drag.
     let nose_shape = design.nose_shape;
-    let fit = nose_wave_fit_with_exponent(
+    let fit = nose_wave_fit_with_params(
         nose_shape,
         mach,
         nose.diameter,
         nose.length,
         design.nose_power_law_exponent,
+        design.nose_ogive_radius_ratio,
     )?;
     let mut blunt = 0.0;
     let blunt_r = nose.blunt_radius.unwrap_or(0.0);
@@ -795,4 +826,60 @@ pub fn evaluate_drag_supersonic(
             protuberance: protub,
         }),
     })
+}
+
+#[cfg(test)]
+mod secant_ogive_tests {
+    use super::*;
+
+    #[test]
+    fn secant_ogive_wave_drag_is_continuous_at_k1_and_monotonic_toward_conical() {
+        let d = 4.0;
+        let l = 12.0; // L/D = 3
+        for mach in [1.5, 2.5, 4.5, 5.8] {
+            let tan = nose_wave_fit(NoseShape::TangentOgive, mach, d, l).unwrap();
+            let cone = nose_wave_fit(NoseShape::Conical, mach, d, l).unwrap();
+            let sec1 =
+                nose_wave_fit_with_params(NoseShape::SecantOgive, mach, d, l, None, Some(1.0))
+                    .unwrap();
+            assert!(
+                (sec1 - tan).abs() < 1e-14,
+                "M={mach}: k=1.0 secant ({sec1}) must match tangent ogive ({tan})"
+            );
+
+            let ks = [1.0, 1.25, 1.5, 2.0, 4.0, 10.0, 100.0, 1000.0];
+            let vals: Vec<f64> = ks
+                .iter()
+                .map(|&k| {
+                    nose_wave_fit_with_params(NoseShape::SecantOgive, mach, d, l, None, Some(k))
+                        .unwrap()
+                })
+                .collect();
+            let direction = (cone - tan).signum();
+            for pair in vals.windows(2) {
+                let delta = (pair[1] - pair[0]) * direction;
+                assert!(
+                    delta >= -1e-15,
+                    "M={mach}: secant wave drag must move monotonically from tangent ({tan}) toward conical ({cone}): {vals:?}"
+                );
+            }
+            let high_k = vals[vals.len() - 1];
+            assert!(
+                (high_k - cone).abs() < 2e-3 * (cone - tan).abs() + 1e-12,
+                "M={mach}: high-k ({high_k}) must converge toward conical ({cone})"
+            );
+        }
+    }
+
+    #[test]
+    fn secant_ogive_rejects_ratio_below_one() {
+        assert!(
+            nose_wave_fit_with_params(NoseShape::SecantOgive, 2.0, 4.0, 12.0, None, Some(0.9))
+                .is_err()
+        );
+        assert!(
+            nose_wave_fit_with_params(NoseShape::SecantOgive, 2.0, 4.0, 12.0, None, Some(f64::NAN))
+                .is_err()
+        );
+    }
 }
