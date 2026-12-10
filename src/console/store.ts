@@ -503,9 +503,22 @@ export const consoleActions = {
         return { ...project, vehicle: next.vehicle };
       }
       const pm = next.promotedMotor;
+      const motorSpecsEqual = (a: MotorSpec, b: MotorSpec): boolean =>
+        a.designation === b.designation
+        && a.diameter === b.diameter
+        && a.length === b.length
+        && a.propellantMass === b.propellantMass
+        && a.totalMass === b.totalMass
+        && a.totalImpulse === b.totalImpulse
+        && a.burnTime === b.burnTime
+        && a.thrustCurve.length === b.thrustCurve.length
+        && a.thrustCurve.every(
+          (pt, idx) =>
+            pt.time === b.thrustCurve[idx]!.time && pt.thrust === b.thrustCurve[idx]!.thrust,
+        );
       const normId = normalizeMotorId(pm.id || pm.designation);
       const certified = CERTIFIED_MOTORS[normId];
-      if (certified && certified.designation === pm.designation) {
+      if (certified && motorSpecsEqual(certified, pm)) {
         return {
           ...project,
           vehicle: next.vehicle,
@@ -513,9 +526,7 @@ export const consoleActions = {
         };
       }
       const existingRecords = project.motorRecords ?? [];
-      const matchingRec = existingRecords.find(
-        (r) => normalizeMotorId(r.id) === normId && r.motor.designation === pm.designation,
-      );
+      const matchingRec = existingRecords.find((r) => motorSpecsEqual(r.motor, pm));
       if (matchingRec) {
         return {
           ...project,
@@ -523,8 +534,8 @@ export const consoleActions = {
           workspace: { ...project.workspace, motorId: matchingRec.id },
         };
       }
-      // Custom/unregistered stage motor: register into project.motorRecords so the
-      // promoted bottom stage keeps its exact thrust curve and undo stays atomic.
+      // Custom/modified stage motor: register into project.motorRecords under a
+      // non-colliding key so its exact thrust curve is never substituted and undo stays atomic.
       const usedIds = new Set([
         ...Object.keys(CERTIFIED_MOTORS),
         ...existingRecords.map((r) => normalizeMotorId(r.id)),

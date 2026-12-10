@@ -204,6 +204,28 @@ describe('Native 2-stage authoring, canards, and multi-stage Flight UI', () => {
     const afterUndo = useProjectStore.getState().project;
     expect(afterUndo.vehicle.staging?.stages).toHaveLength(3);
     expect(afterUndo.workspace.motorId).toBe(boosterMotorId);
+
+    // Stage 2 motor sharing a certified id/designation with a modified thrust curve
+    // must register under a non-colliding record instead of substituting the catalog curve.
+    const { motorOfId } = await import('../store');
+    const customCurveMotor = {
+      ...midMotor,
+      thrustCurve: midMotor.thrustCurve.map((pt) => ({ time: pt.time, thrust: pt.thrust * 1.15 })),
+    };
+    const customThreeStage = structuredClone(threeStage);
+    customThreeStage.staging!.stages[1] = {
+      ...customThreeStage.staging!.stages[1],
+      motor: customCurveMotor,
+    };
+    consoleActions.setVehicle(
+      { components: customThreeStage.components, staging: customThreeStage.staging },
+      'Seed 3-stage custom curve',
+    );
+    consoleActions.removeBoosterStage();
+    const afterCustomRemove = useProjectStore.getState().project;
+    expect(afterCustomRemove.workspace.motorId).not.toBe(midMotorId);
+    const promoted = motorOfId(afterCustomRemove.workspace.motorId);
+    expect(promoted?.thrustCurve[1]?.thrust).toBeCloseTo(customCurveMotor.thrustCurve[1]!.thrust, 6);
     view.unmount();
   });
 });
