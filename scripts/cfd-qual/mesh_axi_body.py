@@ -182,6 +182,88 @@ def get_preset(name: str, sting_ratio_override: Optional[float] = None) -> BodyS
             nose_type="rm10",
             boattail_type="none",
         )
+    if name == "vk_cyl_ld10":
+        # Matrix A Family 1: NACA RM A57I09 cylindrical model (Von Karman f_n=5, L/D=10, d/D_B=0.25)
+        rB = 1.0 * INCH
+        sr = 0.25 * INCH if sting_ratio_override is None else sting_ratio_override * rB
+        return BodySpec(
+            name=name,
+            total_length=20.0 * INCH,
+            max_radius=1.0 * INCH,
+            nose_length=10.0 * INCH,
+            cyl_length=10.0 * INCH,
+            boattail_length=0.0,
+            base_radius=rB,
+            sting_radius=sr,
+            nose_type="vonkarman",
+            boattail_type="none",
+        )
+    if name == "togive_cyl_ld10":
+        # Matrix A Family 2: Tangent-ogive f_n=3 + cylinder (L/D=10, d/D_B=0.25)
+        rB = 1.0 * INCH
+        sr = 0.25 * INCH if sting_ratio_override is None else sting_ratio_override * rB
+        return BodySpec(
+            name=name,
+            total_length=20.0 * INCH,
+            max_radius=1.0 * INCH,
+            nose_length=6.0 * INCH,
+            cyl_length=14.0 * INCH,
+            boattail_length=0.0,
+            base_radius=rB,
+            sting_radius=sr,
+            nose_type="tangent_ogive",
+            boattail_type="none",
+        )
+    if name == "cone_cyl_ld10":
+        # Matrix A Family 4b: Conical f_n=3 + cylinder (L/D=10, d/D_B=0.25)
+        rB = 1.0 * INCH
+        sr = 0.25 * INCH if sting_ratio_override is None else sting_ratio_override * rB
+        return BodySpec(
+            name=name,
+            total_length=20.0 * INCH,
+            max_radius=1.0 * INCH,
+            nose_length=6.0 * INCH,
+            cyl_length=14.0 * INCH,
+            boattail_length=0.0,
+            base_radius=rB,
+            sting_radius=sr,
+            nose_type="cone",
+            boattail_type="none",
+        )
+    if name == "vk_conical_bt8":
+        # Matrix A Family 3: Von Karman f_n=5 + cyl + conical 8-deg boattail (D_B/D=0.72, L_bt/D=1.0, L/D=10)
+        rB = 0.72 * INCH
+        sr = 0.435 * rB if sting_ratio_override is None else sting_ratio_override * rB
+        return BodySpec(
+            name=name,
+            total_length=20.0 * INCH,
+            max_radius=1.0 * INCH,
+            nose_length=10.0 * INCH,
+            cyl_length=8.0 * INCH,
+            boattail_length=2.0 * INCH,
+            base_radius=rB,
+            sting_radius=sr,
+            nose_type="vonkarman",
+            boattail_type="conical",
+        )
+    if name == "vk_conical_bt12":
+        # Matrix A Family 4a: Von Karman f_n=5 + cyl + conical 12-deg boattail (D_B/D=0.65, L_bt/D=0.8233, L/D=10)
+        rB = 0.65 * INCH
+        l_bt = (1.0 - 0.65) * INCH / math.tan(math.radians(12.0))
+        l_cyl = 10.0 * INCH - l_bt
+        sr = 0.435 * rB if sting_ratio_override is None else sting_ratio_override * rB
+        return BodySpec(
+            name=name,
+            total_length=20.0 * INCH,
+            max_radius=1.0 * INCH,
+            nose_length=10.0 * INCH,
+            cyl_length=l_cyl,
+            boattail_length=l_bt,
+            base_radius=rB,
+            sting_radius=sr,
+            nose_type="vonkarman",
+            boattail_type="conical",
+        )
     raise ValueError(f"Unknown preset: {name}")
 
 
@@ -393,6 +475,15 @@ def generate_fine_blocks(
     # Enforce monotone non-decreasing nx across the nose tip transition [0 .. i_nose_end]
     # so diverging convex-nose rays are mathematically guaranteed never to cross!
     nx[: i_nose_end + 1] = np.maximum.accumulate(nx[: i_nose_end + 1])
+    # Blending length scale: ~0.6 * R_max (well outside boundary layer, << boattail curvature radius)
+    d_blend = 0.6 * body.max_radius
+    # On aft boattails (especially sharp conical boattails where slope != 0 at x = L),
+    # bound positive nx <= 0.5 * (L - x) / d_blend so rightward normal rays can never
+    # cross the vertical x = L base-corner gridline (guarantees dx_orth/dx >= 1 - 0.5/e > 0.81).
+    if has_bt:
+        bt_sl = slice(i_cyl_end, i_base + 1)
+        nx_cap = 0.5 * np.maximum(0.0, L - x_bot[bt_sl]) / d_blend
+        nx[bt_sl] = np.minimum(nx[bt_sl], nx_cap)
     ny = np.sqrt(np.maximum(1e-6, 1.0 - nx * nx))
 
     # 3. Outer boundary (j = N_j0): smooth well-spaced distribution on [-R_far, L + R_far]
@@ -428,9 +519,6 @@ def generate_fine_blocks(
     #    to straight farfield rays:
     X0 = np.empty((n_i0 + 1, params.n_j_main + 1), dtype=np.float64)
     Y0 = np.empty((n_i0 + 1, params.n_j_main + 1), dtype=np.float64)
-
-    # Blending length scale: ~0.6 * R_max (well outside boundary layer, << boattail curvature radius)
-    d_blend = 0.6 * body.max_radius
 
     for i in range(n_i0 + 1):
         if i < i_nose:
@@ -753,7 +841,20 @@ def verify_exact_nesting(
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Generate nested wall-resolved axisymmetric rocket quad meshes (.su2)")
-    ap.add_argument("--preset", default="rma57i09_boattail", choices=["rma57i09_boattail", "rma57i09_cyl", "rm10"])
+    ap.add_argument(
+        "--preset",
+        default="rma57i09_boattail",
+        choices=[
+            "rma57i09_boattail",
+            "rma57i09_cyl",
+            "rm10",
+            "vk_cyl_ld10",
+            "togive_cyl_ld10",
+            "cone_cyl_ld10",
+            "vk_conical_bt8",
+            "vk_conical_bt12",
+        ],
+    )
     ap.add_argument("--sting-ratio", type=float, default=None, help="Override r_sting / r_base (0.0 for open base)")
     ap.add_argument("--outdir", required=True, help="Output directory for fine/medium/coarse .su2 meshes")
     ap.add_argument("--dy-wall-fine", type=float, default=5.0e-7, help="First wall cell height on fine mesh [m]")
