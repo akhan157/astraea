@@ -253,18 +253,21 @@ $$C_{D,\text{bt}}^{\text{sub}}(M \le 0.80) = k_{\text{sub}}\,\tan\beta\,\bigl(1 
 
 ### 4.3 End-to-End Astraea Forebody Impact (`58` Matrix A Points, `M = 0.80–2.00`)
 
-Plugging **only** Surrogate 1 (component-decomposed C¹ S-curve) + Surrogate 2 (Model B boattail Ackeret law + subsonic boattail baseline) into Astraea's read-only `calibrated` forebody outputs (leaving `body_friction` and `nose_wave_fit` completely untouched):
+Plugging **only** Surrogate 1 (component-decomposed C¹ S-curve) + Surrogate 2 (Model B boattail Ackeret law) into Astraea's read-only `calibrated` forebody outputs (leaving `body_friction` and `nose_wave_fit` completely untouched):
 
-| Evaluation Slice | Current Astraea `calibrated` RMSE (`max |err|`) | With Matrix A Surrogates RMSE (`max |err|`) | Error Reduction |
-|---|---:|---:|---:|
-| **All 58 Matrix A points (`6` geometries, `M = 0.80–2.00`)** | `0.04507` (`0.13791`) | **`0.01712` (`0.04681`)** | **`−62.0%` RMSE (`−66.1%` max)** |
-| **All 30 boattail points (`Karman`, `8°`, `12°`)** | `0.05884` | **`0.01741`** | **`−70.4%` RMSE** |
-| **All 35 transonic points (`0.90 ≤ M ≤ 1.05`)** | `0.05462` | **`0.02061`** | **`−62.3%` RMSE** |
-| ↳ `vk_conical_bt8` (collegiate conical `8°` boattail) | `0.05689` (`0.09208`) | **`0.00769` (`0.01579`)** | **`−86.5%` RMSE (`7.4×` better!)** |
-| ↳ `vk_conical_bt12` (steep conical `12°` boattail) | `0.07911` (`0.13791`) | **`0.02130` (`0.04681`)** | **`−73.1%` RMSE** |
-| ↳ `cone_cyl_ld10` (conical `f_n = 3` cylinder) | `0.03148` (`0.04569`) | **`0.01068` (`0.01826`)** | **`−66.1%` RMSE** |
-| ↳ `rma57i09_boattail` (Karman curved boattail) | `0.02985` (`0.05994`) | **`0.01991` (`0.04275`)** | **`−33.3%` RMSE** |
-| ↳ `vk_cyl_ld10` & `togive_cyl_ld10` (smooth cylinders) | `0.0105` / `0.0221` | `0.0135` / `0.0228` | *(dominated by `+8–10%` flat-plate `body_friction`)* |
+- **Prototype column** includes the optional subsonic boattail baseline `k_sub` at `M <= 0.80`.
+- **Shipped production evaluator (`TransonicBoattailModel::RansMatrixA`) column** intentionally omits `k_sub` for `M <= 0.80` so that every subsonic evaluation (`M <= 0.80`) remains **bit-for-bit invariant** with `LegacyOracle` (`calibrated_oracle_parity`).
+
+| Evaluation Slice | Legacy `calibrated` RMSE (`max |err|`) | Prototype w/ `k_sub` RMSE (`max |err|`) | **Shipped `RansMatrixA` RMSE (`max |err|`)** | Shipped Error Reduction |
+|---|---:|---:|---:|---:|
+| **All 58 Matrix A points (`6` geometries, `M = 0.80–2.00`)** | `0.04507` (`0.13791`) | `0.01712` (`0.04681`) | **`0.01727` (`0.05017`)** | **`−61.7%` RMSE (`−63.6%` max)** |
+| **All 30 boattail points (`Karman`, `8°`, `12°`)** | `0.05884` (`0.13791`) | `0.01741` (`0.04681`) | **`0.01769` (`0.05017`)** | **`−69.9%` RMSE** |
+| **All 35 transonic points (`0.90 ≤ M ≤ 1.05`)** | `0.05462` (`0.13791`) | `0.02061` (`0.04681`) | **`0.02046` (`0.05017`)** | **`−62.5%` RMSE** |
+| ↳ `vk_conical_bt8` (collegiate conical `8°` boattail) | `0.05689` (`0.09208`) | `0.00769` (`0.01579`) | **`0.01381` (`0.02641`)** | **`−75.7%` RMSE (`4.1×` better)** |
+| ↳ `vk_conical_bt12` (steep conical `12°` boattail) | `0.07911` (`0.13791`) | `0.02130` (`0.04681`) | **`0.02277` (`0.05017`)** | **`−71.2%` RMSE** |
+| ↳ `cone_cyl_ld10` (conical `f_n = 3` cylinder) | `0.03148` (`0.04569`) | `0.01068` (`0.01826`) | **`0.01068` (`0.01826`)** | **`−66.1%` RMSE** |
+| ↳ `rma57i09_boattail` (Karman curved boattail) | `0.02985` (`0.05994`) | `0.01991` (`0.04275`) | **`0.01515` (`0.03342`)** | **`−49.3%` RMSE** |
+| ↳ `vk_cyl_ld10` & `togive_cyl_ld10` (smooth cylinders) | `0.01052` / `0.02213` | `0.01350` / `0.02275` | `0.01350` / `0.02275` | *(dominated by `+8–10%` flat-plate `body_friction`)* |
 
 ---
 

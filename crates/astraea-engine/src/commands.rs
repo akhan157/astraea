@@ -175,17 +175,60 @@ pub fn simulate_staged_flight(stages: Vec<FrontendStage>, options: FlightOptions
     let physics = astraea_core::six_dof::flight_physics_inputs(&core_options)?;
     let mut specs = Vec::with_capacity(stages.len());
     let mut drags = Vec::with_capacity(stages.len());
-    for st in &stages {
+    for (idx, st) in stages.iter().enumerate() {
         models::validate_nozzle_geometry(&st.vehicle, &options)?;
         let vehicle = models::prepare_flight_vehicle(&st.vehicle, &st.motor)?;
         let motor = models::to_motor(&st.motor)?;
         drags.push(models::resolve_flight_drag(&st.vehicle, &options, &physics)?);
-        let booster_recovery = st.booster_recovery.as_ref().map(|r| astraea_core::six_dof::BoosterRecovery {
+        let mut booster_recovery = st.booster_recovery.as_ref().map(|r| astraea_core::six_dof::BoosterRecovery {
             drogue: r.drogue.as_ref().map(|c| astraea_core::six_dof::Parachute { diameter: c.diameter, cd: c.cd }),
             main_chute: r.main_chute.as_ref().map(|c| astraea_core::six_dof::Parachute { diameter: c.diameter, cd: c.cd }),
             dry_mass_override: r.dry_mass_override,
             ref_diameter_override: r.ref_diameter_override,
         });
+        // Derive true booster-only reference diameter from the jettisoned booster
+        // components (parts in stage `idx` absent from stage `idx + 1`) whenever
+        // the caller did not supply an explicit override.
+        if idx + 1 < stages.len()
+            && booster_recovery.as_ref().and_then(|r| r.ref_diameter_override).is_none()
+        {
+            let upper_ids: std::collections::HashSet<&str> = stages[idx + 1]
+                .vehicle
+                .components
+                .iter()
+                .map(|c| c.id.as_str())
+                .collect();
+            let mut booster_max_d = 0.0_f64;
+            for c in &st.vehicle.components {
+                if upper_ids.contains(c.id.as_str()) {
+                    continue;
+                }
+                match c.kind.as_str() {
+                    "bodytube" => {
+                        if let Some(d) = c.outer_diameter.filter(|v| v.is_finite() && *v > 0.0) {
+                            booster_max_d = booster_max_d.max(d);
+                        }
+                    }
+                    "nosecone" => {
+                        if let Some(d) = c.base_diameter.filter(|v| v.is_finite() && *v > 0.0) {
+                            booster_max_d = booster_max_d.max(d);
+                        }
+                    }
+                    "transition" => {
+                        for d in [c.fore_diameter, c.aft_diameter].into_iter().flatten() {
+                            if d.is_finite() && d > 0.0 {
+                                booster_max_d = booster_max_d.max(d);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if booster_max_d > 0.0 {
+                let rec = booster_recovery.get_or_insert_with(Default::default);
+                rec.ref_diameter_override = Some(booster_max_d);
+            }
+        }
         specs.push(astraea_core::six_dof::StageSpec {
             vehicle,
             motor,
@@ -1550,6 +1593,111 @@ mod two_stage_and_lockout_tests {
             "booster parachute must slow touchdown ({} < {})",
             recovered_booster.landing_velocity,
             ballistic_booster.landing_velocity
+        );
+    }
+
+    #[test]
+    fn p1_7_staged_command_infers_true_booster_only_diameter_for_narrow_booster() {
+        // 0.10 m sustainer above a 0.05 m booster: inferred booster drag area is 4x smaller
+        // than using the 0.10 m attached stack diameter.
+        let sustainer: FrontendVehicle = serde_json::from_value(serde_json::json!({
+            "components": [
+                {"id":"s2-nc","name":"Sustainer Nose","type":"nosecone","materialId":"pla_3dprint",
+                 "shape":"ogive","length":0.25,"baseDiameter":0.10,"wallThickness":0.002,"isHollow":true},
+                {"id":"s2-bt","name":"Sustainer Tube","type":"bodytube",
+                 "length":0.50,"outerDiameter":0.10,"innerDiameter":0.096,
+                 "isMotorMount":true,"materialId":"cardboard"},
+                {"id":"s2-fins","name":"Sustainer Fins","type":"trapezoidfinset",
+                 "finCount":4.0,"rootChord":0.10,"tipChord":0.04,"span":0.06,
+                 "sweepLength":0.03,"thickness":0.003,"crossSection":"rounded",
+                 "axialOffset":0.38,"materialId":"plywood"},
+                {"id":"s2-chute","name":"Sustainer Chute","type":"parachute",
+                 "mass":0.05,"diameter":0.90,"cd":0.8,"axialOffset":0.10,"materialId":"cardboard"}
+            ]
+        }))
+        .unwrap();
+        let stack: FrontendVehicle = serde_json::from_value(serde_json::json!({
+            "components": [
+                {"id":"s2-nc","name":"Sustainer Nose","type":"nosecone","materialId":"pla_3dprint",
+                 "shape":"ogive","length":0.25,"baseDiameter":0.10,"wallThickness":0.002,"isHollow":true},
+                {"id":"s2-bt","name":"Sustainer Tube","type":"bodytube",
+                 "length":0.50,"outerDiameter":0.10,"innerDiameter":0.096,
+                 "isMotorMount":false,"materialId":"cardboard"},
+                {"id":"s2-fins","name":"Sustainer Fins","type":"trapezoidfinset",
+                 "finCount":4.0,"rootChord":0.10,"tipChord":0.04,"span":0.06,
+                 "sweepLength":0.03,"thickness":0.003,"crossSection":"rounded",
+                 "axialOffset":0.38,"materialId":"plywood"},
+                {"id":"s2-chute","name":"Sustainer Chute","type":"parachute",
+                 "mass":0.05,"diameter":0.90,"cd":0.8,"axialOffset":0.10,"materialId":"cardboard"},
+                {"id":"s1-bt","name":"Booster Tube","type":"bodytube",
+                 "length":0.30,"outerDiameter":0.05,"innerDiameter":0.046,
+                 "isMotorMount":true,"materialId":"cardboard"},
+                {"id":"s1-fins","name":"Booster Fins","type":"trapezoidfinset",
+                 "finCount":4.0,"rootChord":0.08,"tipChord":0.03,"span":0.05,
+                 "sweepLength":0.02,"thickness":0.003,"crossSection":"rounded",
+                 "axialOffset":0.20,"materialId":"plywood"},
+                {"id":"unburned-s2","name":"Unburned S2 Motor","type":"masscomponent",
+                 "mass":0.0248,"length":0.070,"axialOffset":-0.11,"materialId":"cardboard"}
+            ]
+        }))
+        .unwrap();
+
+        let inferred = simulate_staged_flight(
+            vec![
+                FrontendStage {
+                    vehicle: stack.clone(),
+                    motor: motor_d12("Booster D12"),
+                    ignition_delay_s: 0.0,
+                    separation_delay_s: 0.0,
+                    max_ignition_tilt_deg: None,
+                    booster_recovery: None,
+                },
+                FrontendStage {
+                    vehicle: sustainer.clone(),
+                    motor: motor_c6("Sustainer C6"),
+                    ignition_delay_s: 0.2,
+                    separation_delay_s: 0.0,
+                    max_ignition_tilt_deg: None,
+                    booster_recovery: None,
+                },
+            ],
+            base_opts(),
+        )
+        .unwrap();
+        let forced_stack_d = simulate_staged_flight(
+            vec![
+                FrontendStage {
+                    vehicle: stack,
+                    motor: motor_d12("Booster D12"),
+                    ignition_delay_s: 0.0,
+                    separation_delay_s: 0.0,
+                    max_ignition_tilt_deg: None,
+                    booster_recovery: Some(FrontendBoosterRecovery {
+                        drogue: None,
+                        main_chute: None,
+                        dry_mass_override: None,
+                        ref_diameter_override: Some(0.10),
+                    }),
+                },
+                FrontendStage {
+                    vehicle: sustainer,
+                    motor: motor_c6("Sustainer C6"),
+                    ignition_delay_s: 0.2,
+                    separation_delay_s: 0.0,
+                    max_ignition_tilt_deg: None,
+                    booster_recovery: None,
+                },
+            ],
+            base_opts(),
+        )
+        .unwrap();
+        let b_inf = inferred.booster_trajectory.as_ref().expect("inferred booster");
+        let b_stk = forced_stack_d.booster_trajectory.as_ref().expect("stack-d booster");
+        assert!(
+            b_inf.landing_velocity > b_stk.landing_velocity * 1.3,
+            "inferred 0.05 m booster must fall faster than 0.10 m stack diameter ({} vs {})",
+            b_inf.landing_velocity,
+            b_stk.landing_velocity
         );
     }
 }

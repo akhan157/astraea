@@ -81,6 +81,8 @@ pub fn evaluate(design: &Design, options: &EvalOptions) -> Result<Point, Calibra
             fin_interference_sup: None,
             fin_base: drag.fin_base,
             fin_extra: None,
+            expansion_extra: None,
+            reducer_extra: None,
             protuberance: drag.protuberance,
         };
         (drag.cd_power_off, drag.cd_power_on, drag.reynolds, Some(components))

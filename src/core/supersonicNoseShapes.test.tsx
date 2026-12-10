@@ -113,6 +113,17 @@ describe('Track 1A: LV-Haack, Power Law, and Secant Ogive geometry & aero', () =
     expect(pInf.cpFraction).toBeCloseTo(2 / 3, 4);
     expect(pMid.cpFraction).toBeGreaterThan(p1.cpFraction);
     expect(pMid.cpFraction).toBeLessThan(pInf.cpFraction);
+
+    // P0-3: extreme finite k = 1e160 must not overflow rho^2 into NaN.
+    const rHuge = secantOgiveRadius(L, R, 1e160, 0.15);
+    expect(Number.isFinite(rHuge)).toBe(true);
+    expect(rHuge).toBeCloseTo(0.025, 12);
+    const pHuge = secantOgiveProperties(L, R, 1e160);
+    expect(Number.isFinite(pHuge.volume)).toBe(true);
+    expect(Number.isFinite(pHuge.wettedArea)).toBe(true);
+    expect(Number.isFinite(pHuge.cpFraction)).toBe(true);
+    expect(pHuge.cpFraction).toBeCloseTo(2 / 3, 12);
+    expect(pHuge.solidCgFrac).toBeCloseTo(0.75, 12);
   });
 
   it('computes mass, CP, wave drag, 3D mesh, and STEP export for LV-Haack, PowerLaw, and SecantOgive', () => {

@@ -527,4 +527,49 @@ describe('Astraea 1.1 collegiate .ork import & calibrated-adapter hardening (B7-
     const { vehicle: otis } = await parseOrkFileWithReport(await orkBytes(otisXml));
     expect(otis.surfaceFinish).toBe('Polished');
   });
+
+  it('fails closed when a <parallelstage> contains a motor mount (Opus P1-3)', async () => {
+    const strapOnXml = wrapDoc(`
+      <nosecone><name>Nose</name><shape>ogive</shape><length>0.30</length><aftradius>0.05</aftradius><thickness>0.002</thickness></nosecone>
+      <bodytube><name>Core</name><length>1.00</length><radius>0.05</radius><thickness>0.002</thickness><subcomponents>
+        <parallelstage><name>Strap-on Boosters</name><instancecount>2</instancecount><subcomponents>
+          <nosecone><name>Side Nose</name><shape>conical</shape><length>0.10</length><aftradius>0.02</aftradius><thickness>0.001</thickness></nosecone>
+          <bodytube><name>Side Tube</name><length>0.40</length><radius>0.02</radius><thickness>0.001</thickness>
+            <motormount><ignitionevent>automatic</ignitionevent><ignitiondelay>0</ignitiondelay></motormount>
+          </bodytube>
+        </subcomponents></parallelstage>
+      </subcomponents></bodytube>
+    `);
+    await expect(parseOrkFileWithReport(await orkBytes(strapOnXml))).rejects.toThrow(
+      /parallel-stage.*motor mounts are not supported/i,
+    );
+
+    const nestedInnerMountXml = wrapDoc(`
+      <nosecone><name>Nose</name><shape>ogive</shape><length>0.30</length><aftradius>0.05</aftradius><thickness>0.002</thickness></nosecone>
+      <bodytube><name>Core</name><length>1.00</length><radius>0.05</radius><thickness>0.002</thickness><subcomponents>
+        <parallelstage><name>Pod Booster</name><instancecount>2</instancecount><subcomponents>
+          <bodytube><name>Side Tube</name><length>0.40</length><radius>0.02</radius><thickness>0.001</thickness><subcomponents>
+            <innertube><name>MMT</name><outerradius>0.015</outerradius><thickness>0.001</thickness><length>0.2</length><motormount/></innertube>
+          </subcomponents></bodytube>
+        </subcomponents></parallelstage>
+      </subcomponents></bodytube>
+    `);
+    await expect(parseOrkFileWithReport(await orkBytes(nestedInnerMountXml))).rejects.toThrow(
+      /parallel-stage.*motor mounts are not supported/i,
+    );
+  });
+
+  it('parses curved <shape> on OpenRocket <transition> elements (GPT P1-2)', async () => {
+    const curvedBtXml = wrapDoc(`
+      <nosecone><name>Nose</name><shape>haack</shape><length>0.254</length><aftradius>0.0254</aftradius><thickness>0.002</thickness></nosecone>
+      <bodytube><name>Tube</name><length>0.1524</length><radius>0.0254</radius><thickness>0.002</thickness></bodytube>
+      <transition><name>Karman Boattail</name><shape>haack</shape><length>0.1016</length><foreradius>0.0254</foreradius><aftradius>0.014605</aftradius><thickness>0.002</thickness></transition>
+    `);
+    const { vehicle } = await parseOrkFileWithReport(await orkBytes(curvedBtXml));
+    const bt = vehicle.components.find((c) => c.type === 'transition');
+    expect(bt?.type).toBe('transition');
+    if (bt?.type === 'transition') {
+      expect(bt.shape).toBe('haack');
+    }
+  });
 });

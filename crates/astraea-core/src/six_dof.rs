@@ -1116,9 +1116,9 @@ pub fn clamp_rail_base_contact(pos: &mut Vec3, vel: &mut Vec3, rail: &Vec3) {
 
 fn atmosphere_at(altitude: f64) -> (f64, f64) {
     // Returns (density kg/m^3, speedOfSound m/s) from the 7-layer US Standard
-    // Atmosphere 1976 (0–84.852 km geopotential / ~86 km geometric). Below 11 km
-    // this evaluates the exact pre-existing troposphere formula bit-for-bit.
-    let air = crate::calibrated::atmosphere::us76_geopotential(altitude);
+    // Atmosphere 1976 (0–86 km geometric / 84.852 km geopotential), converting
+    // geometric altitude z to geopotential H = R_e * z / (R_e + z).
+    let air = crate::calibrated::atmosphere::us76_geometric(altitude);
     (air.density_kg_m3, air.speed_of_sound_mps)
 }
 
@@ -1586,6 +1586,20 @@ impl Vehicle {
         self.ref_diameter / 2.0
     }
 
+    /// Maximum Mach covered by this vehicle's drag table (`powered` or `coasting`).
+    /// Standard 25-station tables cover `[0, 4.0]` at 1/6 Mach spacing;
+    /// standard 37-station tables cover `[0, 6.0]` at 1/6 Mach spacing;
+    /// any other table of length `n >= 2` uses the same explicit 1/6 Mach spacing
+    /// `(n - 1) / 6.0` (never stretching a non-standard length across `[0, 4.0]`).
+    pub fn drag_table_max_mach(&self, powered: bool) -> f64 {
+        let n = if powered { self.aero_powered_cd.len() } else { self.aero_coasting_cd.len() };
+        match n {
+            0 | 1 | LEGACY_DRAG_TABLE_STATIONS => LEGACY_DRAG_TABLE_MAX_MACH,
+            DRAG_TABLE_STATIONS => DRAG_TABLE_MAX_MACH,
+            _ => (n - 1) as f64 / 6.0,
+        }
+    }
+
     /// Normal-force law and boattail-policy identity for run metadata.
     ///
     /// The historical assembly id (`flight-signed-normal-plus-wind-drag-v1`)
@@ -1663,23 +1677,17 @@ fn aero_at_mach(mach: f64, powered: bool, vehicle: &Vehicle) -> f64 {
     if n == 1 || mach <= 0.0 {
         return cds[0];
     }
-    let (mach_max, pos) = if n == DRAG_TABLE_STATIONS {
-        // Exact 1/6 Mach spacing over [0, 6.0]: computing `mach / 4.0 * 24.0`
-        // keeps every M <= 4.0 lookup bit-for-bit identical to the 25-station
-        // [0, 4.0] grid while mapping [0, 6.0] cleanly onto [0, 36.0].
-        (
-            DRAG_TABLE_MAX_MACH,
-            mach / LEGACY_DRAG_TABLE_MAX_MACH * (LEGACY_DRAG_TABLE_STATIONS - 1) as f64,
-        )
-    } else {
-        (
-            LEGACY_DRAG_TABLE_MAX_MACH,
-            mach / LEGACY_DRAG_TABLE_MAX_MACH * (n - 1) as f64,
-        )
-    };
+    // Exact 1/6 Mach spacing for all supported grids:
+    // - 25 stations -> [0, 4.0] (legacy)
+    // - 37 stations -> [0, 6.0] (extended)
+    // - any other n >= 2 -> [0, (n - 1) / 6.0] without warping the Mach axis.
+    // Computing `mach / 4.0 * 24.0` keeps every M <= 4.0 lookup bit-for-bit
+    // identical to the legacy 25-station [0, 4.0] grid.
+    let mach_max = vehicle.drag_table_max_mach(powered);
     if mach >= mach_max {
         return cds[n - 1];
     }
+    let pos = mach / LEGACY_DRAG_TABLE_MAX_MACH * (LEGACY_DRAG_TABLE_STATIONS - 1) as f64;
     let i = (pos.floor() as usize).min(n - 2);
     let f = pos - i as f64;
     cds[i] + f * (cds[i + 1] - cds[i])
@@ -2176,9 +2184,10 @@ impl DiagnosticTerms {
 }
 
 /// US Standard Atmosphere 1976 pressure only (Pa), unified with the 7-layer
-/// fallback atmosphere. Used by the R41 back-pressure term and the anchored column.
+/// geometric-altitude fallback atmosphere. Used by the R41 back-pressure term
+/// and the anchored column.
 fn isa_pressure_at(altitude: f64) -> f64 {
-    crate::calibrated::atmosphere::us76_geopotential(altitude).pressure_pa
+    crate::calibrated::atmosphere::us76_geometric(altitude).pressure_pa
 }
 
 /// `(density kg/m3, speed of sound m/s, pressure Pa)` of the site-anchored
@@ -2801,9 +2810,11 @@ fn compute_flight_loads_with_terms(
     let aero_negligible = !recovery
         && q_inf * vehicle.ref_area() * (cna_slope.abs() + cd.abs()) < AERO_NEGLIGIBLE_WEIGHT_FRACTION * mass * G0;
     let envelope_incidence = if aero_negligible { 0.0 } else { incidence_for_validity };
-    // Evaluation ceiling is Mach 6.0 (matching the extended drag tables); empirical
+    // Evaluation ceiling follows the actual drag table's max Mach (4.0 for
+    // legacy 25-station tables, 6.0 for 37-station tables); empirical
     // flight-validated accuracy is only demonstrated across the corpus up to M <= 3.11.
-    let envelope: StageValidity = if mach > DRAG_TABLE_MAX_MACH || envelope_incidence > 30.0 {
+    let mach_ceiling = vehicle.drag_table_max_mach(powered);
+    let envelope: StageValidity = if mach > mach_ceiling || envelope_incidence > 30.0 {
         StageValidity::Unsupported
     } else if envelope_incidence > 15.0 {
         StageValidity::Extrapolated
@@ -3290,7 +3301,7 @@ fn propagate_booster_trajectory(
     let drag_cd_scale = options.drag_cd_scale.unwrap_or(1.0);
     let terms = physics.terms.as_ref();
 
-    let accel = |p: Vec3, v: Vec3, apogee_reached: bool, drogue_open: bool, main_open: bool| -> Vec3 {
+    let flow_drag = |p: Vec3, v: Vec3, apogee_reached: bool, drogue_open: bool, main_open: bool| -> (Vec3, Vec3, f64) {
         let z_agl = p.z.max(0.0);
         let alt_asl = launch_alt_asl + z_agl;
         let (rho, sos) = match active_air_at(terms, alt_asl) {
@@ -3323,13 +3334,22 @@ fn propagate_booster_trajectory(
             // Descending unrecovered booster tumbles with higher effective drag.
             (a_ref, 1.1 * drag_cd_scale)
         };
-        let k = -0.5 * rho * speed * eff_area * cd / booster_mass;
+        let k_drag = 0.5 * rho * eff_area * cd / booster_mass;
+        (wind, v_rel, k_drag)
+    };
+
+    let accel = |p: Vec3, v: Vec3, apogee_reached: bool, drogue_open: bool, main_open: bool| -> Vec3 {
+        let (_, v_rel, k_drag) = flow_drag(p, v, apogee_reached, drogue_open, main_open);
+        let speed = (v_rel.x * v_rel.x + v_rel.y * v_rel.y + v_rel.z * v_rel.z).sqrt();
+        let k = -k_drag * speed;
         Vec3 {
             x: k * v_rel.x,
             y: k * v_rel.y,
             z: k * v_rel.z - G0,
         }
     };
+
+    let is_vec_finite = |v: Vec3| v.x.is_finite() && v.y.is_finite() && v.z.is_finite();
 
     let mut t = t_sep;
     let mut pos = pos_sep;
@@ -3340,6 +3360,7 @@ fn propagate_booster_trajectory(
     let mut drogue_open = apogee_reached && drogue.is_some();
     let mut main_open = apogee_reached && main_chute.is_some() && pos.z <= main_deploy_alt;
     let mut terminated = pos.z <= 0.0;
+    let mut numeric_fault = !(is_vec_finite(pos) && is_vec_finite(vel) && t.is_finite());
 
     let speed_of = |v: Vec3| (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
     let mut raw: Vec<BoosterPoint> = Vec::with_capacity(512);
@@ -3352,77 +3373,126 @@ fn propagate_booster_trajectory(
     });
 
     let dt = 0.05_f64;
+    const MIN_SUB_DT: f64 = 1e-5;
     let max_t = t_sep + 3600.0;
     let mut apogee_idx = 0usize;
 
-    while !terminated && t < max_t {
-        let h = dt.min(max_t - t);
-        let k1_v = accel(pos, vel, apogee_reached, drogue_open, main_open);
-        let k1_p = vel;
+    while !terminated && !numeric_fault && t < max_t {
+        let mut rem = dt.min(max_t - t);
+        let mut touched_here = false;
+        while rem > 1e-12 && !terminated && !numeric_fault {
+            let (wind, v_rel, k_drag) = flow_drag(pos, vel, apogee_reached, drogue_open, main_open);
+            let speed = speed_of(v_rel);
+            let drag_rate = k_drag * speed;
+            let tau_drag = if drag_rate > 1e-12 { 1.0 / drag_rate } else { f64::INFINITY };
+            let h = rem.min((0.1 * tau_drag).max(MIN_SUB_DT));
 
-        let p2 = Vec3 { x: pos.x + 0.5 * h * k1_p.x, y: pos.y + 0.5 * h * k1_p.y, z: pos.z + 0.5 * h * k1_p.z };
-        let v2 = Vec3 { x: vel.x + 0.5 * h * k1_v.x, y: vel.y + 0.5 * h * k1_v.y, z: vel.z + 0.5 * h * k1_v.z };
-        let k2_v = accel(p2, v2, apogee_reached, drogue_open, main_open);
-        let k2_p = v2;
+            let (next_pos, next_vel) = if h * drag_rate > 0.2 {
+                // Stiff quadratic-drag regime (e.g. lightweight booster opening a large chute
+                // at high speed): exact implicit-Euler quadratic-drag update
+                // `v_rel_next * (1 + h * k_drag * |v_rel_next|) = v_rel + h * g`
+                // is unconditionally stable, cancellation-free, and exact at terminal velocity.
+                let w = Vec3 {
+                    x: v_rel.x,
+                    y: v_rel.y,
+                    z: v_rel.z - h * G0,
+                };
+                let w_mag = speed_of(w);
+                let disc = (1.0 + 4.0 * h * k_drag * w_mag).max(1.0).sqrt();
+                let scale = 2.0 / (1.0 + disc);
+                let v_rel_next = Vec3 { x: w.x * scale, y: w.y * scale, z: w.z * scale };
+                let nv = Vec3 {
+                    x: wind.x + v_rel_next.x,
+                    y: wind.y + v_rel_next.y,
+                    z: wind.z + v_rel_next.z,
+                };
+                let np = Vec3 {
+                    x: pos.x + 0.5 * h * (vel.x + nv.x),
+                    y: pos.y + 0.5 * h * (vel.y + nv.y),
+                    z: pos.z + 0.5 * h * (vel.z + nv.z),
+                };
+                (np, nv)
+            } else {
+                let k1_v = accel(pos, vel, apogee_reached, drogue_open, main_open);
+                let k1_p = vel;
 
-        let p3 = Vec3 { x: pos.x + 0.5 * h * k2_p.x, y: pos.y + 0.5 * h * k2_p.y, z: pos.z + 0.5 * h * k2_p.z };
-        let v3 = Vec3 { x: vel.x + 0.5 * h * k2_v.x, y: vel.y + 0.5 * h * k2_v.y, z: vel.z + 0.5 * h * k2_v.z };
-        let k3_v = accel(p3, v3, apogee_reached, drogue_open, main_open);
-        let k3_p = v3;
+                let p2 = Vec3 { x: pos.x + 0.5 * h * k1_p.x, y: pos.y + 0.5 * h * k1_p.y, z: pos.z + 0.5 * h * k1_p.z };
+                let v2 = Vec3 { x: vel.x + 0.5 * h * k1_v.x, y: vel.y + 0.5 * h * k1_v.y, z: vel.z + 0.5 * h * k1_v.z };
+                let k2_v = accel(p2, v2, apogee_reached, drogue_open, main_open);
+                let k2_p = v2;
 
-        let p4 = Vec3 { x: pos.x + h * k3_p.x, y: pos.y + h * k3_p.y, z: pos.z + h * k3_p.z };
-        let v4 = Vec3 { x: vel.x + h * k3_v.x, y: vel.y + h * k3_v.y, z: vel.z + h * k3_v.z };
-        let k4_v = accel(p4, v4, apogee_reached, drogue_open, main_open);
-        let k4_p = v4;
+                let p3 = Vec3 { x: pos.x + 0.5 * h * k2_p.x, y: pos.y + 0.5 * h * k2_p.y, z: pos.z + 0.5 * h * k2_p.z };
+                let v3 = Vec3 { x: vel.x + 0.5 * h * k2_v.x, y: vel.y + 0.5 * h * k2_v.y, z: vel.z + 0.5 * h * k2_v.z };
+                let k3_v = accel(p3, v3, apogee_reached, drogue_open, main_open);
+                let k3_p = v3;
 
-        let next_pos = Vec3 {
-            x: pos.x + (h / 6.0) * (k1_p.x + 2.0 * k2_p.x + 2.0 * k3_p.x + k4_p.x),
-            y: pos.y + (h / 6.0) * (k1_p.y + 2.0 * k2_p.y + 2.0 * k3_p.y + k4_p.y),
-            z: pos.z + (h / 6.0) * (k1_p.z + 2.0 * k2_p.z + 2.0 * k3_p.z + k4_p.z),
-        };
-        let next_vel = Vec3 {
-            x: vel.x + (h / 6.0) * (k1_v.x + 2.0 * k2_v.x + 2.0 * k3_v.x + k4_v.x),
-            y: vel.y + (h / 6.0) * (k1_v.y + 2.0 * k2_v.y + 2.0 * k3_v.y + k4_v.y),
-            z: vel.z + (h / 6.0) * (k1_v.z + 2.0 * k2_v.z + 2.0 * k3_v.z + k4_v.z),
-        };
+                let p4 = Vec3 { x: pos.x + h * k3_p.x, y: pos.y + h * k3_p.y, z: pos.z + h * k3_p.z };
+                let v4 = Vec3 { x: vel.x + h * k3_v.x, y: vel.y + h * k3_v.y, z: vel.z + h * k3_v.z };
+                let k4_v = accel(p4, v4, apogee_reached, drogue_open, main_open);
+                let k4_p = v4;
 
-        if next_pos.z <= 0.0 {
-            let denom = pos.z - next_pos.z;
-            let frac = if denom > 1e-12 { (pos.z / denom).clamp(0.0, 1.0) } else { 1.0 };
-            t += frac * h;
-            pos = Vec3 {
-                x: pos.x + frac * (next_pos.x - pos.x),
-                y: pos.y + frac * (next_pos.y - pos.y),
-                z: 0.0,
+                let np = Vec3 {
+                    x: pos.x + (h / 6.0) * (k1_p.x + 2.0 * k2_p.x + 2.0 * k3_p.x + k4_p.x),
+                    y: pos.y + (h / 6.0) * (k1_p.y + 2.0 * k2_p.y + 2.0 * k3_p.y + k4_p.y),
+                    z: pos.z + (h / 6.0) * (k1_p.z + 2.0 * k2_p.z + 2.0 * k3_p.z + k4_p.z),
+                };
+                let nv = Vec3 {
+                    x: vel.x + (h / 6.0) * (k1_v.x + 2.0 * k2_v.x + 2.0 * k3_v.x + k4_v.x),
+                    y: vel.y + (h / 6.0) * (k1_v.y + 2.0 * k2_v.y + 2.0 * k3_v.y + k4_v.y),
+                    z: vel.z + (h / 6.0) * (k1_v.z + 2.0 * k2_v.z + 2.0 * k3_v.z + k4_v.z),
+                };
+                (np, nv)
             };
-            vel = Vec3 {
-                x: vel.x + frac * (next_vel.x - vel.x),
-                y: vel.y + frac * (next_vel.y - vel.y),
-                z: vel.z + frac * (next_vel.z - vel.z),
-            };
-            terminated = true;
-            raw.push(BoosterPoint { time: t, x: pos.x, y: pos.y, altitude: 0.0, speed: speed_of(vel) });
-            break;
-        }
 
-        t += h;
-        pos = next_pos;
-        vel = next_vel;
-        if pos.z > apogee_alt {
-            apogee_alt = pos.z;
-            apogee_time = t;
-            apogee_idx = raw.len();
-        }
-        if !apogee_reached && vel.z <= 0.0 {
-            apogee_reached = true;
-            if drogue.is_some() {
-                drogue_open = true;
+            if !is_vec_finite(next_pos) || !is_vec_finite(next_vel) {
+                // Guard cleanly: non-finite states must never fabricate a fake ground impact.
+                numeric_fault = true;
+                terminated = false;
+                break;
+            }
+
+            if next_pos.z <= 0.0 {
+                let denom = pos.z - next_pos.z;
+                let frac = if denom > 1e-12 { (pos.z / denom).clamp(0.0, 1.0) } else { 1.0 };
+                t += frac * h;
+                pos = Vec3 {
+                    x: pos.x + frac * (next_pos.x - pos.x),
+                    y: pos.y + frac * (next_pos.y - pos.y),
+                    z: 0.0,
+                };
+                vel = Vec3 {
+                    x: vel.x + frac * (next_vel.x - vel.x),
+                    y: vel.y + frac * (next_vel.y - vel.y),
+                    z: vel.z + frac * (next_vel.z - vel.z),
+                };
+                terminated = true;
+                touched_here = true;
+                raw.push(BoosterPoint { time: t, x: pos.x, y: pos.y, altitude: 0.0, speed: speed_of(vel) });
+                break;
+            }
+
+            t += h;
+            rem -= h;
+            pos = next_pos;
+            vel = next_vel;
+            if pos.z > apogee_alt {
+                apogee_alt = pos.z;
+                apogee_time = t;
+                apogee_idx = raw.len();
+            }
+            if !apogee_reached && vel.z <= 0.0 {
+                apogee_reached = true;
+                if drogue.is_some() {
+                    drogue_open = true;
+                }
+            }
+            if apogee_reached && !main_open && main_chute.is_some() && pos.z <= main_deploy_alt {
+                main_open = true;
             }
         }
-        if apogee_reached && !main_open && main_chute.is_some() && pos.z <= main_deploy_alt {
-            main_open = true;
+        if !touched_here && !numeric_fault {
+            raw.push(BoosterPoint { time: t, x: pos.x, y: pos.y, altitude: pos.z, speed: speed_of(vel) });
         }
-        raw.push(BoosterPoint { time: t, x: pos.x, y: pos.y, altitude: pos.z, speed: speed_of(vel) });
     }
 
     // Decimate to <= 200 evenly spaced points while keeping separation, apogee, and impact.
@@ -3474,9 +3544,9 @@ pub fn simulate_staged_flight(stages: &[StageSpec], options: &SixDofOptions) -> 
             return Err(format!("simulateStagedFlight: stage {k} delays must be finite and non-negative"));
         }
         if let Some(limit) = s.max_ignition_tilt_deg {
-            if !limit.is_finite() || !(0.0..=180.0).contains(&limit) {
+            if !limit.is_finite() || !(0.0..=90.0).contains(&limit) {
                 return Err(format!(
-                    "simulateStagedFlight: stage {k} maxIgnitionTiltDeg must be finite and in [0, 180] (got {limit})"
+                    "simulateStagedFlight: stage {k} maxIgnitionTiltDeg must be finite and in [0, 90] (got {limit})"
                 ));
             }
         }
@@ -3485,10 +3555,25 @@ pub fn simulate_staged_flight(stages: &[StageSpec], options: &SixDofOptions) -> 
         return simulate_flight(&stages[0].vehicle, &stages[0].motor, options);
     }
     let tl = stage_timeline(stages);
-    let last = stages.last().unwrap();
     let physics = flight_physics_inputs(options)?;
     let terms = physics.terms.as_ref();
-    let active = |t: f64| -> usize { tl.iter().rposition(|w| t >= w.0).unwrap_or(0) };
+    // Active stage at time `t` given the lockout vector: a locked-out stage
+    // never burns and never separates downstream upper stages, so stage `k`
+    // can only become active if every preceding stage `0..k` was not locked out.
+    let active_for = |t: f64, locked: &[bool]| -> usize {
+        let mut st = 0usize;
+        for k in 1..stages.len() {
+            if locked[k - 1] {
+                break;
+            }
+            if t >= tl[k].0 {
+                st = k;
+            } else {
+                break;
+            }
+        }
+        st
+    };
 
     // Pre-clone coasting-drag-only vehicle variants for any stage that may be
     // locked out (so an unignited upper stage uses coasting drag, not powered).
@@ -3518,8 +3603,12 @@ pub fn simulate_staged_flight(stages: &[StageSpec], options: &SixDofOptions) -> 
             };
             let t_ign = tl[k].1;
             let probe_timeline = build_staged_timeline_motor(stages, &tl, &locked_out);
+            let probe_driver_idx = locked_out
+                .iter()
+                .position(|&b| b)
+                .unwrap_or(stages.len() - 1);
             let probe_eval = |context: LoadContext, state: &RigidState| {
-                let st_idx = active(context.time);
+                let st_idx = active_for(context.time, &locked_out);
                 let s = &stages[st_idx];
                 let (t_local, veh) = if locked_out[st_idx] {
                     (-1.0, &inert_vehicles[st_idx])
@@ -3534,7 +3623,7 @@ pub fn simulate_staged_flight(stages: &[StageSpec], options: &SixDofOptions) -> 
                     terms,
                 ).map(|fl| fl.into_driver(false))
             };
-            let probe = simulate_driver(&last.vehicle, &probe_timeline, &probe_opts, &probe_eval, Some(t_ign), false, None)?;
+            let probe = simulate_driver(&stages[probe_driver_idx].vehicle, &probe_timeline, &probe_opts, &probe_eval, Some(t_ign), false, None)?;
             if probe.touched_down {
                 for flag in &mut locked_out[k..] {
                     *flag = true;
@@ -3560,21 +3649,52 @@ pub fn simulate_staged_flight(stages: &[StageSpec], options: &SixDofOptions) -> 
     }
 
     let timeline = build_staged_timeline_motor(stages, &tl, &locked_out);
+    // Final active stage for recovery-chute event flags: the first locked-out
+    // stage (which coasts inert to recovery without separating further) or the
+    // top-most sustainer when no stage is locked out.
+    let final_stage_idx = locked_out
+        .iter()
+        .position(|&b| b)
+        .unwrap_or(stages.len() - 1);
     let t_sep = if stages.len() >= 2 && tl[0].3.is_finite() { Some(tl[0].3) } else { None };
     let sep_before: std::cell::Cell<Option<(f64, RigidState)>> = std::cell::Cell::new(None);
     let sep_after: std::cell::Cell<Option<(f64, RigidState)>> = std::cell::Cell::new(None);
 
+    // Track committed kinematics brackets for every scheduled stage event time
+    // directly from the driver so events stay finite even when telemetry is off.
+    let mut tracked_times: Vec<f64> = Vec::new();
+    for (k, w) in tl.iter().enumerate() {
+        if k > 0 && locked_out[k - 1] {
+            break;
+        }
+        if k > 0 && w.0.is_finite() {
+            tracked_times.push(w.0);
+        }
+        if (k > 0 || w.1 > 0.0) && w.1.is_finite() {
+            tracked_times.push(w.1);
+        }
+    }
+    let event_brackets: std::cell::RefCell<Vec<(f64, Option<(f64, RigidState)>, Option<(f64, RigidState)>)>> =
+        std::cell::RefCell::new(tracked_times.into_iter().map(|te| (te, None, None)).collect());
+
     let evaluator = |context: LoadContext, state: &RigidState| {
-        if let Some(ts) = t_sep {
-            if context.phase == LoadPhase::MacroSample {
+        if matches!(context.phase, LoadPhase::MacroSample | LoadPhase::TouchdownSample) {
+            if let Some(ts) = t_sep {
                 if context.time <= ts {
                     sep_before.set(Some((context.time, *state)));
                 } else if sep_after.get().is_none() {
                     sep_after.set(Some((context.time, *state)));
                 }
             }
+            for entry in event_brackets.borrow_mut().iter_mut() {
+                if context.time <= entry.0 {
+                    entry.1 = Some((context.time, *state));
+                } else if entry.2.is_none() {
+                    entry.2 = Some((context.time, *state));
+                }
+            }
         }
-        let k = active(context.time);
+        let k = active_for(context.time, &locked_out);
         let s = &stages[k];
         let (t_local, veh) = if locked_out[k] {
             (-1.0, &inert_vehicles[k])
@@ -3590,26 +3710,89 @@ pub fn simulate_staged_flight(stages: &[StageSpec], options: &SixDofOptions) -> 
         ).map(|fl| fl.into_driver(options.record_moment_arm_history
             && context.phase == LoadPhase::MacroSample))
     };
-    let mut result = simulate_driver(&last.vehicle, &timeline, options, &evaluator, None, false, None)?.result;
-    // Name the stage events on the result's own clock.
+    let outcome = simulate_driver(
+        &stages[final_stage_idx].vehicle,
+        &timeline,
+        options,
+        &evaluator,
+        None,
+        false,
+        None,
+    )?;
+    let flight_end_t = outcome.final_time;
+    let touched_down = outcome.touched_down;
+    let mut result = outcome.result;
+    // Name only committed in-flight stage events on the result's own clock.
+    // Never emit separations or ignitions at/after touchdown, and never emit
+    // downstream stage events after a locked-out stage.
+    let brackets_snap = event_brackets.into_inner();
     let at = |t: f64| -> (f64, f64) {
         let tel = &result.telemetry;
-        match tel.iter().position(|p| p.time >= t) {
-            Some(0) | None => (f64::NAN, f64::NAN),
-            Some(i) => {
+        if let Some(i) = tel.iter().position(|p| p.time >= t) {
+            if i > 0 {
                 let (a, b) = (&tel[i - 1], &tel[i]);
-                let u = (t - a.time) / (b.time - a.time);
-                (a.altitude + (b.altitude - a.altitude) * u, a.speed + (b.speed - a.speed) * u)
+                let dt_seg = b.time - a.time;
+                if dt_seg > 1e-12 {
+                    let u = ((t - a.time) / dt_seg).clamp(0.0, 1.0);
+                    return (
+                        a.altitude + (b.altitude - a.altitude) * u,
+                        a.speed + (b.speed - a.speed) * u,
+                    );
+                }
+                return (a.altitude, a.speed);
+            } else if (tel[0].time - t).abs() <= 1e-9 {
+                return (tel[0].altitude, tel[0].speed);
             }
+        }
+        // Fallback to exact driver-committed brackets (e.g. when record_telemetry is false).
+        if let Some((_, b0, b1)) = brackets_snap.iter().find(|(te, _, _)| (*te - t).abs() <= 1e-12) {
+            match (*b0, *b1) {
+                (Some((t0, s0)), Some((t1, s1))) if t1 > t0 + 1e-12 => {
+                    let u = ((t - t0) / (t1 - t0)).clamp(0.0, 1.0);
+                    let z = (s0.r.z + u * (s1.r.z - s0.r.z)).max(0.0);
+                    let v0 = s0.v.norm();
+                    let v1 = s1.v.norm();
+                    return (z, v0 + u * (v1 - v0));
+                }
+                (Some((_, s0)), _) => return (s0.r.z.max(0.0), s0.v.norm()),
+                (None, Some((_, s1))) => return (s1.r.z.max(0.0), s1.v.norm()),
+                (None, None) => {}
+            }
+        }
+        (0.0, 0.0)
+    };
+    let in_flight_at = |t_ev: f64| -> bool {
+        if !t_ev.is_finite() {
+            return false;
+        }
+        if touched_down {
+            t_ev < flight_end_t
+        } else {
+            t_ev <= flight_end_t
         }
     };
     let mut extra = Vec::new();
     for (k, w) in tl.iter().enumerate() {
+        if k > 0 && locked_out[k - 1] {
+            break;
+        }
         if k > 0 {
+            if !in_flight_at(w.0) {
+                break;
+            }
             let (h, v) = at(w.0);
-            extra.push(SimEvent { time: w.0, name: format!("Stage {k} separation"), altitude: h, velocity: v, description: format!("stage {k} jettisoned; stage {} active", k + 1) });
+            extra.push(SimEvent {
+                time: w.0,
+                name: format!("Stage {k} separation"),
+                altitude: h,
+                velocity: v,
+                description: format!("stage {k} jettisoned; stage {} active", k + 1),
+            });
         }
         if k > 0 || w.1 > 0.0 {
+            if !in_flight_at(w.1) {
+                break;
+            }
             let (h, v) = at(w.1);
             if locked_out[k] {
                 let desc = lockout_reason
@@ -3622,8 +3805,16 @@ pub fn simulate_staged_flight(stages: &[StageSpec], options: &SixDofOptions) -> 
                     velocity: v,
                     description: desc,
                 });
+                // Locked-out stage never burns and never separates downstream stages.
+                break;
             } else {
-                extra.push(SimEvent { time: w.1, name: format!("Stage {} ignition", k + 1), altitude: h, velocity: v, description: stages[k].motor.designation.clone() });
+                extra.push(SimEvent {
+                    time: w.1,
+                    name: format!("Stage {} ignition", k + 1),
+                    altitude: h,
+                    velocity: v,
+                    description: stages[k].motor.designation.clone(),
+                });
             }
         }
     }
@@ -3635,30 +3826,34 @@ pub fn simulate_staged_flight(stages: &[StageSpec], options: &SixDofOptions) -> 
     result.lockout_reason = lockout_reason;
 
     if let Some(ts) = t_sep {
-        let sep_kin = match (sep_before.get(), sep_after.get()) {
-            (Some((t0, s0)), Some((t1, s1))) if t1 > t0 + 1e-12 => {
-                let u = ((ts - t0) / (t1 - t0)).clamp(0.0, 1.0);
-                let pos = Vec3 {
-                    x: s0.r.x + u * (s1.r.x - s0.r.x),
-                    y: s0.r.y + u * (s1.r.y - s0.r.y),
-                    z: s0.r.z + u * (s1.r.z - s0.r.z),
-                };
-                let vel = Vec3 {
-                    x: s0.v.x + u * (s1.v.x - s0.v.x),
-                    y: s0.v.y + u * (s1.v.y - s0.v.y),
-                    z: s0.v.z + u * (s1.v.z - s0.v.z),
-                };
-                Some((pos, vel))
-            }
-            (Some((_, s0)), _) => Some((s0.r, s0.v)),
-            (None, Some((_, s1))) => Some((s1.r, s1.v)),
-            (None, None) => None,
-        };
-        if let Some((pos_sep, vel_sep)) = sep_kin {
-            if pos_sep.z > 0.0 {
-                result.booster_trajectory = Some(propagate_booster_trajectory(
-                    ts, pos_sep, vel_sep, &stages[0], &stages[1], options, &physics,
-                ));
+        // Require an actual committed in-flight separation strictly before
+        // touchdown and properly bracketed by driver samples.
+        let sep_committed = in_flight_at(ts);
+        if sep_committed {
+            let sep_kin = match (sep_before.get(), sep_after.get()) {
+                (Some((t0, s0)), Some((t1, s1))) if t1 > t0 + 1e-12 && t0 <= ts && ts <= t1 => {
+                    let u = ((ts - t0) / (t1 - t0)).clamp(0.0, 1.0);
+                    let pos = Vec3 {
+                        x: s0.r.x + u * (s1.r.x - s0.r.x),
+                        y: s0.r.y + u * (s1.r.y - s0.r.y),
+                        z: s0.r.z + u * (s1.r.z - s0.r.z),
+                    };
+                    let vel = Vec3 {
+                        x: s0.v.x + u * (s1.v.x - s0.v.x),
+                        y: s0.v.y + u * (s1.v.y - s0.v.y),
+                        z: s0.v.z + u * (s1.v.z - s0.v.z),
+                    };
+                    Some((pos, vel))
+                }
+                (Some((t0, s0)), _) if (t0 - ts).abs() <= 1e-9 => Some((s0.r, s0.v)),
+                _ => None,
+            };
+            if let Some((pos_sep, vel_sep)) = sep_kin {
+                if pos_sep.z > 0.0 {
+                    result.booster_trajectory = Some(propagate_booster_trajectory(
+                        ts, pos_sep, vel_sep, &stages[0], &stages[1], options, &physics,
+                    ));
+                }
             }
         }
     }
@@ -6827,8 +7022,8 @@ mod wind_profile_tests {
         v.aero_coasting_cd = (0..DRAG_TABLE_STATIONS).map(|i| 0.55 - 0.004 * i as f64).collect();
         let m = estes_c6_motor();
 
-        // Mach 5.0 at 45 km ASL (stratosphere): Valid under extended M <= 6.0 and 86 km US76.
-        let air_45km = crate::calibrated::atmosphere::us76_geopotential(45_000.0);
+        // Mach 5.0 at 45 km geometric ASL (stratosphere): Valid under extended M <= 6.0 and 86 km US76.
+        let air_45km = crate::calibrated::atmosphere::us76_geometric(45_000.0);
         let speed_m5 = 5.0 * air_45km.speed_of_sound_mps;
         let st_m5 = RigidState {
             r: Vec3 { x: 0.0, y: 0.0, z: 45_000.0 },
@@ -6866,5 +7061,274 @@ mod wind_profile_tests {
         assert_eq!(active_air_at(None, 500.0), None);
         assert_eq!(active_air_at(Some(&only_anchored), 500.0), Some(anchored_air_at(&anchored, 500.0)));
         assert_eq!(active_air_at(Some(&both), 500.0), Some(measured.air_at(500.0)));
+    }
+
+    #[test]
+    fn p0_1_booster_rk4_stiff_chute_stays_finite_and_converges_to_terminal_velocity() {
+        // Exact repro from P0-1: light booster (0.25 kg) opening a large chute
+        // (D = 2.0 m, Cd = 1.5) at z_sep = 300 m, v_z = -50 m/s, deploy = 400 m.
+        let mut booster_veh = estes_alpha_vehicle();
+        booster_veh.dry_mass = 0.30;
+        let mut upper_veh = estes_alpha_vehicle();
+        upper_veh.dry_mass = 0.05;
+        let m = estes_c6_motor();
+        let booster_stage = StageSpec {
+            vehicle: booster_veh,
+            motor: m.clone(),
+            ignition_delay_s: 0.0,
+            separation_delay_s: 0.0,
+            max_ignition_tilt_deg: None,
+            booster_recovery: Some(BoosterRecovery {
+                drogue: None,
+                main_chute: Some(Parachute { diameter: 2.0, cd: 1.5 }),
+                dry_mass_override: Some(0.25 - m.dry_mass),
+                ref_diameter_override: Some(0.05),
+            }),
+        };
+        let upper_stage = StageSpec {
+            vehicle: upper_veh,
+            motor: m,
+            ignition_delay_s: 0.0,
+            separation_delay_s: 0.0,
+            max_ignition_tilt_deg: None,
+            booster_recovery: None,
+        };
+        let opts = SixDofOptions {
+            main_deploy_altitude_agl: Some(400.0),
+            wind_speed_surface: Some(0.0),
+            launch_altitude_asl: Some(0.0),
+            ..SixDofOptions::default()
+        };
+        let physics = flight_physics_inputs(&opts).unwrap();
+        let traj = propagate_booster_trajectory(
+            10.0,
+            Vec3 { x: 0.0, y: 0.0, z: 300.0 },
+            Vec3 { x: 0.0, y: 0.0, z: -50.0 },
+            &booster_stage,
+            &upper_stage,
+            &opts,
+            &physics,
+        );
+
+        assert!(traj.terminated, "booster must touch down cleanly");
+        assert!(traj.apogee_altitude.is_finite() && traj.apogee_altitude <= 301.0,
+            "apogee={}", traj.apogee_altitude);
+        assert!(traj.impact_time.is_finite() && traj.impact_time > 10.0);
+        assert!(traj.landing_distance.is_finite());
+        assert!(traj.landing_velocity.is_finite());
+        for pt in &traj.points {
+            assert!(
+                pt.time.is_finite() && pt.x.is_finite() && pt.y.is_finite()
+                    && pt.altitude.is_finite() && pt.speed.is_finite(),
+                "non-finite booster point: {pt:?}"
+            );
+        }
+        assert_eq!(traj.points.last().unwrap().altitude, 0.0);
+        // Sea-level terminal velocity v_t = sqrt(2 m g / (rho * Cd * A))
+        let (rho0, _) = atmosphere_at(0.0);
+        let area = PI * 1.0_f64.powi(2);
+        let v_term = (2.0 * 0.25 * G0 / (rho0 * 1.5 * area)).sqrt();
+        let rel = (traj.landing_velocity - v_term).abs() / v_term;
+        assert!(
+            rel < 0.02,
+            "terminal velocity mismatch: got {} vs exact {v_term} (rel {rel})",
+            traj.landing_velocity
+        );
+    }
+
+    #[test]
+    fn p0_2_post_touchdown_separation_emits_no_nan_events_or_fake_booster() {
+        let mut s1_veh = estes_alpha_vehicle();
+        s1_veh.dry_mass = 0.09;
+        let mut s2_veh = estes_alpha_vehicle();
+        s2_veh.dry_mass = 0.045;
+        let m = estes_c6_motor();
+        let stages = vec![
+            StageSpec {
+                vehicle: s1_veh,
+                motor: m.clone(),
+                ignition_delay_s: 0.0,
+                separation_delay_s: 60.0, // touches down well before 60 s
+                max_ignition_tilt_deg: None,
+                booster_recovery: None,
+            },
+            StageSpec {
+                vehicle: s2_veh,
+                motor: m,
+                ignition_delay_s: 0.5,
+                separation_delay_s: 0.0,
+                max_ignition_tilt_deg: None,
+                booster_recovery: None,
+            },
+        ];
+        let opts = SixDofOptions {
+            rail_length: Some(1.0),
+            rail_elevation_deg: Some(85.0),
+            wind_speed_surface: Some(0.0),
+            record_telemetry: true,
+            ..SixDofOptions::default()
+        };
+        let res = simulate_staged_flight(&stages, &opts).unwrap();
+        assert!(res.terminated, "vehicle should touch down before 60 s sep delay");
+        assert!(res.flight_time < 60.0, "flight_time={}", res.flight_time);
+        for ev in &res.events {
+            assert!(
+                ev.time.is_finite() && ev.altitude.is_finite() && ev.velocity.is_finite(),
+                "non-finite event: {ev:?}"
+            );
+            assert!(
+                !ev.name.contains("separation") && !ev.name.contains("Stage 2 ignition"),
+                "post-touchdown stage event must not be emitted: {ev:?}"
+            );
+        }
+        assert!(
+            res.booster_trajectory.is_none(),
+            "booster trajectory must not be propagated when touchdown preceded separation"
+        );
+    }
+
+    #[test]
+    fn p0_2_three_stage_stage2_lockout_blocks_stage3_separation_and_ignition() {
+        let mut v1 = estes_alpha_vehicle();
+        v1.dry_mass = 0.14;
+        let mut v2 = estes_alpha_vehicle();
+        v2.dry_mass = 0.095;
+        let mut v3 = estes_alpha_vehicle();
+        v3.dry_mass = 0.045;
+        let m = estes_c6_motor();
+        let stages = vec![
+            StageSpec {
+                vehicle: v1,
+                motor: m.clone(),
+                ignition_delay_s: 0.0,
+                separation_delay_s: 0.2,
+                max_ignition_tilt_deg: None,
+                booster_recovery: None,
+            },
+            StageSpec {
+                vehicle: v2,
+                motor: m.clone(),
+                ignition_delay_s: 0.2,
+                separation_delay_s: 0.2,
+                max_ignition_tilt_deg: Some(5.0), // trips on 74 deg rail (16 deg zenith tilt)
+                booster_recovery: None,
+            },
+            StageSpec {
+                vehicle: v3,
+                motor: m,
+                ignition_delay_s: 0.2,
+                separation_delay_s: 0.0,
+                max_ignition_tilt_deg: None,
+                booster_recovery: None,
+            },
+        ];
+        let opts = SixDofOptions {
+            rail_length: Some(1.0),
+            rail_elevation_deg: Some(74.0),
+            wind_speed_surface: Some(3.0),
+            record_telemetry: true,
+            ..SixDofOptions::default()
+        };
+        let res = simulate_staged_flight(&stages, &opts).unwrap();
+        assert!(res.ignition_locked_out);
+        assert!(res.events.iter().any(|e| e.name == "Stage 1 separation"));
+        assert!(res.events.iter().any(|e| e.name == "Stage 2 ignition lockout"));
+        assert!(
+            !res.events.iter().any(|e| e.name == "Stage 2 separation"),
+            "Stage 2 must not separate after ignition lockout: {:?}", res.events
+        );
+        assert!(
+            !res.events.iter().any(|e| e.name.contains("Stage 3")),
+            "Stage 3 must not ignite or emit events when Stage 2 is locked out: {:?}", res.events
+        );
+        for ev in &res.events {
+            assert!(ev.altitude.is_finite() && ev.velocity.is_finite(), "non-finite event: {ev:?}");
+        }
+
+        // maxIgnitionTiltDeg > 90 is rejected fail-closed (aligned with projectJson.ts).
+        let mut bad = stages;
+        bad[1].max_ignition_tilt_deg = Some(95.0);
+        assert!(simulate_staged_flight(&bad, &opts).unwrap_err().contains("[0, 90]"));
+    }
+
+    #[test]
+    fn p1_6_p1_7_p1_8_geometric_us76_booster_ref_area_and_table_ceiling() {
+        // P1-6: 86 km geometric maps to ~84.852 km geopotential (not 86 km geopotential, -19% off).
+        let (rho_86, sos_86) = atmosphere_at(86_000.0);
+        let p_86 = isa_pressure_at(86_000.0);
+        let ref_geom = crate::calibrated::atmosphere::us76_geometric(86_000.0);
+        let ref_geopot = crate::calibrated::atmosphere::us76_geopotential(86_000.0);
+        assert!((rho_86 - ref_geom.density_kg_m3).abs() < 1e-18);
+        assert!((sos_86 - ref_geom.speed_of_sound_mps).abs() < 1e-15);
+        assert!((p_86 - ref_geom.pressure_pa).abs() < 1e-15);
+        assert!(
+            (rho_86 - ref_geopot.density_kg_m3).abs() / ref_geom.density_kg_m3 > 0.15,
+            "geometric vs geopotential must differ by >15% at 86 km"
+        );
+
+        // P1-7: 0.05 m booster ref_diameter_override yields 4x smaller drag area than 0.10 m stack.
+        let mut big_stack = estes_alpha_vehicle();
+        big_stack.ref_diameter = 0.10;
+        big_stack.dry_mass = 0.60;
+        let mut upper = estes_alpha_vehicle();
+        upper.ref_diameter = 0.10;
+        upper.dry_mass = 0.30;
+        let m = estes_c6_motor();
+        let make_booster = |override_d: Option<f64>| StageSpec {
+            vehicle: big_stack.clone(),
+            motor: m.clone(),
+            ignition_delay_s: 0.0,
+            separation_delay_s: 0.0,
+            max_ignition_tilt_deg: None,
+            booster_recovery: override_d.map(|d| BoosterRecovery {
+                ref_diameter_override: Some(d),
+                ..Default::default()
+            }),
+        };
+        let upper_st = StageSpec {
+            vehicle: upper,
+            motor: m.clone(),
+            ignition_delay_s: 0.0,
+            separation_delay_s: 0.0,
+            max_ignition_tilt_deg: None,
+            booster_recovery: None,
+        };
+        let opts = SixDofOptions { wind_speed_surface: Some(0.0), ..SixDofOptions::default() };
+        let physics = flight_physics_inputs(&opts).unwrap();
+        let traj_stack_d = propagate_booster_trajectory(
+            2.0, Vec3 { x: 0.0, y: 0.0, z: 200.0 }, Vec3 { x: 0.0, y: 0.0, z: 120.0 },
+            &make_booster(None), &upper_st, &opts, &physics,
+        );
+        let traj_booster_d = propagate_booster_trajectory(
+            2.0, Vec3 { x: 0.0, y: 0.0, z: 200.0 }, Vec3 { x: 0.0, y: 0.0, z: 120.0 },
+            &make_booster(Some(0.05)), &upper_st, &opts, &physics,
+        );
+        // 4x smaller drag area -> higher ballistic apogee and higher terminal speed.
+        assert!(traj_booster_d.apogee_altitude > traj_stack_d.apogee_altitude + 20.0);
+        assert!(traj_booster_d.landing_velocity > traj_stack_d.landing_velocity * 1.5);
+
+        // P1-8: non-standard drag-table length preserves 1/6 Mach spacing (M=4.0 at index 24),
+        // and 25-station legacy table flags M=4.5 as Unsupported while 37-station flags Valid.
+        let mut v31 = estes_alpha_vehicle();
+        v31.aero_coasting_cd = (0..31).map(|i| 0.1 + 0.01 * i as f64).collect();
+        v31.aero_powered_cd = v31.aero_coasting_cd.clone();
+        assert!((aero_at_mach(4.0, false, &v31) - v31.aero_coasting_cd[24]).abs() < 1e-12);
+        assert!((v31.drag_table_max_mach(false) - 5.0).abs() < 1e-12);
+
+        let v25 = estes_alpha_vehicle();
+        assert_eq!(v25.aero_coasting_cd.len(), 25);
+        assert!((v25.drag_table_max_mach(false) - 4.0).abs() < 1e-12);
+        let air_20km = crate::calibrated::atmosphere::us76_geometric(20_000.0);
+        let st_m45 = RigidState {
+            r: Vec3 { x: 0.0, y: 0.0, z: 20_000.0 },
+            v: Vec3 { x: 0.0, y: 4.5 * air_20km.speed_of_sound_mps, z: 0.0 },
+            q: Quat { w: 1.0, x: 0.0, y: 0.0, z: 0.0 },
+            w: Vec3::zero(),
+        };
+        let motor = estes_c6_motor();
+        let loads_25 = compute_flight_loads(
+            5.0, &st_m45, false, false, false, 0.0, 0.0, 0.0, 0.0, &v25, &motor, 1.0,
+        ).unwrap();
+        assert_eq!(loads_25.loads.validity, StageValidity::Unsupported);
     }
 }

@@ -32,6 +32,12 @@ pub struct DragHighMachComponents {
     pub fin_interference_sup: Option<f64>,
     pub fin_base: f64,
     pub fin_extra: Option<f64>,
+    /// Expansion-only portion of `fin_extra` (supersonic shoulder pressure drag),
+    /// kept distinct from `reducer_extra` so transonic blending weights expansions
+    /// with the forebody/nose S-curve even when an unrelated aft boattail exists.
+    pub expansion_extra: Option<f64>,
+    /// Reducer/boattail-only portion of `fin_extra` (supersonic boattail pressure drag).
+    pub reducer_extra: Option<f64>,
     pub protuberance: f64,
 }
 
@@ -407,6 +413,9 @@ pub fn fin_sweep_factor(airfoil: Airfoil, fx1: f64, chord: f64, tip: f64) -> f64
 
 /// Expansion pressure slot an: Df front, Dr > Df rear, L shoulder length.
 pub fn expansion_pressure_an(m: f64, df: f64, dr: f64, l: f64, ce: f64) -> f64 {
+    if !(l > 0.0 && dr > df && df > 0.0 && ce > 0.0 && m > 0.0) {
+        return 0.0;
+    }
     let slant = (dr / 2.0) * (l / ((dr - df) / 2.0));
     let num = m * (dr / slant);
     let q = if num <= 1.4792 {
@@ -757,19 +766,25 @@ pub fn evaluate_drag_supersonic(
     }
 
     // Fin extra (c2 = sum an + sum ao), in wiring order.
-    let mut fin_extra = 0.0;
+    let mut expansion_extra = 0.0;
+    let mut reducer_extra = 0.0;
     {
         let mut has_prior = false;
-        let mut tube_len = 0.0;
+        let mut total_tube_len = 0.0;
         for part in chain.iter() {
             if part.kind == PartKind::Body {
-                tube_len += part.length;
+                total_tube_len += part.length;
             }
         }
+        // Running cylinder length strictly UPSTREAM of the current transition
+        // (so downstream tubes after an upper-stage reducer never falsely shield it).
+        let mut upstream_tube_len = 0.0;
         let nose_shape_v = design.nose_shape;
         for part in chain.iter() {
-            if part.kind == PartKind::Expansion {
-                fin_extra += expansion_pressure_an(
+            if part.kind == PartKind::Body {
+                upstream_tube_len += part.length;
+            } else if part.kind == PartKind::Expansion {
+                expansion_extra += expansion_pressure_an(
                     mach,
                     part.diameter,
                     part.aft_diameter(),
@@ -778,7 +793,7 @@ pub fn evaluate_drag_supersonic(
                 );
                 has_prior = true;
             } else if part.kind == PartKind::Reducer {
-                fin_extra += match design.transonic_boattail_model {
+                reducer_extra += match design.transonic_boattail_model {
                     TransonicBoattailModel::RansMatrixA => {
                         let juncture = if part.smooth_boattail {
                             BoattailJuncture::SmoothCurved
@@ -796,7 +811,7 @@ pub fn evaluate_drag_supersonic(
                             nose.length,
                             nose.diameter,
                             nose_shape_v,
-                            tube_len,
+                            upstream_tube_len,
                         )
                     }
                     TransonicBoattailModel::LegacyOracle => reducer_pressure_ao(
@@ -809,13 +824,14 @@ pub fn evaluate_drag_supersonic(
                         nose.length,
                         nose.diameter,
                         nose_shape_v,
-                        tube_len,
+                        total_tube_len,
                     ),
                 };
                 has_prior = true;
             }
         }
     }
+    let fin_extra = expansion_extra + reducer_extra;
 
     let cd_off = body_friction
         + nose_wave
@@ -851,6 +867,8 @@ pub fn evaluate_drag_supersonic(
             fin_interference_sup: Some(fin_rise),
             fin_base,
             fin_extra: Some(fin_extra),
+            expansion_extra: Some(expansion_extra),
+            reducer_extra: Some(reducer_extra),
             protuberance: protub,
         }),
     })

@@ -809,6 +809,20 @@ fn component_design_inputs(
             }
         }
     }
+    let transition_shape = if c.kind == "transition" {
+        match c.shape.as_deref() {
+            None | Some("conical") => c.shape.clone(),
+            Some("ogive" | "parabolic" | "haack" | "elliptical") => c.shape.clone(),
+            Some(other) => {
+                return Err(format!(
+                    "prepareVehicle: unknown transition shape '{other}' on component '{}' (expected conical, ogive, parabolic, haack, or elliptical)",
+                    c.id
+                ));
+            }
+        }
+    } else {
+        None
+    };
     Ok(astraea_core::aero::ComponentDesignInputs {
         rail_guide_diameter: c.rail_guide_diameter,
         rail_guide_height: c.rail_guide_height,
@@ -819,6 +833,7 @@ fn component_design_inputs(
         trailing_edge_bevel: c.trailing_edge_bevel,
         leading_edge_radius: c.leading_edge_radius,
         tip_radius: c.tip_radius,
+        transition_shape,
     })
 }
 
@@ -832,6 +847,7 @@ fn has_component_design_inputs(inputs: &astraea_core::aero::ComponentDesignInput
         || inputs.trailing_edge_bevel.is_some()
         || inputs.leading_edge_radius.is_some()
         || inputs.tip_radius.is_some()
+        || inputs.transition_shape.is_some()
 }
 
 pub fn to_aero_vehicle(fv: &FrontendVehicle) -> Result<astraea_core::aero::Vehicle, String> {

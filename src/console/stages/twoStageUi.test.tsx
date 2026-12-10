@@ -114,6 +114,7 @@ describe('Native 2-stage authoring, canards, and multi-stage Flight UI', () => {
     expect(resView.container.querySelector('[data-ignition-lockout="true"]')).toBeTruthy();
     expect(resView.container.querySelector('[data-booster-summary="true"]')).toBeTruthy();
     expect(resView.getByText(/Jettisoned booster landing/i)).toBeTruthy();
+    expect(resView.getByText(/Impact time \(T\+\)/i)).toBeTruthy();
     expect(resView.getByText(/Upper-stage ignition locked out/i)).toBeTruthy();
     resView.unmount();
 
@@ -144,5 +145,50 @@ describe('Native 2-stage authoring, canards, and multi-stage Flight UI', () => {
 
     const badRaw = writeProject(env).replace('"maxIgnitionTiltDeg": 18.5', '"maxIgnitionTiltDeg": 120');
     expect(() => readProject(badRaw)).toThrow(/maxIgnitionTiltDeg/);
+
+    // Non-contiguous staging JSON is rejected fail-closed by readProject.
+    const nonContig = structuredClone(staged);
+    nonContig.staging!.stages[0].componentIds = [nonContig.components[0].id, nonContig.components.at(-1)!.id];
+    nonContig.staging!.stages[1].componentIds = nonContig.components.slice(1, -1).map((c) => c.id);
+    expect(() => readProject(writeProject(createProjectEnvelope({ vehicle: nonContig })))).toThrow(/contiguous/i);
+  });
+
+  it('refuses moveComponent across a stage boundary and labels 3-stage rockets accurately in Inspector', async () => {
+    const { consoleActions } = await import('../store');
+    consoleActions.addBoosterStage();
+    const staged = useProjectStore.getState().project.vehicle;
+    const boosterFirstId = staged.staging!.stages[1].componentIds[0];
+    const moveRes = consoleActions.moveComponent(boosterFirstId, -1);
+    expect(moveRes.ok).toBe(false);
+
+    // 3-stage Inspector labeling & single lowest-stage removal.
+    const threeStage = structuredClone(staged);
+    const stage1Tube = {
+      id: 's1-extra-tube',
+      name: 'Stage 1 Tube',
+      type: 'bodytube' as const,
+      length: 0.2,
+      outerDiameter: 0.05,
+      innerDiameter: 0.046,
+      isMotorMount: true,
+      materialId: 'cardboard',
+    };
+    threeStage.components = [...threeStage.components, stage1Tube];
+    threeStage.staging = {
+      stages: [
+        threeStage.staging!.stages[0],
+        { ...threeStage.staging!.stages[1], name: 'Mid', motor: threeStage.staging!.stages[0].motor!, ignitionDelayS: 0.3 },
+        { name: 'Booster', componentIds: [stage1Tube.id], ignitionDelayS: 0, separationDelayS: 0.2 },
+      ],
+    };
+    consoleActions.setVehicle({ components: threeStage.components, staging: threeStage.staging }, 'Seed 3-stage');
+    const view = render(<PartInspector />);
+    expect(screen.getByText('3-stage staging')).toBeTruthy();
+    expect(screen.getByText(/Stage 3 · Sustainer/)).toBeTruthy();
+    expect(screen.getByText(/Stage 2 · Mid/)).toBeTruthy();
+    expect(screen.getByText(/Stage 1 · Booster/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Remove Stage 1 \(booster\)/i }));
+    expect(useProjectStore.getState().project.vehicle.staging?.stages).toHaveLength(2);
+    view.unmount();
   });
 });

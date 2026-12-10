@@ -538,17 +538,34 @@ function StagingInspectorSection({ componentId }: { componentId: string }) {
     s.setVehicle({ staging: { ...staging, stages: updater(staging.stages) } }, label);
   };
 
+  const stageCount = staging.stages.length;
+  const stageLabel = (idx: number, name: string) => {
+    const stageNum = stageCount - idx;
+    if (stageCount === 2) return name;
+    return name.toLowerCase().includes(`stage ${stageNum}`) ? name : `Stage ${stageNum} · ${name}`;
+  };
+
   return (
-    <InspectorSection title="Two-stage staging">
-      <FieldRow label="Part stage" hint="Assign this part to the Sustainer (upper stage) or Booster (Stage 1).">
+    <InspectorSection title={stageCount === 2 ? 'Two-stage staging' : `${stageCount}-stage staging`}>
+      <FieldRow
+        label="Part stage"
+        hint={
+          stageCount === 2
+            ? 'Assign this part to the Sustainer (upper stage) or Booster (Stage 1).'
+            : `Assign this part to one of the ${stageCount} contiguous stages (Stage ${stageCount} at top down to Stage 1 booster).`
+        }
+      >
         <Segmented
           size="sm"
           value={String(currentStageIdx < 0 ? 0 : currentStageIdx)}
           onChange={(v) => s.assignComponentStage(componentId, Number(v))}
-          options={staging.stages.map((st, idx) => ({ value: String(idx), label: st.name }))}
+          options={staging.stages.map((st, idx) => ({ value: String(idx), label: stageLabel(idx, st.name) }))}
         />
       </FieldRow>
-      <FieldRow label="Sustainer motor" hint="Upper-stage motor. The workspace Motor stage selects the Booster (Stage 1) motor.">
+      <FieldRow
+        label={stageCount === 2 ? 'Sustainer motor' : `Stage ${stageCount} motor`}
+        hint="Upper-stage motor. The workspace Motor stage selects the Booster (Stage 1) motor."
+      >
         <SelectField
           value={sustainer.motor?.id ?? ''}
           width={165}
@@ -661,7 +678,7 @@ function StagingInspectorSection({ componentId }: { componentId: string }) {
           className="w-full rounded px-2 py-1 text-[11.5px] hover:bg-white/5"
           style={{ border: `1px solid ${C.line}`, color: C.muted }}
         >
-          Remove booster stage
+          Remove {stageCount === 2 ? 'booster stage' : 'Stage 1 (booster)'}
         </button>
       </div>
     </InspectorSection>

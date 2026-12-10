@@ -388,7 +388,11 @@ pub fn component_values(design: &Design, rogers: bool) -> Result<ComponentValues
             let rear = part.aft_diameter();
             let o: f64;
             let r: f64;
-            if rogers {
+            let deg_tol = 1e-12 * front.max(rear).max(1.0);
+            if (front - rear).abs() <= deg_tol || !(part.length > 0.0 && front > 0.0 && rear > 0.0) {
+                o = 0.0;
+                r = part.location + 0.5 * part.length;
+            } else if rogers {
                 let value = (rear / 2.0) * (part.length / ((rear - front) / 2.0));
                 // Body length behind the expansion station (same stopped-sum rule).
                 let mut behind: f64 = 0.0;
@@ -417,7 +421,11 @@ pub fn component_values(design: &Design, rogers: bool) -> Result<ComponentValues
             let v = (part.length * (rear + front)) / 2.0;
             // Centroid of a frustum planform (engine weights the front face twice
             // in the first-moment arm: L*(front + 2*rear) / (3*(front + rear))).
-            let u = part.location + (part.length * (front + 2.0 * rear)) / (3.0 * (front + rear));
+            let u = if (front + rear) > 0.0 {
+                part.location + (part.length * (front + 2.0 * rear)) / (3.0 * (front + rear))
+            } else {
+                part.location + 0.5 * part.length
+            };
             comps.push(ComponentCoeff {
                 o,
                 p: 0.0,
@@ -431,14 +439,24 @@ pub fn component_values(design: &Design, rogers: bool) -> Result<ComponentValues
         } else if part.kind == PartKind::Reducer {
             let front = part.diameter;
             let rear = part.aft_diameter();
-            let o = 2.0
-                * ((rear / cc).powf(2.0) - (front / cc).powf(2.0))
-                * (PI_ENG * (cc / 2.0).powf(2.0) / ce);
-            let r = part.location
-                + (part.length / 3.0)
-                    * (1.0 + (1.0 - front / rear) / (1.0 - (front / rear).powf(2.0)));
+            let deg_tol = 1e-12 * front.max(rear).max(1.0);
+            let (o, r) = if (front - rear).abs() <= deg_tol || !(part.length > 0.0 && front > 0.0 && rear > 0.0) {
+                (0.0, part.location + 0.5 * part.length)
+            } else {
+                let o_val = 2.0
+                    * ((rear / cc).powf(2.0) - (front / cc).powf(2.0))
+                    * (PI_ENG * (cc / 2.0).powf(2.0) / ce);
+                let r_val = part.location
+                    + (part.length / 3.0)
+                        * (1.0 + (1.0 - front / rear) / (1.0 - (front / rear).powf(2.0)));
+                (o_val, r_val)
+            };
             let v = (part.length * (rear + front)) / 2.0;
-            let u = part.location + (part.length * (front + 2.0 * rear)) / (3.0 * (front + rear));
+            let u = if (front + rear) > 0.0 {
+                part.location + (part.length * (front + 2.0 * rear)) / (3.0 * (front + rear))
+            } else {
+                part.location + 0.5 * part.length
+            };
             comps.push(ComponentCoeff {
                 o,
                 p: 0.0,
@@ -550,6 +568,7 @@ pub fn evaluate_normal_force_subsonic(
     let cn_alpha04: f64;
     let cp04_in: f64;
 
+    const CN_DENOM_FLOOR: f64 = 1e-6;
     if !rogers {
         m_ag = m_aa;
         aj = 0.0;
@@ -557,7 +576,7 @@ pub fn evaluate_normal_force_subsonic(
         // (only the Rogers crossflow moment feeds cr_sum/cr4).
         aw = 0.0;
         let _ = aw;
-        au = if cp_sum != 0.0 { ci / cp_sum } else { 0.0 };
+        au = if cp_sum.abs() > CN_DENOM_FLOOR { ci / cp_sum } else { 0.0 };
         cn_alpha04 = cp_sum;
         cp04_in = au;
     } else {
@@ -579,12 +598,13 @@ pub fn evaluate_normal_force_subsonic(
             let ci0: f64 = comps
                 .iter()
                 .fold(0.0, |acc, c| acc + c.o * c.r + c.p * c.s + c.q * c.t);
-            au = if cp_sum != 0.0 { ci0 / cp_sum } else { 0.0 };
+            au = if cp_sum.abs() > CN_DENOM_FLOOR { ci0 / cp_sum } else { 0.0 };
         } else {
             let cr_sum: f64 = comps.iter().fold(0.0, |acc, c| {
                 acc + c.o * alpha * c.r + c.p * alpha * c.s + c.q * alpha * c.t
             }) + aj * aw;
-            au = if m_ag != 0.0 { cr_sum / m_ag } else { 0.0 };
+            let denom_floor = CN_DENOM_FLOOR * alpha.abs().max(CN_DENOM_FLOOR);
+            au = if m_ag.abs() > denom_floor { cr_sum / m_ag } else { 0.0 };
         }
 
         let m_f = REF_ALPHA_RAD;
@@ -597,7 +617,7 @@ pub fn evaluate_normal_force_subsonic(
         let cr4: f64 = comps.iter().fold(0.0, |acc, c| {
             acc + c.o * m_f * c.r + c.p * m_f * c.s + c.q * m_f * c.t
         }) + ak * aw;
-        cp04_in = if ah != 0.0 { cr4 / ah } else { 0.0 };
+        cp04_in = if ah.abs() > CN_DENOM_FLOOR * m_f { cr4 / ah } else { 0.0 };
     }
 
     let cn_potential = m_aa;

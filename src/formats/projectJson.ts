@@ -882,7 +882,7 @@ function validateVehicle(value: unknown): RocketVehicle {
     vehicle.airbrakes = validateAirbrakes(value.airbrakes);
   }
   if (value.staging !== undefined) {
-    vehicle.staging = validateStaging(value.staging, new Set(vehicle.components.map((c) => c.id)));
+    vehicle.staging = validateStaging(value.staging, vehicle.components.map((c) => c.id));
   }
   if (value.measuredMass !== undefined) {
     vehicle.measuredMass = validateMeasuredMass(value.measuredMass, new Set(vehicle.components.map((c) => c.id)));
@@ -922,13 +922,14 @@ function validateMeasuredMass(value: unknown, componentIds: ReadonlySet<string>)
   });
 }
 
-/** Serial stages (coverage-10pct R8): every stage's parts exist, delays are finite, upper stages carry a valid motor. */
-function validateStaging(value: unknown, componentIds: ReadonlySet<string>): NonNullable<RocketVehicle['staging']> {
+/** Serial stages (coverage-10pct R8): every stage's parts exist, form contiguous fore-to-aft runs, delays are finite, upper stages carry a valid motor. */
+function validateStaging(value: unknown, orderedComponentIds: readonly string[]): NonNullable<RocketVehicle['staging']> {
   if (!isRecord(value) || !Array.isArray(value.stages) || value.stages.length < 2) {
     throw new InvalidProjectError('vehicle.staging.stages must list at least two stages');
   }
+  const componentIds = new Set(orderedComponentIds);
   const n = value.stages.length;
-  const seen = new Set<string>();
+  const seen = new Map<string, number>();
   const stages = value.stages.map((raw, k) => {
     const what = `vehicle.staging.stages[${k}]`;
     if (!isRecord(raw)) throw new InvalidProjectError(`${what} must be an object`);
@@ -937,7 +938,7 @@ function validateStaging(value: unknown, componentIds: ReadonlySet<string>): Non
       const s = requireString(id, `${what}.componentIds[${i}]`);
       if (!componentIds.has(s)) throw new InvalidProjectError(`${what} references unknown component '${s}'`);
       if (seen.has(s)) throw new InvalidProjectError(`${what}: component '${s}' belongs to two stages`);
-      seen.add(s);
+      seen.set(s, k);
       return s;
     });
     const stage: NonNullable<RocketVehicle['staging']>['stages'][number] = {
@@ -960,6 +961,17 @@ function validateStaging(value: unknown, componentIds: ReadonlySet<string>): Non
     }
     return stage;
   });
+  let maxStage = -1;
+  for (const id of orderedComponentIds) {
+    const s = seen.get(id);
+    if (s === undefined) continue;
+    if (s < maxStage) {
+      throw new InvalidProjectError(
+        'vehicle.staging.stages must form contiguous fore-to-aft component runs',
+      );
+    }
+    maxStage = s;
+  }
   return { stages };
 }
 
@@ -1127,9 +1139,17 @@ function validateComponentGeometry(
           ? { launchShoeArea: requireNonNegative(comp.launchShoeArea, `${ctx}.launchShoeArea`) }
           : {}),
       };
-    case 'transition':
+    case 'transition': {
       if (typeof comp.isHollow !== 'boolean') {
         throw new InvalidProjectError(`${ctx}.isHollow must be a boolean`);
+      }
+      let shape: 'conical' | 'ogive' | 'parabolic' | 'haack' | 'elliptical' | undefined;
+      if (comp.shape !== undefined) {
+        const s = requireString(comp.shape, `${ctx}.shape`);
+        if (s !== 'conical' && s !== 'ogive' && s !== 'parabolic' && s !== 'haack' && s !== 'elliptical') {
+          throw new InvalidProjectError(`${ctx}.shape must be one of conical, ogive, parabolic, haack, elliptical`);
+        }
+        shape = s;
       }
       return {
         length: requirePositive(comp.length, `${ctx}.length`),
@@ -1137,7 +1157,9 @@ function validateComponentGeometry(
         aftDiameter: requirePositive(comp.aftDiameter, `${ctx}.aftDiameter`),
         wallThickness: requirePositive(comp.wallThickness, `${ctx}.wallThickness`),
         isHollow: comp.isHollow,
+        ...(shape !== undefined ? { shape } : {}),
       };
+    }
     case 'trapezoidfinset':
       return {
         finCount: requireIntegerAtLeastOne(comp.finCount, `${ctx}.finCount`),

@@ -86,6 +86,9 @@ export function secantOgiveBlendWeight(k: number): number {
   return 1 - 1 / Math.max(1, k);
 }
 
+/** Threshold above which secant ogive evaluates the exact conical limit directly (prevents rho^2 overflow). */
+export const SECANT_OGIVE_CONE_LIMIT_K = 1e6;
+
 function secantOgiveCircle(
   length: number,
   baseRadius: number,
@@ -94,11 +97,11 @@ function secantOgiveCircle(
   const l = length;
   const r = baseRadius;
   const kEff = Math.max(1, k, r / l);
-  const chordSq = l * l + r * r;
-  const chord = Math.sqrt(chordSq);
-  const rhoTan = chordSq / (2 * r);
+  const chord = Math.hypot(l, r);
+  const rhoTan = (0.5 * chord) * (chord / r);
   const rho = kEff * rhoTan;
-  const h = Math.sqrt(Math.max(0, rho * rho - 0.25 * chordSq));
+  const q = (0.5 * chord) / rho;
+  const h = rho * Math.sqrt(Math.max(0, 1 - q * q));
   const xC = 0.5 * l + h * (r / chord);
   const yNeg = Math.max(0, h * (l / chord) - 0.5 * r);
   return { rho, xC, yNeg };
@@ -106,8 +109,9 @@ function secantOgiveCircle(
 
 /**
  * Exact rationalized secant ogive profile radius r(x) for x in [0, L].
- * Avoids cancellation for arbitrarily large k, satisfies r(0) = 0 and r(L) = R,
- * coincides with tangent ogive at k = 1, and converges to conical as k -> infinity.
+ * Uses the exact conical limit for k >= SECANT_OGIVE_CONE_LIMIT_K and
+ * overflow-free Math.hypot below it, satisfying r(0) = 0, r(L) = R,
+ * tangent ogive at k = 1, and exact cone as k -> infinity.
  */
 export function secantOgiveRadius(
   length: number,
@@ -119,9 +123,12 @@ export function secantOgiveRadius(
   const xc = Math.min(length, Math.max(0, x));
   if (xc === 0) return 0;
   if (xc === length) return baseRadius;
+  if (!Number.isFinite(k) || k >= SECANT_OGIVE_CONE_LIMIT_K) {
+    return baseRadius * (xc / length);
+  }
   const { xC, yNeg } = secantOgiveCircle(length, baseRadius, k);
   const num = xc * (2 * xC - xc);
-  const rad = Math.sqrt(Math.max(0, yNeg * yNeg + num));
+  const rad = Math.hypot(yNeg, Math.sqrt(Math.max(0, num)));
   const denom = rad + yNeg;
   if (denom > 0) {
     return Math.min(baseRadius, Math.max(0, num / denom));
@@ -147,6 +154,28 @@ export function secantOgiveProperties(
 ): SecantOgiveProperties {
   const l = length;
   const rBase = baseRadius;
+  if (!(l > 0) || !(rBase > 0)) {
+    return {
+      volume: 0,
+      solidCg: 0.5 * Math.max(0, l),
+      solidCgFrac: 0.5,
+      wettedArea: 0,
+      planformArea: 0,
+      planformCentroid: 0.5 * Math.max(0, l),
+      cpFraction: 0.5,
+    };
+  }
+  if (!Number.isFinite(k) || k >= SECANT_OGIVE_CONE_LIMIT_K) {
+    return {
+      volume: (Math.PI / 3) * rBase * rBase * l,
+      solidCg: 0.75 * l,
+      solidCgFrac: 0.75,
+      wettedArea: Math.PI * rBase * Math.hypot(l, rBase),
+      planformArea: rBase * l,
+      planformCentroid: (2 / 3) * l,
+      cpFraction: 2 / 3,
+    };
+  }
   const { rho, xC, yNeg } = secantOgiveCircle(l, rBase, k);
 
   let intR = 0;
@@ -161,7 +190,7 @@ export function secantOgiveProperties(
     for (const sign of [-1, 1]) {
       const x = halfL * (1 + sign * node);
       const num = x * (2 * xC - x);
-      const rad = Math.sqrt(Math.max(0, yNeg * yNeg + num));
+      const rad = Math.hypot(yNeg, Math.sqrt(Math.max(0, num)));
       const denom = rad + yNeg;
       const r = denom > 0 ? Math.min(rBase, Math.max(0, num / denom)) : rBase * (x / l);
       const dsDx = rad > 0 ? rho / rad : 1;

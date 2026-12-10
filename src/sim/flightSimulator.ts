@@ -19,10 +19,13 @@ export interface AtmosphericState {
 }
 
 /**
- * ISA 1976 Standard Atmosphere model for altitude h (meters above sea level)
+ * ISA 1976 Standard Atmosphere model for geometric altitude z (meters above sea level),
+ * converting geometric z to US76 geopotential altitude H = R_e * z / (R_e + z).
  */
 export function getAtmosphereAt(altitude: number): AtmosphericState {
-  const h = Math.max(0, altitude);
+  const z = Math.max(0, altitude);
+  const Re = 6356766.0;   // US76 effective Earth radius (m)
+  const h = (Re * z) / (Re + z);
   const T0 = 288.15;      // Sea level temp (15 C)
   const P0 = 101325.0;    // Sea level pressure (Pa)
   const L = 0.0065;       // Lapse rate (K/m)

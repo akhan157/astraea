@@ -159,12 +159,6 @@ function computeNoseconeMass(comp: NoseconeComponent, materialDensity: number): 
   }
   let localCG = centroidFrac * l;
 
-  if (comp.shape === 'powerlaw') {
-    resolvePowerLawExponent(comp.shapeParameter);
-  }
-  if (comp.shape === 'secantogive') {
-    resolveOgiveRadiusRatio(comp.ogiveRadiusRatio);
-  }
   if (comp.isHollow) {
     // Invalid hollow walls fail closed (audit §5.4): a nonpositive,
     // nonfinite, or through-wall thickness must never silently select solid

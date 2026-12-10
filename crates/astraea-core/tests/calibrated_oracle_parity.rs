@@ -70,7 +70,15 @@ fn rust_provider_reproduces_the_ts_oracle() {
             if niskanen && (name.starts_with("cd") || name == "cl") {
                 continue;
             }
+            assert!(
+                actual.is_finite(),
+                "non-finite {name} ({actual}) at {where_} (expected {expected})"
+            );
             let rel = (actual - expected).abs() / expected.abs().max(1e-3);
+            assert!(
+                rel.is_finite() && rel <= 1e-15,
+                "TS oracle residual {rel:e} for {name} at {where_} ({actual} vs {expected}) exceeds 1e-15"
+            );
             if rel > worst {
                 worst = rel;
                 worst_at = format!("{name} at {where_}: {actual} vs {expected}");
@@ -79,7 +87,7 @@ fn rust_provider_reproduces_the_ts_oracle() {
     }
     println!("worst TS-oracle residual: {worst:e} ({worst_at})");
     assert!(
-        worst <= 1e-15,
+        worst.is_finite() && worst <= 1e-15,
         "TS oracle residual {worst:e} at {worst_at} exceeds 1e-15"
     );
 }

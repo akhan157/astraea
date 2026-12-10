@@ -190,5 +190,75 @@ describe('serial staging from an ORK (coverage-10pct R8)', () => {
     expect(backToSingle.staging).toBeUndefined();
     expect(backToSingle.components.length).toBe(withCanards.components.length);
   });
+
+  it('enforces contiguous staging runs, 3-stage single-booster removal, and true booster ref diameter', async () => {
+    const { vehicle, stages } = await load();
+    const [, s2] = stagedFromOrk({ ...vehicle, launchSite: { altitudeM: 0 } }, stages, [sustainer, booster]);
+    const single = { ...s2.vehicle, staging: undefined };
+    const { vehicle: twoStage } = addBoosterStageToVehicle(single, sustainer);
+
+    // Assigning a middle sustainer part to Booster keeps stages strictly contiguous
+    // (slides the boundary instead of isolating a middle tube inside the booster).
+    const firstTube = twoStage.components.find((c) => c.type === 'bodytube')!;
+    const afterMidAssign = assignComponentToStage(twoStage, firstTube.id, 1);
+    const stageIdxOf = (id: string) =>
+      afterMidAssign.staging!.stages.findIndex((st) => st.componentIds.includes(id));
+    let maxSeen = -1;
+    for (const c of afterMidAssign.components) {
+      const idx = stageIdxOf(c.id);
+      expect(idx).toBeGreaterThanOrEqual(maxSeen);
+      maxSeen = idx;
+    }
+
+    // Assigning the nosecone (index 0) to Booster would empty Stage 0 -> refused cleanly.
+    const noseId = twoStage.components[0].id;
+    expect(assignComponentToStage(twoStage, noseId, 1)).toEqual(twoStage);
+
+    // Non-contiguous manual staging throws in flightStagesOf / buildFlightStages.
+    const badGap = structuredClone(twoStage);
+    badGap.staging!.stages[0].componentIds = [twoStage.components[0].id, twoStage.components.at(-1)!.id];
+    badGap.staging!.stages[1].componentIds = twoStage.components.slice(1, -1).map((c) => c.id);
+    expect(() => flightStagesOf(badGap, booster)).toThrow(/contiguous/i);
+
+    // 3-stage removal removes ONLY the lowest booster stage (keeps 2 stages intact).
+    const threeStage = structuredClone(twoStage);
+    const b2Tube = {
+      id: 'stage1-tube',
+      name: 'Stage 1 Booster Tube',
+      type: 'bodytube' as const,
+      length: 0.2,
+      outerDiameter: 0.05,
+      innerDiameter: 0.046,
+      isMotorMount: true,
+      materialId: 'cardboard',
+    };
+    threeStage.components = [...threeStage.components, b2Tube];
+    threeStage.staging = {
+      stages: [
+        threeStage.staging!.stages[0],
+        { ...threeStage.staging!.stages[1], name: 'Interstage', motor: sustainer, ignitionDelayS: 0.3 },
+        { name: 'Booster', componentIds: [b2Tube.id], ignitionDelayS: 0, separationDelayS: 0.2 },
+      ],
+    };
+    const { vehicle: afterDrop } = removeBoosterStageFromVehicle(threeStage);
+    expect(afterDrop.staging?.stages).toHaveLength(2);
+    expect(afterDrop.staging!.stages[0].name).toBe('Sustainer');
+    expect(afterDrop.staging!.stages[1].name).toBe('Interstage');
+    expect(afterDrop.components.some((c) => c.id === b2Tube.id)).toBe(false);
+
+    // True booster-only refDiameterOverride is populated from booster parts (0.05 m vs 0.10 m sustainer).
+    const wideSustainer = structuredClone(twoStage);
+    for (const c of wideSustainer.components) {
+      if (wideSustainer.staging!.stages[0].componentIds.includes(c.id)) {
+        if (c.type === 'nosecone') c.baseDiameter = 0.10;
+        if (c.type === 'bodytube') { c.outerDiameter = 0.10; c.innerDiameter = 0.096; }
+      } else if (c.type === 'bodytube') {
+        c.outerDiameter = 0.05;
+        c.innerDiameter = 0.046;
+      }
+    }
+    const [fs1] = flightStagesOf(wideSustainer, booster);
+    expect(fs1.boosterRecovery?.refDiameterOverride).toBeCloseTo(0.05, 9);
+  });
 });
 

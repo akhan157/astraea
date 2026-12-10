@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { PRESET_NASA_STUDENT_LAUNCH } from '../state/presets';
-import { diffDesigns } from './diff';
+import { diffDesigns, staleReasons } from './diff';
 import type { Design } from './design';
 
 function design(patch: (vehicle: Design['vehicle']) => void = () => {}): Design {
@@ -83,5 +83,13 @@ describe('flown wind profile in the design diff (collegiate 1.0 M2)', () => {
     const off = designOf(make(false), DEFAULT_MISSION);
     expect(diffDesigns(on1, off).map((c) => c.field)).toContain('windTable');
     expect(diffDesigns(off, on1).map((c) => c.field)).toContain('windTable');
+  });
+
+  it('tracks transonicBoattailModel changes in diffDesigns and marks flight stale', () => {
+    const withRans = design((v) => { v.transonicBoattailModel = 'rans_matrix_a'; });
+    const withOracle = design((v) => { v.transonicBoattailModel = 'classic_oracle'; });
+    const changes = diffDesigns(withRans, withOracle);
+    expect(changes.map((c) => c.field)).toContain('transonicBoattailModel');
+    expect(staleReasons('flight', changes).map((c) => c.field)).toContain('transonicBoattailModel');
   });
 });

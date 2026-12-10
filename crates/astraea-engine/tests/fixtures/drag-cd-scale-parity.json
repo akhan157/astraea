@@ -181,10 +181,10 @@
     "launchAltitudeASL": 1143,
     "dragCdScale": 0.6118
    },
-   "tsApogeeAltitude": 420.9244905965941,
-   "tsFlightDuration": 108.14335849763805,
-   "tsLandingVelocity": 4.2152430289637515,
-   "tsLandingDistance": 1.5146265842655767e-13
+   "tsApogeeAltitude": 420.9195258993666,
+   "tsFlightDuration": 108.14355136873178,
+   "tsLandingVelocity": 4.215200279336064,
+   "tsLandingDistance": 1.5146014781323792e-13
   },
   {
    "case": "astraea/0.44",
@@ -198,10 +198,10 @@
     "launchAltitudeASL": 1143,
     "dragCdScale": 0.44
    },
-   "tsApogeeAltitude": 480.35933327285335,
-   "tsFlightDuration": 122.70158748629296,
-   "tsLandingVelocity": 4.215243028992255,
-   "tsLandingDistance": 1.7849158639373856e-13
+   "tsApogeeAltitude": 480.35411321734347,
+   "tsFlightDuration": 122.70199802401268,
+   "tsLandingVelocity": 4.215200279323738,
+   "tsLandingDistance": 1.7848878410563824e-13
   }
  ]
 }

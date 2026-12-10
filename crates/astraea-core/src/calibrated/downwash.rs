@@ -10,6 +10,11 @@
 //! the same plane) is used by default so forward fins never unconservatively
 //! overpredict aft stability margin. When a design has only one fin set, this
 //! module is never invoked and single-fin results remain bit-for-bit identical.
+//!
+//! # Modeling Scope
+//! NACA Report 1307 rolled-up trailing-vortex wake interference is a subsonic /
+//! moderate-supersonic engineering approximation; it does not explicitly model
+//! oblique-shock impingement or Mach-cone wake cutoff at high supersonic speeds.
 
 use super::design::Fin;
 use std::f64::consts::PI;
@@ -104,7 +109,8 @@ pub fn downwash_delta_fraction(
     aft: &Fin,
     ce: f64,
 ) -> f64 {
-    if !(forward.leading_edge < aft.leading_edge - 1e-6) {
+    let dx = aft.leading_edge - forward.leading_edge;
+    if !(dx > 0.0) {
         return 0.0;
     }
     if !(forward_cna_wb > 0.0 && ce > 0.0 && forward.span > 0.0 && aft.span > 0.0) {
@@ -115,12 +121,20 @@ pub fn downwash_delta_fraction(
     };
     let f_w_minus_r_w = forward_vortex_centroid_fraction(forward) * forward.span;
     let b_t = aft.span;
-    let delta = (ce * forward_cna_wb * i_factor) / (8.0 * PI * f_w_minus_r_w * b_t);
-    if !delta.is_finite() || delta >= 0.0 {
-        0.0
-    } else {
-        delta
+    let raw_delta = (ce * forward_cna_wb * i_factor) / (8.0 * PI * f_w_minus_r_w * b_t);
+    if !raw_delta.is_finite() || raw_delta >= 0.0 {
+        return 0.0;
     }
+    // Smooth C¹ wake-development ramp over `[0, ramp_len]` so infinitesimally
+    // separated fin sets cannot jump discontinuously from `1.0` to `0.15`, while
+    // physically separated tandem fin sets (`dx >= 0.5 * c_root_fwd`) receive full
+    // NACA 1307 downwash strength.
+    let ramp_len = (0.5 * forward.chord)
+        .max(0.25 * forward.parent_diameter)
+        .max(1e-3);
+    let u = (dx / ramp_len).clamp(0.0, 1.0);
+    let ramp = u * u * (3.0 - 2.0 * u);
+    raw_delta * ramp
 }
 
 /// Effective normal-force multiplier in `[MIN_AFT_EFFECTIVENESS, 1.0]` for `aft`
@@ -138,4 +152,51 @@ pub fn aft_effectiveness(
         delta_sum += downwash_delta_fraction(fwd, fwd_cna_wb, aft, ce);
     }
     (1.0 + delta_sum).clamp(MIN_AFT_EFFECTIVENESS, 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::calibrated::design::Airfoil;
+
+    fn sample_fin(leading_edge: f64) -> Fin {
+        Fin {
+            chord: 4.0,
+            tip: 2.0,
+            sweep: 1.0,
+            span: 3.0,
+            thickness: 0.125,
+            count: 4,
+            airfoil: Airfoil::DoubleWedge,
+            location: 4.0,
+            fx1: 0.5,
+            fx3: 0.5,
+            le_radius: 0.0,
+            parent_diameter: 2.0,
+            rear_diameter: 2.0,
+            leading_edge,
+        }
+    }
+
+    #[test]
+    fn p1_5_downwash_spacing_is_continuous_near_zero_and_full_downstream() {
+        let ce = PI * 1.0_f64.powi(2);
+        let fwd = sample_fin(10.0);
+        let aft_zero = sample_fin(10.0);
+        let aft_tiny_1 = sample_fin(10.0 + 1e-6);
+        let aft_tiny_2 = sample_fin(10.0 + 2e-6);
+        let aft_far = sample_fin(25.0);
+
+        let d0 = downwash_delta_fraction(&fwd, 6.0, &aft_zero, ce);
+        let d1 = downwash_delta_fraction(&fwd, 6.0, &aft_tiny_1, ce);
+        let d2 = downwash_delta_fraction(&fwd, 6.0, &aft_tiny_2, ce);
+        let dfar = downwash_delta_fraction(&fwd, 6.0, &aft_far, ce);
+
+        assert_eq!(d0, 0.0);
+        // No step discontinuity between 1e-6 and 2e-6 axial spacing.
+        assert!((d2 - d1).abs() < 1e-9, "discontinuous jump: d1={d1} d2={d2}");
+        assert!(d1.abs() < 1e-9 && d2.abs() < 1e-9);
+        // Full NACA 1307 downwash applies once downstream clearance >= 0.5 * c_root.
+        assert!(dfar < -0.1, "expected full downstream downwash, got {dfar}");
+    }
 }

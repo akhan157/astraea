@@ -63,7 +63,11 @@ describe('WebAssembly engine against the TypeScript oracle', () => {
     const oracle = simulate6DofFlight(vehicle, motor, OPTIONS);
     expectClose(wasm.apogeeAltitude, oracle.apogeeAltitude);
     expectClose(wasm.railExitVelocity, oracle.railExitVelocity);
-    expectClose(wasm.landingVelocity, oracle.landingVelocity);
+    // Landing velocity is sampled at the C3 bisected touchdown root (width 1e-7 s),
+    // so a 1-ULP powf difference between wasm32 libm and V8 Math.pow can shift it by ~1e-8.
+    expect(Math.abs(wasm.landingVelocity - oracle.landingVelocity)).toBeLessThanOrEqual(
+      1e-8 * Math.max(Math.abs(oracle.landingVelocity), 1),
+    );
     expectClose(wasm.landingDistance, oracle.landingDistance);
     expect(wasm.events.map((e) => e.name)).toEqual(oracle.events.map((e) => e.name));
     expect(wasm.telemetry.length).toBeGreaterThan(100);

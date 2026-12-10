@@ -658,8 +658,16 @@ fn sub_cm_and_flat_step_transitions_smooth_into_body_run_and_keep_boattail() {
     assert!(s.assumptions.iter().any(|a| a.contains("flat-ring") && a.contains("smoothed")), "{:?}", s.assumptions);
 
     let design = design_from_app_vehicle(&wildhorn).unwrap();
-    // Nose + merged body (with all 4 step/flat rings absorbed) + real 69 mm boattail.
-    assert_eq!(design.chain.len(), 3, "expected Nose + Body + Boattail chain");
+    // Sub-cm step transitions smooth into body segments while preserving the
+    // true post-step running diameter (105 mm aft body) and keeping the single
+    // real 69 mm terminal boattail (105 -> 92 mm) intact.
+    assert_eq!(
+        design.chain.iter().filter(|p| p.kind == astraea_core::calibrated::PartKind::Reducer).count(),
+        1,
+        "expected exactly one real terminal boattail"
+    );
+    assert_eq!(design.chain.last().unwrap().kind, astraea_core::calibrated::PartKind::Reducer);
+    assert!((design.base_diameter - 0.0920 / 0.0254).abs() < 1e-9);
     let expected_len_in = (0.53 + 1.13 + 0.002 + 0.15 + 0.015 + 0.002 + 0.005 + 1.255 + 0.069) / 0.0254;
     assert!((design.sustainer_length - expected_len_in).abs() < 1e-9);
 
@@ -670,4 +678,248 @@ fn sub_cm_and_flat_step_transitions_smooth_into_body_run_and_keep_boattail() {
         }).unwrap();
         assert!(pt.cd_power_off.is_finite() && pt.cd_power_off > 0.1 && pt.cd_power_off < 2.0, "M={mach} cd={}", pt.cd_power_off);
     }
+}
+
+#[test]
+fn p0_4_degenerate_transitions_are_finite_and_nonpositive_length_rejected() {
+    use astraea_core::calibrated::{
+        design::{Design, NoseShape as CNoise, Part, PartKind, SurfaceFinish, TransonicBoattailModel},
+        drag_supersonic::expansion_pressure_an,
+        normal_force_subsonic::evaluate_normal_force_subsonic,
+        normal_force_supersonic::evaluate_normal_force_supersonic,
+        CalibratedError,
+    };
+
+    // 1. Zero-length / non-expanding expansion_pressure_an returns 0.0 (no infinity).
+    assert_eq!(expansion_pressure_an(1.5, 2.0, 2.5, 0.0, 3.14159), 0.0);
+    assert_eq!(expansion_pressure_an(1.5, 2.0, 2.0, 1.0, 3.14159), 0.0);
+
+    // 2. Equal-diameter Df == Dr reducer/expansion produces finite zero-CN normal force (no 0*NaN).
+    let d = Design {
+        nose_shape: CNoise::VonKarmanOgive,
+        nose_power_law_exponent: None,
+        nose_ogive_radius_ratio: None,
+        surface: SurfaceFinish::SmoothZeroRoughness,
+        turbulence: true,
+        sustainer_nozzle: 0.0,
+        chain: vec![
+            Part {
+                kind: PartKind::Nose, length: 10.0, diameter: 2.0, rear_diameter: None,
+                blunt_radius: Some(0.0), location: 0.0, rail_diameter: None, rail_height: None,
+                lug_diameter: None, shoe_area: None, fin: None, extra_fins: Vec::new(), smooth_boattail: false,
+            },
+            Part {
+                kind: PartKind::Body, length: 10.0, diameter: 2.0, rear_diameter: None,
+                blunt_radius: None, location: 10.0, rail_diameter: Some(0.0), rail_height: Some(0.0),
+                lug_diameter: Some(0.0), shoe_area: Some(0.0), fin: None, extra_fins: Vec::new(), smooth_boattail: false,
+            },
+            Part {
+                kind: PartKind::Reducer, length: 4.0, diameter: 2.0, rear_diameter: Some(2.0),
+                blunt_radius: None, location: 20.0, rail_diameter: None, rail_height: None,
+                lug_diameter: None, shoe_area: None, fin: None, extra_fins: Vec::new(), smooth_boattail: false,
+            },
+        ],
+        sustainer_length: 24.0,
+        max_diameter: 2.0,
+        first_diameter: 2.0,
+        base_diameter: 2.0,
+        mach_alt: Vec::new(),
+        transonic_boattail_model: TransonicBoattailModel::RansMatrixA,
+    };
+    let nf_sub = evaluate_normal_force_subsonic(&d, 0.5, 2.0, true, 1e6).unwrap();
+    let nf_sup = evaluate_normal_force_supersonic(&d, 1.5, 2.0, true, 1e6).unwrap();
+    assert!(nf_sub.cn.is_finite() && nf_sub.cp_in.is_finite() && nf_sub.cp04_in.is_finite());
+    assert!(nf_sup.cn.is_finite() && nf_sup.cp_in.is_finite() && nf_sup.cp04_in.is_finite());
+
+    // 3. Non-positive transition length fails closed as CalibratedError::Design.
+    let zero_len_veh = Vehicle {
+        measured: Vec::new(),
+        design_inputs: None,
+        components: vec![
+            vc("nose", Component::Nosecone {
+                shape: NoseShape::Ogive, length: 0.25, base_diameter: 0.054,
+                wall_thickness: 0.002, is_hollow: true, shape_parameter: None,
+                ogive_radius_ratio: None, mass_override: None, cg_override: None,
+            }),
+            vc("bt", Component::BodyTube {
+                length: 0.50, outer_diameter: 0.054, inner_diameter: Some(0.050),
+                mass_override: None, cg_override: None,
+            }),
+            vc("bad-trans", Component::Transition {
+                length: 0.0, fore_diameter: 0.054, aft_diameter: 0.040,
+                wall_thickness: 0.002, is_hollow: true, mass_override: None, cg_override: None,
+            }),
+        ],
+    };
+    let err = design_from_app_vehicle(&zero_len_veh).unwrap_err();
+    assert!(matches!(err, CalibratedError::Design(_)), "expected Design error, got {err:?}");
+}
+
+#[test]
+fn p1_6_trailing_fins_after_terminal_boattail_anchor_to_last_tube_front() {
+    // Upstream shoulder forces multi-section continuation for [Tube B, Tube C, Boattail, FinSet].
+    let v = Vehicle {
+        measured: Vec::new(),
+        design_inputs: None,
+        components: vec![
+            vc("nose", Component::Nosecone {
+                shape: NoseShape::Ogive, length: 0.20, base_diameter: 0.050,
+                wall_thickness: 0.002, is_hollow: true, shape_parameter: None,
+                ogive_radius_ratio: None, mass_override: None, cg_override: None,
+            }),
+            vc("tube-0", Component::BodyTube {
+                length: 0.30, outer_diameter: 0.050, inner_diameter: Some(0.046),
+                mass_override: None, cg_override: None,
+            }),
+            vc("exp", Component::Transition {
+                length: 0.05, fore_diameter: 0.050, aft_diameter: 0.075,
+                wall_thickness: 0.002, is_hollow: true, mass_override: None, cg_override: None,
+            }),
+            vc("tube-a", Component::BodyTube {
+                length: 0.40, outer_diameter: 0.075, inner_diameter: Some(0.070),
+                mass_override: None, cg_override: None,
+            }),
+            vc("mid-red", Component::Transition {
+                length: 0.05, fore_diameter: 0.075, aft_diameter: 0.060,
+                wall_thickness: 0.002, is_hollow: true, mass_override: None, cg_override: None,
+            }),
+            vc("tube-b", Component::BodyTube {
+                length: 0.50, outer_diameter: 0.060, inner_diameter: Some(0.056),
+                mass_override: None, cg_override: None,
+            }),
+            vc("tube-c", Component::BodyTube {
+                length: 0.40, outer_diameter: 0.060, inner_diameter: Some(0.056),
+                mass_override: None, cg_override: None,
+            }),
+            vc("boattail", Component::Transition {
+                length: 0.08, fore_diameter: 0.060, aft_diameter: 0.045,
+                wall_thickness: 0.002, is_hollow: true, mass_override: None, cg_override: None,
+            }),
+            vc("fins", Component::TrapezoidFin {
+                fin_count: 4, root_chord: 0.12, tip_chord: 0.04, span: 0.06,
+                sweep_length: 0.04, thickness: 0.003, cross_section: FinCrossSection::DoubleWedge,
+                axial_offset: Some(0.25), mass_override: None, cg_override: None,
+            }),
+        ],
+    };
+    let design = design_from_app_vehicle(&v).unwrap();
+    let tube_c_front_m = 0.20 + 0.30 + 0.05 + 0.40 + 0.05 + 0.50;
+    let expected_le_in = (tube_c_front_m + 0.25) / 0.0254;
+    let fin = design.chain.iter().filter_map(|p| p.fin.as_ref()).last().expect("trailing fin");
+    assert!(
+        (fin.leading_edge - expected_le_in).abs() < 1e-9,
+        "trailing fin leading_edge={} in vs expected {} in (anchored to tube-c front)",
+        fin.leading_edge, expected_le_in
+    );
+}
+
+#[test]
+fn p1_7_sub_cm_step_reducer_preserves_downstream_base_diameter() {
+    // 54 mm -> 50 mm 5 mm reducer followed by a 50 mm aft tube must preserve 50 mm base diameter.
+    let v = Vehicle {
+        measured: Vec::new(),
+        design_inputs: None,
+        components: vec![
+            vc("nose", Component::Nosecone {
+                shape: NoseShape::VonKarman, length: 0.27, base_diameter: 0.054,
+                wall_thickness: 0.002, is_hollow: true, shape_parameter: None,
+                ogive_radius_ratio: None, mass_override: None, cg_override: None,
+            }),
+            vc("fore-bt", Component::BodyTube {
+                length: 0.50, outer_diameter: 0.054, inner_diameter: Some(0.050),
+                mass_override: None, cg_override: None,
+            }),
+            vc("step-red", Component::Transition {
+                length: 0.005, fore_diameter: 0.054, aft_diameter: 0.050,
+                wall_thickness: 0.002, is_hollow: true, mass_override: None, cg_override: None,
+            }),
+            vc("aft-bt", Component::BodyTube {
+                length: 0.40, outer_diameter: 0.050, inner_diameter: Some(0.046),
+                mass_override: None, cg_override: None,
+            }),
+            vc("fins", Component::TrapezoidFin {
+                fin_count: 3, root_chord: 0.10, tip_chord: 0.04, span: 0.05,
+                sweep_length: 0.03, thickness: 0.003, cross_section: FinCrossSection::DoubleWedge,
+                axial_offset: Some(0.28), mass_override: None, cg_override: None,
+            }),
+        ],
+    };
+    let design = design_from_app_vehicle(&v).unwrap();
+    assert!(
+        (design.base_diameter - 0.050 / 0.0254).abs() < 1e-9,
+        "expected 50 mm base diameter, got {} mm",
+        design.base_diameter * 25.4
+    );
+    assert!(
+        (design.max_diameter - 0.054 / 0.0254).abs() < 1e-9,
+        "expected 54 mm max diameter, got {} mm",
+        design.max_diameter * 25.4
+    );
+}
+
+#[test]
+fn p1_2_curved_boattail_routes_into_smooth_boattail_and_hits_rma57i09_target() {
+    use astraea_core::aero::{ComponentDesignInputs, VehicleDesignInputs};
+    use astraea_core::calibrated::TransonicBoattailModel;
+    use std::collections::BTreeMap;
+
+    let make_rma = |shape: Option<&str>| {
+        let mut comp_inputs = BTreeMap::new();
+        if let Some(s) = shape {
+            comp_inputs.insert(
+                "boattail".to_string(),
+                ComponentDesignInputs {
+                    transition_shape: Some(s.to_string()),
+                    ..Default::default()
+                },
+            );
+        }
+        Vehicle {
+            measured: Vec::new(),
+            design_inputs: Some(VehicleDesignInputs {
+                surface_finish: Some("Smooth (Zero Roughness)".to_string()),
+                force_turbulent_flow: Some(true),
+                nozzle_exit_diameter: Some(0.0),
+                transonic_boattail_model: Some(TransonicBoattailModel::RansMatrixA),
+                components: comp_inputs,
+            }),
+            components: vec![
+                vc("nose", Component::Nosecone {
+                    shape: NoseShape::VonKarman, length: 10.0 * 0.0254, base_diameter: 2.0 * 0.0254,
+                    wall_thickness: 0.002, is_hollow: true, shape_parameter: None,
+                    ogive_radius_ratio: None, mass_override: None, cg_override: None,
+                }),
+                vc("cyl", Component::BodyTube {
+                    length: 6.0 * 0.0254, outer_diameter: 2.0 * 0.0254, inner_diameter: Some(1.8 * 0.0254),
+                    mass_override: None, cg_override: None,
+                }),
+                vc("boattail", Component::Transition {
+                    length: 4.0 * 0.0254, fore_diameter: 2.0 * 0.0254, aft_diameter: 1.15 * 0.0254,
+                    wall_thickness: 0.002, is_hollow: true, mass_override: None, cg_override: None,
+                }),
+            ],
+        }
+    };
+
+    let d_curved = design_from_app_vehicle(&make_rma(Some("haack"))).unwrap();
+    let d_conical = design_from_app_vehicle(&make_rma(None)).unwrap();
+    assert!(d_curved.chain.last().unwrap().smooth_boattail);
+    assert!(!d_conical.chain.last().unwrap().smooth_boattail);
+
+    let opts = EvalOptions {
+        mach: 1.05, alpha_deg: 0.0, method: CpMethod::Barrowman,
+        nozzle_exit_in: Some(0.0), altitude_ft: Some(0.0), site: None,
+    };
+    let pt_curved = evaluate(&d_curved, &opts).unwrap();
+    let pt_conical = evaluate(&d_conical, &opts).unwrap();
+    let bt_curved = pt_curved.components.unwrap().reducer_extra.unwrap();
+    let bt_conical = pt_conical.components.unwrap().reducer_extra.unwrap();
+    assert!(
+        (bt_curved - 0.08697).abs() < 1e-4,
+        "NACA RM A57I09 curved boattail at M=1.05: got {bt_curved:.5}, expected ~0.08697"
+    );
+    assert!(
+        (bt_conical - 0.11524).abs() < 1e-4,
+        "conical boattail at M=1.05: got {bt_conical:.5}, expected ~0.11524"
+    );
 }
