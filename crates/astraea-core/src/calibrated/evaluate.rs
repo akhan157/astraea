@@ -4,7 +4,7 @@ use super::atmosphere::Site;
 use super::design::{altitude_for_mach, Design, TransonicBoattailModel};
 use super::drag_subsonic::evaluate_drag_subsonic;
 use super::drag_supersonic::{evaluate_drag_supersonic, DragHighMachComponents};
-use super::drag_transonic::evaluate_drag_transonic;
+use super::drag_transonic::evaluate_drag_transonic_with_mode;
 use super::normal_force_subsonic::evaluate_normal_force_subsonic;
 use super::normal_force_supersonic::evaluate_normal_force_supersonic;
 use super::normal_force_transonic::evaluate_normal_force_transonic;
@@ -87,7 +87,16 @@ pub fn evaluate(design: &Design, options: &EvalOptions) -> Result<Point, Calibra
         };
         (drag.cd_power_off, drag.cd_power_on, drag.reynolds, Some(components))
     } else if mach < SUPERSONIC_MIN_MACH {
-        let drag = evaluate_drag_transonic(design, mach, nozzle_exit_in, alt_ft, options.site.as_ref())?;
+        let use_ladder_endpoints =
+            options.altitude_ft.is_none() && options.site.is_none() && !design.mach_alt.is_empty();
+        let drag = evaluate_drag_transonic_with_mode(
+            design,
+            mach,
+            nozzle_exit_in,
+            alt_ft,
+            options.site.as_ref(),
+            use_ladder_endpoints,
+        )?;
         (drag.cd_power_off, drag.cd_power_on, drag.reynolds, drag.components)
     } else {
         let drag = evaluate_drag_supersonic(design, mach, nozzle_exit_in, alt_ft, options.site.as_ref())?;

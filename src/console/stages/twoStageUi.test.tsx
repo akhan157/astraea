@@ -161,7 +161,15 @@ describe('Native 2-stage authoring, canards, and multi-stage Flight UI', () => {
     const moveRes = consoleActions.moveComponent(boosterFirstId, -1);
     expect(moveRes.ok).toBe(false);
 
-    // 3-stage Inspector labeling & single lowest-stage removal.
+    // 3-stage Inspector labeling & single lowest-stage removal with motor promotion.
+    const { CERTIFIED_MOTORS } = await import('../../propulsion/motorDatabase');
+    const motorIds = Object.keys(CERTIFIED_MOTORS);
+    const boosterMotorId = motorIds[0]!;
+    const midMotorId = motorIds[1] ?? motorIds[0]!;
+    const midMotor = CERTIFIED_MOTORS[midMotorId]!;
+    const sustainerMotor = CERTIFIED_MOTORS[motorIds[2] ?? midMotorId]!;
+    consoleActions.setMotor(boosterMotorId);
+
     const threeStage = structuredClone(staged);
     const stage1Tube = {
       id: 's1-extra-tube',
@@ -176,8 +184,8 @@ describe('Native 2-stage authoring, canards, and multi-stage Flight UI', () => {
     threeStage.components = [...threeStage.components, stage1Tube];
     threeStage.staging = {
       stages: [
-        threeStage.staging!.stages[0],
-        { ...threeStage.staging!.stages[1], name: 'Mid', motor: threeStage.staging!.stages[0].motor!, ignitionDelayS: 0.3 },
+        { ...threeStage.staging!.stages[0], motor: sustainerMotor },
+        { ...threeStage.staging!.stages[1], name: 'Mid', motor: midMotor, ignitionDelayS: 0.3 },
         { name: 'Booster', componentIds: [stage1Tube.id], ignitionDelayS: 0, separationDelayS: 0.2 },
       ],
     };
@@ -188,7 +196,36 @@ describe('Native 2-stage authoring, canards, and multi-stage Flight UI', () => {
     expect(screen.getByText(/Stage 2 · Mid/)).toBeTruthy();
     expect(screen.getByText(/Stage 1 · Booster/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Remove Stage 1 \(booster\)/i }));
-    expect(useProjectStore.getState().project.vehicle.staging?.stages).toHaveLength(2);
+    const afterRemove = useProjectStore.getState().project;
+    expect(afterRemove.vehicle.staging?.stages).toHaveLength(2);
+    expect(afterRemove.workspace.motorId).toBe(midMotorId);
+    // Atomic undo restores both the 3 stages and the original Stage 1 motor.
+    useProjectStore.getState().undo();
+    const afterUndo = useProjectStore.getState().project;
+    expect(afterUndo.vehicle.staging?.stages).toHaveLength(3);
+    expect(afterUndo.workspace.motorId).toBe(boosterMotorId);
+
+    // Stage 2 motor sharing a certified id/designation with a modified thrust curve
+    // must register under a non-colliding record instead of substituting the catalog curve.
+    const { motorOfId } = await import('../store');
+    const customCurveMotor = {
+      ...midMotor,
+      thrustCurve: midMotor.thrustCurve.map((pt) => ({ time: pt.time, thrust: pt.thrust * 1.15 })),
+    };
+    const customThreeStage = structuredClone(threeStage);
+    customThreeStage.staging!.stages[1] = {
+      ...customThreeStage.staging!.stages[1],
+      motor: customCurveMotor,
+    };
+    consoleActions.setVehicle(
+      { components: customThreeStage.components, staging: customThreeStage.staging },
+      'Seed 3-stage custom curve',
+    );
+    consoleActions.removeBoosterStage();
+    const afterCustomRemove = useProjectStore.getState().project;
+    expect(afterCustomRemove.workspace.motorId).not.toBe(midMotorId);
+    const promoted = motorOfId(afterCustomRemove.workspace.motorId);
+    expect(promoted?.thrustCurve[1]?.thrust).toBeCloseTo(customCurveMotor.thrustCurve[1]!.thrust, 6);
     view.unmount();
   });
 });

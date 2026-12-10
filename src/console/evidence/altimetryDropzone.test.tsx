@@ -37,7 +37,7 @@ describe('AltimetryCard dropzone ergonomics', () => {
 
     await waitFor(() => {
       expect(screen.getByText(/Loaded: launch-log\.csv/)).toBeTruthy();
+      expect(document.querySelector('[data-log-provenance="source"]')?.textContent).toContain('launch-log.csv');
     });
-    expect(document.querySelector('[data-log-provenance="source"]')?.textContent).toContain('launch-log.csv');
   });
 });

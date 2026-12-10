@@ -310,12 +310,16 @@ export function addBoosterStageToVehicle(
  */
 export function removeBoosterStageFromVehicle(
   vehicle: RocketVehicle,
-): { vehicle: RocketVehicle; selectId: string | null } {
+): { vehicle: RocketVehicle; selectId: string | null; promotedMotor?: MotorSpec } {
   const staging = vehicle.staging;
   if (!staging || staging.stages.length < 2) {
     return { vehicle, selectId: vehicle.components[0]?.id ?? null };
   }
   const remainingStages = staging.stages.slice(0, -1);
+  // Capture the newly promoted lowest stage's configured motor BEFORE dropping
+  // it from the StageDefinition so the caller binds it into workspace.motorId
+  // instead of leaving the removed booster's motor active on the new bottom stage.
+  const promotedMotor = remainingStages[remainingStages.length - 1]?.motor;
   const keepIds = new Set(remainingStages.flatMap((st) => st.componentIds));
   const kept = vehicle.components.filter((c) => keepIds.has(c.id));
   const lastTubeId = [...kept].reverse().find((c) => c.type === 'bodytube')?.id;
@@ -327,6 +331,7 @@ export function removeBoosterStageFromVehicle(
     return {
       vehicle: { ...rest, components },
       selectId: lastTubeId ?? components[0]?.id ?? null,
+      promotedMotor,
     };
   }
   const normalizedStages = remainingStages.map((st, idx) => {
@@ -337,6 +342,7 @@ export function removeBoosterStageFromVehicle(
   return {
     vehicle: { ...vehicle, components, staging: { ...staging, stages: normalizedStages } },
     selectId: lastTubeId ?? components[0]?.id ?? null,
+    promotedMotor,
   };
 }
 

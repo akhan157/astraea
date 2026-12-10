@@ -493,13 +493,70 @@ export const consoleActions = {
     if (selectId) useSessionStore.getState().setSelectedId(selectId);
   },
 
-  /** Remove the Booster stage and restore a clean single-stage rocket. */
+  /** Remove the lowest booster stage, promoting the new bottom stage's motor when present. */
   removeBoosterStage: (): void => {
     let selectId: string | null = null;
     editProject('Remove booster stage', structuralKey('remove-booster'), (project) => {
       const next = removeBoosterStageFromVehicle(project.vehicle);
       selectId = next.selectId;
-      return { ...project, vehicle: next.vehicle };
+      if (!next.promotedMotor) {
+        return { ...project, vehicle: next.vehicle };
+      }
+      const pm = next.promotedMotor;
+      const motorSpecsEqual = (a: MotorSpec, b: MotorSpec): boolean =>
+        a.designation === b.designation
+        && a.diameter === b.diameter
+        && a.length === b.length
+        && a.propellantMass === b.propellantMass
+        && a.totalMass === b.totalMass
+        && a.totalImpulse === b.totalImpulse
+        && a.burnTime === b.burnTime
+        && a.thrustCurve.length === b.thrustCurve.length
+        && a.thrustCurve.every(
+          (pt, idx) =>
+            pt.time === b.thrustCurve[idx]!.time && pt.thrust === b.thrustCurve[idx]!.thrust,
+        );
+      const normId = normalizeMotorId(pm.id || pm.designation);
+      const certified = CERTIFIED_MOTORS[normId];
+      if (certified && motorSpecsEqual(certified, pm)) {
+        return {
+          ...project,
+          vehicle: next.vehicle,
+          workspace: { ...project.workspace, motorId: normId },
+        };
+      }
+      const existingRecords = project.motorRecords ?? [];
+      const matchingRec = existingRecords.find((r) => motorSpecsEqual(r.motor, pm));
+      if (matchingRec) {
+        return {
+          ...project,
+          vehicle: next.vehicle,
+          workspace: { ...project.workspace, motorId: matchingRec.id },
+        };
+      }
+      // Custom/modified stage motor: register into project.motorRecords under a
+      // non-colliding key so its exact thrust curve is never substituted and undo stays atomic.
+      const usedIds = new Set([
+        ...Object.keys(CERTIFIED_MOTORS),
+        ...existingRecords.map((r) => normalizeMotorId(r.id)),
+      ]);
+      let key = normId || 'stage_motor';
+      if (usedIds.has(key)) {
+        let suffix = 2;
+        while (usedIds.has(`${key}_${suffix}`)) suffix += 1;
+        key = `${key}_${suffix}`;
+      }
+      const record: MotorRecord = {
+        id: key,
+        motor: { ...pm, id: key, thrustCurve: pm.thrustCurve.map((pt) => ({ ...pt })) },
+        provenance: { source: 'import' },
+      };
+      return {
+        ...project,
+        vehicle: next.vehicle,
+        motorRecords: [...existingRecords, record],
+        workspace: { ...project.workspace, motorId: key },
+      };
     });
     if (selectId) useSessionStore.getState().setSelectedId(selectId);
     pushUndoToast('Removed booster stage');
