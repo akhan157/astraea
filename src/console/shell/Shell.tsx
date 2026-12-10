@@ -99,6 +99,9 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
 /* ───────────── why is this stale (read-only dependency view) ───────────── */
 
 function fmtVal(c: Change, v: unknown, units: 'metric' | 'imperial', motors: Record<string, { designation: string }>): string {
+  if (c.field === 'transonicBoattailModel') {
+    return v === 'classic_oracle' ? 'Classic parity' : 'Astraea 1.1 RANS';
+  }
   if (v === undefined || v === null) return '—';
   if (c.field === 'motorId') return motors[String(v)]?.designation ?? String(v);
   if (typeof v !== 'number') return String(v);
