@@ -939,6 +939,13 @@ function validateStaging(value: unknown, componentIds: ReadonlySet<string>): Non
       ignitionDelayS: requireNonNegative(raw.ignitionDelayS, `${what}.ignitionDelayS`),
       separationDelayS: requireNonNegative(raw.separationDelayS, `${what}.separationDelayS`),
     };
+    if (raw.maxIgnitionTiltDeg !== undefined) {
+      const tilt = requireFinite(raw.maxIgnitionTiltDeg, `${what}.maxIgnitionTiltDeg`);
+      if (tilt < 0 || tilt > 90) {
+        throw new InvalidProjectError(`${what}.maxIgnitionTiltDeg must be between 0 and 90`);
+      }
+      stage.maxIgnitionTiltDeg = tilt;
+    }
     if (k < n - 1) {
       if (!isRecord(raw.motor)) throw new InvalidProjectError(`${what}.motor is required for an upper stage`);
       try { validateMotorSpec(raw.motor as unknown as MotorSpec); } catch (err) { throw new InvalidProjectError(`${what}.motor fails motor validation: ${(err as Error).message}`); }
