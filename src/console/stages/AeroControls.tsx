@@ -6,7 +6,7 @@ import { usePreviewDesign, useStabilityOf } from '../hooks';
 import { C } from '../kit/theme';
 import { FieldRow, NumberField, SelectField } from '../kit/Fields';
 import { Checkbox } from '../kit/Controls';
-import { SURFACE_FINISH_NAMES } from '../../core/types';
+import { SURFACE_FINISH_NAMES, type TransonicBoattailModel } from '../../core/types';
 import { CANDIDATE_REFUSAL } from '../../application/candidate';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { AERO_MODEL_VERSION, aeroModelDefect, type AeroModelSelection } from '../../application/aeroModel';
@@ -117,6 +117,7 @@ export function AeroControls() {
       nozzleExitDiameter?: number;
       nozzleBackPressureThrust?: boolean;
       flightDragSource?: 'calibrated' | 'legacy';
+      transonicBoattailModel?: TransonicBoattailModel;
     },
   ): void => {
     commitStructural(label, (project) => ({ ...project, vehicle: { ...project.vehicle, ...patch } }));
@@ -179,6 +180,26 @@ export function AeroControls() {
             checked ? 'Force turbulent flow' : 'Clear forced turbulent flow',
             { forceTurbulentFlow: checked ? true : undefined },
           )}
+        />
+      </FieldRow>
+      <FieldRow
+        label="Transonic & boattail model"
+        hint="Astraea 1.1 RANS-calibrated uses the Matrix A wall-resolved SU2 C¹ transonic S-curve (Mach 0.80–1.05) and juncture-aware Ackeret boattail wave-drag law (Mach ≥ 1.05). Classic Rogers/RASAero parity retains the legacy ramp (Mach 0.90–1.05) and original boattail correlation. Both are bit-for-bit identical for Mach ≤ 0.80."
+      >
+        <SelectField
+          value={vehicle.transonicBoattailModel === 'classic_oracle' ? 'classic_oracle' : 'rans_matrix_a'}
+          width={310}
+          ariaLabel="Transonic and boattail model"
+          onChange={(value) => setVehicle(
+            value === 'classic_oracle'
+              ? 'Use Classic Rogers/RASAero transonic & boattail parity'
+              : 'Use Astraea 1.1 RANS-calibrated transonic & boattail model',
+            { transonicBoattailModel: value === 'classic_oracle' ? 'classic_oracle' : undefined },
+          )}
+          options={[
+            { value: 'rans_matrix_a', label: 'Astraea 1.1 RANS-calibrated' },
+            { value: 'classic_oracle', label: 'Classic Rogers/RASAero parity' },
+          ]}
         />
       </FieldRow>
       <FieldRow label="Nozzle exit diameter" hint="Sustainer nozzle exit diameter in metres. Absent uses the method default of no nozzle exit. Must not exceed the aft body diameter. Assumes a sea-level thrust curve.">

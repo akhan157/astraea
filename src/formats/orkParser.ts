@@ -129,15 +129,21 @@ function mapNoseconeShape(
 /**
  * Maps OpenRocket surface finish string to the nearest Astraea calibrated
  * surface finish (monotonically ordered by equivalent sand roughness:
- * polished 2 µm -> Polished 1.3 µm, smooth 20 µm -> Camouflage Paint 10.2 µm,
- * normal 60 µm -> Rough Camouflage Paint 30.5 µm, unfinished 150 µm ->
- * Galvanized Metal 152 µm, rough 500 µm -> Cast Iron (Very Rough) 254 µm).
+ * mirror 0 µm -> Smooth (Zero Roughness), polished 2 µm -> Polished 1.3 µm,
+ * smooth 20 µm -> Camouflage Paint 10.2 µm, normal 60 µm -> Rough Camouflage
+ * Paint 30.5 µm, unfinished 150 µm -> Galvanized Metal 152 µm, rough 500 µm ->
+ * Cast Iron (Very Rough) 254 µm).
+ *
+ * Normalizes whitespace/punctuation and strips an optional leading `finish`
+ * prefix written by OpenRocket 23.09+ (e.g. `finishpolished`, `finishnormal`).
  */
 function mapOrkFinish(orkFinish: string | undefined): string | undefined {
-  const f = (orkFinish || '').trim().toLowerCase();
+  const raw = (orkFinish || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+  const f = raw.startsWith('finish') && raw.length > 6 ? raw.slice(6) : raw;
+  if (f === 'mirror') return 'Smooth (Zero Roughness)';
   if (f === 'polished') return 'Polished';
-  if (f === 'smooth') return 'Camouflage Paint';
-  if (f === 'normal') return 'Rough Camouflage Paint';
+  if (f === 'smooth' || f === 'smoothpaint') return 'Camouflage Paint';
+  if (f === 'normal' || f === 'regularpaint') return 'Rough Camouflage Paint';
   if (f === 'unfinished') return 'Galvanized Metal';
   if (f === 'rough') return 'Cast Iron (Very Rough)';
   return undefined;
@@ -1025,12 +1031,29 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           components.push(massComp); stageOf[massComp.id] = Math.max(0, currentStage);
         }
       } else if (key === 'railbutton') {
+        // OpenRocket `<height>` (or legacy `<totalheight>`) is the total button height
+        // from the body surface to the top of the outer flange; `<baseheight>` and
+        // `<flangeheight>` are sub-heights already included within `<height>`.
+        // Compute the exact stepped projected frontal area and pass an equivalent
+        // `(effectiveWidth, totalHeight)` pair preserving both total height and area.
         const od = parseNum(sub.outerdiameter, 0);
-        const totalHeight = parseNum(sub.totalheight, 0)
-          || (parseNum(sub.height, 0) + parseNum(sub.baseheight, 0) + parseNum(sub.flangeheight, 0));
+        const idRaw = parseNum(sub.innerdiameter, 0);
+        const baseHeight = Math.max(0, parseNum(sub.baseheight, 0));
+        const flangeHeight = Math.max(0, parseNum(sub.flangeheight, 0));
+        const explicitHeight = parseNum(sub.totalheight, 0) || parseNum(sub.height, 0);
+        const totalHeight = explicitHeight > 0 ? explicitHeight : baseHeight + flangeHeight;
         if (od > 0 && totalHeight > 0 && parentBodyTube?.hostTube) {
-          parentBodyTube.hostTube.railGuideDiameter = Math.max(parentBodyTube.hostTube.railGuideDiameter ?? 0, od);
-          parentBodyTube.hostTube.railGuideHeight = Math.max(parentBodyTube.hostTube.railGuideHeight ?? 0, totalHeight);
+          const flangeSum = Math.min(totalHeight, baseHeight + flangeHeight);
+          const neckHeight = Math.max(0, totalHeight - flangeSum);
+          const idEff = idRaw > 0 && idRaw <= od ? idRaw : od;
+          const projectedArea = od * flangeSum + idEff * neckHeight;
+          const effectiveWidth = projectedArea / totalHeight;
+          const prevArea = (parentBodyTube.hostTube.railGuideDiameter ?? 0)
+            * (parentBodyTube.hostTube.railGuideHeight ?? 0);
+          if (projectedArea > prevArea) {
+            parentBodyTube.hostTube.railGuideDiameter = effectiveWidth;
+            parentBodyTube.hostTube.railGuideHeight = totalHeight;
+          }
         }
         if (ownMass !== undefined && ownMass > 0) {
           const massComp: MassComponent = {
@@ -1412,12 +1435,21 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           runHost.launchLugDiameter = Math.max(runHost.launchLugDiameter ?? 0, c.launchLugDiameter!);
           delete c.launchLugDiameter;
         }
-        if ((c.railGuideDiameter ?? 0) > 0) {
-          runHost.railGuideDiameter = Math.max(runHost.railGuideDiameter ?? 0, c.railGuideDiameter!);
+        const childRailArea = (c.railGuideDiameter ?? 0) * (c.railGuideHeight ?? 0);
+        const hostRailArea = (runHost.railGuideDiameter ?? 0) * (runHost.railGuideHeight ?? 0);
+        if ((c.railGuideDiameter ?? 0) > 0 || (c.railGuideHeight ?? 0) > 0) {
+          if (childRailArea > hostRailArea) {
+            runHost.railGuideDiameter = c.railGuideDiameter;
+            runHost.railGuideHeight = c.railGuideHeight;
+          } else if (hostRailArea === 0) {
+            if ((c.railGuideDiameter ?? 0) > 0) {
+              runHost.railGuideDiameter = Math.max(runHost.railGuideDiameter ?? 0, c.railGuideDiameter!);
+            }
+            if ((c.railGuideHeight ?? 0) > 0) {
+              runHost.railGuideHeight = Math.max(runHost.railGuideHeight ?? 0, c.railGuideHeight!);
+            }
+          }
           delete c.railGuideDiameter;
-        }
-        if ((c.railGuideHeight ?? 0) > 0) {
-          runHost.railGuideHeight = Math.max(runHost.railGuideHeight ?? 0, c.railGuideHeight!);
           delete c.railGuideHeight;
         }
       }

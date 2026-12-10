@@ -139,6 +139,41 @@ pub struct Fin {
     pub leading_edge: f64,
 }
 
+/// Transonic drag-rise & supersonic boattail pressure-drag formulation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TransonicBoattailModel {
+    /// Classic Rogers/RASAero piecewise-linear transonic ramp on `(0.90, 1.05)`
+    /// and original `reducer_pressure_ao` boattail correlation. Preserves
+    /// bit-for-bit parity with the TS oracle (`calibrated_oracle_parity`) and
+    /// the 40-design RASAero engine corpus (`engine_corpus_parity`).
+    #[default]
+    LegacyOracle,
+    /// Astraea 1.1 Matrix A RANS-calibrated model: component-decomposed `C¹`
+    /// monotonic transonic S-curve on `(0.80, 1.05)` + juncture-aware Ackeret
+    /// supersonic boattail pressure-drag law (`M >= 1.05`). Bit-for-bit
+    /// identical to `LegacyOracle` for all subsonic `M <= 0.80`.
+    RansMatrixA,
+}
+
+impl TransonicBoattailModel {
+    pub fn from_wire_name(name: &str) -> Result<Self, CalibratedError> {
+        match name {
+            "rans_matrix_a" => Ok(Self::RansMatrixA),
+            "classic_oracle" => Ok(Self::LegacyOracle),
+            other => Err(CalibratedError::Design(format!(
+                "unknown transonicBoattailModel '{other}' (expected 'rans_matrix_a' or 'classic_oracle')"
+            ))),
+        }
+    }
+
+    pub fn as_wire_name(self) -> &'static str {
+        match self {
+            Self::RansMatrixA => "rans_matrix_a",
+            Self::LegacyOracle => "classic_oracle",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PartKind {
     Nose,
@@ -180,6 +215,10 @@ pub struct Part {
     /// Empty for every single-fin-set body part so existing single-fin paths
     /// stay bit-for-bit identical.
     pub extra_fins: Vec<Fin>,
+    /// True for smooth zero-slope curved boattails (e.g., Karman/ogive
+    /// transitions) vs sharp-juncture conical transitions (`false`, default).
+    /// Used only by `TransonicBoattailModel::RansMatrixA`.
+    pub smooth_boattail: bool,
 }
 
 impl Part {
@@ -225,6 +264,8 @@ pub struct Design {
     pub base_diameter: f64,
     /// Mach-altitude ladder, sorted by Mach.
     pub mach_alt: Vec<MachAlt>,
+    /// Transonic drag-rise & supersonic boattail pressure-drag model.
+    pub transonic_boattail_model: TransonicBoattailModel,
 }
 
 impl Design {

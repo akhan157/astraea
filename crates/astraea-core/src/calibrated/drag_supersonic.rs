@@ -4,11 +4,12 @@
 //! the TS oracle's floating-point operation order.
 
 use super::atmosphere::Site;
-use super::design::{Airfoil, Design, NoseShape, PartKind};
+use super::design::{Airfoil, Design, NoseShape, PartKind, TransonicBoattailModel};
 use super::drag_subsonic::{
     adjusted_fin_areas, equivalent_diameter, frustum_wetted_ratio, nose_wetted_ratio_with_params,
 };
 use super::friction::skin_friction;
+use super::rans_surrogate::{self, BoattailJuncture};
 use super::{atmosphere, CalibratedError};
 use crate::aero::square_fin_leading_edge_pressure;
 use std::f64::consts::PI;
@@ -777,18 +778,40 @@ pub fn evaluate_drag_supersonic(
                 );
                 has_prior = true;
             } else if part.kind == PartKind::Reducer {
-                fin_extra += reducer_pressure_ao(
-                    mach,
-                    part.diameter,
-                    part.aft_diameter(),
-                    part.length,
-                    ce,
-                    has_prior,
-                    nose.length,
-                    nose.diameter,
-                    nose_shape_v,
-                    tube_len,
-                );
+                fin_extra += match design.transonic_boattail_model {
+                    TransonicBoattailModel::RansMatrixA => {
+                        let juncture = if part.smooth_boattail {
+                            BoattailJuncture::SmoothCurved
+                        } else {
+                            BoattailJuncture::Conical
+                        };
+                        rans_surrogate::supersonic_boattail_pressure_drag(
+                            mach,
+                            part.diameter,
+                            part.aft_diameter(),
+                            part.length,
+                            ce,
+                            juncture,
+                            has_prior,
+                            nose.length,
+                            nose.diameter,
+                            nose_shape_v,
+                            tube_len,
+                        )
+                    }
+                    TransonicBoattailModel::LegacyOracle => reducer_pressure_ao(
+                        mach,
+                        part.diameter,
+                        part.aft_diameter(),
+                        part.length,
+                        ce,
+                        has_prior,
+                        nose.length,
+                        nose.diameter,
+                        nose_shape_v,
+                        tube_len,
+                    ),
+                };
                 has_prior = true;
             }
         }

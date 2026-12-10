@@ -80,6 +80,7 @@ fn part_of(v: &Value) -> Part {
             Some(f) => Some(fin_of(f)),
         },
         extra_fins: Vec::new(),
+        smooth_boattail: false,
     }
 }
 
@@ -108,6 +109,7 @@ pub fn design_from_json(text_json: &str) -> Design {
             .iter()
             .map(|m| MachAlt { mach: num(m, "mach"), alt_ft: num(m, "altFt") })
             .collect(),
+        transonic_boattail_model: astraea_core::calibrated::TransonicBoattailModel::LegacyOracle,
     }
 }
 

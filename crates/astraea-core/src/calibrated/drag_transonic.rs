@@ -1,9 +1,10 @@
-//! Transonic drag pass (mirror of TS `dragTransonic.ts`).
+//! Transonic drag pass (mirror of TS `dragTransonic.ts` + Astraea 1.1 Matrix A RANS S-curve).
 
-use super::design::{altitude_for_mach, Design};
+use super::design::{altitude_for_mach, Design, TransonicBoattailModel};
 use super::drag_subsonic::evaluate_drag_subsonic;
 use super::drag_supersonic::{evaluate_drag_supersonic, DragHighMach};
 use super::atmosphere::Site;
+use super::rans_surrogate;
 use super::{atmosphere, CalibratedError};
 
 const W_LINEAR: f64 = 0.15000000000000002;
@@ -29,6 +30,40 @@ pub fn evaluate_drag_transonic(
     altitude_ft: f64,
     site: Option<&Site>,
 ) -> Result<DragHighMach, CalibratedError> {
+    if design.transonic_boattail_model == TransonicBoattailModel::RansMatrixA {
+        if !(mach > rans_surrogate::TRANSONIC_START_MACH && mach < rans_surrogate::TRANSONIC_END_MACH) {
+            return Err(CalibratedError::Unsupported(format!(
+                "RANS transonic drag requires 0.80 < Mach < 1.05 (got {mach})"
+            )));
+        }
+        let (alt080, alt105) = match site {
+            None => (
+                altitude_for_mach(design, rans_surrogate::TRANSONIC_START_MACH),
+                altitude_for_mach(design, rans_surrogate::TRANSONIC_END_MACH),
+            ),
+            Some(_) => (altitude_ft, altitude_ft),
+        };
+        let sub = evaluate_drag_subsonic(
+            design,
+            rans_surrogate::TRANSONIC_START_MACH,
+            nozzle_exit_in,
+            alt080,
+            site,
+        )?;
+        let sup = evaluate_drag_supersonic(
+            design,
+            rans_surrogate::TRANSONIC_END_MACH,
+            nozzle_exit_in,
+            alt105,
+            site,
+        )?;
+        let (cd_power_off, cd_power_on) =
+            rans_surrogate::blend_transonic_components(design, mach, &sub, &sup);
+        let (a_sound, nu) = atmosphere(altitude_ft, site);
+        let reynolds = mach * a_sound * (design.sustainer_length / 12.0) / nu;
+        return Ok(DragHighMach { reynolds, cd_power_off, cd_power_on, components: None });
+    }
+
     if !(mach > 0.9 && mach < 1.05) {
         return Err(CalibratedError::Unsupported(format!(
             "transonic drag requires 0.9 < Mach < 1.05 (got {mach})"

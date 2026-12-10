@@ -454,4 +454,77 @@ describe('Astraea 1.1 collegiate .ork import & calibrated-adapter hardening (B7-
     expect(b14Drag).toMatch(/calibrated build-up axial drag/);
     expect(b14Drag).toMatch(/sub-cm\/flat step transition/);
   });
+
+  it('computes exact stepped projected frontal area for OpenRocket <railbutton> without double-counting flanges', async () => {
+    const xml = wrapDoc(`
+      <nosecone><name>Nose</name><shape>ogive</shape><length>0.30</length><aftradius>0.0508</aftradius><thickness>0.002</thickness></nosecone>
+      <bodytube><name>Airframe</name><length>1.20</length><radius>0.0508</radius><thickness>0.002</thickness><subcomponents>
+        <railbutton>
+          <name>1515 Button</name>
+          <outerdiameter>0.020</outerdiameter>
+          <innerdiameter>0.008</innerdiameter>
+          <height>0.012</height>
+          <baseheight>0.002</baseheight>
+          <flangeheight>0.002</flangeheight>
+          <overridemass>0.004</overridemass>
+        </railbutton>
+      </subcomponents></bodytube>
+    `);
+    const { vehicle } = await parseOrkFileWithReport(await orkBytes(xml));
+    const tube = vehicle.components.find((c) => c.type === 'bodytube') as { railGuideDiameter?: number; railGuideHeight?: number };
+    // Exact stepped profile: flangeSum = 2+2 = 4 mm at OD=20 mm (80 mm^2) + neck = 8 mm at ID=8 mm (64 mm^2) => 144 mm^2.
+    // Total height stays 12 mm (NOT 12+2+2 = 16 mm); effective width = 144 / 12 = 12 mm.
+    expect(tube.railGuideHeight).toBeCloseTo(0.012, 9);
+    expect(tube.railGuideDiameter).toBeCloseTo(0.012, 9);
+    expect((tube.railGuideDiameter ?? 0) * (tube.railGuideHeight ?? 0)).toBeCloseTo(144e-6, 12);
+
+    // Wildhorn-like 1515 button: OD=20 mm, ID=8 mm, height=14.25 mm, base=2 mm, flange=2 mm => 20*4 + 8*10.25 = 162 mm^2.
+    const wildhornBtnXml = xml.replace('<height>0.012</height>', '<height>0.01425</height>');
+    const wildhorn = await parseOrkFileWithReport(await orkBytes(wildhornBtnXml));
+    const wTube = wildhorn.vehicle.components.find((c) => c.type === 'bodytube') as { railGuideDiameter?: number; railGuideHeight?: number };
+    expect(wTube.railGuideHeight).toBeCloseTo(0.01425, 9);
+    expect((wTube.railGuideDiameter ?? 0) * (wTube.railGuideHeight ?? 0)).toBeCloseTo(162e-6, 12);
+
+    // Clamping & fallback edge cases: flanges >= height clamps neckHeight to 0; missing innerdiameter falls back to OD.
+    const clampedXml = xml
+      .replace('<height>0.012</height>', '<height>0.003</height>')
+      .replace('<innerdiameter>0.008</innerdiameter>', '');
+    const clamped = await parseOrkFileWithReport(await orkBytes(clampedXml));
+    const cTube = clamped.vehicle.components.find((c) => c.type === 'bodytube') as { railGuideDiameter?: number; railGuideHeight?: number };
+    expect(cTube.railGuideHeight).toBeCloseTo(0.003, 9);
+    expect(cTube.railGuideDiameter).toBeCloseTo(0.020, 9);
+    expect((cTube.railGuideDiameter ?? 0) * (cTube.railGuideHeight ?? 0)).toBeCloseTo(60e-6, 12);
+  });
+
+  it('normalizes OpenRocket <finish> tokens including finish-prefixed 23.09 tags (B11 finishpolished)', async () => {
+    const cases: Array<[string, string]> = [
+      ['finishpolished', 'Polished'],
+      ['polished', 'Polished'],
+      ['finishsmooth', 'Camouflage Paint'],
+      ['smooth', 'Camouflage Paint'],
+      ['finishnormal', 'Rough Camouflage Paint'],
+      ['regularpaint', 'Rough Camouflage Paint'],
+      ['normal', 'Rough Camouflage Paint'],
+      ['finishunfinished', 'Galvanized Metal'],
+      ['finishrough', 'Cast Iron (Very Rough)'],
+      ['mirror', 'Smooth (Zero Roughness)'],
+    ];
+    for (const [token, expected] of cases) {
+      const xml = wrapDoc(`
+        <nosecone><name>Nose</name><shape>ogive</shape><length>0.30</length><aftradius>0.05</aftradius><thickness>0.002</thickness><finish>${token}</finish></nosecone>
+        <bodytube><name>Tube</name><length>0.80</length><radius>0.05</radius><thickness>0.002</thickness><finish>${token}</finish></bodytube>
+      `);
+      const { vehicle } = await parseOrkFileWithReport(await orkBytes(xml));
+      expect(vehicle.surfaceFinish, `token=${token}`).toBe(expected);
+    }
+
+    // B11 OTIS pattern: majority finishpolished + one mirror part resolves to Polished (never silently undefined).
+    const otisXml = wrapDoc(`
+      <nosecone><name>Nose</name><shape>ogive</shape><length>0.30</length><aftradius>0.05</aftradius><thickness>0.002</thickness><finish>mirror</finish></nosecone>
+      <bodytube><name>Upper</name><length>0.60</length><radius>0.05</radius><thickness>0.002</thickness><finish>finishpolished</finish></bodytube>
+      <bodytube><name>Lower</name><length>0.60</length><radius>0.05</radius><thickness>0.002</thickness><finish>finishpolished</finish></bodytube>
+    `);
+    const { vehicle: otis } = await parseOrkFileWithReport(await orkBytes(otisXml));
+    expect(otis.surfaceFinish).toBe('Polished');
+  });
 });

@@ -17,10 +17,14 @@ pub mod geometry;
 pub mod normal_force_subsonic;
 pub mod normal_force_supersonic;
 pub mod normal_force_transonic;
+pub mod rans_surrogate;
 
 pub use atmosphere::{atmosphere, flight_air, FlightAir, Site};
 pub use from_vehicle::{design_from_vehicle, ComponentInput, VehicleInput};
-pub use design::{altitude_for_mach, Airfoil, Design, Fin, NoseShape, Part, PartKind, SurfaceFinish};
+pub use design::{
+    altitude_for_mach, Airfoil, Design, Fin, NoseShape, Part, PartKind, SurfaceFinish,
+    TransonicBoattailModel,
+};
 pub use drag_subsonic::{evaluate_drag_subsonic, DragSubsonic};
 pub use drag_supersonic::{evaluate_drag_supersonic, DragHighMach, DragHighMachComponents};
 pub use drag_transonic::evaluate_drag_transonic;

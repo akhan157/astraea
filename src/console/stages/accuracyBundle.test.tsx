@@ -336,6 +336,18 @@ describe('Aero controls and the flight-drag opt-in', () => {
     expect(vehicle().nozzleExitDiameter).toBeUndefined();
     expect(vehicle().nozzleBackPressureThrust).toBeUndefined();
   });
+
+  it('defaults Transonic & boattail model to Astraea 1.1 RANS-calibrated and toggles Classic Rogers/RASAero parity', () => {
+    render(<AeroControls />);
+    const select = screen.getByLabelText('Transonic and boattail model') as HTMLSelectElement;
+    expect(select.value).toBe('rans_matrix_a');
+    expect(vehicle().transonicBoattailModel).toBeUndefined();
+    fireEvent.change(select, { target: { value: 'classic_oracle' } });
+    expect(vehicle().transonicBoattailModel).toBe('classic_oracle');
+    expect((screen.getByLabelText('Transonic and boattail model') as HTMLSelectElement).value).toBe('classic_oracle');
+    fireEvent.change(screen.getByLabelText('Transonic and boattail model'), { target: { value: 'rans_matrix_a' } });
+    expect(vehicle().transonicBoattailModel).toBeUndefined();
+  });
 });
 
 describe('Nose tip radius inspector', () => {

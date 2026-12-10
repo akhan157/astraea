@@ -247,6 +247,8 @@ pub struct VehicleDesignInputs {
     pub force_turbulent_flow: Option<bool>,
     /// Nozzle exit diameter (m); absent = the method's power-on default.
     pub nozzle_exit_diameter: Option<f64>,
+    /// Transonic & supersonic boattail pressure-drag model; absent = method default.
+    pub transonic_boattail_model: Option<crate::calibrated::TransonicBoattailModel>,
     /// Per-component inputs keyed by [`VehicleComponent::id`].
     pub components: BTreeMap<String, ComponentDesignInputs>,
 }

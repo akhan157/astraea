@@ -229,6 +229,10 @@ pub struct FrontendVehicle {
     /// Nozzle exit diameter (m); absent keeps the method default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nozzle_exit_diameter: Option<f64>,
+    /// Transonic & supersonic boattail drag formulation (`"rans_matrix_a"` or
+    /// `"classic_oracle"`); absent keeps the method default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transonic_boattail_model: Option<String>,
     /// Air brakes (coverage-10pct R10); absent flies exactly as before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub airbrakes: Option<FrontendAirbrakes>,
@@ -924,15 +928,24 @@ pub fn to_aero_vehicle(fv: &FrontendVehicle) -> Result<astraea_core::aero::Vehic
             component: comp,
         });
     }
+    let transonic_boattail_model = match fv.transonic_boattail_model.as_deref() {
+        Some(raw) => Some(
+            astraea_core::calibrated::TransonicBoattailModel::from_wire_name(raw)
+                .map_err(|e| e.to_string())?,
+        ),
+        None => None,
+    };
     let design_inputs = if fv.surface_finish.is_some()
         || fv.force_turbulent_flow.is_some()
         || fv.nozzle_exit_diameter.is_some()
+        || transonic_boattail_model.is_some()
         || !design_components.is_empty()
     {
         Some(astraea_core::aero::VehicleDesignInputs {
             surface_finish: fv.surface_finish.clone(),
             force_turbulent_flow: fv.force_turbulent_flow,
             nozzle_exit_diameter: fv.nozzle_exit_diameter,
+            transonic_boattail_model,
             components: design_components,
         })
     } else {
@@ -3033,6 +3046,7 @@ mod dto_tests {
             surface_finish: None,
             force_turbulent_flow: None,
             nozzle_exit_diameter: None,
+            transonic_boattail_model: None,
             airbrakes: None,
         };
         let mv = to_mass_vehicle(&fv).unwrap();
@@ -3046,6 +3060,7 @@ mod dto_tests {
             "surfaceFinish": "Polished",
             "forceTurbulentFlow": true,
             "nozzleExitDiameter": 0.02,
+            "transonicBoattailModel": "classic_oracle",
             "components": [
                 {"id": "bt", "name": "Body", "type": "bodytube", "length": 0.6,
                  "outerDiameter": 0.0762, "railGuideDiameter": 0.004, "railGuideHeight": 0.006,
@@ -3062,6 +3077,10 @@ mod dto_tests {
         assert_eq!(inputs.surface_finish.as_deref(), Some("Polished"));
         assert_eq!(inputs.force_turbulent_flow, Some(true));
         assert_eq!(inputs.nozzle_exit_diameter, Some(0.02));
+        assert_eq!(
+            inputs.transonic_boattail_model,
+            Some(astraea_core::calibrated::TransonicBoattailModel::LegacyOracle)
+        );
         assert_eq!(inputs.components.len(), 2);
         let body = inputs.components.get("bt").expect("body inputs");
         assert_eq!(body.rail_guide_diameter, Some(0.004));
@@ -3106,6 +3125,16 @@ mod dto_tests {
         assert!(wire.get("surfaceFinish").is_none());
         assert!(wire.get("forceTurbulentFlow").is_none());
         assert!(wire.get("nozzleExitDiameter").is_none());
+        assert!(wire.get("transonicBoattailModel").is_none());
+
+        // Unknown transonicBoattailModel fails closed.
+        let bad: FrontendVehicle = serde_json::from_value(serde_json::json!({
+            "transonicBoattailModel": "unknown_variant",
+            "components": [{"id": "bt", "name": "Body", "type": "bodytube",
+                            "length": 0.6, "outerDiameter": 0.0762}]
+        }))
+        .expect("vehicle");
+        assert!(to_aero_vehicle(&bad).unwrap_err().contains("transonicBoattailModel"));
         let component = &wire["components"][0];
         for key in [
             "railGuideDiameter",

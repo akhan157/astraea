@@ -1,13 +1,14 @@
 //! One aerodynamic point of the calibrated II method (mirror of TS `evaluate.ts`).
 
 use super::atmosphere::Site;
-use super::design::{altitude_for_mach, Design};
+use super::design::{altitude_for_mach, Design, TransonicBoattailModel};
 use super::drag_subsonic::evaluate_drag_subsonic;
 use super::drag_supersonic::{evaluate_drag_supersonic, DragHighMachComponents};
 use super::drag_transonic::evaluate_drag_transonic;
 use super::normal_force_subsonic::evaluate_normal_force_subsonic;
 use super::normal_force_supersonic::evaluate_normal_force_supersonic;
 use super::normal_force_transonic::evaluate_normal_force_transonic;
+use super::rans_surrogate;
 use super::CalibratedError;
 
 /// calibrated's regime boundaries (supersonic.md §1).
@@ -62,7 +63,12 @@ pub fn evaluate(design: &Design, options: &EvalOptions) -> Result<Point, Calibra
     let rogers = options.method == CpMethod::Rogers;
     let alt_ft = options.altitude_ft.unwrap_or_else(|| altitude_for_mach(design, mach));
 
-    let (cd_off, cd_on, reynolds, components, nf) = if mach <= SUBSONIC_MAX_MACH {
+    let drag_subsonic_max = match design.transonic_boattail_model {
+        TransonicBoattailModel::LegacyOracle => SUBSONIC_MAX_MACH,
+        TransonicBoattailModel::RansMatrixA => rans_surrogate::TRANSONIC_START_MACH,
+    };
+
+    let (cd_off, cd_on, reynolds, components) = if mach <= drag_subsonic_max {
         let drag = evaluate_drag_subsonic(design, mach, nozzle_exit_in, alt_ft, options.site.as_ref())?;
         let components = DragHighMachComponents {
             body_friction: drag.body_friction,
@@ -77,21 +83,21 @@ pub fn evaluate(design: &Design, options: &EvalOptions) -> Result<Point, Calibra
             fin_extra: None,
             protuberance: drag.protuberance,
         };
-        let nf = evaluate_normal_force_subsonic(design, mach, alpha_deg, rogers, drag.reynolds)?;
-        (drag.cd_power_off, drag.cd_power_on, drag.reynolds, Some(components), nf)
+        (drag.cd_power_off, drag.cd_power_on, drag.reynolds, Some(components))
+    } else if mach < SUPERSONIC_MIN_MACH {
+        let drag = evaluate_drag_transonic(design, mach, nozzle_exit_in, alt_ft, options.site.as_ref())?;
+        (drag.cd_power_off, drag.cd_power_on, drag.reynolds, drag.components)
     } else {
-        let transonic = mach < SUPERSONIC_MIN_MACH;
-        let drag = if transonic {
-            evaluate_drag_transonic(design, mach, nozzle_exit_in, alt_ft, options.site.as_ref())?
-        } else {
-            evaluate_drag_supersonic(design, mach, nozzle_exit_in, alt_ft, options.site.as_ref())?
-        };
-        let nf = if transonic {
-            evaluate_normal_force_transonic(design, mach, alpha_deg, rogers, drag.reynolds)?
-        } else {
-            evaluate_normal_force_supersonic(design, mach, alpha_deg, rogers, drag.reynolds)?
-        };
-        (drag.cd_power_off, drag.cd_power_on, drag.reynolds, drag.components, nf)
+        let drag = evaluate_drag_supersonic(design, mach, nozzle_exit_in, alt_ft, options.site.as_ref())?;
+        (drag.cd_power_off, drag.cd_power_on, drag.reynolds, drag.components)
+    };
+
+    let nf = if mach <= SUBSONIC_MAX_MACH {
+        evaluate_normal_force_subsonic(design, mach, alpha_deg, rogers, reynolds)?
+    } else if mach < SUPERSONIC_MIN_MACH {
+        evaluate_normal_force_transonic(design, mach, alpha_deg, rogers, reynolds)?
+    } else {
+        evaluate_normal_force_supersonic(design, mach, alpha_deg, rogers, reynolds)?
     };
 
     let alpha_rad = alpha_deg * std::f64::consts::PI / 180.0;
