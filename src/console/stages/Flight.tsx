@@ -277,7 +277,7 @@ function BoosterSummaryCard({ run }: { run: FlightRun }) {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="Booster apogee"><ValueUnit value={b.apogeeAltitude} kind="dist" /></Stat>
         <Stat label="Landing distance"><ValueUnit value={b.landingDistance} kind="dist" /></Stat>
-        <Stat label="Flight time"><span className="font-geist-mono tnum" style={{ color: C.fg }}>{b.impactTime.toFixed(1)} s</span></Stat>
+        <Stat label="Impact time (T+)"><span className="font-geist-mono tnum" style={{ color: C.fg }}>{b.impactTime.toFixed(1)} s</span></Stat>
         <Stat label="Impact speed"><ValueUnit value={b.landingVelocity} kind="speed" /></Stat>
       </div>
     </div>

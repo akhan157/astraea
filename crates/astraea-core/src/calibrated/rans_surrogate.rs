@@ -106,18 +106,34 @@ pub fn scurve_c1(m: f64, m0: f64, m1: f64, m50: f64, a: f64) -> f64 {
 ///
 /// Tangent-continuous profiles (`VonKarmanOgive`, `TangentOgive`, `LvHaack`,
 /// `Parabolic`, `Elliptical`) have zero shoulder discontinuity; sharp-shouldered
-/// `Conical` noses have `tan(Delta_theta) = D / (2 * L) = 1 / (2 * f_n)`.
+/// `Conical` noses have `tan(Delta_theta) = R / L`, `PowerLaw` noses have exact
+/// analytical slope `r'(L) = n * R / L` (matching `Conical` identically at `n = 1`),
+/// and `SecantOgive` noses use the exact circular-arc slope `r'(L)` at `x = L`
+/// (`0` at `k = 1` tangent ogive, converging monotonically to `R / L` as `k -> inf`).
 pub fn nose_shoulder_tan(design: &Design) -> f64 {
-    if design.nose_shape != NoseShape::Conical {
-        return 0.0;
-    }
     let Some(nose) = design.chain.first() else {
         return 0.0;
     };
-    if nose.length > 0.0 && nose.diameter > 0.0 {
-        nose.diameter / (2.0 * nose.length)
-    } else {
-        0.0
+    if !(nose.length > 0.0 && nose.diameter > 0.0) {
+        return 0.0;
+    }
+    let r = 0.5 * nose.diameter;
+    match design.nose_shape {
+        NoseShape::Conical => r / nose.length,
+        NoseShape::PowerLaw => {
+            let n = design
+                .nose_power_law_exponent
+                .unwrap_or(crate::nose_geometry::DEFAULT_POWER_LAW_EXPONENT)
+                .clamp(0.0, 1.0);
+            n * r / nose.length
+        }
+        NoseShape::SecantOgive => {
+            let k = design
+                .nose_ogive_radius_ratio
+                .unwrap_or(crate::nose_geometry::DEFAULT_OGIVE_RADIUS_RATIO);
+            crate::nose_geometry::secant_ogive_shoulder_slope(nose.length, r, k)
+        }
+        _ => 0.0,
     }
 }
 
@@ -265,8 +281,6 @@ pub fn blend_transonic_components(
     let f_nose = nose_transonic_weight(mach, tan_sh);
     let f_smooth = nose_transonic_weight(mach, 0.0);
     let f_bt = boattail_transonic_weight(mach);
-    let has_reducer = design.chain.iter().any(|p| p.kind == PartKind::Reducer);
-    let f_extra = if has_reducer { f_bt } else { f_smooth };
 
     let body_friction = lerp(sub.body_friction, c.body_friction, u_lin);
     let body_pressure_wave = lerp(sub.body_pressure, c.nose_wave.unwrap_or(0.0), f_nose);
@@ -279,7 +293,18 @@ pub fn blend_transonic_components(
         + c.fin_base;
     let fins = lerp(sub_fins, sup_fins, f_smooth);
 
-    let extra = f_extra * c.fin_extra.unwrap_or(0.0);
+    // Weight supersonic expansion pressure drag with the forebody/nose S-curve
+    // `f_nose` and supersonic reducer/boattail pressure drag with `f_bt`
+    // independently, so adding an unrelated aft boattail never alters an
+    // expansion's transonic curve.
+    let extra = match (c.expansion_extra, c.reducer_extra) {
+        (Some(exp_cd), Some(red_cd)) => f_nose * exp_cd + f_bt * red_cd,
+        _ => {
+            let has_reducer = design.chain.iter().any(|p| p.kind == PartKind::Reducer);
+            let f_extra = if has_reducer { f_bt } else { f_nose };
+            f_extra * c.fin_extra.unwrap_or(0.0)
+        }
+    };
     let protub = lerp(sub.protuberance, c.protuberance, f_smooth);
 
     let cd_power_off = body_friction + body_pressure_wave + body_base + fins + extra + protub;
@@ -296,7 +321,9 @@ mod tests {
     use crate::calibrated::design::{
         Airfoil, Design, Fin, NoseShape, Part, PartKind, SurfaceFinish, TransonicBoattailModel,
     };
-    use crate::calibrated::{evaluate, CpMethod, EvalOptions};
+    use crate::calibrated::{
+        evaluate, evaluate_drag_subsonic, evaluate_drag_supersonic, CpMethod, EvalOptions,
+    };
 
     fn axisymmetric_design(
         nose_shape: NoseShape,
@@ -694,5 +721,178 @@ mod tests {
         );
         assert!(cd_steep > 0.0 && cd_steep.is_finite());
         assert!((cd_steep - cd_at_cap).abs() < 1e-12);
+    }
+
+    #[test]
+    fn p1_9_power_law_n1_and_high_k_secant_ogive_match_conical_shoulder_scurve() {
+        let cone = axisymmetric_design(
+            NoseShape::Conical, 6.0, 14.0, None, None, false, TransonicBoattailModel::RansMatrixA,
+        );
+
+        let mut pow1 = cone.clone();
+        pow1.nose_shape = NoseShape::PowerLaw;
+        pow1.nose_power_law_exponent = Some(1.0);
+
+        let mut sec_tan = cone.clone();
+        sec_tan.nose_shape = NoseShape::SecantOgive;
+        sec_tan.nose_ogive_radius_ratio = Some(1.0);
+
+        let mut sec_cone = cone.clone();
+        sec_cone.nose_shape = NoseShape::SecantOgive;
+        sec_cone.nose_ogive_radius_ratio = Some(1e6);
+
+        let tan_cone = nose_shoulder_tan(&cone);
+        let tan_pow1 = nose_shoulder_tan(&pow1);
+        let tan_sec_tan = nose_shoulder_tan(&sec_tan);
+        let tan_sec_cone = nose_shoulder_tan(&sec_cone);
+
+        assert!((tan_pow1 - tan_cone).abs() < 1e-12, "pow1={tan_pow1} vs cone={tan_cone}");
+        assert!(tan_sec_tan.abs() < 1e-12, "k=1 secant must have zero shoulder slope: {tan_sec_tan}");
+        assert!((tan_sec_cone - tan_cone).abs() < 1e-12, "k=1e6 secant must match cone: {tan_sec_cone}");
+
+        for m in [0.90, 0.95, 0.98, 1.00, 1.02] {
+            let w_cone = nose_transonic_weight(m, tan_cone);
+            let w_pow1 = nose_transonic_weight(m, tan_pow1);
+            assert!((w_pow1 - w_cone).abs() < 1e-12, "M={m}: {w_pow1} vs {w_cone}");
+        }
+    }
+
+    #[test]
+    fn p1_3_transonic_site_none_empty_ladder_uses_explicit_altitude_without_jump() {
+        let design = axisymmetric_design(
+            NoseShape::VonKarmanOgive, 10.0, 6.0, Some(4.0), Some(1.15), true, TransonicBoattailModel::RansMatrixA,
+        );
+        assert!(design.mach_alt.is_empty());
+        let eval_at = |m: f64| {
+            evaluate(
+                &design,
+                &EvalOptions {
+                    mach: m,
+                    alpha_deg: 0.0,
+                    method: CpMethod::Barrowman,
+                    nozzle_exit_in: Some(0.0),
+                    altitude_ft: Some(25_000.0),
+                    site: None,
+                },
+            )
+            .unwrap()
+            .cd_power_off
+        };
+        let c_080 = eval_at(0.80);
+        let c_080_plus = eval_at(0.8001);
+        let c_105_minus = eval_at(1.0499);
+        let c_105 = eval_at(1.05);
+        assert!(
+            (c_080_plus - c_080).abs() < 1e-4,
+            "jump at M=0.80 with explicit alt=25000 ft: {c_080} vs {c_080_plus}"
+        );
+        assert!(
+            (c_105 - c_105_minus).abs() < 1e-4,
+            "jump at M=1.05 with explicit alt=25000 ft: {c_105_minus} vs {c_105}"
+        );
+    }
+
+    #[test]
+    fn p1_4_downstream_tubes_do_not_shield_upstream_reducer_and_expansion_uses_forebody_scurve() {
+        // 1. Short upstream cylinder (< 2.5 calibers) ahead of a reducer: adding
+        //    a long downstream tube AFTER the reducer must not change reducer_extra!
+        let short_only = axisymmetric_design(
+            NoseShape::VonKarmanOgive, 10.0, 2.0, Some(4.0), Some(1.15), false, TransonicBoattailModel::RansMatrixA,
+        );
+
+        let mut with_downstream = short_only.clone();
+        with_downstream.chain.push(Part {
+            kind: PartKind::Body,
+            length: 20.0,
+            diameter: 1.15,
+            rear_diameter: None,
+            blunt_radius: None,
+            location: 16.0,
+            rail_diameter: Some(0.0),
+            rail_height: Some(0.0),
+            lug_diameter: Some(0.0),
+            shoe_area: Some(0.0),
+            fin: None,
+            extra_fins: Vec::new(),
+            smooth_boattail: false,
+        });
+        with_downstream.sustainer_length = 36.0;
+
+        let p1 = evaluate_drag_supersonic(&short_only, 1.4, Some(0.0), 0.0, None).unwrap();
+        let p2 = evaluate_drag_supersonic(&with_downstream, 1.4, Some(0.0), 0.0, None).unwrap();
+        let r1 = p1.components.unwrap().reducer_extra.unwrap();
+        let r2 = p2.components.unwrap().reducer_extra.unwrap();
+        assert!(
+            (r1 - r2).abs() < 1e-12,
+            "downstream tube falsely shielded upstream reducer: r1={r1} vs r2={r2}"
+        );
+
+        // 2. Expansion transonic blend weight stays f_nose even when an aft reducer exists.
+        let mut exp_design = axisymmetric_design(
+            NoseShape::VonKarmanOgive, 10.0, 6.0, None, None, false, TransonicBoattailModel::RansMatrixA,
+        );
+        exp_design.chain.push(Part {
+            kind: PartKind::Expansion,
+            length: 3.0,
+            diameter: 2.0,
+            rear_diameter: Some(2.6),
+            blunt_radius: None,
+            location: 16.0,
+            rail_diameter: None,
+            rail_height: None,
+            lug_diameter: None,
+            shoe_area: None,
+            fin: None,
+            extra_fins: Vec::new(),
+            smooth_boattail: false,
+        });
+        exp_design.chain.push(Part {
+            kind: PartKind::Body,
+            length: 6.0,
+            diameter: 2.6,
+            rear_diameter: None,
+            blunt_radius: None,
+            location: 19.0,
+            rail_diameter: Some(0.0),
+            rail_height: Some(0.0),
+            lug_diameter: Some(0.0),
+            shoe_area: Some(0.0),
+            fin: None,
+            extra_fins: Vec::new(),
+            smooth_boattail: false,
+        });
+        exp_design.max_diameter = 2.6;
+        exp_design.base_diameter = 2.6;
+        exp_design.sustainer_length = 25.0;
+
+        let sub = evaluate_drag_subsonic(&exp_design, 0.80, Some(0.0), 0.0, None).unwrap();
+        let sup = evaluate_drag_supersonic(&exp_design, 1.05, Some(0.0), 0.0, None).unwrap();
+        let exp_cd = sup.components.unwrap().expansion_extra.unwrap();
+        assert!(exp_cd > 0.0);
+
+        // Add a synthetic aft reducer to the design's chain while keeping `sup` components identical
+        // (simulating zero reducer drag to isolate the expansion weighting):
+        let mut with_dummy_red = exp_design.clone();
+        with_dummy_red.chain.push(Part {
+            kind: PartKind::Reducer,
+            length: 1.0,
+            diameter: 2.6,
+            rear_diameter: Some(2.599),
+            blunt_radius: None,
+            location: 25.0,
+            rail_diameter: None,
+            rail_height: None,
+            lug_diameter: None,
+            shoe_area: None,
+            fin: None,
+            extra_fins: Vec::new(),
+            smooth_boattail: false,
+        });
+        let (cd_no_red, _) = blend_transonic_components(&exp_design, 0.95, &sub, &sup);
+        let (cd_with_red, _) = blend_transonic_components(&with_dummy_red, 0.95, &sub, &sup);
+        assert!(
+            (cd_no_red - cd_with_red).abs() < 1e-12,
+            "expansion transonic blend jumped when a reducer existed elsewhere: {cd_no_red} vs {cd_with_red}"
+        );
     }
 }

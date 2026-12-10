@@ -233,6 +233,10 @@ pub struct ComponentDesignInputs {
     /// Nose tip (blunt) radius (m). R44: absent is a sharp tip, which is
     /// exactly the pre-R44 adapter value. Only the nosecone reads it.
     pub tip_radius: Option<f64>,
+    /// Transition profile shape (`"conical"`, `"ogive"`, `"parabolic"`,
+    /// `"haack"`, `"elliptical"`). Absent defaults to conical; curved shapes
+    /// route into `Part::smooth_boattail` for `TransonicBoattailModel::RansMatrixA`.
+    pub transition_shape: Option<String>,
 }
 
 /// Vehicle-level calibrated design inputs the app geometry does not carry.

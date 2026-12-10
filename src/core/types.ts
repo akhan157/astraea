@@ -110,6 +110,8 @@ export interface BodyTubeComponent extends BaseComponent {
   launchShoeArea?: number;
 }
 
+export type TransitionShape = 'conical' | 'ogive' | 'parabolic' | 'haack' | 'elliptical';
+
 export interface TransitionComponent extends BaseComponent {
   type: 'transition';
   length: number;          // meters
@@ -117,6 +119,8 @@ export interface TransitionComponent extends BaseComponent {
   aftDiameter: number;     // meters
   wallThickness: number;   // meters
   isHollow: boolean;
+  /** Optional profile shape; absent defaults to 'conical'. Curved shapes route into smooth boattail drag. */
+  shape?: TransitionShape;
 }
 
 /**

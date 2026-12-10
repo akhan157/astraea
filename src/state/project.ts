@@ -495,11 +495,11 @@ export const useProjectStore = create<ProjectState>((set, get) => {
         const existing =
           project.vehicle.components.find((c) => c.id === id) ?? draft.added.find((c) => c.id === id);
         if (!existing) return false;
-        merged[id] = { ...merged[id], ...patch };
+        merged[id] = { ...merged[id], ...patch } as Partial<RocketComponent>;
       }
       const components = { ...draft.components };
       for (const [id, patch] of Object.entries(merged)) {
-        components[id] = { ...components[id], ...patch };
+        components[id] = { ...components[id], ...patch } as Partial<RocketComponent>;
       }
       set({ drafts: { ...drafts, [studio]: { ...draft, components } } });
       return true;

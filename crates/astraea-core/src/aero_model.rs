@@ -238,6 +238,7 @@ fn component_input(
                 length: Some(*length),
                 fore_diameter: Some(*fore_diameter),
                 aft_diameter: Some(*aft_diameter),
+                shape: design.and_then(|d| d.transition_shape.clone()),
                 calibrated_location: None,
             }
         }
@@ -359,7 +360,7 @@ pub fn fin_conversions(vehicle: &Vehicle) -> Vec<String> {
         let has_more = pos + 1 < externals.len();
         match &vc.component {
             Component::Transition { length, fore_diameter, aft_diameter, .. } => {
-                if is_negligible_step_transition(*length, *aft_diameter, running_dia_m, None, has_more) {
+                if is_negligible_step_transition(*length, *fore_diameter, *aft_diameter, running_dia_m, None, has_more) {
                     notes.push(format!(
                         "sub-cm/flat step transition '{}' (length {:.1} mm, {:.1}->{:.1} mm) smoothed into adjacent body run for calibrated drag",
                         vc.id,
@@ -367,6 +368,11 @@ pub fn fin_conversions(vehicle: &Vehicle) -> Vec<String> {
                         fore_diameter * 1000.0,
                         aft_diameter * 1000.0,
                     ));
+                    // Preserve post-step running diameter for non-flat sub-cm steps so
+                    // downstream tubes & base area never inherit the stale pre-step diameter.
+                    if (*aft_diameter - *fore_diameter).abs() > 0.0005 && aft_diameter.is_finite() && *aft_diameter > 0.0 {
+                        running_dia_m = *aft_diameter;
+                    }
                 } else if aft_diameter.is_finite() && *aft_diameter > 0.0 {
                     running_dia_m = *aft_diameter;
                 }

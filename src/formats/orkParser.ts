@@ -12,6 +12,7 @@ import {
   NoseconeComponent,
   BodyTubeComponent,
   TransitionComponent,
+  TransitionShape,
   TrapezoidFinSetComponent,
   EllipticalFinSetComponent,
   FreeformFinSetComponent,
@@ -885,6 +886,17 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         const foreRadius = r.fore;
         const aftRadius = r.aft;
         const thickness = parseNum(sub.thickness, 0.0015);
+        const rawShape = typeof sub.shape === 'string' ? sub.shape.trim().toLowerCase() : '';
+        const transitionShape: TransitionShape | undefined =
+          rawShape === 'ogive'
+            ? 'ogive'
+            : rawShape === 'parabolic'
+              ? 'parabolic'
+              : rawShape === 'haack'
+                ? 'haack'
+                : rawShape === 'ellipsoid' || rawShape === 'elliptical'
+                  ? 'elliptical'
+                  : undefined;
 
         const transition: TransitionComponent = {
           id,
@@ -895,6 +907,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           aftDiameter: aftRadius * 2,
           wallThickness: thickness,
           isHollow: thickness > 0,
+          ...(transitionShape ? { shape: transitionShape } : {}),
           materialId: resolveMaterialId(sub, 'cardboard'),
           massOverride: ownMass,
         };
@@ -1206,6 +1219,24 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
       let parallelCollapsed = false;
       if (!childrenDone && sub.subcomponents && typeof sub.subcomponents === 'object') {
         if (key === 'parallelstage') {
+          // Fail closed when a parallel-stage / strap-on booster contains any
+          // motor mount or motor: collapsing it to dead mass would silently drop
+          // side-booster thrust and propellant mass.
+          const hasMotorMount = (node: unknown): boolean => {
+            if (Array.isArray(node)) return node.some(hasMotorMount);
+            if (!node || typeof node !== 'object') return false;
+            for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+              const lk = k.toLowerCase();
+              if (lk === 'motormount' || lk === 'motor') return true;
+              if (hasMotorMount(v)) return true;
+            }
+            return false;
+          };
+          if (hasMotorMount(sub)) {
+            throw new InvalidOrkFileError(
+              `OpenRocket parallel-stage / strap-on booster motor mounts are not supported (in "${name}"); side-booster thrust and motor mass cannot be simulated accurately.`,
+            );
+          }
           // A parallel stage (side booster / external housing) is NOT part of the
           // main axial airframe chain. Traverse its subcomponents in isolation to
           // keep auto-radii in sync and extract its exact mass & CG, then fold it
@@ -1626,6 +1657,7 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
     } else if (comp.type === 'transition') {
       const kids = [
         textEl('name', comp.name, 6),
+        ...(comp.shape ? [textEl('shape', comp.shape === 'elliptical' ? 'ellipsoid' : comp.shape, 6)] : []),
         textEl('length', comp.length, 6),
         textEl('foreradius', comp.foreDiameter / 2, 6),
         textEl('aftradius', comp.aftDiameter / 2, 6),

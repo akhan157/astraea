@@ -57,6 +57,7 @@ pub fn is_small_non_structural_shroud(
 /// frustum or legacy drag fallback.
 pub fn is_negligible_step_transition(
     length_m: f64,
+    fore_diameter_m: f64,
     aft_diameter_m: f64,
     running_diameter_m: f64,
     calibrated_location: Option<f64>,
@@ -66,19 +67,25 @@ pub fn is_negligible_step_transition(
         return false;
     }
     if !(length_m.is_finite() && length_m > 0.0
+        && fore_diameter_m.is_finite() && fore_diameter_m > 0.0
         && aft_diameter_m.is_finite() && aft_diameter_m > 0.0
         && running_diameter_m.is_finite() && running_diameter_m > 0.0)
     {
         return false;
     }
-    let delta = (aft_diameter_m - running_diameter_m).abs();
+    let delta_running = (aft_diameter_m - running_diameter_m).abs();
+    let delta_self = (aft_diameter_m - fore_diameter_m).abs();
     // Flat / sub-mm tolerance cylindrical transition.
-    if delta <= 0.0005 {
+    if delta_running <= 0.0005 || delta_self <= 0.0005 {
         return true;
     }
     // Interior sub-cm radial step ring (e.g. coupler/separation lip < 10 mm).
     let max_d = running_diameter_m.max(aft_diameter_m);
-    has_more_externals && length_m < 0.01 && delta <= 0.01 && (delta / max_d) <= 0.08
+    has_more_externals && length_m < 0.01 && delta_running <= 0.01 && (delta_running / max_d) <= 0.08
+}
+
+fn is_smooth_boattail_shape(shape: Option<&str>) -> bool {
+    matches!(shape, Some("ogive" | "parabolic" | "haack" | "elliptical"))
 }
 
 /// SI vehicle input (metres, m^2), camelCase JSON of `RocketVehicle`.
@@ -126,6 +133,10 @@ pub enum ComponentInput {
         length: Option<f64>,
         fore_diameter: Option<f64>,
         aft_diameter: Option<f64>,
+        /// Optional transition profile shape (`"conical"`, `"ogive"`,
+        /// `"parabolic"`, `"haack"`, `"elliptical"`). Curved shapes route into
+        /// `Part::smooth_boattail`.
+        shape: Option<String>,
         /// Native calibrated axial station from the nose datum, meters.
         calibrated_location: Option<f64>,
     },
@@ -230,6 +241,17 @@ fn req_inches(value: Option<f64>, label: &str) -> Result<f64, CalibratedError> {
     }
 }
 
+/// Required positive finite length, converted to inches (rejects zero/negative transitions).
+fn req_pos_inches(value: Option<f64>, label: &str) -> Result<f64, CalibratedError> {
+    let v = req_inches(value, label)?;
+    if !(v > 0.0) {
+        return Err(CalibratedError::Design(format!(
+            "{label} must be a positive finite number"
+        )));
+    }
+    Ok(v)
+}
+
 /// Absent optional numbers mean 0, exactly as designFromCdx1's optionalNumber does.
 fn opt_inches(value: Option<f64>, label: &str) -> Result<f64, CalibratedError> {
     match value {
@@ -313,8 +335,11 @@ impl Tail {
                     "multiple standalone expanding transitions are unsupported (at '{t_id}')"
                 )));
             }
+            req_pos_inches(t_len, &format!("transition '{t_id}'.length"))?;
+            let aft = req_inches(t_aft, &format!("transition '{t_id}'.aftDiameter"))?;
             self.standalone = Some(gi);
             self.standalone_front = self.running;
+            self.running = aft;
             self.pos += 1;
             return Ok(());
         };
@@ -336,7 +361,7 @@ impl Tail {
         self.running = self.fincan_dia;
         self.expansion = Some(gi);
         self.follower = Some(f);
-        let exp_len = req_inches(t_len, &format!("transition '{t_id}'.length"))?;
+        let exp_len = req_pos_inches(t_len, &format!("transition '{t_id}'.length"))?;
         let follower_len = req_inches(f_len, &format!("bodytube '{f_id}'.length"))?;
         self.follower_front = match opt_station(f_loc, &format!("bodytube '{f_id}'.noseStationM"))? {
             Some(station) => station,
@@ -369,19 +394,24 @@ impl Tail {
 
     fn consume_boat(&mut self, v: &VehicleInput, ext: &[usize]) -> Result<(), CalibratedError> {
         let gi = ext[self.pos];
-        let (t_id, t_len, t_loc) = match &v.components[gi] {
-            ComponentInput::Transition { id, length, calibrated_location, .. } => (id.clone(), *length, *calibrated_location),
+        let (t_id, t_len, t_aft, t_loc) = match &v.components[gi] {
+            ComponentInput::Transition { id, length, aft_diameter, calibrated_location, .. } => {
+                (id.clone(), *length, *aft_diameter, *calibrated_location)
+            }
             _ => return Ok(()),
         };
+        let boat_len = req_pos_inches(t_len, &format!("transition '{t_id}'.length"))?;
+        let aft = req_inches(t_aft, &format!("transition '{t_id}'.aftDiameter"))?;
         self.boat = Some(gi);
         // Junction rule: a BoatTail takes the running diameter as its front
-        // diameter and passes nothing on.
+        // diameter and passes its aft diameter on to any continuation stages.
         self.boat_front = self.running;
+        self.running = aft;
         let front = match opt_station(t_loc, &format!("transition '{t_id}'.noseStationM"))? {
             Some(station) => station,
             None => self.cursor,
         };
-        self.cursor = self.cursor.max(front + req_inches(t_len, &format!("transition '{t_id}'.length"))?);
+        self.cursor = self.cursor.max(front + boat_len);
         self.pos += 1;
         self.order.push(TailKind::Boat);
         Ok(())
@@ -514,7 +544,7 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
     // same-diameter sustainer + booster fin stacks). Engine load-time junction
     // rule (`ar.cs` `j()`): each tube takes the running diameter from the nose
     // base, so a raw outer-diameter difference never forms a junction step.
-    let running = nose_dia;
+    let mut running = nose_dia;
     while pos < externals.len() {
         let gi = externals[pos];
         match &v.components[gi] {
@@ -593,13 +623,14 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                 }
                 pos += 1;
             }
-            ComponentInput::Transition { id, length, fore_diameter, aft_diameter, calibrated_location } => {
+            ComponentInput::Transition { id, length, fore_diameter, aft_diameter, calibrated_location, .. } => {
                 let Some(b) = &mut body else { break; };
                 let (Some(len_m), Some(fore_m), Some(aft_m)) = (*length, *fore_diameter, *aft_diameter) else {
                     break;
                 };
                 if !is_negligible_step_transition(
                     len_m,
+                    fore_m,
                     aft_m,
                     running * INCH_M,
                     *calibrated_location,
@@ -609,14 +640,23 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                 }
                 // Validate finite inputs via standard converters and absorb
                 // the negligible step ring's length into the contiguous body run.
-                let t_len = req_inches(Some(len_m), &format!("transition '{id}'.length"))?;
+                let t_len = req_pos_inches(Some(len_m), &format!("transition '{id}'.length"))?;
                 req_inches(Some(fore_m), &format!("transition '{id}'.foreDiameter"))?;
-                req_inches(Some(aft_m), &format!("transition '{id}'.aftDiameter"))?;
+                let aft_in = req_inches(Some(aft_m), &format!("transition '{id}'.aftDiameter"))?;
                 let loc = opt_station(*calibrated_location, &format!("transition '{id}'.noseStationM"))?
                     .unwrap_or(cursor);
                 b.length += t_len;
                 cursor = cursor.max(loc + t_len);
                 pos += 1;
+                // If this was a non-flat sub-cm diameter step, update the running
+                // diameter and close the current body segment so downstream tubes
+                // and base area preserve the post-step diameter instead of the
+                // stale pre-step diameter.
+                let is_flat = (aft_m - fore_m).abs() <= 0.0005 || (aft_m - running * INCH_M).abs() <= 0.0005;
+                if !is_flat {
+                    running = aft_in;
+                    break;
+                }
             }
             ComponentInput::EllipticalFinSet { .. } => {
                 return Err(CalibratedError::Unsupported(
@@ -642,7 +682,7 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
     let mut tail = Tail {
         pos,
         cursor,
-        running: nose_dia,
+        running,
         expansion: None,
         follower: None,
         follower_front: 0.0,
@@ -691,18 +731,21 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
             "fincan" => tail.consume_fincan(v, &externals)?,
             "boat" => tail.consume_boat(v, &externals)?,
             "flat" => {
-                let negligible = match &v.components[gi] {
-                    ComponentInput::Transition { length, aft_diameter, calibrated_location, .. } => {
-                        is_negligible_step_transition(
-                            length.unwrap_or(f64::NAN),
-                            aft_diameter.unwrap_or(f64::NAN),
-                            tail.running * INCH_M,
-                            *calibrated_location,
-                            tail.pos + 1 < externals.len(),
-                        )
+                let (len_opt, fore_opt, aft_opt, cal_loc, t_id) = match &v.components[gi] {
+                    ComponentInput::Transition { id, length, fore_diameter, aft_diameter, calibrated_location, .. } => {
+                        (*length, *fore_diameter, *aft_diameter, *calibrated_location, id.as_str())
                     }
-                    _ => false,
+                    _ => (None, None, None, None, ""),
                 };
+                req_pos_inches(len_opt, &format!("transition '{t_id}'.length"))?;
+                let negligible = is_negligible_step_transition(
+                    len_opt.unwrap_or(f64::NAN),
+                    fore_opt.unwrap_or(f64::NAN),
+                    aft_opt.unwrap_or(f64::NAN),
+                    tail.running * INCH_M,
+                    cal_loc,
+                    tail.pos + 1 < externals.len(),
+                );
                 if !negligible {
                     return Err(flat_error(gi));
                 }
@@ -716,18 +759,21 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
             "fincan" if tail.expansion.is_none() => tail.consume_fincan(v, &externals)?,
             "boat" if tail.boat.is_none() => tail.consume_boat(v, &externals)?,
             "flat" => {
-                let negligible = match &v.components[gi] {
-                    ComponentInput::Transition { length, aft_diameter, calibrated_location, .. } => {
-                        is_negligible_step_transition(
-                            length.unwrap_or(f64::NAN),
-                            aft_diameter.unwrap_or(f64::NAN),
-                            tail.running * INCH_M,
-                            *calibrated_location,
-                            tail.pos + 1 < externals.len(),
-                        )
+                let (len_opt, fore_opt, aft_opt, cal_loc, t_id) = match &v.components[gi] {
+                    ComponentInput::Transition { id, length, fore_diameter, aft_diameter, calibrated_location, .. } => {
+                        (*length, *fore_diameter, *aft_diameter, *calibrated_location, id.as_str())
                     }
-                    _ => false,
+                    _ => (None, None, None, None, ""),
                 };
+                req_pos_inches(len_opt, &format!("transition '{t_id}'.length"))?;
+                let negligible = is_negligible_step_transition(
+                    len_opt.unwrap_or(f64::NAN),
+                    fore_opt.unwrap_or(f64::NAN),
+                    aft_opt.unwrap_or(f64::NAN),
+                    tail.running * INCH_M,
+                    cal_loc,
+                    tail.pos + 1 < externals.len(),
+                );
                 if !negligible {
                     return Err(flat_error(gi));
                 }
@@ -797,7 +843,7 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
         })
     };
 
-    let frustum = |kind: PartKind, length: f64, diameter: f64, rear: f64, location: f64| Part {
+    let frustum = |kind: PartKind, length: f64, diameter: f64, rear: f64, location: f64, smooth_boattail: bool| Part {
         kind,
         length,
         diameter,
@@ -810,7 +856,7 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
         shoe_area: None,
         fin: None,
         extra_fins: Vec::new(),
-        smooth_boattail: false,
+        smooth_boattail: kind == PartKind::Reducer && smooth_boattail,
     };
     // The front station after everything pushed so far (TS `boatLocation`).
     let next_station = |chain: &[Part]| -> f64 { chain.iter().map(|p| p.length).sum() };
@@ -875,14 +921,15 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
         body.front + body.length
     };
 
-    let (mut boat_front, mut boat_rear, mut boat_len, mut boat_loc) = (0.0, 0.0, 0.0, None);
+    let (mut boat_front, mut boat_rear, mut boat_len, mut boat_loc, mut boat_smooth) = (0.0, 0.0, 0.0, None, false);
     if let Some(gi) = tail.boat {
         match &v.components[gi] {
-            ComponentInput::Transition { id, length, aft_diameter, calibrated_location, .. } => {
+            ComponentInput::Transition { id, length, aft_diameter, shape, calibrated_location, .. } => {
                 boat_front = tail.boat_front;
                 boat_rear = req_inches(*aft_diameter, &format!("transition '{id}'.aftDiameter"))?;
-                boat_len = req_inches(*length, &format!("transition '{id}'.length"))?;
+                boat_len = req_pos_inches(*length, &format!("transition '{id}'.length"))?;
                 boat_loc = opt_station(*calibrated_location, &format!("transition '{id}'.noseStationM"))?;
+                boat_smooth = is_smooth_boattail_shape(shape.as_deref());
             }
             _ => unreachable!(),
         }
@@ -944,7 +991,7 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                 };
                 let exp_location = opt_station(exp_loc, &format!("transition '{exp_id}'.noseStationM"))?
                     .unwrap_or(body.front + body.length);
-                chain.push(frustum(PartKind::Expansion, exp_len, inside, fc_dia, exp_location));
+                chain.push(frustum(PartKind::Expansion, exp_len, inside, fc_dia, exp_location, false));
                 let mut built_follower_fins: Vec<Fin> = Vec::with_capacity(tail.follower_fins.len());
                 for a in &tail.follower_fins {
                     built_follower_fins.push(build_fin(a, tail.follower_front + follower_len, fc_dia, fc_dia)?);
@@ -981,7 +1028,7 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
             }
             TailKind::Boat => {
                 let location = boat_loc.unwrap_or_else(|| next_station(&chain));
-                chain.push(frustum(PartKind::Reducer, boat_len, boat_front, boat_rear, location));
+                chain.push(frustum(PartKind::Reducer, boat_len, boat_front, boat_rear, location, boat_smooth));
             }
         }
     }
@@ -990,12 +1037,12 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
     if let Some(gi) = tail.standalone {
         match &v.components[gi] {
             ComponentInput::Transition { id, length, aft_diameter, calibrated_location, .. } => {
-                let len = req_inches(*length, &format!("transition '{id}'.length"))?;
+                let len = req_pos_inches(*length, &format!("transition '{id}'.length"))?;
                 let fore = tail.standalone_front;
                 let aft = req_inches(*aft_diameter, &format!("transition '{id}'.aftDiameter"))?;
                 let location = opt_station(*calibrated_location, &format!("transition '{id}'.noseStationM"))?
                     .unwrap_or_else(|| next_station(&chain));
-                chain.push(frustum(PartKind::Expansion, len, fore, aft, location));
+                chain.push(frustum(PartKind::Expansion, len, fore, aft, location, false));
             }
             _ => unreachable!(),
         }
@@ -1007,8 +1054,9 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
     // preserving bit-for-bit parity for single-stage designs.
     if tail.pos < externals.len() {
         let mut ext_pos = tail.pos;
-        let mut ext_running = chain.last().map_or(nose_dia, Part::aft_diameter);
+        let mut ext_running = tail.running;
         let mut ext_cursor = next_station(&chain);
+        let mut last_body_tube_front = last_tube_front;
         while ext_pos < externals.len() {
             let gi = externals[ext_pos];
             match &v.components[gi] {
@@ -1022,6 +1070,7 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                     let mut seg_fins: Vec<AttachedFin> = Vec::new();
                     let mut seg_last_tube_front = ext_cursor;
                     let mut first_tube = true;
+                    let mut next_ext_running = ext_running;
                     while ext_pos < externals.len() {
                         let c_gi = externals[ext_pos];
                         match &v.components[c_gi] {
@@ -1072,12 +1121,13 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                                 seg_fins.push(AttachedFin { index: c_gi, tube_front: seg_last_tube_front });
                                 ext_pos += 1;
                             }
-                            ComponentInput::Transition { id, length, fore_diameter, aft_diameter, calibrated_location } => {
+                            ComponentInput::Transition { id, length, fore_diameter, aft_diameter, calibrated_location, .. } => {
                                 let (Some(len_m), Some(fore_m), Some(aft_m)) = (*length, *fore_diameter, *aft_diameter) else {
                                     break;
                                 };
                                 if !is_negligible_step_transition(
                                     len_m,
+                                    fore_m,
                                     aft_m,
                                     ext_running * INCH_M,
                                     *calibrated_location,
@@ -1085,14 +1135,19 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                                 ) {
                                     break;
                                 }
-                                let t_len = req_inches(Some(len_m), &format!("transition '{id}'.length"))?;
+                                let t_len = req_pos_inches(Some(len_m), &format!("transition '{id}'.length"))?;
                                 req_inches(Some(fore_m), &format!("transition '{id}'.foreDiameter"))?;
-                                req_inches(Some(aft_m), &format!("transition '{id}'.aftDiameter"))?;
+                                let aft_in = req_inches(Some(aft_m), &format!("transition '{id}'.aftDiameter"))?;
                                 let loc = opt_station(*calibrated_location, &format!("transition '{id}'.noseStationM"))?
                                     .unwrap_or(ext_cursor);
                                 seg_len += t_len;
                                 ext_cursor = ext_cursor.max(loc + t_len);
                                 ext_pos += 1;
+                                let is_flat = (aft_m - fore_m).abs() <= 0.0005 || (aft_m - ext_running * INCH_M).abs() <= 0.0005;
+                                if !is_flat {
+                                    next_ext_running = aft_in;
+                                    break;
+                                }
                             }
                             ComponentInput::EllipticalFinSet { .. } => {
                                 return Err(CalibratedError::Unsupported(
@@ -1126,16 +1181,22 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                         extra_fins: built_fins,
                         smooth_boattail: false,
                     });
+                    last_body_tube_front = seg_last_tube_front;
+                    ext_running = next_ext_running;
                 }
-                ComponentInput::Transition { id, length, fore_diameter, aft_diameter, calibrated_location } => {
-                    let t_len = req_inches(*length, &format!("transition '{id}'.length"))?;
+                ComponentInput::Transition { id, length, fore_diameter, aft_diameter, shape, calibrated_location } => {
+                    let t_len = req_pos_inches(*length, &format!("transition '{id}'.length"))?;
                     let fore = req_inches(*fore_diameter, &format!("transition '{id}'.foreDiameter"))?;
                     let aft = req_inches(*aft_diameter, &format!("transition '{id}'.aftDiameter"))?;
                     let loc = opt_station(*calibrated_location, &format!("transition '{id}'.noseStationM"))?
                         .unwrap_or(ext_cursor);
+                    let len_m = length.unwrap_or(f64::NAN);
+                    let fore_m = fore_diameter.unwrap_or(f64::NAN);
+                    let aft_m = aft_diameter.unwrap_or(f64::NAN);
                     if is_negligible_step_transition(
-                        length.unwrap_or(f64::NAN),
-                        aft_diameter.unwrap_or(f64::NAN),
+                        len_m,
+                        fore_m,
+                        aft_m,
                         ext_running * INCH_M,
                         *calibrated_location,
                         ext_pos + 1 < externals.len(),
@@ -1159,14 +1220,19 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                                 smooth_boattail: false,
                             });
                         }
+                        let is_flat = (aft_m - fore_m).abs() <= 0.0005 || (aft_m - ext_running * INCH_M).abs() <= 0.0005;
+                        if !is_flat {
+                            ext_running = aft;
+                        }
                     } else if aft > ext_running {
                         let followed_by_tube = ext_pos + 1 < externals.len()
                             && matches!(v.components[externals[ext_pos + 1]], ComponentInput::BodyTube { .. });
                         let next_dia = if followed_by_tube { ext_running + (aft - fore) } else { aft };
-                        chain.push(frustum(PartKind::Expansion, t_len, ext_running, next_dia, loc));
+                        chain.push(frustum(PartKind::Expansion, t_len, ext_running, next_dia, loc, false));
                         ext_running = next_dia;
                     } else if aft < ext_running {
-                        chain.push(frustum(PartKind::Reducer, t_len, ext_running, aft, loc));
+                        let smooth = is_smooth_boattail_shape(shape.as_deref());
+                        chain.push(frustum(PartKind::Reducer, t_len, ext_running, aft, loc, smooth));
                         ext_running = aft;
                     } else {
                         return Err(flat_error(gi));
@@ -1180,14 +1246,15 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                         continue;
                     }
                     // Trailing fin set listed after a terminal reducer attaches
-                    // to the last Body part before it.
+                    // to the last Body part before it, anchored to the last
+                    // body tube's front station (matching line 1072 / line 748).
                     let Some(parent_part) = chain.iter_mut().rev().find(|p| p.kind == PartKind::Body) else {
                         return Err(CalibratedError::Unsupported(format!(
                             "fin set '{}' does not follow a body tube",
                             fin_id(&v.components, gi)
                         )));
                     };
-                    let attached = AttachedFin { index: gi, tube_front: parent_part.location };
+                    let attached = AttachedFin { index: gi, tube_front: last_body_tube_front };
                     let built = build_fin(
                         &attached,
                         parent_part.location + parent_part.length,

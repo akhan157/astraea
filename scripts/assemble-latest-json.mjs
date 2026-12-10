@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // Deterministically assemble Tauri's updater manifest (latest.json) from the 7
-// signed updater .sig assets on a draft GitHub release, verifying every
-// signature against the minisign public key ID in src-tauri/tauri.conf.json.
+// signed updater .sig assets on a draft GitHub release, checking that every
+// .sig payload is well-formed and its minisign key ID matches the public key
+// ID in src-tauri/tauri.conf.json (full Ed25519 signature verification is
+// performed by the Tauri updater client against the embedded public key).
 //
 // Why this exists: the 4 parallel bundle matrix jobs in .github/workflows/release.yml
 // race on read-modify-write uploads of latest.json via tauri-action. Running this
 // script once in a finalize-manifest job after all bundle jobs finish guarantees
-// all 11 platform entries are present, signed by the expected key, and consistent.
+// all 11 platform entries are present, minisign key ID matched, and consistent.
 //
 // Usage:
 //   node scripts/assemble-latest-json.mjs \
@@ -87,7 +89,8 @@ export function parseMinisignSigKeyId(sigBase64, assetName = 'signature') {
 }
 
 /**
- * Assemble and verify latest.json from downloaded .sig files.
+ * Assemble latest.json from downloaded .sig files and verify minisign key ID match.
+ * Full Ed25519 signature verification is performed by the Tauri updater.
  * Throws on any missing .sig file, malformed minisign payload, or key ID mismatch.
  */
 export function assembleLatestJson({
@@ -203,7 +206,7 @@ function main() {
 
   writeFileSync(resolve(outPath), `${JSON.stringify(manifest, null, 2)}\n`);
   console.log(
-    `Assembled ${outPath} for v${version} with ${Object.keys(manifest.platforms).length} platforms (minisign key ${expectedKeyId}).`,
+    `Assembled ${outPath} for v${version} with ${Object.keys(manifest.platforms).length} platforms (minisign key ID matched: ${expectedKeyId}).`,
   );
 }
 

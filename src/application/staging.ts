@@ -88,11 +88,42 @@ export function stagedFromOrk(
   return buildFlightStages(vehicle, staging.stages, motors);
 }
 
+/**
+ * True when every stage is non-empty and its components form contiguous
+ * fore-to-aft runs in vehicle component order (no middle sustainer part
+ * isolated inside a lower stage creating a geometry gap).
+ */
+export function isStagingContiguous(
+  components: readonly RocketComponent[],
+  stages: VehicleStaging['stages'],
+): boolean {
+  if (stages.length < 2) return true;
+  const stageById = new Map<string, number>();
+  for (let k = 0; k < stages.length; k += 1) {
+    if (stages[k].componentIds.length === 0) return false;
+    for (const id of stages[k].componentIds) {
+      if (stageById.has(id)) return false;
+      stageById.set(id, k);
+    }
+  }
+  let maxStage = -1;
+  for (const comp of components) {
+    const s = stageById.get(comp.id);
+    if (s === undefined) continue;
+    if (s < maxStage) return false;
+    maxStage = s;
+  }
+  return true;
+}
+
 function buildFlightStages(
   vehicle: RocketVehicle,
   stages: VehicleStaging['stages'],
   motors: readonly MotorSpec[],
 ): StagedFlightStage[] {
+  if (!isStagingContiguous(vehicle.components, stages)) {
+    throw new Error('staging: stages must form contiguous fore-to-aft runs in vehicle component order');
+  }
   const n = stages.length;
   const roll = aggregateVehicleMass(vehicle);
   const startOf = new Map(roll.components.map((r) => [r.id, r]));
@@ -126,18 +157,31 @@ function buildFlightStages(
       }
       return g.componentIds.every((id) => keep.has(id)) ? [g] : [];
     });
-    // Extract booster-stage parachutes for post-separation booster propagation
-    // (and treat them as inert mass on the combined stack so sustainer + booster
-    // chute roles can never clash before separation).
+    // Extract booster-stage parachutes and true booster-only max outer diameter
+    // for post-separation booster propagation (and treat booster chutes as inert
+    // mass on the combined stack so sustainer + booster chute roles never clash
+    // before separation).
     let boosterRecovery: BoosterRecoverySpec | undefined;
     if (bottom > 0) {
       const boosterIds = new Set(stages[bottom].componentIds);
       const boosterComps = vehicle.components.filter((c) => boosterIds.has(c.id));
       const boosterChutes = resolveRecoveryChutes(boosterComps);
-      if (boosterChutes.ok && (boosterChutes.drogue || boosterChutes.main)) {
+      let boosterMaxDiam = 0;
+      for (const c of boosterComps) {
+        if (c.type === 'bodytube' && c.outerDiameter > boosterMaxDiam) {
+          boosterMaxDiam = c.outerDiameter;
+        } else if (c.type === 'nosecone' && c.baseDiameter > boosterMaxDiam) {
+          boosterMaxDiam = c.baseDiameter;
+        } else if (c.type === 'transition') {
+          boosterMaxDiam = Math.max(boosterMaxDiam, c.foreDiameter, c.aftDiameter);
+        }
+      }
+      const hasBoosterChutes = boosterChutes.ok && Boolean(boosterChutes.drogue || boosterChutes.main);
+      if (hasBoosterChutes || boosterMaxDiam > 0) {
         boosterRecovery = {
-          ...(boosterChutes.drogue ? { drogue: { diameter: boosterChutes.drogue.diameter, cd: boosterChutes.drogue.cd } } : {}),
-          ...(boosterChutes.main ? { mainChute: { diameter: boosterChutes.main.diameter, cd: boosterChutes.main.cd } } : {}),
+          ...(boosterChutes.ok && boosterChutes.drogue ? { drogue: { diameter: boosterChutes.drogue.diameter, cd: boosterChutes.drogue.cd } } : {}),
+          ...(boosterChutes.ok && boosterChutes.main ? { mainChute: { diameter: boosterChutes.main.diameter, cd: boosterChutes.main.cd } } : {}),
+          ...(boosterMaxDiam > 0 ? { refDiameterOverride: boosterMaxDiam } : {}),
         };
       }
       comps = comps.map((c) => {
@@ -259,8 +303,10 @@ export function addBoosterStageToVehicle(
 }
 
 /**
- * Remove the bottom-most Booster stage and return cleanly to a single-stage
- * vehicle, restoring the motor-mount flag on the Sustainer's aft-most tube.
+ * Remove ONLY the lowest (bottom-most) booster stage:
+ * - On a 2-stage rocket, restores a clean single-stage Sustainer vehicle.
+ * - On a 3+ stage rocket, drops only the lowest booster stage (`stages.slice(0, -1)`),
+ *   promoting the new lowest stage to Stage 1 while preserving all upper stages.
  */
 export function removeBoosterStageFromVehicle(
   vehicle: RocketVehicle,
@@ -269,22 +315,37 @@ export function removeBoosterStageFromVehicle(
   if (!staging || staging.stages.length < 2) {
     return { vehicle, selectId: vehicle.components[0]?.id ?? null };
   }
-  const sustainerIds = new Set(staging.stages[0].componentIds);
-  const kept = vehicle.components.filter((c) => sustainerIds.has(c.id));
+  const remainingStages = staging.stages.slice(0, -1);
+  const keepIds = new Set(remainingStages.flatMap((st) => st.componentIds));
+  const kept = vehicle.components.filter((c) => keepIds.has(c.id));
   const lastTubeId = [...kept].reverse().find((c) => c.type === 'bodytube')?.id;
   const components = kept.map((c) =>
     c.type === 'bodytube' && lastTubeId ? { ...c, isMotorMount: c.id === lastTubeId } : c,
   );
-  const { staging: _removed, ...rest } = vehicle;
+  if (remainingStages.length < 2) {
+    const { staging: _removed, ...rest } = vehicle;
+    return {
+      vehicle: { ...rest, components },
+      selectId: lastTubeId ?? components[0]?.id ?? null,
+    };
+  }
+  const normalizedStages = remainingStages.map((st, idx) => {
+    if (idx !== remainingStages.length - 1) return st;
+    const { motor: _dropMotor, maxIgnitionTiltDeg: _dropTilt, ...restStage } = st;
+    return { ...restStage, ignitionDelayS: 0 };
+  });
   return {
-    vehicle: { ...rest, components },
+    vehicle: { ...vehicle, components, staging: { ...staging, stages: normalizedStages } },
     selectId: lastTubeId ?? components[0]?.id ?? null,
   };
 }
 
 /**
- * Reassign one component between stages in a multi-stage vehicle, keeping
- * every stage's `componentIds` in canonical vehicle order.
+ * Reassign one component between stages in a multi-stage vehicle while
+ * strictly preserving contiguous fore-to-aft stage runs and non-empty stages.
+ * Sliding a mid-stage part into a lower/upper stage carries the contiguous
+ * run to the boundary so no middle sustainer tube can ever be isolated inside
+ * a lower stage; reassignments that would empty any stage are refused (no-op).
  */
 export function assignComponentToStage(
   vehicle: RocketVehicle,
@@ -295,15 +356,53 @@ export function assignComponentToStage(
   if (!staging || targetStageIndex < 0 || targetStageIndex >= staging.stages.length) {
     return vehicle;
   }
-  const order = new Map(vehicle.components.map((c, i) => [c.id, i]));
-  const stages = staging.stages.map((st, idx) => {
-    const filtered = st.componentIds.filter((id) => id !== componentId);
-    if (idx === targetStageIndex) {
-      filtered.push(componentId);
-      filtered.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
-    }
-    return { ...st, componentIds: filtered };
+  const pos = vehicle.components.findIndex((c) => c.id === componentId);
+  if (pos < 0) return vehicle;
+  const currentStageIndex = staging.stages.findIndex((st) => st.componentIds.includes(componentId));
+  if (currentStageIndex === targetStageIndex) return vehicle;
+
+  const stageById = new Map<string, number>();
+  staging.stages.forEach((st, idx) => {
+    for (const id of st.componentIds) stageById.set(id, idx);
   });
+
+  if (currentStageIndex < 0) {
+    stageById.set(componentId, targetStageIndex);
+  } else if (targetStageIndex > currentStageIndex) {
+    // Moving part aft: slide boundary forward so every part at/aft of `pos`
+    // currently in stages `< targetStageIndex` moves cleanly with it.
+    for (let i = pos; i < vehicle.components.length; i += 1) {
+      const id = vehicle.components[i].id;
+      const cur = stageById.get(id);
+      if (cur !== undefined && cur < targetStageIndex) {
+        stageById.set(id, targetStageIndex);
+      }
+    }
+  } else {
+    // Moving part fore: slide boundary aft so every part at/fore of `pos`
+    // currently in stages `> targetStageIndex` moves cleanly with it.
+    for (let i = 0; i <= pos; i += 1) {
+      const id = vehicle.components[i].id;
+      const cur = stageById.get(id);
+      if (cur !== undefined && cur > targetStageIndex) {
+        stageById.set(id, targetStageIndex);
+      }
+    }
+  }
+
+  const nextBuckets: string[][] = staging.stages.map(() => []);
+  for (const comp of vehicle.components) {
+    const s = stageById.get(comp.id);
+    if (s !== undefined) nextBuckets[s].push(comp.id);
+  }
+  // Never leave any stage empty or non-contiguous.
+  if (nextBuckets.some((b) => b.length === 0)) {
+    return vehicle;
+  }
+  const stages = staging.stages.map((st, idx) => ({ ...st, componentIds: nextBuckets[idx] }));
+  if (!isStagingContiguous(vehicle.components, stages)) {
+    return vehicle;
+  }
   return { ...vehicle, staging: { ...staging, stages } };
 }
 

@@ -338,8 +338,18 @@ fn full_native_series_matches_ts_and_the_wire_series_is_bounded() {
                     }
                     continue;
                 }
+                let is_terminal = i + 1 == full.telemetry.len();
+                let ok = if is_terminal {
+                    // The terminal touchdown point is evaluated unrounded at the
+                    // C3 bisected root (width EVENT_ROOT_WIDTH_S = 1e-7 s), so a
+                    // 1-ULP powf difference can shift its root within 1e-7 s.
+                    let abs = (g - w).abs();
+                    abs / w.abs().max(1.0) <= 1e-7 || abs <= 1e-7
+                } else {
+                    spacing_ok(*g, *w)
+                };
                 assert!(
-                    spacing_ok(*g, *w),
+                    ok,
                     "{label}: point {i} field {} = {g} vs fixture {w} (abs {:e})",
                     fields[f],
                     (g - w).abs()

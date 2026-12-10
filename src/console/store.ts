@@ -41,6 +41,7 @@ import {
   addBoosterStageToVehicle,
   addCanardFinSetToVehicle,
   assignComponentToStage,
+  isStagingContiguous,
   removeBoosterStageFromVehicle,
   syncStagingOnAdd,
   syncStagingOnRemove,
@@ -528,6 +529,13 @@ export const consoleActions = {
     const store = useProjectStore.getState();
     const op = moveComponentOp(store.project.vehicle.components, id, delta);
     if (!op.ok) return op;
+    const staging = store.project.vehicle.staging;
+    if (staging && staging.stages.length >= 2 && !isStagingContiguous(op.components, staging.stages)) {
+      return {
+        ok: false,
+        reason: 'Cannot move a part across a stage boundary; reassign its stage first.',
+      };
+    }
     const name = store.project.vehicle.components.find((c) => c.id === id)?.name ?? 'part';
     editProject(`${delta < 0 ? `Move ${name} forward` : `Move ${name} aft`}`, structuralKey('move'), (project) => ({
       ...project,

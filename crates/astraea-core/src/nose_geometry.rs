@@ -102,34 +102,57 @@ pub fn secant_ogive_blend_weight(k: f64) -> f64 {
     1.0 - 1.0 / k_clamped
 }
 
+/// Threshold above which a secant ogive circular arc is indistinguishable from
+/// a straight cone (`sagitta / R <= 2.5e-7`) and is evaluated via the exact
+/// conical limit directly, preventing `rho^2` overflow for arbitrarily large
+/// finite `k` (e.g. `k = 1e160`).
+pub const SECANT_OGIVE_CONE_LIMIT_K: f64 = 1e6;
+
 /// Circle parameters `(rho, x_c, y_neg)` for the convex circular arc of radius
 /// `rho = k * rho_tan` passing through `(0, 0)` and `(L, R)`.
 ///
-/// Here `y_neg = -y_c >= 0` whenever `k * L >= R` (which holds for all `k >= 1`
-/// on every nose with `L >= R`, i.e., `L/D >= 0.5`). For pathological stubby
-/// noses with `L < R`, `k` is floored at `R / L` so the arc remains a smooth,
-/// single-valued convex profile with `r(0) = 0` and `r(L) = R`.
+/// Uses overflow-free `hypot` and dimensionless ratio `q = chord / (2 * rho)`
+/// so intermediate squares never overflow for any `k < SECANT_OGIVE_CONE_LIMIT_K`.
 fn secant_ogive_circle(length: f64, base_radius: f64, k: f64) -> (f64, f64, f64) {
     let l = length;
     let r = base_radius;
     let k_eff = k.max(1.0).max(r / l);
-    let chord_sq = l * l + r * r;
-    let chord = chord_sq.sqrt();
-    let rho_tan = chord_sq / (2.0 * r);
+    let chord = l.hypot(r);
+    let rho_tan = (0.5 * chord) * (chord / r);
     let rho = k_eff * rho_tan;
-    let h = (rho * rho - 0.25 * chord_sq).max(0.0).sqrt();
+    let q = (0.5 * chord) / rho;
+    let h = rho * (1.0 - q * q).max(0.0).sqrt();
     let x_c = 0.5 * l + h * (r / chord);
     let y_neg = (h * (l / chord) - 0.5 * r).max(0.0);
     (rho, x_c, y_neg)
 }
 
+/// Exact secant ogive shoulder slope `r'(L) = tan(Delta_theta_shoulder) >= 0`
+/// at the nose-cylinder junction `x = L`.
+///
+/// Equals `0.0` for tangent ogive (`k = 1.0`) and converges monotonically to
+/// the exact conical slope `R / L` for `k >= SECANT_OGIVE_CONE_LIMIT_K`.
+pub fn secant_ogive_shoulder_slope(length: f64, base_radius: f64, k: f64) -> f64 {
+    if !(length > 0.0) || !(base_radius > 0.0) {
+        return 0.0;
+    }
+    if !k.is_finite() || k >= SECANT_OGIVE_CONE_LIMIT_K {
+        return base_radius / length;
+    }
+    let (_, x_c, y_neg) = secant_ogive_circle(length, base_radius, k);
+    let denom = base_radius + y_neg;
+    if denom > 0.0 {
+        ((x_c - length) / denom).max(0.0)
+    } else {
+        base_radius / length
+    }
+}
+
 /// Exact secant ogive profile radius `r(x)` at axial station `x in [0, L]`.
 ///
-/// Uses the rationalized identity:
-/// `r(x) = (2 * x * x_c - x^2) / (sqrt(y_neg^2 + 2 * x * x_c - x^2) + y_neg)`
-/// which avoids catastrophic cancellation for arbitrarily large `k`, satisfies
-/// `r(0) = 0` and `r(L) = R` exactly, equals the tangent ogive at `k = 1`, and
-/// converges smoothly to the conical profile `R * x / L` as `k -> infinity`.
+/// Uses the exact conical limit for `k >= SECANT_OGIVE_CONE_LIMIT_K` and the
+/// rationalized overflow-free identity below it, satisfying `r(0) = 0`,
+/// `r(L) = R`, tangent ogive at `k = 1`, and exact cone as `k -> infinity`.
 pub fn secant_ogive_radius(length: f64, base_radius: f64, k: f64, x: f64) -> f64 {
     if !(length > 0.0) || !(base_radius > 0.0) {
         return 0.0;
@@ -141,9 +164,12 @@ pub fn secant_ogive_radius(length: f64, base_radius: f64, k: f64, x: f64) -> f64
     if x == length {
         return base_radius;
     }
+    if !k.is_finite() || k >= SECANT_OGIVE_CONE_LIMIT_K {
+        return base_radius * (x / length);
+    }
     let (_, x_c, y_neg) = secant_ogive_circle(length, base_radius, k);
     let num = x * (2.0 * x_c - x);
-    let rad = (y_neg * y_neg + num).max(0.0).sqrt();
+    let rad = y_neg.hypot(num.max(0.0).sqrt());
     let denom = rad + y_neg;
     if denom > 0.0 {
         (num / denom).clamp(0.0, base_radius)
@@ -176,6 +202,28 @@ pub struct SecantOgiveProperties {
 pub fn secant_ogive_properties(length: f64, base_radius: f64, k: f64) -> SecantOgiveProperties {
     let l = length;
     let r_base = base_radius;
+    if !(l > 0.0) || !(r_base > 0.0) {
+        return SecantOgiveProperties {
+            volume: 0.0,
+            solid_cg: 0.5 * l.max(0.0),
+            solid_cg_frac: 0.5,
+            wetted_area: 0.0,
+            planform_area: 0.0,
+            planform_centroid: 0.5 * l.max(0.0),
+            cp_fraction: 0.5,
+        };
+    }
+    if !k.is_finite() || k >= SECANT_OGIVE_CONE_LIMIT_K {
+        return SecantOgiveProperties {
+            volume: (PI / 3.0) * r_base * r_base * l,
+            solid_cg: 0.75 * l,
+            solid_cg_frac: 0.75,
+            wetted_area: PI * r_base * l.hypot(r_base),
+            planform_area: r_base * l,
+            planform_centroid: (2.0 / 3.0) * l,
+            cp_fraction: 2.0 / 3.0,
+        };
+    }
     let (rho, x_c, y_neg) = secant_ogive_circle(l, r_base, k);
 
     let mut int_r = 0.0;
@@ -190,7 +238,7 @@ pub fn secant_ogive_properties(length: f64, base_radius: f64, k: f64) -> SecantO
         for sign in [-1.0_f64, 1.0_f64] {
             let x = half_l * (1.0 + sign * node);
             let num = x * (2.0 * x_c - x);
-            let rad = (y_neg * y_neg + num).max(0.0).sqrt();
+            let rad = y_neg.hypot(num.max(0.0).sqrt());
             let denom = rad + y_neg;
             let r = if denom > 0.0 {
                 (num / denom).clamp(0.0, r_base)
@@ -325,5 +373,24 @@ mod tests {
         assert!((power_law_cp_frac(0.5) - 0.5).abs() < 1e-15);
         assert_eq!(power_law_volume_and_cg_frac(1.0), (1.0 / 3.0, 0.75));
         assert_eq!(power_law_volume_and_cg_frac(0.5), (0.5, 2.0 / 3.0));
+    }
+
+    #[test]
+    fn p0_3_secant_ogive_extreme_large_k_stays_finite_and_matches_cone() {
+        let l = 0.30;
+        let r = 0.05;
+        let k = 1e160;
+        let r_mid = secant_ogive_radius(l, r, k, 0.15);
+        assert!(r_mid.is_finite() && (r_mid - 0.025).abs() < 1e-12, "r_mid={r_mid}");
+        let props = secant_ogive_properties(l, r, k);
+        assert!(props.volume.is_finite() && props.volume > 0.0);
+        assert!(props.solid_cg.is_finite() && (props.solid_cg_frac - 0.75).abs() < 1e-12);
+        assert!(props.wetted_area.is_finite() && props.wetted_area > 0.0);
+        assert!(props.planform_area.is_finite() && props.planform_centroid.is_finite());
+        assert!(props.cp_fraction.is_finite() && (props.cp_fraction - 2.0 / 3.0).abs() < 1e-12);
+        let slope = secant_ogive_shoulder_slope(l, r, k);
+        assert!(slope.is_finite() && (slope - r / l).abs() < 1e-12);
+        // Tangent ogive k = 1.0 has zero shoulder slope.
+        assert!(secant_ogive_shoulder_slope(l, r, 1.0).abs() < 1e-12);
     }
 }

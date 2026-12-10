@@ -931,6 +931,11 @@ pub fn expansion_supersonic_o(
     follower: f64,
     ce: f64,
 ) -> f64 {
+    if !(length > 0.0 && front_dia > 0.0 && rear_dia > 0.0 && ce > 0.0 && mach > 1.0)
+        || (rear_dia - front_dia).abs() <= 1e-12 * front_dia.max(rear_dia).max(1.0)
+    {
+        return 0.0;
+    }
     let a2 = (mach * mach - 1.0).sqrt();
     let eff = (length / ((rear_dia - front_dia) / 2.0)) / 2.0;
     let u = a2 / eff;
@@ -947,6 +952,11 @@ pub fn expansion_supersonic_station(origin: f64, length: f64) -> f64 {
 
 /// Reducer/boattail supersonic CNa slot o (negative suction for boattails).
 pub fn reducer_supersonic_o(length: f64, front_dia: f64, rear_dia: f64, mach: f64, ce: f64) -> f64 {
+    if !(length > 0.0 && front_dia > 0.0 && rear_dia >= 0.0 && ce > 0.0 && mach > 1.0)
+        || (front_dia - rear_dia).abs() <= 1e-12 * front_dia.max(rear_dia).max(1.0)
+    {
+        return 0.0;
+    }
     let a2 = (mach * mach - 1.0).sqrt();
     let n = (length / front_dia) / a2;
     let q = rear_dia / front_dia;
@@ -1241,11 +1251,13 @@ pub fn evaluate_normal_force_supersonic(
     let m_aa = cp_sum * alpha;
     let m_ag = m_aa + aj;
 
+    const CN_DENOM_FLOOR: f64 = 1e-6;
     let au: f64;
     if alpha == 0.0 {
-        au = if cp_sum != 0.0 { ci_sum / cp_sum } else { 0.0 };
+        au = if cp_sum.abs() > CN_DENOM_FLOOR { ci_sum / cp_sum } else { 0.0 };
     } else {
-        au = if m_ag != 0.0 {
+        let denom_floor = CN_DENOM_FLOOR * alpha.abs().max(CN_DENOM_FLOOR);
+        au = if m_ag.abs() > denom_floor {
             (ci_sum * alpha + aj * aw) / m_ag
         } else {
             0.0
@@ -1257,7 +1269,7 @@ pub fn evaluate_normal_force_supersonic(
     let ak = az * jorgensen_cdc(mach * m_f.sin(), re * m_f.sin()) * (cg / ce) * m_f.sin().powf(2.0);
     let ah = cp_sum * m_f + ak;
     let cn_alpha04 = ah / m_f;
-    let cp04_in = if ah != 0.0 {
+    let cp04_in = if ah.abs() > CN_DENOM_FLOOR * m_f {
         (ci_sum * m_f + ak * aw) / ah
     } else {
         0.0

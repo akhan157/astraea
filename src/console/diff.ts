@@ -18,6 +18,7 @@ export const FIELD_LABELS: Record<string, string> = {
   mainDeployAltitudeAGL: 'Main deploy', deployRole: 'Parachute role', packedLengthM: 'Packed length', packedDiameterM: 'Packed diameter', motorId: 'Motor', motorCurve: 'Motor curve', shearPa: 'Fin shear modulus', dragCalibration: 'Drag calibration',
   altitudeM: 'Site elevation', temperatureC: 'Site temperature', nozzleExitDiameter: 'Nozzle exit diameter',
   nozzleBackPressureThrust: 'Nozzle back-pressure thrust', flightDragSource: 'Built-up flight drag',
+  transonicBoattailModel: 'Transonic / boattail model',
   tipRadius: 'Nose tip radius',
 };
 
@@ -78,7 +79,14 @@ export function diffDesigns(a: Design, b: Design): Change[] {
   if (siteBefore?.temperatureC !== siteAfter?.temperatureC) {
     out.push({ id: 'vehicle:temperatureC', field: 'temperatureC', label: FIELD_LABELS.temperatureC, from: siteBefore?.temperatureC ?? null, to: siteAfter?.temperatureC ?? null, input: 'launch' });
   }
-  const vehicleFields = ['surfaceFinish', 'forceTurbulentFlow', 'nozzleExitDiameter', 'nozzleBackPressureThrust', 'flightDragSource'] as const;
+  const vehicleFields = [
+    'surfaceFinish',
+    'forceTurbulentFlow',
+    'nozzleExitDiameter',
+    'nozzleBackPressureThrust',
+    'flightDragSource',
+    'transonicBoattailModel',
+  ] as const;
   for (const field of vehicleFields) {
     const before = a.vehicle[field];
     const after = b.vehicle[field];

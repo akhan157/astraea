@@ -37,11 +37,11 @@ pub fn evaluate_drag_transonic(
             )));
         }
         let (alt080, alt105) = match site {
-            None => (
+            None if !design.mach_alt.is_empty() => (
                 altitude_for_mach(design, rans_surrogate::TRANSONIC_START_MACH),
                 altitude_for_mach(design, rans_surrogate::TRANSONIC_END_MACH),
             ),
-            Some(_) => (altitude_ft, altitude_ft),
+            _ => (altitude_ft, altitude_ft),
         };
         let sub = evaluate_drag_subsonic(
             design,
@@ -74,8 +74,8 @@ pub fn evaluate_drag_transonic(
     // altitude in the site atmosphere. Reynolds is recomputed at the live
     // Mach/altitude either way.
     let (alt09, alt105) = match site {
-        None => (altitude_for_mach(design, 0.9), altitude_for_mach(design, 1.05)),
-        Some(_) => (altitude_ft, altitude_ft),
+        None if !design.mach_alt.is_empty() => (altitude_for_mach(design, 0.9), altitude_for_mach(design, 1.05)),
+        _ => (altitude_ft, altitude_ft),
     };
     let sub = evaluate_drag_subsonic(design, 0.9, nozzle_exit_in, alt09, site)?;
     let sup = evaluate_drag_supersonic(design, 1.05, nozzle_exit_in, alt105, site)?;
