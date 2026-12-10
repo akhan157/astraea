@@ -161,7 +161,7 @@ export function JobProgress<T>({ job, onCancel, onDismiss }: { job: Job<T>; onCa
         {job.state === 'running' && onCancel && <button onClick={onCancel} className="rounded px-2 py-0.5 text-[11.5px] hover:bg-white/5" style={{ border: `1px solid ${C.line}` }}>Cancel</button>}
         {job.state !== 'running' && onDismiss && <button onClick={onDismiss} aria-label="Dismiss" className="rounded p-0.5 hover:bg-white/5"><X size={12} /></button>}
       </div>
-      <div className="mt-2 h-1 overflow-hidden rounded-full" style={{ background: 'rgba(255,255,255,0.06)' }}>
+      <div className="mt-2 h-1 overflow-hidden rounded-full" style={{ background: C.line }}>
         <div className="h-full rounded-full transition-[width] duration-200" style={{ width: `${job.progress * 100}%`, background: color }} />
       </div>
       {job.state === 'cancelled' && <div className="mt-1.5 text-[11.5px]" style={{ color: C.muted }}>Cancelled after {job.done} of {job.total} runs. The partial ensemble was discarded; no result was recorded.</div>}

@@ -2,16 +2,71 @@
 
 User-facing changes. Detailed internal engineering notes live in `docs/internal/`.
 
-## Unreleased
+## 0.13.0 — 2026-12-09
+
+> **Beta release, not 1.0.** A second, strictly blind cohort (`B7–B14`: 8 new
+> collegiate vehicles across 6 universities, 13 flights, Mach 0.28–1.44) is now
+> on record alongside `B1–B6`. Every clean nominal measured-mass subsonic
+> flight landed within −3.3 % to +5.4 %, overall audited vehicle-weighted bias
+> was +2.80 %, and subsonic (`M < 0.80`) 90 % interval coverage was 7/8
+> (87.5 %). The full-cohort 1.0 blind gate remains open (5/8 vehicles within
+> ±10 %, 10/13 inside the 90 % interval across transonic/supersonic boattail
+> cases). Read [docs/accuracy.md](docs/accuracy.md) before relying on a
+> prediction.
+
+### Added
+
+- **Aero Mach-sweep charts and CSV export (Aero → Aerodynamic inputs).**
+  Interactive full-sweep `CD(Mach)` (power-off vs. power-on) and `CP(Mach)`
+  plots with synchronized hover readout, Mach 1 marker, and 1-click CSV
+  aero-table export.
+- **Chart-first Flight telemetry workbench (Flight → Timeline).** Synchronized
+  hover crosshair and readout, toggleable Accel (G), Dynamic pressure (kPa) and
+  AoA (°) channels, non-overlapping event strip, 1-click DTEG flight CSV & SVG
+  exports, and a Hide/Show 3D pose toggle for full-height telemetry analysis.
+- **Light / Launch-Field theme and WCAG AA contrast.** High-contrast paper/slate
+  Light theme for direct launch-field sunlight and white-page PDR/FRR reports
+  (persisted across reloads via the StatusBar toggle and Command Palette), plus
+  lifted dark-mode secondary label contrast (`≥ 5.2:1`).
+- **Multi-project Browser Library and offline PWA.** Save, switch, and delete
+  up to 20 named project snapshots in IndexedDB from `Project` and the start
+  screen, plus a CSP-compliant service worker and standalone web manifest so the
+  web app runs 100 % offline at launch fields after one visit.
+- **Drogue deployment delay dispersion (`drogueDelaySigmaS`)** in Rust 6-DOF,
+  Monte Carlo, and `Flight → Monte Carlo` (bit-for-bit identical replay when
+  omitted or `0`).
+- **Hierarchical Parts tree and import/preset ergonomics.** Attached fins,
+  parachutes, mass items, and internal parts visually nest under their host
+  body tube; Verify Altimetry gains a CSV/GPX drag-and-drop zone; Air brakes
+  gains a 1-click example table preset.
 
 ### Changed
 
+- **OpenRocket fin root fillets accepted with disclosure.** `.ork` files with
+  `<filletradius> > 0` now import cleanly while disclosing omitted fillet
+  mass/drag in the import report (nonzero `<cant>` remains fail-closed).
 - **Competition-named examples say they are practice references.** The
   *NASA Student Launch (practice)* and *Spaceport America (practice)* examples
   are tagged as practice references in the start screen and Mission, and Verify
   explains, while the design is still a copy of one, that it is not tuned to the
   NASA Student Launch or IREC ruleset and why Verify opens on Generic safety
   screens ([#25](https://github.com/akhan157/astraea/issues/25)).
+- **Faster cold web startup (−48 % initial JS).** Lazy-loaded Three.js and
+  non-initial stages drop the main entry chunk from 1,074 kB to 246 kB, and
+  Motor tools visually separate commercial COTS tools from experimental SRAD
+  tools.
+
+### Security
+
+- Hardened `.ork` archive extraction with a 64 MiB streaming decompression cap,
+  bounded XML entity expansion across `.ork`/`.rkt`/`.rse` parsers, null-proto
+  XML object handling, STEP ISO 10303-21 string escaping, blueprint grid / fin
+  count / altimetry CSV / ThrustCurve payload bounds, HSTS/COOP/CORP/`form-action 'none'`
+  headers, and bumped `serde_json` (`1.0.157`), `url` (`2.5.9`), `rustix`
+  (`1.1.6`), and `cookie` (`0.18.3`).
+- Scoped `release.yml` and `website.yml` to tag/branch-restricted GitHub
+  Environments (`release`, `production-web`) and verified all 11 platform URLs
+  and minisign key IDs in `update-feed.yml`.
 
 ## 0.12.0 — 2026-12-07
 

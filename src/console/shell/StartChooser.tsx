@@ -133,7 +133,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
               <p className="text-[13px]">Replace <strong>{s.design.vehicle.name}</strong> with {confirming.label}?</p>
               <p className="text-[12px]" style={{ color: C.muted }}>Your current design has edits that aren't saved to a file. You can undo the replacement afterwards ({'Undo'} in the top bar).</p>
               <div className="flex gap-2">
-                <button className="rounded-md px-3 py-1.5 text-[12.5px] font-medium" style={{ background: C.accent, color: '#06222A' }} onClick={() => { confirming.run(); close(); }}>Replace</button>
+                <button className="rounded-md px-3 py-1.5 text-[12.5px] font-medium" style={{ background: C.accent, color: C.accentFg }} onClick={() => { confirming.run(); close(); }}>Replace</button>
                 <button className="rounded-md px-3 py-1.5 text-[12.5px]" style={{ border: `1px solid ${C.line}` }} onClick={() => { if (pending) close(); else setConfirming(null); }}>Keep my design</button>
               </div>
             </div>
