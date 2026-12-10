@@ -3008,6 +3008,56 @@ pub struct SimulationResult {
     /// carrying the most of the fin root chord and evaluates its local
     /// diameter at the root mid chord.
     pub fin_interference_id: &'static str,
+    /// True when an upper stage's ignition was locked out by tilt-angle gating.
+    pub ignition_locked_out: bool,
+    /// Vehicle zenith tilt angle (deg from vertical) measured at scheduled
+    /// upper-stage ignition when tilt-lockout gating is configured.
+    pub ignition_tilt_deg: Option<f64>,
+    /// Human-readable reason when upper-stage ignition was locked out.
+    pub lockout_reason: Option<String>,
+    /// Post-separation trajectory of the jettisoned booster stage (multi-stage only).
+    pub booster_trajectory: Option<BoosterTrajectory>,
+}
+
+/// Optional recovery / mass overrides for a jettisoned booster stage.
+#[derive(Clone, Debug, Default)]
+pub struct BoosterRecovery {
+    pub drogue: Option<Parachute>,
+    pub main_chute: Option<Parachute>,
+    /// Booster airframe dry mass (kg, excluding burned-out booster motor dry mass).
+    /// When `None`, derived by mass conservation from stage `k` minus stage `k + 1`.
+    pub dry_mass_override: Option<f64>,
+    /// Booster reference diameter (m). When `None`, uses stage `k`'s `ref_diameter`.
+    pub ref_diameter_override: Option<f64>,
+}
+
+/// One sampled state along a jettisoned booster's post-separation trajectory.
+#[derive(Clone, Copy, Debug)]
+pub struct BoosterPoint {
+    pub time: f64,
+    pub x: f64,
+    pub y: f64,
+    pub altitude: f64,
+    pub speed: f64,
+}
+
+/// Propagated post-separation trajectory of a jettisoned booster stage from
+/// separation `(pos, vel)` until ground impact (`z = 0`).
+#[derive(Clone, Debug)]
+pub struct BoosterTrajectory {
+    pub separation_time: f64,
+    pub separation_altitude: f64,
+    pub apogee_altitude: f64,
+    pub apogee_time: f64,
+    pub landing_position: LandingPosition,
+    pub landing_distance: f64,
+    pub landing_velocity: f64,
+    pub impact_time: f64,
+    pub descent_time: f64,
+    pub booster_mass: f64,
+    pub has_recovery: bool,
+    pub terminated: bool,
+    pub points: Vec<BoosterPoint>,
 }
 
 fn finite_opt(v: Option<f64>, fallback: f64, name: &str) -> Result<f64, String> {
@@ -3105,6 +3155,13 @@ pub struct StageSpec {
     pub ignition_delay_s: f64,
     /// From this stage's burnout to separation (the next stage becoming active), s.
     pub separation_delay_s: f64,
+    /// Opt-in upper-stage ignition tilt lockout (zenith angle from vertical, deg).
+    /// When `Some(limit)` on an upper stage (`k > 0`), if vehicle zenith tilt at
+    /// scheduled ignition exceeds `limit`, upper-stage ignition is locked out and
+    /// the stage coasts to recovery. `None` preserves exact existing behavior.
+    pub max_ignition_tilt_deg: Option<f64>,
+    /// Optional separated booster recovery / mass overrides for lower stages.
+    pub booster_recovery: Option<BoosterRecovery>,
 }
 
 /// Global timeline of a staged flight: for stage k, (active from, ignition,
@@ -3122,11 +3179,293 @@ pub fn stage_timeline(stages: &[StageSpec]) -> Vec<(f64, f64, f64, f64)> {
     out
 }
 
+/// Vehicle zenith tilt angle (degrees from vertical +Z) from the body-to-nav
+/// quaternion (body +Y_B is the vehicle nose axis).
+pub fn zenith_tilt_deg(q: &Quat) -> f64 {
+    let r = quaternion_to_matrix(&normalize_quaternion(q));
+    r[2][1].clamp(-1.0, 1.0).acos() * 180.0 / PI
+}
+
+fn build_staged_timeline_motor(
+    stages: &[StageSpec],
+    tl: &[(f64, f64, f64, f64)],
+    locked_out: &[bool],
+) -> MotorSpec {
+    let mut pts: Vec<ThrustPoint> = vec![ThrustPoint { time: 0.0, thrust: 0.0 }];
+    let push = |p: ThrustPoint, pts: &mut Vec<ThrustPoint>| {
+        let last = pts.last().unwrap();
+        if p.time > last.time + 1e-12 {
+            pts.push(p);
+        } else if (p.time - last.time).abs() <= 1e-12 && p.thrust > last.thrust {
+            pts.last_mut().unwrap().thrust = p.thrust;
+        }
+    };
+    let mut last_burning_end = 0.0f64;
+    for (k, s) in stages.iter().enumerate() {
+        if locked_out[k] {
+            continue;
+        }
+        let (start, ign, burnout, end) = tl[k];
+        push(ThrustPoint { time: start, thrust: 0.0 }, &mut pts);
+        push(ThrustPoint { time: ign, thrust: 0.0 }, &mut pts);
+        for p in &s.motor.thrust_curve {
+            push(ThrustPoint { time: ign + p.time, thrust: p.thrust }, &mut pts);
+        }
+        last_burning_end = burnout;
+        // Include separation knot only when a subsequent stage will actually burn;
+        // otherwise keeping `burn_time` at the last active burnout allows apogee
+        // detection immediately after the last burning stage ends.
+        let later_burns = (k + 1..stages.len()).any(|j| !locked_out[j]);
+        if end.is_finite() && later_burns {
+            push(ThrustPoint { time: end, thrust: 0.0 }, &mut pts);
+        }
+    }
+    let last = stages.last().unwrap();
+    let propellant: f64 = stages
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| !locked_out[*k])
+        .map(|(_, s)| s.motor.propellant_mass)
+        .sum();
+    let burn_time = pts.last().map_or(last_burning_end, |p| p.time).max(last_burning_end);
+    MotorSpec {
+        designation: stages
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| !locked_out[*k])
+            .map(|(_, s)| s.motor.designation.clone())
+            .collect::<Vec<_>>()
+            .join(" + "),
+        diameter: last.motor.diameter,
+        length: last.motor.length,
+        burn_time,
+        propellant_mass: propellant,
+        total_mass: last.motor.dry_mass + propellant,
+        dry_mass: last.motor.dry_mass,
+        max_thrust: stages
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| !locked_out[*k])
+            .map(|(_, s)| s.motor.max_thrust)
+            .fold(0.0, f64::max),
+        thrust_curve: pts,
+        mass_table: None,
+    }
+}
+
+/// Propagate a jettisoned booster stage from separation `(t_sep, pos_sep, vel_sep)`
+/// to ground impact (`z <= 0`) using 3-DOF RK4 in the exact same flight atmosphere
+/// and wind profile as the main 6-DOF vehicle.
+fn propagate_booster_trajectory(
+    t_sep: f64,
+    pos_sep: Vec3,
+    vel_sep: Vec3,
+    booster_stage: &StageSpec,
+    upper_stage: &StageSpec,
+    options: &SixDofOptions,
+    physics: &FlightPhysicsInputs,
+) -> BoosterTrajectory {
+    let rec = booster_stage.booster_recovery.as_ref();
+    let booster_mass = match rec.and_then(|r| r.dry_mass_override) {
+        Some(dm) if dm.is_finite() && dm > 0.0 => dm + booster_stage.motor.dry_mass,
+        _ => {
+            let derived = booster_stage.vehicle.dry_mass + booster_stage.motor.dry_mass
+                - (upper_stage.vehicle.dry_mass + upper_stage.motor.total_mass);
+            derived.max(booster_stage.motor.dry_mass).max(0.01)
+        }
+    };
+    let d_booster = rec
+        .and_then(|r| r.ref_diameter_override)
+        .filter(|d| d.is_finite() && *d > 0.0)
+        .unwrap_or(booster_stage.vehicle.ref_diameter);
+    let a_ref = PI * (0.5 * d_booster).powi(2);
+    let drogue = rec.and_then(|r| r.drogue.as_ref());
+    let main_chute = rec.and_then(|r| r.main_chute.as_ref());
+    let has_recovery = drogue.is_some() || main_chute.is_some();
+
+    let launch_alt_asl = options.launch_altitude_asl.unwrap_or(0.0);
+    let wind_speed_surface = options.wind_speed_surface.unwrap_or(3.0);
+    let wind_azimuth_deg = options.wind_azimuth_deg.unwrap_or(90.0);
+    let main_deploy_alt = options.main_deploy_altitude_agl.unwrap_or(250.0);
+    let drag_cd_scale = options.drag_cd_scale.unwrap_or(1.0);
+    let terms = physics.terms.as_ref();
+
+    let accel = |p: Vec3, v: Vec3, apogee_reached: bool, drogue_open: bool, main_open: bool| -> Vec3 {
+        let z_agl = p.z.max(0.0);
+        let alt_asl = launch_alt_asl + z_agl;
+        let (rho, sos) = match active_air_at(terms, alt_asl) {
+            None => atmosphere_at(alt_asl),
+            Some((rho, sos, _)) => (rho, sos),
+        };
+        let wind = match terms.and_then(|t| t.wind.as_ref()) {
+            Some(profile) => profile.wind_at(alt_asl),
+            None => wind_vector_at(z_agl, wind_speed_surface, wind_azimuth_deg),
+        };
+        let v_rel = Vec3 { x: v.x - wind.x, y: v.y - wind.y, z: v.z - wind.z };
+        let speed = (v_rel.x * v_rel.x + v_rel.y * v_rel.y + v_rel.z * v_rel.z).sqrt();
+        let (eff_area, cd) = if main_open {
+            if let Some(c) = main_chute {
+                (PI * (0.5 * c.diameter).powi(2), c.cd)
+            } else {
+                (a_ref, 1.1 * drag_cd_scale)
+            }
+        } else if drogue_open {
+            if let Some(c) = drogue {
+                (PI * (0.5 * c.diameter).powi(2), c.cd)
+            } else {
+                (a_ref, 1.1 * drag_cd_scale)
+            }
+        } else if !apogee_reached {
+            let mach = if sos > 0.0 { speed / sos } else { 0.0 };
+            let cd_open_top = aero_at_mach(mach, false, &booster_stage.vehicle).max(0.75);
+            (a_ref, cd_open_top * drag_cd_scale)
+        } else {
+            // Descending unrecovered booster tumbles with higher effective drag.
+            (a_ref, 1.1 * drag_cd_scale)
+        };
+        let k = -0.5 * rho * speed * eff_area * cd / booster_mass;
+        Vec3 {
+            x: k * v_rel.x,
+            y: k * v_rel.y,
+            z: k * v_rel.z - G0,
+        }
+    };
+
+    let mut t = t_sep;
+    let mut pos = pos_sep;
+    let mut vel = vel_sep;
+    let mut apogee_alt = pos.z;
+    let mut apogee_time = t;
+    let mut apogee_reached = vel.z <= 0.0;
+    let mut drogue_open = apogee_reached && drogue.is_some();
+    let mut main_open = apogee_reached && main_chute.is_some() && pos.z <= main_deploy_alt;
+    let mut terminated = pos.z <= 0.0;
+
+    let speed_of = |v: Vec3| (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
+    let mut raw: Vec<BoosterPoint> = Vec::with_capacity(512);
+    raw.push(BoosterPoint {
+        time: t,
+        x: pos.x,
+        y: pos.y,
+        altitude: pos.z.max(0.0),
+        speed: speed_of(vel),
+    });
+
+    let dt = 0.05_f64;
+    let max_t = t_sep + 3600.0;
+    let mut apogee_idx = 0usize;
+
+    while !terminated && t < max_t {
+        let h = dt.min(max_t - t);
+        let k1_v = accel(pos, vel, apogee_reached, drogue_open, main_open);
+        let k1_p = vel;
+
+        let p2 = Vec3 { x: pos.x + 0.5 * h * k1_p.x, y: pos.y + 0.5 * h * k1_p.y, z: pos.z + 0.5 * h * k1_p.z };
+        let v2 = Vec3 { x: vel.x + 0.5 * h * k1_v.x, y: vel.y + 0.5 * h * k1_v.y, z: vel.z + 0.5 * h * k1_v.z };
+        let k2_v = accel(p2, v2, apogee_reached, drogue_open, main_open);
+        let k2_p = v2;
+
+        let p3 = Vec3 { x: pos.x + 0.5 * h * k2_p.x, y: pos.y + 0.5 * h * k2_p.y, z: pos.z + 0.5 * h * k2_p.z };
+        let v3 = Vec3 { x: vel.x + 0.5 * h * k2_v.x, y: vel.y + 0.5 * h * k2_v.y, z: vel.z + 0.5 * h * k2_v.z };
+        let k3_v = accel(p3, v3, apogee_reached, drogue_open, main_open);
+        let k3_p = v3;
+
+        let p4 = Vec3 { x: pos.x + h * k3_p.x, y: pos.y + h * k3_p.y, z: pos.z + h * k3_p.z };
+        let v4 = Vec3 { x: vel.x + h * k3_v.x, y: vel.y + h * k3_v.y, z: vel.z + h * k3_v.z };
+        let k4_v = accel(p4, v4, apogee_reached, drogue_open, main_open);
+        let k4_p = v4;
+
+        let next_pos = Vec3 {
+            x: pos.x + (h / 6.0) * (k1_p.x + 2.0 * k2_p.x + 2.0 * k3_p.x + k4_p.x),
+            y: pos.y + (h / 6.0) * (k1_p.y + 2.0 * k2_p.y + 2.0 * k3_p.y + k4_p.y),
+            z: pos.z + (h / 6.0) * (k1_p.z + 2.0 * k2_p.z + 2.0 * k3_p.z + k4_p.z),
+        };
+        let next_vel = Vec3 {
+            x: vel.x + (h / 6.0) * (k1_v.x + 2.0 * k2_v.x + 2.0 * k3_v.x + k4_v.x),
+            y: vel.y + (h / 6.0) * (k1_v.y + 2.0 * k2_v.y + 2.0 * k3_v.y + k4_v.y),
+            z: vel.z + (h / 6.0) * (k1_v.z + 2.0 * k2_v.z + 2.0 * k3_v.z + k4_v.z),
+        };
+
+        if next_pos.z <= 0.0 {
+            let denom = pos.z - next_pos.z;
+            let frac = if denom > 1e-12 { (pos.z / denom).clamp(0.0, 1.0) } else { 1.0 };
+            t += frac * h;
+            pos = Vec3 {
+                x: pos.x + frac * (next_pos.x - pos.x),
+                y: pos.y + frac * (next_pos.y - pos.y),
+                z: 0.0,
+            };
+            vel = Vec3 {
+                x: vel.x + frac * (next_vel.x - vel.x),
+                y: vel.y + frac * (next_vel.y - vel.y),
+                z: vel.z + frac * (next_vel.z - vel.z),
+            };
+            terminated = true;
+            raw.push(BoosterPoint { time: t, x: pos.x, y: pos.y, altitude: 0.0, speed: speed_of(vel) });
+            break;
+        }
+
+        t += h;
+        pos = next_pos;
+        vel = next_vel;
+        if pos.z > apogee_alt {
+            apogee_alt = pos.z;
+            apogee_time = t;
+            apogee_idx = raw.len();
+        }
+        if !apogee_reached && vel.z <= 0.0 {
+            apogee_reached = true;
+            if drogue.is_some() {
+                drogue_open = true;
+            }
+        }
+        if apogee_reached && !main_open && main_chute.is_some() && pos.z <= main_deploy_alt {
+            main_open = true;
+        }
+        raw.push(BoosterPoint { time: t, x: pos.x, y: pos.y, altitude: pos.z, speed: speed_of(vel) });
+    }
+
+    // Decimate to <= 200 evenly spaced points while keeping separation, apogee, and impact.
+    const MAX_BOOSTER_POINTS: usize = 200;
+    let points = if raw.len() <= MAX_BOOSTER_POINTS {
+        raw
+    } else {
+        let last_idx = raw.len() - 1;
+        let mut keep = std::collections::BTreeSet::new();
+        keep.insert(0);
+        keep.insert(apogee_idx.min(last_idx));
+        keep.insert(last_idx);
+        let slots = MAX_BOOSTER_POINTS - 3;
+        for i in 1..=slots {
+            let idx = (i * last_idx) / (slots + 1);
+            keep.insert(idx);
+        }
+        keep.into_iter().map(|i| raw[i]).collect()
+    };
+
+    let landing_distance = pos.x.hypot(pos.y);
+    BoosterTrajectory {
+        separation_time: t_sep,
+        separation_altitude: pos_sep.z.max(0.0),
+        apogee_altitude: apogee_alt.max(0.0),
+        apogee_time,
+        landing_position: LandingPosition { x: pos.x, y: pos.y },
+        landing_distance,
+        landing_velocity: speed_of(vel),
+        impact_time: t,
+        descent_time: (t - t_sep).max(0.0),
+        booster_mass,
+        has_recovery,
+        terminated,
+        points,
+    }
+}
+
 /// Serial multi-stage flight. Each stage flies its own vehicle (mass, CG,
 /// aero tables, canopies) and motor on stage-local motor time; the rigid
-/// state carries through each separation. The driver sees a timeline motor
-/// (all thrust curves on one clock, cut at every ignition and separation) and
-/// the last stage's vehicle for recovery and landing.
+/// state carries through each separation. Supports optional upper-stage
+/// ignition tilt-lockout (`max_ignition_tilt_deg`) and propagates the
+/// jettisoned booster's post-separation trajectory to ground impact.
 pub fn simulate_staged_flight(stages: &[StageSpec], options: &SixDofOptions) -> Result<SimulationResult, String> {
     if stages.is_empty() { return Err("simulateStagedFlight: at least one stage is required".to_string()); }
     for (k, s) in stages.iter().enumerate() {
@@ -3134,51 +3473,119 @@ pub fn simulate_staged_flight(stages: &[StageSpec], options: &SixDofOptions) -> 
         if !(s.ignition_delay_s >= 0.0 && s.ignition_delay_s.is_finite() && s.separation_delay_s >= 0.0 && s.separation_delay_s.is_finite()) {
             return Err(format!("simulateStagedFlight: stage {k} delays must be finite and non-negative"));
         }
+        if let Some(limit) = s.max_ignition_tilt_deg {
+            if !limit.is_finite() || !(0.0..=180.0).contains(&limit) {
+                return Err(format!(
+                    "simulateStagedFlight: stage {k} maxIgnitionTiltDeg must be finite and in [0, 180] (got {limit})"
+                ));
+            }
+        }
     }
     if stages.len() == 1 && stages[0].ignition_delay_s == 0.0 {
         return simulate_flight(&stages[0].vehicle, &stages[0].motor, options);
     }
     let tl = stage_timeline(stages);
-    // Timeline motor: every curve shifted to its global ignition, zero thrust
-    // between, explicit knots at every ignition and separation.
-    let mut pts: Vec<ThrustPoint> = vec![ThrustPoint { time: 0.0, thrust: 0.0 }];
-    let mut push = |p: ThrustPoint, pts: &mut Vec<ThrustPoint>| {
-        let last = pts.last().unwrap();
-        if p.time > last.time + 1e-12 { pts.push(p); }
-        else if (p.time - last.time).abs() <= 1e-12 && p.thrust > last.thrust { pts.last_mut().unwrap().thrust = p.thrust; }
-    };
-    for (k, s) in stages.iter().enumerate() {
-        let (start, ign, _burnout, end) = tl[k];
-        push(ThrustPoint { time: start, thrust: 0.0 }, &mut pts);
-        push(ThrustPoint { time: ign, thrust: 0.0 }, &mut pts);
-        for p in &s.motor.thrust_curve { push(ThrustPoint { time: ign + p.time, thrust: p.thrust }, &mut pts); }
-        if end.is_finite() { push(ThrustPoint { time: end, thrust: 0.0 }, &mut pts); }
-    }
     let last = stages.last().unwrap();
-    let propellant: f64 = stages.iter().map(|s| s.motor.propellant_mass).sum();
-    let timeline = MotorSpec {
-        designation: stages.iter().map(|s| s.motor.designation.clone()).collect::<Vec<_>>().join(" + "),
-        diameter: last.motor.diameter,
-        length: last.motor.length,
-        burn_time: pts.last().unwrap().time,
-        propellant_mass: propellant,
-        total_mass: last.motor.dry_mass + propellant,
-        dry_mass: last.motor.dry_mass,
-        max_thrust: stages.iter().map(|s| s.motor.max_thrust).fold(0.0, f64::max),
-        thrust_curve: pts,
-        mass_table: None,
-    };
     let physics = flight_physics_inputs(options)?;
     let terms = physics.terms.as_ref();
     let active = |t: f64| -> usize { tl.iter().rposition(|w| t >= w.0).unwrap_or(0) };
+
+    // Pre-clone coasting-drag-only vehicle variants for any stage that may be
+    // locked out (so an unignited upper stage uses coasting drag, not powered).
+    let inert_vehicles: Vec<Vehicle> = stages
+        .iter()
+        .map(|s| {
+            let mut v = s.vehicle.clone();
+            v.aero_powered_cd = v.aero_coasting_cd.clone();
+            v
+        })
+        .collect();
+
+    // Opt-in upper-stage ignition tilt-lockout evaluation.
+    let mut locked_out = vec![false; stages.len()];
+    let mut ignition_tilt_deg: Option<f64> = None;
+    let mut lockout_reason: Option<String> = None;
+    if stages.iter().skip(1).any(|s| s.max_ignition_tilt_deg.is_some()) {
+        let mut probe_opts = options.clone();
+        probe_opts.record_telemetry = false;
+        probe_opts.record_moment_arm_history = false;
+        for k in 1..stages.len() {
+            if locked_out[k] {
+                continue;
+            }
+            let Some(limit) = stages[k].max_ignition_tilt_deg else {
+                continue;
+            };
+            let t_ign = tl[k].1;
+            let probe_timeline = build_staged_timeline_motor(stages, &tl, &locked_out);
+            let probe_eval = |context: LoadContext, state: &RigidState| {
+                let st_idx = active(context.time);
+                let s = &stages[st_idx];
+                let (t_local, veh) = if locked_out[st_idx] {
+                    (-1.0, &inert_vehicles[st_idx])
+                } else {
+                    (context.time - tl[st_idx].1, &s.vehicle)
+                };
+                compute_flight_loads_with_terms(
+                    t_local, state, context.drogue_deployed, context.main_deployed,
+                    context.rail_bound, context.launch_altitude_asl,
+                    context.wind_speed_surface, context.wind_azimuth_deg,
+                    context.fin_cant_rad, veh, &s.motor, context.drag_cd_scale,
+                    terms,
+                ).map(|fl| fl.into_driver(false))
+            };
+            let probe = simulate_driver(&last.vehicle, &probe_timeline, &probe_opts, &probe_eval, Some(t_ign), false, None)?;
+            if probe.touched_down {
+                for flag in &mut locked_out[k..] {
+                    *flag = true;
+                }
+                lockout_reason = Some(format!(
+                    "Stage {} ignition locked out: vehicle impacted before scheduled ignition (t = {:.2} s)",
+                    k + 1, t_ign
+                ));
+            } else {
+                let tilt = zenith_tilt_deg(&probe.final_state.q);
+                ignition_tilt_deg = Some(tilt);
+                if tilt > limit {
+                    for flag in &mut locked_out[k..] {
+                        *flag = true;
+                    }
+                    lockout_reason = Some(format!(
+                        "Stage {} ignition locked out: zenith tilt {:.1}° exceeds {:.1}° limit",
+                        k + 1, tilt, limit
+                    ));
+                }
+            }
+        }
+    }
+
+    let timeline = build_staged_timeline_motor(stages, &tl, &locked_out);
+    let t_sep = if stages.len() >= 2 && tl[0].3.is_finite() { Some(tl[0].3) } else { None };
+    let sep_before: std::cell::Cell<Option<(f64, RigidState)>> = std::cell::Cell::new(None);
+    let sep_after: std::cell::Cell<Option<(f64, RigidState)>> = std::cell::Cell::new(None);
+
     let evaluator = |context: LoadContext, state: &RigidState| {
+        if let Some(ts) = t_sep {
+            if context.phase == LoadPhase::MacroSample {
+                if context.time <= ts {
+                    sep_before.set(Some((context.time, *state)));
+                } else if sep_after.get().is_none() {
+                    sep_after.set(Some((context.time, *state)));
+                }
+            }
+        }
         let k = active(context.time);
         let s = &stages[k];
+        let (t_local, veh) = if locked_out[k] {
+            (-1.0, &inert_vehicles[k])
+        } else {
+            (context.time - tl[k].1, &s.vehicle)
+        };
         compute_flight_loads_with_terms(
-            context.time - tl[k].1, state, context.drogue_deployed, context.main_deployed,
+            t_local, state, context.drogue_deployed, context.main_deployed,
             context.rail_bound, context.launch_altitude_asl,
             context.wind_speed_surface, context.wind_azimuth_deg,
-            context.fin_cant_rad, &s.vehicle, &s.motor, context.drag_cd_scale,
+            context.fin_cant_rad, veh, &s.motor, context.drag_cd_scale,
             terms,
         ).map(|fl| fl.into_driver(options.record_moment_arm_history
             && context.phase == LoadPhase::MacroSample))
@@ -3204,11 +3611,58 @@ pub fn simulate_staged_flight(stages: &[StageSpec], options: &SixDofOptions) -> 
         }
         if k > 0 || w.1 > 0.0 {
             let (h, v) = at(w.1);
-            extra.push(SimEvent { time: w.1, name: format!("Stage {} ignition", k + 1), altitude: h, velocity: v, description: stages[k].motor.designation.clone() });
+            if locked_out[k] {
+                let desc = lockout_reason
+                    .clone()
+                    .unwrap_or_else(|| format!("stage {} ignition locked out", k + 1));
+                extra.push(SimEvent {
+                    time: w.1,
+                    name: format!("Stage {} ignition lockout", k + 1),
+                    altitude: h,
+                    velocity: v,
+                    description: desc,
+                });
+            } else {
+                extra.push(SimEvent { time: w.1, name: format!("Stage {} ignition", k + 1), altitude: h, velocity: v, description: stages[k].motor.designation.clone() });
+            }
         }
     }
     result.events.extend(extra);
     result.events.sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap_or(std::cmp::Ordering::Equal));
+
+    result.ignition_locked_out = locked_out.iter().any(|&b| b);
+    result.ignition_tilt_deg = ignition_tilt_deg;
+    result.lockout_reason = lockout_reason;
+
+    if let Some(ts) = t_sep {
+        let sep_kin = match (sep_before.get(), sep_after.get()) {
+            (Some((t0, s0)), Some((t1, s1))) if t1 > t0 + 1e-12 => {
+                let u = ((ts - t0) / (t1 - t0)).clamp(0.0, 1.0);
+                let pos = Vec3 {
+                    x: s0.r.x + u * (s1.r.x - s0.r.x),
+                    y: s0.r.y + u * (s1.r.y - s0.r.y),
+                    z: s0.r.z + u * (s1.r.z - s0.r.z),
+                };
+                let vel = Vec3 {
+                    x: s0.v.x + u * (s1.v.x - s0.v.x),
+                    y: s0.v.y + u * (s1.v.y - s0.v.y),
+                    z: s0.v.z + u * (s1.v.z - s0.v.z),
+                };
+                Some((pos, vel))
+            }
+            (Some((_, s0)), _) => Some((s0.r, s0.v)),
+            (None, Some((_, s1))) => Some((s1.r, s1.v)),
+            (None, None) => None,
+        };
+        if let Some((pos_sep, vel_sep)) = sep_kin {
+            if pos_sep.z > 0.0 {
+                result.booster_trajectory = Some(propagate_booster_trajectory(
+                    ts, pos_sep, vel_sep, &stages[0], &stages[1], options, &physics,
+                ));
+            }
+        }
+    }
+
     Ok(result)
 }
 
@@ -4179,6 +4633,10 @@ fn simulate_driver(
         normal_law_id: vehicle.normal_law_identity().0,
         boattail_policy: vehicle.normal_law_identity().1,
         fin_interference_id: crate::aero::FIN_INTERFERENCE_ID,
+        ignition_locked_out: false,
+        ignition_tilt_deg: None,
+        lockout_reason: None,
+        booster_trajectory: None,
         },
     })
 }

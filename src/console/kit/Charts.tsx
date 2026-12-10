@@ -30,6 +30,9 @@ export const EVENT_COLOR: Record<FlightEvent['kind'], string> = {
   ignition: C.s2,
   rail_exit: C.s3,
   burnout: C.s2,
+  stage_separation: C.changed,
+  stage_ignition: C.s2,
+  stage_lockout: C.bad,
   max_q: C.s3,
   apogee_drogue: C.accent,
   main: C.s1,
@@ -38,7 +41,15 @@ export const EVENT_COLOR: Record<FlightEvent['kind'], string> = {
 
 /* ───────────── stacked time panes ───────────── */
 
-export interface Pane { id: string; label: string; kind: Kind; values: number[]; color: string; digits?: number; note?: ReactNode; threshold?: { value: number; label: string } }
+export interface PaneOverlay {
+  label: string;
+  color: string;
+  t: number[];
+  values: number[];
+  dashed?: boolean;
+}
+
+export interface Pane { id: string; label: string; kind: Kind; values: number[]; color: string; digits?: number; note?: ReactNode; threshold?: { value: number; label: string }; overlay?: PaneOverlay }
 
 export function TimeStack({ t, panes, events = [], cursor, onCursor, onHover, highlightEvent = null, paneHeight = 74, tMax, highlight }: {
   t: number[]; panes: Pane[]; events?: FlightEvent[]; cursor: number | null; onCursor: (t: number | null) => void;
@@ -72,10 +83,11 @@ export function TimeStack({ t, panes, events = [], cursor, onCursor, onHover, hi
   const conv = useMemo(() => panes.map((p) => {
     const f = show(1, p.kind, units).value; // linear scale factor for display (all kinds here are linear)
     const vals = p.values.map((v) => v * f);
-    let lo = Math.min(0, ...vals), hi = Math.max(...vals);
+    const overlayVals = p.overlay ? p.overlay.values.map((v) => v * f) : undefined;
+    let lo = Math.min(0, ...vals, ...(overlayVals ?? [])), hi = Math.max(...vals, ...(overlayVals ?? []));
     if (p.threshold) hi = Math.max(hi, p.threshold.value * f);
     if (hi === lo) hi = lo + 1;
-    return { ...p, f, vals, lo, hi: hi + (hi - lo) * 0.06, unit: show(1, p.kind, units).unit };
+    return { ...p, f, vals, overlayVals, lo, hi: hi + (hi - lo) * 0.06, unit: show(1, p.kind, units).unit };
   }), [panes, units]);
 
   const xt = ticks(0, t1, 8);
@@ -104,20 +116,29 @@ export function TimeStack({ t, panes, events = [], cursor, onCursor, onHover, hi
           const yt = ticks(p.lo, p.hi, 2);
           let d = '';
           for (let k = 0; k < t.length; k++) { if (t[k] > t1) break; d += `${k ? 'L' : 'M'}${X(t[k]).toFixed(1)} ${Y(p.vals[k]).toFixed(1)}`; }
+          let overlayD = '';
+          if (p.overlay && p.overlayVals) {
+            const ot = p.overlay.t;
+            for (let k = 0; k < ot.length; k++) {
+              if (ot[k] > t1) break;
+              overlayD += `${k ? 'L' : 'M'}${X(ot[k]).toFixed(1)} ${Y(p.overlayVals[k]).toFixed(1)}`;
+            }
+          }
           return (
             <g key={p.id} data-pane-id={p.id}>
               {yt.map((v) => <g key={v}><line x1={PAD.l} x2={w - PAD.r} y1={Y(v)} y2={Y(v)} stroke={C.line} /><text x={PAD.l - 6} y={Y(v) + 3} textAnchor="end" style={axisText}>{v.toLocaleString('en-US', { maximumFractionDigits: 2 })}</text></g>)}
               {p.threshold && <g><line x1={PAD.l} x2={w - PAD.r} y1={Y(p.threshold.value * p.f)} y2={Y(p.threshold.value * p.f)} stroke={C.bad} strokeDasharray="4 3" strokeWidth={1} /><text x={w - PAD.r - 2} y={Y(p.threshold.value * p.f) - 3} textAnchor="end" style={{ ...axisText, fill: C.bad }}>{p.threshold.label}</text></g>}
+              {overlayD && p.overlay && <path data-pane-overlay={p.id} d={overlayD} fill="none" stroke={p.overlay.color} strokeWidth={1.5} strokeDasharray={p.overlay.dashed === false ? undefined : '4 3'} strokeLinejoin="round" />}
               <path d={d} fill="none" stroke={p.color} strokeWidth={1.75} strokeLinejoin="round" />
-              <text x={PAD.l + 6} y={y0 + 9} style={{ fontSize: 11, fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif", fill: C.muted }}>{p.label}<tspan style={{ ...axisText }} dx={6}>{p.unit}</tspan></text>
+              <text x={PAD.l + 6} y={y0 + 9} style={{ fontSize: 11, fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif", fill: C.muted }}>{p.label}<tspan style={{ ...axisText }} dx={6}>{p.unit}</tspan>{p.overlay && <tspan style={{ ...axisText, fill: p.overlay.color }} dx={10}>-- {p.overlay.label}</tspan>}</text>
             </g>
           );
         })}
-        {events.filter((e) => e.t <= t1).map((e) => {
+        {events.filter((e) => e.t <= t1).map((e, eIdx) => {
           const emphasized = highlightEvent === e.kind || (cursor !== null && Math.abs(cursor - e.t) < t1 / 400);
           const color = EVENT_COLOR[e.kind] ?? C.lineStrong;
           return (
-            <g key={e.kind} data-event-marker={e.kind}>
+            <g key={`${e.kind}-${e.t}-${eIdx}`} data-event-marker={e.kind}>
               <line
                 x1={X(e.t)}
                 x2={X(e.t)}
@@ -174,12 +195,12 @@ export function EventStrip({ events, tMax, cursor, onPick, onHoverEvent }: {
       data-event-strip="inline"
       className="flex flex-wrap items-center gap-1.5 px-3 py-1"
     >
-      {shown.map((e) => {
+      {shown.map((e, idx) => {
         const active = cursor !== null && Math.abs(cursor - e.t) < tMax / 400;
         const dotColor = EVENT_COLOR[e.kind] ?? C.muted;
         return (
           <button
-            key={e.kind}
+            key={`${e.kind}-${e.t}-${idx}`}
             type="button"
             onClick={() => onPick(e.t)}
             onPointerEnter={() => onHoverEvent?.(e.kind)}

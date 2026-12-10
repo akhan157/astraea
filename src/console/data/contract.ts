@@ -7,7 +7,7 @@
  * here at all, and a level the engine cannot justify is reported as
  * `unknown` with the factual reason.
  */
-import type { SixDofTelemetryPoint } from '../../sim/sixDofSimulator';
+import type { BoosterTrajectory, SixDofTelemetryPoint } from '../../sim/sixDofSimulator';
 import type { EngineIdentity } from '../../engine/identity';
 import type { DispatchedPhysicsOptions } from '../../application/caseResolver';
 import type { DragCalibration } from '../../application/dragCalibration';
@@ -55,7 +55,17 @@ export interface Gate {
   display?: string;
 }
 
-export type FlightEventKind = 'ignition' | 'rail_exit' | 'burnout' | 'max_q' | 'apogee_drogue' | 'main' | 'touchdown';
+export type FlightEventKind =
+  | 'ignition'
+  | 'rail_exit'
+  | 'burnout'
+  | 'stage_separation'
+  | 'stage_ignition'
+  | 'stage_lockout'
+  | 'max_q'
+  | 'apogee_drogue'
+  | 'main'
+  | 'touchdown';
 export interface FlightEvent {
   t: number;
   kind: FlightEventKind;
@@ -231,4 +241,12 @@ export interface FlightRun {
   durationMs: number;
   /** Set when this run's drag was scaled by the project's calibration; every aero-driven number then reads Calibrated. */
   dragCalibration?: DragCalibration;
+  /** Upper-stage ignition tilt-lockout state (present on staged runs with maxIgnitionTiltDeg). */
+  ignitionLockedOut?: boolean;
+  /** Measured zenith tilt angle at scheduled upper-stage ignition (deg). */
+  ignitionTiltDeg?: number;
+  /** Reason string when upper-stage ignition was locked out. */
+  lockoutReason?: string;
+  /** Post-separation trajectory of the jettisoned booster stage (multi-stage flights only). */
+  boosterTrajectory?: BoosterTrajectory;
 }

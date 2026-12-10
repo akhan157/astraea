@@ -37,6 +37,14 @@ import { useAnalysisStore } from '../state/analysis';
 import { PRESET_DESIGNS, pushUndoToast, useProjectStore, type Mission, type PresetDesign } from '../state/project';
 import { useSessionStore, type ConsoleStage, type SessionConsolePatch, type ThemeMode, type Units } from '../state/session';
 import { addComponentOp, moveComponentOp, removeComponentOp, type ComponentOpResult } from '../state/componentOps';
+import {
+  addBoosterStageToVehicle,
+  addCanardFinSetToVehicle,
+  assignComponentToStage,
+  removeBoosterStageFromVehicle,
+  syncStagingOnAdd,
+  syncStagingOnRemove,
+} from '../application/staging';
 import type { ComponentType } from '../core/types';
 import { designOf, useDesign, useMotors, type Design } from './design';
 import { partialDispersion, runFlight, runMonteCarlo, sixDofOptions } from './data/adapter';
@@ -443,10 +451,13 @@ export const consoleActions = {
     const op = addComponentOp(store.project.vehicle.components, type, referenceDiameterM);
     if (!op.ok) return op;
     const added = op.components.find((c) => c.id === op.selectId);
-    editProject(`Add ${added?.name ?? PART_TYPE_LABEL[type].toLowerCase()}`, structuralKey('add'), (project) => ({
-      ...project,
-      vehicle: { ...project.vehicle, components: op.components },
-    }));
+    editProject(`Add ${added?.name ?? PART_TYPE_LABEL[type].toLowerCase()}`, structuralKey('add'), (project) => {
+      const base = { ...project.vehicle, components: op.components };
+      return {
+        ...project,
+        vehicle: op.selectId ? syncStagingOnAdd(base, op.selectId) : base,
+      };
+    });
     useSessionStore.getState().setSelectedId(op.selectId);
     return op;
   },
@@ -459,12 +470,57 @@ export const consoleActions = {
     const name = store.project.vehicle.components.find((c) => c.id === id)?.name ?? 'part';
     editProject(`Remove ${name}`, structuralKey('remove'), (project) => ({
       ...project,
-      vehicle: { ...project.vehicle, components: op.components },
+      vehicle: syncStagingOnRemove({ ...project.vehicle, components: op.components }, id),
     }));
     useSessionStore.getState().setSelectedId(op.selectId);
     // A deletion is never silent: say what went, with Undo one click away.
     pushUndoToast(`Removed ${name}`);
     return op;
+  },
+
+  /** Convert a single-stage rocket into a 2-stage Sustainer + Booster stack. */
+  addBoosterStage: (): void => {
+    const store = useProjectStore.getState();
+    const currentMotor = motorOfId(store.project.workspace.motorId) ?? Object.values(CERTIFIED_MOTORS)[0];
+    if (!currentMotor) return;
+    let selectId = '';
+    editProject('Add booster stage', structuralKey('add-booster'), (project) => {
+      const next = addBoosterStageToVehicle(project.vehicle, currentMotor);
+      selectId = next.selectId;
+      return { ...project, vehicle: next.vehicle };
+    });
+    if (selectId) useSessionStore.getState().setSelectedId(selectId);
+  },
+
+  /** Remove the Booster stage and restore a clean single-stage rocket. */
+  removeBoosterStage: (): void => {
+    let selectId: string | null = null;
+    editProject('Remove booster stage', structuralKey('remove-booster'), (project) => {
+      const next = removeBoosterStageFromVehicle(project.vehicle);
+      selectId = next.selectId;
+      return { ...project, vehicle: next.vehicle };
+    });
+    if (selectId) useSessionStore.getState().setSelectedId(selectId);
+    pushUndoToast('Removed booster stage');
+  },
+
+  /** Add a forward canard fin set on the leading body tube. */
+  addCanards: (): void => {
+    let selectId = '';
+    editProject('Add forward canards', structuralKey('add-canards'), (project) => {
+      const next = addCanardFinSetToVehicle(project.vehicle);
+      selectId = next.selectId;
+      return { ...project, vehicle: next.vehicle };
+    });
+    if (selectId) useSessionStore.getState().setSelectedId(selectId);
+  },
+
+  /** Assign a part to Sustainer (0) or Booster (1) on a multi-stage rocket. */
+  assignComponentStage: (componentId: string, stageIndex: number): void => {
+    editProject('Change part stage', structuralKey(`stage-${componentId}`), (project) => ({
+      ...project,
+      vehicle: assignComponentToStage(project.vehicle, componentId, stageIndex),
+    }));
   },
 
   /** Move a part one step toward the nose (-1) or the tail (+1). */
@@ -1034,6 +1090,10 @@ export interface WSView extends ConsoleSessionView {
   addComponent: typeof consoleActions.addComponent;
   removeComponent: typeof consoleActions.removeComponent;
   moveComponent: typeof consoleActions.moveComponent;
+  addBoosterStage: typeof consoleActions.addBoosterStage;
+  removeBoosterStage: typeof consoleActions.removeBoosterStage;
+  addCanards: typeof consoleActions.addCanards;
+  assignComponentStage: typeof consoleActions.assignComponentStage;
   setOptions: typeof consoleActions.setOptions;
   setLaunchAltitude: typeof consoleActions.setLaunchAltitude;
   setMission: typeof consoleActions.setMission;
@@ -1111,6 +1171,10 @@ export function useWS<T>(selector?: (view: WSView) => T): WSView | T {
       addComponent: consoleActions.addComponent,
       removeComponent: consoleActions.removeComponent,
       moveComponent: consoleActions.moveComponent,
+      addBoosterStage: consoleActions.addBoosterStage,
+      removeBoosterStage: consoleActions.removeBoosterStage,
+      addCanards: consoleActions.addCanards,
+      assignComponentStage: consoleActions.assignComponentStage,
       setOptions: consoleActions.setOptions,
       setLaunchAltitude: consoleActions.setLaunchAltitude,
       setMission: consoleActions.setMission,

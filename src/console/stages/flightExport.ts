@@ -127,9 +127,12 @@ function eventColor(kind: FlightEvent['kind'], palette: (typeof PALETTE)[ThemeMo
   switch (kind) {
     case 'ignition':
     case 'burnout':
+    case 'stage_ignition':
       return palette.s2;
     case 'rail_exit':
     case 'max_q':
+    case 'stage_separation':
+    case 'stage_lockout':
       return palette.s3;
     case 'apogee_drogue':
       return palette.accent;

@@ -408,6 +408,8 @@ export interface VehicleStage {
   ignitionDelayS: number;
   /** From this stage's burnout to its separation from the stage above, s (bottom-most first). */
   separationDelayS: number;
+  /** Opt-in upper-stage ignition tilt lockout (zenith angle from vertical, degrees). Absent = no lockout. */
+  maxIgnitionTiltDeg?: number;
 }
 
 export interface LaunchSite {

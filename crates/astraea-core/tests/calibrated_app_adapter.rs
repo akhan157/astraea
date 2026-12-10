@@ -314,3 +314,188 @@ fn double_wedge_without_bevels_defaults_to_half_chord_and_says_so() {
     let p = evaluate(&d, &opts).unwrap();
     assert!(p.cd > 0.0 && p.cd < 2.0, "supersonic CD stays physical: {}", p.cd);
 }
+
+#[test]
+fn two_stage_booster_stack_with_interstage_resolves_through_calibrated() {
+    let stack = Vehicle {
+        measured: Vec::new(),
+        design_inputs: None,
+        components: vec![
+            vc("nose", Component::Nosecone {
+                shape: NoseShape::Ogive, length: 0.25, base_diameter: 0.054,
+                wall_thickness: 0.002, is_hollow: true, shape_parameter: None,
+                ogive_radius_ratio: None, mass_override: None, cg_override: None,
+            }),
+            vc("sustainer-bt", Component::BodyTube {
+                length: 0.60, outer_diameter: 0.054, inner_diameter: Some(0.050),
+                mass_override: None, cg_override: None,
+            }),
+            vc("sustainer-fins", Component::TrapezoidFin {
+                fin_count: 4, root_chord: 0.10, tip_chord: 0.04, span: 0.055,
+                sweep_length: 0.04, thickness: 0.003, cross_section: FinCrossSection::Rounded,
+                axial_offset: Some(0.48), mass_override: None, cg_override: None,
+            }),
+            vc("interstage", Component::Transition {
+                length: 0.08, fore_diameter: 0.054, aft_diameter: 0.075,
+                wall_thickness: 0.002, is_hollow: true, mass_override: None, cg_override: None,
+            }),
+            vc("booster-bt", Component::BodyTube {
+                length: 0.55, outer_diameter: 0.075, inner_diameter: Some(0.071),
+                mass_override: None, cg_override: None,
+            }),
+            vc("booster-fins", Component::TrapezoidFin {
+                fin_count: 4, root_chord: 0.15, tip_chord: 0.06, span: 0.085,
+                sweep_length: 0.06, thickness: 0.004, cross_section: FinCrossSection::Rounded,
+                axial_offset: Some(0.38), mass_override: None, cg_override: None,
+            }),
+            vc("booster-boat", Component::Transition {
+                length: 0.06, fore_diameter: 0.075, aft_diameter: 0.060,
+                wall_thickness: 0.002, is_hollow: true, mass_override: None, cg_override: None,
+            }),
+        ],
+    };
+    let s = support(&stack);
+    assert_eq!(s.status, AeroSupportStatus::Supported, "2-stage booster stack must resolve: {:?}", s.reasons);
+    let design = design_from_app_vehicle(&stack).expect("2-stage stack design");
+    assert_eq!(design.total_fin_sets(), 2);
+    assert_eq!(design.chain.len(), 5, "nose + sustainer body + interstage expansion + booster body + boattail");
+
+    for mach in [0.4, 0.98, 2.0] {
+        let pt = evaluate(&design, &EvalOptions {
+            mach, alpha_deg: 2.0, method: CpMethod::Barrowman,
+            nozzle_exit_in: None, altitude_ft: Some(0.0), site: None,
+        }).expect("evaluate 2-stage stack");
+        assert!(pt.cd_power_off.is_finite() && pt.cd_power_off > 0.1 && pt.cd_power_off < 3.0, "M={mach} cd={}", pt.cd_power_off);
+        assert!(pt.cp_in.is_finite() && pt.cp_in > 0.0 && pt.cp_in < design.sustainer_length, "M={mach} cp_in={}", pt.cp_in);
+    }
+
+    // Also verify a reducing interstage followed by a narrower body tube resolves cleanly.
+    let necked = Vehicle {
+        measured: Vec::new(),
+        design_inputs: None,
+        components: vec![
+            vc("nose", Component::Nosecone {
+                shape: NoseShape::Ogive, length: 0.25, base_diameter: 0.075,
+                wall_thickness: 0.002, is_hollow: true, shape_parameter: None,
+                ogive_radius_ratio: None, mass_override: None, cg_override: None,
+            }),
+            vc("upper-bt", Component::BodyTube {
+                length: 0.45, outer_diameter: 0.075, inner_diameter: Some(0.071),
+                mass_override: None, cg_override: None,
+            }),
+            vc("reducer", Component::Transition {
+                length: 0.07, fore_diameter: 0.075, aft_diameter: 0.054,
+                wall_thickness: 0.002, is_hollow: true, mass_override: None, cg_override: None,
+            }),
+            vc("lower-bt", Component::BodyTube {
+                length: 0.50, outer_diameter: 0.054, inner_diameter: Some(0.050),
+                mass_override: None, cg_override: None,
+            }),
+            vc("lower-fins", Component::TrapezoidFin {
+                fin_count: 4, root_chord: 0.12, tip_chord: 0.05, span: 0.07,
+                sweep_length: 0.04, thickness: 0.003, cross_section: FinCrossSection::Rounded,
+                axial_offset: Some(0.36), mass_override: None, cg_override: None,
+            }),
+        ],
+    };
+    assert_eq!(support(&necked).status, AeroSupportStatus::Supported);
+    let necked_design = design_from_app_vehicle(&necked).unwrap();
+    let necked_pt = evaluate(&necked_design, &EvalOptions {
+        mach: 1.8, alpha_deg: 0.0, method: CpMethod::Barrowman,
+        nozzle_exit_in: None, altitude_ft: Some(0.0), site: None,
+    }).unwrap();
+    assert!(necked_pt.cd_power_off.is_finite() && necked_pt.cd_power_off > 0.1);
+}
+
+#[test]
+fn canard_naca1307_downwash_shifts_cp_conservatively_forward_and_increases_drag() {
+    let base = synthetic_1();
+    let canard = vc(
+        "s1-canards",
+        Component::TrapezoidFin {
+            fin_count: 4,
+            root_chord: 0.055,
+            tip_chord: 0.025,
+            span: 0.045,
+            sweep_length: 0.020,
+            thickness: 0.003,
+            cross_section: FinCrossSection::Rounded,
+            axial_offset: Some(0.05),
+            mass_override: None,
+            cg_override: None,
+        },
+    );
+    let mut with_canards = base.clone();
+    with_canards.components.insert(2, canard.clone());
+
+    let mut reversed_order = base.clone();
+    reversed_order.components.push(canard);
+
+    // Canard-only and aft-only designs to compute naive superposition (no downwash).
+    let mut canard_only = base.clone();
+    canard_only.components[2] = with_canards.components[2].clone();
+    let mut finless = base.clone();
+    finless.components.retain(|c| c.id != "s1-fins");
+
+    let d_canards = design_from_app_vehicle(&with_canards).expect("canard rocket resolves");
+    let d_reversed = design_from_app_vehicle(&reversed_order).expect("reversed order resolves");
+    let d_base = design_from_app_vehicle(&base).unwrap();
+    let d_canard_only = design_from_app_vehicle(&canard_only).unwrap();
+    let d_finless = design_from_app_vehicle(&finless).unwrap();
+
+    assert_eq!(d_canards.total_fin_sets(), 2);
+
+    for (mach, method) in [
+        (0.4, CpMethod::Barrowman),
+        (0.4, CpMethod::Rogers),
+        (2.0, CpMethod::Barrowman),
+    ] {
+        let opts = EvalOptions {
+            mach, alpha_deg: 0.0, method,
+            nozzle_exit_in: None, altitude_ft: Some(0.0), site: None,
+        };
+        let p_full = evaluate(&d_canards, &opts).unwrap();
+        let p_rev = evaluate(&d_reversed, &opts).unwrap();
+        let p_base = evaluate(&d_base, &opts).unwrap();
+        let p_can = evaluate(&d_canard_only, &opts).unwrap();
+        let p_body = evaluate(&d_finless, &opts).unwrap();
+
+        // Listing order of canards vs main fins must not change CP or CNalpha.
+        assert!((p_full.cp_in - p_rev.cp_in).abs() < 1e-12, "order invariance cp M={mach}");
+        assert!((p_full.cn_alpha04 - p_rev.cn_alpha04).abs() < 1e-12, "order invariance cna M={mach}");
+
+        // Naive superposition (no downwash): CN_naive = CN_body + dCN_canard + dCN_aft.
+        // At alpha=0 (or Barrowman linear slope), reconstruct naive CP from the three isolated solves.
+        let opts_lin = EvalOptions { alpha_deg: 1.0, ..opts };
+        let l_full = evaluate(&d_canards, &opts_lin).unwrap();
+        let l_base = evaluate(&d_base, &opts_lin).unwrap();
+        let l_can = evaluate(&d_canard_only, &opts_lin).unwrap();
+        let l_body = evaluate(&d_finless, &opts_lin).unwrap();
+        let naive_cn = l_body.cn_potential
+            + (l_can.cn_potential - l_body.cn_potential)
+            + (l_base.cn_potential - l_body.cn_potential);
+        let naive_moment = l_body.cn_potential * p_body.cp_in
+            + (l_can.cn_potential * p_can.cp_in - l_body.cn_potential * p_body.cp_in)
+            + (l_base.cn_potential * p_base.cp_in - l_body.cn_potential * p_body.cp_in);
+        let naive_cp = naive_moment / naive_cn;
+
+        // NACA 1307 downwash reduces aft-fin effectiveness, strictly reducing total
+        // linear CN and moving CP strictly forward (more conservative static margin).
+        assert!(
+            l_full.cn_potential < naive_cn,
+            "M={mach} {:?}: downwash must reduce total CN_pot ({} < {})",
+            method, l_full.cn_potential, naive_cn
+        );
+        assert!(
+            p_full.cp_in < naive_cp - 0.1,
+            "M={mach} {:?}: downwash must move CP strictly forward ({} in < naive {} in)",
+            method, p_full.cp_in, naive_cp
+        );
+        // Drag across two fin sets must strictly exceed single fin set drag.
+        assert!(
+            p_full.cd_power_off > p_base.cd_power_off,
+            "M={mach} {:?}: 2 fin sets must have higher drag ({} > {})",
+            method, p_full.cd_power_off, p_base.cd_power_off
+        );
+    }
+}

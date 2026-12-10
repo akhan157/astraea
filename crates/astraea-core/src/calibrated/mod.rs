@@ -6,6 +6,7 @@
 
 pub mod atmosphere;
 pub mod design;
+pub mod downwash;
 pub mod drag_subsonic;
 pub mod drag_supersonic;
 pub mod drag_transonic;

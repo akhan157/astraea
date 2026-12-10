@@ -184,7 +184,7 @@ struct MainBody {
     rail_height: f64,
     lug_diameter: f64,
     shoe_area: f64,
-    fin: Option<AttachedFin>,
+    fins: Vec<AttachedFin>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -212,7 +212,7 @@ struct Tail {
     expansion: Option<usize>,
     follower: Option<usize>,
     follower_front: f64,
-    follower_fin: Option<AttachedFin>,
+    follower_fins: Vec<AttachedFin>,
     fincan_inside: f64,
     fincan_dia: f64,
     boat: Option<usize>,
@@ -275,28 +275,19 @@ impl Tail {
         };
         self.cursor = self.cursor.max(self.follower_front + follower_len);
         self.pos += 2;
-        if self.pos < ext.len() {
+        while self.pos < ext.len() {
             let mgi = ext[self.pos];
             match &v.components[mgi] {
                 ComponentInput::TrapezoidFinSet { .. } => {
-                    self.follower_fin = Some(AttachedFin { index: mgi, tube_front: self.follower_front });
+                    self.follower_fins.push(AttachedFin { index: mgi, tube_front: self.follower_front });
                     self.pos += 1;
-                    if self.pos < ext.len()
-                        && matches!(v.components[ext[self.pos]], ComponentInput::TrapezoidFinSet { .. })
-                    {
-                        return Err(CalibratedError::Unsupported(format!(
-                            "multiple fin sets on one body part ({}, {})",
-                            fin_id(&v.components, mgi),
-                            fin_id(&v.components, ext[self.pos])
-                        )));
-                    }
                 }
                 ComponentInput::EllipticalFinSet { .. } => {
                     return Err(CalibratedError::Unsupported(
                         "elliptical fin sets are not supported by the calibrated method".into(),
                     ));
                 }
-                _ => {}
+                _ => break,
             }
         }
         self.order.push(TailKind::Fincan);
@@ -443,13 +434,13 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
     let mut cursor = nose_front + nose_len;
     let mut body: Option<MainBody> = None;
     let mut last_tube_front = 0.0;
-    let mut last_was_tube = false;
     let mut pos = 1usize;
 
     // Main body run: consecutive body tubes merge into one body part (lengths
-    // summed, at most one fin set across them). Engine load-time junction rule
-    // (`ar.cs` `j()`): each tube takes the running diameter from the nose base,
-    // so a raw outer-diameter difference never forms a junction step.
+    // summed, supporting one or more fin sets such as canards + main fins or
+    // same-diameter sustainer + booster fin stacks). Engine load-time junction
+    // rule (`ar.cs` `j()`): each tube takes the running diameter from the nose
+    // base, so a raw outer-diameter difference never forms a junction step.
     let running = nose_dia;
     while pos < externals.len() {
         let gi = externals[pos];
@@ -488,7 +479,7 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                             rail_height: prot.1,
                             lug_diameter: prot.2,
                             shoe_area: prot.3,
-                            fin: None,
+                            fins: Vec::new(),
                         });
                     }
                     Some(b) => {
@@ -511,39 +502,18 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                 }
                 last_tube_front = tube_front;
                 cursor = cursor.max(tube_front + len);
-                last_was_tube = true;
                 pos += 1;
             }
             ComponentInput::TrapezoidFinSet { .. } => {
-                let bad_attach = body.is_none() || !last_was_tube;
-                if bad_attach {
-                    if let Some(b) = &body {
-                        if let Some(f) = &b.fin {
-                            return Err(CalibratedError::Unsupported(format!(
-                                "multiple fin sets on one body part ({}, {})",
-                                fin_id(&v.components, f.index),
-                                fin_id(&v.components, gi)
-                            )));
-                        }
-                    }
+                if body.is_none() {
                     return Err(CalibratedError::Unsupported(format!(
                         "fin set '{}' does not follow a body tube",
                         fin_id(&v.components, gi)
                     )));
                 }
-                if let Some(b) = &body {
-                    if let Some(f) = &b.fin {
-                        return Err(CalibratedError::Unsupported(format!(
-                            "multiple fin sets on one body part ({}, {})",
-                            fin_id(&v.components, f.index),
-                            fin_id(&v.components, gi)
-                        )));
-                    }
-                }
                 if let Some(b) = &mut body {
-                    b.fin = Some(AttachedFin { index: gi, tube_front: last_tube_front });
+                    b.fins.push(AttachedFin { index: gi, tube_front: last_tube_front });
                 }
-                last_was_tube = false;
                 pos += 1;
             }
             ComponentInput::EllipticalFinSet { .. } => {
@@ -574,7 +544,7 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
         expansion: None,
         follower: None,
         follower_front: 0.0,
-        follower_fin: None,
+        follower_fins: Vec::new(),
         fincan_inside: 0.0,
         fincan_dia: 0.0,
         boat: None,
@@ -627,55 +597,22 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
             "fincan" if tail.expansion.is_none() => tail.consume_fincan(v, &externals)?,
             "boat" if tail.boat.is_none() => tail.consume_boat(v, &externals)?,
             "flat" => return Err(flat_error(gi)),
-            _ => {
-                return Err(CalibratedError::Unsupported(format!(
-                    "extra transitions are not supported by the calibrated method (at '{}')",
-                    comp_id(&v.components, gi)
-                )));
-            }
+            // Additional transitions (e.g. multi-stage interstage stacks) are
+            // consumed by the general multi-section continuation loop below.
+            _ => {}
         }
     }
-    // A fin set listed after the boattail still attaches to the last body
+    // A fin set listed after a terminal boattail still attaches to the last body
     // tube before it (the app's placement rule: fins sit on the preceding
-    // tube by axial offset). Accepted only when that tube carries no fin set
-    // and there is no fin can (coverage-10pct R4; ARCAS is laid out this way).
-    if tail.pos < externals.len() && tail.follower.is_none() && body.fin.is_none() {
+    // tube by axial offset). Accepted when there is no fin can (coverage-10pct
+    // R4; ARCAS is laid out this way).
+    while tail.pos < externals.len() && tail.follower.is_none() && tail.boat.is_some() {
         let gi = externals[tail.pos];
         if matches!(v.components[gi], ComponentInput::TrapezoidFinSet { .. }) {
-            body.fin = Some(AttachedFin { index: gi, tube_front: last_tube_front });
+            body.fins.push(AttachedFin { index: gi, tube_front: last_tube_front });
             tail.pos += 1;
-        }
-    }
-    if tail.pos < externals.len() {
-        let gi = externals[tail.pos];
-        let rest_id = comp_id(&v.components, gi);
-        match &v.components[gi] {
-            ComponentInput::BodyTube { .. } => {
-                if tail.boat.is_some() {
-                    return Err(CalibratedError::Unsupported(format!(
-                        "body tube '{rest_id}' after the boattail is not supported by the calibrated method"
-                    )));
-                }
-                return Err(CalibratedError::Unsupported(format!(
-                    "body tube '{rest_id}' after the fin can is not supported by the calibrated method"
-                )));
-            }
-            ComponentInput::TrapezoidFinSet { .. } | ComponentInput::EllipticalFinSet { .. } => {
-                return Err(CalibratedError::Unsupported(format!(
-                    "fin set '{rest_id}' does not follow a body tube"
-                )));
-            }
-            ComponentInput::Transition { .. } => {
-                return Err(CalibratedError::Unsupported(format!(
-                    "extra transitions are not supported by the calibrated method (at '{rest_id}')"
-                )));
-            }
-            _ => {
-                return Err(CalibratedError::Unsupported(format!(
-                    "unsupported component '{rest_id}' of type '{}' after the sustainer chain",
-                    comp_kind(&v.components, gi)
-                )));
-            }
+        } else {
+            break;
         }
     }
 
@@ -735,6 +672,7 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
         lug_diameter: None,
         shoe_area: None,
         fin: None,
+        extra_fins: Vec::new(),
     };
     // The front station after everything pushed so far (TS `boatLocation`).
     let next_station = |chain: &[Part]| -> f64 { chain.iter().map(|p| p.length).sum() };
@@ -752,6 +690,7 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
             lug_diameter: None,
             shoe_area: None,
             fin: None,
+            extra_fins: Vec::new(),
         },
         Part {
             kind: PartKind::Body,
@@ -765,6 +704,7 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
             lug_diameter: Some(body.lug_diameter),
             shoe_area: Some(body.shoe_area),
             fin: None,
+            extra_fins: Vec::new(),
         },
     ];
 
@@ -807,7 +747,7 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
             _ => unreachable!(),
         }
     }
-    if let Some(attached) = &body.fin {
+    for attached in &body.fins {
         let (fin_id_str, root_chord, axial_offset) = match &v.components[attached.index] {
             ComponentInput::TrapezoidFinSet { id, root_chord, axial_offset, .. } => {
                 (id.clone(), *root_chord, *axial_offset)
@@ -828,7 +768,12 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                 rear = boat_front - ((boat_front - boat_rear) / boat_len) * overhang;
             }
         }
-        chain[1].fin = Some(build_fin(attached, body_parent_aft, body.diameter, rear)?);
+        let built = build_fin(attached, body_parent_aft, body.diameter, rear)?;
+        if chain[1].fin.is_none() {
+            chain[1].fin = Some(built);
+        } else {
+            chain[1].extra_fins.push(built);
+        }
     }
 
     for kind in &tail.order {
@@ -860,6 +805,15 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                 let exp_location = opt_station(exp_loc, &format!("transition '{exp_id}'.noseStationM"))?
                     .unwrap_or(body.front + body.length);
                 chain.push(frustum(PartKind::Expansion, exp_len, inside, fc_dia, exp_location));
+                let mut built_follower_fins: Vec<Fin> = Vec::with_capacity(tail.follower_fins.len());
+                for a in &tail.follower_fins {
+                    built_follower_fins.push(build_fin(a, tail.follower_front + follower_len, fc_dia, fc_dia)?);
+                }
+                let primary_fin = if !built_follower_fins.is_empty() {
+                    Some(built_follower_fins.remove(0))
+                } else {
+                    None
+                };
                 chain.push(Part {
                     kind: PartKind::Body,
                     length: follower_len,
@@ -880,10 +834,8 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                         &format!("bodytube '{fol_id}'.launchLugDiameter"),
                     )?),
                     shoe_area: Some(shoe),
-                    fin: match &tail.follower_fin {
-                        Some(a) => Some(build_fin(a, tail.follower_front + follower_len, fc_dia, fc_dia)?),
-                        None => None,
-                    },
+                    fin: primary_fin,
+                    extra_fins: built_follower_fins,
                 });
             }
             TailKind::Boat => {
@@ -905,6 +857,165 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                 chain.push(frustum(PartKind::Expansion, len, fore, aft, location));
             }
             _ => unreachable!(),
+        }
+    }
+
+    // Multi-section continuation (2-stage booster stacks, multi-transition
+    // profiles, body tubes following transitions/reducers). Never runs when
+    // the standard sustainer + tail grammar already consumed all components,
+    // preserving bit-for-bit parity for single-stage designs.
+    if tail.pos < externals.len() {
+        let mut ext_pos = tail.pos;
+        let mut ext_running = chain.last().map_or(nose_dia, Part::aft_diameter);
+        let mut ext_cursor = next_station(&chain);
+        while ext_pos < externals.len() {
+            let gi = externals[ext_pos];
+            match &v.components[gi] {
+                ComponentInput::BodyTube { .. } => {
+                    let mut seg_front = ext_cursor;
+                    let mut seg_len = 0.0;
+                    let mut seg_rail_d = 0.0;
+                    let mut seg_rail_h = 0.0;
+                    let mut seg_lug = 0.0;
+                    let mut seg_shoe = 0.0;
+                    let mut seg_fins: Vec<AttachedFin> = Vec::new();
+                    let mut seg_last_tube_front = ext_cursor;
+                    let mut first_tube = true;
+                    while ext_pos < externals.len() {
+                        let c_gi = externals[ext_pos];
+                        match &v.components[c_gi] {
+                            ComponentInput::BodyTube { id, length, outer_diameter, rail_guide_diameter, rail_guide_height, launch_lug_diameter, launch_shoe_area, calibrated_location } => {
+                                let len = req_inches(*length, &format!("bodytube '{id}'.length"))?;
+                                req_inches(*outer_diameter, &format!("bodytube '{id}'.outerDiameter"))?;
+                                let tube_front = opt_station(*calibrated_location, &format!("bodytube '{id}'.noseStationM"))?
+                                    .unwrap_or(ext_cursor);
+                                if first_tube {
+                                    seg_front = tube_front;
+                                    first_tube = false;
+                                } else if (tube_front - (seg_front + seg_len)).abs() > 1e-9 {
+                                    return Err(CalibratedError::Unsupported(format!(
+                                        "body tube '{id}' is not contiguous with the preceding normalized body run"
+                                    )));
+                                }
+                                let shoe = match launch_shoe_area {
+                                    None => 0.0,
+                                    Some(a) => inches(*a, &format!("bodytube '{id}'.launchShoeArea"))? / INCH_M,
+                                };
+                                let prot = (
+                                    opt_inches(*rail_guide_diameter, &format!("bodytube '{id}'.railGuideDiameter"))?,
+                                    opt_inches(*rail_guide_height, &format!("bodytube '{id}'.railGuideHeight"))?,
+                                    opt_inches(*launch_lug_diameter, &format!("bodytube '{id}'.launchLugDiameter"))?,
+                                    shoe,
+                                );
+                                if prot.0 != 0.0 || prot.1 != 0.0 || prot.2 != 0.0 || prot.3 != 0.0 {
+                                    if seg_rail_d != 0.0 || seg_rail_h != 0.0 || seg_lug != 0.0 || seg_shoe != 0.0 {
+                                        return Err(CalibratedError::Unsupported(format!(
+                                            "rail guide / launch lug / launch shoe inputs on more than one merged body tube (at '{id}')"
+                                        )));
+                                    }
+                                    seg_rail_d = prot.0;
+                                    seg_rail_h = prot.1;
+                                    seg_lug = prot.2;
+                                    seg_shoe = prot.3;
+                                }
+                                seg_len += len;
+                                seg_last_tube_front = tube_front;
+                                ext_cursor = ext_cursor.max(tube_front + len);
+                                ext_pos += 1;
+                            }
+                            ComponentInput::TrapezoidFinSet { .. } => {
+                                seg_fins.push(AttachedFin { index: c_gi, tube_front: seg_last_tube_front });
+                                ext_pos += 1;
+                            }
+                            ComponentInput::EllipticalFinSet { .. } => {
+                                return Err(CalibratedError::Unsupported(
+                                    "elliptical fin sets are not supported by the calibrated method".into(),
+                                ));
+                            }
+                            _ => break,
+                        }
+                    }
+                    let mut built_fins: Vec<Fin> = Vec::with_capacity(seg_fins.len());
+                    for a in &seg_fins {
+                        built_fins.push(build_fin(a, seg_front + seg_len, ext_running, ext_running)?);
+                    }
+                    let primary_fin = if !built_fins.is_empty() {
+                        Some(built_fins.remove(0))
+                    } else {
+                        None
+                    };
+                    chain.push(Part {
+                        kind: PartKind::Body,
+                        length: seg_len,
+                        diameter: ext_running,
+                        rear_diameter: None,
+                        blunt_radius: None,
+                        location: seg_front,
+                        rail_diameter: Some(seg_rail_d),
+                        rail_height: Some(seg_rail_h),
+                        lug_diameter: Some(seg_lug),
+                        shoe_area: Some(seg_shoe),
+                        fin: primary_fin,
+                        extra_fins: built_fins,
+                    });
+                }
+                ComponentInput::Transition { id, length, fore_diameter, aft_diameter, calibrated_location } => {
+                    let t_len = req_inches(*length, &format!("transition '{id}'.length"))?;
+                    let fore = req_inches(*fore_diameter, &format!("transition '{id}'.foreDiameter"))?;
+                    let aft = req_inches(*aft_diameter, &format!("transition '{id}'.aftDiameter"))?;
+                    let loc = opt_station(*calibrated_location, &format!("transition '{id}'.noseStationM"))?
+                        .unwrap_or(ext_cursor);
+                    if aft > ext_running {
+                        let followed_by_tube = ext_pos + 1 < externals.len()
+                            && matches!(v.components[externals[ext_pos + 1]], ComponentInput::BodyTube { .. });
+                        let next_dia = if followed_by_tube { ext_running + (aft - fore) } else { aft };
+                        chain.push(frustum(PartKind::Expansion, t_len, ext_running, next_dia, loc));
+                        ext_running = next_dia;
+                    } else if aft < ext_running {
+                        chain.push(frustum(PartKind::Reducer, t_len, ext_running, aft, loc));
+                        ext_running = aft;
+                    } else {
+                        return Err(flat_error(gi));
+                    }
+                    ext_cursor = ext_cursor.max(loc + t_len);
+                    ext_pos += 1;
+                }
+                ComponentInput::TrapezoidFinSet { .. } => {
+                    // Trailing fin set listed after a terminal reducer attaches
+                    // to the last Body part before it.
+                    let Some(parent_part) = chain.iter_mut().rev().find(|p| p.kind == PartKind::Body) else {
+                        return Err(CalibratedError::Unsupported(format!(
+                            "fin set '{}' does not follow a body tube",
+                            fin_id(&v.components, gi)
+                        )));
+                    };
+                    let attached = AttachedFin { index: gi, tube_front: parent_part.location };
+                    let built = build_fin(
+                        &attached,
+                        parent_part.location + parent_part.length,
+                        parent_part.diameter,
+                        parent_part.diameter,
+                    )?;
+                    if parent_part.fin.is_none() {
+                        parent_part.fin = Some(built);
+                    } else {
+                        parent_part.extra_fins.push(built);
+                    }
+                    ext_pos += 1;
+                }
+                ComponentInput::EllipticalFinSet { .. } => {
+                    return Err(CalibratedError::Unsupported(
+                        "elliptical fin sets are not supported by the calibrated method".into(),
+                    ));
+                }
+                _ => {
+                    return Err(CalibratedError::Unsupported(format!(
+                        "unsupported component '{}' of type '{}' after the sustainer chain",
+                        comp_id(&v.components, gi),
+                        comp_kind(&v.components, gi)
+                    )));
+                }
+            }
         }
     }
 

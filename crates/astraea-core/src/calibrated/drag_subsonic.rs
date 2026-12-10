@@ -330,13 +330,14 @@ pub fn evaluate_drag_subsonic(
     let mut ck = 0.0;
     let mut cl = 0.0;
     for part in chain.iter() {
-        if (part.kind == PartKind::Body || part.kind == PartKind::Reducer) && part.fin.is_some() {
-            let fin = part.fin.as_ref().unwrap();
-            let local_d = fin.parent_diameter;
-            let fc = fin_components(fin, local_d, ce, m, re, be, rough, forced);
-            cj += fc.friction_pressure;
-            ck += fc.interference;
-            cl += fc.base;
+        if part.kind == PartKind::Body || part.kind == PartKind::Reducer {
+            for fin in part.fins() {
+                let local_d = fin.parent_diameter;
+                let fc = fin_components(fin, local_d, ce, m, re, be, rough, forced);
+                cj += fc.friction_pressure;
+                ck += fc.interference;
+                cl += fc.base;
+            }
         }
     }
 

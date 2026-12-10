@@ -1,0 +1,132 @@
+/** @vitest-environment jsdom */
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { Tooltip } from 'radix-ui';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { useProjectStore } from '../../state/project';
+import { useSessionStore } from '../../state/session';
+import { PartsTree } from '../shell/PartsTree';
+import { PartInspector } from '../shell/Inspector';
+import { FlightStage, ResultsTable } from './Flight';
+import { FlightTimeline } from './FlightTimeline';
+import { toFlightRun } from '../data/adapter';
+import { flightResult, resetConsoleState } from '../testFixtures';
+import type { FlightRun } from '../data/contract';
+
+beforeEach(() => {
+  resetConsoleState();
+  useSessionStore.getState().setConsole({
+    stage: 'airframe',
+    selectedId: useProjectStore.getState().project.vehicle.components[0]?.id ?? null,
+    hoverId: null,
+    scrubT: 0,
+  });
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+function sampleFlightRun(): FlightRun {
+  const vehicle = useProjectStore.getState().project.vehicle;
+  return toFlightRun(flightResult(), vehicle, 'certified', 'test-key', 1, 10);
+}
+
+describe('Native 2-stage authoring, canards, and multi-stage Flight UI', () => {
+  it('keeps single-stage Inspector clean and exposes 2-stage staging controls once a booster is added', () => {
+    const { rerender } = render(<PartInspector />);
+    expect(screen.queryByText('Two-stage staging')).toBeNull();
+
+    // Add booster stage via PartsTree "Add part" menu
+    const tree = render(<PartsTree />);
+    fireEvent.click(screen.getByRole('button', { name: /Add part/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Add booster stage/ }));
+    expect(useProjectStore.getState().project.vehicle.staging?.stages).toHaveLength(2);
+    expect(tree.container.querySelectorAll('[data-stage-badge="S1"]').length).toBeGreaterThanOrEqual(2);
+    expect(tree.container.querySelectorAll('[data-stage-badge="S2"]').length).toBeGreaterThanOrEqual(1);
+
+    rerender(<PartInspector />);
+    expect(screen.getByText('Two-stage staging')).toBeTruthy();
+
+    // Enable max ignition tilt lockout
+    fireEvent.click(screen.getByRole('button', { name: /Enable max ignition tilt lockout/i }));
+    expect(useProjectStore.getState().project.vehicle.staging?.stages[0].maxIgnitionTiltDeg).toBe(20);
+
+    // Disable max ignition tilt lockout
+    fireEvent.click(screen.getByRole('button', { name: /Clear max ignition tilt lockout/i }));
+    expect(useProjectStore.getState().project.vehicle.staging?.stages[0].maxIgnitionTiltDeg).toBeUndefined();
+
+    // Remove booster stage restores clean single-stage state
+    fireEvent.click(screen.getByRole('button', { name: /Remove booster stage/i }));
+    expect(useProjectStore.getState().project.vehicle.staging).toBeUndefined();
+    rerender(<PartInspector />);
+    expect(screen.queryByText('Two-stage staging')).toBeNull();
+  });
+
+  it('adds forward canards cleanly via PartsTree', () => {
+    const beforeFins = useProjectStore.getState().project.vehicle.components.filter((c) => c.type === 'trapezoidfinset').length;
+    render(<PartsTree />);
+    fireEvent.click(screen.getByRole('button', { name: /Add part/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Forward canards/i }));
+    const afterFins = useProjectStore.getState().project.vehicle.components.filter((c) => c.type === 'trapezoidfinset').length;
+    expect(afterFins).toBe(beforeFins + 1);
+  });
+
+  it('renders booster landing summary, lockout notice, stage events, and optional booster altitude curve in Flight', () => {
+    const singleRun = sampleFlightRun();
+    const single = render(<Tooltip.Provider><ResultsTable run={singleRun} /></Tooltip.Provider>);
+    expect(single.container.querySelector('[data-booster-summary]')).toBeNull();
+    expect(single.container.querySelector('[data-ignition-lockout]')).toBeNull();
+    single.unmount();
+
+    const stagedRun: FlightRun = {
+      ...singleRun,
+      ignitionLockedOut: true,
+      ignitionTiltDeg: 24.5,
+      lockoutReason: 'Stage 2 ignition locked out: zenith tilt 24.5° exceeds 15.0° limit',
+      events: [
+        ...singleRun.events,
+        { t: 1.9, kind: 'stage_separation', label: 'Stage separation', altitude: 140, velocity: 95 },
+        { t: 2.4, kind: 'stage_lockout', label: 'Ignition lockout', altitude: 180, velocity: 82 },
+      ],
+      boosterTrajectory: {
+        separationTime: 1.9,
+        separationAltitude: 140,
+        apogeeAltitude: 210,
+        apogeeTime: 4.5,
+        landingPosition: { x: 42, y: 18, z: 0 },
+        landingDistance: 45.7,
+        landingVelocity: 14.2,
+        impactTime: 18.4,
+        descentTime: 16.5,
+        boosterMass: 0.25,
+        hasRecovery: false,
+        terminated: true,
+        points: [
+          { time: 1.9, x: 5, y: 2, altitude: 140, speed: 95 },
+          { time: 4.5, x: 18, y: 7, altitude: 210, speed: 12 },
+          { time: 18.4, x: 42, y: 18, altitude: 0, speed: 14.2 },
+        ],
+      },
+    };
+
+    const resView = render(<Tooltip.Provider><ResultsTable run={stagedRun} /></Tooltip.Provider>);
+    expect(resView.container.querySelector('[data-ignition-lockout="true"]')).toBeTruthy();
+    expect(resView.container.querySelector('[data-booster-summary="true"]')).toBeTruthy();
+    expect(resView.getByText(/Jettisoned booster landing/i)).toBeTruthy();
+    expect(resView.getByText(/Upper-stage ignition locked out/i)).toBeTruthy();
+    resView.unmount();
+
+    const tlView = render(<Tooltip.Provider><FlightTimeline run={stagedRun} /></Tooltip.Provider>);
+    const boosterToggle = tlView.container.querySelector('[data-channel-toggle="booster"]') as HTMLButtonElement;
+    expect(boosterToggle).toBeTruthy();
+    expect(tlView.container.querySelector('[data-pane-overlay="altitude"]')).toBeTruthy();
+    fireEvent.click(boosterToggle);
+    expect(tlView.container.querySelector('[data-pane-overlay="altitude"]')).toBeNull();
+    tlView.unmount();
+
+    // Ensure FlightStage doesn't throw when rendering with empty state
+    useSessionStore.getState().setConsole({ stage: 'flight' });
+    const stageView = render(<Tooltip.Provider><FlightStage /></Tooltip.Provider>);
+    expect(stageView.container).toBeTruthy();
+  });
+});

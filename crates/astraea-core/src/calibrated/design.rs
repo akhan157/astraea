@@ -175,12 +175,22 @@ pub struct Part {
     pub lug_diameter: Option<f64>,
     pub shoe_area: Option<f64>,
     pub fin: Option<Fin>,
+    /// Additional fin sets attached to this same body part (e.g., forward
+    /// canards + aft main fins, or same-diameter upper + booster fin sets).
+    /// Empty for every single-fin-set body part so existing single-fin paths
+    /// stay bit-for-bit identical.
+    pub extra_fins: Vec<Fin>,
 }
 
 impl Part {
     /// Aft diameter: `rear_diameter` for frustums, else `diameter` (TS `rearDiameter ?? diameter`).
     pub fn aft_diameter(&self) -> f64 {
         self.rear_diameter.unwrap_or(self.diameter)
+    }
+
+    /// Iterate over every fin set attached to this part (primary first, then any extra fin sets).
+    pub fn fins(&self) -> impl Iterator<Item = &Fin> {
+        self.fin.iter().chain(self.extra_fins.iter())
     }
 }
 
@@ -243,6 +253,14 @@ impl Design {
                 "Secant Ogive radius ratio must be finite and >= 1.0 (got {k})"
             )))
         }
+    }
+    /// Total number of active fin sets across all parts in the design chain.
+    pub fn total_fin_sets(&self) -> usize {
+        self.chain
+            .iter()
+            .filter(|p| p.kind == PartKind::Body || p.kind == PartKind::Reducer)
+            .map(|p| p.fins().filter(|f| f.count != 0 && f.chord != 0.0).count())
+            .sum()
     }
 }
 

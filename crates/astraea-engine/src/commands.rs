@@ -126,6 +126,28 @@ pub fn evidence_calibrated_tables(
     Ok(tables.map(|tables| (tables, text)))
 }
 
+/// Optional booster recovery chute spec on the wire.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontendParachuteSpec {
+    pub diameter: f64,
+    pub cd: f64,
+}
+
+/// Optional separated booster recovery / mass metadata on the wire.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontendBoosterRecovery {
+    #[serde(default)]
+    pub drogue: Option<FrontendParachuteSpec>,
+    #[serde(default)]
+    pub main_chute: Option<FrontendParachuteSpec>,
+    #[serde(default)]
+    pub dry_mass_override: Option<f64>,
+    #[serde(default)]
+    pub ref_diameter_override: Option<f64>,
+}
+
 /// One stage of a serial staged flight on the wire (coverage-10pct R8).
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -136,6 +158,10 @@ pub struct FrontendStage {
     pub ignition_delay_s: f64,
     #[serde(default)]
     pub separation_delay_s: f64,
+    #[serde(default)]
+    pub max_ignition_tilt_deg: Option<f64>,
+    #[serde(default)]
+    pub booster_recovery: Option<FrontendBoosterRecovery>,
 }
 
 /// Serial staged flight: each stage's vehicle is prepared and given its drag
@@ -154,7 +180,20 @@ pub fn simulate_staged_flight(stages: Vec<FrontendStage>, options: FlightOptions
         let vehicle = models::prepare_flight_vehicle(&st.vehicle, &st.motor)?;
         let motor = models::to_motor(&st.motor)?;
         drags.push(models::resolve_flight_drag(&st.vehicle, &options, &physics)?);
-        specs.push(astraea_core::six_dof::StageSpec { vehicle, motor, ignition_delay_s: st.ignition_delay_s, separation_delay_s: st.separation_delay_s });
+        let booster_recovery = st.booster_recovery.as_ref().map(|r| astraea_core::six_dof::BoosterRecovery {
+            drogue: r.drogue.as_ref().map(|c| astraea_core::six_dof::Parachute { diameter: c.diameter, cd: c.cd }),
+            main_chute: r.main_chute.as_ref().map(|c| astraea_core::six_dof::Parachute { diameter: c.diameter, cd: c.cd }),
+            dry_mass_override: r.dry_mass_override,
+            ref_diameter_override: r.ref_diameter_override,
+        });
+        specs.push(astraea_core::six_dof::StageSpec {
+            vehicle,
+            motor,
+            ignition_delay_s: st.ignition_delay_s,
+            separation_delay_s: st.separation_delay_s,
+            max_ignition_tilt_deg: st.max_ignition_tilt_deg,
+            booster_recovery,
+        });
     }
     if drags.iter().any(|d| matches!(d, models::ResolvedFlightDrag::Calibrated { .. })) {
         let mut pass1_options = core_options.clone();
@@ -162,8 +201,12 @@ pub fn simulate_staged_flight(stages: Vec<FrontendStage>, options: FlightOptions
         let pass1 = astraea_core::six_dof::simulate_staged_flight(&specs, &pass1_options).map_err(|e| {
             format!("simulateStagedFlight: calibrated axial drag needs a baseline ascent pass and it failed ({e}); no flight was run")
         })?;
+        let tl = astraea_core::six_dof::stage_timeline(&specs);
         for (k, drag) in drags.iter().enumerate() {
-            if let (Some((mut powered, mut coasting)), models::ResolvedFlightDrag::Calibrated { design, .. }) = (drag.tables(&pass1, pass1.burnout_time)?, drag) {
+            let (stage_start, stage_ign, stage_burnout, stage_end) = tl[k];
+            if let (Some((mut powered, mut coasting)), models::ResolvedFlightDrag::Calibrated { design, .. }) =
+                (drag.tables_for_stage(&pass1, stage_start, stage_ign, stage_burnout, stage_end)?, drag)
+            {
                 let ratio = design.max_diameter * 0.0254 / specs[k].vehicle.ref_diameter;
                 for cd in powered.iter_mut().chain(coasting.iter_mut()) { *cd *= ratio * ratio; }
                 specs[k].vehicle.aero_powered_cd = powered;
@@ -1217,5 +1260,296 @@ mod aero_provider_command_tests {
         assert!(error.contains("refuses rather than substituting"), "{error}");
         let error = aero_curves(alpha(), true, Some(selection("9.9.9", "buildup"))).unwrap_err();
         assert!(error.contains("refuses rather than substituting"), "{error}");
+    }
+}
+
+#[cfg(test)]
+mod two_stage_and_lockout_tests {
+    use super::*;
+    use crate::models::FrontendThrustPoint;
+
+    fn motor_c6(name: &str) -> FrontendMotor {
+        FrontendMotor {
+            designation: Some(name.to_string()),
+            diameter: 0.018,
+            length: 0.070,
+            burn_time: 1.86,
+            propellant_mass: 0.0125,
+            total_mass: 0.0248,
+            dry_mass: 0.0123,
+            max_thrust: Some(14.2),
+            thrust_curve: vec![
+                FrontendThrustPoint { time: 0.0, thrust: 0.0 },
+                FrontendThrustPoint { time: 0.18, thrust: 14.2 },
+                FrontendThrustPoint { time: 0.50, thrust: 4.8 },
+                FrontendThrustPoint { time: 1.86, thrust: 0.0 },
+            ],
+            mass_table: None,
+        }
+    }
+
+    fn motor_d12(name: &str) -> FrontendMotor {
+        FrontendMotor {
+            designation: Some(name.to_string()),
+            diameter: 0.024,
+            length: 0.070,
+            burn_time: 1.65,
+            propellant_mass: 0.0211,
+            total_mass: 0.0431,
+            dry_mass: 0.0220,
+            max_thrust: Some(29.7),
+            thrust_curve: vec![
+                FrontendThrustPoint { time: 0.0, thrust: 0.0 },
+                FrontendThrustPoint { time: 0.20, thrust: 29.7 },
+                FrontendThrustPoint { time: 0.45, thrust: 10.5 },
+                FrontendThrustPoint { time: 1.65, thrust: 0.0 },
+            ],
+            mass_table: None,
+        }
+    }
+
+    fn sustainer_vehicle() -> FrontendVehicle {
+        serde_json::from_value(serde_json::json!({
+            "components": [
+                {"id":"s2-nc","name":"Sustainer Nose","type":"nosecone","materialId":"pla_3dprint",
+                 "shape":"ogive","length":0.14,"baseDiameter":0.025,"wallThickness":0.0015,"isHollow":true},
+                {"id":"s2-bt","name":"Sustainer Tube","type":"bodytube",
+                 "length":0.30,"outerDiameter":0.025,"innerDiameter":0.0235,
+                 "isMotorMount":true,"materialId":"cardboard"},
+                {"id":"s2-fins","name":"Sustainer Fins","type":"trapezoidfinset",
+                 "finCount":4.0,"rootChord":0.060,"tipChord":0.024,"span":0.042,
+                 "sweepLength":0.028,"thickness":0.002,"crossSection":"rounded",
+                 "axialOffset":0.23,"materialId":"balsa"},
+                {"id":"s2-chute","name":"Sustainer Chute","type":"parachute",
+                 "mass":0.008,"diameter":0.35,"cd":0.8,"axialOffset":0.04,"materialId":"cardboard"}
+            ]
+        }))
+        .unwrap()
+    }
+
+    fn booster_stack_vehicle() -> FrontendVehicle {
+        serde_json::from_value(serde_json::json!({
+            "components": [
+                {"id":"s2-nc","name":"Sustainer Nose","type":"nosecone","materialId":"pla_3dprint",
+                 "shape":"ogive","length":0.14,"baseDiameter":0.025,"wallThickness":0.0015,"isHollow":true},
+                {"id":"s2-bt","name":"Sustainer Tube","type":"bodytube",
+                 "length":0.30,"outerDiameter":0.025,"innerDiameter":0.0235,
+                 "isMotorMount":false,"materialId":"cardboard"},
+                {"id":"s2-fins","name":"Sustainer Fins","type":"trapezoidfinset",
+                 "finCount":4.0,"rootChord":0.060,"tipChord":0.024,"span":0.042,
+                 "sweepLength":0.028,"thickness":0.002,"crossSection":"rounded",
+                 "axialOffset":0.23,"materialId":"balsa"},
+                {"id":"s2-chute","name":"Sustainer Chute","type":"parachute",
+                 "mass":0.008,"diameter":0.35,"cd":0.8,"axialOffset":0.04,"materialId":"cardboard"},
+                {"id":"interstage","name":"Interstage Transition","type":"transition",
+                 "length":0.04,"foreDiameter":0.025,"aftDiameter":0.032,"wallThickness":0.0015,
+                 "isHollow":true,"materialId":"pla_3dprint"},
+                {"id":"s1-bt","name":"Booster Tube","type":"bodytube",
+                 "length":0.16,"outerDiameter":0.032,"innerDiameter":0.030,
+                 "isMotorMount":true,"materialId":"cardboard"},
+                {"id":"s1-fins","name":"Booster Fins","type":"trapezoidfinset",
+                 "finCount":4.0,"rootChord":0.075,"tipChord":0.032,"span":0.056,
+                 "sweepLength":0.035,"thickness":0.0025,"crossSection":"rounded",
+                 "axialOffset":0.08,"materialId":"balsa"},
+                {"id":"unburned-s2","name":"Unburned S2 Motor","type":"masscomponent",
+                 "mass":0.0248,"length":0.070,"axialOffset":-0.11,"materialId":"cardboard"}
+            ]
+        }))
+        .unwrap()
+    }
+
+    fn base_opts() -> FlightOptionsDto {
+        FlightOptionsDto {
+            rail_length: Some(1.2),
+            rail_elevation_deg: Some(88.0),
+            rail_azimuth_deg: Some(0.0),
+            launch_altitude_asl: Some(0.0),
+            wind_speed_surface: Some(0.0),
+            wind_azimuth_deg: Some(270.0),
+            main_deploy_altitude_agl: Some(250.0),
+            drogue_deploy_delay_s: None,
+            time_step: None,
+            fin_cant_angle_deg: None,
+            drag_cd_scale: None,
+            launch_site_temperature_c: None,
+            nozzle_exit_diameter: None,
+            atmosphere_table: None,
+            wind_table: None,
+            flight_drag_source: None,
+        }
+    }
+
+    #[test]
+    fn staged_calibrated_drag_slices_telemetry_and_burnout_per_stage() {
+        let s1_veh = booster_stack_vehicle();
+        let s2_veh = sustainer_vehicle();
+        let m1 = motor_d12("Booster D12");
+        let m2 = motor_c6("Sustainer C6");
+        let o = FlightOptionsDto {
+            flight_drag_source: Some("calibrated".into()),
+            ..base_opts()
+        };
+
+        let mut co = opts(&o);
+        co.record_telemetry = true;
+        let physics = astraea_core::six_dof::flight_physics_inputs(&co).unwrap();
+        let drag1 = models::resolve_flight_drag(&s1_veh, &o, &physics).unwrap();
+        let drag2 = models::resolve_flight_drag(&s2_veh, &o, &physics).unwrap();
+        assert!(matches!(drag1, models::ResolvedFlightDrag::Calibrated { .. }), "2-fin booster stack with interstage must resolve as calibrated");
+        assert!(matches!(drag2, models::ResolvedFlightDrag::Calibrated { .. }), "sustainer must resolve as calibrated");
+
+        let specs = vec![
+            astraea_core::six_dof::StageSpec {
+                vehicle: models::prepare_flight_vehicle(&s1_veh, &m1).unwrap(),
+                motor: models::to_motor(&m1).unwrap(),
+                ignition_delay_s: 0.0,
+                separation_delay_s: 0.4,
+                max_ignition_tilt_deg: None,
+                booster_recovery: None,
+            },
+            astraea_core::six_dof::StageSpec {
+                vehicle: models::prepare_flight_vehicle(&s2_veh, &m2).unwrap(),
+                motor: models::to_motor(&m2).unwrap(),
+                ignition_delay_s: 0.5,
+                separation_delay_s: 0.0,
+                max_ignition_tilt_deg: None,
+                booster_recovery: None,
+            },
+        ];
+        let pass1 = astraea_core::six_dof::simulate_staged_flight(&specs, &co).unwrap();
+        let tl = astraea_core::six_dof::stage_timeline(&specs);
+        assert!(tl[0].2 < tl[1].2, "stage 1 burnout precedes stage 2 burnout");
+
+        // Compare stage-sliced tables vs the old buggy global-burnout tables.
+        let s1_sliced = drag1.tables_for_stage(&pass1, tl[0].0, tl[0].1, tl[0].2, tl[0].3).unwrap().unwrap();
+        let s2_sliced = drag2.tables_for_stage(&pass1, tl[1].0, tl[1].1, tl[1].2, tl[1].3).unwrap().unwrap();
+        let s2_global_bug = drag2.tables(&pass1, pass1.burnout_time).unwrap().unwrap();
+
+        // Stage 1 and Stage 2 must produce distinct calibrated drag tables.
+        assert_ne!(s1_sliced.0, s2_sliced.0);
+        // Stage 2 sliced to its higher-altitude window must differ from unfiltered
+        // global telemetry (which mixes Stage 1 low-altitude rows into Stage 2).
+        assert_ne!(s2_sliced.0, s2_global_bug.0, "stage 2 drag table must reflect stage 2's own altitude slice");
+
+        // Full staged command must report calibrated drag for BOTH stages with no refusal.
+        let dto = simulate_staged_flight(
+            vec![
+                FrontendStage {
+                    vehicle: s1_veh,
+                    motor: m1,
+                    ignition_delay_s: 0.0,
+                    separation_delay_s: 0.4,
+                    max_ignition_tilt_deg: None,
+                    booster_recovery: None,
+                },
+                FrontendStage {
+                    vehicle: s2_veh,
+                    motor: m2,
+                    ignition_delay_s: 0.5,
+                    separation_delay_s: 0.0,
+                    max_ignition_tilt_deg: None,
+                    booster_recovery: None,
+                },
+            ],
+            o,
+        )
+        .unwrap();
+        let axial = dto.run_manifest["axialDrag"].as_str().unwrap();
+        assert!(axial.contains("stage 1: calibrated"), "{axial}");
+        assert!(axial.contains("stage 2: calibrated"), "{axial}");
+        assert!(!axial.contains("refused"), "{axial}");
+    }
+
+    #[test]
+    fn upper_stage_tilt_lockout_gates_ignition_and_booster_trajectory_reaches_ground() {
+        let make_stages = |limit: Option<f64>, booster_rec: Option<FrontendBoosterRecovery>| {
+            vec![
+                FrontendStage {
+                    vehicle: booster_stack_vehicle(),
+                    motor: motor_d12("Booster D12"),
+                    ignition_delay_s: 0.0,
+                    separation_delay_s: 0.3,
+                    max_ignition_tilt_deg: None,
+                    booster_recovery: booster_rec,
+                },
+                FrontendStage {
+                    vehicle: sustainer_vehicle(),
+                    motor: motor_c6("Sustainer C6"),
+                    ignition_delay_s: 0.4,
+                    separation_delay_s: 0.0,
+                    max_ignition_tilt_deg: limit,
+                    booster_recovery: None,
+                },
+            ]
+        };
+
+        // 1. No lockout option: exact baseline behavior, lockout fields omitted.
+        let nominal = simulate_staged_flight(make_stages(None, None), base_opts()).unwrap();
+        assert_eq!(nominal.ignition_locked_out, None);
+        assert_eq!(nominal.ignition_tilt_deg, None);
+        assert_eq!(nominal.lockout_reason, None);
+        assert!(nominal.events.iter().any(|e| e.name == "Stage 1 separation"));
+        assert!(nominal.events.iter().any(|e| e.name == "Stage 2 ignition"));
+
+        // 2. Generous tilt limit (30 deg) on near-vertical 88 deg rail -> clears & fires.
+        let cleared = simulate_staged_flight(make_stages(Some(30.0), None), base_opts()).unwrap();
+        assert_eq!(cleared.ignition_locked_out, Some(false));
+        assert!(cleared.ignition_tilt_deg.unwrap() < 15.0);
+        assert!(cleared.lockout_reason.is_none());
+        assert!((cleared.apogee_altitude - nominal.apogee_altitude).abs() < 1e-6);
+
+        // 3. Tilted rail (74 deg => 16 deg zenith tilt) + 10 deg lockout -> triggers lockout!
+        let tilted_opts = FlightOptionsDto {
+            rail_elevation_deg: Some(74.0),
+            wind_speed_surface: Some(5.0),
+            ..base_opts()
+        };
+        let unlocked_tilted = simulate_staged_flight(make_stages(None, None), tilted_opts.clone()).unwrap();
+        let locked_tilted = simulate_staged_flight(make_stages(Some(10.0), None), tilted_opts).unwrap();
+        assert_eq!(locked_tilted.ignition_locked_out, Some(true));
+        assert!(locked_tilted.ignition_tilt_deg.unwrap() > 10.0);
+        assert!(locked_tilted.lockout_reason.as_deref().unwrap().contains("locked out"));
+        assert!(locked_tilted.events.iter().any(|e| e.name == "Stage 2 ignition lockout"));
+        assert!(!locked_tilted.events.iter().any(|e| e.name == "Stage 2 ignition"));
+        assert!(
+            locked_tilted.apogee_altitude < unlocked_tilted.apogee_altitude * 0.75,
+            "locked-out upper stage must not fire (locked={} vs fired={})",
+            locked_tilted.apogee_altitude,
+            unlocked_tilted.apogee_altitude
+        );
+        assert!(locked_tilted.terminated, "locked-out upper stage coasts safely to recovery touchdown");
+
+        // 4. Booster post-separation trajectory: ballistic vs recovered with parachute.
+        let ballistic_booster = nominal.booster_trajectory.as_ref().expect("booster trajectory present");
+        assert!(ballistic_booster.terminated);
+        assert!(ballistic_booster.separation_altitude > 0.0);
+        assert!(ballistic_booster.apogee_altitude >= ballistic_booster.separation_altitude);
+        assert!(ballistic_booster.impact_time > ballistic_booster.separation_time);
+        assert!(!ballistic_booster.has_recovery);
+        assert!(ballistic_booster.points.len() >= 3);
+        assert!((ballistic_booster.points.last().unwrap().altitude).abs() < 1e-9);
+
+        let with_chute = simulate_staged_flight(
+            make_stages(
+                None,
+                Some(FrontendBoosterRecovery {
+                    drogue: None,
+                    main_chute: Some(FrontendParachuteSpec { diameter: 0.45, cd: 0.85 }),
+                    dry_mass_override: None,
+                    ref_diameter_override: None,
+                }),
+            ),
+            base_opts(),
+        )
+        .unwrap();
+        let recovered_booster = with_chute.booster_trajectory.as_ref().expect("recovered booster");
+        assert!(recovered_booster.terminated);
+        assert!(recovered_booster.has_recovery);
+        assert!(
+            recovered_booster.landing_velocity < ballistic_booster.landing_velocity * 0.7,
+            "booster parachute must slow touchdown ({} < {})",
+            recovered_booster.landing_velocity,
+            ballistic_booster.landing_velocity
+        );
     }
 }

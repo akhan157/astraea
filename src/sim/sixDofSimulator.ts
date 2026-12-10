@@ -86,6 +86,30 @@ export interface SixDofEvent {
   description: string;
 }
 
+export interface BoosterPoint {
+  time: number;
+  x: number;
+  y: number;
+  altitude: number;
+  speed: number;
+}
+
+export interface BoosterTrajectory {
+  separationTime: number;
+  separationAltitude: number;
+  apogeeAltitude: number;
+  apogeeTime: number;
+  landingPosition: Vector3D;
+  landingDistance: number;
+  landingVelocity: number;
+  impactTime: number;
+  descentTime: number;
+  boosterMass: number;
+  hasRecovery: boolean;
+  terminated: boolean;
+  points: BoosterPoint[];
+}
+
 export interface SixDofSimulationResult {
   apogeeAltitude: number;         // meters AGL
   apogeeTime: number;             // seconds
@@ -119,6 +143,14 @@ export interface SixDofSimulationResult {
   telemetry: SixDofTelemetryPoint[];
   /** Optional raw reporting output from the Rust invocation, never computed here. */
   momentArmHistory?: import('../application/momentArmHistory').MomentArmHistory;
+  /** Upper-stage ignition tilt-lockout state (present on staged runs with maxIgnitionTiltDeg). */
+  ignitionLockedOut?: boolean;
+  /** Measured zenith tilt angle at scheduled upper-stage ignition (deg). */
+  ignitionTiltDeg?: number;
+  /** Reason string when upper-stage ignition was locked out. */
+  lockoutReason?: string;
+  /** Post-separation trajectory of the jettisoned booster stage (multi-stage flights only). */
+  boosterTrajectory?: BoosterTrajectory;
 }
 
 export type FlightValidity = 'PASS' | 'FAIL' | 'UNKNOWN' | 'NOT_APPLICABLE';

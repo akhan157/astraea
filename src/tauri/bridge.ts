@@ -124,6 +124,14 @@ export async function simulateFlightRecorded(
     momentArmHistory: parseMomentArmHistory(recorded.value.momentArmHistory) } };
 }
 
+/** Optional recovery configuration for a jettisoned booster stage. */
+export interface BoosterRecoverySpec {
+  drogue?: { diameter: number; cd: number };
+  mainChute?: { diameter: number; cd: number };
+  dryMassOverride?: number;
+  refDiameterOverride?: number;
+}
+
 /** One stage of a serial staged flight (coverage-10pct R8). */
 export interface StagedFlightStage {
   /** The vehicle that flies while this stage is active (stage 1 = the whole stack). */
@@ -133,6 +141,10 @@ export interface StagedFlightStage {
   ignitionDelayS?: number;
   /** From this stage's burnout to separation, s (ignored for the last stage). */
   separationDelayS?: number;
+  /** Opt-in upper-stage ignition tilt lockout (zenith angle from vertical, degrees). */
+  maxIgnitionTiltDeg?: number;
+  /** Optional separated booster recovery / mass metadata for lower stages. */
+  boosterRecovery?: BoosterRecoverySpec;
 }
 
 /**
@@ -158,6 +170,8 @@ export async function simulateStagedFlightRecorded(
       motor: motorDto(st.motor),
       ignitionDelayS: st.ignitionDelayS ?? 0,
       separationDelayS: st.separationDelayS ?? 0,
+      ...(st.maxIgnitionTiltDeg === undefined ? {} : { maxIgnitionTiltDeg: st.maxIgnitionTiltDeg }),
+      ...(st.boosterRecovery === undefined ? {} : { boosterRecovery: st.boosterRecovery }),
     })),
     options: deriveRunOptions('simulateStagedFlight', first, options),
   });
