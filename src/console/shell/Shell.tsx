@@ -179,7 +179,7 @@ function RailItem({ id, label, k, active, onClick }: { id: StageId; label: strin
   const dotText = state === 'stale' ? 'out of date' : state === 'failed' ? 'run failed' : failing ? 'a check failed' : state === 'running' ? 'running' : null;
   return (
     <button onClick={onClick} aria-current={active ? 'page' : undefined} aria-describedby={dotText ? dotId : undefined} title={`${label}  ${k}${dotText ? ` · ${dotText}` : ''}`}
-      className="relative mx-1.5 my-0.5 flex shrink-0 flex-col items-center gap-1 rounded-md py-2 text-[10px]" style={{ background: active ? 'rgba(110,231,247,0.08)' : undefined, color: active ? C.fg : C.dim }}>
+      className="relative mx-1.5 my-0.5 flex shrink-0 flex-col items-center gap-1 rounded-md py-2 text-[10px]" style={{ background: active ? `color-mix(in srgb, ${C.accent} 12%, transparent)` : undefined, color: active ? C.fg : C.dim }}>
       {active && <span className="absolute top-2 bottom-2 -left-1.5 w-[2px] rounded-full" style={{ background: C.accent }} />}
       <I size={16} strokeWidth={1.6} color={active ? C.accent : undefined} />
       {label}

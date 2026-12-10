@@ -99,7 +99,18 @@
   }
 }
 
-/* Light-theme polish for dark-surface hover utilities */
+/* Light-theme polish for dark-surface utilities */
+[data-theme="light"] .bg-white\/5,
+[data-theme="light"] .focus\:bg-white\/5:focus {
+  background-color: rgba(15, 23, 42, 0.045);
+}
+[data-theme="light"] .bg-black\/20 {
+  background-color: rgba(15, 23, 42, 0.05);
+}
+[data-theme="light"] .border-white\/10,
+[data-theme="light"] .border-white\/8 {
+  border-color: var(--c-line);
+}
 [data-theme="light"] .hover\:bg-white\/5:hover,
 [data-theme="light"] .hover\:bg-white\/\[0\.03\]:hover,
 [data-theme="light"] .hover\:bg-white\/\[0\.04\]:hover {

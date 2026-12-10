@@ -408,7 +408,7 @@ export function SimFlightOverlay(): React.JSX.Element {
     <section aria-label="Sim versus flight overlay" className="bg-con-panel rounded-lg border border-con-line p-4 space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <Scale className="w-4 h-4 text-con-muted" />
-        <h3 className="text-[11px] font-semibold text-white">Sim vs Flight Overlay</h3>
+        <h3 className="text-[11px] font-semibold text-con-fg">Sim vs Flight Overlay</h3>
         <span className="text-[9px] text-con-dim">audit F4 · analysis-only, never mutates the model</span>
         <div role="tablist" aria-label="Overlay panes" className="ml-auto flex gap-1">
           <button

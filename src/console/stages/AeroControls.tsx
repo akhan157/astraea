@@ -159,7 +159,7 @@ export function AeroControls() {
       <FieldRow label="Surface finish" hint="Surface roughness for friction drag. Method default is a smooth surface with zero roughness.">
         <SelectField
           value={vehicle.surfaceFinish ?? ''}
-          width={250}
+          width={310}
           ariaLabel="Surface finish"
           onChange={(value) => setVehicle(
             value === '' ? 'Clear vehicle surface finish' : 'Set vehicle surface finish',
@@ -345,12 +345,12 @@ export function AeroControls() {
             </p>
           )}
           {!cpSupported && <p className="mb-2 text-[11.5px]" style={{ color: C.unknown }}>CP unavailable: {stability.breakdown?.cp.reason ?? stability.error ?? 'Geometry CP support has not been established.'}</p>}
-          <table aria-label="Aerodynamic coefficient preview" className="w-full text-left text-[12px]" style={{ opacity: previewStale ? 0.5 : 1 }}>
+          <AeroSweepCharts points={preview.sweep} cpSupported={cpSupported} stale={previewStale} />
+          <table aria-label="Aerodynamic coefficient preview" className="mt-3 w-full text-left text-[12px]" style={{ opacity: previewStale ? 0.5 : 1 }}>
             <caption className="mb-2 text-left text-[11px]" style={{ color: C.dim }}>{previewStale ? 'Previous geometry; updating.' : 'Pad coefficients on a sea-level standard day; in-flight Cd also varies with altitude.'}</caption>
             <thead><tr>{['Mach', 'Cd off', 'Cd on', 'CP mm'].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead>
             <tbody>{preview.rows.map((row) => <tr key={row.mach} className="font-geist-mono"><td className="p-2">{row.mach.toFixed(2)}</td><td className="p-2">{row.off.toFixed(3)}</td><td className="p-2">{row.on.toFixed(3)}</td><td className="p-2">{cpSupported ? (row.cp * 1000).toFixed(0) : 'N/A'}</td></tr>)}</tbody>
           </table>
-          <AeroSweepCharts points={preview.sweep} cpSupported={cpSupported} stale={previewStale} />
         </div> : <p role="status" style={{ color: C.dim }}>Loading native coefficients…</p>}
       </div>
     </div>

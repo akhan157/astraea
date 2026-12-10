@@ -176,7 +176,7 @@ export function PartsTree() {
             const active = filter === opt.id;
             return (
               <button key={opt.id} type="button" aria-pressed={active} data-filter-type={opt.id} title={`${opt.title} (${counts[opt.id]})`} onClick={() => setFilter(opt.id)}
-                className="rounded px-1.5 py-0.5 text-[11px] font-medium" style={{ background: active ? 'rgba(110,231,247,0.14)' : C.sunken, border: `1px solid ${active ? 'rgba(110,231,247,0.4)' : C.line}`, color: active ? C.fg : C.muted }}>
+                className="rounded px-1.5 py-0.5 text-[11px] font-medium" style={{ background: active ? `color-mix(in srgb, ${C.accent} 14%, transparent)` : C.sunken, border: `1px solid ${active ? `color-mix(in srgb, ${C.accent} 45%, transparent)` : C.line}`, color: active ? C.fg : C.muted }}>
                 {opt.label}<span aria-hidden="true" className="ml-1 font-geist-mono text-[10px]" style={{ color: C.dim }}>{counts[opt.id]}</span>
               </button>
             );

@@ -40,7 +40,7 @@ export function StabilityStrip() {
         <span className="flex items-baseline gap-2">{was !== undefined && Number.isFinite(was) && <DeltaChip now={m} was={was} kind="cal" />}<ResultValue r={liftoff.margin} size="lg" label="Stability margin at liftoff" /></span>
       </div>
       <div className="mt-0.5 text-[11px] font-medium" data-stability-verdict style={{ color: verdictColor }}>{verdict}{known && <span className="font-normal" style={{ color: C.dim }}> · target {MARGIN_MIN}–{MARGIN_MAX} cal</span>}</div>
-      <div className="relative mt-2 h-[6px] rounded-full" style={{ background: 'rgba(255,255,255,0.06)' }}>
+      <div className="relative mt-2 h-[6px] rounded-full" style={{ background: C.line }}>
         <span className="absolute inset-y-0 rounded-full" style={{ left: pct(MARGIN_MIN), width: `${((MARGIN_MAX - MARGIN_MIN) / 5) * 100}%`, background: 'rgba(61,214,140,0.35)' }} />
         {was !== undefined && Number.isFinite(was) && <span className="absolute -top-[3px] h-[12px] w-[2px] rounded" style={{ left: pct(was), background: C.changed, opacity: 0.7 }} title="Last run" />}
         {known && <span className="absolute -top-[4px] h-[14px] w-[3px] rounded" style={{ left: pct(m), background: m < MARGIN_MIN ? C.bad : m > MARGIN_MAX ? C.warn : C.fg }} />}

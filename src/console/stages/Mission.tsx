@@ -36,7 +36,7 @@ export function MissionStage() {
             <ValueUnit value={target} kind="dist" size="xl" />
             {run && (
               <div className="mt-3">
-                <div className="relative h-[6px] rounded-full" style={{ background: 'rgba(255,255,255,0.06)' }}>
+                <div className="relative h-[6px] rounded-full" style={{ background: C.line }}>
                   <span className="absolute -top-[4px] h-[14px] w-[2px]" style={{ left: '50%', background: C.muted }} title="Target" />
                   <span className="absolute -top-[4px] h-[14px] w-[3px] rounded" style={{ left: `${Math.max(0, Math.min(100, 50 + pct))}%`, background: C.accent }} title="Predicted" />
                 </div>

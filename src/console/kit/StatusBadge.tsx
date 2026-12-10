@@ -7,6 +7,7 @@
  * upgrades a stale/invalid state itself.
  */
 import React from 'react';
+import { C } from './theme';
 
 export type BadgeStatus =
   | 'pass'
@@ -29,15 +30,47 @@ const GLYPH: Record<BadgeStatus, string> = {
   info: 'ℹ',
 };
 
-const TONE: Record<BadgeStatus, string> = {
-  pass: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/40',
-  fail: 'bg-red-500/10 text-red-300 border-red-500/40',
-  stale: 'bg-amber-500/10 text-amber-300 border-amber-500/40',
-  invalid: 'bg-red-500/10 text-red-300 border-red-500/40',
-  unknown: 'bg-zinc-500/10 text-zinc-300 border-zinc-500/40',
-  running: 'bg-zinc-400/10 text-zinc-200 border-zinc-400/40',
-  idle: 'bg-zinc-500/10 text-zinc-400 border-zinc-600/60',
-  info: 'bg-white/5 text-zinc-300 border-white/8',
+const TONE_STYLE: Record<BadgeStatus, React.CSSProperties> = {
+  pass: {
+    color: C.ok,
+    background: `color-mix(in srgb, ${C.ok} 12%, transparent)`,
+    borderColor: `color-mix(in srgb, ${C.ok} 40%, transparent)`,
+  },
+  fail: {
+    color: C.bad,
+    background: `color-mix(in srgb, ${C.bad} 12%, transparent)`,
+    borderColor: `color-mix(in srgb, ${C.bad} 40%, transparent)`,
+  },
+  stale: {
+    color: C.warn,
+    background: `color-mix(in srgb, ${C.warn} 12%, transparent)`,
+    borderColor: `color-mix(in srgb, ${C.warn} 40%, transparent)`,
+  },
+  invalid: {
+    color: C.bad,
+    background: `color-mix(in srgb, ${C.bad} 12%, transparent)`,
+    borderColor: `color-mix(in srgb, ${C.bad} 40%, transparent)`,
+  },
+  unknown: {
+    color: C.unknown,
+    background: `color-mix(in srgb, ${C.unknown} 12%, transparent)`,
+    borderColor: `color-mix(in srgb, ${C.unknown} 40%, transparent)`,
+  },
+  running: {
+    color: C.accent,
+    background: `color-mix(in srgb, ${C.accent} 12%, transparent)`,
+    borderColor: `color-mix(in srgb, ${C.accent} 40%, transparent)`,
+  },
+  idle: {
+    color: C.muted,
+    background: C.sunken,
+    borderColor: C.lineStrong,
+  },
+  info: {
+    color: C.muted,
+    background: C.sunken,
+    borderColor: C.line,
+  },
 };
 
 export interface StatusBadgeProps {
@@ -54,7 +87,8 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, label, detail 
     aria-label={`${status}: ${label}`}
     title={detail ?? label}
     data-status={status}
-    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-medium whitespace-nowrap ${TONE[status]}`}
+    className="inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap"
+    style={TONE_STYLE[status]}
   >
     <span aria-hidden="true" className="font-mono">
       {GLYPH[status]}
