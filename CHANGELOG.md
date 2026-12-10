@@ -2,6 +2,82 @@
 
 User-facing changes. Detailed internal engineering notes live in `docs/internal/`.
 
+## 0.15.0 — 2026-12-10
+
+> **Astraea 1.1 beta release, not 1.0.** Upgrades the default transonic and
+> supersonic boattail drag model to **Astraea 1.1 RANS-calibrated**, fixes
+> OpenRocket rail-button frontal-area parsing, hardens real-world collegiate
+> `.ork`/`.rse` imports, and resolves all verified P0/P1 findings from
+> independent multi-model physics and UI audits. Subsonic `M ≤ 0.80` drag is
+> bit-for-bit unchanged; existing transonic/supersonic projects may see
+> different apogee predictions under the new default and can opt back into
+> **Classic Rogers/RASAero parity** at any time under `Aero → Aerodynamic inputs`.
+> Flight-validated empirical accuracy remains bounded to the recorded corpus
+> (`M ≤ 3.11`; collegiate 1.0 scope ends at `Mach 2.5`). Read
+> [docs/accuracy.md](docs/accuracy.md) before relying on a prediction.
+
+### Changed
+
+- **Default transonic & boattail model upgraded to Astraea 1.1 RANS-calibrated.**
+  The built-up aero default now uses a component-decomposed C¹ transonic S-curve
+  (`Mach 0.80–1.05`) and juncture-aware Ackeret supersonic boattail wave-drag
+  model (`Mach ≥ 1.05`) trained on 58 local SU2 8.5.0 wall-resolved axisymmetric
+  RANS runs plus `NACA RM A57I09` wind-tunnel data — cutting `NACA RM A57I09`
+  forebody drag RMSE by `−62.7%` and conical `8°` boattail RMSE by `−75.6%`.
+  Subsonic drag for `M ≤ 0.80` is **bit-for-bit unchanged** relative to `0.14.0`.
+  To reproduce prior transonic/supersonic numbers for an existing project, switch
+  **Transonic & boattail model** back to **Classic Rogers/RASAero parity** under
+  `Aero → Aerodynamic inputs` (saved in `.astraea.json` as
+  `vehicle.transonicBoattailModel: "classic_oracle"`).
+- **OpenRocket `<railbutton>` total-height & stepped frontal-area fix (changes imported rail-guide drag).**
+  OpenRocket `<railbutton>` `<height>` is now interpreted as total rail-button
+  height with stepped frontal area `od·(base + flange) + id·neck` instead of
+  double-counting base/flange thicknesses. Designs re-imported from `.ork` with
+  rail buttons will have lower, physically accurate rail-guide drag compared with
+  `0.14.0` (e.g., cutting `B14` Wildhorn apogee error from `−21.1%` to `−7.1%`).
+  Also normalizes OpenRocket `<finish>` tokens (`finishpolished`, `mirror`,
+  `regularpaint`) to Astraea's calibrated roughness presets.
+
+### Fixed
+
+- **Collegiate `.ork` / `.rse` import & calibrated-adapter hardening.**
+  - Accepts explicit zero-mass (`0.0 kg`) overrides on mass components,
+    parachutes, internal annular parts, and shock cords/streamers while keeping
+    total-mass `> 0` and negative-mass fail-closed guards.
+  - Resolves multiple altitude- or apogee-deployed OpenRocket parachutes by
+    assigning the largest effective drag area as primary main/drogue while
+    preserving secondary chutes for mass (and promoting a higher-altitude chute
+    when no apogee chute exists) with explicit import disclosure.
+  - Collapses `<parallelstage>` side assemblies into a mass-and-CG-preserving
+    mass component scaled by `instancecount` (with explicit fail-closed refusal
+    of unsupported strap-on motor mounts), and evaluates closed rear cones
+    (`aftDiameter == 0`) with the exact Barrowman `L/3` CP limit across Rust and
+    TypeScript.
+  - Closes unclosed OpenRocket freeform fin outlines vertically to `y = 0` with
+    disclosure, omits small 1–2 element protuberance shrouds from calibrated fin
+    drag, and absorbs sub-cm / flat interior step transitions into the adjacent
+    body run while preserving downstream diameter and manifest disclosure so
+    collegiate designs stay on calibrated drag instead of falling back to legacy
+    tables.
+  - Resolves duplicate interior `.rse`/`.eng` thrust-curve timestamps by
+    collapsing identical rows and nudging distinct-value duplicates within the
+    open interval to the next sample while rejecting genuinely decreasing
+    timestamps.
+- **Independent multi-model audit hardening (GPT-6.2-Sol + Claude Opus 5.5).**
+  - **6-DOF & staging:** Adaptive/implicit quadratic-drag separated booster
+    descent; committed-event staging eliminating post-touchdown `NaN` values and
+    isolating upper-stage ignition tilt-lockout on 3-stage stacks; geometric→geopotential
+    altitude conversion for the 7-layer US76 fallback atmosphere; contiguous
+    staging validation and single-stage removal on 3+ stages.
+  - **Geometry & calibrated aero:** Overflow-free `SecantOgive` cone limit as
+    `k → ∞`; degenerate zero-length / flat transition guards; curved boattail
+    routing (keeping non-conical boattails off the conical Ackeret law);
+    upstream-only reducer shielding; booster-only reference area during lower-stage
+    flight; trailing fin station calculation fix.
+  - **Staleness tracking:** Changing `Transonic & boattail model` now marks
+    committed Flight, Recovery, Verify, and Build results stale (`diff.ts`) and
+    displays human-readable model labels in `What changed since the last run`.
+
 ## 0.14.0 — 2026-12-10
 
 > **Astraea 1.1 beta release, not 1.0.** Extends nosecone geometry, Mach 6.0
