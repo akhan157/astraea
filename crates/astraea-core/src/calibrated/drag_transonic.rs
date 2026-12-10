@@ -30,18 +30,43 @@ pub fn evaluate_drag_transonic(
     altitude_ft: f64,
     site: Option<&Site>,
 ) -> Result<DragHighMach, CalibratedError> {
+    let use_ladder_endpoints = site.is_none() && !design.mach_alt.is_empty();
+    evaluate_drag_transonic_with_mode(
+        design,
+        mach,
+        nozzle_exit_in,
+        altitude_ft,
+        site,
+        use_ladder_endpoints,
+    )
+}
+
+/// Transonic drag pass with explicit control over whether the `0.80`/`0.90` and
+/// `1.05` endpoints sample the design's Mach–altitude ladder (`true` for
+/// ladder-driven Aero Plots / Run Test) or stay pinned to the caller's explicit
+/// `altitude_ft` (`false` when an explicit altitude override or live site is
+/// active, guaranteeing zero Reynolds discontinuity at the boundaries).
+pub fn evaluate_drag_transonic_with_mode(
+    design: &Design,
+    mach: f64,
+    nozzle_exit_in: Option<f64>,
+    altitude_ft: f64,
+    site: Option<&Site>,
+    use_ladder_endpoints: bool,
+) -> Result<DragHighMach, CalibratedError> {
     if design.transonic_boattail_model == TransonicBoattailModel::RansMatrixA {
         if !(mach > rans_surrogate::TRANSONIC_START_MACH && mach < rans_surrogate::TRANSONIC_END_MACH) {
             return Err(CalibratedError::Unsupported(format!(
                 "RANS transonic drag requires 0.80 < Mach < 1.05 (got {mach})"
             )));
         }
-        let (alt080, alt105) = match site {
-            None if !design.mach_alt.is_empty() => (
+        let (alt080, alt105) = if use_ladder_endpoints {
+            (
                 altitude_for_mach(design, rans_surrogate::TRANSONIC_START_MACH),
                 altitude_for_mach(design, rans_surrogate::TRANSONIC_END_MACH),
-            ),
-            _ => (altitude_ft, altitude_ft),
+            )
+        } else {
+            (altitude_ft, altitude_ft)
         };
         let sub = evaluate_drag_subsonic(
             design,
@@ -69,13 +94,10 @@ pub fn evaluate_drag_transonic(
             "transonic drag requires 0.9 < Mach < 1.05 (got {mach})"
         )));
     }
-    // Aero Plots / Run Test (no site): endpoints at their OWN ladder
-    // altitudes. In flight (site present): both endpoints at the live
-    // altitude in the site atmosphere. Reynolds is recomputed at the live
-    // Mach/altitude either way.
-    let (alt09, alt105) = match site {
-        None if !design.mach_alt.is_empty() => (altitude_for_mach(design, 0.9), altitude_for_mach(design, 1.05)),
-        _ => (altitude_ft, altitude_ft),
+    let (alt09, alt105) = if use_ladder_endpoints {
+        (altitude_for_mach(design, 0.9), altitude_for_mach(design, 1.05))
+    } else {
+        (altitude_ft, altitude_ft)
     };
     let sub = evaluate_drag_subsonic(design, 0.9, nozzle_exit_in, alt09, site)?;
     let sup = evaluate_drag_supersonic(design, 1.05, nozzle_exit_in, alt105, site)?;

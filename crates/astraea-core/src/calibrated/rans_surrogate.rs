@@ -895,4 +895,122 @@ mod tests {
             "expansion transonic blend jumped when a reducer existed elsewhere: {cd_no_red} vs {cd_with_red}"
         );
     }
+
+    #[test]
+    fn recheck_p0_4_legacy_degenerate_reducer_and_has_prior_preservation() {
+        use crate::calibrated::drag_supersonic::{evaluate_drag_supersonic, reducer_pressure_ao};
+
+        let ce = std::f64::consts::PI * 1.0_f64.powi(2);
+        // Df == Dr with L == 0 must return 0.0 (not 0/0 -> NaN).
+        let zero_len = reducer_pressure_ao(
+            1.05, 2.0, 2.0, 0.0, ce, false, 6.0, 2.0, NoseShape::TangentOgive, 2.0,
+        );
+        assert_eq!(zero_len, 0.0);
+        // Flat L > 0 reducer (Df == Dr) must also return 0.0 (no spurious t2 interference).
+        let flat_pos = reducer_pressure_ao(
+            1.05, 2.0, 2.0, 1.0, ce, false, 6.0, 2.0, NoseShape::TangentOgive, 2.0,
+        );
+        assert_eq!(flat_pos, 0.0);
+
+        // Degenerate reducer ahead of a real reducer must NOT set `has_prior = true`
+        // and suppress nose-boattail interference on the subsequent real reducer.
+        let base = axisymmetric_design(
+            NoseShape::VonKarmanOgive,
+            10.0,
+            2.0, // < 2.5 calibers so nose-boattail t2 interference is active
+            Some(4.0),
+            Some(1.15),
+            true,
+            TransonicBoattailModel::RansMatrixA,
+        );
+        let mut with_degen = base.clone();
+        with_degen.chain.insert(
+            2,
+            Part {
+                kind: PartKind::Reducer,
+                length: 0.0,
+                diameter: 2.0,
+                rear_diameter: Some(2.0),
+                blunt_radius: None,
+                location: 12.0,
+                rail_diameter: None,
+                rail_height: None,
+                lug_diameter: None,
+                shoe_area: None,
+                fin: None,
+                extra_fins: Vec::new(),
+                smooth_boattail: false,
+            },
+        );
+
+        for model in [TransonicBoattailModel::RansMatrixA, TransonicBoattailModel::LegacyOracle] {
+            let mut a = base.clone();
+            let mut b = with_degen.clone();
+            a.transonic_boattail_model = model;
+            b.transonic_boattail_model = model;
+            let da = evaluate_drag_supersonic(&a, 1.05, None, 0.0, None).unwrap();
+            let db = evaluate_drag_supersonic(&b, 1.05, None, 0.0, None).unwrap();
+            assert!(db.cd_power_off.is_finite());
+            assert!(
+                (da.cd_power_off - db.cd_power_off).abs() < 1e-12,
+                "degenerate reducer changed drag under {model:?}: {} vs {}",
+                da.cd_power_off,
+                db.cd_power_off
+            );
+        }
+    }
+
+    #[test]
+    fn recheck_p1_explicit_altitude_override_continuous_with_populated_ladder() {
+        use crate::calibrated::design::MachAlt;
+        use crate::calibrated::evaluate::{evaluate, CpMethod, EvalOptions};
+
+        let mut d = axisymmetric_design(
+            NoseShape::VonKarmanOgive,
+            10.0,
+            6.0,
+            Some(4.0),
+            Some(1.15),
+            true,
+            TransonicBoattailModel::RansMatrixA,
+        );
+        d.mach_alt = vec![
+            MachAlt { mach: 0.80, alt_ft: 0.0 },
+            MachAlt { mach: 0.90, alt_ft: 5_000.0 },
+            MachAlt { mach: 1.05, alt_ft: 10_000.0 },
+        ];
+        let eval_at = |design: &Design, mach: f64| {
+            evaluate(
+                design,
+                &EvalOptions {
+                    mach,
+                    alpha_deg: 0.0,
+                    method: CpMethod::Barrowman,
+                    nozzle_exit_in: None,
+                    altitude_ft: Some(30_000.0),
+                    site: None,
+                },
+            )
+            .unwrap()
+            .cd_power_off
+        };
+
+        // RANS: continuous at M = 0.80 and M = 1.05 under explicit 30,000 ft override
+        let c080 = eval_at(&d, 0.80);
+        let c080_p = eval_at(&d, 0.800_001);
+        let c105_m = eval_at(&d, 1.049_999);
+        let c105 = eval_at(&d, 1.05);
+        assert!((c080 - c080_p).abs() < 1e-5, "RANS M=0.80 jump: {c080} vs {c080_p}");
+        assert!((c105 - c105_m).abs() < 1e-5, "RANS M=1.05 jump: {c105} vs {c105_m}");
+
+        // LegacyOracle: continuous at M = 0.90 and M = 1.05 under explicit 30,000 ft override
+        let mut dl = d.clone();
+        dl.transonic_boattail_model = TransonicBoattailModel::LegacyOracle;
+        let l090 = eval_at(&dl, 0.90);
+        let l090_p = eval_at(&dl, 0.900_001);
+        let l105_m = eval_at(&dl, 1.049_999);
+        let l105 = eval_at(&dl, 1.05);
+        assert!((l090 - l090_p).abs() < 1e-5, "Legacy M=0.90 jump: {l090} vs {l090_p}");
+        assert!((l105 - l105_m).abs() < 1e-5, "Legacy M=1.05 jump: {l105} vs {l105_m}");
+    }
 }

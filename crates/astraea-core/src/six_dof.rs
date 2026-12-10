@@ -3275,7 +3275,7 @@ fn propagate_booster_trajectory(
     upper_stage: &StageSpec,
     options: &SixDofOptions,
     physics: &FlightPhysicsInputs,
-) -> BoosterTrajectory {
+) -> Option<BoosterTrajectory> {
     let rec = booster_stage.booster_recovery.as_ref();
     let booster_mass = match rec.and_then(|r| r.dry_mass_override) {
         Some(dm) if dm.is_finite() && dm > 0.0 => dm + booster_stage.motor.dry_mass,
@@ -3360,7 +3360,9 @@ fn propagate_booster_trajectory(
     let mut drogue_open = apogee_reached && drogue.is_some();
     let mut main_open = apogee_reached && main_chute.is_some() && pos.z <= main_deploy_alt;
     let mut terminated = pos.z <= 0.0;
-    let mut numeric_fault = !(is_vec_finite(pos) && is_vec_finite(vel) && t.is_finite());
+    if !(is_vec_finite(pos) && is_vec_finite(vel) && t.is_finite() && booster_mass.is_finite() && booster_mass > 0.0) {
+        return None;
+    }
 
     let speed_of = |v: Vec3| (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
     let mut raw: Vec<BoosterPoint> = Vec::with_capacity(512);
@@ -3377,13 +3379,22 @@ fn propagate_booster_trajectory(
     let max_t = t_sep + 3600.0;
     let mut apogee_idx = 0usize;
 
-    while !terminated && !numeric_fault && t < max_t {
+    while !terminated && t < max_t {
         let mut rem = dt.min(max_t - t);
         let mut touched_here = false;
-        while rem > 1e-12 && !terminated && !numeric_fault {
+        while rem > 1e-12 && !terminated {
             let (wind, v_rel, k_drag) = flow_drag(pos, vel, apogee_reached, drogue_open, main_open);
             let speed = speed_of(v_rel);
             let drag_rate = k_drag * speed;
+            if !is_vec_finite(wind)
+                || !is_vec_finite(v_rel)
+                || !k_drag.is_finite()
+                || k_drag < 0.0
+                || !speed.is_finite()
+                || !drag_rate.is_finite()
+            {
+                return None;
+            }
             let tau_drag = if drag_rate > 1e-12 { 1.0 / drag_rate } else { f64::INFINITY };
             let h = rem.min((0.1 * tau_drag).max(MIN_SUB_DT));
 
@@ -3398,8 +3409,15 @@ fn propagate_booster_trajectory(
                     z: v_rel.z - h * G0,
                 };
                 let w_mag = speed_of(w);
-                let disc = (1.0 + 4.0 * h * k_drag * w_mag).max(1.0).sqrt();
+                let disc_arg = 1.0 + 4.0 * h * k_drag * w_mag;
+                if !w_mag.is_finite() || !disc_arg.is_finite() || disc_arg < 1.0 {
+                    return None;
+                }
+                let disc = disc_arg.sqrt();
                 let scale = 2.0 / (1.0 + disc);
+                if !scale.is_finite() || scale <= 0.0 {
+                    return None;
+                }
                 let v_rel_next = Vec3 { x: w.x * scale, y: w.y * scale, z: w.z * scale };
                 let nv = Vec3 {
                     x: wind.x + v_rel_next.x,
@@ -3446,9 +3464,7 @@ fn propagate_booster_trajectory(
 
             if !is_vec_finite(next_pos) || !is_vec_finite(next_vel) {
                 // Guard cleanly: non-finite states must never fabricate a fake ground impact.
-                numeric_fault = true;
-                terminated = false;
-                break;
+                return None;
             }
 
             if next_pos.z <= 0.0 {
@@ -3490,7 +3506,7 @@ fn propagate_booster_trajectory(
                 main_open = true;
             }
         }
-        if !touched_here && !numeric_fault {
+        if !touched_here {
             raw.push(BoosterPoint { time: t, x: pos.x, y: pos.y, altitude: pos.z, speed: speed_of(vel) });
         }
     }
@@ -3514,7 +3530,7 @@ fn propagate_booster_trajectory(
     };
 
     let landing_distance = pos.x.hypot(pos.y);
-    BoosterTrajectory {
+    Some(BoosterTrajectory {
         separation_time: t_sep,
         separation_altitude: pos_sep.z.max(0.0),
         apogee_altitude: apogee_alt.max(0.0),
@@ -3528,7 +3544,7 @@ fn propagate_booster_trajectory(
         has_recovery,
         terminated,
         points,
-    }
+    })
 }
 
 /// Serial multi-stage flight. Each stage flies its own vehicle (mass, CG,
@@ -3850,9 +3866,9 @@ pub fn simulate_staged_flight(stages: &[StageSpec], options: &SixDofOptions) -> 
             };
             if let Some((pos_sep, vel_sep)) = sep_kin {
                 if pos_sep.z > 0.0 {
-                    result.booster_trajectory = Some(propagate_booster_trajectory(
+                    result.booster_trajectory = propagate_booster_trajectory(
                         ts, pos_sep, vel_sep, &stages[0], &stages[1], options, &physics,
-                    ));
+                    );
                 }
             }
         }
@@ -7108,7 +7124,8 @@ mod wind_profile_tests {
             &upper_stage,
             &opts,
             &physics,
-        );
+        )
+        .expect("finite stiff-chute trajectory");
 
         assert!(traj.terminated, "booster must touch down cleanly");
         assert!(traj.apogee_altitude.is_finite() && traj.apogee_altitude <= 301.0,
@@ -7298,11 +7315,13 @@ mod wind_profile_tests {
         let traj_stack_d = propagate_booster_trajectory(
             2.0, Vec3 { x: 0.0, y: 0.0, z: 200.0 }, Vec3 { x: 0.0, y: 0.0, z: 120.0 },
             &make_booster(None), &upper_st, &opts, &physics,
-        );
+        )
+        .expect("stack booster trajectory");
         let traj_booster_d = propagate_booster_trajectory(
             2.0, Vec3 { x: 0.0, y: 0.0, z: 200.0 }, Vec3 { x: 0.0, y: 0.0, z: 120.0 },
             &make_booster(Some(0.05)), &upper_st, &opts, &physics,
-        );
+        )
+        .expect("booster-ref trajectory");
         // 4x smaller drag area -> higher ballistic apogee and higher terminal speed.
         assert!(traj_booster_d.apogee_altitude > traj_stack_d.apogee_altitude + 20.0);
         assert!(traj_booster_d.landing_velocity > traj_stack_d.landing_velocity * 1.5);
@@ -7330,5 +7349,85 @@ mod wind_profile_tests {
             5.0, &st_m45, false, false, false, 0.0, 0.0, 0.0, 0.0, &v25, &motor, 1.0,
         ).unwrap();
         assert_eq!(loads_25.loads.validity, StageValidity::Unsupported);
+    }
+
+    #[test]
+    fn p0_1_recheck_booster_implicit_fallback_and_nonfinite_faults() {
+        let mut upper = estes_alpha_vehicle();
+        upper.dry_mass = 0.25;
+        let mut stack = estes_alpha_vehicle();
+        stack.dry_mass = 0.26; // 0.01 kg ultra-light booster
+        let m = estes_c6_motor();
+        let make_stage = |cd: f64, diameter: f64| StageSpec {
+            vehicle: stack.clone(),
+            motor: m.clone(),
+            ignition_delay_s: 0.0,
+            separation_delay_s: 0.0,
+            max_ignition_tilt_deg: None,
+            booster_recovery: Some(BoosterRecovery {
+                main_chute: Some(Parachute { diameter, cd }),
+                ..Default::default()
+            }),
+        };
+        let upper_stage = StageSpec {
+            vehicle: upper,
+            motor: m.clone(),
+            ignition_delay_s: 0.0,
+            separation_delay_s: 0.0,
+            max_ignition_tilt_deg: None,
+            booster_recovery: None,
+        };
+        let opts = SixDofOptions {
+            main_deploy_altitude_agl: Some(400.0),
+            wind_speed_surface: Some(0.0),
+            launch_altitude_asl: Some(0.0),
+            ..SixDofOptions::default()
+        };
+        let physics = flight_physics_inputs(&opts).unwrap();
+
+        // Extreme drag rate (~3.6e5 1/s -> h = 1e-5 => h*drag_rate ~ 3.6 > 0.2)
+        // directly exercises the exact implicit quadratic-drag fallback.
+        let stiff = propagate_booster_trajectory(
+            5.0,
+            Vec3 { x: 0.0, y: 0.0, z: 50.0 },
+            Vec3 { x: 0.0, y: 0.0, z: -200.0 },
+            &make_stage(1.5, 5.0),
+            &upper_stage,
+            &opts,
+            &physics,
+        )
+        .expect("implicit fallback should descend cleanly");
+        assert!(stiff.terminated);
+        assert!(stiff.landing_velocity.is_finite() && stiff.landing_velocity < 2.0);
+
+        // Infinite chute Cd must reject as None instead of fabricating a zero-scale step.
+        assert!(
+            propagate_booster_trajectory(
+                5.0,
+                Vec3 { x: 0.0, y: 0.0, z: 50.0 },
+                Vec3 { x: 0.0, y: 0.0, z: -50.0 },
+                &make_stage(f64::INFINITY, 2.0),
+                &upper_stage,
+                &opts,
+                &physics,
+            )
+            .is_none(),
+            "infinite drag coefficient must fail closed as None"
+        );
+
+        // Non-finite initial state must fail closed as None without serializing initial point.
+        assert!(
+            propagate_booster_trajectory(
+                5.0,
+                Vec3 { x: 0.0, y: 0.0, z: f64::NAN },
+                Vec3 { x: 0.0, y: 0.0, z: -10.0 },
+                &make_stage(1.5, 2.0),
+                &upper_stage,
+                &opts,
+                &physics,
+            )
+            .is_none(),
+            "non-finite initial state must return None"
+        );
     }
 }

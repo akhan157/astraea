@@ -441,6 +441,18 @@ pub fn reducer_pressure_ao(
     nose_shape: NoseShape,
     tube_len: f64,
 ) -> f64 {
+    if !m.is_finite()
+        || m <= 0.0
+        || !l.is_finite()
+        || l <= 0.0
+        || !df.is_finite()
+        || !dr.is_finite()
+        || df <= dr
+        || !ce.is_finite()
+        || ce <= 0.0
+    {
+        return 0.0;
+    }
     let db = ((df - dr) / 2.0 / l).atan() * 180.0 / PI;
     let pw: f64;
     if m <= 3.0 {
@@ -784,50 +796,66 @@ pub fn evaluate_drag_supersonic(
             if part.kind == PartKind::Body {
                 upstream_tube_len += part.length;
             } else if part.kind == PartKind::Expansion {
-                expansion_extra += expansion_pressure_an(
-                    mach,
-                    part.diameter,
-                    part.aft_diameter(),
-                    part.length,
-                    ce,
-                );
-                has_prior = true;
+                let dr = part.aft_diameter();
+                let non_degenerate = part.length.is_finite()
+                    && part.length > 0.0
+                    && part.diameter.is_finite()
+                    && dr.is_finite()
+                    && dr > part.diameter + 1e-12 * dr.max(1.0);
+                if non_degenerate {
+                    expansion_extra += expansion_pressure_an(
+                        mach,
+                        part.diameter,
+                        dr,
+                        part.length,
+                        ce,
+                    );
+                    has_prior = true;
+                }
             } else if part.kind == PartKind::Reducer {
-                reducer_extra += match design.transonic_boattail_model {
-                    TransonicBoattailModel::RansMatrixA => {
-                        let juncture = if part.smooth_boattail {
-                            BoattailJuncture::SmoothCurved
-                        } else {
-                            BoattailJuncture::Conical
-                        };
-                        rans_surrogate::supersonic_boattail_pressure_drag(
+                let dr = part.aft_diameter();
+                let non_degenerate = part.length.is_finite()
+                    && part.length > 0.0
+                    && part.diameter.is_finite()
+                    && dr.is_finite()
+                    && part.diameter > dr + 1e-12 * part.diameter.max(1.0);
+                if non_degenerate {
+                    reducer_extra += match design.transonic_boattail_model {
+                        TransonicBoattailModel::RansMatrixA => {
+                            let juncture = if part.smooth_boattail {
+                                BoattailJuncture::SmoothCurved
+                            } else {
+                                BoattailJuncture::Conical
+                            };
+                            rans_surrogate::supersonic_boattail_pressure_drag(
+                                mach,
+                                part.diameter,
+                                dr,
+                                part.length,
+                                ce,
+                                juncture,
+                                has_prior,
+                                nose.length,
+                                nose.diameter,
+                                nose_shape_v,
+                                upstream_tube_len,
+                            )
+                        }
+                        TransonicBoattailModel::LegacyOracle => reducer_pressure_ao(
                             mach,
                             part.diameter,
-                            part.aft_diameter(),
+                            dr,
                             part.length,
                             ce,
-                            juncture,
                             has_prior,
                             nose.length,
                             nose.diameter,
                             nose_shape_v,
-                            upstream_tube_len,
-                        )
-                    }
-                    TransonicBoattailModel::LegacyOracle => reducer_pressure_ao(
-                        mach,
-                        part.diameter,
-                        part.aft_diameter(),
-                        part.length,
-                        ce,
-                        has_prior,
-                        nose.length,
-                        nose.diameter,
-                        nose_shape_v,
-                        total_tube_len,
-                    ),
-                };
-                has_prior = true;
+                            total_tube_len,
+                        ),
+                    };
+                    has_prior = true;
+                }
             }
         }
     }
