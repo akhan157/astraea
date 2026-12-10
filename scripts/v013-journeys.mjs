@@ -115,11 +115,12 @@ export async function v013Journeys(browser, origin) {
     const slotInput = page.getByLabel('Library project name');
     await slotInput.fill('QA 0.13 Test Rocket');
     await page.getByRole('button', { name: /Save to library/i }).click();
-    await page.locator('text=QA 0.13 Test Rocket').waitFor({ timeout: 10_000 });
+    const delBtn = page.getByRole('button', { name: 'Delete QA 0.13 Test Rocket from browser library' });
+    await delBtn.waitFor({ timeout: 10_000 });
     await page.reload({ waitUntil: 'networkidle' });
     await page.getByRole('banner').getByRole('button', { name: /^Project/i }).click();
-    await page.locator('text=QA 0.13 Test Rocket').waitFor({ timeout: 10_000 });
-    await page.getByRole('button', { name: 'Delete QA 0.13 Test Rocket from browser library' }).click();
+    await delBtn.waitFor({ timeout: 10_000 });
+    await delBtn.click();
     await page.keyboard.press('Escape');
     console.log('v0.13 journey passed: Browser Library saved, persisted across reload, and cleaned up');
 
