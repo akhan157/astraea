@@ -2,6 +2,60 @@
 
 User-facing changes. Detailed internal engineering notes live in `docs/internal/`.
 
+## 0.14.0 — 2026-12-10
+
+> **Astraea 1.1 beta release, not 1.0.** Extends nosecone geometry, Mach 6.0
+> drag/sweep ceilings, 86 km US76 fallback atmosphere, native two-stage
+> authoring, multi-fin/canard downwash, ignition tilt-lockout, and jettisoned
+> booster trajectories. Flight-validated empirical accuracy remains bounded to
+> the recorded corpus (`M ≤ 3.11`; collegiate 1.0 scope ends at `Mach 2.5`;
+> transonic `Mach 0.9–1.2` designs with large fins near a boattail carry a
+> known 13–15 % high-apogee bias). Read [docs/accuracy.md](docs/accuracy.md)
+> before relying on a prediction.
+
+### Added
+
+- **Extended supersonic nosecone profiles (`LV-Haack`, `Power Law`, `Secant Ogive`).**
+  Full end-to-end support for `LV-Haack` (Haack `C = 1/3`), `Power Law` (with
+  exponent `n ∈ [0, 1]`), and exact rationalized circular-arc `Secant Ogive`
+  (with ogive radius ratio `k ≥ 1.0`) across Rust core/calibrated/engine,
+  Barrowman CP, mass/wetted-area/CG integration, 3D viewport, STEP/RKT/ORK/JSON
+  round-trip, and conditional Inspector controls.
+- **Mach 6.0 aerodynamic ceiling & 86 km 7-layer US76 fallback atmosphere.**
+  Extended built-up drag tables (37 exact 1/6-Mach stations) and Aero Mach-sweep
+  charts/CSV exports (61 stations, `0.0–6.0`) to Mach 6.0 while preserving
+  bit-for-bit `M ≤ 4.0` nodes and stating the honest `M ≤ 3.11` empirical
+  validation scope inline; unified the 7-layer US Standard Atmosphere 1976
+  (`0–86 km`) fallback across calibrated aero and 6-DOF (preserving measured
+  sounding / site-anchored precedence and bit-for-bit `0–11 km` behavior).
+- **Native two-stage authoring & multi-stage 6-DOF physics.**
+  One-click `Add booster stage (2-stage)` and `Forward canards (fin set)` in the
+  Parts tree, `S2`/`S1` stage badges, dedicated `Two-stage staging` Inspector
+  controls (part stage assignment, sustainer motor, separation & ignition
+  delays, and `Remove booster stage`), per-stage burnout/telemetry slicing with
+  calibrated drag per stage configuration, and multi-fin / canard NACA Report
+  1307 downwash interference in subsonic and supersonic normal-force models.
+- **Upper-stage ignition tilt-lockout & jettisoned booster trajectory.**
+  Optional zenith tilt lockout threshold (`maxIgnitionTiltDeg`, `0–90°`) with
+  explicit `Ignition lockout` flight events and status banners, plus
+  post-separation 3-DOF jettisoned booster propagation (ballistic/tumble or
+  booster parachute recovery), a `Jettisoned booster landing` summary card, and
+  a toggleable dashed booster altitude curve on `Flight → Timeline`.
+
+### Fixed
+
+- **Deterministic release updater manifest assembly (`.github/workflows/release.yml`).**
+  Added a post-matrix `finalize-manifest` job (`scripts/assemble-latest-json.mjs`)
+  that downloads all 7 signed `.sig` assets, verifies every signature against
+  `src-tauri/tauri.conf.json`'s minisign public key ID (`D20343727B047CFA`), and
+  atomically uploads a complete 11-platform `latest.json` — eliminating the
+  parallel `tauri-action` upload race seen in `v0.13.0`.
+- **Two-stage working-session autosave and tilt-lockout JSON persistence.**
+  Stopped requesting unsupported `momentArmHistory` on staged flights so
+  working-session autosave, Browser Library saves, and `.astraea.json` exports
+  succeed cleanly after 2-stage runs, and validated/preserved
+  `maxIgnitionTiltDeg` across project JSON round-trips.
+
 ## 0.13.0 — 2026-12-09
 
 > **Beta release, not 1.0.** A second, strictly blind cohort (`B7–B14`: 8 new

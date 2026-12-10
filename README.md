@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-  <a href="CHANGELOG.md"><img alt="Status: 0.13 beta" src="https://img.shields.io/badge/status-0.13%20beta-orange"></a>
+  <a href="CHANGELOG.md"><img alt="Status: 0.14 beta" src="https://img.shields.io/badge/status-0.14%20beta-orange"></a>
   <img alt="Engine: Rust + WebAssembly" src="https://img.shields.io/badge/engine-Rust%20%2B%20WebAssembly-5c4ee5">
   <img alt="UI: React + TypeScript" src="https://img.shields.io/badge/UI-React%20%2B%20TypeScript-3178c6">
 </p>
@@ -20,7 +20,7 @@
 <p align="center">
   <a href="https://astraea-5e2.pages.dev/app/"><strong>Open in your browser</strong></a> ·
   <a href="https://astraea-5e2.pages.dev/">Website</a> ·
-  <a href="https://github.com/akhan157/astraea/releases/tag/v0.13.0">Desktop beta downloads</a>
+  <a href="https://github.com/akhan157/astraea/releases/tag/v0.14.0">Desktop beta downloads</a>
 </p>
 
 Astraea is a high-power rocketry workstation with one computational engine for
@@ -28,7 +28,7 @@ the browser and the desktop. It covers the whole loop: parametric airframe
 design, mass and stability, motor selection, 6-DOF flight, recovery, Monte Carlo
 dispersion, and evidence from real flight logs.
 
-> **0.13 beta.** Default model: apogee error averaged 5.6% across 20 published
+> **0.14 beta.** Default model: apogee error averaged 5.6% across 20 published
 > rockets (18 of 20 within 10%) with site temperature set and the nozzle exit
 > set where the design has one, 5.9% (16 of 20) with them blank. Development
 > data: the model was chosen on these flights. Public blind test (B1–B6): 6
@@ -117,7 +117,7 @@ pnpm tauri build     # MSI/NSIS on Windows, bundles on macOS/Linux
 ```
 
 Prebuilt beta installers for Windows, macOS and Linux are on the
-[v0.13.0 release](https://github.com/akhan157/astraea/releases/tag/v0.13.0).
+[v0.14.0 release](https://github.com/akhan157/astraea/releases/tag/v0.14.0).
 They are not code-signed yet.
 
 **Checks**
@@ -163,9 +163,9 @@ format. A `.astraea.json` project opens in either one.
 
 ## Project status
 
-- **0.13 beta.** The web app is live at
+- **0.14 beta.** The web app is live at
   [astraea-5e2.pages.dev](https://astraea-5e2.pages.dev/); desktop installers are a
-  [pre-release](https://github.com/akhan157/astraea/releases/tag/v0.13.0). Not flight approval.
+  [pre-release](https://github.com/akhan157/astraea/releases/tag/v0.14.0). Not flight approval.
 - **Windows** is verified in a Windows 11 VM (install, launch, production CSP,
   flight, persistence). **macOS** acceptance is still pending. The Linux desktop
   build needs WebKitGTK; the browser app is the supported Linux path today.

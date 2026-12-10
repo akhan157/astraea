@@ -11,6 +11,7 @@ import { FlightTimeline } from './FlightTimeline';
 import { toFlightRun } from '../data/adapter';
 import { flightResult, resetConsoleState } from '../testFixtures';
 import type { FlightRun } from '../data/contract';
+import { createProjectEnvelope, readProject, writeProject } from '../../formats/projectJson';
 
 beforeEach(() => {
   resetConsoleState();
@@ -128,5 +129,20 @@ describe('Native 2-stage authoring, canards, and multi-stage Flight UI', () => {
     useSessionStore.getState().setConsole({ stage: 'flight' });
     const stageView = render(<Tooltip.Provider><FlightStage /></Tooltip.Provider>);
     expect(stageView.container).toBeTruthy();
+  });
+
+  it('round-trips maxIgnitionTiltDeg in project JSON and rejects out-of-range tilt limits', () => {
+    render(<PartsTree />);
+    fireEvent.click(screen.getByRole('button', { name: /Add part/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Add booster stage/ }));
+    const staged = structuredClone(useProjectStore.getState().project.vehicle);
+    staged.staging!.stages[0].maxIgnitionTiltDeg = 18.5;
+
+    const env = createProjectEnvelope({ vehicle: staged });
+    const parsed = readProject(writeProject(env));
+    expect(parsed.vehicle.staging?.stages[0].maxIgnitionTiltDeg).toBe(18.5);
+
+    const badRaw = writeProject(env).replace('"maxIgnitionTiltDeg": 18.5', '"maxIgnitionTiltDeg": 120');
+    expect(() => readProject(badRaw)).toThrow(/maxIgnitionTiltDeg/);
   });
 });

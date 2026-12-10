@@ -888,7 +888,9 @@ export const useConsoleJobs = create<ConsoleJobState>((set, get) => ({
     const analysis = useAnalysisStore.getState();
     const record = store.motorRecords().find((r) => r.id === normalizeMotorId(design.motorId))
       ?? { id: normalizeMotorId(design.motorId), motor, provenance: { source: 'certified' as const } };
-    const runInputs = captureRunInputs({ ...store.project, mission: store.mission }, record, resolution.inputKey, design.dragCalibration, design.shearPa, undefined, sixDofOptions(design.options), true);
+    // simulate_staged_flight does not emit momentArmHistory; only request it on single-stage flights.
+    const reportMomentArmHistory = store.project.vehicle.staging === undefined;
+    const runInputs = captureRunInputs({ ...store.project, mission: store.mission }, record, resolution.inputKey, design.dragCalibration, design.shearPa, undefined, sixDofOptions(design.options), reportMomentArmHistory);
     if (superseded()) return;
     const token = analysis.start('flight', resolution.inputKey, { design }, runInputs);
     try {

@@ -19,8 +19,8 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
-# Read-only by default; only the bundle job, which uploads the release
-# assets, gets write access.
+# Read-only by default; only the bundle and finalize-manifest jobs, which upload
+# release assets, get write access.
 permissions:
   contents: read
 
@@ -34,6 +34,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       notes: ${{ steps.notes.outputs.notes }}
+      version: ${{ steps.notes.outputs.version }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6, Node 24
         with:
@@ -46,6 +47,8 @@ jobs:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           node scripts/release-preflight.mjs ${TAG:+--tag "$TAG"} --notes-out "$RUNNER_TEMP/notes.md"
+          version=$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
           delim="EOF_$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
           { printf 'notes<<%s\n' "$delim"; cat "$RUNNER_TEMP/notes.md"; printf '\n%s\n' "$delim"; } >> "$GITHUB_OUTPUT"
 
@@ -110,3 +113,48 @@ jobs:
           releaseDraft: true
           prerelease: true
           args: ${{ matrix.args }}
+
+  # Assemble latest.json deterministically after all 4 parallel bundle jobs finish
+  # so concurrent tauri-action uploads cannot race and drop platform entries.
+  finalize-manifest:
+    needs: [preflight, bundle]
+    environment: release
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.preflight.outputs.version }}
+      NOTES: ${{ needs.preflight.outputs.notes }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6, Node 24
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6, Node 24
+        with:
+          node-version: 24
+      - name: Download all 7 signed updater .sig assets
+        run: |
+          mkdir -p "$RUNNER_TEMP/sigs"
+          gh release download "v${VERSION}" \
+            --dir "$RUNNER_TEMP/sigs" \
+            --pattern "Astraea.Workstation_aarch64.app.tar.gz.sig" \
+            --pattern "Astraea.Workstation_x64.app.tar.gz.sig" \
+            --pattern "Astraea.Workstation_${VERSION}_amd64.AppImage.sig" \
+            --pattern "Astraea.Workstation_${VERSION}_amd64.deb.sig" \
+            --pattern "Astraea.Workstation-${VERSION}-1.x86_64.rpm.sig" \
+            --pattern "Astraea.Workstation_${VERSION}_x64_en-US.msi.sig" \
+            --pattern "Astraea.Workstation_${VERSION}_x64-setup.exe.sig"
+      - name: Assemble and verify deterministic latest.json
+        run: |
+          printf '%s' "$NOTES" > "$RUNNER_TEMP/notes.md"
+          node scripts/assemble-latest-json.mjs \
+            --version "$VERSION" \
+            --repo "$GH_REPO" \
+            --sig-dir "$RUNNER_TEMP/sigs" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --out "$RUNNER_TEMP/latest.json"
+      - name: Upload deterministic latest.json to draft release
+        run: gh release upload "v${VERSION}" "$RUNNER_TEMP/latest.json" --clobber
