@@ -56,19 +56,32 @@ function toRktUnit(value: number): number {
 }
 
 /**
- * Maps Astraea NoseconeShape to the RockSim ShapeCode the parser reads.
- * 1 = Ogive, 2 = Conical, 3 = Parabolic, 4 = Elliptical. Von Kármán has no
- * RockSim code and is exported as ogive (what the parser maps it back to).
+ * Maps Astraea NoseconeShape to RockSim ShapeCode:
+ *   0 = Conical, 1 = Ogive, 2 = Parabolic, 3 = Elliptical,
+ *   4 = Power series (ShapeParameter = n), 5 = Parabolic series,
+ *   6 = Haack series (ShapeParameter = 0 for Von Kármán, 0.333333 for LV-Haack).
+ * Secant ogive has no native RockSim code and exports as ogive (ShapeCode 1).
  */
 function shapeCode(shape: NoseconeShape): number {
   switch (shape) {
-    case 'conical': return 2;
-    case 'parabolic': return 3;
-    case 'elliptical': return 4;
-    case 'ogive':
+    case 'conical': return 0;
+    case 'ogive': return 1;
+    case 'parabolic': return 5;
+    case 'elliptical': return 3;
+    case 'powerlaw': return 4;
     case 'vonkarman':
+    case 'lvhaack': return 6;
+    case 'secantogive':
     default: return 1;
   }
+}
+
+function shapeParameterFor(shape: NoseconeShape, shapeParameter?: number): number | undefined {
+  if (shape === 'powerlaw') return shapeParameter ?? 0.5;
+  if (shape === 'vonkarman') return 0;
+  if (shape === 'lvhaack') return 0.333333;
+  if (shape === 'parabolic') return 1;
+  return undefined;
 }
 
 /**
@@ -111,10 +124,12 @@ export function exportRkt(vehicle: RocketVehicle): string {
     switch (comp.type) {
       case 'nosecone': {
         closeBodyTube();
+        const param = shapeParameterFor(comp.shape, comp.shapeParameter);
         lines.push(
           '        <NoseCone>',
           `          <PartName>${xmlEscape(comp.name)}</PartName>`,
           `          <ShapeCode>${shapeCode(comp.shape)}</ShapeCode>`,
+          ...(param !== undefined ? [`          <ShapeParameter>${param}</ShapeParameter>`] : []),
           `          <Len>${toRktUnit(comp.length)}</Len>`,
           `          <AftDia>${toRktUnit(comp.baseDiameter)}</AftDia>`,
           `          <WallThickness>${toRktUnit(comp.wallThickness)}</WallThickness>`,

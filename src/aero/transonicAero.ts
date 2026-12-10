@@ -29,6 +29,11 @@ import {
 } from '../core/types';
 import { aggregateVehicleMass } from '../core/mass';
 import { computeRocketStability } from './barrowman';
+import {
+  DEFAULT_OGIVE_RADIUS_RATIO,
+  DEFAULT_POWER_LAW_EXPONENT,
+  secantOgiveBlendWeight,
+} from '../core/noseGeometry';
 import { analyzeFreeformPlanform } from './finPlanform';
 
 export interface DragBreakdown {
@@ -149,12 +154,32 @@ export function computeNoseconeWaveDrag(comp: NoseconeComponent, mach: number): 
     case 'vonkarman':
       shapeFactor = 0.55; // Sears-Haack / Von Kármán minimal wave drag
       break;
+    case 'lvhaack':
+      shapeFactor = 0.62; // LV-Haack (Haack C = 1/3)
+      break;
     case 'ogive':
       shapeFactor = 0.72; // Tangent ogive
       break;
     case 'parabolic':
       shapeFactor = 0.85;
       break;
+    case 'powerlaw': {
+      const n = Math.min(1, Math.max(0, comp.shapeParameter ?? DEFAULT_POWER_LAW_EXPONENT));
+      if (n <= 0.5) {
+        shapeFactor = 1.60 + (0.85 - 1.60) * (n / 0.5);
+      } else if (n <= 0.75) {
+        shapeFactor = 0.85 + (0.70 - 0.85) * ((n - 0.5) / 0.25);
+      } else {
+        shapeFactor = 0.70 + (1.25 - 0.70) * ((n - 0.75) / 0.25);
+      }
+      break;
+    }
+    case 'secantogive': {
+      const k = comp.ogiveRadiusRatio ?? DEFAULT_OGIVE_RADIUS_RATIO;
+      const w = secantOgiveBlendWeight(k);
+      shapeFactor = (1 - w) * 0.72 + w * 1.25;
+      break;
+    }
     case 'conical':
     default:
       shapeFactor = 1.25; // Blunt cone highest wave drag
@@ -683,15 +708,19 @@ function computeMachDependentCp(
 }
 
 /**
- * Computes complete high-Mach drag and CP curves from M = 0 to 4.0.
+ * Computes complete high-Mach drag and CP curves from M = 0 to `maxMach`
+ * (defaults to 4.0 for 41-point legacy calls, or 6.0 when `machPointsCount === 61`).
  * `reynoldsPerMeter` optionally supplies a published test condition for the
  * turbulent skin-friction term; pressure-drag terms remain geometry-based.
+ * Note: extending the curve ceiling to Mach 6.0 does NOT claim flight-validated
+ * accuracy above the demonstrated corpus (M <= 3.11).
  */
 export function computeAerodynamicCurves(
   vehicle: RocketVehicle,
   isMotorBurning: boolean = false,
   machPointsCount: number = 41,
-  reynoldsPerMeter?: number
+  reynoldsPerMeter?: number,
+  maxMach: number = machPointsCount === 61 ? 6.0 : 4.0
 ): AeroCurveResult {
   const massRollup = aggregateVehicleMass(vehicle);
   const totalLength = massRollup.totalLength;
@@ -755,7 +784,10 @@ export function computeAerodynamicCurves(
   let machAtMaxCd = 1.0;
 
   for (let i = 0; i < machPointsCount; i++) {
-    const mach = (i / (machPointsCount - 1)) * 4.0; // 0.0 to 4.0 Mach
+    const mach =
+      maxMach === 6.0 && machPointsCount === 61
+        ? (i / 40) * 4.0
+        : (i / (machPointsCount - 1)) * maxMach;
     machPoints.push(mach);
 
 

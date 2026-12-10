@@ -50,6 +50,7 @@
  */
 
 import type { RocketVehicle, NoseconeShape } from '../core/types';
+import { evaluateNoseconeRadius } from '../core/noseGeometry';
 import { analyzeFreeformPlanform } from '../aero/finPlanform';
 
 export type SolidKind =
@@ -110,38 +111,21 @@ const TWO_PI = Math.PI * 2;
 const POLE_EPS = 1e-9;
 
 /**
- * Radius of a nosecone profile at axial station x. The five laws are copied
- * verbatim from src/viewport/geometry/proceduralNosecone.ts so the exported
- * geometry and the viewport lathe coincide; length > 0 is enforced upstream.
+ * Radius of a nosecone profile at axial station x. Shares the exact analytical
+ * laws in `src/core/noseGeometry.ts` so the exported geometry and viewport
+ * lathe coincide; length > 0 is enforced upstream.
  */
-export function noseconeRadius(shape: NoseconeShape, length: number, baseRadius: number, x: number): number {
-  const t = x / length; // 0 at tip, 1 at base
-  switch (shape) {
-    case 'conical':
-      return baseRadius * t;
-    case 'ogive': {
-      // Tangent ogive: circle of radius rho centered at (L, R - rho)
-      const rho = (baseRadius * baseRadius + length * length) / (2 * baseRadius);
-      const dx = length - x;
-      const radicand = Math.max(0, rho * rho - dx * dx);
-      return Math.sqrt(radicand) + baseRadius - rho;
-    }
-    case 'parabolic':
-      // Full parabola: r(x) = R * (2*(x/L) - (x/L)^2)
-      return baseRadius * (2 * t - t * t);
-    case 'vonkarman': {
-      // Haack series with C = 0 (Von Kármán minimal drag nosecone)
-      const theta = Math.acos(Math.max(-1, Math.min(1, 1 - 2 * t)));
-      const val = Math.max(0, theta - Math.sin(2 * theta) / 2);
-      return (baseRadius / Math.sqrt(Math.PI)) * Math.sqrt(val);
-    }
-    case 'elliptical': {
-      // Quarter ellipse: (r/R)^2 + ((L-x)/L)^2 = 1
-      const invT = 1 - t;
-      return baseRadius * Math.sqrt(Math.max(0, 1 - invT * invT));
-    }
-    default:
-      throw new RangeError(`tessellateVehicle: unknown nosecone shape '${String(shape)}'`);
+export function noseconeRadius(
+  shape: NoseconeShape,
+  length: number,
+  baseRadius: number,
+  x: number,
+  opts?: { shapeParameter?: number; ogiveRadiusRatio?: number },
+): number {
+  try {
+    return evaluateNoseconeRadius(shape, length, baseRadius, x, opts);
+  } catch {
+    throw new RangeError(`tessellateVehicle: unknown nosecone shape '${String(shape)}'`);
   }
 }
 
@@ -149,12 +133,13 @@ function sampleNoseconeProfile(
   shape: NoseconeShape,
   length: number,
   baseRadius: number,
-  steps: number
+  steps: number,
+  opts?: { shapeParameter?: number; ogiveRadiusRatio?: number },
 ): ProfilePoint[] {
   const points: ProfilePoint[] = [];
   for (let i = 0; i <= steps; i++) {
     const x = (i / steps) * length;
-    const r = noseconeRadius(shape, length, baseRadius, x);
+    const r = noseconeRadius(shape, length, baseRadius, x, opts);
     if (!Number.isFinite(r) || r < 0) {
       throw new RangeError(
         `tessellateVehicle: nosecone radius law produced a non-finite or negative radius (${r}) at x=${x}`
@@ -565,7 +550,10 @@ export function tessellateVehicle(vehicle: RocketVehicle, options: TessellationO
     switch (c.type) {
       case 'nosecone': {
         const R = c.baseDiameter / 2;
-        const profile = sampleNoseconeProfile(c.shape, c.length, R, axialSteps);
+        const profile = sampleNoseconeProfile(c.shape, c.length, R, axialSteps, {
+          shapeParameter: c.shapeParameter,
+          ogiveRadiusRatio: c.ogiveRadiusRatio,
+        });
         solids.push({
           id: c.id,
           name: c.name,

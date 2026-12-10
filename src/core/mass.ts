@@ -15,6 +15,13 @@ import {
   MeasuredMassGroup,
 } from './types';
 import { analyzeFreeformPlanform } from '../aero/finPlanform';
+import {
+  lvHaackVolumeAndCgFrac,
+  powerLawVolumeAndCgFrac,
+  resolveOgiveRadiusRatio,
+  resolvePowerLawExponent,
+  secantOgiveProperties,
+} from './noseGeometry';
 
 export interface ComponentMassResult {
   id: string;
@@ -73,6 +80,12 @@ function computeNoseconeMass(comp: NoseconeComponent, materialDensity: number): 
   if (comp.massOverride !== undefined && !(comp.massOverride >= 0 && Number.isFinite(comp.massOverride))) {
     throw new Error(`vehicle geometry: nosecone massOverride must be finite and non-negative (got ${comp.massOverride})`);
   }
+  if (comp.shape === 'powerlaw') {
+    resolvePowerLawExponent(comp.shapeParameter);
+  }
+  if (comp.shape === 'secantogive') {
+    resolveOgiveRadiusRatio(comp.ogiveRadiusRatio);
+  }
   if (comp.isHollow) {
     const wall = comp.wallThickness;
     if (!Number.isFinite(wall) || !(wall > 0) || !(wall < comp.baseDiameter / 2)) {
@@ -110,6 +123,29 @@ function computeNoseconeMass(comp: NoseconeComponent, materialDensity: number): 
       break;
     case 'vonkarman':
     case 'elliptical':
+      volume = 0.55 * Math.PI * r * r * l;
+      centroidFrac = 0.5;
+      break;
+    case 'lvhaack': {
+      const { volFrac, cgFrac } = lvHaackVolumeAndCgFrac();
+      volume = volFrac * Math.PI * r * r * l;
+      centroidFrac = cgFrac;
+      break;
+    }
+    case 'powerlaw': {
+      const n = resolvePowerLawExponent(comp.shapeParameter);
+      const { volFrac, cgFrac } = powerLawVolumeAndCgFrac(n);
+      volume = volFrac * Math.PI * r * r * l;
+      centroidFrac = cgFrac;
+      break;
+    }
+    case 'secantogive': {
+      const k = resolveOgiveRadiusRatio(comp.ogiveRadiusRatio);
+      const props = secantOgiveProperties(l, r, k);
+      volume = props.volume;
+      centroidFrac = props.solidCgFrac;
+      break;
+    }
     default:
       volume = 0.55 * Math.PI * r * r * l;
       centroidFrac = 0.5;
@@ -117,6 +153,12 @@ function computeNoseconeMass(comp: NoseconeComponent, materialDensity: number): 
   }
   let localCG = centroidFrac * l;
 
+  if (comp.shape === 'powerlaw') {
+    resolvePowerLawExponent(comp.shapeParameter);
+  }
+  if (comp.shape === 'secantogive') {
+    resolveOgiveRadiusRatio(comp.ogiveRadiusRatio);
+  }
   if (comp.isHollow) {
     // Invalid hollow walls fail closed (audit §5.4): a nonpositive,
     // nonfinite, or through-wall thickness must never silently select solid

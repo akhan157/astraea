@@ -15,6 +15,14 @@ import {
   ComponentContribution,
 } from '../core/types';
 import { aggregateVehicleMass } from '../core/mass';
+import {
+  DEFAULT_OGIVE_RADIUS_RATIO,
+  DEFAULT_POWER_LAW_EXPONENT,
+  evaluateNoseconeRadius,
+  lvHaackCpFrac,
+  powerLawCpFrac,
+  secantOgiveProperties,
+} from '../core/noseGeometry';
 import { analyzeFreeformPlanform } from './finPlanform';
 
 export interface AeroSurfaceContribution {
@@ -30,7 +38,11 @@ export interface AeroSurfaceContribution {
 /**
  * Calculates nosecone Center of Pressure relative to nose tip
  */
-export function computeNoseconeCP(shape: NoseconeComponent['shape'], length: number): number {
+export function computeNoseconeCP(
+  shape: NoseconeComponent['shape'],
+  length: number,
+  opts?: { baseDiameter?: number; shapeParameter?: number; ogiveRadiusRatio?: number },
+): number {
   switch (shape) {
     case 'conical':
       return (2 / 3) * length; // 0.666 * L
@@ -40,6 +52,15 @@ export function computeNoseconeCP(shape: NoseconeComponent['shape'], length: num
       return 0.5 * length;
     case 'elliptical':
       return (1 / 3) * length;
+    case 'lvhaack':
+      return lvHaackCpFrac() * length;
+    case 'powerlaw':
+      return powerLawCpFrac(opts?.shapeParameter ?? DEFAULT_POWER_LAW_EXPONENT) * length;
+    case 'secantogive': {
+      const baseDiameter = opts?.baseDiameter ?? length / 3;
+      const k = opts?.ogiveRadiusRatio ?? DEFAULT_OGIVE_RADIUS_RATIO;
+      return secantOgiveProperties(length, baseDiameter * 0.5, k).cpFraction * length;
+    }
     case 'vonkarman':
     default:
       return 0.5 * length;
@@ -240,7 +261,13 @@ export const FIN_INTERFERENCE_ID = 'fin-station-v2' as const;
 type BodySection =
   | { kind: 'constant'; diameter: number }
   | { kind: 'taper'; fore: number; aft: number }
-  | { kind: 'nose'; shape: NoseconeComponent['shape']; base: number };
+  | {
+      kind: 'nose';
+      shape: NoseconeComponent['shape'];
+      base: number;
+      shapeParameter?: number;
+      ogiveRadiusRatio?: number;
+    };
 
 interface BodySpan {
   start: number;
@@ -259,31 +286,14 @@ function noseProfileRadius(
   length: number,
   baseRadius: number,
   u: number,
+  shapeParameter?: number,
+  ogiveRadiusRatio?: number,
 ): number {
   const t = Math.min(1, Math.max(0, u));
-  switch (shape) {
-    case 'conical':
-      return baseRadius * t;
-    case 'ogive': {
-      // Tangent ogive: circle of radius rho centred at (L, R - rho).
-      const rho = (baseRadius * baseRadius + length * length) / (2 * baseRadius);
-      const dx = length * (1 - t);
-      return Math.sqrt(Math.max(0, rho * rho - dx * dx)) + baseRadius - rho;
-    }
-    case 'parabolic':
-      return baseRadius * (2 * t - t * t);
-    case 'vonkarman': {
-      const theta = Math.acos(Math.min(1, Math.max(-1, 1 - 2 * t)));
-      const value = Math.max(0, theta - Math.sin(2 * theta) / 2);
-      return (baseRadius / Math.sqrt(Math.PI)) * Math.sqrt(value);
-    }
-    case 'elliptical': {
-      const inv = 1 - t;
-      return baseRadius * Math.sqrt(Math.max(0, 1 - inv * inv));
-    }
-    default:
-      return baseRadius * t;
-  }
+  return evaluateNoseconeRadius(shape, length, baseRadius, t * length, {
+    shapeParameter,
+    ogiveRadiusRatio,
+  });
 }
 
 /** Body diameter at axial station `x`, clamped to the span ends. */
@@ -296,7 +306,17 @@ function spanDiameterAt(span: BodySpan, x: number): number {
     case 'taper':
       return span.section.fore + (span.section.aft - span.section.fore) * u;
     case 'nose':
-      return 2 * noseProfileRadius(span.section.shape, length, span.section.base / 2, u);
+      return (
+        2 *
+        noseProfileRadius(
+          span.section.shape,
+          length,
+          span.section.base / 2,
+          u,
+          span.section.shapeParameter,
+          span.section.ogiveRadiusRatio,
+        )
+      );
   }
 }
 
@@ -311,7 +331,17 @@ function bodySpans(components: readonly RocketVehicle['components'][number][]): 
   for (const c of components) {
     switch (c.type) {
       case 'nosecone':
-        spans.push({ start: x, end: x + c.length, section: { kind: 'nose', shape: c.shape, base: c.baseDiameter } });
+        spans.push({
+          start: x,
+          end: x + c.length,
+          section: {
+            kind: 'nose',
+            shape: c.shape,
+            base: c.baseDiameter,
+            shapeParameter: c.shapeParameter,
+            ogiveRadiusRatio: c.ogiveRadiusRatio,
+          },
+        });
         x += c.length;
         break;
       case 'bodytube':
@@ -399,7 +429,11 @@ export function computeRocketStability(vehicle: RocketVehicle): StabilityAnalysi
   for (const comp of vehicle.components) {
     switch (comp.type) {
       case 'nosecone': {
-        const cpLocal = computeNoseconeCP(comp.shape, comp.length);
+        const cpLocal = computeNoseconeCP(comp.shape, comp.length, {
+          baseDiameter: comp.baseDiameter,
+          shapeParameter: comp.shapeParameter,
+          ogiveRadiusRatio: comp.ogiveRadiusRatio,
+        });
         const cpGlobal = currentAxialX + cpLocal;
         // Nosecone normal force derivative: CNa = 2.0 * (d_base / d_ref)^2
         const cna = 2.0 * Math.pow(comp.baseDiameter / refDiameter, 2);

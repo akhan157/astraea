@@ -90,6 +90,12 @@ pub struct FrontendComponent {
     /// panels, not only the flight.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tip_radius: Option<f64>,
+    /// Power Law nosecone exponent `n` in `[0, 1]` (default `0.5`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shape_parameter: Option<f64>,
+    /// Secant Ogive nosecone radius ratio `k = rho / rho_tan >= 1.0` (default `1.5`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ogive_radius_ratio: Option<f64>,
     /// Leading-edge radius (m; trapezoidal fin sets).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub leading_edge_radius: Option<f64>,
@@ -593,6 +599,9 @@ fn nose_shape(s: Option<&str>) -> Result<astraea_core::mass::NoseShape, String> 
         "parabolic" => Ok(NS::Parabolic),
         "vonkarman" => Ok(NS::VonKarman),
         "elliptical" => Ok(NS::Elliptical),
+        "lvhaack" => Ok(NS::LvHaack),
+        "powerlaw" => Ok(NS::PowerLaw),
+        "secantogive" => Ok(NS::SecantOgive),
         other => Err(format!("vehicle geometry: unknown nosecone shape '{other}'")),
     }
 }
@@ -605,6 +614,9 @@ fn aero_nose_shape(s: Option<&str>) -> Result<astraea_core::aero::NoseShape, Str
         "parabolic" => Ok(NS::Parabolic),
         "vonkarman" => Ok(NS::VonKarman),
         "elliptical" => Ok(NS::Elliptical),
+        "lvhaack" => Ok(NS::LvHaack),
+        "powerlaw" => Ok(NS::PowerLaw),
+        "secantogive" => Ok(NS::SecantOgive),
         other => Err(format!("vehicle geometry: unknown nosecone shape '{other}'")),
     }
 }
@@ -669,6 +681,8 @@ pub fn to_mass_vehicle(fv: &FrontendVehicle) -> Result<astraea_core::mass::Vehic
                 base_diameter: req(c.base_diameter, "baseDiameter", &c.id)?,
                 wall_thickness: c.wall_thickness.unwrap_or(0.002),
                 is_hollow: c.is_hollow.unwrap_or(false),
+                shape_parameter: c.shape_parameter,
+                ogive_radius_ratio: c.ogive_radius_ratio,
                 mass_override: c.mass_override,
                 cg_override: c.cg_override,
             },
@@ -830,6 +844,8 @@ pub fn to_aero_vehicle(fv: &FrontendVehicle) -> Result<astraea_core::aero::Vehic
                 base_diameter: req(c.base_diameter, "baseDiameter", &c.id)?,
                 wall_thickness: c.wall_thickness.unwrap_or(0.002),
                 is_hollow: c.is_hollow.unwrap_or(false),
+                shape_parameter: c.shape_parameter,
+                ogive_radius_ratio: c.ogive_radius_ratio,
                 mass_override: c.mass_override,
                 cg_override: c.cg_override,
             },
@@ -992,8 +1008,14 @@ pub(crate) fn to_motor_unvalidated(fm: &FrontendMotor) -> Result<astraea_core::s
 // ---------------------------------------------------------------------------
 
 fn drag_table(vehicle: &astraea_core::aero::Vehicle, powered: bool) -> Result<Vec<f64>, String> {
-    // 25 stations over M 0..4; kernel interpolates linearly between them.
-    let curves = astraea_core::aero::compute_aerodynamic_curves(vehicle, powered, 25)?;
+    // 37 stations over M 0..6 at exact 1/6-Mach spacing; stations 0..=24
+    // coincide bit-for-bit with the legacy 25-station M 0..4 grid.
+    let curves = astraea_core::aero::compute_aerodynamic_curves_with_max_mach(
+        vehicle,
+        powered,
+        DRAG_STATIONS,
+        astraea_core::six_dof::DRAG_TABLE_MAX_MACH,
+    )?;
     Ok(curves.drag_curves.iter().map(|d| d.total_cd).collect())
 }
 
@@ -1600,9 +1622,13 @@ pub enum ResolvedFlightDrag {
     },
 }
 
-/// The station grid the solver interpolates over (mirrors `aero_at_mach`).
-const DRAG_STATIONS: usize = 25;
-/// Half-width of a station bin in Mach (one station spacing).
+/// The station grid the solver interpolates over (mirrors `aero_at_mach`):
+/// 37 stations over M 0..6 at exact 1/6-Mach spacing so stations 0..=24 match
+/// the legacy 25-station M 0..4 grid bit-for-bit.
+/// Note: extending the drag-table Mach ceiling to 6.0 does NOT claim
+/// flight-validated accuracy above the demonstrated corpus (M <= 3.11).
+const DRAG_STATIONS: usize = astraea_core::six_dof::DRAG_TABLE_STATIONS;
+/// Half-width of a station bin in Mach (half of the 1/6-Mach station spacing).
 const DRAG_HALF_WINDOW: f64 = 4.0 / 48.0;
 /// Minimum ascent rows before a station contributes a ladder altitude.
 const DRAG_MIN_ROWS: usize = 5;
@@ -1628,7 +1654,9 @@ fn station_altitudes(
 ) -> Vec<Option<f64>> {
     let mut vals: Vec<Option<f64>> = vec![None; DRAG_STATIONS];
     for (i, slot) in vals.iter_mut().enumerate() {
-        let m = i as f64 * 4.0 / (DRAG_STATIONS - 1) as f64;
+        // Exact 1/6-Mach spacing: i = 0..=24 matches legacy `i * 4.0 / 24.0`
+        // bit-for-bit, and i = 36 hits 6.0 exactly.
+        let m = i as f64 * 4.0 / 24.0;
         let mut win = Vec::new();
         for row in rows {
             if (row.time < burn) != powered
@@ -1784,7 +1812,7 @@ impl ResolvedFlightDrag {
         let mut powered = Vec::with_capacity(DRAG_STATIONS);
         let mut coasting = Vec::with_capacity(DRAG_STATIONS);
         for i in 0..DRAG_STATIONS {
-            let mach = (i as f64 * 4.0 / (DRAG_STATIONS - 1) as f64).max(0.01);
+            let mach = (i as f64 * 4.0 / 24.0).max(0.01);
             for (out, alt, is_powered) in [
                 (&mut powered, &powered_alt, true),
                 (&mut coasting, &coasting_alt, false),
@@ -2648,8 +2676,8 @@ mod dto_tests {
         assert!((v.total_length - 0.476).abs() < 1e-12);
         assert!((v.ref_diameter - 0.0248).abs() < 1e-12);
         assert!((v.motor_aft_station_from_nose - 0.476).abs() < 1e-12);
-        assert_eq!(v.aero_powered_cd.len(), 25);
-        assert_eq!(v.aero_coasting_cd.len(), 25);
+        assert_eq!(v.aero_powered_cd.len(), DRAG_STATIONS);
+        assert_eq!(v.aero_coasting_cd.len(), DRAG_STATIONS);
     }
 
     #[test]
@@ -2844,6 +2872,8 @@ mod dto_tests {
                 trailing_edge_bevel: None,
                 leading_edge_radius: None,
                 tip_radius: None,
+                shape_parameter: None,
+                ogive_radius_ratio: None,
                 deploy_role: None,
                 part: None,
             }],
@@ -3124,5 +3154,51 @@ mod measured_mass_tests {
             "burnTime":1.5,"totalImpulse":200.0,"avgThrust":133.0,"propellantMass":0.094,"totalMass":0.2,"dryMass":0.106,"maxThrust":180.0,
             "thrustCurve":[{"time":0.0,"thrust":0.0},{"time":0.05,"thrust":180.0},{"time":1.4,"thrust":120.0},{"time":1.5,"thrust":0.0}]
         })).unwrap()
+    }
+
+    #[test]
+    fn extended_nose_shapes_wire_through_mass_stability_calibrated_and_mach6_curves() {
+        let make_vehicle = |nose: serde_json::Value| -> FrontendVehicle {
+            serde_json::from_value(serde_json::json!({
+                "components": [
+                    nose,
+                    {"id":"bt","name":"Body","type":"bodytube","length":0.8,"outerDiameter":0.075,"innerDiameter":0.071,"isMotorMount":true,"materialId":"fiberglass"},
+                    {"id":"f","name":"Fins","type":"trapezoidfinset","finCount":3,"rootChord":0.12,"tipChord":0.05,"span":0.08,"sweepLength":0.05,"thickness":0.003,"crossSection":"double_wedge","axialOffset":0.68,"materialId":"fiberglass"}
+                ]
+            })).unwrap()
+        };
+
+        let shapes = [
+            serde_json::json!({"id":"nc","name":"LV-Haack","type":"nosecone","shape":"lvhaack","length":0.3,"baseDiameter":0.075,"wallThickness":0.002,"isHollow":true,"materialId":"fiberglass"}),
+            serde_json::json!({"id":"nc","name":"PowerLaw 0.75","type":"nosecone","shape":"powerlaw","shapeParameter":0.75,"length":0.3,"baseDiameter":0.075,"wallThickness":0.002,"isHollow":true,"materialId":"fiberglass"}),
+            serde_json::json!({"id":"nc","name":"Secant 1.5","type":"nosecone","shape":"secantogive","ogiveRadiusRatio":1.5,"length":0.3,"baseDiameter":0.075,"wallThickness":0.002,"isHollow":true,"materialId":"fiberglass"}),
+        ];
+
+        for nose in shapes {
+            let fv = make_vehicle(nose);
+            let mass = crate::commands::aggregate_mass(fv.clone()).unwrap();
+            assert!(mass.total_mass > 0.0 && mass.cg > 0.0);
+
+            let stab = crate::commands::stability(fv.clone(), None).unwrap();
+            assert!(stab.cp > 0.0 && stab.total_cna > 0.0);
+
+            // Built-up calibrated aero curves cover Mach 0..=6.0 (61 points).
+            let sel = crate::aero_provider::AeroModelSelection {
+                model_id: crate::aero_provider::AERO_MODEL_ID.to_string(),
+                model_version: crate::aero_provider::AERO_MODEL_VERSION_METHOD_ONLY.to_string(),
+                terms: crate::aero_provider::AeroTerms { transonic: "buildup".to_string() },
+            };
+            let curves = crate::commands::aero_curves(fv.clone(), false, Some(sel)).unwrap();
+            assert_eq!(curves.mach_points.len(), 61);
+            assert_eq!(curves.mach_points[60], 6.0);
+            assert!(curves.drag_curves.iter().all(|p| p.total_cd.is_finite() && p.total_cd > 0.0));
+
+            // Calibrated flight drag resolves cleanly (not refused).
+            let mut fo = FlightOptionsDto::default();
+            fo.flight_drag_source = Some("calibrated".to_string());
+            let physics = astraea_core::six_dof::flight_physics_inputs(&astraea_core::six_dof::SixDofOptions::default()).unwrap();
+            let resolved = resolve_flight_drag(&fv, &fo, &physics).unwrap();
+            assert!(matches!(resolved, ResolvedFlightDrag::Calibrated { .. }));
+        }
     }
 }

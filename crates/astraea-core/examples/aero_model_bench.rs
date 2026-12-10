@@ -32,6 +32,8 @@ fn main() {
                     base_diameter: 0.0762,
                     wall_thickness: 0.0,
                     is_hollow: true,
+                    shape_parameter: None,
+                    ogive_radius_ratio: None,
                     mass_override: None,
                     cg_override: None,
                 },

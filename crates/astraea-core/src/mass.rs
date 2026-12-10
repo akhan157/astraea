@@ -66,6 +66,9 @@ pub enum NoseShape {
     Parabolic,
     VonKarman,
     Elliptical,
+    LvHaack,
+    PowerLaw,
+    SecantOgive,
 }
 
 /// One vehicle component. Field-for-field mirror of the TS component
@@ -87,6 +90,8 @@ pub enum Component {
         base_diameter: f64,
         wall_thickness: f64,
         is_hollow: bool,
+        shape_parameter: Option<f64>,
+        ogive_radius_ratio: Option<f64>,
         mass_override: Option<f64>,
         cg_override: Option<f64>,
     },
@@ -246,12 +251,15 @@ struct MassCg {
     local_cg: f64,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn compute_nosecone_mass(
     shape: NoseShape,
     length: f64,
     base_diameter: f64,
     wall_thickness: f64,
     is_hollow: bool,
+    shape_parameter: Option<f64>,
+    ogive_radius_ratio: Option<f64>,
     mass_override: Option<f64>,
     cg_override: Option<f64>,
 ) -> Result<MassCg, String> {
@@ -261,6 +269,12 @@ fn compute_nosecone_mass(
     require_finite_positive(base_diameter, "nosecone baseDiameter")?;
     check_cg_override(cg_override, "nosecone")?;
     check_mass_override(mass_override, "nosecone")?;
+    if shape == NoseShape::PowerLaw {
+        crate::nose_geometry::resolve_power_law_exponent(shape_parameter)?;
+    }
+    if shape == NoseShape::SecantOgive {
+        crate::nose_geometry::resolve_ogive_radius_ratio(ogive_radius_ratio)?;
+    }
     if is_hollow && (!wall_thickness.is_finite() || !(wall_thickness > 0.0) || !(wall_thickness < base_diameter / 2.0)) {
         return Err(format!(
             "vehicle geometry: hollow nosecone needs 0 < wallThickness < radius (got {wall_thickness})"
@@ -278,6 +292,20 @@ fn compute_nosecone_mass(
         NoseShape::Ogive => (0.57 * PI * r * r * l, 0.466),
         NoseShape::Parabolic => (0.5 * PI * r * r * l, 2.0 / 3.0),
         NoseShape::VonKarman | NoseShape::Elliptical => (0.55 * PI * r * r * l, 0.5),
+        NoseShape::LvHaack => {
+            let (vol_frac, cg_frac) = crate::nose_geometry::lv_haack_volume_and_cg_frac();
+            (vol_frac * PI * r * r * l, cg_frac)
+        }
+        NoseShape::PowerLaw => {
+            let n = crate::nose_geometry::resolve_power_law_exponent(shape_parameter)?;
+            let (vol_frac, cg_frac) = crate::nose_geometry::power_law_volume_and_cg_frac(n);
+            (vol_frac * PI * r * r * l, cg_frac)
+        }
+        NoseShape::SecantOgive => {
+            let k = crate::nose_geometry::resolve_ogive_radius_ratio(ogive_radius_ratio)?;
+            let props = crate::nose_geometry::secant_ogive_properties(l, r, k);
+            (props.volume, props.solid_cg_frac)
+        }
     };
     let mut local_cg = centroid_frac * l;
 
@@ -646,6 +674,8 @@ pub fn aggregate_mass(vehicle: &Vehicle) -> Result<VehicleMassRollup, String> {
                 base_diameter,
                 wall_thickness,
                 is_hollow,
+                shape_parameter,
+                ogive_radius_ratio,
                 mass_override,
                 cg_override,
             } => {
@@ -655,6 +685,8 @@ pub fn aggregate_mass(vehicle: &Vehicle) -> Result<VehicleMassRollup, String> {
                     *base_diameter,
                     *wall_thickness,
                     *is_hollow,
+                    *shape_parameter,
+                    *ogive_radius_ratio,
                     *mass_override,
                     *cg_override,
                 )?;
@@ -898,6 +930,8 @@ mod tests {
                 base_diameter: 0.05,
                 wall_thickness: 0.002,
                 is_hollow,
+                shape_parameter: None,
+                ogive_radius_ratio: None,
                 mass_override,
                 cg_override,
             },
@@ -916,6 +950,8 @@ mod tests {
                         base_diameter: 0.05,
                         wall_thickness: 0.002,
                         is_hollow: true,
+                        shape_parameter: None,
+                        ogive_radius_ratio: None,
                         mass_override: None,
                         cg_override: None,
                     },

@@ -23,6 +23,9 @@ fn nose_shape_name(shape: NoseShape) -> &'static str {
         NoseShape::Parabolic => "parabolic",
         NoseShape::VonKarman => "vonkarman",
         NoseShape::Elliptical => "elliptical",
+        NoseShape::LvHaack => "lvhaack",
+        NoseShape::PowerLaw => "powerlaw",
+        NoseShape::SecantOgive => "secantogive",
     }
 }
 
@@ -188,7 +191,14 @@ fn component_input(
 ) -> Result<ComponentInput, CalibratedError> {
     let id = vc.id.clone();
     Ok(match &vc.component {
-        Component::Nosecone { shape, length, base_diameter, .. } => ComponentInput::Nosecone {
+        Component::Nosecone {
+            shape,
+            length,
+            base_diameter,
+            shape_parameter,
+            ogive_radius_ratio,
+            ..
+        } => ComponentInput::Nosecone {
             id,
             shape: nose_shape_name(*shape).to_string(),
             exact_shape: None,
@@ -197,7 +207,16 @@ fn component_input(
             // R44: the declared blunt tip travels through the adapter; absent
             // stays `None`, which the method converts to a sharp tip (0 in).
             tip_radius: design.and_then(|d| d.tip_radius),
-            power_law_exponent: None,
+            power_law_exponent: if *shape == NoseShape::PowerLaw {
+                Some(shape_parameter.unwrap_or(crate::nose_geometry::DEFAULT_POWER_LAW_EXPONENT))
+            } else {
+                None
+            },
+            ogive_radius_ratio: if *shape == NoseShape::SecantOgive {
+                Some(ogive_radius_ratio.unwrap_or(crate::nose_geometry::DEFAULT_OGIVE_RADIUS_RATIO))
+            } else {
+                None
+            },
             calibrated_location: None,
         },
         Component::BodyTube { length, outer_diameter, .. } => ComponentInput::BodyTube {

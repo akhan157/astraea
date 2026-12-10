@@ -4,6 +4,7 @@
  */
 import { useEffect, useMemo, useRef } from 'react';
 import type { NoseconeComponent, RocketVehicle } from '../../core/types';
+import { evaluateNoseconeRadius } from '../../core/noseGeometry';
 import type { VehicleMassRollup } from '../../core/mass';
 import type { AeroModelSelection } from '../../application/aeroModel';
 import type { StabilityBreakdown } from '../data/contract';
@@ -76,12 +77,8 @@ export function useLayout(vehicle: RocketVehicle, aeroModel?: AeroModelSelection
 }
 
 export function noseR(c: NoseconeComponent, x: number): number {
-  const R = c.baseDiameter / 2, Ln = c.length, u = Math.min(Math.max(x / Ln, 0), 1);
-  switch (c.shape) {
-    case 'conical': return R * u;
-    case 'elliptical': return R * Math.sqrt(Math.max(0, 1 - (1 - u) ** 2));
-    case 'parabolic': return R * (2 * u - u * u);
-    case 'vonkarman': { const th = Math.acos(1 - 2 * u); return (R / Math.sqrt(Math.PI)) * Math.sqrt(th - Math.sin(2 * th) / 2); }
-    default: { const rho = (R * R + Ln * Ln) / (2 * R); return Math.sqrt(Math.max(0, rho * rho - (Ln - x) ** 2)) + R - rho; }
-  }
+  return evaluateNoseconeRadius(c.shape, c.length, c.baseDiameter / 2, x, {
+    shapeParameter: c.shapeParameter,
+    ogiveRadiusRatio: c.ogiveRadiusRatio,
+  });
 }

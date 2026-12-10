@@ -169,7 +169,11 @@ export function printableNoseSolid(vehicle: RocketVehicle, options: PrintableNos
   const R = nose.baseDiameter / 2;
   const Rs = plan.shoulderOdM / 2;
   const t = plan.wallM;
-  const radius = (x: number): number => noseconeRadius(nose.shape, L, R, Math.min(L, Math.max(0, x)));
+  const radius = (x: number): number =>
+    noseconeRadius(nose.shape, L, R, Math.min(L, Math.max(0, x)), {
+      shapeParameter: nose.shapeParameter,
+      ogiveRadiusRatio: nose.ogiveRadiusRatio,
+    });
   const outer: ProfilePoint[] = [];
   for (let i = 0; i <= steps; i++) {
     const x = (i / steps) * L;

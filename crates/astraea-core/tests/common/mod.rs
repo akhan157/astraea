@@ -90,6 +90,9 @@ pub fn design_from_json(text_json: &str) -> Design {
         nose_power_law_exponent: v["chain"][0]
             .get("powerLawExponent")
             .and_then(Value::as_f64),
+        nose_ogive_radius_ratio: v["chain"][0]
+            .get("ogiveRadiusRatio")
+            .and_then(Value::as_f64),
         surface: SurfaceFinish::from_calibrated_name(text(&v, "surface")).expect("surface"),
         turbulence: v["turbulence"].as_bool().expect("turbulence"),
         sustainer_nozzle: num(&v, "sustainerNozzle"),

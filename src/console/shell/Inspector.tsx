@@ -272,8 +272,63 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
       {c.type === 'nosecone' && (
         <InspectorSection title="Shape">
           <FieldRow label="Profile" changed={isChanged('shape')} onRevert={() => revert('shape')}>
-            <SelectField value={c.shape} width={140} onChange={(v) => s.setComponent(c.id, { shape: v } as Partial<RocketComponent>, `${c.name} · Profile`)} options={['ogive', 'vonkarman', 'conical', 'parabolic', 'elliptical'].map((v) => ({ value: v, label: v === 'vonkarman' ? 'Von Kármán' : v[0].toUpperCase() + v.slice(1) }))} />
+            <SelectField
+              value={c.shape}
+              width={150}
+              onChange={(v) => {
+                const patch: Record<string, unknown> = { shape: v };
+                if (v === 'powerlaw' && c.shapeParameter === undefined) patch.shapeParameter = 0.5;
+                if (v === 'secantogive' && c.ogiveRadiusRatio === undefined) patch.ogiveRadiusRatio = 1.5;
+                s.setComponent(c.id, patch as Partial<RocketComponent>, `${c.name} · Profile`);
+              }}
+              options={[
+                { value: 'ogive', label: 'Tangent Ogive' },
+                { value: 'secantogive', label: 'Secant Ogive' },
+                { value: 'vonkarman', label: 'Von Kármán' },
+                { value: 'lvhaack', label: 'LV-Haack' },
+                { value: 'powerlaw', label: 'Power Law' },
+                { value: 'conical', label: 'Conical' },
+                { value: 'parabolic', label: 'Parabolic' },
+                { value: 'elliptical', label: 'Elliptical' },
+              ]}
+            />
           </FieldRow>
+          {c.shape === 'powerlaw' && (
+            <FieldRow
+              label="Power exponent n"
+              changed={isChanged('shapeParameter')}
+              onRevert={() => revert('shapeParameter')}
+              hint="Power Law exponent n in [0, 1] (r(x) = R · (x/L)^n). 0.5 is parabolic, 0.75 minimizes wave drag, 1.0 is conical."
+            >
+              <NumberField
+                value={c.shapeParameter ?? 0.5}
+                kind="raw"
+                min={0}
+                max={1}
+                digits={2}
+                step={0.05}
+                onChange={(v) => s.setComponent(c.id, { shapeParameter: v } as Partial<RocketComponent>, `${c.name} · Power exponent n`)}
+              />
+            </FieldRow>
+          )}
+          {c.shape === 'secantogive' && (
+            <FieldRow
+              label="Ogive radius ratio k"
+              changed={isChanged('ogiveRadiusRatio')}
+              onRevert={() => revert('ogiveRadiusRatio')}
+              hint="Ratio k = R_sec / R_tan >= 1.0. k = 1.0 matches a tangent ogive; larger k approaches conical."
+            >
+              <NumberField
+                value={c.ogiveRadiusRatio ?? 1.5}
+                kind="raw"
+                min={1}
+                max={20}
+                digits={2}
+                step={0.1}
+                onChange={(v) => s.setComponent(c.id, { ogiveRadiusRatio: v } as Partial<RocketComponent>, `${c.name} · Ogive radius ratio k`)}
+              />
+            </FieldRow>
+          )}
           <FieldRow
             label="Nose tip radius"
             changed={isChanged('tipRadius')}

@@ -719,6 +719,9 @@ const NOSECONE_SHAPES: ReadonlyArray<NoseconeShape> = [
   'parabolic',
   'vonkarman',
   'elliptical',
+  'lvhaack',
+  'powerlaw',
+  'secantogive',
 ];
 
 const FIN_CROSS_SECTIONS: ReadonlyArray<FinCrossSection> = [
@@ -1036,9 +1039,25 @@ function validateComponentGeometry(
 ): Record<string, unknown> {
   const ctx = `component '${id}'`;
   switch (type) {
-    case 'nosecone':
+    case 'nosecone': {
       if (typeof comp.isHollow !== 'boolean') {
         throw new InvalidProjectError(`${ctx}.isHollow must be a boolean`);
+      }
+      let shapeParameter: number | undefined;
+      if (comp.shapeParameter !== undefined) {
+        const n = requireFinite(comp.shapeParameter, `${ctx}.shapeParameter`);
+        if (n < 0 || n > 1) {
+          throw new InvalidProjectError(`${ctx}.shapeParameter must be in [0, 1] (got ${n})`);
+        }
+        shapeParameter = n;
+      }
+      let ogiveRadiusRatio: number | undefined;
+      if (comp.ogiveRadiusRatio !== undefined) {
+        const k = requireFinite(comp.ogiveRadiusRatio, `${ctx}.ogiveRadiusRatio`);
+        if (k < 1) {
+          throw new InvalidProjectError(`${ctx}.ogiveRadiusRatio must be >= 1.0 (got ${k})`);
+        }
+        ogiveRadiusRatio = k;
       }
       return {
         shape: requireOneOf(comp.shape, NOSECONE_SHAPES, `${ctx}.shape`),
@@ -1046,12 +1065,15 @@ function validateComponentGeometry(
         baseDiameter: requirePositive(comp.baseDiameter, `${ctx}.baseDiameter`),
         wallThickness: requirePositive(comp.wallThickness, `${ctx}.wallThickness`),
         isHollow: comp.isHollow,
+        ...(shapeParameter !== undefined ? { shapeParameter } : {}),
+        ...(ogiveRadiusRatio !== undefined ? { ogiveRadiusRatio } : {}),
         // Finite only: the engine owns the supported range and refuses with its
         // own text, and a value the editor can commit must not block the load.
         ...(comp.tipRadius !== undefined
           ? { tipRadius: requireFinite(comp.tipRadius, `${ctx}.tipRadius`) }
           : {}),
       };
+    }
     case 'bodytube':
       return {
         length: requirePositive(comp.length, `${ctx}.length`),

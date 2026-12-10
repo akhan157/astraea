@@ -36,6 +36,8 @@ pub enum ComponentInput {
         tip_radius: Option<f64>,
         /// Native calibrated Power Law exponent (required when exact_shape is "Power Law").
         power_law_exponent: Option<f64>,
+        /// Secant ogive radius ratio `k = rho / rho_tan >= 1.0` (default 1.5).
+        ogive_radius_ratio: Option<f64>,
         /// Native calibrated axial station from the nose datum, meters.
         calibrated_location: Option<f64>,
     },
@@ -95,9 +97,12 @@ fn nose_shape(shape: &str, exact_shape: Option<&str>) -> Result<NoseShape, Calib
     Ok(match shape {
         "ogive" => NoseShape::TangentOgive,
         "vonkarman" => NoseShape::VonKarmanOgive,
+        "lvhaack" => NoseShape::LvHaack,
         "conical" => NoseShape::Conical,
         "parabolic" => NoseShape::Parabolic,
         "elliptical" => NoseShape::Elliptical,
+        "powerlaw" => NoseShape::PowerLaw,
+        "secantogive" => NoseShape::SecantOgive,
         other => {
             return Err(CalibratedError::Unsupported(format!(
                 "unsupported nose shape: {other}"
@@ -360,15 +365,16 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
         .filter(|(_, c)| !matches!(c, ComponentInput::Internal))
         .map(|(i, _)| i)
         .collect();
-    let (nose_shape_str, nose_exact, nose_len_raw, nose_dia_raw, nose_blunt_raw, nose_exponent, nose_loc) =
+    let (nose_shape_str, nose_exact, nose_len_raw, nose_dia_raw, nose_blunt_raw, nose_exponent, nose_ogive_ratio, nose_loc) =
         match externals.first().and_then(|&i| match &v.components[i] {
-            ComponentInput::Nosecone { shape, exact_shape, length, base_diameter, tip_radius, power_law_exponent, calibrated_location, .. } => Some((
+            ComponentInput::Nosecone { shape, exact_shape, length, base_diameter, tip_radius, power_law_exponent, ogive_radius_ratio, calibrated_location, .. } => Some((
                 shape.clone(),
                 exact_shape.clone(),
                 *length,
                 *base_diameter,
                 *tip_radius,
                 *power_law_exponent,
+                *ogive_radius_ratio,
                 *calibrated_location,
             )),
             _ => None,
@@ -380,8 +386,9 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                 ))
             }
         };
-    let power_law = nose_exact.as_deref() == Some("Power Law");
-    if power_law {
+    let exact_power_law = nose_exact.as_deref() == Some("Power Law");
+    let power_law = exact_power_law || nose_shape_str == "powerlaw";
+    let resolved_exponent = if exact_power_law {
         match nose_exponent {
             None => {
                 return Err(CalibratedError::Unsupported(
@@ -394,10 +401,33 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                     ts_num(e)
                 )))
             }
-            Some(_) => {}
+            Some(e) => Some(e),
         }
-    }
+    } else if power_law {
+        let e = nose_exponent.unwrap_or(crate::nose_geometry::DEFAULT_POWER_LAW_EXPONENT);
+        if !e.is_finite() || !(0.0..=1.0).contains(&e) {
+            return Err(CalibratedError::Design(format!(
+                "Power Law nose exponent must be in [0, 1] (got {})",
+                ts_num(e)
+            )));
+        }
+        Some(e)
+    } else {
+        None
+    };
     let nose_shape = nose_shape(&nose_shape_str, nose_exact.as_deref())?;
+    let resolved_ogive_ratio = if nose_shape == NoseShape::SecantOgive {
+        let k = nose_ogive_ratio.unwrap_or(crate::nose_geometry::DEFAULT_OGIVE_RADIUS_RATIO);
+        if !k.is_finite() || k < 1.0 {
+            return Err(CalibratedError::Design(format!(
+                "Secant Ogive radius ratio must be >= 1.0 (got {})",
+                ts_num(k)
+            )));
+        }
+        Some(k)
+    } else {
+        None
+    };
 
     // Unset finish flies calibrated II's own new-design default (mirrors TS
     // `DEFAULT_SURFACE_FINISH` in src/core/types.ts).
@@ -888,7 +918,8 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
 
     Ok(Design {
         nose_shape,
-        nose_power_law_exponent: if power_law { nose_exponent } else { None },
+        nose_power_law_exponent: resolved_exponent,
+        nose_ogive_radius_ratio: resolved_ogive_ratio,
         surface,
         turbulence,
         sustainer_nozzle,
@@ -919,6 +950,7 @@ mod from_vehicle_unit_tests {
                     base_diameter: Some(0.075),
                     tip_radius: None,
                     power_law_exponent: None,
+                    ogive_radius_ratio: None,
                     calibrated_location: None,
                 },
                 ComponentInput::BodyTube {

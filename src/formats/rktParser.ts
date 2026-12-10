@@ -25,15 +25,40 @@ export class InvalidRktFileError extends Error {
 }
 
 /**
- * Maps RockSim ShapeCode to Astraea NoseconeShape
- * 1 = Ogive, 2 = Conical, 3 = Parabolic, 4 = Elliptical
+ * Maps RockSim ShapeCode (+ optional ShapeParameter) to Astraea NoseconeShape.
+ * RockSim ShapeCode spec:
+ *   0 = Conical, 1 = Ogive, 2 = Parabolic, 3 = Elliptical,
+ *   4 = Power series (ShapeParameter = n in [0, 1]),
+ *   5 = Parabolic series,
+ *   6 = Haack series (ShapeParameter = C: 0 -> Von Kármán, >0 -> LV-Haack)
  */
-function mapShapeCode(code: unknown): NoseconeShape {
-  const codeStr = String(code || '').trim();
-  if (codeStr === '2' || codeStr.toLowerCase().includes('conic')) return 'conical';
-  if (codeStr === '3' || codeStr.toLowerCase().includes('parabol')) return 'parabolic';
-  if (codeStr === '4' || codeStr.toLowerCase().includes('ellip')) return 'elliptical';
-  return 'ogive';
+function mapShapeCode(
+  code: unknown,
+  rawParam?: unknown,
+): { shape: NoseconeShape; shapeParameter?: number } {
+  const codeStr = String(code ?? '').trim();
+  const lower = codeStr.toLowerCase();
+  const parsedParam =
+    rawParam !== undefined && rawParam !== '' && rawParam !== null
+      ? parseFloat(String(rawParam))
+      : undefined;
+  const finiteParam = parsedParam !== undefined && Number.isFinite(parsedParam) ? parsedParam : undefined;
+
+  if (codeStr === '0' || lower.includes('conic')) return { shape: 'conical' };
+  if (codeStr === '1' || lower.includes('ogive')) return { shape: 'ogive' };
+  if (codeStr === '2' || codeStr === '5' || lower.includes('parabol')) return { shape: 'parabolic' };
+  if (codeStr === '3' || lower.includes('ellip')) return { shape: 'elliptical' };
+  if (codeStr === '4' || lower.includes('power')) {
+    const n = finiteParam !== undefined ? Math.min(1, Math.max(0, finiteParam)) : 0.5;
+    return { shape: 'powerlaw', shapeParameter: n };
+  }
+  if (codeStr === '6' || lower.includes('haack')) {
+    if (finiteParam !== undefined && finiteParam > 1e-6) {
+      return { shape: 'lvhaack' };
+    }
+    return { shape: 'vonkarman' };
+  }
+  return { shape: 'ogive' };
 }
 
 function parseMm(val: unknown, fallbackMm: number = 0): number {
@@ -168,18 +193,19 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
           const length = parseMm(part.Len, 150);
           const aftDia = parseMm(part.AftDia, 40);
           const thickness = parseMm(part.WallThickness, 2);
-          const shape = mapShapeCode(part.ShapeCode);
+          const mapped = mapShapeCode(part.ShapeCode, part.ShapeParameter);
 
           const nose: NoseconeComponent = {
             id,
             name: partName,
             type: 'nosecone',
-            shape,
+            shape: mapped.shape,
             length,
             baseDiameter: aftDia,
             wallThickness: thickness,
             isHollow: thickness > 0,
             materialId: 'pla_3dprint',
+            ...(mapped.shapeParameter !== undefined ? { shapeParameter: mapped.shapeParameter } : {}),
           };
           components.push(nose);
         } else if (key.toLowerCase() === 'bodytube') {

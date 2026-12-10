@@ -14,7 +14,7 @@ const PI_T: f64 = 3.14159;
 
 /// Nose wetted-area ratio (wetted / ce).
 pub fn nose_wetted_ratio(shape: NoseShape, l: f64, d: f64, ce: f64) -> Result<f64, CalibratedError> {
-    nose_wetted_ratio_with_exponent(shape, l, d, ce, None)
+    nose_wetted_ratio_with_params(shape, l, d, ce, None, None)
 }
 
 /// Nose wetted ratio with the CDX1 Power Law exponent when that shape is used.
@@ -25,6 +25,18 @@ pub fn nose_wetted_ratio_with_exponent(
     ce: f64,
     power_law_exponent: Option<f64>,
 ) -> Result<f64, CalibratedError> {
+    nose_wetted_ratio_with_params(shape, l, d, ce, power_law_exponent, None)
+}
+
+/// Nose wetted ratio with optional Power Law exponent and Secant Ogive radius ratio.
+pub fn nose_wetted_ratio_with_params(
+    shape: NoseShape,
+    l: f64,
+    d: f64,
+    ce: f64,
+    power_law_exponent: Option<f64>,
+    ogive_radius_ratio: Option<f64>,
+) -> Result<f64, CalibratedError> {
     let r = d / 2.0;
     match shape {
         NoseShape::TangentOgive | NoseShape::VonKarmanOgive | NoseShape::LvHaack => {
@@ -32,6 +44,16 @@ pub fn nose_wetted_ratio_with_exponent(
             let mut g = l - (r2 - d / 2.0) * (l / r2).asin();
             g *= 2.0 * r2 / (r * r);
             Ok(g * PI * (r * r) / ce)
+        }
+        NoseShape::SecantOgive => {
+            let k = ogive_radius_ratio.unwrap_or(crate::nose_geometry::DEFAULT_OGIVE_RADIUS_RATIO);
+            if !k.is_finite() || k < 1.0 {
+                return Err(CalibratedError::Design(format!(
+                    "Secant Ogive radius ratio must be finite and >= 1.0 (got {k})"
+                )));
+            }
+            let props = crate::nose_geometry::secant_ogive_properties(l, r, k);
+            Ok(props.wetted_area / ce)
         }
         NoseShape::Conical => {
             let s = (PI_T * r * (r * r + l * l).sqrt()) / (PI_T * r * r);
@@ -278,12 +300,13 @@ pub fn evaluate_drag_subsonic(
     let mut wetted = 0.0;
     for part in chain.iter() {
         if part.kind == PartKind::Nose {
-            wetted += nose_wetted_ratio_with_exponent(
+            wetted += nose_wetted_ratio_with_params(
                 design.nose_shape,
                 part.length,
                 part.diameter,
                 ce,
                 design.nose_power_law_exponent,
+                design.nose_ogive_radius_ratio,
             )?;
         } else if part.kind == PartKind::Body {
             wetted += (PI_T * part.diameter * part.length) / ce;

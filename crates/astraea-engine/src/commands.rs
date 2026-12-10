@@ -621,9 +621,17 @@ pub fn aero_curves(
             crate::aero_provider::validate(&selection)?;
             let composed = selection.terms.transonic == "legacy";
             let provider = if composed {
-                crate::aero_provider::composed_curves(&av, motor_burning, 41)?
+                crate::aero_provider::composed_curves(
+                    &av,
+                    motor_burning,
+                    astraea_core::aero::AERO_CURVE_POINTS,
+                )?
             } else {
-                crate::aero_provider::curves(&av, motor_burning, 41)?
+                crate::aero_provider::curves(
+                    &av,
+                    motor_burning,
+                    astraea_core::aero::AERO_CURVE_POINTS,
+                )?
             };
             Ok(models::to_provider_curves_dto(
                 &provider.curves,
@@ -1175,7 +1183,7 @@ mod aero_provider_command_tests {
         assert_eq!(dto.model_version.as_deref(), Some("1.0.0"));
         assert!(dto.composition.is_none());
         assert!(dto.breakdown_unavailable);
-        assert_eq!(dto.mach_points.len(), 41);
+        assert_eq!(dto.mach_points.len(), astraea_core::aero::AERO_CURVE_POINTS);
     }
 
     #[test]
