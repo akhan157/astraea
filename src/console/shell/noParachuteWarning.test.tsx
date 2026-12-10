@@ -19,9 +19,10 @@ import { useAnalysisStore } from '../../state/analysis';
 import { flightResult, resetConsoleState, stubEngine } from '../testFixtures';
 import { toFlightRun } from '../data/adapter';
 import { candidateSelection } from '../../application/candidate.fixture';
+import { C } from '../kit/theme';
 
 const NOTE = 'No parachute in this design.';
-const AMBER = 'rgb(245, 181, 68)';
+const AMBER = C.warn;
 
 let teardown: () => void;
 

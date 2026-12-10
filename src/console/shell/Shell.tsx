@@ -3,7 +3,7 @@ import { Popover, Dialog } from 'radix-ui';
 import { Command } from 'cmdk';
 import {
   Target, Box, Flame, Wind, Activity, Umbrella, ShieldCheck, Package, Undo2, Redo2, Search, Play, Loader2, PanelLeft, PanelRight, ChevronRight,
-  Rows3, CircleDot, Keyboard, LayoutTemplate, X, Sparkles
+  Rows3, CircleDot, Keyboard, LayoutTemplate, X, Sparkles, Sun, Moon
 } from 'lucide-react';
 import type { RocketComponent } from '../../core/types';
 import { useWS, STAGES, PRESETS, presetKeyOf, runName, currentCandidateReadiness, airframeDraftPending, runPreflight, stagedAirframeEdits, applyEditsLabel, type StageId } from '../store';
@@ -84,8 +84,8 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
         <Search size={13} /><span className="hidden truncate xl:inline">Search<span className="hidden 2xl:inline">, or type <span className="font-geist-mono" style={{ color: C.muted }}>span 200</span></span></span><span className="ml-auto hidden xl:inline"><Kbd>{shortcutLabel('search')}</Kbd></span>
       </button>
       <span className="relative inline-flex shrink-0 flex-col items-end">
-        <button onClick={() => { s.set({ stage: 'flight' }); void s.run(); }} disabled={s.running || !ready || !s.native} aria-describedby={blocker ? 'run-blocker' : undefined} className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1 text-[12.5px] font-medium whitespace-nowrap disabled:opacity-40" style={{ background: C.accent, color: '#06222A' }} title={runTitle}>
-          {s.running ? <Loader2 size={13} className="animate-spin" /> : <Play size={12} fill="#06222A" />}<span className="sr-only sm:not-sr-only">{runLabel}</span><span aria-hidden className="sm:hidden">Run</span><span className="sr-only text-[10.5px] opacity-70 2xl:not-sr-only 2xl:inline">{shortcutLabel('run')}</span>
+        <button onClick={() => { s.set({ stage: 'flight' }); void s.run(); }} disabled={s.running || !ready || !s.native} aria-describedby={blocker ? 'run-blocker' : undefined} className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1 text-[12.5px] font-medium whitespace-nowrap disabled:opacity-40" style={{ background: C.accent, color: C.accentFg }} title={runTitle}>
+          {s.running ? <Loader2 size={13} className="animate-spin" /> : <Play size={12} fill="currentColor" />}<span className="sr-only sm:not-sr-only">{runLabel}</span><span aria-hidden className="sm:hidden">Run</span><span className="sr-only text-[10.5px] opacity-70 2xl:not-sr-only 2xl:inline">{shortcutLabel('run')}</span>
         </button>
         {/* Why Run is unavailable is said next to it, not only in a tooltip. */}
         {blocker && !s.running && <span id="run-blocker" role="status" className="pointer-events-none absolute top-full right-0 z-30 mt-1 max-w-[280px] truncate rounded px-2 py-0.5 text-[10.5px]" style={{ background: C.raised, color: C.changed, border: `1px solid ${C.line}` }} title={blocker}>Can't run: {blocker}</span>}
@@ -205,7 +205,7 @@ export function StatusBar() {
   const run = candidateSelected ? undefined : s.committed?.run;
   const candidate = s.committed?.candidate;
   return (
-    <footer className="flex h-7 shrink-0 items-center gap-3 overflow-hidden px-3 text-[11px] whitespace-nowrap xl:gap-4" style={{ borderTop: `1px solid ${C.line}`, background: C.panel, color: C.muted }}>
+    <footer className="flex h-7 shrink-0 items-center gap-2 overflow-hidden px-2 text-[11px] whitespace-nowrap sm:gap-3 sm:px-3 xl:gap-4" style={{ borderTop: `1px solid ${C.line}`, background: C.panel, color: C.muted }}>
       <span className="flex min-w-0 items-center gap-1.5" style={{ color: changes.length ? C.changed : C.muted }}>
         <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: s.running ? C.accent : changes.length ? C.changed : C.ok }} />
         <span className="truncate">{s.running ? 'Running 6-DOF…' : candidate ? 'Candidate result · experimental' : changes.length ? `Current design · ${run ? `differs from ${runName(run)}` : 'not run'}` : run ? `${runName(run)} · current` : 'Current design · not run'}</span>
@@ -227,7 +227,20 @@ export function StatusBar() {
         <button onClick={() => s.set({ stage: 'verify' })} className="hidden items-center gap-1.5 hover:text-white md:flex">Checks <GateSummary gates={gates} /></button>
         <ValidityBadge v={run.summary.validity} enveloped={run.summary.enveloped} />
       </>}
-      <span className="ml-auto flex shrink-0 items-center gap-3">
+      <span className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-3">
+        <button
+          type="button"
+          data-theme-toggle=""
+          aria-pressed={s.theme === 'light'}
+          aria-label={s.theme === 'light' ? 'Switch to dark theme' : 'Switch to light launch-field theme'}
+          title={s.theme === 'light' ? 'Light / Launch-Field theme active — switch to dark theme' : 'Dark theme active — switch to Light / Launch-Field theme'}
+          onClick={() => s.setTheme(s.theme === 'light' ? 'dark' : 'light')}
+          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium hover:bg-white/5"
+          style={{ border: `1px solid ${C.line}`, background: C.sunken, color: C.fg }}
+        >
+          {s.theme === 'light' ? <Moon size={11} aria-hidden="true" /> : <Sun size={11} aria-hidden="true" />}
+          <span className="hidden sm:inline">{s.theme === 'light' ? 'Dark' : 'Light'}</span>
+        </button>
         <Segmented size="sm" value={s.units} onChange={(v) => s.set({ units: v })} options={[{ value: 'metric', label: 'mm · m' }, { value: 'imperial', label: 'in · ft' }]} />
         <span className="hidden min-[1400px]:inline" style={{ color: C.dim }}>{s.native ? 'Astraea engine · 6-DOF' : 'Engine unavailable in this browser'}{run && ` · ${run.durationMs.toFixed(0)} ms`}</span>
         <button onClick={() => window.dispatchEvent(new CustomEvent('ws:shortcuts'))} aria-label="Keyboard shortcuts" className="hidden hover:text-white md:inline-flex"><Keyboard size={12} /></button>
@@ -288,7 +301,7 @@ export function Palette({ open, setOpen, openShortcuts }: { open: boolean; setOp
   const motorHit = Object.values(s.motors).filter((m) => q.length >= 2 && m.designation.toLowerCase().includes(q.trim().toLowerCase()));
   const close = () => { setOpen(false); setQ(''); };
   const item = 'flex cursor-pointer items-center gap-2.5 rounded px-2.5 py-1.5 text-[12.5px] data-[selected=true]:bg-white/[0.06]';
-  const group = '[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-[10.5px] [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:text-[#5E646D]';
+  const group = '[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-[10.5px] [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:text-con-dim';
   return (
     <Dialog.Root open={open} onOpenChange={(o) => { setOpen(o); if (!o) setQ(''); }}>
       <Dialog.Portal>
@@ -299,7 +312,7 @@ export function Palette({ open, setOpen, openShortcuts }: { open: boolean; setOp
           <Command shouldFilter={!typed} loop>
             <div className="flex items-center gap-2 px-3" style={{ borderBottom: `1px solid ${C.line}` }}>
               <Search size={14} color={C.dim} />
-              <Command.Input value={q} onValueChange={setQ} autoFocus placeholder="Search, or type: span 200 · count 3 · K550W" className="h-11 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-[#5E646D]" />
+              <Command.Input value={q} onValueChange={setQ} autoFocus placeholder="Search, or type: span 200 · count 3 · K550W" className="h-11 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-con-dim" />
             </div>
             <Command.List className="max-h-[380px] overflow-auto p-1.5 thin-scroll">
               <Command.Empty className="px-3 py-6 text-center text-[12.5px]" style={{ color: C.muted }}>No match. Try “span 200”, a stage name, or a motor.</Command.Empty>
@@ -326,6 +339,7 @@ export function Palette({ open, setOpen, openShortcuts }: { open: boolean; setOp
                   <Command.Item className={item} onSelect={() => { s.undo(); close(); }}><Undo2 size={13} color={C.dim} />Undo<span className="ml-auto"><Kbd>{shortcutLabel('undo')}</Kbd></span></Command.Item>
                   <Command.Item className={item} onSelect={() => { s.redo(); close(); }}><Redo2 size={13} color={C.dim} />Redo</Command.Item>
                   <Command.Item className={item} onSelect={() => { s.setUnits(s.units === 'metric' ? 'imperial' : 'metric'); close(); }}><Rows3 size={13} color={C.dim} />Switch units to {s.units === 'metric' ? 'in · ft' : 'mm · m'}</Command.Item>
+                  <Command.Item className={item} onSelect={() => { s.setTheme(s.theme === 'light' ? 'dark' : 'light'); close(); }}>{s.theme === 'light' ? <Moon size={13} color={C.dim} /> : <Sun size={13} color={C.dim} />}Switch to {s.theme === 'light' ? 'dark theme' : 'light launch-field theme'}</Command.Item>
                   <Command.Item className={item} onSelect={() => { close(); openStartChooser(); }}><LayoutTemplate size={13} color={C.dim} />New rocket, example or import…</Command.Item>
                   <Command.Item className={item} onSelect={() => { s.set({ onboarding: 0, stage: 'mission' }); close(); }}><Target size={13} color={C.dim} />Start the guided tour</Command.Item>
                   <Command.Item className={item} onSelect={() => { close(); openShortcuts(); }}><Keyboard size={13} color={C.dim} />Keyboard shortcuts<span className="ml-auto"><Kbd>?</Kbd></span></Command.Item>

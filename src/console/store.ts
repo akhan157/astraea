@@ -35,7 +35,7 @@ import type { EngineIdentity } from '../engine/identity';
 import { aggregateMassOf, simulateCandidateRecorded } from '../tauri/bridge';
 import { useAnalysisStore } from '../state/analysis';
 import { PRESET_DESIGNS, pushUndoToast, useProjectStore, type Mission, type PresetDesign } from '../state/project';
-import { useSessionStore, type ConsoleStage, type SessionConsolePatch, type Units } from '../state/session';
+import { useSessionStore, type ConsoleStage, type SessionConsolePatch, type ThemeMode, type Units } from '../state/session';
 import { addComponentOp, moveComponentOp, removeComponentOp, type ComponentOpResult } from '../state/componentOps';
 import type { ComponentType } from '../core/types';
 import { designOf, useDesign, useMotors, type Design } from './design';
@@ -976,6 +976,7 @@ export interface ConsoleSessionView {
   selectedId: string | null;
   hoverId: string | null;
   units: Units;
+  theme: ThemeMode;
   confidenceStyle: 'A' | 'B';
   scrubT: number | null;
   leftOpen: boolean;
@@ -986,6 +987,7 @@ export interface ConsoleSessionView {
   environmentProfile: unknown;
   set: (patch: SessionConsolePatch) => void;
   setUnits: (units: Units) => void;
+  setTheme: (theme: ThemeMode) => void;
   setConfidenceStyle: (style: 'A' | 'B') => void;
 }
 
@@ -994,6 +996,7 @@ function useConsoleSession(): ConsoleSessionView {
   const selectedId = useSessionStore((s) => s.selectedId);
   const hoverId = useSessionStore((s) => s.hoverId);
   const units = useSessionStore((s) => s.units);
+  const theme = useSessionStore((s) => s.theme);
   const confidenceStyle = useSessionStore((s) => s.confidenceStyle);
   const scrubT = useSessionStore((s) => s.scrubT);
   const leftOpen = useSessionStore((s) => s.leftOpen);
@@ -1003,10 +1006,11 @@ function useConsoleSession(): ConsoleSessionView {
   const environmentProfile = useSessionStore((s) => s.environmentProfile);
   const set = useSessionStore((s) => s.setConsole);
   const setUnits = useSessionStore((s) => s.setUnits);
+  const setTheme = useSessionStore((s) => s.setTheme);
   const setConfidenceStyle = useSessionStore((s) => s.setConfidenceStyle);
   return useMemo(
-    () => ({ stage, selectedId, hoverId, units, confidenceStyle, scrubT, leftOpen, rightOpen, onboarding, selectedGate, environmentProfile, set, setUnits, setConfidenceStyle }),
-    [stage, selectedId, hoverId, units, confidenceStyle, scrubT, leftOpen, rightOpen, onboarding, selectedGate, environmentProfile, set, setUnits, setConfidenceStyle],
+    () => ({ stage, selectedId, hoverId, units, theme, confidenceStyle, scrubT, leftOpen, rightOpen, onboarding, selectedGate, environmentProfile, set, setUnits, setTheme, setConfidenceStyle }),
+    [stage, selectedId, hoverId, units, theme, confidenceStyle, scrubT, leftOpen, rightOpen, onboarding, selectedGate, environmentProfile, set, setUnits, setTheme, setConfidenceStyle],
   );
 }
 

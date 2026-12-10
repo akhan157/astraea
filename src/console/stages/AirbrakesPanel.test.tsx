@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useProjectStore } from '../../state/project';
-import { AirbrakesPanel, parseAirbrakes } from './AirbrakesPanel';
+import { AirbrakesPanel, EXAMPLE_AIRBRAKES_PRESET, parseAirbrakes } from './AirbrakesPanel';
 
 const TABLE = '0, 0.1, 0\n0, 0.9, 0\n1, 0.1, 1.1\n1, 0.9, 1.3';
 
@@ -34,5 +34,18 @@ describe('air-brake panel (coverage-10pct R10)', () => {
     const ab = useProjectStore.getState().project.vehicle.airbrakes;
     expect(ab?.targetApogeeM).toBe(1500);
     expect(ab?.refAreaM2).toBeCloseTo(0.008, 12);
+  });
+
+  it('populates a valid subsonic/transonic starter preset on "Load example table" and applies cleanly', () => {
+    render(<AirbrakesPanel />);
+    fireEvent.click(screen.getByRole('button', { name: /Load example table/i }));
+    expect((screen.getByLabelText('Air-brake reference area') as HTMLInputElement).value).toBe(EXAMPLE_AIRBRAKES_PRESET.areaCm2);
+    expect(screen.getByTestId('airbrakes-validation').textContent).toMatch(/Valid table: 3 levels × 4 Mach values/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    const ab = useProjectStore.getState().project.vehicle.airbrakes;
+    expect(ab?.levels).toEqual([0, 0.5, 1]);
+    expect(ab?.machs).toEqual([0.1, 0.5, 0.85, 1.1]);
+    expect(ab?.schedule).toEqual([[3.5, 0], [4, 1], [11, 1], [12, 0]]);
   });
 });

@@ -19,7 +19,8 @@ import {
 } from './framing';
 import { viewcubeRect } from './overlays';
 import { ensureViewportRenderer, releaseViewportRenderer } from './viewportRenderer';
-import { C } from '../kit/theme';
+import { PALETTE } from '../kit/theme';
+import { useSessionStore, type ThemeMode } from '../../state/session';
 import { CANOPY_LINES, canopyGeometry, canopyPoints, type CanopyGeometry, type OpenCanopy } from './canopy';
 import {
   deviceDpr,
@@ -349,7 +350,8 @@ function RocketFrameProbe({ frame, points, attitude, probe }: {
   return null;
 }
 
-function CanopyModel({ geometry }: { geometry: CanopyGeometry }) {
+function CanopyModel({ geometry, theme }: { geometry: CanopyGeometry; theme: ThemeMode }) {
+  const hex = PALETTE[theme];
   const lines = useMemo(() => {
     const array = new Float32Array(CANOPY_LINES * 6);
     for (let i = 0; i < CANOPY_LINES; i++) {
@@ -362,13 +364,13 @@ function CanopyModel({ geometry }: { geometry: CanopyGeometry }) {
     <group>
       <mesh position={[0, geometry.rimY, 0]}>
         <sphereGeometry args={[geometry.radius, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
-        <meshStandardMaterial color={C.s3} side={THREE.DoubleSide} roughness={0.8} metalness={0} transparent opacity={0.9} />
+        <meshStandardMaterial color={hex.s3} side={THREE.DoubleSide} roughness={0.8} metalness={0} transparent opacity={0.9} />
       </mesh>
       <lineSegments>
         <bufferGeometry key={`${geometry.radius}|${geometry.rimY}`}>
           <bufferAttribute attach="attributes-position" args={[lines, 3]} />
         </bufferGeometry>
-        <lineBasicMaterial color={C.muted} />
+        <lineBasicMaterial color={hex.muted} />
       </lineSegments>
     </group>
   );
@@ -413,6 +415,8 @@ export default function ViewportScene({
   showGhost, ghostOpacity, preset, nonce, fitNonce, cubeSize, epoch, cssArea, chrome, shell,
   onPick, onHover, onContext, onRegisterRecover, onRendererUnavailable,
 }: ViewportSceneProps) {
+  const theme = useSessionStore((s) => s.theme);
+  const light = theme === 'light';
   const canvasHost = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     onRegisterRecover(() => {
@@ -512,7 +516,7 @@ export default function ViewportScene({
         <Suspense fallback={null}>
           {attitude ? (
             <group position={[0, length / 2, 0]}>
-              {canopyGeom && <CanopyModel geometry={canopyGeom} />}
+              {canopyGeom && <CanopyModel geometry={canopyGeom} theme={theme} />}
               <group ref={pose}>
                 <group position={[0, -length / 2, 0]}>
                   {snapshot && <VehicleModel vehicle={snapshot.vehicle} layout={snapshot.layout} motor={motor} look={look} cg={shownCg} cp={shownCp} onPick={onPick} onHover={onHover} />}
@@ -526,13 +530,13 @@ export default function ViewportScene({
             </group>
           )}
         </Suspense>
-        <Grid ref={untoneMapped} position={[0, groundY, 0]} args={[10, 10]} cellSize={0.1} cellThickness={0.5} cellColor="#1C2025" sectionSize={0.5} sectionThickness={0.8} sectionColor="#262B31" fadeDistance={length * 4 + 4} infiniteGrid />
+        <Grid ref={untoneMapped} position={[0, groundY, 0]} args={[10, 10]} cellSize={0.1} cellThickness={0.5} cellColor={light ? '#CBD5E1' : '#1C2025'} sectionSize={0.5} sectionThickness={0.8} sectionColor={light ? '#94A3B8' : '#262B31'} fadeDistance={length * 4 + 4} infiniteGrid />
         <OrbitControls makeDefault enableDamping dampingFactor={0.12} />
         <CameraFit preset={preset} nonce={nonce} fitNonce={fitNonce} vehicleKey={snapshot?.vehicle.id ?? ''} bounds={bounds} points={points} extra={extra} upright={upright} overlays={chrome.rects} chromeReady={chrome.ready} reserveGizmo={upright} cube={cubeSize} frame={frame} attitude={attitudeRef} probe={shell} />
         <RocketFrameProbe frame={frame} points={points} attitude={attitude} probe={shell} />
         <GizmoHelper alignment="bottom-right" margin={[cubeSize.margin, cubeSize.margin]}>
           <group scale={cubeSize.scale}>
-            <GizmoViewcube color="#16191D" textColor="#8B9199" strokeColor="#3D4249" hoverColor="#22414A" opacity={0.95} />
+            <GizmoViewcube color={light ? '#FFFFFF' : '#16191D'} textColor={light ? '#334155' : '#9FA7B3'} strokeColor={light ? '#CBD5E1' : '#4B525C'} hoverColor={light ? '#BAE6FD' : '#22414A'} opacity={0.95} />
           </group>
         </GizmoHelper>
       </Canvas>

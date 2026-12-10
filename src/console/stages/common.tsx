@@ -39,7 +39,14 @@ export function storedDockHeight(storageKey: string): number | null {
  * except the main area's 160 px minimum, for reading a Trade study or a Monte
  * Carlo setup whole. Expand is a view state: it never changes the stored height.
  */
-export function WithDock({ main, tabs, initial = 260, storageKey }: { main: ReactNode; tabs: { id: string; label: ReactNode; body: ReactNode }[]; initial?: DockDefault; storageKey: string }) {
+export function WithDock({ main, tabs, initial = 260, storageKey, hideMain = false, tabBarRight }: {
+  main: ReactNode;
+  tabs: { id: string; label: ReactNode; body: ReactNode }[];
+  initial?: DockDefault;
+  storageKey: string;
+  hideMain?: boolean;
+  tabBarRight?: ReactNode;
+}) {
   const root = useRef<HTMLDivElement | null>(null);
   const [stored, setStored] = useState<number | null>(() => storedDockHeight(storageKey));
   const [h, setH] = useState(() => stored ?? (typeof initial === 'number' ? initial : 0));
@@ -71,17 +78,27 @@ export function WithDock({ main, tabs, initial = 260, storageKey }: { main: Reac
   };
   return (
     <div ref={root} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="relative min-h-[160px] flex-1">{main}</div>
-      <div role="separator" aria-orientation="horizontal" tabIndex={0} className="h-[5px] shrink-0 cursor-row-resize hover:bg-white/10" style={{ borderTop: `1px solid ${C.line}` }}
-        onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); setExpanded(false); start.current = { y: e.clientY, h }; }}
-        onPointerMove={(e) => { if (start.current) setH(Math.max(120, Math.min(innerHeight - 220, start.current.h - (e.clientY - start.current.y)))); }}
-        onPointerUp={() => { start.current = null; save(h); }}
-        onKeyDown={(e) => {
-          const next = e.key === 'ArrowUp' ? h + 16 : e.key === 'ArrowDown' ? Math.max(120, h - 16) : null;
-          if (next !== null) { setExpanded(false); setH(next); save(next); }
-        }} />
+      {!hideMain && (
+        <>
+          <div className="relative min-h-[160px] flex-1">{main}</div>
+          <div role="separator" aria-orientation="horizontal" tabIndex={0} className="h-[5px] shrink-0 cursor-row-resize hover:bg-white/10" style={{ borderTop: `1px solid ${C.line}` }}
+            onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); setExpanded(false); start.current = { y: e.clientY, h }; }}
+            onPointerMove={(e) => { if (start.current) setH(Math.max(120, Math.min(innerHeight - 220, start.current.h - (e.clientY - start.current.y)))); }}
+            onPointerUp={() => { start.current = null; save(h); }}
+            onKeyDown={(e) => {
+              const next = e.key === 'ArrowUp' ? h + 16 : e.key === 'ArrowDown' ? Math.max(120, h - 16) : null;
+              if (next !== null) { setExpanded(false); setH(next); save(next); }
+            }} />
+        </>
+      )}
       {/* The stored height is a preference; on short windows the main area keeps its 160 px minimum. */}
-      <Tabs.Root value={tab} onValueChange={setTab} data-dock-expanded={expanded ? 'true' : undefined} className="flex shrink-0 flex-col" style={{ height: expanded ? '100%' : h, maxHeight: 'calc(100% - 166px)', minHeight: 120, background: C.panel }}>
+      <Tabs.Root
+        value={tab}
+        onValueChange={setTab}
+        data-dock-expanded={expanded || hideMain ? 'true' : undefined}
+        className={hideMain ? 'flex min-h-0 flex-1 flex-col' : 'flex shrink-0 flex-col'}
+        style={hideMain ? { background: C.panel } : { height: expanded ? '100%' : h, maxHeight: 'calc(100% - 166px)', minHeight: 120, background: C.panel }}
+      >
         <div className="flex shrink-0 items-center" style={{ borderBottom: `1px solid ${C.line}` }}>
           <Tabs.List ref={list} className="thin-scroll flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden px-2">
             {tabs.map((t) => (
@@ -90,10 +107,13 @@ export function WithDock({ main, tabs, initial = 260, storageKey }: { main: Reac
               </Tabs.Trigger>
             ))}
           </Tabs.List>
-          <button type="button" onClick={() => setExpanded((v) => !v)} aria-pressed={expanded} aria-label={expanded ? 'Restore panel size' : 'Expand panel'} title={expanded ? 'Restore panel size' : 'Expand panel to the full stage height'}
-            className="mr-1.5 shrink-0 rounded p-1.5 hover:bg-white/5">
-            {expanded ? <Minimize2 size={13} color={C.muted} /> : <Maximize2 size={13} color={C.muted} />}
-          </button>
+          {tabBarRight}
+          {!hideMain && (
+            <button type="button" onClick={() => setExpanded((v) => !v)} aria-pressed={expanded} aria-label={expanded ? 'Restore panel size' : 'Expand panel'} title={expanded ? 'Restore panel size' : 'Expand panel to the full stage height'}
+              className="mr-1.5 shrink-0 rounded p-1.5 hover:bg-white/5">
+              {expanded ? <Minimize2 size={13} color={C.muted} /> : <Maximize2 size={13} color={C.muted} />}
+            </button>
+          )}
         </div>
         {tabs.map((t) => <Tabs.Content key={t.id} value={t.id} className="min-h-0 flex-1 overflow-auto thin-scroll">{t.body}</Tabs.Content>)}
       </Tabs.Root>

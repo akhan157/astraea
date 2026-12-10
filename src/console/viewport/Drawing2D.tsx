@@ -26,11 +26,13 @@ export function Drawing2D({ vehicle, aeroModel, selectedId, onPick }: { vehicle:
   const X = (x: number) => pad + x * sc;
   const R = (r: number) => r * sc;
   const dim = (v: number) => { const s = show(v, 'len', units); return `${s.text} ${s.unit}`; };
-  const stroke = (id: string) => (selectedId === id ? C.accent : '#A9B0B8');
+  const baseStroke = 'var(--c-drawing-stroke, #A9B0B8)';
+  const baseFill = 'var(--c-drawing-fill, rgba(255,255,255,0.025))';
+  const stroke = (id: string) => (selectedId === id ? C.accent : baseStroke);
 
   const shapes = drawn.components.map((c) => {
     const p = lay.parts[c.id]; if (!p) return null;
-    const common = { key: c.id, onClick: () => onPick(c.id), style: { cursor: 'pointer' }, fill: selectedId === c.id ? 'rgba(110,231,247,0.08)' : 'rgba(255,255,255,0.025)', stroke: stroke(c.id), strokeWidth: 1.25 };
+    const common = { key: c.id, onClick: () => onPick(c.id), style: { cursor: 'pointer' }, fill: selectedId === c.id ? `color-mix(in srgb, ${C.accent} 12%, transparent)` : baseFill, stroke: stroke(c.id), strokeWidth: 1.25 };
     if (c.type === 'nosecone') {
       let d = '';
       for (let i = 0; i <= 40; i++) { const x = (i / 40) * c.length; d += `${i ? 'L' : 'M'}${X(p.start + x)} ${cy - R(noseR(c, x))}`; }
@@ -80,10 +82,10 @@ export function Drawing2D({ vehicle, aeroModel, selectedId, onPick }: { vehicle:
       <text x={pad - 20} y={24} style={{ fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif", fontSize: 11, fill: C.dim, letterSpacing: '0.1em' }}>SIDE</text>
       <g>
         <text x={ax - 80} y={24} style={{ fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif", fontSize: 11, fill: C.dim, letterSpacing: '0.1em' }}>AFT</text>
-        <circle cx={ax} cy={ay} r={r0 * aR} fill="rgba(255,255,255,0.025)" stroke="#A9B0B8" strokeWidth={1.25} />
+        <circle cx={ax} cy={ay} r={r0 * aR} fill={baseFill} stroke={baseStroke} strokeWidth={1.25} />
         {fin && Array.from({ length: fin.finCount }).map((_, i) => {
           const a = (i / fin.finCount) * Math.PI * 2 - Math.PI / 2, t = Math.max(1.5, fin.thickness * aR);
-          return <rect key={i} x={ax + r0 * aR} y={ay - t / 2} width={finSpan(fin) * aR} height={t} transform={`rotate(${(a * 180) / Math.PI} ${ax} ${ay})`} fill={selectedId === fin.id ? C.accent : '#A9B0B8'} onClick={() => onPick(fin.id)} style={{ cursor: 'pointer' }} />;
+          return <rect key={i} x={ax + r0 * aR} y={ay - t / 2} width={finSpan(fin) * aR} height={t} transform={`rotate(${(a * 180) / Math.PI} ${ax} ${ay})`} fill={selectedId === fin.id ? C.accent : baseStroke} onClick={() => onPick(fin.id)} style={{ cursor: 'pointer' }} />;
         })}
         {fin && <text x={ax} y={ay + (r0 + maxSpan) * aR + 22} textAnchor="middle" style={{ fontFamily: "'Geist Mono', ui-monospace, Menlo, monospace", fontSize: 11, fill: C.fg }}>{fin.finCount} × {dim(fin.thickness)}</text>}
       </g>

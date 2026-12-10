@@ -89,8 +89,8 @@ export function ImportReportBanner() {
       data-import-report={report.kind}
       className="flex shrink-0 items-start gap-3 px-3 py-2 text-[12px]"
       style={failed
-        ? { borderBottom: `1px solid ${C.bad}66`, background: 'rgba(74,14,24,.6)', color: '#F6B7C0' }
-        : { borderBottom: `1px solid ${C.ok}40`, background: 'rgba(16,46,34,.55)', color: C.fg }}
+        ? { borderBottom: `1px solid color-mix(in srgb, ${C.bad} 40%, transparent)`, background: `color-mix(in srgb, ${C.bad} 14%, ${C.panel})`, color: C.fg }
+        : { borderBottom: `1px solid color-mix(in srgb, ${C.ok} 30%, transparent)`, background: `color-mix(in srgb, ${C.ok} 12%, ${C.panel})`, color: C.fg }}
     >
       <span className="mt-0.5 shrink-0">{failed ? <AlertTriangle size={13} color={C.bad} /> : <CheckCircle2 size={13} color={C.ok} />}</span>
       <div className="min-w-0 flex-1">
@@ -341,10 +341,10 @@ export function ProjectMenu() {
           style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}
         >
           {pendingReplace && (
-            <div role="alertdialog" aria-label="Replace the current design?" className="mb-2 rounded-md p-2.5 text-[12px]" style={{ border: `1px solid ${C.warn}66`, background: `${C.warn}0d` }}>
+            <div role="alertdialog" aria-label="Replace the current design?" className="mb-2 rounded-md p-2.5 text-[12px]" style={{ border: `1px solid color-mix(in srgb, ${C.warn} 40%, transparent)`, background: `color-mix(in srgb, ${C.warn} 8%, transparent)` }}>
               <p>Replace your design with {pendingReplace.label}? It has edits that aren't saved to a file.</p>
               <div className="mt-2 flex gap-2">
-                <button type="button" className="rounded px-2.5 py-1 text-[12px] font-medium" style={{ background: C.accent, color: '#06222A' }} onClick={() => { const run = pendingReplace.run; setPendingReplace(null); run(); }}>Replace</button>
+                <button type="button" className="rounded px-2.5 py-1 text-[12px] font-medium" style={{ background: C.accent, color: C.accentFg }} onClick={() => { const run = pendingReplace.run; setPendingReplace(null); run(); }}>Replace</button>
                 <button type="button" className="rounded px-2.5 py-1 text-[12px]" style={{ border: `1px solid ${C.line}` }} onClick={() => setPendingReplace(null)}>Keep my design</button>
               </div>
             </div>

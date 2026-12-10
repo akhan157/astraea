@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { RocketVehicle, RocketComponent, NoseconeComponent, TrapezoidFinSetComponent, EllipticalFinSetComponent, FreeformFinSetComponent } from '../../core/types';
 import type { MotorSpec } from '../../propulsion/motorDatabase';
-import { C } from '../kit/theme';
+import { DARK_PALETTE as C } from '../kit/theme';
 import { SEAM_COLOR, SELECTION_EMISSIVE, partTone, resolvePartAppearance, sectionJoints } from './appearance';
 import { noseR, type Layout, type Look } from './layout';
 

@@ -8,7 +8,7 @@
  */
 import type { RocketVehicle, RocketComponent } from '../../core/types';
 import type { Layout } from './Vehicle3D';
-import { C } from '../kit/theme';
+import { DARK_PALETTE } from '../kit/theme';
 
 export interface PartAppearance {
   color: string;
@@ -19,7 +19,7 @@ export interface PartAppearance {
 }
 
 /** Colour of the selected part. Kept identical to the pre-existing accent. */
-export const SELECTION_COLOR = C.accent;
+export const SELECTION_COLOR = DARK_PALETTE.accent;
 /**
  * Multiplier applied to every other part while one part is selected (the
  * approved focus dim). Flat, this leaves the two palest shell tones at 2.8:1

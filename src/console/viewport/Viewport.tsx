@@ -192,7 +192,7 @@ export function Viewport({ vehicle, aeroModel, ghostAeroModel, motor, ghost, loo
   }, [lost, upright, preset, cubeSize.margin, cubeSize.size]);
 
   return (
-    <div className="flex h-full w-full" style={{ background: 'radial-gradient(ellipse at 50% 40%, #14171B 0%, #0B0C0E 70%)' }}>
+    <div className="flex h-full w-full" style={{ background: 'var(--c-viewport-bg, radial-gradient(ellipse at 50% 40%, #14171B 0%, #0B0C0E 70%))' }}>
       <div ref={shell} className="relative min-w-0 flex-1" data-layout-state={layoutState} data-layout-length={snapshot?.layout.length ?? ''} data-layout-parts={snapshot === null ? '' : Object.keys(snapshot.layout.parts).length} data-markers={markerState} data-marker-cg={shownCg ?? ''} data-marker-cp={shownCp ?? ''} data-look-selected={look?.selected ?? ''} data-look-hovered={look?.hovered ?? ''}
         data-canopy={hasCanopy && canopy ? canopy.role : ''} data-canopy-diameter={hasCanopy && canopy ? canopy.diameterM : ''}
         onPointerDownCapture={(e) => { rightDown.current = e.button === 2 ? { x: e.clientX, y: e.clientY } : null; }}>

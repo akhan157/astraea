@@ -8,6 +8,67 @@
  * Both map onto the bundled fonts imported in main.tsx, so the shell keeps
  * one font set and makes no font network request.
  */
+:root {
+  color-scheme: dark;
+  --c-bg: #0B0C0E;
+  --c-panel: #101215;
+  --c-raised: #16191D;
+  --c-sunken: #0D0F11;
+  --c-hover: rgba(255, 255, 255, 0.035);
+  --c-line: rgba(255, 255, 255, 0.08);
+  --c-line-strong: rgba(255, 255, 255, 0.14);
+  --c-fg: #E7E9EC;
+  --c-muted: #9FA7B3;
+  --c-dim: #858D99;
+  --c-faint: #4B525C;
+  --c-accent: #6EE7F7;
+  --c-accent-fg: #06222A;
+  --c-changed: #F5B544;
+  --c-ok: #3DD68C;
+  --c-warn: #F5B544;
+  --c-bad: #F87185;
+  --c-unknown: #9AA3AD;
+  --c-cg: #38BDF8;
+  --c-cp: #FB7185;
+  --c-s1: #3A98C8;
+  --c-s2: #C9803A;
+  --c-s3: #9877DD;
+  --c-viewport-bg: radial-gradient(ellipse at 50% 40%, #14171B 0%, #0B0C0E 70%);
+  --c-drawing-stroke: #A9B0B8;
+  --c-drawing-fill: rgba(255, 255, 255, 0.025);
+}
+
+/* Light / Launch-Field theme: high-contrast paper/slate palette for direct sunlight and PDR/FRR exports. */
+[data-theme="light"] {
+  color-scheme: light;
+  --c-bg: #F4F6F8;
+  --c-panel: #FFFFFF;
+  --c-raised: #F8FAFC;
+  --c-sunken: #EEF2F6;
+  --c-hover: rgba(15, 23, 42, 0.05);
+  --c-line: rgba(15, 23, 42, 0.12);
+  --c-line-strong: rgba(15, 23, 42, 0.22);
+  --c-fg: #0F172A;
+  --c-muted: #475569;
+  --c-dim: #526071;
+  --c-faint: #CBD5E1;
+  --c-accent: #0369A1;
+  --c-accent-fg: #FFFFFF;
+  --c-changed: #B45309;
+  --c-ok: #047857;
+  --c-warn: #B45309;
+  --c-bad: #BE123C;
+  --c-unknown: #475569;
+  --c-cg: #0284C7;
+  --c-cp: #E11D48;
+  --c-s1: #0369A1;
+  --c-s2: #C2410C;
+  --c-s3: #6D28D9;
+  --c-viewport-bg: radial-gradient(ellipse at 50% 40%, #F8FAFC 0%, #E2E8F0 75%);
+  --c-drawing-stroke: #1E293B;
+  --c-drawing-fill: rgba(15, 23, 42, 0.04);
+}
+
 @theme {
   --font-geist: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
   --font-geist-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -15,27 +76,45 @@
   /* The Console palette as utilities (`text-con-muted`, `bg-con-panel`, …), for
      components that style with classes. src/console/kit/theme.ts (`C`) is the
      source; themeTokens.test.ts fails if these drift from it. */
-  --color-con-fg: #E7E9EC;
-  --color-con-muted: #8B9199;
-  --color-con-dim: #5E646D;
-  --color-con-panel: #101215;
-  --color-con-sunken: #0D0F11;
-  --color-con-line: rgba(255, 255, 255, 0.065);
-  --color-con-accent: #6EE7F7;
-  --color-con-ok: #3DD68C;
-  --color-con-warn: #F5B544;
-  --color-con-bad: #F87185;
+  --color-con-fg: var(--c-fg, #E7E9EC);
+  --color-con-muted: var(--c-muted, #9FA7B3);
+  --color-con-dim: var(--c-dim, #858D99);
+  --color-con-panel: var(--c-panel, #101215);
+  --color-con-sunken: var(--c-sunken, #0D0F11);
+  --color-con-line: var(--c-line, rgba(255, 255, 255, 0.08));
+  --color-con-accent: var(--c-accent, #6EE7F7);
+  --color-con-ok: var(--c-ok, #3DD68C);
+  --color-con-warn: var(--c-warn, #F5B544);
+  --color-con-bad: var(--c-bad, #F87185);
 }
 
 @layer base {
   body {
-    background-color: #08090A;
-    color: #fff;
+    background-color: var(--c-bg, #0B0C0E);
+    color: var(--c-fg, #E7E9EC);
     font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif;
   }
   code, kbd, samp, pre {
     font-family: 'JetBrains Mono', monospace;
   }
+}
+
+/* Light-theme polish for dark-surface hover utilities */
+[data-theme="light"] .hover\:bg-white\/5:hover,
+[data-theme="light"] .hover\:bg-white\/\[0\.03\]:hover,
+[data-theme="light"] .hover\:bg-white\/\[0\.04\]:hover {
+  background-color: rgba(15, 23, 42, 0.06);
+}
+[data-theme="light"] .hover\:bg-white\/10:hover {
+  background-color: rgba(15, 23, 42, 0.11);
+}
+[data-theme="light"] .hover\:text-white:hover,
+[data-theme="light"] [data-state="active"].data-\[state\=active\]\:text-white {
+  color: var(--c-fg);
+}
+[data-theme="light"] [data-highlighted].data-\[highlighted\]\:bg-white\/\[0\.06\],
+[data-theme="light"] [data-selected="true"].data-\[selected\=true\]\:bg-white\/\[0\.06\] {
+  background-color: rgba(15, 23, 42, 0.08);
 }
 
 /* Numeric columns: tabular figures so digits line up in tables and readouts. */
@@ -57,6 +136,12 @@
 }
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.22);
+}
+[data-theme="light"] ::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.2);
+}
+[data-theme="light"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.32);
 }
 
 /* Recessive scrollbar for long Console panes (a Firefox counterpart to the

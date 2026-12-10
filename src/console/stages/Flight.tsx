@@ -1,6 +1,6 @@
 import { calibratedApogeeInterval, expectedErrorLine } from '../data/expectedError';
-import { useMemo, type ReactNode } from 'react';
-import { Activity, ChevronDown } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Activity, ChevronDown, Eye, EyeOff } from 'lucide-react';
 import { runName, useWS } from '../store';
 import { useFreshness, useMediaQuery, useUnits } from '../hooks';
 import type { FlightEvent, FlightRun, Result } from '../data/contract';
@@ -107,6 +107,7 @@ const RESULT_LABEL: Record<string, string> = {
 
 export function FlightStage() {
   const s = useWS();
+  const [showPose, setShowPose] = useState(true);
   const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
   const candidate = s.committed?.candidate;
   const run = s.committed?.run;
@@ -169,11 +170,26 @@ export function FlightStage() {
         right={<ConfidenceSummary results={allResults} labels={resultLabels} />} />
       <FlightChrome compact={compactChrome} findings={false} />
       <WithDock storageKey="flight" initial={flightDockDefault}
+        hideMain={!showPose}
+        tabBarRight={
+          <button
+            type="button"
+            data-toggle-pose=""
+            aria-pressed={!showPose}
+            onClick={() => setShowPose((v) => !v)}
+            className="mr-1.5 inline-flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium hover:bg-white/5"
+            style={{ border: `1px solid ${C.line}`, background: C.sunken, color: C.muted }}
+            title={showPose ? 'Collapse 3D pose pane for full-height chart analysis' : 'Restore 3D pose pane above telemetry'}
+          >
+            {showPose ? <EyeOff size={11} aria-hidden="true" /> : <Eye size={11} aria-hidden="true" />}
+            <span>{showPose ? 'Hide 3D pose' : 'Show 3D pose'}</span>
+          </button>
+        }
         main={
           <div className="relative h-full" style={{ opacity: fresh.state === 'stale' ? 0.85 : 1 }}>
             <FlightPose run={run} />
             {fresh.state === 'stale' && (
-              <div className="absolute top-2 left-1/2 -translate-x-1/2 rounded px-2.5 py-1 text-[11.5px]" style={{ color: C.changed, background: 'rgba(16,18,21,0.92)', border: '1px solid rgba(245,181,68,.35)' }}>
+              <div className="absolute top-2 left-1/2 -translate-x-1/2 rounded px-2.5 py-1 text-[11.5px]" style={{ color: C.changed, background: C.panel, border: `1px solid color-mix(in srgb, ${C.changed} 40%, transparent)` }}>
                 Showing the committed run. {fresh.reasons.length} input{fresh.reasons.length > 1 ? 's have' : ' has'} changed since; press {shortcutLabel('run')} to re-run.
               </div>
             )}
