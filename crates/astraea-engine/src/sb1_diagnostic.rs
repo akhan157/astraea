@@ -123,7 +123,7 @@ fn keys(value: &Value, allowed: &[&str], path: &str) -> Result<(), String> {
     Ok(())
 }
 fn vehicle(raw: &Value) -> Result<FrontendVehicle, String> {
-    keys(raw, &["components", "surfaceFinish", "forceTurbulentFlow", "nozzleExitDiameter"], "vehicle")?;
+    keys(raw, &["components", "surfaceFinish", "forceTurbulentFlow", "nozzleExitDiameter", "transonicBoattailModel"], "vehicle")?;
     let components = raw["components"].as_array().ok_or("vehicle.components: expected array")?;
     for (i, c) in components.iter().enumerate() {
         keys(c, COMPONENT_KEYS, &format!("vehicle.components[{i}]"))?;

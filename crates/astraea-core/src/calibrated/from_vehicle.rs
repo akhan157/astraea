@@ -8,7 +8,9 @@
 //! [`CalibratedError::Unsupported`]; missing/invalid inputs are
 //! [`CalibratedError::Design`].
 
-use super::design::{Airfoil, Design, Fin, NoseShape, Part, PartKind, SurfaceFinish};
+use super::design::{
+    Airfoil, Design, Fin, NoseShape, Part, PartKind, SurfaceFinish, TransonicBoattailModel,
+};
 use super::CalibratedError;
 
 const INCH_M: f64 = 0.0254;
@@ -85,6 +87,7 @@ pub struct VehicleInput {
     pub surface_finish: Option<String>,
     pub force_turbulent_flow: Option<bool>,
     pub nozzle_exit_diameter: Option<f64>,
+    pub transonic_boattail_model: Option<TransonicBoattailModel>,
     pub components: Vec<ComponentInput>,
 }
 
@@ -807,6 +810,7 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
         shoe_area: None,
         fin: None,
         extra_fins: Vec::new(),
+        smooth_boattail: false,
     };
     // The front station after everything pushed so far (TS `boatLocation`).
     let next_station = |chain: &[Part]| -> f64 { chain.iter().map(|p| p.length).sum() };
@@ -825,6 +829,7 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
             shoe_area: None,
             fin: None,
             extra_fins: Vec::new(),
+            smooth_boattail: false,
         },
         Part {
             kind: PartKind::Body,
@@ -839,6 +844,7 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
             shoe_area: Some(body.shoe_area),
             fin: None,
             extra_fins: Vec::new(),
+            smooth_boattail: false,
         },
     ];
 
@@ -970,6 +976,7 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                     shoe_area: Some(shoe),
                     fin: primary_fin,
                     extra_fins: built_follower_fins,
+                    smooth_boattail: false,
                 });
             }
             TailKind::Boat => {
@@ -1117,6 +1124,7 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                         shoe_area: Some(seg_shoe),
                         fin: primary_fin,
                         extra_fins: built_fins,
+                        smooth_boattail: false,
                     });
                 }
                 ComponentInput::Transition { id, length, fore_diameter, aft_diameter, calibrated_location } => {
@@ -1148,6 +1156,7 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                                 shoe_area: Some(0.0),
                                 fin: None,
                                 extra_fins: Vec::new(),
+                                smooth_boattail: false,
                             });
                         }
                     } else if aft > ext_running {
@@ -1229,6 +1238,9 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
         first_diameter,
         base_diameter,
         mach_alt: Vec::new(),
+        transonic_boattail_model: v
+            .transonic_boattail_model
+            .unwrap_or(TransonicBoattailModel::RansMatrixA),
     })
 }
 
@@ -1241,6 +1253,7 @@ mod from_vehicle_unit_tests {
             surface_finish: Some("Smooth (Zero Roughness)".to_string()),
             force_turbulent_flow: Some(false),
             nozzle_exit_diameter: None,
+            transonic_boattail_model: None,
             components: vec![
                 ComponentInput::Nosecone {
                     id: "nose".to_string(),

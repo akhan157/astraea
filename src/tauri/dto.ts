@@ -22,6 +22,7 @@ export interface VehicleDto {
   surfaceFinish?: string;
   forceTurbulentFlow?: boolean;
   nozzleExitDiameter?: number;
+  transonicBoattailModel?: RocketVehicle['transonicBoattailModel'];
   airbrakes?: RocketVehicle['airbrakes'];
   measuredMass?: Array<{ name: string; componentIds?: string[]; massKg?: number; cgFromFrontM?: number }>;
 }
@@ -35,6 +36,9 @@ export function vehicleDto(vehicle: RocketVehicle): VehicleDto {
       : {}),
     ...(vehicle.nozzleExitDiameter !== undefined
       ? { nozzleExitDiameter: vehicle.nozzleExitDiameter }
+      : {}),
+    ...(vehicle.transonicBoattailModel !== undefined
+      ? { transonicBoattailModel: vehicle.transonicBoattailModel }
       : {}),
     ...(vehicle.airbrakes !== undefined ? { airbrakes: vehicle.airbrakes } : {}),
     // The engine needs the numbers, not where they came from.

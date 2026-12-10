@@ -297,6 +297,18 @@ export const SURFACE_FINISH_NAMES = [
   'Cast Iron (Very Rough)',
 ] as const;
 
+/**
+ * Transonic drag-rise & supersonic boattail pressure-drag formulation for the
+ * calibrated built-up method:
+ * - `'rans_matrix_a'`: Astraea 1.1 Matrix A RANS-calibrated C¹ monotonic
+ *   transonic S-curve (M 0.80–1.05) + juncture-aware Ackeret boattail law.
+ * - `'classic_oracle'`: Classic Rogers/RASAero parity ramp (M 0.90–1.05) +
+ *   legacy boattail correlation.
+ * Both are bit-for-bit identical for all subsonic Mach <= 0.80.
+ */
+export const TRANSONIC_BOATTAIL_MODELS = ['rans_matrix_a', 'classic_oracle'] as const;
+export type TransonicBoattailModel = (typeof TRANSONIC_BOATTAIL_MODELS)[number];
+
 export interface RocketVehicle {
   id: string;
   name: string;
@@ -312,6 +324,8 @@ export interface RocketVehicle {
   forceTurbulentFlow?: boolean;
   /** Nozzle exit diameter, meters; absent = no sustainer nozzle. */
   nozzleExitDiameter?: number;
+  /** Transonic & supersonic boattail drag model; absent = method default. */
+  transonicBoattailModel?: TransonicBoattailModel;
   /** Air brakes (coverage-10pct R10); absent = none. */
   airbrakes?: Airbrakes;
   /** Serial stages (coverage-10pct R8); absent = a single-stage vehicle. */

@@ -10,6 +10,7 @@ const VEHICLE: RocketVehicle = {
   surfaceFinish: 'Smooth Paint',
   forceTurbulentFlow: true,
   nozzleExitDiameter: 0.018,
+  transonicBoattailModel: 'classic_oracle',
   components: [
     {
       id: 'bt-1',
@@ -55,6 +56,7 @@ describe('dto vehicle projection', () => {
       surfaceFinish: 'Smooth Paint',
       forceTurbulentFlow: true,
       nozzleExitDiameter: 0.018,
+      transonicBoattailModel: 'classic_oracle',
     });
   });
 
@@ -64,10 +66,12 @@ describe('dto vehicle projection', () => {
       surfaceFinish: undefined,
       forceTurbulentFlow: undefined,
       nozzleExitDiameter: undefined,
+      transonicBoattailModel: undefined,
     });
     expect('surfaceFinish' in dto).toBe(false);
     expect('forceTurbulentFlow' in dto).toBe(false);
     expect('nozzleExitDiameter' in dto).toBe(false);
+    expect('transonicBoattailModel' in dto).toBe(false);
   });
 
   it('retains every component field through the rest projection', () => {

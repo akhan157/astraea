@@ -11,7 +11,7 @@ use astraea_core::aero::{
 };
 use astraea_core::aero_model::{design_from_app_vehicle, support, AeroSupportStatus};
 use astraea_core::calibrated::{
-    evaluate, Airfoil, CpMethod, EvalOptions, SurfaceFinish,
+    evaluate, Airfoil, CpMethod, EvalOptions, SurfaceFinish, TransonicBoattailModel,
 };
 use astraea_core::fin_planform::FinPoint;
 use serde_json::Value;
@@ -81,7 +81,18 @@ fn rel(actual: f64, expected: f64) -> f64 {
 fn adapter_design_matches_the_oracle_fixture() {
     let fixture: Value =
         serde_json::from_str(include_str!("fixtures/aero-oracle-parity.json")).expect("fixture");
-    let design = design_from_app_vehicle(&synthetic_1()).expect("adapter");
+    // Explicit Classic Rogers/RASAero parity mode matches the frozen TS oracle bit-for-bit.
+    let mut vehicle = synthetic_1();
+    vehicle.design_inputs = Some(VehicleDesignInputs {
+        transonic_boattail_model: Some(TransonicBoattailModel::LegacyOracle),
+        ..VehicleDesignInputs::default()
+    });
+    let design = design_from_app_vehicle(&vehicle).expect("adapter");
+    assert_eq!(design.transonic_boattail_model, TransonicBoattailModel::LegacyOracle);
+    // Default app adapter uses Astraea 1.1 Matrix A RANS-calibrated transonic/boattail model,
+    // which stays bit-for-bit identical to the oracle for all subsonic M <= 0.80.
+    let default_design = design_from_app_vehicle(&synthetic_1()).expect("default adapter");
+    assert_eq!(default_design.transonic_boattail_model, TransonicBoattailModel::RansMatrixA);
     let mut compared = 0;
     for p in fixture["points"].as_array().expect("points") {
         if p["design"].as_u64() != Some(0) {
@@ -115,6 +126,15 @@ fn adapter_design_matches_the_oracle_fixture() {
                 rel(actual, expected) <= 1e-15,
                 "{name} at M{} a{} {}: {actual} vs {expected}",
                 p["mach"], p["alpha"], p["method"]
+            );
+        }
+        if options.mach <= 0.80 {
+            let got_default = evaluate(&default_design, &options).expect("evaluate default");
+            assert_eq!(
+                got_default.cd.to_bits(),
+                got.cd.to_bits(),
+                "default RANS model must match oracle bit-for-bit at M={}",
+                options.mach
             );
         }
         compared += 1;
@@ -220,6 +240,7 @@ fn design_inputs_reach_the_calibrated_design() {
         surface_finish: Some("Polished".to_string()),
         force_turbulent_flow: Some(true),
         nozzle_exit_diameter: Some(0.02),
+        transonic_boattail_model: None,
         components,
     });
 
@@ -253,6 +274,7 @@ fn support_lists_only_absent_vehicle_inputs() {
         surface_finish: Some("Smooth Paint".to_string()),
         force_turbulent_flow: None,
         nozzle_exit_diameter: Some(0.02),
+        transonic_boattail_model: None,
         components: BTreeMap::new(),
     });
     let report = support(&vehicle);

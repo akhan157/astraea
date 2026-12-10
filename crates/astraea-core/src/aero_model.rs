@@ -311,6 +311,7 @@ pub fn design_from_app_vehicle(vehicle: &Vehicle) -> Result<Design, CalibratedEr
         surface_finish: inputs.and_then(|i| i.surface_finish.clone()),
         force_turbulent_flow: inputs.and_then(|i| i.force_turbulent_flow),
         nozzle_exit_diameter: inputs.and_then(|i| i.nozzle_exit_diameter),
+        transonic_boattail_model: inputs.and_then(|i| i.transonic_boattail_model),
         components,
     })
 }

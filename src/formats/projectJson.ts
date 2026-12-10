@@ -36,7 +36,7 @@ import type {
   FinPoint,
   ParachuteDeployRole,
 } from '../core/types';
-import { SURFACE_FINISH_NAMES, AIRFOIL_SECTION_NAMES, INTERNAL_PART_KINDS } from '../core/types';
+import { SURFACE_FINISH_NAMES, AIRFOIL_SECTION_NAMES, INTERNAL_PART_KINDS, TRANSONIC_BOATTAIL_MODELS } from '../core/types';
 import { validateFreeformPoints } from '../aero/finPlanform';
 import { stringifyReportJson } from './reportJson';
 import {
@@ -854,6 +854,13 @@ function validateVehicle(value: unknown): RocketVehicle {
     vehicle.nozzleExitDiameter = requireNonNegative(
       value.nozzleExitDiameter,
       'vehicle.nozzleExitDiameter',
+    );
+  }
+  if (value.transonicBoattailModel !== undefined) {
+    vehicle.transonicBoattailModel = requireOneOf(
+      value.transonicBoattailModel,
+      TRANSONIC_BOATTAIL_MODELS,
+      'vehicle.transonicBoattailModel',
     );
   }
   if (value.nozzleBackPressureThrust !== undefined) {

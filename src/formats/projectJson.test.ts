@@ -444,6 +444,7 @@ describe('projectJson design inputs (surface finish, turbulence, nozzle, hardwar
     surfaceFinish: 'Smooth Paint',
     forceTurbulentFlow: true,
     nozzleExitDiameter: 0.018,
+    transonicBoattailModel: 'classic_oracle',
     components: [
       LEGACY_VEHICLE.components[0],
       {
@@ -497,6 +498,7 @@ describe('projectJson design inputs (surface finish, turbulence, nozzle, hardwar
     expect('surfaceFinish' in doc.vehicle).toBe(false);
     expect('forceTurbulentFlow' in doc.vehicle).toBe(false);
     expect('nozzleExitDiameter' in doc.vehicle).toBe(false);
+    expect('transonicBoattailModel' in doc.vehicle).toBe(false);
     for (const comp of doc.vehicle.components) {
       expect('railGuideDiameter' in comp).toBe(false);
       expect('railGuideHeight' in comp).toBe(false);
@@ -564,6 +566,7 @@ describe('projectJson design inputs (surface finish, turbulence, nozzle, hardwar
   it('rejects a surface finish, airfoil section or turbulence flag outside the defined vocabulary', () => {
     expect(() => readProject(designDoc({ surfaceFinish: 'Matte' }))).toThrow(/surfaceFinish/);
     expect(() => readProject(designDoc({ forceTurbulentFlow: 'yes' }))).toThrow(/forceTurbulentFlow/);
+    expect(() => readProject(designDoc({ transonicBoattailModel: 'magic' }))).toThrow(/transonicBoattailModel/);
     expect(() => readProject(componentDoc('trapezoidfinset', { airfoilSection: 'Wavy' }))).toThrow(
       /airfoilSection/,
     );
