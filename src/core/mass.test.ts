@@ -178,4 +178,33 @@ describe('Mass fidelity: cone centroid, hollowing, and fail-closed geometry (Rou
     const rollup = aggregateVehicleMass(coneVehicle({ shape: 'parabolic' }));
     expect(rollup.components[0].localCG).toBeCloseTo((2 / 3) * 0.2, 12);
   });
+
+  it('accepts zero-mass non-structural overrides without inventing phantom mass while rejecting negative values', () => {
+    const base = coneVehicle({ massOverride: 0.5 });
+    const withZeros: RocketVehicle = {
+      ...base,
+      components: [
+        ...base.components,
+        { id: 'bal', name: 'Zero Ballast', type: 'masscomponent', mass: 0, length: 0.03, axialOffset: 0.05, materialId: 'cardboard' },
+        { id: 'chute', name: 'Zero Chute', type: 'parachute', mass: 0, diameter: 0.6, cd: 1.5, axialOffset: 0.05, materialId: 'cardboard' },
+        { id: 'cord', name: 'Zero Cord', type: 'internal', part: 'shockcord', mass: 0, length: 0.05, axialOffset: 0.05, materialId: 'cardboard' },
+        { id: 'mmt', name: 'Zero MMT', type: 'internal', part: 'innertube', length: 0.1, outerDiameter: 0.03, innerDiameter: 0.028, massOverride: 0, axialOffset: 0.05, materialId: 'cardboard' },
+      ],
+    };
+    const rollup = aggregateVehicleMass(withZeros);
+    expect(rollup.totalMass).toBeCloseTo(0.5, 12);
+    expect(rollup.components.find((c) => c.id === 'bal')?.mass).toBe(0);
+    expect(rollup.components.find((c) => c.id === 'chute')?.mass).toBe(0);
+    expect(rollup.components.find((c) => c.id === 'cord')?.mass).toBe(0);
+    expect(rollup.components.find((c) => c.id === 'mmt')?.mass).toBe(0);
+
+    expect(() => aggregateVehicleMass({
+      ...base,
+      components: [...base.components, { id: 'neg', name: 'Neg', type: 'masscomponent', mass: -0.01, length: 0.03, axialOffset: 0.05, materialId: 'cardboard' }],
+    })).toThrow(/finite and non-negative/);
+    expect(() => aggregateVehicleMass({
+      ...base,
+      components: [...base.components, { id: 'neg-cord', name: 'Neg Cord', type: 'internal', part: 'shockcord', mass: -0.01, length: 0.05, axialOffset: 0.05, materialId: 'cardboard' }],
+    })).toThrow(/finite and non-negative/);
+  });
 });

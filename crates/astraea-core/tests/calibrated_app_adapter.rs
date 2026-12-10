@@ -499,3 +499,153 @@ fn canard_naca1307_downwash_shifts_cp_conservatively_forward_and_increases_drag(
         );
     }
 }
+
+#[test]
+fn small_non_body_tube_freeform_shroud_keeps_calibrated_drag_and_discloses() {
+    // B10 NUSTARS-style 6" rocket with a pair of 19.5 mm freeform camera
+    // housings mounted on the nosecone (before the first body tube).
+    let mut v = Vehicle {
+        measured: Vec::new(),
+        design_inputs: None,
+        components: vec![
+            vc("nose", Component::Nosecone {
+                shape: NoseShape::VonKarman, length: 0.762, base_diameter: 0.1524,
+                wall_thickness: 0.003, is_hollow: true, shape_parameter: None,
+                ogive_radius_ratio: None, mass_override: None, cg_override: None,
+            }),
+            vc("camera-shroud", Component::FreeformFin {
+                fin_count: 2,
+                points: vec![
+                    FinPoint { x: 0.0, y: 0.0 },
+                    FinPoint { x: 0.038, y: 0.0153 },
+                    FinPoint { x: 0.0666, y: 0.0195 },
+                    FinPoint { x: 0.0777, y: 0.0186 },
+                    FinPoint { x: 0.0777, y: 0.0 },
+                ],
+                thickness: 0.0127,
+                cross_section: FinCrossSection::Rounded,
+                axial_offset: Some(0.68),
+                mass_override: Some(0.0),
+                cg_override: None,
+            }),
+            vc("body", Component::BodyTube {
+                length: 1.8, outer_diameter: 0.1524, inner_diameter: Some(0.146),
+                mass_override: None, cg_override: None,
+            }),
+            vc("main-fins", Component::TrapezoidFin {
+                fin_count: 4, root_chord: 0.25, tip_chord: 0.10, span: 0.15,
+                sweep_length: 0.12, thickness: 0.005, cross_section: FinCrossSection::Rounded,
+                axial_offset: Some(1.50), mass_override: None, cg_override: None,
+            }),
+        ],
+    };
+
+    let s = support(&v);
+    assert_eq!(s.status, AeroSupportStatus::Supported, "small shroud must not force legacy fallback: {:?}", s.reasons);
+    assert!(
+        s.assumptions.iter().any(|a| a.contains("camera-shroud") && a.contains("protuberance shroud")),
+        "omitted shroud must be explicitly disclosed: {:?}", s.assumptions
+    );
+    let design = design_from_app_vehicle(&v).unwrap();
+    assert_eq!(design.total_fin_sets(), 1, "only structural 4-fin set enters calibrated fin aero");
+    let pt = evaluate(&design, &EvalOptions {
+        mach: 0.78, alpha_deg: 0.0, method: CpMethod::Barrowman,
+        nozzle_exit_in: None, altitude_ft: Some(0.0), site: None,
+    }).unwrap();
+    assert!(pt.cd_power_off.is_finite() && pt.cd_power_off > 0.1 && pt.cd_power_off < 1.5);
+
+    // Fail-closed preservation: a 3-fin structural set before the body tube MUST still refuse.
+    let mut three_fin_on_nose = v.clone();
+    three_fin_on_nose.components[1] = vc("nose-fins", Component::TrapezoidFin {
+        fin_count: 3, root_chord: 0.08, tip_chord: 0.04, span: 0.019,
+        sweep_length: 0.02, thickness: 0.004, cross_section: FinCrossSection::Rounded,
+        axial_offset: Some(0.68), mass_override: None, cg_override: None,
+    });
+    let refused_3 = support(&three_fin_on_nose);
+    assert_eq!(refused_3.status, AeroSupportStatus::Refused);
+    assert!(refused_3.reasons[0].contains("does not follow a body tube"), "{:?}", refused_3.reasons);
+
+    // Fail-closed preservation: a large 2-fin surface on the body tube MUST still refuse.
+    v.components.remove(1);
+    v.components.push(vc("large-two-fin", Component::TrapezoidFin {
+        fin_count: 2, root_chord: 0.20, tip_chord: 0.10, span: 0.09,
+        sweep_length: 0.05, thickness: 0.004, cross_section: FinCrossSection::Rounded,
+        axial_offset: Some(0.50), mass_override: None, cg_override: None,
+    }));
+    let refused_2 = support(&v);
+    assert_eq!(refused_2.status, AeroSupportStatus::Refused);
+    assert!(refused_2.reasons[0].contains("finCount"), "{:?}", refused_2.reasons);
+}
+
+#[test]
+fn sub_cm_and_flat_step_transitions_smooth_into_body_run_and_keep_boattail() {
+    // B14 EPFL Wildhorn-style airframe with three 2-5 mm radial step rings
+    // plus a 69 mm terminal boattail and a flat 0-delta transition.
+    let wildhorn = Vehicle {
+        measured: Vec::new(),
+        design_inputs: None,
+        components: vec![
+            vc("nose", Component::Nosecone {
+                shape: NoseShape::VonKarman, length: 0.53, base_diameter: 0.1016,
+                wall_thickness: 0.003, is_hollow: true, shape_parameter: None,
+                ogive_radius_ratio: None, mass_override: None, cg_override: None,
+            }),
+            vc("upper-bt", Component::BodyTube {
+                length: 1.13, outer_diameter: 0.1016, inner_diameter: Some(0.096),
+                mass_override: None, cg_override: None,
+            }),
+            vc("step-1", Component::Transition {
+                length: 0.002, fore_diameter: 0.1016, aft_diameter: 0.1050,
+                wall_thickness: 0.002, is_hollow: true, mass_override: None, cg_override: None,
+            }),
+            vc("mid-bt", Component::BodyTube {
+                length: 0.15, outer_diameter: 0.1050, inner_diameter: Some(0.100),
+                mass_override: None, cg_override: None,
+            }),
+            vc("flat-ring", Component::Transition {
+                length: 0.015, fore_diameter: 0.1016, aft_diameter: 0.1016,
+                wall_thickness: 0.002, is_hollow: true, mass_override: None, cg_override: None,
+            }),
+            vc("step-2", Component::Transition {
+                length: 0.002, fore_diameter: 0.1050, aft_diameter: 0.1020,
+                wall_thickness: 0.002, is_hollow: true, mass_override: None, cg_override: None,
+            }),
+            vc("step-3", Component::Transition {
+                length: 0.005, fore_diameter: 0.1020, aft_diameter: 0.1050,
+                wall_thickness: 0.002, is_hollow: true, mass_override: None, cg_override: None,
+            }),
+            vc("booster-bt", Component::BodyTube {
+                length: 1.255, outer_diameter: 0.1050, inner_diameter: Some(0.100),
+                mass_override: None, cg_override: None,
+            }),
+            vc("fins", Component::TrapezoidFin {
+                fin_count: 4, root_chord: 0.26, tip_chord: 0.08, span: 0.11,
+                sweep_length: 0.14, thickness: 0.004, cross_section: FinCrossSection::DoubleWedge,
+                axial_offset: Some(0.95), mass_override: None, cg_override: None,
+            }),
+            vc("boattail", Component::Transition {
+                length: 0.069, fore_diameter: 0.1050, aft_diameter: 0.0920,
+                wall_thickness: 0.003, is_hollow: true, mass_override: None, cg_override: None,
+            }),
+        ],
+    };
+
+    let s = support(&wildhorn);
+    assert_eq!(s.status, AeroSupportStatus::Supported, "sub-cm steps must stay calibrated: {:?}", s.reasons);
+    assert!(s.assumptions.iter().any(|a| a.contains("step-1") && a.contains("smoothed")), "{:?}", s.assumptions);
+    assert!(s.assumptions.iter().any(|a| a.contains("flat-ring") && a.contains("smoothed")), "{:?}", s.assumptions);
+
+    let design = design_from_app_vehicle(&wildhorn).unwrap();
+    // Nose + merged body (with all 4 step/flat rings absorbed) + real 69 mm boattail.
+    assert_eq!(design.chain.len(), 3, "expected Nose + Body + Boattail chain");
+    let expected_len_in = (0.53 + 1.13 + 0.002 + 0.15 + 0.015 + 0.002 + 0.005 + 1.255 + 0.069) / 0.0254;
+    assert!((design.sustainer_length - expected_len_in).abs() < 1e-9);
+
+    for mach in [0.4, 1.44] {
+        let pt = evaluate(&design, &EvalOptions {
+            mach, alpha_deg: 0.0, method: CpMethod::Barrowman,
+            nozzle_exit_in: Some(0.062 / 0.0254), altitude_ft: Some(500.0), site: None,
+        }).unwrap();
+        assert!(pt.cd_power_off.is_finite() && pt.cd_power_off > 0.1 && pt.cd_power_off < 2.0, "M={mach} cd={}", pt.cd_power_off);
+    }
+}

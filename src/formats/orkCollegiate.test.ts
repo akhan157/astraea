@@ -302,3 +302,156 @@ describe('fin root fillets and cant handling (1.0 adoption)', () => {
     await expect(parseOrkFileWithReport(await orkBytes(cantFreeformXml))).rejects.toThrow(/is canted; import refused/);
   });
 });
+
+describe('Astraea 1.1 collegiate .ork import & calibrated-adapter hardening (B7-B14 Finding #5)', () => {
+  const wrapDoc = (body: string) =>
+    `<?xml version="1.0" encoding="utf-8"?><openrocket version="1.9"><rocket><name>Hardening</name><subcomponents><stage><name>Sustainer</name><subcomponents>${body}</subcomponents></stage></subcomponents></rocket></openrocket>`;
+  const SIM_OPTS = {
+    railLength: 3.0, railElevationDeg: 85, railAzimuthDeg: 0,
+    windSpeedSurface: 0, windAzimuthDeg: 0, finCantAngleDeg: 0, mainDeployAltitudeAGL: 200,
+  };
+
+  it('imports zero-mass overrides on masscomponent, parachute, internal annular parts, and shockcord without phantom mass', async () => {
+    const xml = wrapDoc(`
+      <nosecone><name>Nose</name><shape>ogive</shape><length>0.3</length><aftradius>0.05</aftradius><thickness>0.002</thickness><overridemass>0.5</overridemass></nosecone>
+      <bodytube><name>Tube</name><length>1.0</length><radius>0.05</radius><thickness>0.002</thickness><overridemass>1.5</overridemass><subcomponents>
+        <masscomponent><name>Zero Ballast</name><axialoffset method="top">0.1</axialoffset><mass>0.0</mass><length>0.03</length></masscomponent>
+        <parachute><name>Airframe Drag</name><axialoffset method="top">0.2</axialoffset><diameter>0.4</diameter><cd>1.5</cd><overridemass>0.0</overridemass><deployevent>apogee</deployevent></parachute>
+        <shockcord><name>Weighed Cord</name><axialoffset method="top">0.25</axialoffset><cordlength>4.0</cordlength><overridemass>0.0</overridemass></shockcord>
+        <bulkhead><name>Weighed Bulkhead</name><axialoffset method="top">0.3</axialoffset><outerradius>auto</outerradius><length>0.01</length><overridemass>0.0</overridemass></bulkhead>
+        <innertube><name>Motor Tube</name><axialoffset method="bottom">0.0</axialoffset><outerradius>0.029</outerradius><thickness>0.0015</thickness><length>0.4</length><overridemass>0.0</overridemass><motormount/></innertube>
+        <trapezoidfinset><name>Fins</name><fincount>4</fincount><rootchord>0.15</rootchord><tipchord>0.06</tipchord><height>0.10</height><sweeplength>0.05</sweeplength><thickness>0.003</thickness><overridemass>0.2</overridemass></trapezoidfinset>
+      </subcomponents></bodytube>
+    `);
+    const { vehicle } = await parseOrkFileWithReport(await orkBytes(xml));
+    const tsRollup = aggregateVehicleMass(vehicle);
+    const rsRollup = await aggregateMassOf(vehicle);
+    expect(tsRollup.totalMass).toBeCloseTo(2.2, 9);
+    expect(rsRollup.totalMass).toBeCloseTo(2.2, 9);
+    expect(rsRollup.components.find((c) => c.id === internal(vehicle, 'Motor Tube').id)?.mass).toBe(0);
+    // Project JSON round-trip preserves zero-mass shockcord and overrides.
+    const reloaded = readProject(writeProject(createProjectEnvelope({ vehicle })));
+    expect(aggregateVehicleMass(reloaded.vehicle).totalMass).toBeCloseTo(2.2, 9);
+    // Still fails closed when shockcord has no override and no usable material density.
+    const badCord = xml.replace('<overridemass>0.0</overridemass></shockcord>', '</shockcord>');
+    await expect(parseOrkFileWithReport(await orkBytes(badCord))).rejects.toThrow(/has no usable mass/);
+  });
+
+  it('resolves multiple altitude-deployed and multiple apogee-deployed parachutes without role clash and discloses them', async () => {
+    const { recoveryChutes } = await import('../sim/parachuteRoles');
+    const xml = wrapDoc(`
+      <nosecone><name>Nose</name><shape>ogive</shape><length>0.3</length><aftradius>0.05</aftradius><thickness>0.002</thickness></nosecone>
+      <bodytube><name>Tube</name><length>1.0</length><radius>0.05</radius><thickness>0.002</thickness><subcomponents>
+        <parachute><name>Payload Chute</name><diameter>0.61</diameter><cd>1.55</cd><overridemass>0.09</overridemass><deployevent>altitude</deployevent><deployaltitude>200</deployaltitude></parachute>
+        <parachute><name>Main Chute</name><diameter>1.22</diameter><cd>1.55</cd><overridemass>0.23</overridemass><deployevent>altitude</deployevent><deployaltitude>200</deployaltitude></parachute>
+        <parachute><name>Airframe Drag</name><diameter>0.43</diameter><cd>0.8</cd><overridemass>0.0</overridemass><deployevent>apogee</deployevent></parachute>
+        <parachute><name>Drogue Chute</name><diameter>0.46</diameter><cd>1.55</cd><overridemass>0.05</overridemass><deployevent>apogee</deployevent></parachute>
+        <trapezoidfinset><name>Fins</name><fincount>4</fincount><rootchord>0.15</rootchord><tipchord>0.06</tipchord><height>0.10</height><sweeplength>0.05</sweeplength><thickness>0.003</thickness></trapezoidfinset>
+      </subcomponents></bodytube>
+    `);
+    const { vehicle, losses } = await parseOrkFileWithReport(await orkBytes(xml));
+    const chutes = recoveryChutes(vehicle.components);
+    expect(chutes.main?.name).toBe('Main Chute');
+    expect(chutes.drogue?.name).toBe('Drogue Chute');
+    // Secondary chutes remain in the vehicle for mass preservation.
+    expect(vehicle.components.filter((c) => c.type === 'parachute')).toHaveLength(4);
+    expect(losses.defaulted.join(' ')).toMatch(/Multiple altitude-deployed parachutes.*Main Chute.*Payload Chute/);
+    expect(losses.defaulted.join(' ')).toMatch(/Multiple apogee-deployed parachutes.*Drogue Chute.*Airframe Drag/);
+
+    // When no apogee chute exists and two altitude chutes deploy at distinct altitudes,
+    // promote the higher-altitude chute to drogue and keep the largest as main.
+    const twoAltXml = wrapDoc(`
+      <nosecone><name>Nose</name><shape>ogive</shape><length>0.3</length><aftradius>0.05</aftradius><thickness>0.002</thickness></nosecone>
+      <bodytube><name>Tube</name><length>1.0</length><radius>0.05</radius><thickness>0.002</thickness><subcomponents>
+        <parachute><name>High Chute</name><diameter>0.5</diameter><cd>1.5</cd><overridemass>0.05</overridemass><deployevent>altitude</deployevent><deployaltitude>500</deployaltitude></parachute>
+        <parachute><name>Low Main</name><diameter>1.4</diameter><cd>1.5</cd><overridemass>0.2</overridemass><deployevent>altitude</deployevent><deployaltitude>200</deployaltitude></parachute>
+      </subcomponents></bodytube>
+    `);
+    const twoAlt = await parseOrkFileWithReport(await orkBytes(twoAltXml));
+    const resolvedTwo = recoveryChutes(twoAlt.vehicle.components);
+    expect(resolvedTwo.drogue?.name).toBe('High Chute');
+    expect(resolvedTwo.main?.name).toBe('Low Main');
+  });
+
+  it('collapses <parallelstage> side assemblies with closed rear cones into mass+CG and keeps finite closed-cone CP', async () => {
+    const { stabilityOf, simulateFlight } = await import('../tauri/bridge');
+    const { computeTransitionAero } = await import('../aero/barrowman');
+    // Direct closed rear cone (aftDiameter === 0) has finite Barrowman CP at L/3.
+    const coneAero = computeTransitionAero(
+      { id: 'c', name: 'Closed Cone', type: 'transition', length: 0.10795, foreDiameter: 0.03556, aftDiameter: 0, wallThickness: 0.002, isHollow: true, materialId: 'cardboard' },
+      1.0,
+      0.161,
+    );
+    expect(Number.isFinite(coneAero.cp)).toBe(true);
+    expect(coneAero.cp).toBeCloseTo(1.0 + 0.10795 / 3, 9);
+
+    const xml = wrapDoc(`
+      <nosecone><name>Nose</name><shape>ogive</shape><length>0.3</length><aftradius>0.08</aftradius><thickness>0.003</thickness><overridemass>0.4</overridemass></nosecone>
+      <bodytube><name>Booster</name><length>1.2</length><radius>0.08</radius><thickness>0.003</thickness><overridemass>1.6</overridemass><subcomponents>
+        <parallelstage>
+          <name>External Housings</name>
+          <instancecount>2</instancecount>
+          <axialoffset method="bottom">-0.025</axialoffset>
+          <subcomponents>
+            <nosecone><name>Pod Nose</name><shape>ogive</shape><length>0.06</length><aftradius>0.018</aftradius><thickness>0.002</thickness><overridemass>0.02</overridemass></nosecone>
+            <bodytube><name>Pod Body</name><length>0.10</length><radius>auto</radius><thickness>0.002</thickness><overridemass>0.03</overridemass><subcomponents>
+              <masscomponent><name>GPS</name><axialoffset method="top">0.02</axialoffset><mass>0.06</mass><length>0.02</length></masscomponent>
+            </subcomponents></bodytube>
+            <transition><name>Pod Cone</name><length>0.10</length><foreradius>auto</foreradius><aftradius>0.0</aftradius><thickness>0.002</thickness><overridemass>0.01</overridemass></transition>
+          </subcomponents>
+        </parallelstage>
+        <trapezoidfinset><name>Fins</name><fincount>4</fincount><rootchord>0.22</rootchord><tipchord>0.09</tipchord><height>0.13</height><sweeplength>0.08</sweeplength><thickness>0.004</thickness><overridemass>0.3</overridemass></trapezoidfinset>
+      </subcomponents></bodytube>
+    `);
+    const { vehicle, losses } = await parseOrkFileWithReport(await orkBytes(xml));
+    expect(losses.sideAssemblies).toContain('External Housings');
+    expect(losses.defaulted.join(' ')).toMatch(/Parallel stage “External Housings” \(2× side assembly, 240\.0 g total\)/);
+    // Main airframe keeps single nosecone and exact 1.50 m length (side pod not spliced into main axis).
+    expect(vehicle.components.filter((c) => c.type === 'nosecone')).toHaveLength(1);
+    const mass = await aggregateMassOf(vehicle);
+    expect(mass.totalLength).toBeCloseTo(1.5, 6);
+    expect(mass.totalMass).toBeCloseTo(0.4 + 1.6 + 0.3 + 2 * (0.02 + 0.03 + 0.06 + 0.01), 6);
+    const stab = await stabilityOf(vehicle);
+    expect(Number.isFinite(stab.cp)).toBe(true);
+    const flight = await simulateFlight(vehicle, CERTIFIED_MOTORS.aerotech_k550w, SIM_OPTS);
+    expect(flight.apogeeAltitude).toBeGreaterThan(50);
+  });
+
+  it('closes unclosed freeform camera shrouds and keeps calibrated drag on both B10 shrouds and B14 sub-cm step rings', async () => {
+    const { simulateFlight } = await import('../tauri/bridge');
+    const b10Xml = wrapDoc(`
+      <nosecone><name>Nose</name><shape>haack</shape><shapeparameter>0</shapeparameter><length>0.6</length><aftradius>0.0762</aftradius><thickness>0.003</thickness><overridemass>0.8</overridemass><subcomponents>
+        <freeformfinset><name>Camera Housing</name><fincount>2</fincount><thickness>0.0127</thickness><crosssection>rounded</crosssection><overridemass>0.0</overridemass><axialoffset method="bottom">0</axialoffset>
+          <finpoints><point x="0.0" y="0.0"/><point x="0.04" y="0.015"/><point x="0.066" y="0.0195"/><point x="0.0777" y="0.0186"/><point x="0.0777" y="0.00299"/></finpoints>
+        </freeformfinset>
+      </subcomponents></nosecone>
+      <bodytube><name>Airframe</name><length>1.5</length><radius>0.0762</radius><thickness>0.003</thickness><overridemass>2.5</overridemass><subcomponents>
+        <trapezoidfinset><name>Main Fins</name><fincount>4</fincount><rootchord>0.24</rootchord><tipchord>0.10</tipchord><height>0.14</height><sweeplength>0.10</sweeplength><thickness>0.004</thickness><overridemass>0.4</overridemass></trapezoidfinset>
+      </subcomponents></bodytube>
+    `);
+    const b10 = await parseOrkFileWithReport(await orkBytes(b10Xml));
+    expect(b10.losses.defaulted.join(' ')).toMatch(/Camera Housing.*ended 3\.0 mm above the body root; closed vertically to y = 0/);
+    const b10Flight = await simulateFlight(b10.vehicle, CERTIFIED_MOTORS.aerotech_k550w, SIM_OPTS);
+    const b10Drag = (b10Flight as unknown as { runManifest?: { axialDrag?: string } }).runManifest?.axialDrag ?? '';
+    expect(b10Drag).toMatch(/calibrated build-up axial drag/);
+    expect(b10Drag).toMatch(/small protuberance shroud/);
+
+    const b14Xml = wrapDoc(`
+      <nosecone><name>Nose</name><shape>haack</shape><shapeparameter>0</shapeparameter><length>0.45</length><aftradius>0.0508</aftradius><thickness>0.003</thickness><overridemass>0.6</overridemass></nosecone>
+      <bodytube><name>Upper</name><length>0.8</length><radius>0.0508</radius><thickness>0.003</thickness><overridemass>1.0</overridemass></bodytube>
+      <transition><name>Step 1</name><length>0.002</length><foreradius>auto</foreradius><aftradius>0.0525</aftradius><thickness>0.002</thickness></transition>
+      <bodytube><name>Mid</name><length>0.15</length><radius>auto</radius><thickness>0.003</thickness><overridemass>0.2</overridemass></bodytube>
+      <transition><name>Step 2</name><length>0.002</length><foreradius>auto</foreradius><aftradius>0.0510</aftradius><thickness>0.002</thickness></transition>
+      <transition><name>Step 3</name><length>0.005</length><foreradius>auto</foreradius><aftradius>0.0525</aftradius><thickness>0.002</thickness></transition>
+      <bodytube><name>Booster</name><length>0.9</length><radius>auto</radius><thickness>0.003</thickness><overridemass>1.2</overridemass><subcomponents>
+        <trapezoidfinset><name>Main Fins</name><fincount>4</fincount><rootchord>0.20</rootchord><tipchord>0.07</tipchord><height>0.10</height><sweeplength>0.10</sweeplength><thickness>0.004</thickness><overridemass>0.3</overridemass></trapezoidfinset>
+      </subcomponents></bodytube>
+      <transition><name>Boattail</name><length>0.069</length><foreradius>auto</foreradius><aftradius>0.046</aftradius><thickness>0.003</thickness><overridemass>0.15</overridemass></transition>
+    `);
+    const b14 = await parseOrkFileWithReport(await orkBytes(b14Xml));
+    const b14Flight = await simulateFlight(b14.vehicle, CERTIFIED_MOTORS.aerotech_k550w, SIM_OPTS);
+    const b14Drag = (b14Flight as unknown as { runManifest?: { axialDrag?: string } }).runManifest?.axialDrag ?? '';
+    expect(b14Drag).toMatch(/calibrated build-up axial drag/);
+    expect(b14Drag).toMatch(/sub-cm\/flat step transition/);
+  });
+});

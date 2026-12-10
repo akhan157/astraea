@@ -84,6 +84,63 @@ function checkCurve(points: ThrustPoint[], Err: ErrorCtor): void {
 }
 
 /**
+ * Resolves duplicate timestamps (t[i] === t[i-1]) that occur in real certified
+ * ThrustCurve .rse/.eng files (e.g. CTI K1620 with two samples at t = 0.08 s):
+ * consecutive identical (time, value) rows are collapsed, and distinct-value
+ * duplicate timestamps are nudged forward by at most 0.1 ms within the open
+ * interval to the next sample. Strictly decreasing timestamps (t[i] < t[i-1])
+ * are left untouched so downstream monotonic validation still rejects them.
+ */
+function resolveDuplicateTimestamps<T extends { time: number }>(
+  points: T[],
+  samePayload: (a: T, b: T) => boolean,
+): T[] {
+  if (points.length < 2) return points;
+  const out: T[] = [];
+  let i = 0;
+  while (i < points.length) {
+    const t = points[i].time;
+    let j = i + 1;
+    while (j < points.length && Number.isFinite(t) && points[j].time === t) {
+      j++;
+    }
+    if (j === i + 1) {
+      out.push(points[i]);
+      i = j;
+      continue;
+    }
+    // Collapse exact consecutive duplicates at the same timestamp.
+    const unique: T[] = [points[i]];
+    for (let k = i + 1; k < j; k++) {
+      if (!samePayload(unique[unique.length - 1], points[k])) {
+        unique.push(points[k]);
+      }
+    }
+    if (unique.length === 1) {
+      out.push(unique[0]);
+      i = j;
+      continue;
+    }
+    const nextTime = j < points.length ? points[j].time : undefined;
+    // If the following sample goes backwards in time, leave untouched so
+    // checkCurve fails closed on non-monotonic input.
+    if (nextTime !== undefined && !(nextTime > t)) {
+      for (const p of unique) out.push(p);
+      i = j;
+      continue;
+    }
+    const dt = nextTime !== undefined
+      ? Math.min(1e-4, (nextTime - t) / (unique.length + 1))
+      : 1e-4;
+    for (let k = 0; k < unique.length; k++) {
+      out.push(k === 0 ? unique[k] : { ...unique[k], time: t + k * dt });
+    }
+    i = j;
+  }
+  return out;
+}
+
+/**
  * Builds the final MotorSpec from file-extracted parts. All impulse metrics
  * come from the curve: the trapezoidal integral (the same law depletion uses)
  * for totalImpulse, integral/burnTime for avgThrust, curve peak for maxThrust,
@@ -125,6 +182,10 @@ function buildMotorSpec(parts: MotorParts, Err: ErrorCtor): MotorSpec {
       points[points.length - 1] = { time: last.time + 1e-4, thrust: 0 };
     }
   }
+  // Certified ThrustCurve .rse/.eng files (e.g. CTI K1620-Vmax) also carry
+  // occasional duplicate interior timestamps; deduplicate/nudge cleanly while
+  // still rejecting genuinely out-of-order (decreasing) timestamps below.
+  points = resolveDuplicateTimestamps(points, (a, b) => a.thrust === b.thrust);
   checkCurve(points, Err);
 
   const motor: MotorSpec = {
@@ -411,7 +472,8 @@ function parseRseEngineDatabase(text: string): MotorSpec | null {
   if ((type === 'hybrid' || type === 'liquid') && samples.every((x) => x.m !== undefined && x.cg !== undefined)) {
     const dry = motor.dryMass;
     const lengthM = len! / 1000;
-    const table = samples.map((x) => ({ time: x.t!, massKg: dry + Math.max(0, x.m!) / 1000, cgFromAftM: Math.min(lengthM, Math.max(0, lengthM - x.cg! / 1000)) }));
+    let table = samples.map((x) => ({ time: x.t!, massKg: dry + Math.max(0, x.m!) / 1000, cgFromAftM: Math.min(lengthM, Math.max(0, lengthM - x.cg! / 1000)) }));
+    table = resolveDuplicateTimestamps(table, (a, b) => a.massKg === b.massKg && a.cgFromAftM === b.cgFromAftM);
     if (table[0].time > 0) table.unshift({ ...table[0], time: 0 });
     // Pin the ends to the record's own loaded and dry masses (the file's first/last m).
     table[0] = { ...table[0], massKg: motor.totalMass };

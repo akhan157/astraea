@@ -664,10 +664,13 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
   const rocketCg = rocketNode.overridecg !== undefined ? parseNum(rocketNode.overridecg) : undefined;
   const components: RocketComponent[] = [];
   const finishCounts = new Map<string, number>();
+  let inParallelStage = false;
   const recordFinish = (sub: Record<string, unknown>): void => {
+    if (inParallelStage) return;
     const mapped = mapOrkFinish(typeof sub.finish === 'string' ? sub.finish : undefined);
     if (mapped) finishCounts.set(mapped, (finishCounts.get(mapped) ?? 0) + 1);
   };
+  const parsedChutes: Array<{ chute: ParachuteComponent; deployEvent: string; deployAltitude: number }> = [];
   const pushFinTabMass = (
     sub: Record<string, unknown>,
     fins: { id: string; name: string; finCount: number; thickness: number; axialOffset: number; materialId: string },
@@ -964,6 +967,18 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         const finName = name || 'Freeform Fins';
         checkFinCantAndFillets(sub, finName);
         const points = parseFinPoints(sub.finpoints, name);
+        // OpenRocket allows freeform fins mounted on curved noses/transitions to
+        // end slightly above y = 0 and implicitly closes the outline vertically
+        // back to the body root. Close such outlines explicitly and disclose it.
+        if (points.length >= 2 && points[0].x === 0 && points[0].y === 0) {
+          const lastPt = points[points.length - 1];
+          if (lastPt.x > 0 && lastPt.y > 0) {
+            points.push({ x: lastPt.x, y: 0 });
+            losses.defaulted.push(
+              `Freeform fin set “${finName}” ended ${(lastPt.y * 1000).toFixed(1)} mm above the body root; closed vertically to y = 0.`,
+            );
+          }
+        }
         let rootChord: number;
         try {
           rootChord = analyzeFreeformPlanform(points).rootChord;
@@ -1052,16 +1067,12 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           axialOffset: seatOffset(sub, parentBodyTube, parseNum(sub.length, 0.05), name, 'Parachute', 0.05, losses),
           materialId: resolveMaterialId(sub, 'cardboard'),
         };
-        // OpenRocket's deploy event decides the role (coverage-10pct R13): without
-        // it the list-order rule made the first chute the drogue even when the
-        // file deploys it at a set altitude (a main).
+        // OpenRocket's deploy event decides the role (coverage-10pct R13); role
+        // assignment is resolved after traversal so multiple altitude- or
+        // apogee-deployed parachutes do not collide in recoveryChutes.
         const deployEvent = String(sub.deployevent ?? '').trim().toLowerCase();
-        if (deployEvent === 'apogee') parachute.deployRole = 'drogue';
-        else if (deployEvent === 'altitude') {
-          parachute.deployRole = 'main';
-          const alt = parseNum(sub.deployaltitude, NaN);
-          if (Number.isFinite(alt)) losses.defaulted.push(`Parachute “${parachute.name}” deploys at ${alt} m in the file; Astraea opens the main at the flight's main-deployment altitude setting.`);
-        }
+        const deployAltitude = deployEvent === 'altitude' ? parseNum(sub.deployaltitude, NaN) : NaN;
+        parsedChutes.push({ chute: parachute, deployEvent, deployAltitude });
         components.push(parachute); stageOf[parachute.id] = Math.max(0, currentStage);
       } else if (key === 'masscomponent') {
         const mass = parseNum(sub.overridemass ?? sub.mass, 0.015);
@@ -1113,10 +1124,13 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         };
         if (part === 'shockcord' || part === 'streamer') {
           // Line (kg/m) or surface (kg/m²) density from the file, times cord length or strip area.
+          // An explicit <overridemass>0.0</overridemass> (mass accounted for in a parent assembly)
+          // is valid; missing density/size without an override still fails closed.
           const density = fileDensity(sub);
           const size = part === 'shockcord' ? parseNum(sub.cordlength, Number.NaN) : parseNum(sub.striplength, Number.NaN) * parseNum(sub.stripwidth, Number.NaN);
-          const m = sub.overridemass !== undefined ? parseNum(sub.overridemass) : (density !== undefined && Number.isFinite(size) ? density * size : Number.NaN);
-          if (!(m > 0)) {
+          const hasOverride = sub.overridemass !== undefined;
+          const m = hasOverride ? parseNum(sub.overridemass, Number.NaN) : (density !== undefined && Number.isFinite(size) ? density * size : Number.NaN);
+          if (hasOverride ? !(Number.isFinite(m) && m >= 0) : !(m > 0)) {
             throw new InvalidOrkFileError(`${INTERNAL_PART_LABELS[part]} '${name}' has no usable mass (needs a material density and ${part === 'shockcord' ? 'cord length' : 'strip size'}); import refused rather than dropping its mass.`);
           }
           internal.mass = m;
@@ -1166,9 +1180,115 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
       }
 
       // Subcomponents under stages, etc.
+      let parallelCollapsed = false;
       if (!childrenDone && sub.subcomponents && typeof sub.subcomponents === 'object') {
-        if (key === 'podset' || key === 'parallelstage') {
-          // A side assembly does not advance the main airframe's stations.
+        if (key === 'parallelstage') {
+          // A parallel stage (side booster / external housing) is NOT part of the
+          // main axial airframe chain. Traverse its subcomponents in isolation to
+          // keep auto-radii in sync and extract its exact mass & CG, then fold it
+          // onto the host body tube as a disclosed mass component instead of
+          // splicing side nosecones/rear cones into the main body chain.
+          const savedX = chainX, savedHost = hostFront;
+          const savedCompLen = components.length;
+          const savedGroupsLen = groupOverrides.length;
+          const savedChutesLen = parsedChutes.length;
+          const savedPendingShoulder = pendingShoulder;
+          const savedInParallel = inParallelStage;
+          inParallelStage = true;
+          pendingShoulder = undefined;
+          try {
+            traverseSubcomponents(sub.subcomponents, undefined);
+          } finally {
+            inParallelStage = savedInParallel;
+            chainX = savedX;
+            hostFront = savedHost;
+            pendingShoulder = savedPendingShoulder;
+          }
+          const podComponents = components.splice(savedCompLen);
+          const podGroups = groupOverrides.splice(savedGroupsLen);
+          parsedChutes.splice(savedChutesLen);
+          const instanceCount = Math.max(1, Math.round(parseNum(sub.instancecount, 1)));
+          let unitMass = 0;
+          let podLength = 0;
+          let unitCg = 0;
+          if (podComponents.length > 0) {
+            const podMeasured: MeasuredMassGroup[] = [];
+            for (const g of podGroups) {
+              if (g.massKg === undefined && g.cgM === undefined) continue;
+              if (!g.wholeVehicle && g.ids.length === 0) continue;
+              podMeasured.push({
+                name: g.name,
+                ...(g.wholeVehicle ? {} : { componentIds: g.ids }),
+                ...(g.massKg !== undefined ? { massKg: g.massKg } : {}),
+                ...(g.cgM !== undefined ? { cgFromFrontM: g.cgM } : {}),
+                source: 'openrocket',
+              });
+            }
+            try {
+              const podRollup = aggregateVehicleMass({
+                id: 'ork-parallelstage',
+                name,
+                version: '1.0',
+                author: '',
+                components: podComponents,
+                ...(podMeasured.length > 0 ? { measuredMass: podMeasured } : {}),
+              });
+              unitMass = podRollup.totalMass;
+              podLength = podRollup.totalLength;
+              unitCg = podRollup.cg;
+            } catch {
+              // All-zero-mass pod assembly: sum axial lengths directly and keep 0 mass.
+              for (const pc of podComponents) {
+                if (pc.type === 'nosecone' || pc.type === 'bodytube' || pc.type === 'transition') {
+                  podLength += pc.length;
+                }
+              }
+              unitMass = 0;
+              unitCg = podLength / 2;
+            }
+          }
+          if (groupMass !== undefined && Number.isFinite(groupMass) && groupMass >= 0) {
+            unitMass = groupMass;
+          }
+          if (groupCg !== undefined && Number.isFinite(groupCg)) {
+            unitCg = groupCg;
+          }
+          const totalMass = instanceCount * unitMass;
+          const effPodLength = Math.max(0.01, podLength);
+          let seatStart = 0;
+          if (parentBodyTube) {
+            seatStart = seatOffset(sub, parentBodyTube, effPodLength, name, 'Parallel stage', 0, losses);
+          } else {
+            const rawOff = sub.axialoffset ?? sub.position;
+            if (rawOff !== undefined) {
+              const rec = rawOff !== null && typeof rawOff === 'object' ? (rawOff as Record<string, unknown>) : undefined;
+              const val = parseNum(rec ? rec['#text'] : rawOff, 0);
+              const method = String(rec?.['@_method'] ?? rec?.['@_type'] ?? 'top').toLowerCase();
+              if (method === 'top' || method === 'absolute') seatStart = Math.max(0, val);
+              else seatStart = Math.max(0, chainX - effPodLength + val);
+            }
+          }
+          if (podComponents.length > 0 || groupMass !== undefined) {
+            const massLen = Math.min(0.02, effPodLength);
+            const cgOffset = Math.max(0, seatStart + unitCg - massLen / 2);
+            const massComp: MassComponent = {
+              id,
+              name: instanceCount > 1 ? `${name} (×${instanceCount} parallel stage)` : `${name} (parallel stage)`,
+              type: 'masscomponent',
+              mass: totalMass,
+              length: massLen,
+              axialOffset: cgOffset,
+              materialId: 'cardboard',
+            };
+            components.push(massComp);
+            stageOf[massComp.id] = Math.max(0, currentStage);
+          }
+          losses.defaulted.push(
+            `Parallel stage “${name}” (${instanceCount}× side assembly, ${(totalMass * 1000).toFixed(1)} g total): mass and CG preserved at its axial seat; side-mounted external aerodynamics are not modelled.`,
+          );
+          parallelCollapsed = true;
+        } else if (key === 'podset') {
+          // A side pod does not advance the main airframe's stations.
           const savedX = chainX, savedHost = hostFront;
           traverseSubcomponents(sub.subcomponents, undefined);
           chainX = savedX; hostFront = savedHost;
@@ -1177,11 +1297,13 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         }
       }
 
-      if (ownCg !== undefined && components.length > groupStart && !isAssembly) {
-        components[groupStart] = { ...components[groupStart], cgOverride: ownCg } as RocketComponent;
-      }
-      if (groupMass !== undefined || groupCg !== undefined) {
-        groupOverrides.push({ name, ids: components.slice(groupStart).map((c) => c.id), massKg: groupMass, cgM: groupCg });
+      if (!parallelCollapsed) {
+        if (ownCg !== undefined && components.length > groupStart && !isAssembly) {
+          components[groupStart] = { ...components[groupStart], cgOverride: ownCg } as RocketComponent;
+        }
+        if (groupMass !== undefined || groupCg !== undefined) {
+          groupOverrides.push({ name, ids: components.slice(groupStart).map((c) => c.id), massKg: groupMass, cgM: groupCg });
+        }
       }
     }
   }
@@ -1190,6 +1312,78 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
   // Start traversal from stage or rocket root
   if (rocketParts) {
     traverseSubcomponents(rocketParts);
+  }
+
+  // Resolve OpenRocket parachute deploy events onto Astraea's single drogue +
+  // single main slots cleanly, with explicit disclosure when multiple chutes
+  // share an altitude or apogee deployment event (e.g. main + payload chutes).
+  {
+    const dragArea = (p: ParachuteComponent) => p.cd * Math.PI * (p.diameter / 2) ** 2;
+    const apogeeChutes = parsedChutes.filter((e) => e.deployEvent === 'apogee');
+    const altitudeChutes = parsedChutes.filter((e) => e.deployEvent === 'altitude');
+
+    if (apogeeChutes.length === 1) {
+      apogeeChutes[0].chute.deployRole = 'drogue';
+    } else if (apogeeChutes.length > 1) {
+      const ranked = [...apogeeChutes].sort((a, b) => {
+        const diff = dragArea(b.chute) - dragArea(a.chute);
+        if (Math.abs(diff) > 1e-12) return diff;
+        return b.chute.mass - a.chute.mass;
+      });
+      const primary = ranked[0];
+      primary.chute.deployRole = 'drogue';
+      const allNames = apogeeChutes.map((e) => `“${e.chute.name}”`).join(', ');
+      const otherNames = ranked.slice(1).map((e) => `“${e.chute.name}”`).join(', ');
+      losses.defaulted.push(
+        `Multiple apogee-deployed parachutes in the file (${allNames}); “${primary.chute.name}” (largest drag area) is assigned as the drogue parachute and ${otherNames} kept for mass only.`,
+      );
+    }
+
+    if (altitudeChutes.length === 1) {
+      const only = altitudeChutes[0];
+      only.chute.deployRole = 'main';
+      if (Number.isFinite(only.deployAltitude)) {
+        losses.defaulted.push(
+          `Parachute “${only.chute.name}” deploys at ${only.deployAltitude} m in the file; Astraea opens the main at the flight's main-deployment altitude setting.`,
+        );
+      }
+    } else if (altitudeChutes.length > 1) {
+      const ranked = [...altitudeChutes].sort((a, b) => {
+        const diff = dragArea(b.chute) - dragArea(a.chute);
+        if (Math.abs(diff) > 1e-12) return diff;
+        const aAlt = Number.isFinite(a.deployAltitude) ? a.deployAltitude : Infinity;
+        const bAlt = Number.isFinite(b.deployAltitude) ? b.deployAltitude : Infinity;
+        return aAlt - bAlt;
+      });
+      const primary = ranked[0];
+      primary.chute.deployRole = 'main';
+      if (Number.isFinite(primary.deployAltitude)) {
+        losses.defaulted.push(
+          `Parachute “${primary.chute.name}” deploys at ${primary.deployAltitude} m in the file; Astraea opens the main at the flight's main-deployment altitude setting.`,
+        );
+      }
+      const secondary = ranked.slice(1);
+      let promotedDrogue: (typeof altitudeChutes)[number] | undefined;
+      if (apogeeChutes.length === 0 && Number.isFinite(primary.deployAltitude)) {
+        const higher = secondary
+          .filter((e) => Number.isFinite(e.deployAltitude) && e.deployAltitude > primary.deployAltitude)
+          .sort((a, b) => b.deployAltitude - a.deployAltitude)[0];
+        if (higher) {
+          higher.chute.deployRole = 'drogue';
+          promotedDrogue = higher;
+        }
+      }
+      const allNames = altitudeChutes.map((e) => `“${e.chute.name}”`).join(', ');
+      const massOnly = secondary.filter((e) => e !== promotedDrogue);
+      const parts: string[] = [`“${primary.chute.name}” (largest drag area) is assigned as the main parachute`];
+      if (promotedDrogue) {
+        parts.push(`higher-altitude “${promotedDrogue.chute.name}” (${promotedDrogue.deployAltitude} m) is assigned as the drogue parachute`);
+      }
+      if (massOnly.length > 0) {
+        parts.push(`${massOnly.map((e) => `“${e.chute.name}”`).join(', ')} kept for mass only`);
+      }
+      losses.defaulted.push(`Multiple altitude-deployed parachutes in the file (${allNames}); ${parts.join(', ')}.`);
+    }
   }
 
   if (components.length === 0) {
