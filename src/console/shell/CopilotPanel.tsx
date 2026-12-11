@@ -73,15 +73,15 @@ export function CopilotPanel() {
   }}>
     <h3 className="text-[14px]">Rule-based engineering copilot</h3>
     <p style={{ color: C.muted }}>Checks and fixes use the Astraea engine and the same design Verify checks: stability at liftoff with the motor loaded, and your mission's target apogee. No design changes until you apply a suggestion; each accepted edit is undoable.</p>
-    <label className="block">Question<input aria-label="Copilot question" value={question} onChange={(e) => setQuestion(e.target.value)} className="mt-1 w-full rounded p-2" style={{ background: C.sunken, border: `1px solid ${C.line}` }} /></label>
-    <button type="submit" disabled={busy} className="rounded border px-3 py-2">{busy ? 'Evaluating…' : 'Ask copilot'}</button>
+    <label className="block">Question<input aria-label="Copilot question" value={question} onChange={(e) => setQuestion(e.target.value)} className="mt-1 w-full rounded p-2 outline-none" style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.fg }} /></label>
+    <button type="submit" disabled={busy} className="rounded px-3 py-1.5 text-[12px] font-medium hover:bg-[var(--c-hover)] disabled:opacity-50" style={{ border: `1px solid ${C.lineStrong}`, color: C.fg }}>{busy ? 'Evaluating…' : 'Ask copilot'}</button>
     {reply?.value.paragraphs.map((text, i) => <p key={i}>{text}</p>)}
     {reply?.value.quantities?.map((q) => <p key={q.label}>{q.label}: {quantityText(q.value.value, q.value.unit, s.units)} · {q.value.confidence}<br />{q.value.confidenceReason}</p>)}
     {reply?.value.checks?.map((check) => <p key={check.id} data-copilot-check={check.id}><strong>{check.title}: {STATUS_TEXT[check.status]}</strong> <span style={{ color: C.dim }}>({check.threshold})</span><br />{check.message}{ADVISORY[check.id] && <><br /><span style={{ color: C.dim }}>{ADVISORY[check.id]}</span></>}</p>)}
-    {reply?.value.fixes?.map((fix, i) => <section key={i} className="space-y-1 border-t border-white/10 pt-2">
+    {reply?.value.fixes?.map((fix, i) => <section key={i} className="space-y-1 pt-2" style={{ borderTop: `1px solid ${C.line}` }}>
       <p>{fix.kind === 'no-fix' ? fix.reason : fix.summary}</p>
       {fix.kind !== 'no-fix' && fix.caveats.map((text) => <p key={text}>{text}</p>)}
-      {fix.kind === 'vehicle-edit' && <button type="button" disabled={busy} className="rounded border px-3 py-2" onClick={() => {
+      {fix.kind === 'vehicle-edit' && <button type="button" disabled={busy} className="rounded px-3 py-1.5 text-[12px] font-medium hover:bg-[var(--c-hover)] disabled:opacity-50" style={{ border: `1px solid ${C.lineStrong}`, color: C.fg }} onClick={() => {
         const result = applyFix(fix, reply.inputKey);
         setStatus(result.ok ? 'Applied as one undoable edit. Re-run checks before applying another suggestion.' : result.reason);
       }}>Apply suggestion</button>}

@@ -18,11 +18,30 @@ import { useRecoveryNote } from './state/workingSession';
 import { C } from './console/kit/theme';
 
 export function WorkingSessionNote() {
-  const { message, dismiss } = useRecoveryNote();
+  const { message, tone, dismiss } = useRecoveryNote();
   if (!message) return null;
-  return <div role="status" className="flex shrink-0 items-center gap-3 px-3 py-1 text-[11px]" style={{ color: C.muted, borderBottom: `1px solid ${C.line}` }}>
-    <span className="flex-1">{message}</span><button onClick={dismiss} aria-label="Dismiss working session notice">Dismiss</button>
-  </div>;
+  const isError = tone === 'error';
+  return (
+    <div
+      role={isError ? 'alert' : 'status'}
+      data-recovery-tone={tone}
+      className="flex shrink-0 items-center gap-3 px-3 py-1.5 text-[11px]"
+      style={isError
+        ? { color: C.fg, background: `color-mix(in srgb, ${C.bad} 14%, ${C.panel})`, borderBottom: `1px solid color-mix(in srgb, ${C.bad} 40%, transparent)` }
+        : { color: C.muted, background: C.panel, borderBottom: `1px solid ${C.line}` }}
+    >
+      <span className="flex-1">{message}</span>
+      <button
+        type="button"
+        onClick={dismiss}
+        aria-label="Dismiss working session notice"
+        className="shrink-0 rounded px-2 py-0.5 text-[11px] hover:bg-[var(--c-hover)]"
+        style={{ border: `1px solid ${isError ? `color-mix(in srgb, ${C.bad} 45%, transparent)` : C.lineStrong}`, color: isError ? C.bad : C.fg }}
+      >
+        Dismiss
+      </button>
+    </div>
+  );
 }
 
 export const App: React.FC = () => (

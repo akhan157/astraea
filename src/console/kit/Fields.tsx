@@ -87,7 +87,7 @@ export function NumberField({ value, kind, onChange, min, max, step, digits, wid
   const dispStep = step ?? (kind === 'len' ? (units === 'metric' ? 1 : 0.05) : 1);
   const drag = useRef<{ x: number; v: number } | null>(null);
   return (
-    <span className="relative flex items-center rounded" style={{ background: C.sunken, border: `1px solid ${focus ? 'rgba(110,231,247,.5)' : C.line}`, width }}>
+    <span className="relative flex items-center rounded" style={{ background: C.sunken, border: `1px solid ${focus ? `color-mix(in srgb, ${C.accent} 60%, transparent)` : C.line}`, width }}>
       <input
         value={text}
         inputMode="decimal"
@@ -160,7 +160,7 @@ export function OptionalNumberField({ value, kind, onChange, onClear, min, max, 
     if (si !== value) onChange(si);
   };
   return (
-    <span className="relative flex items-center rounded" style={{ background: C.sunken, border: `1px solid ${error ? C.bad : focus ? 'rgba(110,231,247,.5)' : C.line}`, width }}>
+    <span className="relative flex items-center rounded" style={{ background: C.sunken, border: `1px solid ${error ? C.bad : focus ? `color-mix(in srgb, ${C.accent} 60%, transparent)` : C.line}`, width }}>
       <input
         value={text}
         inputMode="decimal"
@@ -171,7 +171,7 @@ export function OptionalNumberField({ value, kind, onChange, onClear, min, max, 
         onBlur={() => { setFocus(false); commit(text); }}
         onChange={(e) => { setError(null); setText(e.target.value); }}
         onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-        className="w-full min-w-0 bg-transparent px-2 py-1 text-right font-geist-mono tnum text-[12.5px] outline-none placeholder:text-[#5E646D]"
+        className="w-full min-w-0 bg-transparent px-2 py-1 text-right font-geist-mono tnum text-[12.5px] outline-none placeholder:text-[var(--c-dim)]"
         style={{ color: C.fg }}
       />
       {unit && <span className="select-none pr-2 text-[10.5px]" style={{ color: C.dim }}>{unit}</span>}
@@ -313,7 +313,7 @@ export function TextField({ value, onChange, ariaLabel, id, width = 120, inputMo
 }) {
   const [focus, setFocus] = useState(false);
   return (
-    <span className="flex items-center rounded" style={{ background: C.sunken, border: `1px solid ${invalid ? C.bad : focus ? 'rgba(110,231,247,.5)' : C.line}`, width }}>
+    <span className="flex items-center rounded" style={{ background: C.sunken, border: `1px solid ${invalid ? C.bad : focus ? `color-mix(in srgb, ${C.accent} 60%, transparent)` : C.line}`, width }}>
       <input
         id={id}
         value={value}
@@ -351,7 +351,7 @@ export function InlineText({ value, onCommit, ariaLabel, className, style, place
       onBlur={() => { setFocus(false); commit(); }}
       onChange={(e) => setText(e.target.value)}
       onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setText(value); setTimeout(() => (e.target as HTMLInputElement).blur()); } }}
-      className={cn('min-w-0 rounded bg-transparent px-1 outline-none hover:bg-white/5 focus:bg-white/5 focus-visible:ring-1 focus-visible:ring-[rgba(110,231,247,.5)]', className)}
+      className={cn('min-w-0 rounded bg-transparent px-1 outline-none hover:bg-[var(--c-hover)] focus:bg-[var(--c-hover)] focus-visible:ring-1 focus-visible:ring-[var(--c-accent)]', className)}
       style={style}
     />
   );
@@ -360,7 +360,7 @@ export function InlineText({ value, onCommit, ariaLabel, className, style, place
 export function Button({ children, onClick, primary, disabled, title, small, type = 'button' }: { children: ReactNode; onClick?: () => void; primary?: boolean; disabled?: boolean; title?: string; small?: boolean; type?: 'button' | 'submit' | 'reset' }) {
   return (
     <button type={type} onClick={onClick} disabled={disabled} title={title}
-      className={cn('inline-flex items-center gap-1.5 rounded font-medium transition-colors disabled:opacity-40', small ? 'px-2 py-0.5 text-[11.5px]' : 'px-3 py-1.5 text-[12.5px]', !primary && 'hover:bg-white/5')}
+      className={cn('inline-flex items-center gap-1.5 rounded font-medium transition-colors disabled:opacity-40', small ? 'px-2 py-0.5 text-[11.5px]' : 'px-3 py-1.5 text-[12.5px]', !primary && 'hover:bg-[var(--c-hover)]')}
       style={primary ? { background: C.accent, color: C.accentFg } : { border: `1px solid ${C.line}`, color: C.fg }}>
       {children}
     </button>

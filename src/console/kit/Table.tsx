@@ -33,9 +33,9 @@ export function DataTable<T>({ rows, sections, columns, rowKey, onRowHover, onRo
             const k = rowKey(r);
             return (
               <div role="row" key={k} onPointerEnter={() => onRowHover?.(k)} onPointerLeave={() => onRowHover?.(null)} onClick={() => onRowClick?.(k)}
-                className={cn('grid items-center gap-3 px-3', dense ? 'py-1' : 'py-1.5', onRowClick && 'cursor-pointer', 'hover:bg-white/[0.03]', group.quiet && 'opacity-70 hover:opacity-100')}
+                className={cn('grid items-center gap-3 px-3', dense ? 'py-1' : 'py-1.5', onRowClick && 'cursor-pointer', 'hover:bg-[var(--c-hover)]', group.quiet && 'opacity-70 hover:opacity-100')}
                 data-table-section={group.key}
-                style={{ gridTemplateColumns: grid, borderBottom: `1px solid ${C.line}`, background: activeKey === k ? 'rgba(110,231,247,0.06)' : undefined }}>
+                style={{ gridTemplateColumns: grid, borderBottom: `1px solid ${C.line}`, background: activeKey === k ? `color-mix(in srgb, ${C.accent} 10%, transparent)` : undefined }}>
                 {columns.map((c) => <span role="cell" key={c.key} className={cn('min-w-0', c.align === 'right' && 'text-right')}>{c.render(r)}</span>)}
               </div>
             );
@@ -69,20 +69,20 @@ export function ImportFlow<T>({ open, setOpen, title, accept, hint, parse, onCon
         <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[560px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 rounded-lg shadow-2xl" style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}>
           <div className="flex items-center px-4 py-3" style={{ borderBottom: `1px solid ${C.line}` }}>
             <Dialog.Title className="text-[14px] font-medium">{title}</Dialog.Title>
-            <Dialog.Close className="ml-auto rounded p-1 hover:bg-white/5" aria-label="Close"><X size={14} /></Dialog.Close>
+            <Dialog.Close className="ml-auto rounded p-1 hover:bg-[var(--c-hover)]" aria-label="Close"><X size={14} /></Dialog.Close>
           </div>
           <Dialog.Description className="sr-only">{hint}</Dialog.Description>
           <div className="space-y-3 p-4">
             {!parsed && (
               <label onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f) void read(f); }}
-                className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-md py-10 text-center" style={{ border: `1px dashed ${over ? C.accent : C.lineStrong}`, background: over ? 'rgba(110,231,247,0.04)' : C.sunken }}>
+                className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-md py-10 text-center" style={{ border: `1px dashed ${over ? C.accent : C.lineStrong}`, background: over ? `color-mix(in srgb, ${C.accent} 8%, transparent)` : C.sunken }}>
                 <FileUp size={20} color={C.dim} />
                 <span className="text-[13px]">Drop a file or <span style={{ color: C.accent }}>choose one</span></span>
                 <span className="text-[11.5px]" style={{ color: C.muted }}>{hint}</span>
                 <input type="file" accept={accept} className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void read(f); }} />
               </label>
             )}
-            {error && <div className="flex gap-2 rounded-md p-3 text-[12.5px]" style={{ border: `1px solid rgba(248,113,133,.35)`, color: C.fg }}><AlertTriangle size={14} color={C.bad} className="mt-0.5 shrink-0" /><div><div className="font-medium">Could not read {name}</div><div style={{ color: C.muted }}>{error}</div></div></div>}
+            {error && <div className="flex gap-2 rounded-md p-3 text-[12.5px]" style={{ border: `1px solid color-mix(in srgb, ${C.bad} 40%, transparent)`, color: C.fg }}><AlertTriangle size={14} color={C.bad} className="mt-0.5 shrink-0" /><div><div className="font-medium">Could not read {name}</div><div style={{ color: C.muted }}>{error}</div></div></div>}
             {parsed && (
               <>
                 <div className="flex items-center gap-2 text-[12.5px]"><CheckCircle2 size={14} color={C.ok} />Read <span className="font-geist-mono">{name}</span><button onClick={reset} className="ml-auto text-[11.5px]" style={{ color: C.muted }}>Choose another</button></div>
