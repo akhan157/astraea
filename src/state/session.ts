@@ -88,8 +88,89 @@ interface Notice {
 
 const HISTORY_LIMIT = 50;
 
-/** Console shells / stage ids the workstation rail selects between. */
-export type ConsoleStage = 'mission' | 'airframe' | 'motor' | 'aero' | 'flight' | 'recovery' | 'verify' | 'build';
+/**
+ * The five workspaces the rail selects between. Astraea 2.0 folds the eight
+ * pipeline stages into five focused workspaces:
+ *   design  = airframe + motor + recovery (one authoring surface, docked tabs)
+ *   aero    = chart-first coefficient workbench
+ *   flight  = chart-first 6-DOF workbench, with mission and weather docked
+ *   verify  = competition scorecard (rulesets, gates, Copilot advisories)
+ *   build   = export gallery
+ */
+export type ConsoleStage = 'design' | 'aero' | 'flight' | 'verify' | 'build';
+
+/** Pre-2.0 stage ids. Still accepted everywhere a stage is set, and routed. */
+export type LegacyStage = 'mission' | 'airframe' | 'motor' | 'recovery';
+
+/** Anything a caller may ask to navigate to (or scope freshness by). */
+export type StageRef = ConsoleStage | LegacyStage;
+
+/**
+ * Where a legacy stage lives now: the workspace plus the dock tab that holds
+ * its content (`storageKey` is the workspace dock's key, `tab` the tab id).
+ */
+export const LEGACY_STAGE_ROUTE: Record<LegacyStage, { stage: ConsoleStage; tab: string }> = {
+  airframe: { stage: 'design', tab: 'mass' },
+  motor: { stage: 'design', tab: 'motor' },
+  recovery: { stage: 'design', tab: 'recovery' },
+  mission: { stage: 'flight', tab: 'mission' },
+};
+
+export function isLegacyStage(stage: string): stage is LegacyStage {
+  return stage in LEGACY_STAGE_ROUTE;
+}
+
+/** The workspace a stage reference resolves to. */
+export function resolveStage(stage: StageRef): ConsoleStage {
+  return isLegacyStage(stage) ? LEGACY_STAGE_ROUTE[stage].stage : stage;
+}
+
+/* ───────────── dock-tab requests (shared by every workspace dock) ───────────── */
+
+let pendingDockTab: { storageKey: string; tabId: string } | null = null;
+
+/** Switch a workspace's dock to a tab, whether it is mounted already or about to mount. */
+export function requestDockTab(storageKey: string, tabId: string): void {
+  pendingDockTab = { storageKey, tabId };
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('ws:dock-tab', { detail: { storageKey, tabId } }));
+  }
+}
+
+/** Consume a pending request for `storageKey` if it names one of `tabIds`. */
+export function takePendingDockTab(storageKey: string, tabIds: readonly string[]): string | null {
+  if (pendingDockTab?.storageKey === storageKey && tabIds.includes(pendingDockTab.tabId)) {
+    const id = pendingDockTab.tabId;
+    pendingDockTab = null;
+    return id;
+  }
+  return null;
+}
+
+export function clearPendingDockTab(): void {
+  pendingDockTab = null;
+}
+
+/** Resolve a stage reference, issuing the dock-tab request a legacy id implies. */
+function routeStage(stage: StageRef): ConsoleStage {
+  if (isLegacyStage(stage)) {
+    const route = LEGACY_STAGE_ROUTE[stage];
+    requestDockTab(route.stage, route.tab);
+    return route.stage;
+  }
+  return stage;
+}
+
+const LABS_KEY = 'astraea.labs.v1';
+
+/** Labs: opt-in experimental tools (SRAD chamber, grain and recipe calculators). Default off. */
+function loadLabsMode(): boolean {
+  try {
+    return localStorage.getItem(LABS_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
 
 /** Confidence-mark treatment chosen in the status bar. */
 export type ConfidenceStyle = 'A' | 'B';
@@ -150,8 +231,11 @@ const DEFAULT_TRADE_STUDY: TradeStudySession = {
 
 /** Patch accepted by `setConsole`: the console shell's UI-only fields. */
 export interface SessionConsolePatch extends Partial<
-  Pick<SessionState, 'stage' | 'selectedId' | 'hoverId' | 'scrubT' | 'leftOpen' | 'rightOpen' | 'onboarding' | 'selectedGate' | 'units' | 'confidenceStyle' | 'theme'>
-> {}
+  Pick<SessionState, 'selectedId' | 'hoverId' | 'scrubT' | 'leftOpen' | 'rightOpen' | 'onboarding' | 'selectedGate' | 'units' | 'confidenceStyle' | 'theme'>
+> {
+  /** A workspace, or a pre-2.0 stage id that routes to its workspace and dock tab. */
+  stage?: StageRef;
+}
 
 interface SessionState {
   studio: StudioId;
@@ -165,6 +249,9 @@ interface SessionState {
   /** Show developer/research model options (display preference only). */
   researchMode: boolean;
   setResearchMode: (on: boolean) => void;
+  /** Labs: experimental SRAD motor tools. Display preference only; persisted. */
+  labsMode: boolean;
+  setLabsMode: (on: boolean) => void;
   pane: PaneRegion;
   setPane: (pane: PaneRegion) => void;
   paletteOpen: boolean;
@@ -183,7 +270,7 @@ interface SessionState {
 
   /* Console shell: stage rail, selection, panels, and the confidence style. */
   stage: ConsoleStage;
-  setStage: (stage: ConsoleStage) => void;
+  setStage: (stage: StageRef) => void;
   selectedId: string | null;
   setSelectedId: (id: string | null) => void;
   hoverId: string | null;
@@ -267,6 +354,15 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     }
     set({ researchMode });
   },
+  labsMode: loadLabsMode(),
+  setLabsMode: (labsMode) => {
+    try {
+      localStorage.setItem(LABS_KEY, labsMode ? 'on' : 'off');
+    } catch {
+      // Display preference only.
+    }
+    set({ labsMode });
+  },
   pane: 'workspace',
   setPane: (pane) => set({ pane }),
   paletteOpen: false,
@@ -288,8 +384,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   dismissNotice: (id) => set({ notices: get().notices.filter((n) => n.id !== id) }),
   clearHistory: () => set({ history: [] }),
 
-  stage: 'airframe',
-  setStage: (stage) => set({ stage }),
+  stage: 'design',
+  setStage: (stage) => set({ stage: routeStage(stage) }),
   selectedId: null,
   setSelectedId: (selectedId) => set({ selectedId }),
   hoverId: null,
@@ -324,11 +420,11 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     if (patch.confidenceStyle !== undefined) get().setConfidenceStyle(patch.confidenceStyle);
     if (patch.theme !== undefined) get().setTheme(patch.theme);
     set((state) => {
-      const next = { ...patch };
+      const { stage, ...next } = patch;
       delete next.units;
       delete next.confidenceStyle;
       delete next.theme;
-      return { ...state, ...next };
+      return { ...state, ...next, ...(stage !== undefined ? { stage: routeStage(stage) } : {}) };
     });
   },
 }));

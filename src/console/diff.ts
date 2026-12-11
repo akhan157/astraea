@@ -4,7 +4,7 @@
  * stale" view (the dependency idea from the Flow concept).
  */
 import { motorContentKey, stableStringify } from '../application/caseResolver';
-import type { Design, StageId } from './store';
+import type { Design, StageRef } from './store';
 
 export type Input = 'geometry' | 'mass' | 'motor' | 'launch' | 'recovery' | 'fin material' | 'calibration';
 export interface Change { id: string; partId?: string; field: string; label: string; from: unknown; to: unknown; input: Input }
@@ -249,20 +249,20 @@ export function diffDesigns(a: Design, b: Design): Change[] {
 }
 
 /** Which inputs each stage's committed results depend on. Live stages (Airframe, Motor, Aero) never go stale. */
-export const DEPENDS: Partial<Record<StageId, Input[]>> = {
+export const DEPENDS: Partial<Record<StageRef, Input[]>> = {
   flight: ['geometry', 'mass', 'motor', 'launch', 'fin material', 'calibration'],
   recovery: ['geometry', 'mass', 'motor', 'launch', 'recovery', 'calibration'],
   verify: ['geometry', 'mass', 'motor', 'launch', 'recovery', 'fin material', 'calibration'],
   build: ['geometry', 'mass', 'motor', 'launch', 'recovery', 'fin material', 'calibration']
 };
-export const RESULTS_OF: Partial<Record<StageId, string>> = {
+export const RESULTS_OF: Partial<Record<StageRef, string>> = {
   flight: 'trajectory, events, flutter margin, Monte Carlo',
   recovery: 'descent and landing results',
   verify: 'flight, recovery and flutter gates',
   build: 'the pre-export check'
 };
 
-export function staleReasons(stage: StageId, changes: Change[]): Change[] {
+export function staleReasons(stage: StageRef, changes: Change[]): Change[] {
   const deps = DEPENDS[stage];
   return deps ? changes.filter((c) => deps.includes(c.input)) : [];
 }

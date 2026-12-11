@@ -2,17 +2,18 @@ import { useId, useState, type ReactNode } from 'react';
 import { Popover, Dialog } from 'radix-ui';
 import { Command } from 'cmdk';
 import {
-  Target, Box, Flame, Wind, Activity, Umbrella, ShieldCheck, Package, Undo2, Redo2, Search, Play, Loader2, PanelLeft, PanelRight, ChevronRight,
-  Rows3, CircleDot, Keyboard, LayoutTemplate, X, Sparkles, Sun, Moon, Layers, Bookmark, SlidersHorizontal, Compass
+  Target, Flame, Wind, Activity, ShieldCheck, Package, Undo2, Redo2, Search, Play, Loader2, PanelLeft, PanelRight, ChevronRight,
+  Rows3, CircleDot, Keyboard, LayoutTemplate, X, Sun, Moon, Layers, Bookmark, SlidersHorizontal, Compass, PencilRuler, FlaskConical, CloudSun
 } from 'lucide-react';
 import type { RocketComponent } from '../../core/types';
-import { useWS, STAGES, PRESETS, presetKeyOf, runName, currentCandidateReadiness, airframeDraftPending, runPreflight, stagedAirframeEdits, applyEditsLabel, type StageId } from '../store';
+import { useWS, STAGES, PRESETS, presetKeyOf, runName, currentCandidateReadiness, runPreflight, type StageId, type StageRef } from '../store';
 import { exportableProject, useProjectStore } from '../../state/project';
 import { saveProjectSlot } from '../../state/projectLibrary';
 import { useProjectIo } from '../../state/projectIo';
 import { useSessionStore } from '../../state/session';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { useChanges, useFreshness, useLiftoffStability, useCommittedLiftoffStability } from '../hooks';
+import { resolveStage } from '../../state/session';
 import { MARGIN_MAX, MARGIN_MIN } from '../data/adapter';
 import { DEPENDS, RESULTS_OF, type Change } from '../diff';
 import { C } from '../kit/theme';
@@ -21,80 +22,131 @@ import { InlineText, Kbd, Segmented } from '../kit/Fields';
 import { ResultValue, DeltaChip } from '../kit/Value';
 import { GateSummary, ValidityBadge } from '../kit/Status';
 import { ProjectMenu, VehicleNameField } from './ProjectChrome';
-import { CopilotPanel } from './CopilotPanel';
 import { useGates } from '../gates';
 import { openStartChooser, replaceDesign } from './StartChooser';
 import { requestDockTab } from '../stages/common';
 
-export const STAGE_ICON: Record<StageId, typeof Target> = { mission: Target, airframe: Box, motor: Flame, aero: Wind, flight: Activity, recovery: Umbrella, verify: ShieldCheck, build: Package };
+export const STAGE_ICON: Record<StageId, typeof Target> = { design: PencilRuler, aero: Wind, flight: Activity, verify: ShieldCheck, build: Package };
 import { PART_ICON } from './partsIcons';
 import { shortcutLabel } from '../../lib/platform';
 export { PART_ICON } from './partsIcons';
 
 /* ───────────── top bar ───────────── */
 
+/** The brand mark: a delta silhouette over a rail line. */
+export function BrandMark({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" aria-hidden="true">
+      <path d="M9 1.5 L14.2 14.6 L9 11.6 L3.8 14.6 Z" fill={C.accent} />
+      <path d="M9 1.5 L9 11.6 L3.8 14.6 Z" fill="currentColor" opacity="0.18" />
+      <line x1="2.5" y1="16.6" x2="15.5" y2="16.6" stroke={C.lineStrong} strokeWidth="1" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** One-line run state for the breadcrumb pill. */
+function useRunStatus(): { tone: 'ok' | 'changed' | 'idle' | 'running' | 'bad'; text: string; long: string } {
+  const s = useWS();
+  const changes = useChanges();
+  const flightFreshness = useFreshness('flight');
+  const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
+  if (s.running) return { tone: 'running', text: 'Running…', long: 'Running the 6-DOF simulation' };
+  if (s.runError) return { tone: 'bad', text: 'Run failed', long: `Run failed: ${s.runError}` };
+  if (candidateSelected) {
+    if (!s.committed?.candidate) return { tone: 'idle', text: 'Candidate · not run', long: 'Candidate selection · not run' };
+    return flightFreshness.state === 'stale'
+      ? { tone: 'changed', text: 'Candidate stale', long: 'Candidate result stale: selection or inputs changed' }
+      : { tone: 'ok', text: 'Candidate · experimental', long: 'Candidate result · experimental' };
+  }
+  const run = s.committed?.run;
+  if (!s.committed || !run) return { tone: 'idle', text: 'Not run yet', long: 'Current design · not run yet' };
+  const name = runName(run);
+  if (changes.length) {
+    return { tone: 'changed', text: `${changes.length} change${changes.length > 1 ? 's' : ''} since ${name}`, long: `Current design: ${changes.length} change${changes.length > 1 ? 's' : ''} since ${name}` };
+  }
+  return { tone: 'ok', text: `${name} · current`, long: `${name} · matches current design` };
+}
+
 export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: () => void; onToggleLeft?: () => void; onToggleRight?: () => void }) {
   const s = useWS();
   const toggleLeft = onToggleLeft ?? (() => s.set({ leftOpen: !s.leftOpen }));
   const toggleRight = onToggleRight ?? (() => s.set({ rightOpen: !s.rightOpen }));
-  const changes = useChanges();
-  const flightFreshness = useFreshness('flight');
-  useProjectStore((state) => state.drafts.airframe);
   const presetKey = presetKeyOf(s.design.vehicle);
   const copyOf = presetKey === null ? null : PRESETS.find((p) => p.id === presetKey)?.label ?? null;
   const readiness = runPreflight();
   const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
   const candidateReadiness = candidateSelected ? currentCandidateReadiness() : null;
-  const staged = candidateSelected ? [] : stagedAirframeEdits();
-  // Staged airframe edits no longer block a run: Run applies them first, as one undo step.
   const ready = candidateSelected
-    ? candidateReadiness !== null && candidateReadiness.issues.length === 0 && !airframeDraftPending()
+    ? candidateReadiness !== null && candidateReadiness.issues.length === 0
     : readiness.runnable;
-  const runLabel = s.running ? 'Running…' : candidateSelected ? 'Run candidate' : staged.length > 0 ? `Apply ${staged.length} edit${staged.length === 1 ? '' : 's'} and run` : 'Run simulation';
+  const runLabel = s.running ? 'Running…' : candidateSelected ? 'Run candidate' : 'Run simulation';
   const blocker = !s.native ? 'this browser cannot run the engine'
-    : !ready ? (candidateSelected ? candidateReadiness?.issues[0]?.message ?? 'Apply or discard staged edits first' : readiness.issues[0]?.message ?? 'the inputs are incomplete')
+    : !ready ? (candidateSelected ? candidateReadiness?.issues[0]?.message ?? 'the candidate inputs are incomplete' : readiness.issues[0]?.message ?? 'the inputs are incomplete')
       : null;
-  const runTitle = `${staged.length > 0 ? `Applies ${applyEditsLabel(staged).replace(/^Apply /, '')}, then runs. ` : ''}Run the ${candidateSelected ? 'candidate' : '6-DOF'} simulation  ${shortcutLabel('run')}${blocker ? ` (can't run: ${blocker})` : ''}`;
+  const runTitle = `Run the ${candidateSelected ? 'candidate' : '6-DOF'} simulation  ${shortcutLabel('run')}${blocker ? ` (can't run: ${blocker})` : ''}`;
+  const status = useRunStatus();
+  const toneColor = status.tone === 'ok' ? C.ok : status.tone === 'changed' ? C.changed : status.tone === 'running' ? C.accent : status.tone === 'bad' ? C.bad : C.dim;
+  const iconBtn = 'ws-icon-btn grid h-8 w-8 shrink-0 place-items-center rounded-md transition-colors disabled:opacity-30';
   return (
-    // Below sm (phones) the gaps tighten, the logo and the run-status chip (the status bar says the same)
-    // hide and Project/Run go compact; anything that still does not fit scrolls rather than being cut off.
-    <header className="thin-scroll flex h-11 shrink-0 items-center gap-1 overflow-x-auto overflow-y-hidden px-2 sm:gap-2 sm:px-3" style={{ borderBottom: `1px solid ${C.line}`, background: C.panel }}>
-      <span className="hidden shrink-0 items-center gap-2 pr-2 text-[13px] font-semibold tracking-tight sm:flex"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden><path d="M8 1 L13 14 L8 11 L3 14 Z" fill={C.accent} /></svg><span className="hidden xl:inline">Astraea</span></span>
-      <button onClick={toggleLeft} aria-expanded={s.leftOpen} aria-label="Toggle parts panel" className="shrink-0 rounded p-1.5 hover:bg-[var(--c-hover)]" title="Parts panel  ["><PanelLeft size={15} color={C.muted} /></button>
-      <span className="hidden min-w-0 items-center gap-1.5 text-[12.5px] xl:flex" style={{ color: C.muted }}>
-        <InlineText value={s.design.mission.name} ariaLabel="Mission name" onCommit={(name) => s.setMission({ name }, 'Rename mission')} className="w-[min(200px,14vw)] truncate text-[12.5px]" style={{ color: C.muted }} /><ChevronRight size={12} aria-hidden="true" />
-      </span>
-      <VehicleNameField />
-      {copyOf && <span className="hidden shrink-0 text-[11px] 2xl:inline" style={{ color: C.dim }} title={`This design started as an editable copy of the ${copyOf} example. Your edits don't change the example.`}>copy of {copyOf}</span>}
-      <WhyStale trigger={
-        <button className="ml-1 hidden max-w-[132px] shrink-0 items-center gap-1.5 rounded-full sm:inline-flex px-2 py-0.5 text-[11.5px] xl:ml-2 xl:max-w-[190px] xl:px-2.5" style={changes.length ? { color: C.changed, border: `1px solid color-mix(in srgb, ${C.changed} 45%, transparent)`, background: `color-mix(in srgb, ${C.changed} 10%, transparent)` } : { color: C.muted, border: `1px solid ${C.line}` }}>
-          <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: changes.length ? C.changed : C.ok }} />
-          <span className="truncate">{candidateSelected
-            ? (s.committed?.candidate
-              ? (flightFreshness.state === 'stale' ? 'Candidate result stale: selection or inputs changed' : 'Candidate result · experimental')
-              : 'Candidate selection · not run')
-            : s.committed
-              ? (changes.length ? `Current design: ${changes.length} change${changes.length > 1 ? 's' : ''} since ${s.committed.run ? runName(s.committed.run) : 'the last run'}` : `${s.committed.run ? runName(s.committed.run) : 'Last run'} · matches current design`)
-              : 'Current design · not run yet'}</span>
+    <header data-topbar className="thin-scroll flex h-12 shrink-0 items-center gap-2 overflow-x-auto overflow-y-hidden px-2.5" style={{ borderBottom: `1px solid ${C.line}`, background: 'var(--c-chrome)' }}>
+      {/* 1 · Brand + parts toggle */}
+      <span className="flex shrink-0 items-center gap-1">
+        <span className="flex items-center gap-2 pr-1.5 pl-1 text-[13.5px] font-semibold tracking-[-0.01em]" style={{ color: C.fg }}>
+          <BrandMark /><span className="hidden lg:inline">Astraea</span>
+        </span>
+        <button onClick={toggleLeft} aria-expanded={s.leftOpen} aria-label="Toggle parts panel" className={iconBtn} title="Parts panel  [">
+          <PanelLeft size={16} strokeWidth={1.6} />
         </button>
-      } />
-      <span className="flex shrink-0 items-center">
-        <button onClick={() => s.undo()} disabled={!s.canUndo} aria-label="Undo" title={s.canUndo ? `Undo  ${shortcutLabel('undo')}` : `Undo  ${shortcutLabel('undo')} (nothing to undo)`} className="rounded p-1.5 hover:bg-[var(--c-hover)] disabled:opacity-30"><Undo2 size={14} color={C.muted} /></button>
-        <button onClick={() => s.redo()} disabled={!s.canRedo} aria-label="Redo" title={s.canRedo ? `Redo  ${shortcutLabel('redo')}` : `Redo  ${shortcutLabel('redo')} (nothing to redo)`} className="rounded p-1.5 hover:bg-[var(--c-hover)] disabled:opacity-30"><Redo2 size={14} color={C.muted} /></button>
       </span>
-      <ProjectMenu />
-      <button onClick={onPalette} aria-label={`Command palette  ${shortcutLabel('search')}`} title={`Search, or type a value  ${shortcutLabel('search')}`} className="mx-auto flex w-auto shrink-0 items-center gap-2 rounded-md px-2 py-1 text-[12px] xl:w-[min(240px,22vw)] xl:px-2.5 2xl:w-[min(320px,26vw)]" style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.dim }}>
-        <Search size={13} /><span className="hidden truncate xl:inline">Search<span className="hidden 2xl:inline">, or type <span className="font-geist-mono" style={{ color: C.muted }}>span 200</span></span></span><span className="ml-auto hidden xl:inline"><Kbd>{shortcutLabel('search')}</Kbd></span>
+      <span aria-hidden="true" className="h-5 w-px shrink-0" style={{ background: C.line }} />
+
+      {/* 2 · Mission / vehicle breadcrumb + status pill */}
+      <nav aria-label="Project" className="flex min-w-0 shrink items-center gap-1 text-[12.5px]">
+        <span className="hidden min-w-0 items-center gap-1 xl:flex" style={{ color: C.dim }}>
+          <InlineText value={s.design.mission.name} ariaLabel="Mission name" onCommit={(name) => s.setMission({ name }, 'Rename mission')} className="w-auto max-w-[200px] truncate py-0.5 text-[12.5px]" style={{ color: C.dim, fieldSizing: 'content' } as React.CSSProperties} />
+          <ChevronRight size={12} aria-hidden="true" className="shrink-0" />
+        </span>
+        <VehicleNameField />
+        {copyOf && <span className="hidden shrink-0 text-[11px] 2xl:inline" style={{ color: C.dim }} title={`This design started as an editable copy of the ${copyOf} example. Your edits don't change the example.`}>copy of {copyOf}</span>}
+        <WhyStale trigger={
+          <button data-run-status={status.tone} className="ml-1.5 inline-flex h-6 max-w-[220px] shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] transition-colors hover:bg-[var(--c-hover)]" title={status.long}
+            style={{ color: status.tone === 'changed' ? C.changed : C.muted, border: `1px solid ${status.tone === 'changed' ? `color-mix(in srgb, ${C.changed} 40%, transparent)` : C.line}` }}>
+            {status.tone === 'running' ? <Loader2 size={11} className="animate-spin" /> : <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: toneColor }} />}
+            <span className="truncate">{status.text}</span>
+          </button>
+        } />
+      </nav>
+
+      {/* 3 · Command palette */}
+      <button onClick={onPalette} data-palette-trigger aria-label={`Command palette  ${shortcutLabel('search')}`} title={`Search, or type a value  ${shortcutLabel('search')}`}
+        className="mx-auto flex h-8 w-auto min-w-[36px] shrink-0 items-center gap-2 rounded-md px-2.5 text-[12px] transition-colors hover:border-[var(--c-line-strong)] lg:w-[min(300px,24vw)]"
+        style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.dim }}>
+        <Search size={13} className="shrink-0" /><span className="hidden truncate lg:inline">Search or type <span className="font-geist-mono" style={{ color: C.muted }}>span 200</span></span><span className="ml-auto hidden lg:inline"><Kbd>{shortcutLabel('search')}</Kbd></span>
       </button>
+
+      {/* 4 · Project menu + undo / redo */}
+      <span className="flex shrink-0 items-center gap-1">
+        <ProjectMenu />
+        <span className="flex items-center rounded-md" style={{ border: `1px solid ${C.line}` }}>
+          <button onClick={() => s.undo()} disabled={!s.canUndo} aria-label="Undo" title={s.canUndo ? `Undo  ${shortcutLabel('undo')}` : `Undo  ${shortcutLabel('undo')} (nothing to undo)`} className="ws-icon-btn grid h-[30px] w-[30px] place-items-center rounded-l-md disabled:opacity-30"><Undo2 size={14} strokeWidth={1.7} /></button>
+          <span aria-hidden="true" className="h-4 w-px" style={{ background: C.line }} />
+          <button onClick={() => s.redo()} disabled={!s.canRedo} aria-label="Redo" title={s.canRedo ? `Redo  ${shortcutLabel('redo')}` : `Redo  ${shortcutLabel('redo')} (nothing to redo)`} className="ws-icon-btn grid h-[30px] w-[30px] place-items-center rounded-r-md disabled:opacity-30"><Redo2 size={14} strokeWidth={1.7} /></button>
+        </span>
+      </span>
+
+      {/* 5 · Primary: run */}
       <span className="relative inline-flex shrink-0 flex-col items-end">
-        <button onClick={() => { s.set({ stage: 'flight' }); void s.run(); }} disabled={s.running || !ready || !s.native} aria-describedby={blocker ? 'run-blocker' : undefined} className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1 text-[12.5px] font-medium whitespace-nowrap disabled:opacity-40" style={{ background: C.accent, color: C.accentFg }} title={runTitle}>
-          {s.running ? <Loader2 size={13} className="animate-spin" /> : <Play size={12} fill="currentColor" />}<span className="sr-only sm:not-sr-only">{runLabel}</span><span aria-hidden className="sm:hidden">Run</span><span className="sr-only text-[10.5px] opacity-70 2xl:not-sr-only 2xl:inline">{shortcutLabel('run')}</span>
+        <button onClick={() => { s.set({ stage: 'flight' }); void s.run(); }} disabled={s.running || !ready || !s.native} aria-describedby={blocker ? 'run-blocker' : undefined}
+          className="ws-primary inline-flex h-8 shrink-0 items-center gap-2 rounded-md px-3.5 text-[12.5px] font-semibold whitespace-nowrap disabled:opacity-40" title={runTitle}>
+          {s.running ? <Loader2 size={13} className="animate-spin" /> : <Play size={11} fill="currentColor" />}<span className="sr-only sm:not-sr-only">{runLabel}</span><span aria-hidden className="sm:hidden">Run</span>
+          <span className="sr-only rounded px-1 font-geist-mono text-[10px] opacity-70 2xl:not-sr-only" style={{ border: '1px solid color-mix(in srgb, currentColor 30%, transparent)' }}>{shortcutLabel('run')}</span>
         </button>
         {/* Why Run is unavailable is said next to it, not only in a tooltip. */}
-        {blocker && !s.running && <span id="run-blocker" role="status" className="pointer-events-none absolute top-full right-0 z-30 mt-1 max-w-[280px] truncate rounded px-2 py-0.5 text-[10.5px]" style={{ background: C.raised, color: C.changed, border: `1px solid ${C.line}` }} title={blocker}>Can't run: {blocker}</span>}
+        {blocker && !s.running && <span id="run-blocker" role="status" className="ws-pop pointer-events-none absolute top-full right-0 z-30 mt-1.5 max-w-[300px] truncate rounded-md px-2 py-1 text-[10.5px]" style={{ background: C.raised, color: C.changed, border: `1px solid ${C.line}` }} title={blocker}>Can't run: {blocker}</span>}
       </span>
-      <CopilotSlot />
-      <button onClick={toggleRight} aria-expanded={s.rightOpen} aria-label="Toggle inspector" className="shrink-0 rounded p-1.5 hover:bg-[var(--c-hover)]" title="Inspector  ]"><PanelRight size={15} color={C.muted} /></button>
+
+      {/* 6 · Inspector toggle */}
+      <button onClick={toggleRight} aria-expanded={s.rightOpen} aria-label="Toggle inspector" className={iconBtn} title="Inspector  ]"><PanelRight size={16} strokeWidth={1.6} /></button>
     </header>
   );
 }
@@ -153,7 +205,7 @@ export function fmtVal(c: Change, v: unknown, units: 'metric' | 'imperial', moto
   return `${s.text}${s.unit ? ' ' + s.unit : ''}`;
 }
 
-export function stageForChange(c: Change): StageId {
+export function stageForChange(c: Change): StageRef {
   if (c.partId) return 'airframe';
   if (['transonicBoattailModel', 'surfaceFinish', 'forceTurbulentFlow', 'nozzleExitDiameter', 'nozzleBackPressureThrust', 'flightDragSource', 'shearPa'].includes(c.field)) {
     return 'aero';
@@ -177,13 +229,13 @@ export function WhyStale({ trigger }: { trigger: ReactNode }) {
   const firstPartId = useWS((s) => s.design.vehicle.components[0]?.id ?? null);
   const set = useWS((s) => s.set);
   const committed = useWS((s) => s.committed);
-  const stages: StageId[] = ['flight', 'recovery', 'verify', 'build'];
+  const stages: StageRef[] = ['flight', 'recovery', 'verify', 'build'];
   const navigateToChange = (c: Change) => {
     const targetStage = stageForChange(c);
     if (c.partId) {
       set({ selectedId: c.partId, stage: 'airframe' });
-    } else if (targetStage === 'airframe' && !selectedId && firstPartId) {
-      set({ stage: 'airframe', selectedId: firstPartId });
+    } else if (resolveStage(targetStage) === 'design' && !selectedId && firstPartId) {
+      set({ stage: targetStage, selectedId: firstPartId });
     } else {
       set({ stage: targetStage });
     }
@@ -193,7 +245,7 @@ export function WhyStale({ trigger }: { trigger: ReactNode }) {
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>{trigger}</Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content sideOffset={8} align="start" collisionPadding={8} className="z-50 w-[500px] max-w-[calc(100vw-16px)] rounded-lg shadow-2xl" style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}>
+        <Popover.Content sideOffset={8} align="start" collisionPadding={8} className="ws-pop z-50 w-[500px] max-w-[calc(100vw-16px)] rounded-lg" style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}>
           <div className="px-4 pt-3 pb-2">
             <div className="text-[13px] font-medium">What changed since the last run</div>
             <div className="text-[11.5px]" style={{ color: C.muted }}>{committed ? (committed.candidate ? 'Experimental candidate result committed. Read-only: this explains staleness, it does not change anything.' : `${committed.run ? runName(committed.run) : 'Last run'}, ${committed.run ? new Date(committed.run.at).toLocaleTimeString() : 'time unknown'}. Read-only: this explains what is out of date; it does not change anything.`) : 'No committed run yet.'}</div>
@@ -214,7 +266,7 @@ export function WhyStale({ trigger }: { trigger: ReactNode }) {
               const hit = new Set(changes.filter((c) => deps.includes(c.input)).map((c) => c.input));
               return (
                 <div key={st} className="grid grid-cols-[86px_1fr] items-start gap-2 py-1 text-[12px]">
-                  <span className="flex items-center gap-1.5" style={{ color: hit.size ? C.changed : C.muted }}><span className="h-1.5 w-1.5 rounded-full" style={{ background: hit.size ? C.changed : C.ok }} />{STAGES.find((s) => s.id === st)!.label}</span>
+                  <span className="flex items-center gap-1.5" style={{ color: hit.size ? C.changed : C.muted }}><span className="h-1.5 w-1.5 rounded-full" style={{ background: hit.size ? C.changed : C.ok }} />{st === 'recovery' ? 'Recovery' : STAGES.find((x) => x.id === st)?.label ?? st}</span>
                   <span className="flex flex-wrap gap-1">
                     {deps.map((d) => <span key={d} className="rounded px-1.5 text-[10.5px]" style={{ color: hit.has(d) ? C.changed : C.dim, border: `1px solid ${hit.has(d) ? `color-mix(in srgb, ${C.changed} 45%, transparent)` : C.line}` }}>{d}</span>)}
                     <span className="w-full text-[11px]" style={{ color: C.dim }}>{RESULTS_OF[st]}</span>
@@ -222,7 +274,7 @@ export function WhyStale({ trigger }: { trigger: ReactNode }) {
                 </div>
               );
             })}
-            <div className="mt-1 text-[11px]" style={{ color: C.dim }}>Airframe, Motor and Aero results update live and are never stale.</div>
+            <div className="mt-1 text-[11px]" style={{ color: C.dim }}>Design and Aero results update live and are never stale.</div>
           </div>
           <Popover.Arrow style={{ fill: C.panel }} />
         </Popover.Content>
@@ -231,18 +283,18 @@ export function WhyStale({ trigger }: { trigger: ReactNode }) {
   );
 }
 
-/* ───────────── stage rail ───────────── */
+/* ───────────── workspace rail ───────────── */
 
 export function StageRail() {
   const stage = useWS((s) => s.stage);
   const set = useWS((s) => s.set);
   return (
-    <nav aria-label="Pipeline stages" className="thin-scroll flex min-h-0 w-[64px] shrink-0 flex-col items-stretch overflow-x-hidden overflow-y-auto py-1.5" style={{ borderRight: `1px solid ${C.line}`, background: C.panel }}>
-      {STAGES.map((st) => <RailItem key={st.id} id={st.id} label={st.label} k={st.key} active={stage === st.id} onClick={() => set({ stage: st.id })} />)}
+    <nav aria-label="Workspaces" data-stage-rail className="thin-scroll flex min-h-0 w-[60px] shrink-0 flex-col items-stretch gap-0.5 overflow-x-hidden overflow-y-auto py-2" style={{ borderRight: `1px solid ${C.line}`, background: 'var(--c-chrome)' }}>
+      {STAGES.map((st) => <RailItem key={st.id} id={st.id} label={st.label} blurb={st.blurb} k={st.key} active={stage === st.id} onClick={() => set({ stage: st.id })} />)}
     </nav>
   );
 }
-function RailItem({ id, label, k, active, onClick }: { id: StageId; label: string; k: string; active: boolean; onClick: () => void }) {
+function RailItem({ id, label, blurb, k, active, onClick }: { id: StageId; label: string; blurb: string; k: string; active: boolean; onClick: () => void }) {
   const { state } = useFreshness(id);
   const gates = useGates();
   const failing = id === 'verify' && gates.some((g) => g.status === 'fail');
@@ -252,12 +304,13 @@ function RailItem({ id, label, k, active, onClick }: { id: StageId; label: strin
   const dotId = useId();
   const dotText = state === 'stale' ? 'out of date' : state === 'failed' ? 'run failed' : failing ? 'a check failed' : state === 'running' ? 'running' : null;
   return (
-    <button onClick={onClick} aria-current={active ? 'page' : undefined} aria-describedby={dotText ? dotId : undefined} title={`${label}  ${k}${dotText ? ` · ${dotText}` : ''}`}
-      className="relative mx-1.5 my-0.5 flex shrink-0 flex-col items-center gap-1 rounded-md py-2 text-[10px]" style={{ background: active ? `color-mix(in srgb, ${C.accent} 12%, transparent)` : undefined, color: active ? C.fg : C.dim }}>
-      {active && <span className="absolute top-2 bottom-2 -left-1.5 w-[2px] rounded-full" style={{ background: C.accent }} />}
-      <I size={16} strokeWidth={1.6} color={active ? C.accent : undefined} />
+    <button onClick={onClick} data-stage={id} aria-current={active ? 'page' : undefined} aria-describedby={dotText ? dotId : undefined} title={`${label} · ${blurb}  ${k}${dotText ? ` · ${dotText}` : ''}`}
+      className="group relative mx-1.5 flex shrink-0 flex-col items-center gap-[5px] rounded-lg pt-2.5 pb-2 text-[10.5px] transition-colors hover:text-[var(--c-fg)]"
+      style={{ background: active ? `color-mix(in srgb, ${C.accent} 11%, transparent)` : undefined, color: active ? C.fg : C.dim, fontWeight: active ? 500 : 400 }}>
+      {active && <span className="absolute top-2.5 bottom-2.5 -left-1.5 w-[2.5px] rounded-full" style={{ background: C.accent }} />}
+      <I size={18} strokeWidth={active ? 1.8 : 1.5} color={active ? C.accent : undefined} />
       {label}
-      {dot && <span className="absolute top-1.5 right-2.5 h-1.5 w-1.5 rounded-full" style={{ background: dot }} />}
+      {dot && <span className="absolute top-2 right-2.5 h-1.5 w-1.5 rounded-full" style={{ background: dot, boxShadow: `0 0 0 2px var(--c-chrome)` }} />}
       {dotText && <span id={dotId} hidden>{dotText}</span>}
     </button>
   );
@@ -279,7 +332,7 @@ export function StatusBar() {
   const run = candidateSelected ? undefined : s.committed?.run;
   const candidate = s.committed?.candidate;
   return (
-    <footer className="flex h-7 shrink-0 items-center gap-2 overflow-hidden px-2 text-[11px] whitespace-nowrap sm:gap-3 sm:px-3 xl:gap-4" style={{ borderTop: `1px solid ${C.line}`, background: C.panel, color: C.muted }}>
+    <footer data-statusbar className="flex h-7 shrink-0 items-center gap-2 overflow-hidden px-2 text-[11px] whitespace-nowrap sm:gap-3 sm:px-3 xl:gap-5" style={{ borderTop: `1px solid ${C.line}`, background: 'var(--c-chrome)', color: C.dim }}>
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden sm:gap-3 xl:gap-4">
         <span className="flex min-w-0 shrink items-center gap-1.5" style={{ color: changes.length ? C.changed : C.muted }}>
           <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: s.running ? C.accent : changes.length ? C.changed : C.ok }} />
@@ -287,7 +340,7 @@ export function StatusBar() {
         </span>
         {s.runError && <span className="hidden max-w-[30vw] truncate sm:inline" style={{ color: C.bad }} title={s.runError}>Run failed: {s.runError}</span>}
         {liftoff ? (
-          <button onClick={() => s.set({ stage: 'airframe' })} className="flex shrink-0 items-center gap-1.5 hover:text-[var(--c-fg)]" title={`Stability at liftoff with ${liftoff.motorDesignation ?? 'no motor'} loaded (target ${MARGIN_MIN}–${MARGIN_MAX} cal). Airframe only: ${Number.isFinite(liftoff.geometry.value) ? liftoff.geometry.value.toFixed(2) + ' cal' : 'unknown'}.`}>
+          <button onClick={() => s.set({ stage: 'design' })} className="flex shrink-0 items-center gap-1.5 hover:text-[var(--c-fg)]" title={`Stability at liftoff with ${liftoff.motorDesignation ?? 'no motor'} loaded (target ${MARGIN_MIN}–${MARGIN_MAX} cal). Airframe only: ${Number.isFinite(liftoff.geometry.value) ? liftoff.geometry.value.toFixed(2) + ' cal' : 'unknown'}.`}>
             <span className="sr-only sm:not-sr-only">Stability</span> <ResultValue r={liftoff.margin} size="sm" label="Stability at liftoff (live)" />
             <span className="hidden sm:inline-flex">{cLiftoff && Number.isFinite(cLiftoff.margin.value) && <DeltaChip now={liftoff.margin.value} was={cLiftoff.margin.value} kind="cal" prefix="Δ " />}</span>
             {Number.isFinite(liftoff.margin.value) && (liftoff.margin.value < MARGIN_MIN || liftoff.margin.value > MARGIN_MAX) && <span className="hidden sm:inline" style={{ color: liftoff.margin.value < MARGIN_MIN ? C.bad : C.warn }}>{liftoff.margin.value < MARGIN_MIN ? 'too low' : 'high'}</span>}
@@ -311,8 +364,8 @@ export function StatusBar() {
           aria-label={s.theme === 'light' ? 'Switch to dark theme' : 'Switch to light launch-field theme'}
           title={s.theme === 'light' ? 'Light / Launch-Field theme active — switch to dark theme' : 'Dark theme active — switch to Light / Launch-Field theme'}
           onClick={() => s.setTheme(s.theme === 'light' ? 'dark' : 'light')}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium hover:bg-[var(--c-hover)]"
-          style={{ border: `1px solid ${C.line}`, background: C.sunken, color: C.fg }}
+          className="inline-flex h-5 items-center gap-1 rounded px-1.5 text-[10.5px] hover:bg-[var(--c-hover)]"
+          style={{ border: `1px solid ${C.line}`, color: C.muted }}
         >
           {s.theme === 'light' ? <Moon size={11} aria-hidden="true" /> : <Sun size={11} aria-hidden="true" />}
           <span className="hidden sm:inline">{s.theme === 'light' ? 'Dark' : 'Light'}</span>
@@ -332,17 +385,17 @@ export function Shortcuts({ open, setOpen }: { open: boolean; setOpen: (o: boole
     [shortcutLabel('search'), 'Command palette and typed commands'],
     [shortcutLabel('run'), 'Run simulation and commit'],
     [`${shortcutLabel('undo')} / ${shortcutLabel('redo')}`, 'Undo / redo'],
-    ['1 – 8', 'Go to stage'],
+    ['1 – 5', 'Go to workspace (Design, Aero, Flight, Verify, Build)'],
     ['[  ]', 'Toggle parts panel / inspector'],
     ['← →', 'Step the flight scrubber (⇧ = 1 s)'],
-    ['Esc', 'Discard staged edits, close drawer, or clear selection'],
+    ['Esc', 'Close drawer, or clear selection'],
     ['?', 'This list'],
   ];
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
-        <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[420px] max-w-[calc(100vw-16px)] -translate-x-1/2 -translate-y-1/2 rounded-lg p-4 shadow-2xl" style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}>
+        <Dialog.Content className="ws-pop fixed top-1/2 left-1/2 z-50 w-[440px] max-w-[calc(100vw-16px)] -translate-x-1/2 -translate-y-1/2 rounded-xl p-5" style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}>
           <div className="mb-2 flex items-center"><Dialog.Title className="text-[14px] font-medium">Keyboard</Dialog.Title><Dialog.Close className="ml-auto rounded p-1 hover:bg-[var(--c-hover)]" aria-label="Close"><X size={14} /></Dialog.Close></div>
           <Dialog.Description className="sr-only">Keyboard shortcuts</Dialog.Description>
           {rows.map(([k, d]) => <div key={k} className="flex items-center justify-between gap-3 py-1.5 text-[12.5px]" style={{ borderBottom: `1px solid ${C.line}` }}><span style={{ color: C.muted }}>{d}</span><span className="shrink-0"><Kbd>{k}</Kbd></span></div>)}
@@ -414,8 +467,9 @@ export function Palette({ open, setOpen, openShortcuts }: { open: boolean; setOp
   const candidateReadiness = candidateSelected ? currentCandidateReadiness() : null;
   const readiness = runPreflight();
   const ready = candidateSelected
-    ? candidateReadiness !== null && candidateReadiness.issues.length === 0 && !airframeDraftPending()
+    ? candidateReadiness !== null && candidateReadiness.issues.length === 0
     : readiness.runnable;
+  const labsMode = useSessionStore((st) => st.labsMode);
   const canRun = !s.running && ready && s.native;
   const isStaged = (s.design.vehicle.staging?.stages.length ?? 0) >= 2;
   const currentTransonic = s.design.vehicle.transonicBoattailModel ?? 'rans_matrix_a';
@@ -440,7 +494,7 @@ export function Palette({ open, setOpen, openShortcuts }: { open: boolean; setOp
     <Dialog.Root open={open} onOpenChange={(o) => { setOpen(o); if (!o) setQ(''); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40" />
-        <Dialog.Content className="fixed top-[14vh] left-1/2 z-50 w-[560px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-lg shadow-2xl" style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}>
+        <Dialog.Content className="ws-pop fixed top-[14vh] left-1/2 z-50 w-[580px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-xl" style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}>
           <Dialog.Title className="sr-only">Command palette</Dialog.Title>
           <Dialog.Description className="sr-only">Search commands, stages, parts and motors, or type a command such as span 200.</Dialog.Description>
           <Command shouldFilter={!typed} loop>
@@ -474,11 +528,11 @@ export function Palette({ open, setOpen, openShortcuts }: { open: boolean; setOp
                   <Command.Item disabled={!s.canUndo} className={item} onSelect={() => { if (!s.canUndo) return; s.undo(); close(); }}><Undo2 size={13} color={C.dim} />Undo<span className="ml-auto"><Kbd>{shortcutLabel('undo')}</Kbd></span></Command.Item>
                   <Command.Item disabled={!s.canRedo} className={item} onSelect={() => { if (!s.canRedo) return; s.redo(); close(); }}><Redo2 size={13} color={C.dim} />Redo<span className="ml-auto"><Kbd>{shortcutLabel('redo')}</Kbd></span></Command.Item>
                   {!isStaged ? (
-                    <Command.Item className={item} onSelect={() => { s.addBoosterStage(); s.set({ stage: 'airframe' }); close(); }}><Layers size={13} color={C.dim} />Add booster stage (2-stage)</Command.Item>
+                    <Command.Item className={item} onSelect={() => { s.addBoosterStage(); s.set({ stage: 'design' }); close(); }}><Layers size={13} color={C.dim} />Add booster stage (2-stage)</Command.Item>
                   ) : (
-                    <Command.Item className={item} onSelect={() => { s.removeBoosterStage(); s.set({ stage: 'airframe' }); close(); }}><Layers size={13} color={C.dim} />Remove booster stage</Command.Item>
+                    <Command.Item className={item} onSelect={() => { s.removeBoosterStage(); s.set({ stage: 'design' }); close(); }}><Layers size={13} color={C.dim} />Remove booster stage</Command.Item>
                   )}
-                  <Command.Item className={item} onSelect={() => { s.addCanards(); s.set({ stage: 'airframe' }); close(); }}><Compass size={13} color={C.dim} />Add forward canards</Command.Item>
+                  <Command.Item className={item} onSelect={() => { s.addCanards(); s.set({ stage: 'design' }); close(); }}><Compass size={13} color={C.dim} />Add forward canards</Command.Item>
                   <Command.Item className={item} onSelect={() => {
                     s.setVehicle({ transonicBoattailModel: nextTransonic }, nextTransonic === 'classic_oracle' ? 'Use Classic Rogers/RASAero parity' : 'Use Astraea 1.1 RANS-calibrated');
                     close();
@@ -490,15 +544,18 @@ export function Palette({ open, setOpen, openShortcuts }: { open: boolean; setOp
                   <Command.Item className={item} onSelect={() => { s.setUnits(s.units === 'metric' ? 'imperial' : 'metric'); close(); }}><Rows3 size={13} color={C.dim} />Switch units to {s.units === 'metric' ? 'in · ft' : 'mm · m'}</Command.Item>
                   <Command.Item className={item} onSelect={() => { s.setTheme(s.theme === 'light' ? 'dark' : 'light'); close(); }}>{s.theme === 'light' ? <Moon size={13} color={C.dim} /> : <Sun size={13} color={C.dim} />}Switch to {s.theme === 'light' ? 'dark theme' : 'light launch-field theme'}</Command.Item>
                   <Command.Item className={item} onSelect={() => { close(); openStartChooser(); }}><LayoutTemplate size={13} color={C.dim} />New rocket, example or import…</Command.Item>
-                  <Command.Item className={item} onSelect={() => { s.set({ onboarding: 0, stage: 'mission' }); close(); }}><Target size={13} color={C.dim} />Start the guided tour</Command.Item>
+                  <Command.Item className={item} onSelect={() => { s.set({ stage: 'mission' }); close(); }}><CloudSun size={13} color={C.dim} />Open Mission &amp; Weather</Command.Item>
+                  <Command.Item className={item} onSelect={() => { s.set({ stage: 'motor' }); close(); }}><Flame size={13} color={C.dim} />Open Motor</Command.Item>
+                  <Command.Item className={item} onSelect={() => { useSessionStore.getState().setLabsMode(!labsMode); close(); }}><FlaskConical size={13} color={C.dim} />{labsMode ? 'Turn off Labs (hide experimental SRAD tools)' : 'Turn on Labs (experimental SRAD motor tools)'}<span className="ml-auto text-[10.5px]" style={{ color: labsMode ? C.accent : C.dim }}>{labsMode ? 'On' : 'Off'}</span></Command.Item>
+                  <Command.Item className={item} onSelect={() => { s.set({ onboarding: 0, stage: 'design' }); close(); }}><Target size={13} color={C.dim} />Start the guided tour</Command.Item>
                   <Command.Item className={item} onSelect={() => { close(); openShortcuts(); }}><Keyboard size={13} color={C.dim} />Keyboard shortcuts<span className="ml-auto"><Kbd>?</Kbd></span></Command.Item>
                   <Command.Item className={item} onSelect={() => { const st = useSessionStore.getState(); st.setResearchMode(!st.researchMode); close(); }}><Rows3 size={13} color={C.dim} />{useSessionStore.getState().researchMode ? 'Hide research model options' : 'Show research model options (developers)'}</Command.Item>
                 </Command.Group>
-                <Command.Group heading="Stages" className={group}>
-                  {STAGES.map((st) => { const I = STAGE_ICON[st.id]; return <Command.Item key={st.id} value={`stage ${st.label}`} className={item} onSelect={() => { s.set({ stage: st.id }); close(); }}><I size={13} color={C.dim} />{st.label}<span className="ml-auto"><Kbd>{st.key}</Kbd></span></Command.Item>; })}
+                <Command.Group heading="Workspaces" className={group}>
+                  {STAGES.map((st) => { const I = STAGE_ICON[st.id]; return <Command.Item key={st.id} value={`stage ${st.label} ${st.blurb}`} className={item} onSelect={() => { s.set({ stage: st.id }); close(); }}><I size={13} color={C.dim} />{st.label}<span className="text-[11px]" style={{ color: C.dim }}>{st.blurb}</span><span className="ml-auto"><Kbd>{st.key}</Kbd></span></Command.Item>; })}
                 </Command.Group>
                 <Command.Group heading="Parts" className={group}>
-                  {s.design.vehicle.components.map((c) => { const I = PART_ICON[c.type]; return <Command.Item key={c.id} value={`part ${c.name}`} className={item} onSelect={() => { s.set({ selectedId: c.id, stage: 'airframe' }); close(); }}><I size={13} color={C.dim} />{c.name}</Command.Item>; })}
+                  {s.design.vehicle.components.map((c) => { const I = PART_ICON[c.type]; return <Command.Item key={c.id} value={`part ${c.name}`} className={item} onSelect={() => { s.set({ selectedId: c.id, stage: 'design' }); close(); }}><I size={13} color={C.dim} />{c.name}</Command.Item>; })}
                 </Command.Group>
                 <Command.Group heading="Templates" className={group}>
                   {PRESETS.map((p) => <Command.Item key={p.id} value={`template ${p.label}`} className={item} onSelect={() => { close(); replaceDesign(`the ${p.label} example`, () => s.loadPreset(p.id)); }}><LayoutTemplate size={13} color={C.dim} />Start from {p.label}</Command.Item>)}
@@ -509,23 +566,5 @@ export function Palette({ open, setOpen, openShortcuts }: { open: boolean; setOp
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
-  );
-}
-
-
-/* ───────────── copilot panel placement (behaviour is defined on the copilot branch) ───────────── */
-
-function CopilotSlot() {
-  return (
-    <Popover.Root>
-      <Popover.Trigger asChild>
-        <button aria-label="Copilot" title="Copilot" className="rounded p-1.5 hover:bg-[var(--c-hover)]"><Sparkles size={15} color={C.muted} /></button>
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content side="bottom" align="end" sideOffset={8} collisionPadding={8} className="z-50 w-[360px] max-w-[calc(100vw-16px)] rounded-lg p-3 shadow-2xl" style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}>
-          <CopilotPanel />
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
   );
 }

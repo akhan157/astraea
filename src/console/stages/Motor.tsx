@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { FileUp } from 'lucide-react';
+import { FileUp, FlaskConical } from 'lucide-react';
 import type { MotorSpec } from '../../propulsion/motorDatabase';
 import { impulseClassFor, normalizeMotorId, validateMotorSpec } from '../../propulsion/motorDatabase';
 import { parseRaspEng, parseRseXml } from '../../formats/engParser';
@@ -77,12 +77,16 @@ function FitLabel({ f }: { f: ReturnType<typeof fitOf> }) {
   );
 }
 
-export function MotorStage() {
+export function MotorStage({ embedded = false }: { embedded?: boolean } = {}) {
   const s = useWS();
   const units = useSessionStore((state) => state.units);
+  const labsMode = useSessionStore((state) => state.labsMode);
+  const setLabsMode = useSessionStore((state) => state.setLabsMode);
   const [importOpen, setImportOpen] = useState(false);
   const [preview, setPreview] = useState<string>(s.design.motorId);
-  const [tool, setTool] = useState<ToolId>('thrustcurve');
+  const [toolState, setTool] = useState<ToolId>('thrustcurve');
+  // SRAD calculators are Labs-only: with Labs off they are not offered at all.
+  const tool: ToolId = !labsMode && (toolState === 'chamber' || toolState === 'grain' || toolState === 'recipe') ? 'thrustcurve' : toolState;
   const [pcMPa, setPcMPa] = useState(String(APCP_REFERENCE_PRESSURE_BAR / 10));
   const [peKPa, setPeKPa] = useState('101');
   const [paKPa, setPaKPa] = useState('101');
@@ -159,9 +163,9 @@ export function MotorStage() {
     : [];
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <StageHeader stage="motor" title="Motor" sub="Pick from the catalog, import a thrust curve, or size a chamber, grain and recipe."
-        right={<Button small onClick={() => setImportOpen(true)}><FileUp size={12} />Import .eng / .rse</Button>} />
+    <div className={embedded ? 'thin-scroll h-full min-h-0 overflow-auto' : 'flex min-h-0 flex-1 flex-col'} data-motor-workspace={embedded ? 'embedded' : 'stage'}>
+      {!embedded && <StageHeader stage="motor" title="Motor" sub="Pick from the catalog, import a thrust curve, or size a chamber, grain and recipe."
+        right={<Button small onClick={() => setImportOpen(true)}><FileUp size={12} />Import .eng / .rse</Button>} />}
       {isStaged && stages && (
         <div
           className="flex flex-wrap items-center gap-2 px-4 py-1.5 text-[11.5px]"
@@ -196,8 +200,8 @@ export function MotorStage() {
           })}
         </div>
       )}
-      <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto]">
-        <div className="grid min-h-0 grid-cols-[minmax(0,1.65fr)_minmax(244px,1fr)]">
+      <div className={embedded ? 'grid grid-rows-[auto_auto]' : 'grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto]'}>
+        <div className={embedded ? 'grid h-[300px] min-h-0 grid-cols-[minmax(0,1.4fr)_minmax(280px,1fr)]' : 'grid min-h-0 grid-cols-[minmax(0,1.65fr)_minmax(244px,1fr)]'}>
           <div className="min-h-0 overflow-auto thin-scroll" style={{ borderRight: `1px solid ${C.line}` }}>
             <DataTable rows={motors} rowKey={(m) => m.id} activeKey={preview} onRowClick={setPreview}
               columns={[
@@ -258,24 +262,33 @@ export function MotorStage() {
           </div>
         </div>
         <div className="flex min-h-0 flex-col" style={{ borderTop: `1px solid ${C.line}` }}>
-          <div className="flex flex-wrap items-center gap-2.5 px-3 pt-2">
+          <div className="flex flex-wrap items-center gap-2.5 px-3 py-2">
             <Segmented ariaLabel="Commercial motor tools" value={tool} onChange={setTool} size="sm" options={[
               { value: 'thrustcurve', label: 'ThrustCurve' },
               { value: 'editor', label: 'Curve editor' },
               { value: 'cluster', label: 'Cluster' },
             ] satisfies { value: ToolId; label: string }[]} />
-            <span aria-hidden="true" className="hidden h-4 w-px 2xl:block" style={{ background: C.line }} />
-            <div className="flex items-center gap-1.5" data-motor-srad-group="true">
-              <span className="text-[10px] font-medium tracking-[0.08em] uppercase" style={{ color: C.dim }}>Experimental SRAD</span>
-              <Segmented ariaLabel="Experimental SRAD tools" value={tool} onChange={setTool} size="sm" options={[
-                { value: 'chamber', label: 'Chamber & nozzle' },
-                { value: 'grain', label: 'BATES grain' },
-                { value: 'recipe', label: 'Propellant recipe' },
-              ] satisfies { value: ToolId; label: string }[]} />
-            </div>
-            <span className="hidden text-[10.5px] 2xl:inline" style={{ color: C.dim }}>Computed by the engine from the curve or design you enter.</span>
+            {labsMode ? (
+              <>
+                <span aria-hidden="true" className="h-4 w-px" style={{ background: C.line }} />
+                <div className="flex items-center gap-1.5" data-motor-srad-group="true">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-medium tracking-[0.08em] uppercase" style={{ color: C.accent }}><FlaskConical size={11} />Labs · SRAD</span>
+                  <Segmented ariaLabel="Experimental SRAD tools" value={tool} onChange={setTool} size="sm" options={[
+                    { value: 'chamber', label: 'Chamber & nozzle' },
+                    { value: 'grain', label: 'BATES grain' },
+                    { value: 'recipe', label: 'Propellant recipe' },
+                  ] satisfies { value: ToolId; label: string }[]} />
+                </div>
+              </>
+            ) : (
+              <button type="button" data-labs-link onClick={() => setLabsMode(true)} className="inline-flex items-center gap-1 text-[11px] underline decoration-dotted underline-offset-2 hover:text-[var(--c-fg)]" style={{ color: C.dim }} title="Labs adds experimental SRAD calculators: chamber & nozzle, BATES grain and propellant recipe. They never change the selected motor.">
+                <FlaskConical size={11} />SRAD tools are in Labs · enable
+              </button>
+            )}
+            <span className="ml-auto" />
+            {embedded && <Button small onClick={() => setImportOpen(true)}><FileUp size={12} />Import .eng / .rse</Button>}
           </div>
-          <div className="min-h-0 max-h-[46vh] overflow-auto thin-scroll">
+          <div className={embedded ? 'min-h-0' : 'min-h-0 max-h-[46vh] overflow-auto thin-scroll'}>
             {(tool === 'chamber' || tool === 'grain' || tool === 'recipe') && <p className="px-3 pt-2 text-[11px]" style={{ color: C.muted }}>These calculators do not change the selected motor.</p>}
             {tool === 'thrustcurve' && <ThrustCurvePanel onImported={setPreview} />}
             {tool === 'editor' && (shown
