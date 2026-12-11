@@ -28,11 +28,25 @@ const readme = args.includes('--readme');
 const out = (args.find((arg) => !arg.startsWith('--'))
   ?? new URL(readme ? '../docs/screenshots/' : '../public/landing/', import.meta.url).pathname).replace(/\/+$/, '');
 
-/** PNG -> WebP through ImageMagick (`magick`), keeping the repo free of image deps. */
+/** PNG -> WebP through ImageMagick (`magick`), with Python Pillow fallback. */
 async function sharpless(png, dest) {
   const tmp = `${dest}.png`;
   writeFileSync(tmp, png);
-  execFileSync('magick', [tmp, '-quality', String(QUALITY), dest]);
+  try {
+    execFileSync('magick', [tmp, '-quality', String(QUALITY), dest]);
+  } catch (err) {
+    if (err?.code !== 'ENOENT') {
+      unlinkSync(tmp);
+      throw err;
+    }
+    execFileSync('python3', [
+      '-c',
+      'import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[2], "WEBP", quality=int(sys.argv[3]), method=6)',
+      tmp,
+      dest,
+      String(QUALITY),
+    ]);
+  }
   unlinkSync(tmp);
 }
 
@@ -107,7 +121,7 @@ try {
     const separator = page.locator('main [role="separator"][aria-orientation="horizontal"]');
     const box = await separator.boundingBox();
     if (!box) throw new Error('The dock separator is not visible');
-    const dy = Math.max(0, Math.min(target - (main.y + main.height - box.y), 400));
+    const dy = Math.max(0, Math.min(target - (main.y + main.height - box.y), 640));
     if (dy < 20) return;
     const x = box.x + box.width / 2;
     const y = box.y + box.height / 2;
@@ -325,6 +339,18 @@ try {
       console.log(`  hero: viewport ${JSON.stringify(view)}`);
     });
 
+    // Capture the high-contrast Light / Launch-Field theme for the hero theme toggle.
+    const themeToggle = page.locator('[data-theme-toggle]');
+    await themeToggle.click();
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'light');
+    await capture('hero-light', null, async () => {
+      const view = await solvedViewport({ markers: true });
+      await seen(page.getByRole('region', { name: 'Live stability and flight preview' }), 'live stability strip');
+      console.log(`  hero-light: viewport ${JSON.stringify(view)}`);
+    });
+    await themeToggle.click();
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-theme') !== 'light');
+
     for (const name of ['Motor', 'Flight', 'Verify']) {
       await stage(name);
       await expectStage(name);
@@ -342,8 +368,9 @@ try {
     // when the ensemble has finished. Every requested run stays counted.
     await page.locator('[data-mc-outcome-counts]').waitFor({ timeout: 240_000 });
     await page.waitForFunction(() => document.querySelectorAll('main .animate-spin').length === 0, undefined, { timeout: 240_000 });
-    await raiseDock(720);
-    // The legend can sit a few pixels below the dock's visible area; scroll it in.
+    await raiseDock(780);
+    // The summary cards sit beside/under the scatter; scroll the scatter + legend cleanly into view.
+    await page.getByText('Sample 50% radius', { exact: true }).scrollIntoViewIfNeeded();
     await page.getByText(/99% of samples within/).scrollIntoViewIfNeeded();
     await capture('montecarlo', dockClip, async (clip) => {
       await seen(tab('Monte Carlo'), 'Monte Carlo tab', clip);
