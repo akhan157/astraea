@@ -30,7 +30,7 @@ export function MissionStage({ embedded = false }: { embedded?: boolean } = {}) 
   const windLayers = flightWindTable(workspace, snapshots);
   const profileActive = workspace.windModel === 'profile';
   const focusSite = () => {
-    const input = document.getElementById('launch-site-altitude');
+    const input = document.querySelector<HTMLInputElement>('[data-site-editor] input[aria-label^="Launch site altitude"]');
     input?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
     input?.focus({ preventScroll: true });
   };

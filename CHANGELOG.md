@@ -2,6 +2,62 @@
 
 User-facing changes. Detailed internal engineering notes live in `docs/internal/`.
 
+## 0.16.0 — 2026-12-11
+
+> **Astraea 2.0 workstation UI/UX beta release, not 1.0.** Ships the
+> 5-workspace Astraea 2.0 workstation re-haul (`Design`, `Aero`, `Flight`,
+> `Verify`, `Build`), staged 3D parachute deployment and thrust-plume flight
+> playback, and all 7 P1 usability and engineering-consistency fixes surfaced by
+> the student new-user & known-rocket accuracy trial. Core 6-DOF physics and
+> calibrated drag remain identical to `0.15.0`. Read
+> [docs/accuracy.md](docs/accuracy.md) before relying on a prediction.
+
+### Added
+
+- **Astraea 2.0 5-workspace workstation UI/UX re-haul:** Consolidated the
+  workstation into 5 focused workspaces (`Design`, `Aero`, `Flight`, `Verify`,
+  `Build`) with 100% exposure of all `v0.12–v0.15` capabilities (moving-CG
+  hybrid/liquid motor mass tables, inline Flight launch-site editor, 3-column
+  PDR/FRR Build gallery, refreshed dark/light themes, and refreshed landing page
+  screenshots).
+- **Staged 3D flight playback & parachute deployment animation:**
+  - Deterministic multi-phase parachute deployment from recorded run events:
+    ejection-charge ring, riser & 12-shroud line stretch, scalloped 12-gore
+    ripstop canopy blossom with elastic overshoot, distinct Main (coral-orange /
+    white) vs Drogue (amber-gold / slate) palettes, apex spill-hole vent collar,
+    gentle breathing & damped pendulum sway, and smooth drogue → main handoff.
+  - Smooth 280 ms camera ease on parachute deployment, shortest-arc quaternion
+    SLERP telemetry interpolation, thrust-driven nozzle exhaust plume, playback
+    speed selector (`0.5× / 1× / 2× / 4×`), live flight-phase badge, and
+    `Burnout` / `Drogue` / `Main` quick-jump buttons.
+- **Custom-rocket authoring improvements:** Inline part renaming in the
+  Inspector header, automatic default-name updates when switching nosecone
+  profile or internal part kind, and `"Holds the motor"` (`isMotorMount`)
+  support on `Inner tube` motor mounts (taking precedence over outer body tubes
+  in `Mount fit`).
+
+### Fixed
+
+- **Aero `RANS-calibrated | Classic` live sweep & transonic `Peak CD`:**
+  Aero's Mach charts, KPIs, and 5-row `Aerodynamic inputs` table now query the
+  calibrated built-up drag sweep by default (falling back cleanly to legacy on
+  unsupported shapes) so toggling `RANS-calibrated` ↔ `Classic` updates Aero
+  live; `Peak CD` now scans the transonic/supersonic band instead of reporting
+  the `M 0.00` low-Re friction spike.
+- **Launch-site temperature validation & Flight layout:** Inline `[-60, 60] °C`
+  (`-76 to 140 °F`) pad-temperature validation in `SiteEditor`, unique `useId()`
+  form IDs, compact sidebar layout fitting cleanly inside `1440 px` viewports,
+  inline untruncated Flight run-error banner, and truncated `ConfidenceSummary`
+  pills preventing Flight header overlap into the right sidebar.
+- **Verify scorecard consistency & guidance:** Deduplicated overlapping ruleset
+  and safety-screen tiles, updated the verdict when safety screens are
+  `Unknown` (invalid/out-of-envelope flights), fixed `Fin flutter` unknown
+  advice, and replaced the dead-end `"Open the run manifest in Flight"` hint
+  with actionable guidance pointing to `Build → Trace JSON`.
+- **Polish:** Deduplicated `MachChart` Y-axis ticks on tight ranges (`CNα(M)`)
+  and replaced `"under-packed — chute sloshes in bay"` with `"EMPTY · no
+  parachute placed in this bay"` when a bay holds zero parachutes.
+
 ## 0.15.0 — 2026-12-10
 
 > **Astraea 1.1 beta release, not 1.0.** Upgrades the default transonic and

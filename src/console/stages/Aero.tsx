@@ -121,7 +121,7 @@ export function AeroStage() {
       {candidateSelected && <div className="px-3 py-2"><CandidateRefusalNotice title="Legacy aero preview not evaluated" message={CANDIDATE_REFUSAL.legacyAero} /></div>}
       <KpiStrip aria-label="Aero summary">
         <Kpi label="CD₀ subsonic" sub="power-off, M 0.3" info="Total drag coefficient, power-off, at Mach 0.3 on a sea-level standard day. Referenced to the body cross-section.">{mDigits(cdAt(0.3))}</Kpi>
-        <Kpi label="Peak CD" sub={sweep ? `at M ${sweep.machAtMaxCd.toFixed(2)} · transonic` : 'transonic'}>{mDigits(sweep?.maxTransonicCd)}</Kpi>
+        <Kpi label="Peak CD" sub={sweep ? (sweep.machAtMaxCd >= 0.75 && sweep.machAtMaxCd <= 1.35 ? `at M ${sweep.machAtMaxCd.toFixed(2)} · transonic` : `at M ${sweep.machAtMaxCd.toFixed(2)}`) : 'transonic'}>{mDigits(sweep?.maxTransonicCd)}</Kpi>
         <Kpi label="CD at M 2" sub="power-off, supersonic">{mDigits(sweep?.supersonicCdMach2)}</Kpi>
         <Kpi label="CP from nose" sub="subsonic, Barrowman">{stab && cpSupported ? <ResultValue r={stab.cp} kind="len" label="CP from nose" /> : '—'}</Kpi>
         <Kpi label="Stability at liftoff" sub={liftoff?.motorDesignation ? `${liftoff.motorDesignation} loaded · target ${MARGIN_MIN}–${MARGIN_MAX} cal` : `target ${MARGIN_MIN}–${MARGIN_MAX} cal`}

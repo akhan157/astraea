@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { aeroCurvesOf } from '../../tauri/bridge';
+import { fetchEffectiveAeroCurves } from './useAeroSweep';
 import { aeroConfidence } from '../data/adapter';
 import { useWS } from '../store';
 import { usePreviewDesign, useStabilityOf } from '../hooks';
@@ -75,10 +75,7 @@ export function AeroControls() {
     const timer = setTimeout(() => {
       void (async () => {
         try {
-          const [off, on] = await Promise.all([
-            aeroCurvesOf(vehicle, false, aeroModel),
-            aeroCurvesOf(vehicle, true, aeroModel),
-          ]);
+          const [off, on] = await fetchEffectiveAeroCurves(vehicle, aeroModel);
           const rows: CoefficientRow[] = off.dragCurves.map((p, i) => ({ mach: p.mach, off: p.totalCd, on: on.dragCurves[i]?.totalCd, cp: p.cp }));
           if (rows.some((row) => ![row.mach, row.off, row.on, row.cp].every(Number.isFinite))) throw new Error('The engine returned incomplete coefficients.');
           if (live) setPreview({

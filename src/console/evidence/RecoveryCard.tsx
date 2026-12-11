@@ -318,8 +318,9 @@ export function RecoveryCard(): React.JSX.Element {
             )}
             <div className="flex items-center gap-1.5">
               <span className="text-[10.5px] tracking-wide uppercase" style={{ color: C.dim }}>Advisory</span>
-              {advisoryMeta ? <Pill tone={advisoryMeta.tone}>{advisoryMeta.label}</Pill> : <Pill tone="dim">—</Pill>}
-              <span className="text-[10.5px]" style={{ color: C.muted }}>{advisoryMeta ? advisoryMeta.hint : 'enter bay + chute values'}</span>
+              {selectedBay !== null && items.every((i) => i.kind !== 'chute')
+                ? <><Pill tone="muted">EMPTY</Pill><span className="text-[10.5px]" style={{ color: C.muted }}>no parachute placed in this bay</span></>
+                : <>{advisoryMeta ? <Pill tone={advisoryMeta.tone}>{advisoryMeta.label}</Pill> : <Pill tone="dim">—</Pill>}<span className="text-[10.5px]" style={{ color: C.muted }}>{advisoryMeta ? advisoryMeta.hint : 'enter bay + chute values'}</span></>}
             </div>
             <Note>Fit + density describe packing geometry only — not deployment reliability.</Note>
           </div>
