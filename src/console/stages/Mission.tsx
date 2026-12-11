@@ -1,7 +1,8 @@
 import { PRESETS, presetKeyOf, runName, useWS } from '../store';
 import { replaceDesign } from '../shell/StartChooser';
-import { useStability } from '../hooks';
+import { useStability, useUnits } from '../hooks';
 import { C } from '../kit/theme';
+import { show } from '../kit/units';
 import { ResultValue, ValueUnit } from '../kit/Value';
 import { Button, FieldRow, InlineText, InspectorSection, NumberField } from '../kit/Fields';
 import { Stat } from '../kit/Table';
@@ -9,15 +10,24 @@ import { LaunchInspector } from './Flight';
 import { StageHeader } from './common';
 import { SiteEditor } from './SiteEditor';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
+import { rulesetOf } from '../../application/rulesets';
+import { flightWindTable } from '../../application/flightWind';
+import { useProjectStore } from '../../state/project';
 import { Note } from '../evidence/studioKit';
 
 export function MissionStage() {
   const s = useWS();
+  const units = useUnits();
+  const workspace = useProjectStore((st) => st.project.workspace);
+  const snapshots = useProjectStore((st) => st.project.snapshots);
   const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
   const run = candidateSelected ? undefined : s.committed?.run;
   const candidate = s.committed?.candidate;
   const stab = useStability();
   const site = s.design.vehicle.launchSite;
+  const ruleset = rulesetOf(workspace.ruleset, workspace.customRules);
+  const windLayers = flightWindTable(workspace, snapshots);
+  const profileActive = workspace.windModel === 'profile';
   const focusSite = () => {
     const input = document.getElementById('launch-site-altitude');
     input?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
@@ -27,6 +37,11 @@ export function MissionStage() {
   const apo = run?.summary.apogee.value;
   const pct = apo !== undefined && target ? ((apo - target) / target) * 100 : 0;
   const delta = Math.abs(pct) < 0.05 ? 'On target' : pct > 0 ? `+${pct.toFixed(1)}% above target` : `−${Math.abs(pct).toFixed(1)}% below target`;
+  const bandMin = ruleset.thresholds.apogeeMinM;
+  const bandMax = ruleset.thresholds.apogeeMaxM;
+  const bandText = bandMin !== undefined && bandMax !== undefined
+    ? `${show(bandMin, 'dist', units, 0).text}–${show(bandMax, 'dist', units, 0).text} ${show(bandMax, 'dist', units, 0).unit}`
+    : null;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <StageHeader stage="mission" title="Mission" sub="What the rocket has to do, and where it flies." />
@@ -34,6 +49,23 @@ export function MissionStage() {
         <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
           <Card title="Target apogee">
             <ValueUnit value={target} kind="dist" size="xl" />
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                data-mission-ruleset-chip
+                onClick={() => s.set({ stage: 'verify' })}
+                title="View or change ruleset in Verify"
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] hover:bg-white/5"
+                style={{
+                  color: C.accent,
+                  border: `1px solid color-mix(in srgb, ${C.accent} 35%, transparent)`,
+                  background: `color-mix(in srgb, ${C.accent} 8%, transparent)`,
+                }}
+              >
+                {ruleset.label}
+                {bandText && <span className="font-geist-mono" style={{ color: C.muted }}>· {bandText}</span>}
+              </button>
+            </div>
             {run && (
               <div className="mt-3">
                 <div className="relative h-[6px] rounded-full" style={{ background: C.line }}>
@@ -62,6 +94,21 @@ export function MissionStage() {
                 : <Stat label="Elevation"><span className="text-[13px]">Not set</span><div className="mt-0.5 text-[10.5px] leading-snug" style={{ color: C.dim }}>sea level standard day assumed</div></Stat>}
               <Stat label="Surface wind"><ValueUnit value={s.design.options.windSpeedSurface} kind="speed" /></Stat>
             </div>
+            {profileActive && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-2" data-mission-wind-profile>
+                <span
+                  className="inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium"
+                  style={{
+                    color: C.accent,
+                    border: `1px solid color-mix(in srgb, ${C.accent} 35%, transparent)`,
+                    background: `color-mix(in srgb, ${C.accent} 8%, transparent)`,
+                  }}
+                >
+                  Wind profile ({windLayers?.length ?? 0} layers)
+                </span>
+                <Button small onClick={() => s.set({ stage: 'flight' })}>Edit in Flight → Weather</Button>
+              </div>
+            )}
             {!site && <div className="mt-2"><Button small onClick={focusSite}>Set launch site</Button></div>}
           </Card>
         </div>
@@ -70,7 +117,7 @@ export function MissionStage() {
           <div className="mb-2 text-[10.5px] tracking-[0.12em] uppercase" style={{ color: C.dim }}>Start from a popular example</div>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
             {PRESETS.map((p) => (
-              <button key={p.id} onClick={() => replaceDesign(`the ${p.label} example`, () => s.loadPreset(p.id))} className="rounded-md p-3 text-left hover:bg-white/[0.03]" style={{ border: `1px solid ${presetKeyOf(s.design.vehicle) === p.id ? 'rgba(110,231,247,.4)' : C.line}`, background: C.panel }}>
+              <button key={p.id} onClick={() => replaceDesign(`the ${p.label} example`, () => s.loadPreset(p.id))} className="rounded-md p-3 text-left hover:bg-white/[0.03]" style={{ border: `1px solid ${presetKeyOf(s.design.vehicle) === p.id ? `color-mix(in srgb, ${C.accent} 45%, transparent)` : C.line}`, background: C.panel }}>
                 <div className="text-[13px]">{p.label}</div>
                 <div className="mt-1 text-[11.5px] leading-snug" style={{ color: C.muted }}>{p.mission.name}</div>
                 <div className="mt-2 font-geist-mono text-[11px]" style={{ color: C.dim }}>{s.motors[p.motorId]?.designation} · {p.mission.site}</div>
@@ -112,7 +159,7 @@ export function MissionInspector() {
         </label>
       </InspectorSection>
       <InspectorSection title="Goal">
-        <FieldRow label="Target apogee"><NumberField value={m.targetApogeeM} kind="dist" min={10} max={50000} onChange={(v) => s.setMission({ targetApogeeM: v }, 'Target apogee')} /></FieldRow>
+        <FieldRow label="Target apogee"><NumberField value={m.targetApogeeM} kind="dist" min={10} max={100000} onChange={(v) => s.setMission({ targetApogeeM: v }, 'Target apogee')} /></FieldRow>
         <FieldRow label="Site"><input aria-label="Mission site" value={m.site} onChange={(e) => s.setMission({ site: e.target.value }, 'Site')} className="w-[150px] rounded px-2 py-1 text-[12.5px] outline-none" style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.fg }} /></FieldRow>
       </InspectorSection>
       <LaunchInspector />

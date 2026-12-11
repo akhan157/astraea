@@ -3,7 +3,7 @@
  * exportable PDR/FRR verification summary. Display-only: nothing here is an
  * engine input or enters a run key.
  */
-import { useMemo } from 'react';
+import { Fragment, useMemo } from 'react';
 import { Download } from 'lucide-react';
 import { useWS, consoleActions, currentRunKey, PRESETS, presetKeyOf } from '../store';
 import { stableStringify } from '../../application/caseResolver';
@@ -15,15 +15,90 @@ import { useAnalysisStore } from '../../state/analysis';
 import { C } from '../kit/theme';
 import { Button, SelectField } from '../kit/Fields';
 import { Checkbox } from '../kit/Controls';
-import { RULESETS, evaluateRuleset, recoverySections, rulesetOf, type RuleCheck, type RulesetId } from '../../application/rulesets';
-import { verificationReportHtml, verificationReportMarkdown, type ReportInputs } from '../../application/verificationReport';
+import { RULESETS, evaluateRuleset, recoverySections, rulesetOf, type RecoverySection, type RuleCheck, type Ruleset, type RulesetId } from '../../application/rulesets';
+import { verificationReportHtml, verificationReportMarkdown, type ReportInputs, type ReportSection } from '../../application/verificationReport';
 import { apogeeBand, landingSpeedBand, padContainment } from '../../application/dispersionStats';
 import { calibratedApogeeInterval, expectedErrorLine } from '../data/expectedError';
 import { downloadText, projectFileName } from '../../io/files';
 import { flightWindSource, flightWindTable } from '../../application/flightWind';
 import type { Dispersion } from '../data/contract';
+import type { RocketVehicle } from '../../core/types';
+
+export const EMPIRICAL_MACH_LIMIT = 3.11;
+
+export function transonicModelLabel(vehicle: Pick<RocketVehicle, 'transonicBoattailModel'>): string {
+  return vehicle.transonicBoattailModel === 'classic_oracle' ? 'Classic parity' : 'Astraea 1.1 RANS-calibrated';
+}
+
+export const RULESET_SHORT_LABELS: Readonly<Record<RulesetId, string>> = {
+  generic: 'Generic',
+  'nasa-sl': 'NASA SL',
+  'irec-10k': 'IREC 10k',
+  'irec-30k': 'IREC 30k',
+  'tripoli-l1': 'Tripoli L1',
+  'tripoli-l2': 'Tripoli L2',
+  'tripoli-l3': 'Tripoli L3',
+  custom: 'Custom',
+};
+
+export interface RulesetCheckSummary {
+  shortLabel: string;
+  pass: number;
+  fail: number;
+  caution: number;
+  unknown: number;
+  info: number;
+  text: string;
+  tone: 'ok' | 'bad' | 'warn' | 'muted';
+}
+
+export function summarizeRulesetChecks(ruleset: Pick<Ruleset, 'id' | 'label'>, checks: readonly RuleCheck[]): RulesetCheckSummary {
+  let pass = 0, fail = 0, caution = 0, unknown = 0, info = 0;
+  for (const c of checks) {
+    if (c.status === 'pass') pass++;
+    else if (c.status === 'fail') fail++;
+    else if (c.status === 'caution') caution++;
+    else if (c.status === 'unknown') unknown++;
+    else info++;
+  }
+  const shortLabel = RULESET_SHORT_LABELS[ruleset.id] ?? ruleset.label;
+  const parts: string[] = [];
+  if (pass > 0 || (fail === 0 && caution === 0 && unknown === 0)) parts.push(`${pass} pass`);
+  if (fail > 0) parts.push(`${fail} fail`);
+  if (caution > 0) parts.push(`${caution} caution`);
+  if (unknown > 0) parts.push(`${unknown} pending`);
+  const text = checks.length === 0 ? `${shortLabel}: no rules` : `${shortLabel}: ${parts.join(' · ')}`;
+  const tone: RulesetCheckSummary['tone'] = fail > 0 ? 'bad' : caution > 0 ? 'warn' : pass > 0 && unknown === 0 ? 'ok' : 'muted';
+  return { shortLabel, pass, fail, caution, unknown, info, text, tone };
+}
+
+export function RulesetSummaryPill({ ruleset, checks }: { ruleset: Pick<Ruleset, 'id' | 'label'>; checks: readonly RuleCheck[] }) {
+  const sum = summarizeRulesetChecks(ruleset, checks);
+  const color = sum.tone === 'bad' ? C.bad : sum.tone === 'warn' ? C.warn : sum.tone === 'ok' ? C.ok : C.muted;
+  return (
+    <span
+      data-ruleset-summary={sum.tone}
+      aria-label={`${ruleset.label}: ${sum.text}`}
+      className="inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-[11px] font-medium whitespace-nowrap"
+      style={{
+        color,
+        border: `1px solid color-mix(in srgb, ${color} 40%, transparent)`,
+        background: `color-mix(in srgb, ${color} 8%, transparent)`,
+      }}
+    >
+      <span className="h-1.5 w-1.5 rounded-full" style={{ background: color }} aria-hidden="true" />
+      {sum.text}
+    </span>
+  );
+}
 
 const STATUS_COLOR: Record<RuleCheck['status'], string> = { pass: C.ok, fail: C.bad, caution: C.warn, unknown: C.unknown, info: C.muted };
+
+export interface StageSectionGroup {
+  stageLabel: string;
+  landingSpeedMps: number | undefined;
+  sections: ReportSection[];
+}
 
 function formatCheckValue(v: number, unit: RuleCheck['unit'], units: Units): string {
   const k = kindOf(unit);
@@ -68,12 +143,44 @@ export function useVerificationData() {
   const ruleset = rulesetOf(workspace.ruleset, workspace.customRules);
   const joins = useMemo(() => new Set(workspace.sectionJoins ?? []), [workspace.sectionJoins]);
   const parts = (stab?.rows ?? []).map((r) => ({ id: r.partId, name: r.name, type: s.design.vehicle.components.find((c) => c.id === r.partId)?.type ?? r.type, mass: Number.isFinite(r.mass.value) ? r.mass.value : 0 }));
-  const mountComp = s.design.vehicle.components.find((c) => c.type === 'bodytube' && c.isMotorMount)
-    ?? s.design.vehicle.components.find((c) => c.type === 'internal' && c.part === 'innertube' && c.isMotorMount);
-  const mountId = mountComp?.id;
+  const findMountIn = (ids?: ReadonlySet<string>): string | undefined => {
+    const inStage = ids ? s.design.vehicle.components.filter((c) => ids.has(c.id)) : s.design.vehicle.components;
+    const mountComp = inStage.find((c) => c.type === 'bodytube' && c.isMotorMount)
+      ?? inStage.find((c) => c.type === 'internal' && c.part === 'innertube' && c.isMotorMount);
+    return mountComp?.id;
+  };
   const landing = run?.summary.landingSpeed.value;
-  const sections = recoverySections(parts, joins, motor?.dryMass ?? 0, mountId, landing);
-  const maxSectionEnergy = sections.length > 0 && sections.every((x) => x.energyJ !== null) ? Math.max(...sections.map((x) => x.energyJ!)) : undefined;
+  const stages = s.design.vehicle.staging?.stages;
+  const isStaged = stages !== undefined && stages.length > 1;
+  const stageSectionGroups: StageSectionGroup[] = [];
+  let sections: ReportSection[] = [];
+  if (isStaged && parts.length > 0) {
+    const totalStages = stages.length;
+    stages.forEach((st, idx) => {
+      const stageNum = totalStages - idx;
+      const isTop = idx === 0;
+      const isBottom = idx === totalStages - 1;
+      const stageLabel = isTop ? `Sustainer S${stageNum}` : `Booster S${stageNum}`;
+      const idSet = new Set(st.componentIds);
+      const stageParts = parts.filter((p) => idSet.has(p.id));
+      const stageMotorDry = isBottom ? (motor?.dryMass ?? 0) : (st.motor?.dryMass ?? 0);
+      const stageLanding = isTop ? landing : isBottom ? run?.boosterTrajectory?.landingVelocity : undefined;
+      const stageSecs: ReportSection[] = recoverySections(stageParts, joins, stageMotorDry, findMountIn(idSet), stageLanding)
+        .map((sec: RecoverySection) => ({ ...sec, stageLabel }));
+      if (stageSecs.length > 0) {
+        stageSectionGroups.push({ stageLabel, landingSpeedMps: stageLanding, sections: stageSecs });
+        sections.push(...stageSecs);
+      }
+    });
+  } else {
+    const mountId = findMountIn();
+    sections = recoverySections(parts, joins, motor?.dryMass ?? 0, mountId, landing);
+    if (sections.length > 0) stageSectionGroups.push({ stageLabel: '', landingSpeedMps: landing, sections });
+  }
+  const finiteEnergies = sections.map((x) => x.energyJ).filter((v): v is number => v !== null && Number.isFinite(v));
+  const maxSectionEnergy = finiteEnergies.length > 0 && (!isStaged ? finiteEnergies.length === sections.length : true)
+    ? Math.max(...finiteEnergies)
+    : undefined;
   const summary = run?.summary;
   const descent = summary ? summary.flightTime.value - summary.apogeeTime.value : undefined;
   const checks = evaluateRuleset(ruleset, {
@@ -86,15 +193,18 @@ export function useVerificationData() {
     apogeeM: summary?.apogee.value,
   });
   const dispersion = ensembleStale ? undefined : (ensemble?.payload as { dispersion?: Dispersion } | undefined)?.dispersion;
-  return { s, workspace, snapshots, liftoff, stab, run, motor, ruleset, joins, sections, checks, dispersion, runStale, ensembleStale };
+  return { s, workspace, snapshots, liftoff, stab, run, motor, ruleset, joins, sections, stageSectionGroups, isStaged, checks, dispersion, runStale, ensembleStale };
 }
 
 export function buildReportInputs(d: ReturnType<typeof useVerificationData>): ReportInputs {
-  const { s, workspace, snapshots, liftoff, stab, run, motor, ruleset, sections, checks, dispersion } = d;
+  const { s, workspace, snapshots, liftoff, stab, run, motor, ruleset, sections, isStaged, checks, dispersion } = d;
   const table = flightWindTable(workspace, snapshots);
   const eligible = dispersion?.eligibleEndpoints?.map((e) => e.point) ?? [];
   const pad = padContainment(eligible, workspace.waiverRadiusM);
   const ens = workspace.ensemble;
+  const maxMach = run?.summary.maxMach.value;
+  const aboveEmpiricalMach = maxMach !== undefined && Number.isFinite(maxMach) && maxMach > EMPIRICAL_MACH_LIMIT;
+  const stages = s.design.vehicle.staging?.stages;
   return {
     vehicleName: s.design.vehicle.name,
     appVersion: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev',
@@ -122,7 +232,27 @@ export function buildReportInputs(d: ReturnType<typeof useVerificationData>): Re
     } } : {}),
     windModel: table ? `layered ${flightWindSource(snapshots)} profile, ${table.length} layers` : `surface ${s.design.options.windSpeedSurface} m/s from ${s.design.options.windAzimuthDeg}° with power-law shear`,
     uncertaintyLine: run ? [expectedErrorLine(run), calibratedApogeeInterval(run)?.text].filter(Boolean).join('; ') : undefined,
-    provenance: { inputKey: run?.inputKey, engine: run?.engineIdentity ? `${run.engineIdentity.kind}${run.engineIdentity.sha256 ? ` sha256 ${run.engineIdentity.sha256.slice(0, 16)}…` : ''}` : undefined, runAt: run ? new Date(run.at).toISOString() : undefined },
+    provenance: {
+      inputKey: run?.inputKey,
+      engine: run?.engineIdentity ? `${run.engineIdentity.kind}${run.engineIdentity.sha256 ? ` sha256 ${run.engineIdentity.sha256.slice(0, 16)}…` : ''}` : undefined,
+      runAt: run ? new Date(run.at).toISOString() : undefined,
+      transonicModel: transonicModelLabel(s.design.vehicle),
+      atmosphere: 'US76 atmosphere (0–86 km)',
+      empiricalScope: `M ≤ ${EMPIRICAL_MACH_LIMIT}`,
+      aboveEmpiricalMach,
+      maxMach,
+      ...(isStaged && stages ? {
+        staging: {
+          stageCount: stages.length,
+          ignitionLockedOut: run?.ignitionLockedOut,
+          ignitionTiltDeg: run?.ignitionTiltDeg,
+          lockoutReason: run?.lockoutReason,
+          boosterLandingSpeedMps: run?.boosterTrajectory?.landingVelocity,
+          boosterDriftM: run?.boosterTrajectory?.landingDistance,
+          boosterHasRecovery: run?.boosterTrajectory?.hasRecovery,
+        },
+      } : {}),
+    },
   };
 }
 
@@ -162,31 +292,69 @@ export function RulesetPanel() {
       {d.ensembleStale && <p role="status" style={{ color: C.changed }}>The last Monte Carlo is from earlier inputs; the summary leaves its dispersion out until you rerun it.</p>}
       {ruleset.id === 'custom' && <CustomRules />}
       <table className="w-full text-left text-[12px]" aria-label="Ruleset checks">
-        <thead><tr style={{ color: C.dim }}><th className="py-1">Check</th><th>Value</th><th>Threshold</th><th>Status</th></tr></thead>
-        <tbody>{checks.map((c) => (
-          <tr key={c.id} title={c.citation} style={{ borderTop: `1px solid ${C.line}` }}>
-            <td className="py-1">{c.label}</td>
-            <td className="font-geist-mono">{c.value === null ? '—' : formatCheckValue(c.value, c.unit, units)}</td>
-            <td className="font-geist-mono">{formatCheckThreshold(c, units)}</td>
-            <td data-check-status={c.status} style={{ color: STATUS_COLOR[c.status] }}>{c.status === 'unknown' && !run && c.id !== 'marginMinCal' && c.id !== 'marginMaxCal' ? 'needs a run' : c.status}</td>
-          </tr>
-        ))}</tbody>
+        <thead><tr style={{ color: C.dim }}><th className="py-1 pr-2">Check</th><th className="px-2">Value</th><th className="px-2">Threshold</th><th className="pl-2">Status</th></tr></thead>
+        <tbody>{checks.map((c) => {
+          const statusColor = STATUS_COLOR[c.status];
+          const statusLabel = c.status === 'unknown' && !run && c.id !== 'marginMinCal' && c.id !== 'marginMaxCal' ? 'needs a run' : c.status;
+          const showCitation = (c.status === 'fail' || c.status === 'caution') && Boolean(c.citation);
+          return (
+            <tr key={c.id} title={c.citation} style={{ borderTop: `1px solid ${C.line}` }}>
+              <td className="py-1.5 pr-2">
+                <div>{c.label}</div>
+                {showCitation && <div className="mt-0.5 text-[11px] leading-snug" style={{ color: c.status === 'fail' ? C.muted : C.dim }}>{c.citation}</div>}
+              </td>
+              <td className="px-2 font-geist-mono tabular-nums whitespace-nowrap">{c.value === null ? '—' : formatCheckValue(c.value, c.unit, units)}</td>
+              <td className="px-2 font-geist-mono tabular-nums whitespace-nowrap">{formatCheckThreshold(c, units)}</td>
+              <td className="pl-2 whitespace-nowrap" data-check-status={c.status}>
+                <span
+                  className="inline-flex items-center rounded px-1.5 py-px text-[10.5px] font-medium"
+                  style={{
+                    color: statusColor,
+                    border: `1px solid color-mix(in srgb, ${statusColor} 38%, transparent)`,
+                    background: `color-mix(in srgb, ${statusColor} 8%, transparent)`,
+                  }}
+                >
+                  {statusLabel}
+                </span>
+              </td>
+            </tr>
+          );
+        })}</tbody>
       </table>
       {sections.length > 0 && (
         <div>
           <div className="mb-1 text-[10.5px] tracking-[0.12em] uppercase" style={{ color: C.dim }}>Recovery sections · landing energy</div>
           <table className="w-full text-left text-[12px]" aria-label="Recovery sections">
-            <thead><tr style={{ color: C.dim }}><th className="py-1">Section (starts at)</th><th>Mass</th><th>Energy</th></tr></thead>
-            <tbody>{sections.map((x) => {
-              const massShown = show(x.massKg, 'mass', units, units === 'imperial' ? 2 : 3);
-              const energyMain = x.energyJ === null ? null : show(x.energyJ, 'energy', units, 1);
-              const energyAlt = x.energyJ === null ? null : show(x.energyJ, 'energy', units === 'imperial' ? 'metric' : 'imperial', 1);
+            <thead><tr style={{ color: C.dim }}><th className="py-1 pr-2">Section (starts at)</th><th className="px-2">Mass</th><th className="pl-2">Energy</th></tr></thead>
+            <tbody>{d.stageSectionGroups.map((group) => {
+              const speedShown = group.landingSpeedMps !== undefined && Number.isFinite(group.landingSpeedMps)
+                ? show(group.landingSpeedMps, 'speed', units, 1)
+                : null;
               return (
-                <tr key={x.ids[0]} style={{ borderTop: `1px solid ${C.line}` }}>
-                  <td className="py-1">{x.name} <span style={{ color: C.dim }}>({x.ids.length} parts)</span></td>
-                  <td className="font-geist-mono">{massShown.text} {massShown.unit}</td>
-                  <td className="font-geist-mono" style={{ color: ruleset.thresholds.sectionEnergyMaxJ !== undefined && x.energyJ !== null && x.energyJ > ruleset.thresholds.sectionEnergyMaxJ ? C.bad : undefined }}>{energyMain === null ? '—' : `${energyMain.text} ${energyMain.unit} · ${energyAlt!.text} ${energyAlt!.unit}`}</td>
-                </tr>
+                <Fragment key={group.stageLabel || 'single'}>
+                  {d.isStaged && (
+                    <tr data-recovery-stage-group={group.stageLabel} style={{ borderTop: `1px solid ${C.line}`, background: C.sunken }}>
+                      <td colSpan={3} className="px-2 py-1 text-[11px] font-medium" style={{ color: C.muted }}>
+                        {group.stageLabel}
+                        {speedShown !== null
+                          ? <span className="ml-2 font-geist-mono font-normal" style={{ color: C.dim }}>landing {speedShown.text} {speedShown.unit}</span>
+                          : <span className="ml-2 font-normal" style={{ color: C.dim }}>needs a run for landing speed</span>}
+                      </td>
+                    </tr>
+                  )}
+                  {group.sections.map((x) => {
+                    const massShown = show(x.massKg, 'mass', units, units === 'imperial' ? 2 : 3);
+                    const energyMain = x.energyJ === null ? null : show(x.energyJ, 'energy', units, 1);
+                    const energyAlt = x.energyJ === null ? null : show(x.energyJ, 'energy', units === 'imperial' ? 'metric' : 'imperial', 1);
+                    return (
+                      <tr key={`${group.stageLabel}:${x.ids[0]}`} style={{ borderTop: `1px solid ${C.line}` }}>
+                        <td className="py-1 pr-2">{x.name} <span style={{ color: C.dim }}>({x.ids.length} parts)</span></td>
+                        <td className="px-2 font-geist-mono tabular-nums whitespace-nowrap">{massShown.text} {massShown.unit}</td>
+                        <td className="pl-2 font-geist-mono tabular-nums whitespace-nowrap" style={{ color: ruleset.thresholds.sectionEnergyMaxJ !== undefined && x.energyJ !== null && x.energyJ > ruleset.thresholds.sectionEnergyMaxJ ? C.bad : undefined }}>{energyMain === null ? '—' : `${energyMain.text} ${energyMain.unit} · ${energyAlt!.text} ${energyAlt!.unit}`}</td>
+                      </tr>
+                    );
+                  })}
+                </Fragment>
               );
             })}</tbody>
           </table>
@@ -198,7 +366,11 @@ export function RulesetPanel() {
               ))}
             </div>
           )}
-          <p className="mt-1 text-[11px]" style={{ color: C.dim }}>Each nose cone and body tube starts a section unless coupled. Sections share the nominal landing speed; the spent motor case counts with its mount.</p>
+          <p className="mt-1 text-[11px]" style={{ color: C.dim }}>
+            {d.isStaged
+              ? 'Each nose cone and body tube starts a section unless coupled. Sustainer S2 and Booster S1 each use their own spent motor case mass and stage landing speed.'
+              : 'Each nose cone and body tube starts a section unless coupled. Sections share the nominal landing speed; the spent motor case counts with its mount.'}
+          </p>
           <p className="mt-1 text-[11px]" data-chute-cd-guidance style={{ color: C.warn }}>
             Parachute Cd note: landing speed and kinetic energy use the nominal canopy Cd on flat circular area (π/4·D²) without porosity, spill-hole, or pendulum-swing losses. Real flights often descend 15–30 % faster than nominal catalog Cd (up to ~40 % higher kinetic energy); confirm margins near 75 ft·lbf or 35 ft/s with a conservative Cd or Monte Carlo parachute Cd σ.
           </p>
@@ -234,7 +406,7 @@ function CustomRules() {
               const { [k]: _drop, ...rest } = custom;
               const nextSi = Number.isFinite(v) && v >= 0 ? toSI(v, kind, units) : undefined;
               consoleActions.setWorkspace({ customRules: nextSi !== undefined ? { ...rest, [k]: nextSi } : rest }, `Custom rule ${String(k)}`);
-            }} className="rounded p-1" style={{ background: C.sunken }} />
+            }} className="rounded p-1" style={{ background: C.sunken, border: `1px solid ${C.lineStrong}`, color: C.fg }} />
           </label>
         );
       })}
