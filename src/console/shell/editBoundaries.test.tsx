@@ -21,7 +21,7 @@ import Workstation from '../Workstation';
 import { AirframeStage } from '../stages/Airframe';
 import { RunReadiness } from './RunReadiness';
 import { consoleActions } from '../store';
-import { stagedCount, useProjectStore } from '../../state/project';
+import { useProjectStore } from '../../state/project';
 import { useSessionStore } from '../../state/session';
 import type { BodyTubeComponent } from '../../core/types';
 import { resetConsoleState, stubEngine } from '../testFixtures';
@@ -47,30 +47,28 @@ function change(input: HTMLInputElement, value: string): void {
 }
 
 describe('Console edit boundaries', () => {
-  it('previews multiple fields without mutating run inputs, then applies exactly one undo step', () => {
+  it('applies each part edit live as a clean undoable step', () => {
     const before = useProjectStore.getState().project.vehicle;
     render(<Tooltip.Provider><PartInspector /></Tooltip.Provider>);
     change(field('Length'), '800');
     change(field('Inner diameter'), '0');
-    expect(useProjectStore.getState().project.vehicle).toBe(before);
-    expect(useProjectStore.getState().past).toHaveLength(0);
-    expect(Number(field('Inner diameter').value)).toBe(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Apply staged edits' }));
     const tube = useProjectStore.getState().project.vehicle.components.find((part) => part.id === 'nsl-bt1') as BodyTubeComponent;
     expect(tube.length).toBeCloseTo(0.8, 12);
     expect(tube.innerDiameter).toBe(0);
-    expect(useProjectStore.getState().past).toHaveLength(1);
+    expect(Number(field('Inner diameter').value)).toBe(0);
+    expect(useProjectStore.getState().past).toHaveLength(2);
+    act(() => consoleActions.undo());
     act(() => consoleActions.undo());
     expect(useProjectStore.getState().project.vehicle).toEqual(before);
   });
 
-  it('discards a staged edit without changing the committed vehicle or undo history', () => {
+  it('undoes a live part edit without leaving stale state behind', () => {
     const before = useProjectStore.getState().project.vehicle;
     render(<Tooltip.Provider><PartInspector /></Tooltip.Provider>);
     change(field('Inner diameter'), '0');
-    fireEvent.click(screen.getByRole('button', { name: 'Discard staged edits' }));
-    expect(useProjectStore.getState().project.vehicle).toBe(before);
-    expect(useProjectStore.getState().past).toHaveLength(0);
+    expect(useProjectStore.getState().past).toHaveLength(1);
+    act(() => consoleActions.undo());
+    expect(useProjectStore.getState().project.vehicle).toEqual(before);
     expect(Number(field('Inner diameter').value)).toBeGreaterThan(0);
   });
 
@@ -100,42 +98,36 @@ describe('Console edit boundaries', () => {
     expect(screen.queryByRole('region', { name: 'Revision comparison' })).toBeNull();
   });
 
-  it('routes ambiguous-mount diagnostics to the airframe repair target', () => {
+  it('routes ambiguous-mount diagnostics to the design repair target', () => {
     consoleActions.setComponent('nsl-bt1', { isMotorMount: true } as Partial<BodyTubeComponent>, 'Flag second mount');
     render(<RunReadiness />);
     fireEvent.click(screen.getByRole('button', { name: 'Repair motor mount flag' }));
-    expect(useSessionStore.getState().stage).toBe('airframe');
+    expect(useSessionStore.getState().stage).toBe('design');
     expect(useSessionStore.getState().selectedId).toBe('nsl-bt1');
     expect(useSessionStore.getState().rightOpen).toBe(true);
   });
 
-  it('discards staged airframe edits when Escape is pressed on the page body', () => {
-    useSessionStore.setState({ stage: 'design', rightOpen: true });
+  it('clears the selected part when Escape is pressed on the page body without reverting live edits', () => {
+    useSessionStore.setState({ stage: 'design', selectedId: 'nsl-bt1', rightOpen: true });
     const stub = stubEngine();
-    const before = useProjectStore.getState().project.vehicle;
     render(<Workstation />);
     change(field('Inner diameter'), '0');
-    expect(stagedCount('airframe')).toBe(1);
     fireEvent.keyDown(document.body, { key: 'Escape' });
-    expect(stagedCount('airframe')).toBe(0);
-    expect(useProjectStore.getState().project.vehicle).toBe(before);
-    expect(Number(field('Inner diameter').value)).toBeGreaterThan(0);
+    expect(useSessionStore.getState().selectedId).toBeNull();
+    expect((useProjectStore.getState().project.vehicle.components.find((p) => p.id === 'nsl-bt1') as BodyTubeComponent).innerDiameter).toBe(0);
     stub.teardown();
   });
 
-  it('keeps staged airframe edits when Escape is pressed inside a field', () => {
+  it('keeps live edits intact when Escape is pressed inside a field', () => {
     useSessionStore.setState({ stage: 'design', rightOpen: true });
     const stub = stubEngine();
-    const before = useProjectStore.getState().project.vehicle;
     render(<Workstation />);
     const input = field('Inner diameter');
     change(input, '0');
-    expect(stagedCount('airframe')).toBe(1);
     input.focus();
     fireEvent.keyDown(input, { key: 'Escape' });
-    expect(stagedCount('airframe')).toBe(1);
     expect(Number(field('Inner diameter').value)).toBe(0);
-    expect(useProjectStore.getState().project.vehicle).toBe(before);
+    expect((useProjectStore.getState().project.vehicle.components.find((p) => p.id === 'nsl-bt1') as BodyTubeComponent).innerDiameter).toBe(0);
     stub.teardown();
   });
 });

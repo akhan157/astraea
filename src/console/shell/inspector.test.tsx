@@ -90,12 +90,12 @@ function applyEdits(): void {
 }
 
 describe('live size slider', () => {
-  it('stages a dimension immediately without waiting for blur', () => {
+  it('commits a dimension immediately without waiting for blur', () => {
     select('nsl-bt2');
     const slider = screen.getByRole('slider', { name: 'Length slider' }) as HTMLInputElement;
     fireEvent.change(slider, { target: { value: '1500' } });
-    const draft = useProjectStore.getState().drafts.airframe.components['nsl-bt2'] as Partial<BodyTubeComponent>;
-    expect(draft.length).toBeCloseTo(1.5);
+    const tube = useProjectStore.getState().project.vehicle.components.find((c) => c.id === 'nsl-bt2') as BodyTubeComponent;
+    expect(tube.length).toBeCloseTo(1.5);
     // The numeric field still shows the same value after the slider moves.
     expect(inputFor('Length').value).toContain('1,500');
   });
@@ -360,10 +360,6 @@ describe('fin airfoil inputs', () => {
 });
 
 describe('aft-anchored fins', () => {
-  const draftLength = (id: string): number | undefined =>
-    (useProjectStore.getState().drafts.airframe.components[id] as { length?: number } | undefined)?.length;
-  const draftOffset = (id: string): number | undefined =>
-    (useProjectStore.getState().drafts.airframe.components[id] as { axialOffset?: number } | undefined)?.axialOffset;
   const previewPart = (id: string): RocketComponent | undefined =>
     effectiveVehicle('airframe').components.find((c) => c.id === id);
   const previewLength = (id: string): number => {
@@ -386,8 +382,7 @@ describe('aft-anchored fins', () => {
     fireEvent.change(length, { target: { value: '1,000' } });
     fireEvent.blur(length);
 
-    expect(draftLength('nsl-bt2')).toBeCloseTo(1.0, 12);
-    expect(draftOffset('nsl-fins')).toBeCloseTo(0.65, 12);
+    expect(previewLength('nsl-bt2')).toBeCloseTo(1.0, 12);
     // The 30 mm aft margin at 1.45 m is preserved, so the root trailing edge
     // sits 30 mm forward of the new aft end rather than snapping flush.
     expect(previewOffset('nsl-fins')).toBeCloseTo(0.65, 12);
@@ -470,14 +465,9 @@ describe('aft-anchored fins', () => {
     expect(previewOffset('nsl-fins')).toBeCloseTo(1.05, 12);
   });
 
-  it('restores the fins when the length is reverted or discarded', () => {
+  it('restores the fins when the length is reverted or undone', () => {
     select('nsl-bt2');
-    const slider = screen.getByRole('slider', { name: 'Length slider' }) as HTMLInputElement;
-    fireEvent.change(slider, { target: { value: '1000' } });
-    expect(previewOffset('nsl-fins')).toBeCloseTo(0.65, 12);
-
-    // The revert controls compare against a committed run, so give the
-    // inspector one built from the pre-edit project.
+    // The revert controls compare against a committed run, so seed one from the pre-edit project.
     const store = useProjectStore.getState();
     const committedDesign = designOf(store.project, store.mission, store.shearPa, undefined, store.motors);
     act(() => {
@@ -486,14 +476,18 @@ describe('aft-anchored fins', () => {
       analysis.resolve('flight', token, { model: 'legacy', design: committedDesign, run: {} });
     });
 
+    const slider = screen.getByRole('slider', { name: 'Length slider' }) as HTMLInputElement;
+    fireEvent.change(slider, { target: { value: '1000' } });
+    expect(previewOffset('nsl-fins')).toBeCloseTo(0.65, 12);
+
     fireEvent.click(screen.getByRole('button', { name: 'Revert Length' }));
     expect(previewLength('nsl-bt2')).toBeCloseTo(1.45, 12);
     expect(previewOffset('nsl-fins')).toBeCloseTo(1.1, 12);
 
     fireEvent.change(slider, { target: { value: '1000' } });
     expect(previewOffset('nsl-fins')).toBeCloseTo(0.65, 12);
-    fireEvent.click(screen.getByRole('button', { name: 'Discard staged edits' }));
-    expect(Object.keys(useProjectStore.getState().drafts.airframe.components)).toHaveLength(0);
+    act(() => { useProjectStore.getState().undo(); });
+    expect(previewLength('nsl-bt2')).toBeCloseTo(1.45, 12);
     expect(previewOffset('nsl-fins')).toBeCloseTo(1.1, 12);
   });
 
@@ -516,16 +510,15 @@ describe('aft-anchored fins', () => {
     expect(Number(slider.min)).toBeCloseTo(800, 9);
     fireEvent.change(slider, { target: { value: '1050' } });
 
-    expect(draftLength('t1')).toBeCloseTo(1.05, 12);
-    expect(draftOffset('fa')).toBeCloseTo(0.7, 12);
-    expect(draftOffset('fb')).toBeCloseTo(0.25, 9);
-    // Forward canards stay front-anchored at 0.06 m!
-    expect(draftOffset('can')).toBeUndefined();
+    expect(previewLength('t1')).toBeCloseTo(1.05, 12);
+    expect(previewOffset('fa')).toBeCloseTo(0.7, 12);
+    expect(previewOffset('fb')).toBeCloseTo(0.25, 9);
+    // Forward canards and front-anchored children stay untouched!
     expect(previewOffset('can')).toBeCloseTo(0.06, 9);
-    expect(draftOffset('m')).toBeUndefined();
-    expect(draftOffset('ch')).toBeUndefined();
-    expect(draftOffset('fc')).toBeUndefined();
-    expect(useProjectStore.getState().drafts.airframe.components['t2']).toBeUndefined();
+    expect(previewOffset('m')).toBeCloseTo(0.1, 9);
+    expect(previewOffset('ch')).toBeCloseTo(0.2, 9);
+    expect(previewOffset('fc')).toBeCloseTo(0.1, 9);
+    expect(previewLength('t2')).toBeCloseTo(0.5, 9);
     // Each aft fin keeps its own distance from the aft end.
     expect(previewOffset('fa') + 0.32).toBeCloseTo(1.05 - 0.03, 9);
     expect(previewOffset('fb') + 0.3).toBeCloseTo(1.05 - 0.5, 9);
@@ -541,15 +534,15 @@ describe('aft-anchored fins', () => {
     // Typing below the floor clamps to the root chord: 0.32 m.
     fireEvent.change(input, { target: { value: '100' } });
     fireEvent.blur(input);
-    expect(draftLength('t')).toBeCloseTo(0.32, 12);
-    expect(draftOffset('f')).toBeCloseTo(0, 9);
+    expect(previewLength('t')).toBeCloseTo(0.32, 12);
+    expect(previewOffset('f')).toBeCloseTo(0, 9);
     // A fin that started flush ends flush.
     expect(previewOffset('f') + 0.32).toBeCloseTo(0.32, 12);
 
     const slider = screen.getByRole('slider', { name: 'Length slider' }) as HTMLInputElement;
     fireEvent.change(slider, { target: { value: '500' } });
-    expect(draftLength('t')).toBeCloseTo(0.5, 12);
-    expect(draftOffset('f')).toBeCloseTo(0.18, 12);
+    expect(previewLength('t')).toBeCloseTo(0.5, 12);
+    expect(previewOffset('f')).toBeCloseTo(0.18, 12);
     expect(previewOffset('f') + 0.32).toBeCloseTo(0.5, 12);
   });
 
@@ -563,12 +556,11 @@ describe('aft-anchored fins', () => {
     // Lengthening the tube leaves front-mounted canards at 0.05 m (not dragged aft).
     fireEvent.change(input, { target: { value: '1,400' } });
     fireEvent.blur(input);
-    expect(draftLength('t')).toBeCloseTo(1.4, 12);
-    expect(draftOffset('f')).toBeUndefined();
+    expect(previewLength('t')).toBeCloseTo(1.4, 12);
     expect(previewOffset('f')).toBeCloseTo(0.05, 12);
     // Shortening floors at the canards' trailing edge (0.05 + 0.20 = 0.25 m).
     fireEvent.change(input, { target: { value: '100' } });
     fireEvent.blur(input);
-    expect(draftLength('t')).toBeCloseTo(0.25, 12);
+    expect(previewLength('t')).toBeCloseTo(0.25, 12);
   });
 });

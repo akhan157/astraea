@@ -21,7 +21,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { APCP_REFERENCE_PRESSURE } from '../../propulsion/nozzleChemistry';
 import { CERTIFIED_MOTORS } from '../../propulsion/motorDatabase';
 import { useProjectStore } from '../../state/project';
+import { useSessionStore } from '../../state/session';
 import { MotorStage } from './Motor';
+import { consoleActions } from '../store';
 import { setTestEngine } from '../../engine';
 import { installTestEngine } from '../testFixtures';
 
@@ -143,6 +145,26 @@ describe('Motor stage — catalog', () => {
     expect(row.textContent).toMatch(/9 N·s/);
   });
 
+  it('displays a Moving CG badge when a loaded hybrid/liquid motor carries a massTable', () => {
+    const base = Object.values(CERTIFIED_MOTORS)[0]!;
+    const hybrid = {
+      ...base,
+      id: 'hybrid-moving-cg',
+      designation: 'Hybrid M1200',
+      massTable: [
+        { time: 0, massKg: 2.1, cgFromAftM: 0.28 },
+        { time: 1.5, massKg: 1.4, cgFromAftM: 0.22 },
+        { time: 3.0, massKg: 0.7, cgFromAftM: 0.16 },
+      ],
+    };
+    const id = consoleActions.addMotor(hybrid, { source: 'import' });
+    consoleActions.setMotor(id);
+    render(<MotorStage />);
+    const badge = document.querySelector('[data-motor-mass-table="true"]');
+    expect(badge).not.toBeNull();
+    expect(badge?.textContent).toContain('Moving CG · 3 pts');
+  });
+
   it('shows peak thrust, propellant mass and burn time for the selected motor', () => {
     const { container } = render(<MotorStage />);
     fireEvent.click(screen.getAllByText(ESTES)[0]);
@@ -262,7 +284,19 @@ describe('Motor stage — ThrustCurve', () => {
   });
 });
 
-describe('Motor stage — chamber and nozzle', () => {
+describe('Motor stage — chamber and nozzle (Labs)', () => {
+  beforeEach(() => { useSessionStore.getState().setLabsMode(true); });
+  afterEach(() => { useSessionStore.getState().setLabsMode(false); });
+
+  it('hides SRAD tools by default when Labs is off and reveals them on opt-in', () => {
+    useSessionStore.getState().setLabsMode(false);
+    stubIpc();
+    render(<MotorStage />);
+    expect(screen.queryByRole('radio', { name: 'Chamber & nozzle' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /SRAD tools are in Labs/i }));
+    expect(screen.getByRole('radio', { name: 'Chamber & nozzle' })).toBeTruthy();
+  });
+
   it('renders six finite nozzle columns from the native core', async () => {
     stubIpc();
     render(<MotorStage />);
@@ -291,7 +325,10 @@ describe('Motor stage — chamber and nozzle', () => {
   });
 });
 
-describe('Motor stage — BATES grain', () => {
+describe('Motor stage — BATES grain (Labs)', () => {
+  beforeEach(() => { useSessionStore.getState().setLabsMode(true); });
+  afterEach(() => { useSessionStore.getState().setLabsMode(false); });
+
   it('regenerates the burn-area trace and peak chamber pressure when a grain input changes', async () => {
     stubIpc();
     render(<MotorStage />);
@@ -323,7 +360,10 @@ describe('Motor stage — BATES grain', () => {
   });
 });
 
-describe('Motor stage — propellant recipe', () => {
+describe('Motor stage — propellant recipe (Labs)', () => {
+  beforeEach(() => { useSessionStore.getState().setLabsMode(true); });
+  afterEach(() => { useSessionStore.getState().setLabsMode(false); });
+
   it('computes a recipe through the bridge and shows Tc, c*, Isp, gamma and products', async () => {
     stubIpc();
     render(<MotorStage />);

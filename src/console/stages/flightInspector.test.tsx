@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { FlightInspector } from './Flight';
 import { resetConsoleState } from '../testFixtures';
 import { useSessionStore } from '../../state/session';
@@ -13,15 +13,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Flight inspector launch settings', () => {
-  it('is a read-only summary with an Edit in Mission action', () => {
+  it('exposes live editable launch conditions, target apogee, and launch site directly in Flight', () => {
     render(<FlightInspector />);
-    const summary = document.querySelector('[data-launch-summary]');
-    const editable = summary ?? screen.getByText('Rail length (guide travel)').closest('div.group')?.parentElement;
-    expect(editable?.querySelectorAll('input, select, textarea').length ?? 0).toBe(0);
-    expect(summary).not.toBeNull();
+    expect(screen.getByText('Launch conditions')).toBeTruthy();
+    expect(screen.getByText('Target apogee')).toBeTruthy();
     expect(screen.getByText('Rail length (guide travel)')).toBeTruthy();
     expect(screen.getByText('Main deploy altitude')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit in Mission' }));
-    expect(useSessionStore.getState().stage).toBe('mission');
+    expect(document.querySelector('[data-site-editor]')).not.toBeNull();
+    expect(screen.getByRole('textbox', { name: /Rail length \(guide travel\)/ })).toBeTruthy();
   });
 });

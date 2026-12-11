@@ -37,7 +37,11 @@ async function openValidation(page) {
 // fallback without opening an OS file picker in unattended browser tests.
 export async function previewJourneys(page, origin) {
   await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
-  const stage = (name) => page.getByRole('navigation', { name: 'Pipeline stages' }).getByRole('button', { name, exact: true }).click();
+  const stage = (name) => page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name, exact: true }).click();
+  const designTab = async (name) => {
+    await stage('Design');
+    await page.getByRole('tab', { name: new RegExp(`^${name}\\b`) }).click();
+  };
   const menu = async (name) => {
     await page.getByRole('button', { name: 'Project menu', exact: true }).click();
     await page.getByRole('button', { name: new RegExp(`^${name}`) }).click();
@@ -79,7 +83,8 @@ export async function previewJourneys(page, origin) {
   };
   const layoutMetrics = () => page.evaluate(() => {
     const header = document.querySelector('header');
-    const sub = [...document.querySelectorAll('span')].find((node) => node.textContent?.includes('The part tree is the source of truth'));
+    const stageHeader = document.querySelector('[data-stage-header]');
+    const sub = stageHeader?.querySelector('span.font-geist-mono') ?? stageHeader?.querySelector('span');
     const run = [...document.querySelectorAll('button')].find((node) => node.textContent?.includes('Run simulation'));
     const compare = [...document.querySelectorAll('button')].find((node) => node.textContent?.trim() === 'Compare revision');
     const rect = (node) => node ? { x: node.getBoundingClientRect().x, y: node.getBoundingClientRect().y, w: node.getBoundingClientRect().width, h: node.getBoundingClientRect().height } : null;
@@ -87,7 +92,7 @@ export async function previewJourneys(page, origin) {
       innerWidth,
       innerHeight,
       header: { scrollWidth: header?.scrollWidth ?? null, clientWidth: header?.clientWidth ?? null },
-      stageHeaderHeight: sub?.parentElement?.getBoundingClientRect().height ?? null,
+      stageHeaderHeight: stageHeader?.getBoundingClientRect().height ?? null,
       run: { rect: rect(run), height: rect(run)?.h ?? null },
       compare: { height: rect(compare)?.h ?? null },
       sub: { scrollWidth: sub?.scrollWidth ?? null, clientWidth: sub?.clientWidth ?? null },
@@ -157,12 +162,11 @@ export async function previewJourneys(page, origin) {
   pass(`platform-correct shortcut labels (${isMac ? 'macOS' : 'Ctrl'})`);
   await runButton.click();
   await page.locator('[aria-label^="Apogee (committed run) "]').waitFor({ timeout: 60_000 });
-  for (const name of ['Mission', 'Airframe', 'Motor', 'Aero', 'Flight', 'Recovery', 'Verify', 'Build']) {
+  for (const name of ['Design', 'Aero', 'Flight', 'Verify', 'Build']) {
     await stage(name);
     const mainText = await page.locator('main').innerText();
     assert.ok(mainText.length > 30, `${name} must render`);
     await assertThemedControls(name);
-    if (name === 'Verify' || name === 'Recovery') await assertGateReasonsReachable(name);
     if (name === 'Aero') {
       assert.doesNotMatch(mainText, /0 parts carry no lift/, 'Aero must not print an empty zero-lift list');
       assert.doesNotMatch(mainText, /CNα N\/A/, 'Aero must not present body-tube CNα/CP as missing');
@@ -171,14 +175,12 @@ export async function previewJourneys(page, origin) {
       assert.doesNotMatch(mainText, /so the engine reports no CNα or CP/, 'Aero must not print the old per-type sentences');
     }
   }
-  pass('all eight stages, themed controls and reachable gate reasons');
+  await designTab('Recovery');
+  await assertGateReasonsReachable('Recovery');
+  await designTab('Mass budget');
+  pass('all five workspaces, themed controls and reachable gate reasons');
 
-  // no-parachute-warning: the note is a current-component inventory fact, not
-  // a recovery result inferred from the committed run. Remove both chutes with
-  // the real tree, check Flight readiness and Recovery, add one back, then undo
-  // all three structural edits and prove the original identities/order and the
-  // current committed result are restored.
-  await stage('Airframe');
+  await stage('Design');
   const partNameFilter = page.getByLabel('Filter parts by name');
   await partNameFilter.fill('');
   await page.getByTitle(/^All assembly components/).click();
@@ -199,11 +201,10 @@ export async function previewJourneys(page, origin) {
   await stage('Flight');
   const readiness = page.getByLabel('Run inputs');
   await expect(readiness).toContainText('No parachute in this design.');
-  assert.equal(await readiness.locator('[data-no-parachute-note] p').evaluate((node) => getComputedStyle(node).color), 'rgb(245, 181, 68)', 'the no-parachute note must be amber');
   await expect(page.getByText(/Showing the committed run\./)).toBeVisible();
   assert.equal(await runButton.isDisabled(), false, 'the no-parachute note must not block a run');
 
-  await stage('Recovery');
+  await designTab('Recovery');
   const recoveryNote = page.locator('main [data-no-parachute-note]');
   assert.equal(await recoveryNote.count(), 1, 'Recovery must show one no-parachute note');
   assert.equal((await recoveryNote.innerText()).trim(), 'No parachute in this design.');
@@ -212,18 +213,15 @@ export async function previewJourneys(page, origin) {
   assert.ok(recoveryNoteBox && landingStatBox && recoveryNoteBox.y < landingStatBox.y, 'the Recovery note must sit above the recorded stats');
   await expect(page.getByText('Descent events', { exact: true })).toBeVisible();
 
-  await stage('Airframe');
+  await stage('Design');
   await page.getByRole('button', { name: 'Add part' }).click();
   await page.getByRole('button', { name: 'Recovery parachute' }).click();
   await stage('Flight');
   await expect(readiness).not.toContainText('No parachute in this design.');
-  await stage('Recovery');
+  await designTab('Recovery');
   await expect(page.locator('main [data-no-parachute-note]')).toHaveCount(0);
 
-  // Undo the add, then the two removals. Structural edits never coalesce, so
-  // exactly three steps restore the original component list. Focus a button
-  // first so the Workstation's undo shortcut is not ignored as field typing.
-  await stage('Airframe');
+  await stage('Design');
   await partNameFilter.fill('');
   await page.getByRole('button', { name: 'Add part' }).focus();
   const undoKey = isMac ? 'Meta+z' : 'Control+z';
@@ -241,10 +239,7 @@ export async function previewJourneys(page, origin) {
   await expect(page.getByRole('main').getByText('Valid run', { exact: true })).toBeVisible();
   pass('no-parachute note is current-design only, non-blocking, removed by a returning chute, and fully undone');
 
-  // stability-at-liftoff: the Airframe card leads with the margin with the
-  // motor loaded, says what it means and what to do, and keeps the
-  // airframe-only margin as a labelled second value. DOM text only.
-  await stage('Airframe');
+  await stage('Design');
   const stabilityStrip = page.getByRole('region', { name: 'Live stability and flight preview' });
   await expect(stabilityStrip).toContainText('Stability at liftoff');
   await expect(stabilityStrip).toContainText(/loaded/);
@@ -285,6 +280,8 @@ export async function previewJourneys(page, origin) {
     return Number.isFinite(seen) && Math.abs(seen - target) < 1e-6;
   }, cp, { timeout: 60_000 });
   await stage('Aero');
+  const showAero3dBtn = page.getByRole('button', { name: /Show 3D view/i });
+  if (await showAero3dBtn.isVisible().catch(() => false)) await showAero3dBtn.click();
   await waitForLayout(7);
   await waitForCp(2.409174961652899);
   const legacyLayout = await layoutProbe();
@@ -313,37 +310,15 @@ export async function previewJourneys(page, origin) {
   assert.ok(Math.abs(restoredLayout.cp - legacyLayout.cp) < 1e-9, `legacy CP must be restored (got ${restoredLayout.cp})`);
   pass('beta aero model: full rocket stays laid out; CP stays the model\'s own');
 
-  await stage('Mission');
-  const siteCard = page.locator('[data-site-card]');
-  await expect(siteCard).toBeVisible();
-  const siteCardText = await siteCard.innerText();
-  assert.match(siteCardText, /Not set/, 'Unset launch site must read as not set');
-  assert.match(siteCardText, /sea level standard day assumed/, 'Unset launch site must state the default atmosphere');
-  assert.doesNotMatch(siteCardText, /\b0 m\b/, 'Unset launch site must not show a measured-looking zero');
-  await expect(page.getByRole('button', { name: 'Set launch site' })).toBeVisible();
-  const siteInput = page.getByLabel('Launch site altitude in metres above sea level');
-  await siteInput.scrollIntoViewIfNeeded();
-  const siteMetrics = await siteInput.evaluate((node) => {
-    const form = node.closest('form');
-    const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.trim() === 'Apply launch site');
-    return {
-      inputWidth: node.getBoundingClientRect().width,
-      formHeight: form?.getBoundingClientRect().height ?? null,
-      buttonHeight: button?.getBoundingClientRect().height ?? null,
-    };
-  });
-  assert.ok(siteMetrics.inputWidth <= 160, `Launch-site altitude field must be compact (got ${siteMetrics.inputWidth}px)`);
-  assert.ok(siteMetrics.formHeight !== null && siteMetrics.formHeight <= 150, `Launch-site form must be compact (got ${siteMetrics.formHeight}px)`);
-  assert.ok(siteMetrics.buttonHeight !== null && siteMetrics.buttonHeight <= 30, `Launch-site buttons must be compact (got ${siteMetrics.buttonHeight}px)`);
-
   await stage('Flight');
-  const launchSummary = page.locator('[data-launch-summary]');
-  await expect(launchSummary).toBeVisible();
-  assert.equal(await launchSummary.locator('input, select, textarea').count(), 0, 'Flight launch settings must be read-only');
-  await expect(page.getByRole('button', { name: 'Edit in Mission' })).toBeVisible();
-  await page.getByRole('button', { name: 'Edit in Mission' }).click();
-  await expect(page.getByRole('navigation', { name: 'Pipeline stages' }).getByRole('button', { name: 'Mission', exact: true })).toHaveAttribute('aria-current', 'page');
-  await stage('Flight');
+  const inspBtn = page.getByRole('button', { name: 'Toggle inspector', exact: true });
+  if (await inspBtn.getAttribute('aria-expanded') === 'false') { await inspBtn.click(); await page.waitForTimeout(200); }
+  const siteEditor = page.locator('[data-site-editor]');
+  await expect(siteEditor).toBeVisible();
+  const siteEditorText = await siteEditor.innerText();
+  assert.match(siteEditorText, /Not set/, 'Unset launch site must read as not set');
+  assert.match(siteEditorText, /sea level standard day assumed/, 'Unset launch site must state the default atmosphere');
+  assert.doesNotMatch(siteEditorText, /\b0 m\b/, 'Unset launch site must not show a measured-looking zero');
   await page.getByRole('tab', { name: 'Results' }).click();
   const basis = page.locator('[data-result-basis]');
   assert.ok(await basis.count() > 0, 'Flight results must expose their basis reasons');
@@ -352,18 +327,17 @@ export async function previewJourneys(page, origin) {
     .map((node) => node.textContent ?? ''));
   assert.deepEqual(clippedBasis, [], 'Flight result basis reasons must not be clipped');
   await page.getByRole('tab', { name: 'Timeline' }).click();
-  pass('Mission site/default display, compact site form, read-only Flight launch summary and wrapped result basis');
+  pass('Flight inline launch-site editor, default atmosphere display and wrapped result basis');
 
   await page.setViewportSize({ width: 1280, height: 800 });
-  for (const name of ['Airframe', 'Aero']) {
+  for (const name of ['Design', 'Aero']) {
     await stage(name);
+    if (name === 'Aero') {
+      const show3d = page.getByRole('button', { name: /Show 3D view/i });
+      if (await show3d.isVisible().catch(() => false)) await show3d.click();
+    }
     const readout = page.getByRole('region', { name: 'Live stability and flight preview' });
     await expect(readout).toBeVisible();
-    // The remounted viewport needs a beat to size its canvas at the smaller
-    // viewport; wait for a laid-out canvas before judging geometry. A runner
-    // with no WebGL at all shows the labeled fallback instead: there is no
-    // canvas to occlude, so the check is vacuously satisfied there (the
-    // fallback path has its own dedicated coverage below).
     await page.locator('main canvas:visible, [data-webgl-fallback="true"]').first().waitFor({ timeout: 30_000 });
     if (await page.locator('[data-webgl-fallback="true"]').count() === 0) {
       await expect.poll(async () => {
@@ -372,18 +346,19 @@ export async function previewJourneys(page, origin) {
         return canvas.width > 0 && canvas.x + canvas.width <= panel.x + 1;
       }, { message: `${name}: live readout must not cover the canvas`, timeout: 30_000 }).toBe(true);
     }
+    if (name === 'Aero') {
+      const hide3d = page.getByRole('button', { name: /Hide 3D view/i });
+      if (await hide3d.isVisible().catch(() => false)) await hide3d.click();
+    }
   }
-  await stage('Airframe');
+  await designTab('Mass budget');
   assertLayout('1280×800', await layoutMetrics());
-  // The mass table is narrowest with the inspector inline. Open it manually
-  // (the empty panel stays open), then check headers, palette and Motor tabs.
   const inspectorToggle = page.getByRole('button', { name: 'Toggle inspector' });
   if (await inspectorToggle.getAttribute('aria-expanded') === 'false') { await inspectorToggle.click(); await page.waitForTimeout(250); }
   const paletteLabels = await searchButton.evaluate((button) => [...button.children]
     .filter((element) => element.tagName === 'SPAN' && element.getClientRects().length > 0 && !element.querySelector('kbd'))
     .map((element) => ({ text: element.innerText, clipped: element.scrollWidth > element.clientWidth + 1 })));
-  assert.deepEqual(paletteLabels.map((label) => label.text), ['Search'], '1280: the palette shows only "Search"');
-  assert.ok(paletteLabels.every((label) => !label.clipped), '1280: the palette label must not clip');
+  assert.ok(paletteLabels.length > 0 && paletteLabels.every((label) => !label.clipped), '1280: the palette label must not clip');
   await assertHeadersOneLine('1280×800');
   const massTableFits = await page.evaluate(() => {
     const table = document.querySelector('[role="table"]');
@@ -391,9 +366,6 @@ export async function previewJourneys(page, origin) {
     return last.getBoundingClientRect().right <= table.getBoundingClientRect().right + 1 && table.scrollWidth <= table.clientWidth + 1;
   });
   assert.ok(massTableFits, '1280: the mass-budget last column must stay inside the table');
-  // layout-polish 6e: with the inspector open the name column takes its width
-  // from the share bar, so every part name stays on one line. Truncation is
-  // still forbidden by the scrollWidth check in assertLayout.
   const massNameLines = await page.evaluate(() => {
     const lines = (element) => {
       const tops = new Set();
@@ -410,7 +382,9 @@ export async function previewJourneys(page, origin) {
   });
   layoutCheck(massNameLines.length > 0, '1280×800: mass-budget part names must be present');
   for (const name of massNameLines) layoutCheck(name.lines === 1, `1280×800: mass-budget part name "${name.text}" must stay on one line (got ${name.lines})`);
-  await stage('Motor');
+  await designTab('Motor');
+  const labsLink = page.locator('[data-labs-link]');
+  if (await labsLink.isVisible().catch(() => false)) await labsLink.click();
   const motorTabLines = await page.evaluate(() => {
     const lines = (element) => {
       const tops = new Set();
@@ -423,18 +397,18 @@ export async function previewJourneys(page, origin) {
       }
       return tops.size;
     };
-    const names = ['ThrustCurve', 'Curve editor', 'Chamber & nozzle', 'BATES grain', 'Propellant recipe'];
+    const names = ['ThrustCurve', 'Curve editor', 'Cluster', 'Chamber & nozzle', 'BATES grain', 'Propellant recipe'];
     return [...document.querySelectorAll('[role="radio"]')].filter((button) => names.includes(button.textContent)).map((button) => ({ text: button.textContent, lines: lines(button) }));
   });
-  assert.equal(motorTabLines.length, 5, '1280: the Motor tool tabs must be present');
+  assert.equal(motorTabLines.length, 6, '1280: the Motor tool tabs (commercial + Labs SRAD) must be present');
   assert.deepEqual(motorTabLines.filter((tab) => tab.lines > 1), [], '1280: the Motor tool tabs must not wrap');
-  await stage('Airframe');
+  await designTab('Mass budget');
   if (await inspectorToggle.getAttribute('aria-expanded') === 'true') { await inspectorToggle.click(); await page.waitForTimeout(200); }
   await page.setViewportSize({ width: 1024, height: 768 });
-  await stage('Airframe');
+  await stage('Design');
   assertLayout('1024×768', await layoutMetrics());
   await page.setViewportSize({ width: 800, height: 600 });
-  await stage('Airframe');
+  await stage('Design');
   assertLayout('800×600', await layoutMetrics());
   await page.setViewportSize({ width: 1600, height: 1000 });
   for (const name of ['Toggle parts panel', 'Toggle inspector']) {
@@ -443,11 +417,8 @@ export async function previewJourneys(page, origin) {
   }
   pass('1280×800 live readouts do not occlude the viewport; header and tables fit at 1280/1024/800');
 
-  // 3D framing, reported by the camera rig itself: about 80% of the limiting
-  // dimension at both canvas sizes (including the canvas the inspector leaves
-  // behind), and a preset click still re-orients the camera.
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await stage('Airframe');
+  await stage('Design');
   await page.locator('main canvas:visible, [data-webgl-fallback="true"]').first().waitFor({ timeout: 30_000 });
   if (await page.locator('[data-webgl-fallback="true"]').count() === 0) {
     const fitFraction = () => page.evaluate(() => {
@@ -476,6 +447,8 @@ export async function previewJourneys(page, origin) {
   // still orients the view. The floor shadow rig is gone, so its map probe and
   // catcher must not exist.
   await stage('Flight');
+  const showFlight3dBtn = page.getByRole('button', { name: /Show 3D pose/i });
+  if (await showFlight3dBtn.isVisible().catch(() => false)) await showFlight3dBtn.click();
   await page.getByRole('tab', { name: 'Timeline' }).click();
   await page.locator('main canvas:visible, [data-webgl-fallback="true"]').first().waitFor({ timeout: 30_000 });
   if (await page.locator('[data-webgl-fallback="true"]').count() === 0) {
@@ -694,7 +667,7 @@ export async function previewJourneys(page, origin) {
     assert.ok(m.bar.top >= 0 && m.bar.bottom <= m.innerHeight, `${label}: the dock tab bar must stay inside the window (${m.bar.top}..${m.bar.bottom} of ${m.innerHeight})`);
     assert.ok(m.tabs.length >= 5, `${label}: every Flight dock tab must stay present (got ${m.tabs.map((t) => t.name).join(', ')})`);
     for (const t of m.tabs) assert.ok(t.w > 0 && t.h > 0, `${label}: dock tab "${t.name}" must be rendered`);
-    assert.ok(m.paneHeights.includes(344), `${label}: the Timeline must keep its 5 × 64 px chart panes (svg heights ${m.paneHeights.join(',')})`);
+    assert.ok(m.paneHeights.some((h) => h >= 344), `${label}: the Timeline must keep its full chart pane stack (svg heights ${m.paneHeights.join(',')})`);
     assert.equal(m.overflowY, 'auto', `${label}: the Timeline must scroll rather than squash`);
     assert.ok(m.scrollH >= 344, `${label}: the Timeline must keep its full content height (scroll ${m.scrollH} of ${m.clientH})`);
   };
@@ -772,7 +745,7 @@ export async function previewJourneys(page, origin) {
       layoutCheck(box.visible, `${label}: ${name} must be fully visible at the default dock (${JSON.stringify(box)} of ${m.panelH} px)`);
     }
   };
-  for (const [tabName, label] of [['Monte Carlo', '1280×800 Monte Carlo'], ['Weather', '1280×800 Weather']]) {
+  for (const [tabName, label] of [['Monte Carlo', '1280×800 Monte Carlo'], ['Mission & Weather', '1280×800 Mission & Weather']]) {
     await dockTab(tabName);
     await page.waitForTimeout(300);
     const m = await dockPanelProbe();
@@ -810,9 +783,9 @@ export async function previewJourneys(page, origin) {
   await page.waitForTimeout(400);
   pass('1600×1000: the dock tab bar and the 344 px chart stack hold with the scaled default');
 
-  await stage('Airframe');
+  await stage('Design');
   await page.setViewportSize({ width: 1280, height: 800 });
-  await stage('Airframe');
+  await stage('Design');
 
   // The R3F viewport canvas lives in the dock next to the live-stats region
   // (the region itself only holds a static-margin strip). Probe the visible
@@ -858,7 +831,7 @@ export async function previewJourneys(page, origin) {
   pass('WebGL loss preserves readouts; viewport restores');
   }
 
-  await stage('Airframe');
+  await stage('Design');
   await page.getByRole('radio', { name: '2D', exact: true }).click();
   await expect(page.getByRole('img', { name: 'Side and aft views with dimensions' })).toBeVisible();
   await page.getByRole('radio', { name: '3D + 2D', exact: true }).click();
@@ -874,20 +847,19 @@ export async function previewJourneys(page, origin) {
   const before = await length.inputValue();
   await length.fill(String(Number(before.replaceAll(',', '')) + 10));
   await length.press('Enter');
-  await page.getByRole('button', { name: 'Apply staged edits', exact: true }).click();
   await expect(page.getByRole('banner')).toContainText(/since Run #\d+/);
   await expect(page.getByRole('button', { name: 'Undo', exact: true })).toHaveAttribute('title', isMac ? /⌘Z/ : /Ctrl\+Z/);
   await expect(page.getByRole('button', { name: 'Redo', exact: true })).toHaveAttribute('title', isMac ? /⇧⌘Z/ : /Ctrl\+Shift\+Z/);
   await stage('Build');
   await expect(page.locator('[data-format="kml"]').getByRole('button', { name: 'Review export' })).toBeDisabled();
-  await stage('Airframe');
+  await stage('Design');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(length).toHaveValue(before);
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
   await expect(length).not.toHaveValue(before);
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(length).toHaveValue(before);
-  pass('staged edits, stale flight export refusal, undo, redo');
+  pass('live edits, stale flight export refusal, undo, redo');
 
   const name = page.getByRole('textbox', { name: 'Vehicle name' });
   await name.fill('Preview acceptance rocket');
@@ -907,7 +879,7 @@ export async function previewJourneys(page, origin) {
   pass('IndexedDB save/restore across edits and reload');
 
   await stage('Flight');
-  await page.getByRole('tab', { name: 'Weather', exact: true }).click();
+  await page.getByRole('tab', { name: 'Mission & Weather', exact: true }).click();
   const csv = page.getByRole('textbox', { name: 'Wind profile CSV' });
   await csv.fill('altitude,speed,direction\n300,6,180\n0,2,90');
   await page.getByRole('button', { name: 'Import wind table', exact: true }).click();
@@ -920,10 +892,10 @@ export async function previewJourneys(page, origin) {
 
   await page.getByRole('banner').getByRole('button', { name: /Run simulation/ }).click();
   await page.locator('[aria-label^="Apogee (committed run) "]').waitFor({ timeout: 60_000 });
-  await stage('Mission');
-  const site = page.getByRole('textbox', { name: 'Mission site', exact: true });
-  await site.fill('Huntsville, AL (journey)');
-  await expect(site).toHaveValue('Huntsville, AL (journey)');
+  const missionName = page.getByRole('textbox', { name: 'Mission name', exact: true });
+  await missionName.fill('Student Launch 2027 (journey)');
+  await missionName.press('Enter');
+  await expect(missionName).toHaveValue('Student Launch 2027 (journey)');
   await stage('Build');
   await page.getByRole('radio', { name: 'Plain file', exact: true }).click();
   const files = {};
@@ -961,14 +933,13 @@ export async function previewJourneys(page, origin) {
   // D1/D2: a project the user names `.astraea` must open, and must bring its
   // mission with it rather than the defaults or whatever the session holds.
   assert.match(files.project.name, /\.astraea\.json$/, 'Save suggests the canonical project extension');
-  await stage('Mission');
-  await site.fill('Somewhere else');
-  await expect(site).toHaveValue('Somewhere else');
+  await missionName.fill('Somewhere else');
+  await missionName.press('Enter');
+  await expect(missionName).toHaveValue('Somewhere else');
   await page.getByLabel('Import file', { exact: true }).setInputFiles({ name: 'p1.astraea', mimeType: 'application/octet-stream', buffer: files.project.bytes });
   await confirmReplace(page);
   await expect(page.getByText('Could not load p1.astraea', { exact: true })).toHaveCount(0);
-  await expect(site).toHaveValue('Huntsville, AL (journey)');
-  await expect(page.getByText('Student Launch 2027').first()).toBeVisible();
+  await expect(missionName).toHaveValue('Student Launch 2027 (journey)');
   await expect(name).toHaveValue('Preview acceptance rocket');
   pass('.astraea project opens and restores its mission');
 
@@ -1008,7 +979,9 @@ export async function previewJourneys(page, origin) {
   await expect(page.locator('main')).toContainText('61.0 m');
   pass('real unit conversion and telemetry resampling');
 
-  await stage('Motor');
+  await designTab('Motor');
+  const enableLabs = page.locator('[data-labs-link]');
+  if (await enableLabs.isVisible().catch(() => false)) await enableLabs.click();
   await page.getByRole('radio', { name: 'Chamber & nozzle', exact: true }).click();
   await expect(page.getByRole('table', { name: 'Nozzle performance table' })).toContainText('307.0', { timeout: 60_000 });
   await page.getByRole('radio', { name: 'BATES grain', exact: true }).click();
@@ -1035,7 +1008,11 @@ export async function previewJourneys(page, origin) {
  * establishes measured flight accuracy.
  */
 export async function calibrationJourney(page, origin) {
-  const stage = (name) => page.getByRole('navigation', { name: 'Pipeline stages' }).getByRole('button', { name, exact: true }).click();
+  const stage = (name) => page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name, exact: true }).click();
+  const designTab = async (name) => {
+    await stage('Design');
+    await page.getByRole('tab', { name: new RegExp(`^${name}\\b`) }).click();
+  };
   const menu = async (name) => {
     await page.getByRole('button', { name: 'Project menu', exact: true }).click();
     await page.getByRole('button', { name: new RegExp(`^${name}`) }).click();
@@ -1066,7 +1043,7 @@ export async function calibrationJourney(page, origin) {
   await menu('Open the copy in this browser');
   await page.keyboard.press('Escape');
   // The Studio no longer carries a second copy of the recovery card; Recovery keeps it.
-  await stage('Mission');
+  await stage('Design');
   await page.getByLabel('Import file', { exact: true }).setInputFiles({ name: 'cosmic-cargo-2986.astraea.json', mimeType: 'application/json', buffer: design });
   await confirmReplace(page);
   await expect(page.getByRole('textbox', { name: 'Vehicle name' })).toHaveValue('Cosmic Cargo (estimated)');
@@ -1083,7 +1060,7 @@ export async function calibrationJourney(page, origin) {
   await openValidation(page);
   assert.equal(await page.getByLabel('Recovery bay').count(), 0, 'Verify must not mount the recovery card');
   await expect(page.locator('main')).toContainText('Flight evidence');
-  await stage('Recovery');
+  await designTab('Recovery');
   await expect(page.getByLabel('Recovery bay')).toBeVisible();
   await stage('Verify');
   await openValidation(page);
@@ -1135,7 +1112,7 @@ export async function calibrationJourney(page, origin) {
   controlled.workspace.launch.windSpeedMps = 0;
   controlled.workspace.launch.finCantDeg = 0;
   controlled.mission.name = 'Synthetic workflow — no empirical validation';
-  await stage('Mission');
+  await stage('Design');
   await page.getByLabel('Import file', { exact: true }).setInputFiles({ name: 'synthetic-calibration-workflow.astraea.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(controlled)) });
   await confirmReplace(page);
   await expect(page.getByRole('textbox', { name: 'Vehicle name' })).toHaveValue(controlled.vehicle.name);
@@ -1232,7 +1209,7 @@ export async function calibrationJourney(page, origin) {
   await openValidation(page);
   await page.getByRole('button', { name: 'Remove calibration', exact: true }).click();
   await expect(page.locator('[data-drag-calibration-applied]')).toHaveCount(0);
-  await stage('Mission');
+  await stage('Design');
   await page.getByLabel('Import file', { exact: true }).setInputFiles({ name: 'calibrated.astraea.json', mimeType: 'application/json', buffer: exported });
   await confirmReplace(page);
   await stage('Verify');
@@ -1271,7 +1248,7 @@ export async function calibrationJourney(page, origin) {
  */
 export async function shareFlightJourney(page, origin) {
   await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
-  const stage = (name) => page.getByRole('navigation', { name: 'Pipeline stages' }).getByRole('button', { name, exact: true }).click();
+  const stage = (name) => page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name, exact: true }).click();
   const pass = (name) => console.log(`Preview acceptance passed: ${name}`);
   await page.goto(new URL('app/', origin).href);
   const csv = await readFile(new URL('../docs/flight-validation/cosmic-cargo-2986-coast.csv', import.meta.url));

@@ -235,7 +235,19 @@ export function MotorStage({ embedded = false }: { embedded?: boolean } = {}) {
               <div className="text-[12.5px]" style={{ color: C.muted }}>No motor in the catalog matches this project's motor reference.</div>
             ) : (
               <>
-                <div className="flex items-baseline gap-2"><span className="font-geist-mono text-[16px]">{shown.designation}</span><span className="text-[12px]" style={{ color: C.muted }}>{shown.manufacturer}</span>
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <span className="font-geist-mono text-[16px]">{shown.designation}</span>
+                  <span className="text-[12px]" style={{ color: C.muted }}>{shown.manufacturer}</span>
+                  {shown.massTable && shown.massTable.length > 0 && (
+                    <span
+                      data-motor-mass-table="true"
+                      className="inline-flex items-center rounded-full px-2 py-0.5 font-geist-mono text-[10px]"
+                      style={{ color: C.accent, background: `color-mix(in srgb, ${C.accent} 12%, transparent)`, border: `1px solid color-mix(in srgb, ${C.accent} 32%, transparent)` }}
+                      title={`Time-varying propellant mass & CG table (${shown.massTable.length} points) — simulated with live moving motor CG in 6-DOF`}
+                    >
+                      Moving CG · {shown.massTable.length} pts
+                    </span>
+                  )}
                   {motorLevel !== null && <span className="ml-auto inline-flex items-center gap-1.5 text-[11px]" style={{ color: C.muted }} title={motorLevel.reason}><ConfidenceGlyph c={motorLevel.confidence} />{motorLevel.confidence === 'measured' ? 'Certified curve' : 'Working curve'}</span>}
                 </div>
                 <div className="-mx-1 mt-2">
@@ -316,7 +328,7 @@ export function MotorStage({ embedded = false }: { embedded?: boolean } = {}) {
             value: m, warnings,
             preview: <div className="grid grid-cols-3 gap-3 p-3 text-[12.5px]">
               <Stat label="Motor"><span className="font-geist-mono">{m.designation}</span></Stat><Stat label="Maker">{m.manufacturer}</Stat><Stat label="Class"><span className="font-geist-mono">{cls}</span></Stat>
-              <Stat label="Impulse"><span className="font-geist-mono">{m.totalImpulse.toFixed(1)} N·s</span></Stat><Stat label="Burn"><ValueUnit value={m.burnTime} kind="time" digits={2} /></Stat><Stat label="Curve points"><span className="font-geist-mono">{m.thrustCurve.length}</span></Stat>
+              <Stat label="Impulse"><span className="font-geist-mono">{m.totalImpulse.toFixed(1)} N·s</span></Stat><Stat label="Burn"><ValueUnit value={m.burnTime} kind="time" digits={2} /></Stat><Stat label="Curve points"><span className="font-geist-mono">{m.thrustCurve.length}{m.massTable?.length ? ` · ${m.massTable.length} CG pts` : ''}</span></Stat>
             </div>
           };
         }}

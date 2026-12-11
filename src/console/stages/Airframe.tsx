@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Columns2, ScanEye, Box } from 'lucide-react';
+import { Box, Columns2, Flame, History, Scale, ScanEye, Umbrella } from 'lucide-react';
 import { useWS, undoHistory } from '../store';
 import { useChangedParts, useCommittedStability, useCommittedLiftoffStability, useLiftoffStability, useStability, useChanges, usePreviewVehicle, useUnits } from '../hooks';
 import { stabilityAdvice } from '../data/liftoffStability';
@@ -46,13 +46,23 @@ export function StabilityStrip() {
           </InfoPopover>
         </span>
         <span className="min-w-0 truncate font-geist-mono text-[10px]" style={{ color: C.dim }} title={`${liftoff.motorDesignation ?? 'no motor'} loaded · live`}>
-          {liftoff.motorDesignation ?? 'no motor'} · live
+          {liftoff.motorDesignation ?? 'no motor'} loaded · live
         </span>
       </div>
-      <div className="mt-1.5 flex items-baseline gap-2">
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
         <ResultValue r={liftoff.margin} size="lg" label="Stability margin at liftoff" />
         {was !== undefined && Number.isFinite(was) && <DeltaChip now={m} was={was} kind="cal" />}
-        <span className="ml-auto text-[11px] font-medium" data-stability-verdict style={{ color: verdictColor }}>{verdict}</span>
+        <span
+          className="ml-auto max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-medium"
+          data-stability-verdict
+          style={{
+            color: verdictColor,
+            background: `color-mix(in srgb, ${verdictColor} 12%, transparent)`,
+            border: `1px solid color-mix(in srgb, ${verdictColor} 32%, transparent)`,
+          }}
+        >
+          {verdict}
+        </span>
       </div>
       <div className="relative mt-2 h-[5px] rounded-full" style={{ background: C.line }}>
         <span className="absolute inset-y-0 rounded-full" style={{ left: pct(MARGIN_MIN), width: `${((MARGIN_MAX - MARGIN_MIN) / 5) * 100}%`, background: `color-mix(in srgb, ${C.ok} 38%, transparent)` }} />
@@ -62,9 +72,17 @@ export function StabilityStrip() {
       <div className="mt-1 flex justify-between font-geist-mono text-[9.5px]" style={{ color: C.dim }}><span>0</span><span>{MARGIN_MIN}</span><span>{MARGIN_MAX}</span><span>5 cal</span></div>
       {advice && <div className="mt-1 text-[10.5px]" style={{ color: C.fg }} data-stability-advice>{advice}</div>}
       {!known && <div className="mt-1 text-[10.5px]" style={{ color: C.unknown }} data-margin-unavailable="true">Not checked: {liftoff.margin.reason}</div>}
-      <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
-        <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: C.cg }} /><span style={{ color: C.muted }}>CG</span><span className="ml-auto"><ResultValue r={liftoff.loadedCg} kind="len" size="sm" label="CG with motor loaded, from nose" /></span></span>
-        <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: C.cp }} /><span style={{ color: C.muted }}>CP</span><span className="ml-auto"><ResultValue r={stab.cp} kind="len" size="sm" label="CP from nose" /></span></span>
+      <div className="mt-2 grid grid-cols-2 gap-1.5">
+        <span className="flex items-center gap-1.5 rounded-md px-2 py-1" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: C.cg }} />
+          <span style={{ color: C.muted }}>CG</span>
+          <span className="ml-auto"><ResultValue r={liftoff.loadedCg} kind="len" size="sm" label="CG with motor loaded, from nose" /></span>
+        </span>
+        <span className="flex items-center gap-1.5 rounded-md px-2 py-1" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: C.cp }} />
+          <span style={{ color: C.muted }}>CP</span>
+          <span className="ml-auto"><ResultValue r={stab.cp} kind="len" size="sm" label="CP from nose" /></span>
+        </span>
       </div>
       <div className="mt-1 flex items-center justify-between text-[10.5px]" style={{ color: C.dim }}>
         <span>Airframe only, without the motor</span>
@@ -114,6 +132,7 @@ export function DesignStage() {
   const len = stab ? show(stab.length, 'len', units) : null;
   const dia = stab ? show(stab.refDiameter, 'len', units) : null;
   const parts = vehicle.components.length;
+  const chuteCount = vehicle.components.filter((c) => c.type === 'parachute').length;
   const stages = vehicle.staging?.stages.length ?? 1;
   const summary = (
     <span className="flex min-w-0 items-center gap-2 font-geist-mono text-[11.5px] tnum" style={{ color: C.dim }}>
@@ -142,10 +161,41 @@ export function DesignStage() {
         }
         tabBarRight={tab === 'motor' && motor ? <span className="mr-2 hidden font-geist-mono text-[11px] lg:inline" style={{ color: C.dim }}>In use: <span style={{ color: C.fg }}>{motor.designation}</span></span> : undefined}
         tabs={[
-          { id: 'mass', label: 'Mass budget', body: <MassBudget /> },
-          { id: 'motor', label: 'Motor', body: <MotorStage embedded /> },
-          { id: 'recovery', label: 'Recovery', body: <RecoveryStage embedded /> },
-          { id: 'history', label: <>History <span className="ml-1 font-geist-mono text-[10.5px]" style={{ color: C.dim }}>{s.past}</span></>, body: <HistoryList /> }
+          {
+            id: 'mass',
+            label: <span className="inline-flex items-center gap-1.5"><Scale size={12} aria-hidden="true" />Mass budget</span>,
+            body: <MassBudget />,
+          },
+          {
+            id: 'motor',
+            label: (
+              <span className="inline-flex items-center gap-1.5">
+                <Flame size={12} aria-hidden="true" />Motor
+                {motor && <span className="font-geist-mono text-[10.5px]" style={{ color: C.dim }}>{motor.designation}</span>}
+              </span>
+            ),
+            body: <MotorStage embedded />,
+          },
+          {
+            id: 'recovery',
+            label: (
+              <span className="inline-flex items-center gap-1.5">
+                <Umbrella size={12} aria-hidden="true" />Recovery
+                <span className="font-geist-mono text-[10.5px]" style={{ color: C.dim }}>{chuteCount}</span>
+              </span>
+            ),
+            body: <RecoveryStage embedded />,
+          },
+          {
+            id: 'history',
+            label: (
+              <span className="inline-flex items-center gap-1.5">
+                <History size={12} aria-hidden="true" />History
+                <span className="font-geist-mono text-[10.5px]" style={{ color: C.dim }}>{s.past}</span>
+              </span>
+            ),
+            body: <HistoryList />,
+          },
         ]} />
     </div>
   );

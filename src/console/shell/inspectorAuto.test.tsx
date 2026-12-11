@@ -138,7 +138,7 @@ describe('inspector auto open and close', () => {
     await waitFor(() => expect(useSessionStore.getState().rightOpen).toBe(true));
   });
 
-  it('keeps the inspector open while airframe edits are staged, then closes when they are discarded', async () => {
+  it('commits live edits immediately and closes the inspector cleanly on deselect', async () => {
     useSessionStore.setState({ stage: 'design', selectedId: null, rightOpen: false });
     render(<Workstation />);
     act(() => { useSessionStore.getState().setSelectedId('nsl-bt1'); });
@@ -146,14 +146,11 @@ describe('inspector auto open and close', () => {
     const input = partField('Inner diameter');
     fireEvent.change(input, { target: { value: '0' } });
     fireEvent.blur(input);
-    expect(stagedCount('airframe')).toBe(1);
+    expect(stagedCount('airframe')).toBe(0);
+    expect((useProjectStore.getState().project.vehicle.components.find((p) => p.id === 'nsl-bt1') as { innerDiameter: number }).innerDiameter).toBe(0);
 
-    // Deselect: the staged banner is content, so the panel stays.
+    // Deselect: with direct live edits there is no pending staging banner, so the inspector closes cleanly.
     act(() => { useSessionStore.getState().setSelectedId(null); });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Apply staged edits' })).toBeTruthy());
-    expect(useSessionStore.getState().rightOpen).toBe(true);
-
-    act(() => { useProjectStore.getState().revertStudio('airframe'); });
     await waitFor(() => expect(useSessionStore.getState().rightOpen).toBe(false));
   });
 
@@ -187,16 +184,11 @@ describe('inspector auto open and close', () => {
 });
 
 describe('Escape deselect guards', () => {
-  it('discards staged edits first and keeps the selection', async () => {
+  it('clears the selection when Escape is pressed on the page body', async () => {
     useSessionStore.setState({ selectedId: 'nsl-bt1', rightOpen: true });
     render(<Workstation />);
-    const input = partField('Inner diameter');
-    fireEvent.change(input, { target: { value: '0' } });
-    fireEvent.blur(input);
-    expect(stagedCount('airframe')).toBe(1);
     fireEvent.keyDown(document.body, { key: 'Escape' });
-    expect(stagedCount('airframe')).toBe(0);
-    expect(useSessionStore.getState().selectedId).toBe('nsl-bt1');
+    expect(useSessionStore.getState().selectedId).toBeNull();
   });
 
   it('does not deselect when Escape closes the command palette', async () => {
@@ -227,7 +219,6 @@ describe('Escape deselect guards', () => {
     fireEvent.blur(input);
     input.focus();
     fireEvent.keyDown(input, { key: 'Escape' });
-    expect(stagedCount('airframe')).toBe(1);
     expect(useSessionStore.getState().selectedId).toBe('nsl-bt1');
   });
 });
@@ -243,30 +234,26 @@ describe('first visit and guided tour', () => {
     expect(useSessionStore.getState().onboarding).toBeNull();
   });
 
-  it('opens the inspector when the airframe tour step selects the fin', async () => {
+  it('opens the inspector when the design tour step selects the fin', async () => {
     useSessionStore.setState({ onboarding: 0, selectedId: null, rightOpen: false, stage: 'flight' });
     render(<Workstation />);
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     const state = useSessionStore.getState();
-    expect(state.stage).toBe('airframe');
+    expect(state.stage).toBe('design');
     expect(state.selectedId).toContain('fin');
     await waitFor(() => expect(useSessionStore.getState().rightOpen).toBe(true));
     expect(screen.getByText('Trapezoidal fin set')).toBeTruthy();
   });
 });
 
-describe('staged edits banner', () => {
-  it('shows Apply and Discard when a part was selected, edited and then deselected', async () => {
+describe('empty inspector state', () => {
+  it('shows the selection hint when no part is selected after live edits', async () => {
     useSessionStore.setState({ selectedId: 'nsl-bt1', rightOpen: true });
     render(<Workstation />);
     const input = partField('Length');
     fireEvent.change(input, { target: { value: '800' } });
     fireEvent.blur(input);
     act(() => { useSessionStore.getState().setSelectedId(null); });
-    expect(screen.getByText(/1 staged edit: .*Run applies them first/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Apply staged edits' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Discard staged edits' })).toBeTruthy();
     expect(screen.getByText('Select a part in the tree or the 3D view.')).toBeTruthy();
-    act(() => { useProjectStore.getState().revertStudio('airframe'); });
   });
 });

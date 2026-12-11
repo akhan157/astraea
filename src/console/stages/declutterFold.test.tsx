@@ -83,6 +83,9 @@ describe('Airframe stability card', () => {
 
     cleanup();
     render(<Tooltip.Provider><AeroStage /></Tooltip.Provider>);
+    // Aero is chart-first by default: its KPI strip leads with Stability at liftoff, and Show 3D view reveals the StabilityStrip.
+    expect(screen.getByText('Stability at liftoff')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Show 3D view/i }));
     await screen.findByText('More stability than needed');
     expect(screen.getByText(INTRO)).toBeTruthy();
   });
@@ -121,24 +124,26 @@ describe('Verify stability check', () => {
   it('shows stability at liftoff before any run, with a run button for the flight checks', async () => {
     stubStability(stabilityAnalysisFor(useProjectStore.getState().project.vehicle, { cp: 2.9, cg: 1.2, totalMass: 12, referenceDiameter: 0.152 }));
     render(<Tooltip.Provider><VerifyStage /></Tooltip.Provider>);
-    const row = await screen.findByRole('button', { name: /Stability at liftoff: Caution/ });
-    expect(row.querySelector('[data-gate-advice]')!.textContent).toMatch(/smaller fins/);
-    expect(row.textContent).toMatch(/Safe to fly, but the rocket may turn into the wind/);
-    expect(row.textContent).toContain('≥ 1 cal (1–3 ideal)');
-    expect(screen.getAllByText(/1 caution/).length).toBeGreaterThan(0);
+    const row = await screen.findByText('Stability at liftoff');
+    const scoreRow = row.closest('[data-score-row="static_margin"]') as HTMLElement;
+    expect(scoreRow).not.toBeNull();
+    expect(scoreRow.textContent).toContain('Caution');
+    expect(scoreRow.textContent).toContain('≥ 1 cal (1–3 ideal)');
+    expect(scoreRow.textContent).toMatch(/Trim fin area|smaller fins/i);
     expect(screen.getByRole('button', { name: /Run simulation/ })).toBeTruthy();
-    expect(screen.getByText(/Flight checks .* need a simulation/)).toBeTruthy();
+    expect(screen.getByText(/Stability is checked live; rail exit, recovery and flutter need a simulation/)).toBeTruthy();
   });
 });
 
 describe('Verify Validation card', () => {
   it('starts closed, opens on the heading, and stays open across a remount', () => {
     render(<Tooltip.Provider><VerifyStage /></Tooltip.Provider>);
-    let toggle = screen.getByRole('button', { name: /Validation · does the model match reality\?/ });
+    let toggle = document.querySelector('[data-validation-toggle]') as HTMLButtonElement;
+    expect(toggle).not.toBeNull();
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     let panel = document.getElementById(toggle.getAttribute('aria-controls')!) as HTMLElement;
     expect(panel.hidden).toBe(true);
-    expect(screen.getByText(/Verification above checks the design against requirements/)).toBeTruthy();
+    expect(screen.getByText(/Verification checks the design against requirements using the model/)).toBeTruthy();
     expect(screen.getByLabelText('Flight log file')).toBeTruthy();
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
@@ -146,7 +151,7 @@ describe('Verify Validation card', () => {
 
     cleanup();
     render(<Tooltip.Provider><VerifyStage /></Tooltip.Provider>);
-    toggle = screen.getByRole('button', { name: /Validation · does the model match reality\?/ });
+    toggle = document.querySelector('[data-validation-toggle]') as HTMLButtonElement;
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     panel = document.getElementById(toggle.getAttribute('aria-controls')!) as HTMLElement;
     expect(panel.hidden).toBe(false);

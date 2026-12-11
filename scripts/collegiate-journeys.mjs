@@ -19,7 +19,7 @@ export async function collegiateJourneys(browser, origin) {
     Object.defineProperty(window, 'showSaveFilePicker', { value: undefined });
   });
   const pass = (name) => console.log(`Collegiate journey passed: ${name}`);
-  const stage = (name) => page.getByRole('navigation', { name: 'Pipeline stages' }).getByRole('button', { name, exact: true }).click();
+  const stage = (name) => page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name, exact: true }).click();
   const tab = (name) => page.getByRole('tab', { name, exact: true }).click();
   await page.goto(new URL('app/', origin).href);
   const runButton = page.getByRole('banner').getByRole('button', { name: /Run simulation/ });
@@ -42,14 +42,14 @@ export async function collegiateJourneys(browser, origin) {
   const replace = page.getByRole('button', { name: 'Replace', exact: true });
   if (await replace.isVisible().catch(() => false)) await replace.click();
   await expect(page.getByText(/Motor: AeroTech K550W.*matched in the catalog/)).toBeVisible({ timeout: 30_000 });
-  await stage('Airframe');
+  await stage('Design');
   await expect(page.getByText('54 mm motor mount').first()).toBeVisible();
   await expect(page.getByText('Fore CR').first()).toBeVisible();
   pass('collegiate .ork import with internal parts and the matched motor');
 
   // M2: layered wind profile flown + engineering Monte Carlo with a waiver radius.
   await stage('Flight');
-  await tab('Weather');
+  await tab('Mission & Weather');
   await page.getByLabel('Wind profile CSV', { exact: true }).fill('altitude,speed,direction\n0,2,270\n300,8,270\n3000,12,260');
   await page.getByRole('button', { name: 'Import wind table' }).click();
   await page.getByRole('checkbox', { name: 'Fly this profile in runs' }).click();
@@ -91,7 +91,7 @@ export async function collegiateJourneys(browser, origin) {
   await page.getByRole('radio', { name: 'Mach' }).click();
   await expect(page.locator('[data-compare-overlay="mach"]')).toBeVisible();
   // Persistence across switching stages: Design A/B and sweep table survive.
-  await stage('Airframe');
+  await stage('Design');
   await stage('Flight');
   await tab('Trade study');
   await expect(page.getByRole('table', { name: 'Sweep results' }).locator('tbody tr')).toHaveCount(7);
@@ -115,7 +115,7 @@ export async function collegiateJourneys(browser, origin) {
   await expect(page.locator('[data-dispersion-bands]')).toContainText('ft');
   await page.getByRole('radio', { name: 'mm · m' }).click();
   await stage('Verify');
-  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /PDR\/FRR summary \(HTML\)/ }).click()]);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /PDR\/FRR report/i }).click()]);
   const html = await readFile(await download.path(), 'utf8');
   assert.match(html, /Verification summary/);
   assert.match(html, /NASA Student Launch/);
@@ -134,7 +134,7 @@ export async function collegiateJourneys(browser, origin) {
   await page.getByLabel('Import file', { exact: true }).setInputFiles({ name: 'downward-override.ork', mimeType: 'application/octet-stream', buffer: downOrk });
   const replace2 = page.getByRole('button', { name: 'Replace', exact: true });
   if (await replace2.isVisible().catch(() => false)) await replace2.click();
-  await stage('Airframe');
+  await stage('Design');
   await expect(page.getByText(/Sustainer/).first()).toBeVisible({ timeout: 30_000 });
   pass('downward/CG stage .ork mass override import');
 

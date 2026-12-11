@@ -20,7 +20,7 @@ import { shortcutLabel } from '../../lib/platform';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { Note } from '../evidence/studioKit';
 import { useGates } from '../gates';
-import { EMPIRICAL_MACH_LIMIT, RulesetPanel, buildReportInputs, formatCheckThreshold, formatCheckValue, transonicModelLabel, useVerificationData } from './RulesetPanel';
+import { EMPIRICAL_MACH_LIMIT, RulesetPanel, RulesetSummaryPill, buildReportInputs, formatCheckThreshold, formatCheckValue, transonicModelLabel, useVerificationData } from './RulesetPanel';
 
 export { useGates } from '../gates';
 
@@ -161,6 +161,7 @@ export function VerifyStage() {
       <StageHeader stage="verify" title="Verify" sub="Competition scorecard"
         info={<><p>The scorecard checks the design against the selected competition or certification ruleset, then Astraea's generic safety screens. Margin is the live value at liftoff with the motor loaded; everything else comes from the committed flight.</p><p>Confirm every threshold against your own year's handbook: rules change.</p></>}
         right={!candidateSelected ? <>
+          <RulesetSummaryPill ruleset={ruleset} checks={checks} />
           <SelectField ariaLabel="Ruleset" width={230} value={workspace.ruleset ?? 'generic'} onChange={(v) => setRuleset(v as RulesetId)}
             options={[...Object.values(RULESETS).map((r) => ({ value: r.id, label: r.label })), { value: 'custom', label: 'Custom' }]} />
           <button type="button" className="ws-ghost inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] whitespace-nowrap" onClick={() => exportReport('html')}><Download size={12} aria-hidden="true" />PDR/FRR report</button>

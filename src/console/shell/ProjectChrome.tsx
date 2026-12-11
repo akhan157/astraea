@@ -14,7 +14,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Popover } from 'radix-ui';
-import { Upload, FolderOpen, Save, FileDown, FileUp, X, Bug, CheckCircle2, AlertTriangle, Undo2, Bookmark, Trash2, FlaskConical, ChevronDown } from 'lucide-react';
+import { Upload, FolderOpen, LayoutTemplate, Save, FileDown, FileUp, X, Bug, CheckCircle2, AlertTriangle, Undo2, Bookmark, Trash2, FlaskConical, ChevronDown } from 'lucide-react';
 import { useSessionStore } from '../../state/session';
 import { reportProblemUrl } from '../../lib/links';
 import { isDesktop, openExternal } from '../../desktop/external';
@@ -44,7 +44,7 @@ import {
   type ProjectStatus,
 } from '../../state/projectIo';
 import { consoleActions, useWS } from '../store';
-import { hasUnsavedEdits, replaceDesign } from './StartChooser';
+import { hasUnsavedEdits, openStartChooser, replaceDesign } from './StartChooser';
 import { C } from '../kit/theme';
 
 /** Desktop bundles for Linux, Windows and macOS are attached to each release. */
@@ -375,6 +375,13 @@ export function ProjectMenu() {
           <div className="px-2 pb-1 pt-1.5 text-[10.5px] uppercase tracking-wide" style={{ color: C.dim }}>
             Open
           </div>
+          <MenuItem
+            icon={<LayoutTemplate size={13} />}
+            label="New rocket or example…"
+            hint="Blank rocket, NASA Student Launch, Spaceport America, Estes Alpha III"
+            hook="start"
+            onClick={() => { setMenuOpen(false); openStartChooser(); }}
+          />
           <MenuItem
             icon={<Upload size={13} />}
             label="Import vehicle or motor…"

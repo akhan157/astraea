@@ -19,14 +19,18 @@ async function confirmReplace(target) {
 
 
 export async function previewDepth(page, origin) {
-  const stage = (name) => page.getByRole('navigation', { name: 'Pipeline stages' }).getByRole('button', { name, exact: true }).click();
+  const stage = (name) => page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name, exact: true }).click();
   const menu = async (target, name) => {
     await target.getByRole('button', { name: 'Project menu', exact: true }).click();
     await target.getByRole('button', { name: new RegExp(`^${name}`) }).click();
     await confirmReplace(target);
   };
+  const openStart = async () => {
+    await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+    await page.getByRole('button', { name: /^New rocket or example/ }).click();
+  };
   for (const preset of ['Estes Alpha III', 'NASA Student Launch', 'Spaceport America (practice)']) {
-    await stage('Mission');
+    await openStart();
     await page.getByRole('button', { name: new RegExp(`^${preset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).click();
     await confirmReplace(page);
     await page.getByRole('banner').getByRole('button', { name: /Run simulation/ }).click();
@@ -63,7 +67,7 @@ export async function previewDepth(page, origin) {
   });
   await confirmReplace(page);
   await expect(vehicleName).toHaveValue('Freeform Fin Fixture');
-  await stage('Airframe');
+  await stage('Design');
   const finRow = page.getByRole('treeitem', { name: 'Fin set', exact: true });
   await finRow.click();
   await expect(page.getByTestId('freeform-points')).toBeVisible();
@@ -80,7 +84,7 @@ export async function previewDepth(page, origin) {
   await editedX.press('Tab');
   await expect(editedX).not.toHaveValue(originalX);
   const editedValue = await editedX.inputValue();
-  await page.getByRole('button', { name: 'Apply staged edits', exact: true }).click();
+  // Live editing applies the freeform point change immediately without an Apply staged edits step.
   await page.getByRole('banner').getByRole('button', { name: /Run simulation/ }).click();
   const freeformApogee = page.locator('[aria-label^="Apogee (committed run) "]');
   await freeformApogee.waitFor({ timeout: 90_000 });
@@ -147,7 +151,7 @@ export async function previewDepth(page, origin) {
   }
   console.log('Browser data-safety check passed: cross-tab stale save refused; newer document preserved');
 
-  await stage('Mission');
+  await openStart();
   await page.getByRole('button', { name: /^NASA Student Launch/ }).click();
   await confirmReplace(page);
   await stage('Flight');
@@ -179,13 +183,11 @@ export async function previewDepth(page, origin) {
   console.log('Seed reproducibility check passed');
 
   const currentName = await vehicleName.inputValue();
-  await page.getByRole('button', { name: 'Copilot', exact: true }).click();
-  await page.getByRole('button', { name: 'Ask copilot', exact: true }).click();
-  const copilot = page.locator('form').filter({ has: page.getByRole('heading', { name: 'Rule-based engineering copilot' }) });
-  await expect(copilot.locator('strong').first()).toBeVisible({ timeout: 60_000 });
+  await stage('Verify');
+  await expect(page.locator('[data-copilot-advisories]')).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('[data-copilot-advisories] [data-copilot-check]').first()).toBeVisible({ timeout: 60_000 });
   await expect(vehicleName).toHaveValue(currentName);
-  await page.keyboard.press('Escape');
-  console.log('Rule-based copilot checks computed without applying a design change');
+  console.log('Rule-based copilot advisories rendered in Verify without applying a design change');
 }
 
 
@@ -227,7 +229,11 @@ async function resetAccuracyProject(page) {
 }
 
 export async function accuracyBundleJourneys(page, origin) {
-  const stage = (name) => page.getByRole('navigation', { name: 'Pipeline stages' }).getByRole('button', { name, exact: true }).click();
+  const stage = (name) => page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name, exact: true }).click();
+  const openStart = async () => {
+    await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+    await page.getByRole('button', { name: /^New rocket or example/ }).click();
+  };
   const shots = process.env.ASTRAEA_SHOTS_DIR;
   const shot = async (name) => {
     if (!shots) return;
@@ -266,13 +272,12 @@ export async function accuracyBundleJourneys(page, origin) {
   await page.goto(new URL('app/', origin).href);
   await resetAccuracyProject(page);
   await expect(page.getByRole('banner')).toBeVisible();
-  await stage('Mission');
 
   // The baseline of this journey is the legacy flight, chosen with the checkbox (on by default for a new project).
   await openAeroInputs();
   const flightDragBox = page.getByRole('checkbox', { name: 'Use built-up drag in flights', exact: true });
   await flightDragBox.setChecked(false); // idempotent: a restored earlier project may already be on the legacy flight
-  await stage('Mission');
+  await stage('Flight');
 
   // ── legacy flight: none of the new lines may appear ────────────────────────
   const nasaBaseline = await runFlight();
@@ -290,7 +295,9 @@ export async function accuracyBundleJourneys(page, origin) {
   console.log(`Accuracy bundle legacy journey passed: no new line on the explicit legacy flight (baseline ${nasaBaseline} m)`);
 
   // ── site temperature ──────────────────────────────────────────────────────
-  await stage('Mission');
+  await stage('Flight');
+  const inspectorToggle = page.getByRole('button', { name: 'Toggle inspector', exact: true });
+  if ((await inspectorToggle.getAttribute('aria-expanded')) === 'false') await inspectorToggle.click();
   await page.getByLabel('Launch site altitude in metres above sea level', { exact: true }).fill('400');
   await page.getByLabel('Launch site air temperature in degrees Celsius', { exact: true }).fill('30');
   await page.getByRole('button', { name: 'Apply launch site', exact: true }).click();
@@ -312,7 +319,7 @@ export async function accuracyBundleJourneys(page, origin) {
   console.log(`Site-temperature journey passed: ${nasaBaseline} m → ${warm} m with 30 °C at 400 m ASL`);
 
   // ── nozzle back-pressure thrust (site cleared, so it is isolated) ─────────
-  await stage('Mission');
+  await stage('Flight');
   await page.getByRole('button', { name: 'Clear launch site', exact: true }).click();
   await openAeroInputs();
   await page.getByRole('button', { name: 'Add nozzle exit diameter', exact: true }).click();
@@ -352,7 +359,7 @@ export async function accuracyBundleJourneys(page, origin) {
   // Since 39e0837 the built-up method accepts fins listed after a boattail, so
   // this template flies built-up drag by default; refusal itself is covered by
   // the builtUpDrag unit tests on shapes the method still refuses.
-  await stage('Mission');
+  await openStart();
   await page.getByRole('button', { name: /^Spaceport America \(practice\)/ }).click();
   await confirmReplace(page);
   const spaceportBaseline = await runFlight();

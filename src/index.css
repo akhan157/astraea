@@ -88,16 +88,16 @@
   /* The Console palette as utilities (`text-con-muted`, `bg-con-panel`, …), for
      components that style with classes. src/console/kit/theme.ts (`C`) is the
      source; themeTokens.test.ts fails if these drift from it. */
-  --color-con-fg: var(--c-fg, #E7E9EC);
-  --color-con-muted: var(--c-muted, #9FA7B3);
-  --color-con-dim: var(--c-dim, #858D99);
-  --color-con-panel: var(--c-panel, #101215);
-  --color-con-sunken: var(--c-sunken, #0D0F11);
-  --color-con-line: var(--c-line, rgba(255, 255, 255, 0.08));
-  --color-con-accent: var(--c-accent, #6EE7F7);
-  --color-con-ok: var(--c-ok, #3DD68C);
-  --color-con-warn: var(--c-warn, #F5B544);
-  --color-con-bad: var(--c-bad, #F87185);
+  --color-con-fg: var(--c-fg, #E8EAED);
+  --color-con-muted: var(--c-muted, #A3AAB5);
+  --color-con-dim: var(--c-dim, #878F9B);
+  --color-con-panel: var(--c-panel, #111317);
+  --color-con-sunken: var(--c-sunken, #0C0E11);
+  --color-con-line: var(--c-line, rgba(255, 255, 255, 0.075));
+  --color-con-accent: var(--c-accent, #6CC6DE);
+  --color-con-ok: var(--c-ok, #4CC98F);
+  --color-con-warn: var(--c-warn, #E9B24F);
+  --color-con-bad: var(--c-bad, #F0788A);
 }
 
 @layer base {

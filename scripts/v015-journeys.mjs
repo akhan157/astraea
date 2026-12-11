@@ -29,7 +29,7 @@ export async function v015Journeys(browser, origin) {
     await page.goto(new URL('app/', origin).href, { waitUntil: 'networkidle' });
 
     // 1. Verify default Transonic & boattail model in Dark & Light themes
-    await page.getByRole('button', { name: /^Aero$/i }).click();
+    await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Aero', exact: true }).click();
     await page.getByRole('tab', { name: /Aerodynamic inputs/i }).click();
     const modelSelect = page.getByRole('combobox', { name: /Transonic and boattail model/i });
     await modelSelect.waitFor({ timeout: 30_000 });
@@ -58,13 +58,13 @@ export async function v015Journeys(browser, origin) {
     await page.locator('[data-stage-header]').getByText(/^Current$/i).waitFor({ timeout: 15_000 });
 
     // 3. Switch to Classic Rogers/RASAero parity -> must mark Flight stale
-    await page.getByRole('button', { name: /^Aero$/i }).click();
+    await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Aero', exact: true }).click();
     await page.getByRole('tab', { name: /Aerodynamic inputs/i }).click();
     await modelSelect.selectOption('classic_oracle');
     assert.equal(await modelSelect.inputValue(), 'classic_oracle');
     await page.waitForFunction(() => !document.querySelector('[data-aero-preview="updating"]'), { timeout: 30_000 });
 
-    await page.getByRole('button', { name: /^Flight$/i }).click();
+    await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Flight', exact: true }).click();
     const staleBadge = page.locator('[data-stage-header]').getByRole('button', { name: /Stale/i });
     await staleBadge.waitFor({ timeout: 10_000 });
     await staleBadge.click();
@@ -80,13 +80,13 @@ export async function v015Journeys(browser, origin) {
     await page.locator('[data-stage-header]').getByText(/^Current$/i).waitFor({ timeout: 60_000 });
 
     // 5. Switch back to Astraea 1.1 RANS-calibrated -> marks Flight stale again, then re-run
-    await page.getByRole('button', { name: /^Aero$/i }).click();
+    await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Aero', exact: true }).click();
     await page.getByRole('tab', { name: /Aerodynamic inputs/i }).click();
     await modelSelect.selectOption('rans_matrix_a');
     assert.equal(await modelSelect.inputValue(), 'rans_matrix_a');
     await page.waitForFunction(() => !document.querySelector('[data-aero-preview="updating"]'), { timeout: 30_000 });
 
-    await page.getByRole('button', { name: /^Flight$/i }).click();
+    await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Flight', exact: true }).click();
     await staleBadge.waitFor({ timeout: 10_000 });
     await staleBadge.click();
     await popover.waitFor({ timeout: 5_000 });

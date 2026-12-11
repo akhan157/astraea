@@ -17,6 +17,7 @@ import { WithDock, StageHeader } from './common';
 import type { Design, WSView } from '../store';
 import { FlightPose, FlightTimeline } from './FlightTimeline';
 import { WeatherPanel } from './WeatherPanel';
+import { SiteEditor } from './SiteEditor';
 import { TradeStudyPanel } from './TradeStudy';
 import { useProjectStore } from '../../state/project';
 import { useSessionStore } from '../../state/session';
@@ -681,8 +682,18 @@ export function LaunchInspector() {
         <WindModelControl />
         <Field k="windSpeedSurface" label="Surface wind" kind="speed" min={0} max={15} />
         <Field k="windAzimuthDeg" label="Wind from" kind="angle" min={0} max={359} />
-        <div className="mt-1 text-[11px] leading-relaxed" style={{ color: C.dim }}>
-          Set launch-site altitude and temperature in Mission & Weather. Wind changes do not change the stored launch site.
+        {s.design.vehicle.launchSite?.temperatureC !== undefined && (
+          <div className="mt-1.5 flex items-center justify-between text-[11.5px]" style={{ color: C.muted }}>
+            <span>Site temperature</span>
+            <span className="font-geist-mono tnum" style={{ color: C.fg }}>
+              {s.units === 'imperial'
+                ? `${(s.design.vehicle.launchSite.temperatureC * 9 / 5 + 32).toFixed(1)} °F`
+                : `${s.design.vehicle.launchSite.temperatureC.toFixed(1)} °C`}
+            </span>
+          </div>
+        )}
+        <div className="mt-2">
+          <SiteEditor />
         </div>
       </InspectorSection>
       <InspectorSection title="Recovery">

@@ -37,16 +37,14 @@ describe('shortcut labels in the chrome', () => {
     expect(text).not.toMatch(/[⌘⇧↵]/);
   });
 
-  it('shows only "Search" below 2xl and keeps the typed-command hint for 2xl', () => {
+  it('shows the search trigger with its shortcut and accessible command-palette description', () => {
     vi.stubGlobal('navigator', { platform: 'Linux', userAgent: 'Linux' });
     const { container } = render(<Tooltip.Provider><TopBar onPalette={() => undefined} /></Tooltip.Provider>);
     const palette = container.querySelector('[aria-label^="Command palette"]');
     expect(palette).toBeTruthy();
-    const spans = [...palette!.querySelectorAll('span')];
-    const short = spans.find((span) => span.className.includes('xl:inline') && span.textContent?.startsWith('Search'));
-    const tail = spans.find((span) => span.textContent === ', or type span 200');
-    expect(short?.className).toContain('truncate');
-    expect(tail?.className).toContain('2xl:inline');
+    const label = [...palette!.querySelectorAll('span')].find((span) => span.textContent?.includes('Search or type'));
+    expect(label?.className).toContain('truncate');
+    expect(label?.className).toContain('lg:inline');
     // The accessible name and title keep the full description at every width.
     expect(palette?.getAttribute('aria-label')).toContain('Command palette');
     expect(palette?.getAttribute('title')).toBe('Search, or type a value  Ctrl+K');

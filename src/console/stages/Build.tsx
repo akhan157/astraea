@@ -376,41 +376,49 @@ export function BuildStage() {
           <Segmented size="sm" ariaLabel="Save as" value={packaging} onChange={setPackaging} options={[{ value: 'plain', label: 'Plain file' }, { value: 'bundle', label: 'File + evidence (.zip)' }]} />
         </>} />
       <div className="thin-scroll min-h-0 flex-1 overflow-auto" style={{ background: C.bg }}>
-        <div className="mx-auto max-w-[1240px] space-y-4 p-4">
-          <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-            {!candidateSelected && (
-              <section aria-label="Verification summary" data-verification-export className="ws-card flex flex-col gap-3 px-4 py-3.5">
-                <div className="flex items-start gap-3">
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg" style={{ background: `color-mix(in srgb, ${C.accent} 12%, transparent)`, color: C.accent }}><FileText size={17} /></span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2 text-[13.5px] font-medium">
-                      <span>PDR/FRR verification summary</span>
-                      <RulesetSummaryPill ruleset={verification.ruleset} checks={verification.checks} />
-                    </div>
-                    <div className="mt-0.5 text-[12px]" style={{ color: C.muted }}>Self-contained design-review package: ruleset checks, recovery section energies, model limits and run provenance.</div>
+        <div className="mx-auto max-w-[1240px] space-y-5 p-4">
+          {!candidateSelected && (
+            <section
+              aria-label="Verification summary"
+              data-verification-export
+              className="ws-card flex flex-wrap items-center justify-between gap-4 px-5 py-4"
+              style={{
+                borderColor: `color-mix(in srgb, ${C.accent} 32%, ${C.line})`,
+                background: `linear-gradient(135deg, color-mix(in srgb, ${C.accent} 8%, ${C.panel}) 0%, ${C.panel} 62%)`,
+              }}
+            >
+              <div className="flex min-w-0 flex-1 items-start gap-3.5">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg" style={{ background: `color-mix(in srgb, ${C.accent} 14%, transparent)`, color: C.accent }}>
+                  <FileText size={19} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 text-[14px] font-medium">
+                    <span>PDR / FRR Verification Package</span>
+                    <RulesetSummaryPill ruleset={verification.ruleset} checks={verification.checks} />
+                    <a
+                      href="#pre-export-check"
+                      className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors hover:opacity-90"
+                      style={{
+                        color: statusColor,
+                        background: `color-mix(in srgb, ${statusColor} 12%, transparent)`,
+                        border: `1px solid color-mix(in srgb, ${statusColor} 30%, transparent)`,
+                      }}
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full" style={{ background: statusColor }} />
+                      {blocked ? 'Pre-export: issues to look at' : warned ? 'Pre-export: warnings' : 'Pre-export: ready'}
+                    </a>
+                  </div>
+                  <div className="mt-1 text-[12px]" style={{ color: C.muted }}>
+                    Self-contained design-review package: ruleset checks, recovery section energies, model limits, and run provenance.
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button primary small onClick={() => exportVerificationReport('html')}><Download size={11} /> PDR/FRR summary (HTML)</Button>
-                  <Button small onClick={() => exportVerificationReport('md')}><Download size={11} /> Markdown</Button>
-                </div>
-              </section>
-            )}
-            <section id="pre-export-check" aria-label="Pre-export check" className="ws-card">
-              <div className="flex items-center gap-2 px-4 pt-3 pb-2">
-                <span className="ws-eyebrow">Pre-export check</span>
-                <InfoPopover title="Pre-export check">None of these stops an export. With File + evidence, each check and its detail is written into the trace.</InfoPopover>
-                <span className="ml-auto inline-flex items-center gap-1.5 text-[11.5px] font-medium" style={{ color: statusColor }}><span className="h-1.5 w-1.5 rounded-full" style={{ background: statusColor }} />{blocked ? 'Issues to look at' : warned ? 'Exportable, with warnings' : 'Ready'}</span>
               </div>
-              <div className="px-2 pb-2">
-                {checks.map((c) => (
-                  <div key={c.label} className="grid grid-cols-[18px_minmax(120px,170px)_minmax(0,1fr)] items-center gap-2 rounded px-2 py-1.5 text-[12px]">
-                    <Icon st={c.state} /><span>{c.label}</span><span className="truncate" style={{ color: C.muted }} title={c.detail}>{c.detail}</span>
-                  </div>
-                ))}
+              <div className="flex shrink-0 flex-wrap gap-2">
+                <Button primary onClick={() => exportVerificationReport('html')}><Download size={12} /> Export PDR/FRR summary (HTML)</Button>
+                <Button onClick={() => exportVerificationReport('md')}><Download size={12} /> Markdown</Button>
               </div>
             </section>
-          </div>
+          )}
 
           <section aria-label="Export files" className="space-y-4" data-export-gallery>
             {done && !showInlineReviewError && <div role="status" data-export-outcome={done.kind} className="ws-card px-4 py-2 text-[12px]" style={{ color: OUTCOME_COLOR[done.kind] }}>{done.message}</div>}
@@ -420,7 +428,7 @@ export function BuildStage() {
               return (
                 <div key={group.id} role="group" aria-label={group.title}>
                   <div className="ws-eyebrow mb-2 flex items-center gap-1.5"><GroupIcon size={12} aria-hidden="true" />{group.title}</div>
-                  <div className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-3">
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
                     {formats.map((f) => {
                       const p = previews[f.id] as OmissionPreview | null;
                       const refused = p?.refused ?? [];
@@ -472,6 +480,24 @@ export function BuildStage() {
                 </div>
               );
             })}
+          </section>
+
+          <section id="pre-export-check" aria-label="Pre-export check" className="ws-card">
+            <div className="flex items-center gap-2 px-4 pt-3 pb-2" style={{ borderBottom: `1px solid ${C.line}` }}>
+              <span className="ws-eyebrow">Pre-export check</span>
+              <InfoPopover title="Pre-export check">None of these stops an export. With File + evidence, each check and its detail is written into the trace.</InfoPopover>
+              <span className="ml-auto inline-flex items-center gap-1.5 text-[11.5px] font-medium" style={{ color: statusColor }}>
+                <span className="h-1.5 w-1.5 rounded-full" style={{ background: statusColor }} />
+                {blocked ? 'Issues to look at' : warned ? 'Exportable, with warnings' : 'Ready'}
+              </span>
+            </div>
+            <div className="px-2 py-1.5">
+              {checks.map((c) => (
+                <div key={c.label} className="grid grid-cols-[18px_minmax(140px,200px)_minmax(0,1fr)] items-center gap-2 rounded px-2 py-1.5 text-[12px]">
+                  <Icon st={c.state} /><span>{c.label}</span><span className="truncate" style={{ color: C.muted }} title={c.detail}>{c.detail}</span>
+                </div>
+              ))}
+            </div>
           </section>
 
           <ModelStatusPanel />

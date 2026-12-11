@@ -228,7 +228,7 @@ describe('console store mapping', () => {
     expect(calls.filter((c) => c.cmd === 'simulate_flight')).toHaveLength(0);
     expect(useConsoleJobs.getState().jobs.runError).toMatch(/^The staged edits leave the design unable to run/);
     expect(Object.keys(useProjectStore.getState().drafts.airframe.components)).toEqual(['nsl-bt1']);
-    expect(useSessionStore.getState().stage).toBe('airframe');
+    expect(useSessionStore.getState().stage).toBe('design');
   });
 
   it('disables the TopBar run button while the case fails preflight', () => {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { FileCode, FileSpreadsheet, ImageDown, Pause, Play } from 'lucide-react';
+import { FileCode, FileSpreadsheet, ImageDown, Pause, Play, RotateCcw } from 'lucide-react';
+import { InfoPopover } from '../kit/InfoPopover';
 import { useSessionStore } from '../../state/session';
 import type { FlightEvent, FlightRun } from '../data/contract';
 import { burnWindowsOf, displayFlightEvents } from '../data/adapter';
@@ -197,7 +198,9 @@ function Chip({ on, onToggle, channel, children, title }: { on: boolean; onToggl
   );
 }
 
-function ExportButton({ label, ariaLabel, title, icon, onClick, busy = false }: { label: string; ariaLabel: string; title: string; icon: ReactNode; onClick: () => void; busy?: boolean }) {
+function ExportButton({ label, ariaLabel, title, icon, onClick, busy = false, primary = false, dataAttr }: {
+  label: string; ariaLabel: string; title: string; icon: ReactNode; onClick: () => void; busy?: boolean; primary?: boolean; dataAttr?: Record<string, string>;
+}) {
   return (
     <button
       type="button"
@@ -205,8 +208,19 @@ function ExportButton({ label, ariaLabel, title, icon, onClick, busy = false }: 
       disabled={busy}
       aria-label={ariaLabel}
       title={title}
-      className="inline-flex h-[22px] items-center gap-1 rounded-[5px] px-1.5 text-[11px] leading-none whitespace-nowrap transition-colors hover:bg-[var(--c-hover)] hover:text-[var(--c-fg)] disabled:opacity-50"
-      style={{ color: C.muted }}
+      {...dataAttr}
+      className="inline-flex h-[24px] items-center gap-1 rounded-[5px] px-2 text-[11px] font-medium leading-none whitespace-nowrap transition-colors hover:bg-[var(--c-hover)] disabled:opacity-50"
+      style={primary
+        ? {
+            border: `1px solid color-mix(in srgb, ${C.accent} 42%, transparent)`,
+            background: `color-mix(in srgb, ${C.accent} 10%, ${C.sunken})`,
+            color: C.fg,
+          }
+        : {
+            border: `1px solid ${C.line}`,
+            background: C.sunken,
+            color: C.muted,
+          }}
     >
       {icon}
       {label}
@@ -381,12 +395,37 @@ export function FlightTimeline({ run, descent = false }: { run: FlightRun; desce
           </div>
         ) : <span />}
 
-        <div className="flex items-center gap-0.5" role="group" aria-label="Export flight chart">
-          <ExportButton label="CSV" ariaLabel="Export flight CSV" title="Export sampled flight telemetry as CSV (PDR/DTEG-ready)" icon={<FileSpreadsheet size={12} aria-hidden="true" />} onClick={() => void exportCsv()} />
-          <span aria-hidden="true" className="text-[11px]" style={{ color: C.faint }}>·</span>
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Export flight chart">
+          {zoom && (
+            <button
+              type="button"
+              data-reset-zoom=""
+              onClick={() => setZoom(null)}
+              className="inline-flex h-[24px] items-center gap-1 rounded-[5px] px-2 font-geist-mono text-[10.5px] leading-none whitespace-nowrap transition-colors hover:bg-[var(--c-hover)]"
+              style={{
+                border: `1px solid color-mix(in srgb, ${C.accent} 45%, transparent)`,
+                background: `color-mix(in srgb, ${C.accent} 10%, ${C.sunken})`,
+                color: C.accent,
+              }}
+              title="Reset time-axis zoom (or double-click / Esc)"
+            >
+              <span>T+{zoom[0].toFixed(1)}–{zoom[1].toFixed(1)} s</span>
+              <RotateCcw size={10} aria-hidden="true" />
+              <span>Reset zoom</span>
+            </button>
+          )}
+          <ExportButton
+            primary
+            label="Export PNG"
+            ariaLabel="Export flight PNG"
+            dataAttr={{ 'data-export-png': '' }}
+            title={`Export the stacked telemetry plots (active channels, current zoom) as a ${PNG_SCALE}× white-background PNG for PDR / FRR / IREC reports`}
+            icon={<ImageDown size={12} aria-hidden="true" color={C.accent} />}
+            onClick={() => void exportPng()}
+            busy={pngBusy}
+          />
           <ExportButton label="SVG" ariaLabel="Export flight SVG" title="Export the stacked telemetry plots (active channels, current zoom) as a standalone vector SVG" icon={<FileCode size={12} aria-hidden="true" />} onClick={() => void exportSvg()} />
-          <span aria-hidden="true" className="text-[11px]" style={{ color: C.faint }}>·</span>
-          <ExportButton label="Export PNG" ariaLabel="Export flight PNG" title={`Export the stacked telemetry plots (active channels, current zoom) as a ${PNG_SCALE}× white-background PNG`} icon={<ImageDown size={12} aria-hidden="true" />} onClick={() => void exportPng()} busy={pngBusy} />
+          <ExportButton label="CSV" ariaLabel="Export flight CSV" title="Export sampled flight telemetry as CSV (PDR/DTEG-ready)" icon={<FileSpreadsheet size={12} aria-hidden="true" />} onClick={() => void exportCsv()} />
         </div>
       </div>
 
@@ -402,26 +441,34 @@ export function FlightTimeline({ run, descent = false }: { run: FlightRun; desce
 
       <div
         data-flight-readout="true"
-        className="mx-3 flex flex-wrap items-center gap-x-4 gap-y-0.5 rounded-[5px] px-2.5 py-1 font-geist-mono tnum text-[11px]"
+        className="mx-3 flex items-center gap-3 rounded-[5px] px-2.5 py-1 font-geist-mono tnum text-[11px]"
         style={{ background: C.sunken, border: `1px solid ${C.line}`, color: sampleIdx !== null ? C.fg : C.dim }}
       >
-        {sampleIdx !== null ? (
-          <>
-            <span style={{ color: C.accent }}>t = {t[sampleIdx].toFixed(2)} s</span>
-            {panes.map((p) => {
-              const formatted = show(paneValueAt(p, t, sampleIdx), p.kind, units, p.digits);
-              return (
-                <span key={p.id} className="inline-flex items-center gap-1">
-                  <span style={{ color: C.muted }}>{p.label}</span>
-                  <span>{formatted.text}</span>
-                  {formatted.unit && <span style={{ color: C.dim }}>{formatted.unit}</span>}
-                </span>
-              );
-            })}
-          </>
-        ) : (
-          <span>Hover or click any chart to inspect synchronized telemetry · {t.length} samples (0–{end.toFixed(1)} s)</span>
-        )}
+        <div className="thin-scroll flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-0.5">
+          {sampleIdx !== null ? (
+            <>
+              <span style={{ color: C.accent }}>t = {t[sampleIdx].toFixed(2)} s</span>
+              {panes.map((p) => {
+                const formatted = show(paneValueAt(p, t, sampleIdx), p.kind, units, p.digits);
+                return (
+                  <span key={p.id} className="inline-flex items-center gap-1">
+                    <span style={{ color: C.muted }}>{p.label}</span>
+                    <span>{formatted.text}</span>
+                    {formatted.unit && <span style={{ color: C.dim }}>{formatted.unit}</span>}
+                  </span>
+                );
+              })}
+            </>
+          ) : (
+            <span>Drag horizontally to zoom · click or arrow keys to scrub · double-click or Esc to reset · {t.length} samples (0–{end.toFixed(1)} s)</span>
+          )}
+        </div>
+        <span className="shrink-0">
+          <InfoPopover label="Telemetry sampling and stability margin notes" title="Telemetry & Stability Margin(t)" side="left">
+            <p>Bounded native 6-DOF display samples. Max-Q is the sampled dynamic-pressure peak; drag horizontally to zoom any phase (boost, transonic, coast, deployment), Shift-drag or click to scrub, double-click or Esc to reset.</p>
+            <p><strong>Stability Margin(t)</strong> plots the recorded powered-burn moment arm (CP − CG) / D with live propellant depletion against the 1.0 cal floor and 1.5 cal target.</p>
+          </InfoPopover>
+        </span>
       </div>
 
       <EventStrip events={visibleEvents} tMax={end} cursor={cursor} onPick={(nextT) => { if (zoom && (nextT < zoom[0] || nextT > zoom[1])) setZoom(null); set({ scrubT: nextT }); }} onHoverEvent={setHoverEvent} />
@@ -434,13 +481,12 @@ export function FlightTimeline({ run, descent = false }: { run: FlightRun; desce
         onHover={setHoverT}
         highlightEvent={hoverEvent}
         tMax={end}
-        paneHeight={72}
+        paneHeight={74}
         highlights={burnWindows}
         zoomable
         domain={zoom}
         onDomainChange={setZoom}
       />
-      <p className="px-3 text-[11px]" style={{ color: C.dim }}>Bounded native display samples. Max-Q is the sampled dynamic-pressure peak. Click or use arrow keys to scrub (Shift-drag scrubs); drag to zoom, double-click or Esc to reset.</p>
     </div>
   );
 }

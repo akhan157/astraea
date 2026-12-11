@@ -9,6 +9,7 @@ import { useSessionStore } from '../../state/session';
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { Tooltip } from 'radix-ui';
 import { FlightStage, SHORT_WINDOW_QUERY, flightDockDefault } from './Flight';
 import { WithDock, defaultDockHeight, storedDockHeight } from './common';
 import { useProjectStore } from '../../state/project';
@@ -145,7 +146,7 @@ describe('Flight chrome on short windows', () => {
   it('puts the chooser and the readiness line in one row, with the same text', () => {
     useSessionStore.getState().setResearchMode(true);
     stubMatchMedia(true);
-    render(<FlightStage />);
+    render(<Tooltip.Provider><FlightStage /></Tooltip.Provider>);
     const row = document.querySelector('[data-flight-chrome="row"]');
     expect(row).not.toBeNull();
     expect(within(row as HTMLElement).getByLabelText('Run inputs')).toBeTruthy();
@@ -162,14 +163,14 @@ describe('Flight chrome on short windows', () => {
   it('hides the research flight-model chooser by default', () => {
     useSessionStore.getState().setResearchMode(false);
     stubMatchMedia(false);
-    render(<FlightStage />);
+    render(<Tooltip.Provider><FlightStage /></Tooltip.Provider>);
     expect(screen.queryByText('Change flight model…')).toBeNull();
     expect(screen.getByLabelText('Run inputs')).toBeTruthy();
   });
 
   it('keeps two rows on a tall window', () => {
     stubMatchMedia(false);
-    render(<FlightStage />);
+    render(<Tooltip.Provider><FlightStage /></Tooltip.Provider>);
     expect(document.querySelector('[data-flight-chrome="row"]')).toBeNull();
     expect(screen.getByLabelText('Run inputs')).toBeTruthy();
     expect(screen.queryByText('Flight model: Legacy (supported)')).toBeNull();

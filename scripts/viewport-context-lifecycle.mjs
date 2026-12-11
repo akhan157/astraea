@@ -105,7 +105,7 @@ try {
   });
   await page.addInitScript(() => localStorage.setItem('astraea.workstation.toured', '1'));
 
-  const stage = (name) => page.getByRole('navigation', { name: 'Pipeline stages' }).getByRole('button', { name, exact: true }).click();
+  const stage = (name) => page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name, exact: true }).click();
   const view = (name) => page.getByRole('radio', { name, exact: true }).click();
   const actualCanvas = () => page.locator('main canvas[data-viewport-canvas="true"]');
   const waitForActualCanvas = async () => {
@@ -206,16 +206,16 @@ try {
     return { x: s.actual.rect.x + (x0 + x1) / 2, y: s.actual.rect.y + (y0 + y1) / 2, state: s };
   };
 
-  // ── Load, run, and settle on Airframe ─────────────────────────────────────
+  // ── Load, run, and settle on Design ──────────────────────────────────────
   const response = await page.goto(new URL('app/', origin).href);
   assert.equal(response?.status(), 200, 'app must load');
   await page.getByRole('banner').getByRole('button', { name: /Run simulation/ }).click({ timeout: 120_000 });
   await page.locator('[aria-label^="Apogee (committed run) "]').waitFor({ timeout: 120_000 });
-  await waitForViewportSignal();
   const initialMark = await drawMark();
-  await stage('Airframe');
+  await stage('Design');
+  await waitForViewportSignal();
   await waitForActualCanvas();
-  await expectDraws('initial Airframe', initialMark);
+  await expectDraws('initial Design', initialMark);
 
   const initial = await state();
   assert.ok(initial.created.length >= 1 && initial.created.length <= 2,
@@ -344,6 +344,8 @@ try {
 
   const aeroMark = await drawMark();
   await stage('Aero');
+  const showAero3d = page.getByRole('button', { name: /Show 3D view/i });
+  if (await showAero3d.isVisible().catch(() => false)) await showAero3d.click();
   await waitForActualCanvas();
   const aero = await expectOneVisibleCanvas('Aero');
   assert.equal(aero.actual.ctxId, sharedCtx, 'Aero must reuse the shared context');
@@ -354,6 +356,8 @@ try {
 
   const flightMark = await drawMark();
   await stage('Flight');
+  const showFlight3d = page.getByRole('button', { name: /Show 3D pose/i });
+  if (await showFlight3d.isVisible().catch(() => false)) await showFlight3d.click();
   await page.getByRole('tab', { name: 'Timeline', exact: true }).click();
   await waitForActualCanvas();
   const flight = await expectOneVisibleCanvas('Flight');
@@ -387,21 +391,21 @@ try {
   assert.ok(bx0 >= -0.5 && by0 >= -0.5 && bx1 <= posed.actual.rect.w + 0.5 && by1 <= posed.actual.rect.h + 0.5,
     `Flight rocket must stay inside the canvas (box ${posed.bbox}, canvas ${[posed.actual.rect.w, posed.actual.rect.h]})`);
 
-  await stage('Airframe');
+  await stage('Design');
   await waitForActualCanvas();
-  await expectOneVisibleCanvas('Airframe return');
+  await expectOneVisibleCanvas('Design return');
   await expectNoNewContext(initialCreated, 'Aero/Flight round trip');
 
   // ── The failure reproducer: many stage mounts must create nothing ───────
   let switchMark = 0;
   for (let i = 0; i < SWITCHES; i += 1) {
-    await stage('Mission');
+    await stage('Build');
     await expect.poll(async () => (await state()).cannii.length, {
       message: `switch ${i + 1}: the non-3D stage must unmount the canvas`,
       timeout: 10_000,
     }).toBe(0);
     switchMark = await drawMark();
-    await stage('Airframe');
+    await stage('Design');
     await waitForActualCanvas();
     const s = await state();
     assert.equal(s.created.length, initialCreated, `switch ${i + 1}: stage navigation created a new WebGL context`);
@@ -430,8 +434,8 @@ try {
   // A lost shared context can outlive the viewport that lost it. Leaving and
   // re-entering the stage must show the fallback again (not a blank canvas and
   // not a new context), and Restore must still work from there.
-  await stage('Mission');
-  await stage('Airframe');
+  await stage('Build');
+  await stage('Design');
   await page.locator('[data-webgl-fallback="true"]').waitFor({ state: 'visible', timeout: 30_000 });
   const remounted = await state();
   assert.equal(remounted.created.length, beforeLoss.created.length, 're-entering a stage with a lost shared context must not create a context');
