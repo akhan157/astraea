@@ -340,6 +340,64 @@ function eventKindOf(name: string): FlightEventKind | undefined {
 }
 export const eventLabel = (k: FlightEventKind) => EVENT_LABEL[k];
 
+/** True when a run's event list includes staging milestones or multiple burnouts. */
+export function isMultiStageEvents(events: readonly FlightEvent[]): boolean {
+  let burnouts = 0;
+  for (const e of events) {
+    if (e.kind === 'stage_separation' || e.kind === 'stage_ignition' || e.kind === 'stage_lockout') return true;
+    if (e.kind === 'burnout') burnouts += 1;
+  }
+  return burnouts > 1;
+}
+
+/**
+ * Display-ready event list that adds `S1` / `S2` stage prefixes on multi-stage
+ * ignition, burnout, separation, and lockout milestones without mutating the
+ * persisted canonical `EVENT_LABEL` entries on `FlightRun.events`.
+ */
+export function displayFlightEvents(events: readonly FlightEvent[]): FlightEvent[] {
+  if (!isMultiStageEvents(events)) return [...events];
+  let stageNum = 1;
+  return events.map((e) => {
+    switch (e.kind) {
+      case 'ignition':
+        return { ...e, label: `S${stageNum} ${e.label}` };
+      case 'burnout':
+        return { ...e, label: `S${stageNum} ${e.label}` };
+      case 'stage_separation': {
+        const label = `S${stageNum} ${e.label}`;
+        stageNum += 1;
+        return { ...e, label };
+      }
+      case 'stage_ignition':
+        return { ...e, label: `S${stageNum} ${e.label}` };
+      case 'stage_lockout':
+        return { ...e, label: `S${stageNum} ${e.label}` };
+      default:
+        return e;
+    }
+  });
+}
+
+/** Powered burn `[start, end]` time windows across single-stage or multi-stage events. */
+export function burnWindowsOf(events: readonly FlightEvent[]): Array<[number, number]> {
+  const sorted = [...events].sort((a, b) => a.t - b.t);
+  const windows: Array<[number, number]> = [];
+  let burnStart: number | null = null;
+  for (const e of sorted) {
+    if (e.kind === 'ignition' || e.kind === 'stage_ignition') {
+      burnStart = e.t;
+    } else if (e.kind === 'burnout') {
+      const start = burnStart ?? (windows.length === 0 ? 0 : null);
+      if (start !== null && e.t > start) {
+        windows.push([start, e.t]);
+      }
+      burnStart = null;
+    }
+  }
+  return windows;
+}
+
 /**
  * A drag scale reaches the engine only together with the calibration that
  * explains it: results are labelled from the calibration, so a bare scale (or
@@ -502,6 +560,9 @@ export function toFlightRun(
   manifest.sampledMaxQ = `Peak from bounded native display samples. Sampling and decimation can miss the continuous-time peak by an unbounded amount; nonterminal integer-Pa rounding can also make the displayed peak exceed it. ${telemetry.length} samples, ${validQ.length} finite nonnegative q/time samples. Maximum observed timestamp gap: ${maxObservedGapS === undefined ? 'unavailable' : `${maxObservedGapS} s`}. No continuous-peak magnitude or timing error bound.`;
   if (momentArmHistory) manifest.momentArmHistory = `${momentArmHistory.modelId}; raw committed-macro samples with instantaneous modeled CG. Sampled only, not a continuous minimum or dynamic/competition stability assessment.`;
   manifest.motorCurve = motorConfidence(motorProvenance).reason;
+  manifest.transonicBoattailModel = vehicle.transonicBoattailModel === 'classic_oracle'
+    ? 'Classic Rogers/RASAero parity (classic_oracle)'
+    : 'Astraea 1.1 RANS-calibrated (rans_matrix_a)';
   if (calibration !== undefined) manifest.dragCalibration = describeDragCalibration(calibration);
 
   return {
@@ -578,12 +639,14 @@ function flightGates(
       : 'The run reported no rail exit speed.';
   const railScope = ' Generic screen at modeled release; first rotational freedom and competition compliance are not assessed.';
 
+  const finSetCount = vehicle.components.filter(isFinSet).length;
   const flutterGate: Gate = flutter
     ? (() => {
         const m = flutter.worst.margin.value;
         const raw = !Number.isFinite(m) ? 'unknown' : m >= FLUTTER_GATE ? 'pass' : 'fail';
         const status = qualifyByValidity(raw, validity);
-        const judged = `Worst at t = ${flutter.worst.t.toFixed(1)} s: flutter speed ${flutter.worst.flutterSpeed.toFixed(0)} m/s vs airspeed ${flutter.worst.airspeed.toFixed(0)} m/s.`;
+        const worstPrefix = finSetCount > 1 ? `Worst (${flutter.finSetName})` : 'Worst';
+        const judged = `${worstPrefix} at t = ${flutter.worst.t.toFixed(1)} s: flutter speed ${flutter.worst.flutterSpeed.toFixed(0)} m/s vs airspeed ${flutter.worst.airspeed.toFixed(0)} m/s.`;
         return {
           id: 'flutter', label: 'Fin flutter margin', stage: 'aero', status, value: flutter.worst.margin,
           threshold: `\u2265 ${FLUTTER_GATE}\u00d7`,
@@ -666,16 +729,14 @@ function flightGates(
 type FinSet = TrapezoidFinSetComponent | EllipticalFinSetComponent;
 const isFinSet = (c: RocketComponent): c is FinSet => c.type === 'trapezoidfinset' || c.type === 'ellipticalfinset';
 
-/** Flutter at each bounded native display sample, using its altitude and airspeed. */
-export function flutterHistory(
-  vehicle: RocketVehicle,
+/** Flutter history for one trapezoidal or elliptical fin set along the flight. */
+function flutterHistoryForFin(
+  fin: FinSet,
   points: { t: number; speed: number; altitude?: number }[],
   aero: { confidence: Confidence; reason: string },
   shearOverridePa?: number,
   siteAltitudeM = 0,
-): FlutterHistory | undefined {
-  const fin = vehicle.components.find(isFinSet);
-  if (!fin) return undefined;
+): FlutterHistory {
   const at = (a: number, p: number) =>
     fin.type === 'trapezoidfinset' ? computeTrapezoidFinFlutter(fin, shearOverridePa, a, p) : computeEllipticalFinFlutter(fin, shearOverridePa, a, p);
   const sea = at(340.3, 101325);
@@ -707,6 +768,43 @@ export function flutterHistory(
     disclaimer: sea.disclaimer,
     provenance: 'NACA TN-4197 evaluated at the native display samples and each sample’s ISA altitude. The sampled minimum is not a continuous-time bound.',
   };
+}
+
+/** True when fin set `a` has a strictly worse (lower) flutter margin than `b`. */
+function isWorseFlutter(a: FlutterHistory, b: FlutterHistory): boolean {
+  const ma = a.worst.margin.value;
+  const mb = b.worst.margin.value;
+  const fa = Number.isFinite(ma);
+  const fb = Number.isFinite(mb);
+  if (fa && fb) return ma < mb;
+  if (fa !== fb) return fa;
+  return a.seaLevelFlutterSpeed.value < b.seaLevelFlutterSpeed.value;
+}
+
+/** Evaluate flutter across every trapezoidal/elliptical fin set on the vehicle. */
+export function allFlutterHistories(
+  vehicle: RocketVehicle,
+  points: { t: number; speed: number; altitude?: number }[],
+  aero: { confidence: Confidence; reason: string },
+  shearOverridePa?: number,
+  siteAltitudeM = 0,
+): FlutterHistory[] {
+  return vehicle.components
+    .filter(isFinSet)
+    .map((fin) => flutterHistoryForFin(fin, points, aero, shearOverridePa, siteAltitudeM));
+}
+
+/** Flutter at each bounded native display sample, reporting the global worst-margin fin set. */
+export function flutterHistory(
+  vehicle: RocketVehicle,
+  points: { t: number; speed: number; altitude?: number }[],
+  aero: { confidence: Confidence; reason: string },
+  shearOverridePa?: number,
+  siteAltitudeM = 0,
+): FlutterHistory | undefined {
+  const histories = allFlutterHistories(vehicle, points, aero, shearOverridePa, siteAltitudeM);
+  if (histories.length === 0) return undefined;
+  return histories.reduce((worst, next) => (isWorseFlutter(next, worst) ? next : worst), histories[0]);
 }
 
 /** Shear modulus: a user override is the measured value; a table entry is modeled; no entry at all is unknown. */

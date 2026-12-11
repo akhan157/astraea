@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, FileImage, Pause, Play } from 'lucide-react';
 import { useSessionStore } from '../../state/session';
 import type { FlightEvent, FlightRun } from '../data/contract';
+import { burnWindowsOf, displayFlightEvents } from '../data/adapter';
 import { useWS } from '../store';
 import { Viewport } from '../viewport/Viewport';
 import { canopyAt } from '../viewport/canopy';
@@ -134,6 +135,8 @@ export function FlightPose({ run }: { run: FlightRun }) {
   </div>;
 }
 
+const DESCENT_EVENT_KINDS = new Set<FlightEvent['kind']>(['apogee_drogue', 'main', 'touchdown']);
+
 export function FlightTimeline({ run, descent = false }: { run: FlightRun; descent?: boolean }) {
   const cursor = useSessionStore((s) => s.scrubT);
   const units = useSessionStore((s) => s.units);
@@ -164,9 +167,16 @@ export function FlightTimeline({ run, descent = false }: { run: FlightRun; desce
     ...(hasAoa && showAoa ? (['aoa'] as const) : []),
   ], [descent, hasAccel, showAccel, hasQ, showQ, hasAoa, showAoa]);
 
+  const displayEvents = useMemo(() => displayFlightEvents(run.events), [run.events]);
+  const visibleEvents = useMemo(
+    () => (descent ? displayEvents.filter((e) => DESCENT_EVENT_KINDS.has(e.kind)) : displayEvents),
+    [descent, displayEvents],
+  );
+  const burnWindows = useMemo(() => (descent ? [] : burnWindowsOf(run.events)), [descent, run.events]);
+
   const panes = useMemo<Pane[]>(() => {
     const booster = run.boosterTrajectory;
-    const boosterOverlay = hasBooster && showBooster && booster
+    const boosterOverlay = !descent && hasBooster && showBooster && booster
       ? {
           label: 'Booster',
           color: C.changed,
@@ -224,7 +234,13 @@ export function FlightTimeline({ run, descent = false }: { run: FlightRun; desce
     setExportStatus(null);
     try {
       const name = flightSvgFilename(vehicleName, run.runNumber);
-      const svg = formatFlightSvg(run, { units, channels: activeChannelIds, theme, vehicleName });
+      const svg = formatFlightSvg(run, {
+        units,
+        channels: activeChannelIds,
+        theme,
+        vehicleName,
+        includeBooster: !descent && hasBooster && showBooster,
+      });
       const res = await saveProjectTo(name, svg, 'image/svg+xml');
       if (res.via !== 'cancelled') {
         setExportStatus({ kind: 'ok', text: `Exported flight chart to ${res.name ?? name}.` });
@@ -355,18 +371,18 @@ export function FlightTimeline({ run, descent = false }: { run: FlightRun; desce
         )}
       </div>
 
-      <EventStrip events={run.events} tMax={end} cursor={cursor} onPick={(nextT) => set({ scrubT: nextT })} onHoverEvent={setHoverEvent} />
+      <EventStrip events={visibleEvents} tMax={end} cursor={cursor} onPick={(nextT) => set({ scrubT: nextT })} onHoverEvent={setHoverEvent} />
       <TimeStack
         t={t}
         panes={panes}
-        events={run.events}
+        events={visibleEvents}
         cursor={cursor}
         onCursor={(nextT) => set({ scrubT: nextT })}
         onHover={setHoverT}
         highlightEvent={hoverEvent}
         tMax={end}
         paneHeight={64}
-        highlight={[0, run.events.find((e) => e.kind === 'burnout')?.t ?? 0]}
+        highlights={burnWindows}
       />
       <p className="px-3 text-[11px]" style={{ color: C.dim }}>Bounded native display samples. Max-Q is the sampled dynamic-pressure peak. Click, drag or use arrow keys to scrub.</p>
     </div>
