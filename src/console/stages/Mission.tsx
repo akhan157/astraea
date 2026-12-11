@@ -15,7 +15,8 @@ import { flightWindTable } from '../../application/flightWind';
 import { useProjectStore } from '../../state/project';
 import { Note } from '../evidence/studioKit';
 
-export function MissionStage() {
+/** Mission: goal, vehicle and site. `embedded` is Flight's Mission & Weather tab (no header). */
+export function MissionStage({ embedded = false }: { embedded?: boolean } = {}) {
   const s = useWS();
   const units = useUnits();
   const workspace = useProjectStore((st) => st.project.workspace);
@@ -43,9 +44,9 @@ export function MissionStage() {
     ? `${show(bandMin, 'dist', units, 0).text}–${show(bandMax, 'dist', units, 0).text} ${show(bandMax, 'dist', units, 0).unit}`
     : null;
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <StageHeader stage="mission" title="Mission" sub="What the rocket has to do, and where it flies." />
-      <div className="min-h-0 flex-1 space-y-4 overflow-auto p-4 thin-scroll">
+    <div className={embedded ? '' : 'flex min-h-0 flex-1 flex-col'}>
+      {!embedded && <StageHeader stage="mission" title="Mission" sub="What the rocket has to do, and where it flies." />}
+      <div className={embedded ? 'space-y-4 p-4' : 'min-h-0 flex-1 space-y-4 overflow-auto p-4 thin-scroll'}>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
           <Card title="Target apogee">
             <ValueUnit value={target} kind="dist" size="xl" />
@@ -106,7 +107,7 @@ export function MissionStage() {
                 >
                   Wind profile ({windLayers?.length ?? 0} layers)
                 </span>
-                <Button small onClick={() => s.set({ stage: 'flight' })}>Edit in Flight → Weather</Button>
+                {!embedded && <Button small onClick={() => s.set({ stage: 'mission' })}>Edit in Flight → Mission &amp; Weather</Button>}
               </div>
             )}
             {!site && <div className="mt-2"><Button small onClick={focusSite}>Set launch site</Button></div>}

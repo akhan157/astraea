@@ -32,10 +32,10 @@ const classes = (el: Element | null) => (el?.getAttribute('class') ?? '').split(
 describe('responsive shell', () => {
   it('the stage rail scrolls vertically and its items never squash', () => {
     render(<Tooltip.Provider><StageRail /></Tooltip.Provider>);
-    const rail = screen.getByRole('navigation', { name: 'Pipeline stages' });
+    const rail = screen.getByRole('navigation', { name: 'Workspaces' });
     expect(classes(rail)).toEqual(expect.arrayContaining(['overflow-y-auto', 'min-h-0']));
     const items = rail.querySelectorAll('button');
-    expect(items.length).toBe(8);
+    expect(items.length).toBe(5);
     for (const item of items) expect(classes(item)).toContain('shrink-0');
   });
 

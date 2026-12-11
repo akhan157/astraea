@@ -292,8 +292,8 @@ describe('Build stage export', () => {
     // Save through the browser download: the Tauri save dialog is not part of
     // this test, and a half-stubbed dialog would fail the export by design.
     teardown();
-    const row = container.querySelector('[data-format="svg"]');
-    fireEvent.click(row!.querySelector('button')!);
+    const row = container.querySelector('[data-format="svg"]') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: /Review export/ }));
 
     // The review is open: the live vehicle changes before the export runs.
     act(() => consoleActions.setComponent('alpha-bt', { length: tube.length + 0.05 }, 'Body tube length'));
@@ -340,7 +340,7 @@ describe('Build stage export', () => {
     const { container } = render(<BuildStage />);
     teardown();
     fireEvent.click(screen.getByRole('radio', { name: 'File + evidence (.zip)' }));
-    fireEvent.click(container.querySelector('[data-format="svg"] button')!);
+    fireEvent.click(within(container.querySelector('[data-format="svg"]') as HTMLElement).getByRole('button', { name: /Review export/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm export' }));
     await waitFor(() => expect(downloads.length).toBeGreaterThan(0));
     expect(downloads[downloads.length - 1].filename.endsWith('.zip')).toBe(true);
@@ -350,10 +350,11 @@ describe('Build stage export', () => {
     const { container } = render(<BuildStage />);
     teardown();
     const row = container.querySelector('[data-format="stl-nose"]')!;
-    expect(row.textContent).toMatch(/Shoulder length/);
-    expect(row.textContent).toMatch(/exactly the inside of “Main Body Tube \(BT-50\)”/);
-    expect(row.textContent).toMatch(/Hollow nose: 1\.5 mm wall/);
+    expect(row.textContent).toMatch(/Shoulder/);
     fireEvent.click(within(row as HTMLElement).getByRole('button', { name: /Review export/ }));
+    const reviewRegion = screen.getByRole('region', { name: 'Reviewed export' });
+    expect(reviewRegion.textContent).toMatch(/exactly the inside of “Main Body Tube \(BT-50\)”/);
+    expect(reviewRegion.textContent).toMatch(/Hollow nose: 1\.5 mm wall/);
     fireEvent.click(screen.getByRole('button', { name: 'Confirm export' }));
     await waitFor(() => expect(downloads.length).toBeGreaterThan(0));
     const download = downloads[downloads.length - 1];
@@ -365,8 +366,8 @@ describe('Build stage export', () => {
   it('refuses a project export over the archive budget before any file write and shows the error inline in Reviewed export', async () => {
     adoptProject(largeProject(18));
     const { container } = render(<BuildStage />);
-    const row = container.querySelector('[data-format="project"]');
-    fireEvent.click(row!.querySelector('button')!);
+    const row = container.querySelector('[data-format="project"]') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: /Review export/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm export' }));
     await waitFor(() => expect(screen.getByText(/Export failed: .*64 MB/)).toBeTruthy(), { timeout: 60_000 });
     const reviewed = screen.getByRole('region', { name: 'Reviewed export' });
@@ -380,16 +381,16 @@ describe('Build stage export', () => {
     const fin = v.components.find((c) => c.type === 'trapezoidfinset')!;
     act(() => consoleActions.setVehicle({ components: [...v.components, { ...fin, id: 'canards', name: 'Forward Canards' }] }, 'Add canards'));
     const { container } = render(<BuildStage />);
-    const row = container.querySelector('[data-format="ork"]');
+    const row = container.querySelector('[data-format="ork"]') as HTMLElement;
     expect(row).not.toBeNull();
-    expect(row!.textContent).toMatch(/refuses multiple fin sets/);
-    expect(row!.querySelector('button')!.hasAttribute('disabled')).toBe(true);
+    expect(row.textContent).toMatch(/refuses multiple fin sets/);
+    expect(within(row).getByRole('button', { name: /Review export/ }).hasAttribute('disabled')).toBe(true);
   });
 
   it('offers the Verification summary (PDR/FRR) shortcut card on Build', () => {
     render(<BuildStage />);
     const card = screen.getByRole('region', { name: 'Verification summary' });
-    expect(card.textContent).toContain('Verification summary (PDR/FRR)');
+    expect(card.textContent).toContain('PDR / FRR Verification Package');
     expect(within(card).getByRole('button', { name: /PDR\/FRR summary \(HTML\)/ })).toBeTruthy();
     expect(within(card).getByRole('button', { name: /Markdown/ })).toBeTruthy();
   });

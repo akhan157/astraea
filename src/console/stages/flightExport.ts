@@ -14,7 +14,30 @@ import { show, type Kind } from '../kit/units';
 /** Standard gravity for m/s² → G conversion. */
 export const STANDARD_GRAVITY = 9.80665;
 
-export type ExportChannelId = 'altitude' | 'airspeed' | 'mach' | 'accel' | 'q' | 'aoa';
+export type ExportChannelId = 'altitude' | 'airspeed' | 'mach' | 'accel' | 'q' | 'aoa' | 'stability';
+
+/** Dashed stability-margin references (calibers): 1.0 cal minimum, 1.5 cal customary target. */
+export const STABILITY_REF_CAL = { min: 1.0, target: 1.5 } as const;
+
+/**
+ * Static-margin (normal-force arm in calibers) history on its own time base,
+ * from the run's recorded moment-arm history. Points without an applicable
+ * normal arm (live canopy, missing) are skipped. `null` when fewer than two
+ * usable samples exist.
+ */
+export function stabilityMarginSeries(run: FlightRun): { t: number[]; values: number[] } | null {
+  const pts = run.momentArmHistory?.points ?? [];
+  const pairs: Array<[number, number]> = [];
+  for (const p of pts) {
+    const cal = p.normal?.armCalibers;
+    if (cal !== undefined && Number.isFinite(cal) && Number.isFinite(p.timeS)) pairs.push([p.timeS, cal]);
+  }
+  if (pairs.length < 2) return null;
+  for (let i = 1; i < pairs.length; i++) {
+    if (pairs[i][0] < pairs[i - 1][0]) { pairs.sort((a, b) => a[0] - b[0]); break; }
+  }
+  return { t: pairs.map((p) => p[0]), values: pairs.map((p) => p[1]) };
+}
 
 export function flightCsvFilename(vehicleName: string, runNumber?: number): string {
   const slug = slugify(vehicleName || 'vehicle') || 'vehicle';
@@ -24,6 +47,11 @@ export function flightCsvFilename(vehicleName: string, runNumber?: number): stri
 export function flightSvgFilename(vehicleName: string, runNumber?: number): string {
   const slug = slugify(vehicleName || 'vehicle') || 'vehicle';
   return runNumber !== undefined ? `${slug}-flight-run${runNumber}.svg` : `${slug}-flight.svg`;
+}
+
+export function flightPngFilename(vehicleName: string, runNumber?: number): string {
+  const slug = slugify(vehicleName || 'vehicle') || 'vehicle';
+  return runNumber !== undefined ? `${slug}-flight-run${runNumber}.png` : `${slug}-flight.png`;
 }
 
 function fmtCell(value: number | undefined, digits: number): string {
@@ -100,6 +128,9 @@ interface SvgPaneSpec {
   kind: Kind;
   values: number[];
   colorKey: 's1' | 's2' | 's3';
+  /** Own time base (otherwise run.series.t). */
+  t?: number[];
+  refLines?: Array<{ value: number; label: string; colorKey: 'bad' | 'dim' }>;
 }
 
 function resolvePanes(run: FlightRun, channels: readonly ExportChannelId[]): SvgPaneSpec[] {
@@ -119,6 +150,17 @@ function resolvePanes(run: FlightRun, channels: readonly ExportChannelId[]): Svg
       out.push({ id, label: 'Dynamic pressure', kind: 'press', values: ch.q.value, colorKey: 's2' });
     } else if (id === 'aoa' && ch.aoa?.value.length === tLen) {
       out.push({ id, label: 'Angle of attack', kind: 'angle', values: ch.aoa.value, colorKey: 's3' });
+    } else if (id === 'stability') {
+      const sm = stabilityMarginSeries(run);
+      if (sm) {
+        out.push({
+          id, label: 'Stability margin', kind: 'cal', values: sm.values, t: sm.t, colorKey: 's3',
+          refLines: [
+            { value: STABILITY_REF_CAL.min, label: '1.0 cal min', colorKey: 'bad' },
+            { value: STABILITY_REF_CAL.target, label: '1.5 cal', colorKey: 'dim' },
+          ],
+        });
+      }
     }
   }
   return out;
@@ -149,7 +191,8 @@ function eventColor(kind: FlightEvent['kind'], palette: (typeof PALETTE)[ThemeMo
 /**
  * Generates a standalone, self-contained vector SVG of the flight telemetry
  * profile using resolved hex colors (no CSS variables), suitable for PDR/FRR
- * reports, LaTeX, Word, or browser viewing.
+ * reports, LaTeX, Word, or browser viewing. `domain` restricts the time axis
+ * (seconds) to a zoom window; y-ranges are re-fitted to the visible samples.
  */
 export function formatFlightSvg(
   run: FlightRun,
@@ -159,6 +202,10 @@ export function formatFlightSvg(
     theme?: ThemeMode;
     vehicleName?: string;
     includeBooster?: boolean;
+    /** Visible time window [t0, t1] in seconds; omit for the full run. */
+    domain?: readonly [number, number] | null;
+    /** Overrides the page background (e.g. '#FFFFFF' for raster exports). */
+    background?: string;
   } = {},
 ): string {
   const units: Units = opts.units ?? 'metric';
@@ -167,7 +214,13 @@ export function formatFlightSvg(
   const requested = opts.channels ?? ['altitude', 'airspeed', 'mach'];
   const panes = resolvePanes(run, requested);
   const t = run.series.t;
-  const tMax = t[t.length - 1] ?? 1;
+  const tEnd = t[t.length - 1] ?? 1;
+  const dom = opts.domain;
+  const zoomed = !!dom && dom[1] > dom[0] && (dom[0] > 0 || dom[1] < tEnd);
+  const tMin = zoomed ? Math.max(0, dom[0]) : 0;
+  const tMax = zoomed ? Math.min(tEnd, dom[1]) : tEnd;
+  const tSpan = Math.max(tMax - tMin, 1e-6);
+  const inDomain = (time: number) => time >= tMin - 1e-9 && time <= tMax + 1e-9;
   const booster = run.boosterTrajectory;
   const showBoosterCurve = opts.includeBooster !== false && (booster?.points.length ?? 0) > 1;
 
@@ -179,16 +232,18 @@ export function formatFlightSvg(
   const footerH = 34;
   const innerW = width - padL - padR;
   const totalH = headerH + Math.max(1, panes.length) * paneH + footerH;
-  const X = (time: number) => padL + (time / Math.max(tMax, 1e-6)) * innerW;
+  const X = (time: number) => padL + ((time - tMin) / tSpan) * innerW;
 
   const title = `${opts.vehicleName ? `${opts.vehicleName} — ` : ''}Flight telemetry${run.runNumber !== undefined ? ` (Run #${run.runNumber})` : ''}`;
   const apogee = show(run.summary.apogee.value, 'dist', units);
   const maxMach = show(run.summary.maxMach.value, 'mach', units);
   const maxAccel = show(run.summary.maxAccelG.value, 'g', units);
-  const subtitle = `Apogee ${apogee.text} ${apogee.unit} · Max Mach ${maxMach.text} ${maxMach.unit} · Max Accel ${maxAccel.text} ${maxAccel.unit}`;
+  const tDigits = tSpan < 2 ? 2 : tSpan < 20 ? 1 : 0;
+  const windowLabel = zoomed ? ` · T+${tMin.toFixed(tDigits)}–${tMax.toFixed(tDigits)} s` : '';
+  const subtitle = `Apogee ${apogee.text} ${apogee.unit} · Max Mach ${maxMach.text} ${maxMach.unit} · Max Accel ${maxAccel.text} ${maxAccel.unit}${windowLabel}`;
 
-  const sortedEvents = displayFlightEvents(run.events).filter((e) => e.t <= tMax).sort((a, b) => a.t - b.t);
-  const xTicks = niceTicks(0, tMax, 8);
+  const sortedEvents = displayFlightEvents(run.events).filter((e) => inDomain(e.t)).sort((a, b) => a.t - b.t);
+  const xTicks = niceTicks(tMin, tMax, 8);
   const gridColor = theme === 'light' ? '#E2E8F0' : '#1F242B';
   const borderColor = theme === 'light' ? '#CBD5E1' : '#2C323B';
   const burnWindows = burnWindowsOf(run.events);
@@ -196,7 +251,7 @@ export function formatFlightSvg(
   const parts: string[] = [];
   parts.push(`<?xml version="1.0" encoding="UTF-8"?>`);
   parts.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${totalH}" width="${width}" height="${totalH}">`);
-  parts.push(`<rect x="0" y="0" width="${width}" height="${totalH}" fill="${palette.panel}" />`);
+  parts.push(`<rect x="0" y="0" width="${width}" height="${totalH}" fill="${opts.background ?? palette.panel}" />`);
   parts.push(`<text x="${padL}" y="22" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="600" fill="${palette.fg}">${escXml(title)}</text>`);
   parts.push(`<text x="${padL}" y="39" font-family="ui-monospace, Menlo, monospace" font-size="11" fill="${palette.muted}">${escXml(subtitle)}</text>`);
 
@@ -217,12 +272,15 @@ export function formatFlightSvg(
 
   const plotTop = headerH;
   const plotBottom = headerH + Math.max(1, panes.length) * paneH;
+  parts.push(`<defs><clipPath id="flight-plot-clip"><rect x="${padL}" y="${plotTop}" width="${innerW}" height="${plotBottom - plotTop}" /></clipPath></defs>`);
 
-  // Burn phase highlights (single-stage or multi-stage)
+  // Burn phase highlights (single-stage or multi-stage), clipped to the visible window
   for (const [bStart, bEnd] of burnWindows) {
-    if (bEnd > bStart) {
-      const bw = Math.max(1, X(Math.min(bEnd, tMax)) - X(Math.max(bStart, 0)));
-      parts.push(`<rect data-burn-highlight="true" x="${X(Math.max(bStart, 0)).toFixed(1)}" y="${plotTop}" width="${bw.toFixed(1)}" height="${plotBottom - plotTop}" fill="${palette.s2}" fill-opacity="0.06" />`);
+    const a = Math.max(bStart, tMin);
+    const b = Math.min(bEnd, tMax);
+    if (bEnd > bStart && b >= a) {
+      const bw = Math.max(1, X(b) - X(a));
+      parts.push(`<rect data-burn-highlight="true" x="${X(a).toFixed(1)}" y="${plotTop}" width="${bw.toFixed(1)}" height="${plotBottom - plotTop}" fill="${palette.s2}" fill-opacity="0.06" />`);
     }
   }
 
@@ -233,16 +291,39 @@ export function formatFlightSvg(
     parts.push(`<line x1="${ex}" y1="${plotTop}" x2="${ex}" y2="${plotBottom}" stroke="${ec}" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3 3" />`);
   }
 
+  /** Path over the visible window (plus one neighbour each side); non-finite samples break the line. */
+  const pathOf = (ts: readonly number[], vs: readonly number[], Y: (v: number) => number): string => {
+    let d = '';
+    let pen = false;
+    const n = Math.min(ts.length, vs.length);
+    let start = 0;
+    while (start + 1 < n && ts[start + 1] < tMin) start++;
+    for (let i = start; i < n; i++) {
+      const x = ts[i];
+      const v = vs[i];
+      if (!Number.isFinite(x) || !Number.isFinite(v)) { pen = false; continue; }
+      d += `${pen ? 'L' : 'M'}${X(x).toFixed(1)} ${Y(v).toFixed(1)}`;
+      pen = true;
+      if (x > tMax) break;
+    }
+    return d;
+  };
+
   // Stacked telemetry panes
   panes.forEach((pane, idx) => {
     const y0 = headerH + idx * paneH;
     const top = y0 + 20;
     const h = paneH - 30;
     const scale = show(1, pane.kind, units);
+    const paneT = pane.t ?? t;
     const vals = pane.values.map((v) => v * scale.value);
     const hasBoosterOnPane = pane.id === 'altitude' && showBoosterCurve && booster !== undefined;
+    const boosterT = hasBoosterOnPane ? booster.points.map((p) => p.time) : [];
     const boosterVals = hasBoosterOnPane ? booster.points.map((p) => p.altitude * scale.value) : [];
-    const finite = [...vals, ...boosterVals].filter((v) => Number.isFinite(v));
+    const finite: number[] = [];
+    paneT.forEach((time, i) => { if (inDomain(time) && Number.isFinite(vals[i])) finite.push(vals[i]); });
+    boosterT.forEach((time, i) => { if (inDomain(time) && Number.isFinite(boosterVals[i])) finite.push(boosterVals[i]); });
+    for (const r of pane.refLines ?? []) finite.push(r.value * scale.value);
     let lo = finite.length > 0 ? Math.min(0, ...finite) : 0;
     let hi = finite.length > 0 ? Math.max(...finite) : 1;
     if (hi <= lo) hi = lo + 1;
@@ -257,28 +338,23 @@ export function formatFlightSvg(
       parts.push(`<line x1="${padL}" y1="${py}" x2="${width - padR}" y2="${py}" stroke="${gridColor}" stroke-width="1" />`);
       parts.push(`<text x="${padL - 8}" y="${(Number(py) + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace, Menlo, monospace" font-size="10" fill="${palette.dim}">${escXml(v.toLocaleString('en-US', { maximumFractionDigits: 2 }))}</text>`);
     }
+    for (const r of pane.refLines ?? []) {
+      const py = Y(r.value * scale.value).toFixed(1);
+      const rc = palette[r.colorKey];
+      parts.push(`<line data-ref-line="${r.value}" x1="${padL}" y1="${py}" x2="${width - padR}" y2="${py}" stroke="${rc}" stroke-opacity="0.7" stroke-width="1" stroke-dasharray="4 3" />`);
+      parts.push(`<text x="${width - padR - 2}" y="${(Number(py) - 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace, Menlo, monospace" font-size="9.5" fill="${rc}">${escXml(r.label)}</text>`);
+    }
 
-    if (hasBoosterOnPane && booster) {
-      let bd = '';
-      for (let i = 0; i < booster.points.length; i++) {
-        const pt = booster.points[i];
-        const bv = boosterVals[i];
-        if (pt.time > tMax || !Number.isFinite(bv)) continue;
-        bd += `${bd === '' ? 'M' : 'L'}${X(pt.time).toFixed(1)} ${Y(bv).toFixed(1)}`;
-      }
+    if (hasBoosterOnPane) {
+      const bd = pathOf(boosterT, boosterVals, Y);
       if (bd !== '') {
-        parts.push(`<path data-series="booster-altitude" d="${bd}" fill="none" stroke="${palette.changed}" stroke-width="1.5" stroke-dasharray="4 3" stroke-linejoin="round" />`);
+        parts.push(`<path data-series="booster-altitude" clip-path="url(#flight-plot-clip)" d="${bd}" fill="none" stroke="${palette.changed}" stroke-width="1.5" stroke-dasharray="4 3" stroke-linejoin="round" />`);
       }
     }
 
-    let d = '';
-    for (let i = 0; i < t.length; i++) {
-      const v = vals[i];
-      if (!Number.isFinite(v)) continue;
-      d += `${d === '' ? 'M' : 'L'}${X(t[i]).toFixed(1)} ${Y(v).toFixed(1)}`;
-    }
+    const d = pathOf(paneT, vals, Y);
     if (d !== '') {
-      parts.push(`<path d="${d}" fill="none" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round" />`);
+      parts.push(`<path data-series="${pane.id}" clip-path="url(#flight-plot-clip)" d="${d}" fill="none" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round" />`);
     }
     const boosterLegend = hasBoosterOnPane
       ? ` <tspan font-family="ui-monospace, Menlo, monospace" font-size="10" fill="${palette.changed}" dx="8">-- Booster</tspan>`
@@ -289,7 +365,7 @@ export function formatFlightSvg(
   // X-axis baseline & ticks
   parts.push(`<line x1="${padL}" y1="${plotBottom}" x2="${width - padR}" y2="${plotBottom}" stroke="${borderColor}" stroke-width="1" />`);
   for (const v of xTicks) {
-    parts.push(`<text x="${X(v).toFixed(1)}" y="${plotBottom + 16}" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="10" fill="${palette.dim}">${v}s</text>`);
+    parts.push(`<text x="${X(v).toFixed(1)}" y="${plotBottom + 16}" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="10" fill="${palette.dim}">${+v.toFixed(3)}s</text>`);
   }
   parts.push(`<text x="${width - padR}" y="${totalH - 6}" text-anchor="end" font-family="system-ui, -apple-system, sans-serif" font-size="9.5" fill="${palette.dim}">Generated by Astraea 6-DOF</text>`);
   parts.push(`</svg>`);

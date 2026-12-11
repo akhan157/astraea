@@ -8,7 +8,6 @@
  */
 import type { RocketVehicle, RocketComponent } from '../../core/types';
 import type { Layout } from './Vehicle3D';
-import { DARK_PALETTE } from '../kit/theme';
 
 export interface PartAppearance {
   color: string;
@@ -18,8 +17,8 @@ export interface PartAppearance {
   roughness: number;
 }
 
-/** Colour of the selected part. Kept identical to the pre-existing accent. */
-export const SELECTION_COLOR = DARK_PALETTE.accent;
+/** Colour of the selected part in the 3D scene (keeps ≥ 3:1 separation over dimmed light fiberglass). */
+export const SELECTION_COLOR = '#6EE7F7';
 /**
  * Multiplier applied to every other part while one part is selected (the
  * approved focus dim). Flat, this leaves the two palest shell tones at 2.8:1

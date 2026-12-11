@@ -1,10 +1,9 @@
 import { INTERNAL_PART_KINDS, INTERNAL_PART_LABELS, type BodyTubeComponent, type InternalPartKind, type ParachuteComponent, type TransitionShape } from '../../core/types';
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import type { RocketComponent } from '../../core/types';
 import { STANDARD_MATERIALS, AIRFOIL_SECTION_NAMES } from '../../core/types';
 import { nextComponentId } from '../../state/componentOps';
-import { applyEditsLabel, stagedAirframeEdits, useWS } from '../store';
-import { useProjectStore } from '../../state/project';
+import { editProject, useWS } from '../store';
 import { useChanges, useCommittedStability, useStability, usePreviewDesign, useUnits } from '../hooks';
 import { C } from '../kit/theme';
 import { show, type Kind } from '../kit/units';
@@ -52,16 +51,18 @@ const TYPE_LABEL: Record<RocketComponent['type'], string> = { nosecone: 'Nose co
 export function PartInspector({ extra }: { extra?: ReactNode }) {
   const committed = useWS();
   const preview = usePreviewDesign();
-  const draft = useProjectStore((state) => state.drafts.airframe);
-  const pending = Object.keys(draft.components).length + draft.added.length + draft.removed.length;
+  // Direct live edits: every field writes the project immediately. Repeated
+  // writes to one field within the merge window fold into a single undo step
+  // (key `edit:<part>:<field>`), so a slider drag or a scrub is one Ctrl+Z.
   const s = {
     ...committed, design: preview,
-    setComponent: (id: string, patch: Partial<RocketComponent>, _label: string): void => {
-      useProjectStore.getState().stageComponents('airframe', id, patch);
+    setComponent: (id: string, patch: Partial<RocketComponent>, label: string): void => {
+      editProject(label, `edit:${id}:${Object.keys(patch).sort().join(',')}`, (project) => ({
+        ...project,
+        vehicle: { ...project.vehicle, components: project.vehicle.components.map((x) => (x.id === id ? ({ ...x, ...patch } as RocketComponent) : x)) },
+      }));
     },
-    clearComponentField: (id: string, field: string, _label: string): void => {
-      useProjectStore.getState().stageComponents('airframe', id, { [field]: undefined } as Partial<RocketComponent>);
-    },
+    clearComponentField: (id: string, field: string, label: string): void => committed.clearComponentField(id, field, label),
   };
   const c = s.design.vehicle.components.find((x) => x.id === s.selectedId);
   const changes = useChanges();
@@ -69,23 +70,8 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
   const committedStab = useCommittedStability();
   const units = useUnits();
   const lengthAnchor = useRef<TubeAnchor | null>(null);
-  // Staged edits stay actionable even when the part selection is gone, so the
-  // banner is part of the inspector's content and lives above the empty state.
-  const [applyError, setApplyError] = useState<string | null>(null);
-  const staged = pending > 0 ? stagedAirframeEdits() : [];
-  const stagedBanner = pending > 0 && (
-    <div className="flex flex-wrap items-center gap-2 px-4 py-2 text-[11.5px]" style={{ borderBottom: `1px solid ${C.line}`, color: C.changed }}>
-      <span role="status" className="min-w-0 basis-full" title={staged.join(', ')}>
-        {staged.length} staged edit{staged.length === 1 ? '' : 's'}: {staged.slice(0, 3).join(', ')}{staged.length > 3 ? `, +${staged.length - 3} more` : ''}. Run applies them first.
-      </span>
-      <button className="rounded border px-2 py-1" onClick={() => { setApplyError(null); useProjectStore.getState().applyStudio('airframe', applyEditsLabel(stagedAirframeEdits())); }}>Apply staged edits</button>
-      <button className="rounded border px-2 py-1" onClick={() => { setApplyError(null); useProjectStore.getState().revertStudio('airframe'); }}>Discard staged edits</button>
-      {applyError && <span role="alert" className="basis-full" style={{ color: C.bad }}>{applyError}</span>}
-    </div>
-  );
   if (!c) return (
     <div className="flex h-full flex-col overflow-auto thin-scroll" style={{ background: C.panel }}>
-      {stagedBanner}
       <div className="p-4 text-[12.5px]" style={{ color: C.muted }}>Select a part in the tree or the 3D view.</div>
     </div>
   );
@@ -144,7 +130,7 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
   const isChanged = (f: string) => changes.some((ch) => ch.partId === c.id && ch.field === f);
   /**
    * Every body-tube length edit (typed, scrub, nudge, slider) goes through
-   * here: the length and every attached fin set are staged in one write, with
+   * here: the length and every attached fin set are written in one undoable edit, with
    * the fin offsets measured from the gesture-start anchor so steps cannot
    * drift.
    */
@@ -153,10 +139,12 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
     anchor: TubeAnchor | null = lengthAnchor.current ?? captureTubeAnchor(s.design.vehicle.components, componentIndex),
   ): void => {
     if (anchor === null) return;
-    useProjectStore.getState().stageComponentPatches(
-      'airframe',
-      tubeLengthPatches(s.design.vehicle.components, componentIndex, anchor, next),
-    );
+    const patches = tubeLengthPatches(s.design.vehicle.components, componentIndex, anchor, next);
+    const byId = new Map(patches.map((entry) => [entry.id, entry.patch]));
+    editProject(`${c.name} · Length`, `edit:${c.id}:length`, (project) => ({
+      ...project,
+      vehicle: { ...project.vehicle, components: project.vehicle.components.map((x) => (byId.has(x.id) ? ({ ...x, ...byId.get(x.id) } as RocketComponent) : x)) },
+    }));
   };
   /** Gesture boundaries keep the length row's anchor stable for a whole drag. */
   const lengthGesture = {
@@ -264,7 +252,6 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
           <div className="truncate text-[14px] font-medium">{c.name}</div>
         </div>
       </div>
-      {stagedBanner}
       {isBoosterPart && <StagingInspectorSection componentId={c.id} />}
 
       {(c.type === 'trapezoidfinset' || c.type === 'ellipticalfinset' || c.type === 'freeformfinset') && (

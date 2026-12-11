@@ -38,13 +38,13 @@ export async function v013Journeys(browser, origin) {
     console.log('v0.13 journey passed: Light / Launch-Field theme toggles and persists across reload');
 
     // 7. Hierarchical PartsTree nesting under host tube
-    await page.getByRole('button', { name: /^Airframe$/i }).click();
+    await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Design', exact: true }).click();
     const nestedItems = page.locator('[role="treeitem"][aria-level="2"]');
     assert.ok((await nestedItems.count()) >= 2, 'PartsTree should visually nest attached parts under host body tube');
     console.log('v0.13 journey passed: PartsTree nests attached fins/parachutes under host tube');
 
     // 2. Aero Mach-sweep charts + Export aero CSV
-    await page.getByRole('button', { name: /^Aero$/i }).click();
+    await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Aero', exact: true }).click();
     await page.getByRole('tab', { name: /Aerodynamic inputs/i }).click();
     const aeroExportBtn = page.getByRole('button', { name: /Export aero CSV/i });
     await aeroExportBtn.waitFor({ timeout: 30_000 });
@@ -73,8 +73,9 @@ export async function v013Journeys(browser, origin) {
     await page.locator('[aria-label^="Apogee (committed run) "]').waitFor({ timeout: 60_000 });
     await page.getByRole('button', { name: /Accel \(G\)/i }).click();
     await page.getByRole('button', { name: /AoA/i }).click();
-    await page.getByRole('button', { name: /Hide 3D pose/i }).click();
-    await page.getByRole('button', { name: /Show 3D pose/i }).waitFor({ timeout: 10_000 });
+    // Flight starts chart-first with 3D pose hidden; toggle Show 3D pose -> Hide 3D pose.
+    await page.getByRole('button', { name: /Show 3D pose/i }).click();
+    await page.getByRole('button', { name: /Hide 3D pose/i }).waitFor({ timeout: 10_000 });
 
     const [flightCsvDl] = await Promise.all([
       page.waitForEvent('download'),
@@ -89,7 +90,7 @@ export async function v013Journeys(browser, origin) {
     ]);
     const flightSvg = await readFile(await flightSvgDl.path(), 'utf8');
     assert.ok(flightSvg.includes('<svg') && flightSvg.includes('Altitude'), 'Flight SVG export must be valid SVG');
-    await page.getByRole('button', { name: /Show 3D pose/i }).click();
+    await page.getByRole('button', { name: /Hide 3D pose/i }).click();
     console.log('v0.13 journey passed: Flight workbench channels, Hide/Show 3D pose, and CSV/SVG exports');
 
     // 4. Monte Carlo drogue delay dispersion
@@ -104,21 +105,21 @@ export async function v013Journeys(browser, origin) {
     console.log('v0.13 journey passed: Monte Carlo ran with drogue deployment delay dispersion');
 
     // 5b. Verify Altimetry dropzone
-    await page.getByRole('button', { name: /^Verify$/i }).click();
+    await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Verify', exact: true }).click();
     const valToggle = page.locator('[data-validation-toggle]');
     if ((await valToggle.getAttribute('aria-expanded')) === 'false') await valToggle.click();
     await page.locator('[data-altimetry-dropzone]').waitFor({ state: 'visible', timeout: 10_000 });
     console.log('v0.13 journey passed: Airbrakes preset & Verify Altimetry dropzone');
 
     // 6. Browser Library multi-project save / reload / delete
-    await page.getByRole('banner').getByRole('button', { name: /^Project/i }).click();
+    await page.getByRole('banner').getByRole('button', { name: 'Project menu', exact: true }).click();
     const slotInput = page.getByLabel('Library project name');
     await slotInput.fill('QA 0.13 Test Rocket');
     await page.getByRole('button', { name: /Save to library/i }).click();
     const delBtn = page.getByRole('button', { name: 'Delete QA 0.13 Test Rocket from browser library' });
     await delBtn.waitFor({ timeout: 10_000 });
     await page.reload({ waitUntil: 'networkidle' });
-    await page.getByRole('banner').getByRole('button', { name: /^Project/i }).click();
+    await page.getByRole('banner').getByRole('button', { name: 'Project menu', exact: true }).click();
     await delBtn.waitFor({ timeout: 10_000 });
     await delBtn.click();
     await page.keyboard.press('Escape');

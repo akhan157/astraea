@@ -377,9 +377,9 @@ describe('Nose tip radius inspector', () => {
     selectNose();
     fireEvent.click(screen.getByLabelText('Add Nose tip radius'));
     const nose = vehicle().components.find((c) => c.type === 'nosecone') as { id: string; tipRadius?: number; baseDiameter: number };
-    const stagedRadius = (): number | undefined =>
-      (useProjectStore.getState().drafts.airframe.components[nose.id] as { tipRadius?: number } | undefined)?.tipRadius;
-    expect(stagedRadius()).toBe(0.001);
+    const currentRadius = (): number | undefined =>
+      (vehicle().components.find((c) => c.id === nose.id) as { tipRadius?: number } | undefined)?.tipRadius;
+    expect(currentRadius()).toBe(0.001);
     expect(screen.getByText('Nose tip radius')).toBeTruthy();
 
     // A value above the base diameter is kept exactly as typed and only warned about.
@@ -387,11 +387,11 @@ describe('Nose tip radius inspector', () => {
     // above the 0.152 m base diameter.
     fireEvent.change(inputFor('Nose tip radius'), { target: { value: '200' } });
     fireEvent.blur(inputFor('Nose tip radius'));
-    expect(stagedRadius()).toBe(0.2);
+    expect(currentRadius()).toBe(0.2);
     expect(screen.getByText(/outside what the engine accepts/)).toBeTruthy();
 
     fireEvent.click(screen.getByLabelText('Clear Nose tip radius'));
-    expect(stagedRadius()).toBeUndefined();
+    expect(currentRadius()).toBeUndefined();
   });
 
   it('warns for a negative radius as well', () => {

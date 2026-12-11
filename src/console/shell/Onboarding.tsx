@@ -4,7 +4,7 @@
  */
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
-import { useWS, type StageId } from '../store';
+import { useWS, type StageRef } from '../store';
 import { C } from '../kit/theme';
 import { Button } from '../kit/Fields';
 import { shortcutLabel } from '../../lib/platform';
@@ -21,11 +21,11 @@ export function hasToured(): boolean {
   try { return window.localStorage.getItem(TOURED_KEY) !== null; } catch { return true; }
 }
 
-const STEPS: { stage: StageId; title: string; body: string; select?: (ids: string[]) => string | undefined }[] = [
-  { stage: 'mission', title: 'Start from an example', body: 'Pick a template close to what you want to fly, and set a target altitude. Everything after this is a tweak.' },
-  { stage: 'airframe', title: 'Shape the airframe', body: 'Select a part in the tree or the 3D view and change its numbers in the inspector. Changed fields turn amber until you re-run.', select: (ids) => ids.find((i) => i.includes('fin')) },
-  { stage: 'motor', title: 'Choose a motor', body: 'Compare thrust curves and check the motor diameter against your mount. You can import any .eng or .rse file.' },
-  { stage: 'aero', title: 'Check stability', body: 'Stability at liftoff (with the motor loaded) updates live as you edit. Aim for 1 to 3 calibers: lower may not fly straight, higher turns into the wind. The breakdown shows which parts move the centre of pressure.' },
+const STEPS: { stage: StageRef; title: string; body: string; select?: (ids: string[]) => string | undefined }[] = [
+  { stage: 'mission', title: 'Start from an example', body: 'Pick a template close to what you want to fly, and set a target altitude in Flight → Mission & Weather. Everything after this is a tweak.' },
+  { stage: 'airframe', title: 'Shape the airframe', body: 'In Design, select a part in the tree or the 3D view and change its numbers in the inspector. Every edit applies live and is one undo step; changed fields turn amber until you re-run.', select: (ids) => ids.find((i) => i.includes('fin')) },
+  { stage: 'motor', title: 'Choose a motor', body: 'The Motor tab under the Design canvas compares thrust curves and checks the motor diameter against your mount. You can import any .eng or .rse file.' },
+  { stage: 'aero', title: 'Check stability', body: 'Stability at liftoff (with the motor loaded) updates live as you edit. Aim for 1 to 3 calibers: lower may not fly straight, higher turns into the wind. Aero charts CD, CP, static margin and CNα across Mach 0–6.' },
   { stage: 'flight', title: 'Fly it', get body() { return `Press Run (${shortcutLabel('run')}) for a full 6-DOF flight: events, apogee, validity and every check come from the engine. Monte Carlo re-flies the design for a landing spread.`; } },
   { stage: 'verify', title: 'Verify, then export', body: 'Every check should pass before you build; a check that is unknown needs an input, not a guess. Build exports the design with a record of what was checked.' }
 ];

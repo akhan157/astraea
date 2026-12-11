@@ -344,13 +344,13 @@ describe('keyboard and persistence', () => {
   it('never fires stage keys inside editable contexts', async () => {
     render(<App />);
     fireEvent.keyDown(document.body, { key: '3' });
-    expect(useSessionStore.getState().stage).toBe('motor');
+    expect(useSessionStore.getState().stage).toBe('flight');
 
     fireEvent.keyDown(vehicleNameField(), { key: '5' });
-    expect(useSessionStore.getState().stage).toBe('motor');
+    expect(useSessionStore.getState().stage).toBe('flight');
 
     fireEvent.keyDown(screen.getByRole('textbox', { name: 'Filter parts by name' }), { key: '1' });
-    expect(useSessionStore.getState().stage).toBe('motor');
+    expect(useSessionStore.getState().stage).toBe('flight');
   });
 
   it('keeps the edited case input across stage switches', async () => {
@@ -358,11 +358,11 @@ describe('keyboard and persistence', () => {
     fireEvent.change(vehicleNameField(), { target: { value: 'Persisted Case' } });
     await waitFor(() => expect(useProjectStore.getState().project.vehicle.name).toBe('Persisted Case'));
 
-    fireEvent.keyDown(document.body, { key: '6' });
-    expect(useSessionStore.getState().stage).toBe('recovery');
+    fireEvent.keyDown(document.body, { key: '4' });
+    expect(useSessionStore.getState().stage).toBe('verify');
     fireEvent.keyDown(document.body, { key: '1' });
 
-    expect(useSessionStore.getState().stage).toBe('mission');
+    expect(useSessionStore.getState().stage).toBe('design');
     expect(vehicleNameField().value).toBe('Persisted Case');
   });
 });
@@ -394,7 +394,7 @@ describe('browser preview and WebGL', () => {
     expect(screen.getByRole('tree')).toBeTruthy();
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter parts by name' }), { target: { value: 'nose' } });
     expect((screen.getByRole('textbox', { name: 'Filter parts by name' }) as HTMLInputElement).value).toBe('nose');
-    fireEvent.keyDown(document.body, { key: '8' });
+    fireEvent.keyDown(document.body, { key: '5' });
     expect(useSessionStore.getState().stage).toBe('build');
     expect(screen.getByTitle(/Run the 6-DOF simulation/)).toBeTruthy();
   });

@@ -49,6 +49,12 @@ try {
   const response = await page.goto(new URL('app/', origin).href);
   assert.equal(response.status(), 200);
   assert.ok(response.headers()['content-security-policy'], 'App must receive a CSP');
+  // A cold software-GL start can show the labeled WebGL fallback for a beat
+  // before the first real context exists. Accept either signal, never the
+  // absence of both (verified on the initial Design workspace before switching to chart-first Flight).
+  await page.locator('main canvas:visible, [data-webgl-fallback="true"]').first().waitFor({ timeout: 30_000 });
+  const webglFallback = await page.locator('[data-webgl-fallback="true"]').count();
+  assert.ok(webglFallback > 0 || await page.locator('main canvas:visible').count(), '3D viewport must render');
   await page.getByRole('banner').getByRole('button', { name: /Run simulation/ }).click({ timeout: 60_000 });
   const apogee = page.locator('[aria-label^="Apogee (committed run) "]');
   await apogee.waitFor({ timeout: 60_000 });
@@ -59,12 +65,6 @@ try {
   // K3: the default flight is now the built-up drag (546.5 m on this template, was 532.8 m on the
   // legacy tables); the legacy figure stays reachable with "Use built-up drag in flights" off.
   assert.ok(Math.abs(meters - 547) < 2, `K3 default NASA Student Launch ~547 m (legacy tables: ~534 m); browser returned ${label}`);
-  // A cold software-GL start can show the labeled WebGL fallback for a beat
-  // before the first real context exists. Accept either signal, never the
-  // absence of both.
-  await page.locator('main canvas:visible, [data-webgl-fallback="true"]').first().waitFor({ timeout: 30_000 });
-  const webglFallback = await page.locator('[data-webgl-fallback="true"]').count();
-  assert.ok(webglFallback > 0 || await page.locator('main canvas:visible').count(), '3D viewport must render');
   console.log(`${browserName} smoke passed: ${label}; WebAssembly workers under production CSP`);
   // Evidence runs may scope the journeys (the server, CSP, browser and the
   // baseline smoke assertion above are always the same ones).

@@ -27,7 +27,7 @@ export async function v014Journeys(browser, origin) {
     await page.goto(new URL('app/', origin).href, { waitUntil: 'networkidle' });
 
     // 1. Nose shapes (PowerLaw n=0.65, SecantOgive k=1.8, LvHaack)
-    await page.getByRole('button', { name: /^Airframe$/i }).click();
+    await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Design', exact: true }).click();
     await page.locator('[role="treeitem"]').first().click();
 
     const profileSelect = page.getByRole('combobox', { name: 'Profile' });
@@ -56,7 +56,7 @@ export async function v014Journeys(browser, origin) {
     console.log('v0.14 journey passed: PowerLaw (n=0.65), SecantOgive (k=1.8), and LvHaack nose shapes');
 
     // 1b. Mach 6.0 Aero sweep chart + honest M <= 3.11 validation scope note + CSV export
-    await page.getByRole('button', { name: /^Aero$/i }).click();
+    await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Aero', exact: true }).click();
     await page.getByRole('tab', { name: /Aerodynamic inputs/i }).click();
     const aeroExportBtn = page.getByRole('button', { name: /Export aero CSV/i });
     await aeroExportBtn.waitFor({ timeout: 30_000 });
@@ -79,7 +79,7 @@ export async function v014Journeys(browser, origin) {
     console.log('v0.14 journey passed: Mach 6.0 Aero sweep chart, M <= 3.11 scope note, and 61-row CSV export');
 
     // 2. Native 2-stage creation + Forward canards + tilt-lockout control
-    await page.getByRole('button', { name: /^Airframe$/i }).click();
+    await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Design', exact: true }).click();
     await page.getByRole('button', { name: /Add part/i }).click();
     await page.getByRole('button', { name: /Forward canards/i }).click();
     await page.locator('[role="treeitem"]', { hasText: /Forward Canards/i }).waitFor({ timeout: 10_000 });
@@ -124,7 +124,7 @@ export async function v014Journeys(browser, origin) {
     assert.ok(lockoutOrCleared >= 1, 'Events tab must report upper-stage ignition tilt-lockout status');
 
     // Verify clearing tilt-lockout control works cleanly
-    await page.getByRole('button', { name: /^Airframe$/i }).click();
+    await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Design', exact: true }).click();
     const clearLockout = page.getByRole('button', { name: /Clear max ignition tilt lockout/i });
     await clearLockout.scrollIntoViewIfNeeded();
     await clearLockout.click();

@@ -1,22 +1,28 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { Box, Download } from 'lucide-react';
 import { useWS } from '../store';
 import { useProjectStore } from '../../state/project';
-import { useStability, useCommittedStability, useFreshness, usePreviewDesign } from '../hooks';
-import { FLUTTER_GATE, aeroConfidence, allFlutterHistories } from '../data/adapter';
+import { useStability, useCommittedStability, useFreshness, usePreviewDesign, useLiftoffStability, useUnits } from '../hooks';
+import { FLUTTER_GATE, MARGIN_MAX, MARGIN_MIN, aeroConfidence, allFlutterHistories } from '../data/adapter';
 import { Viewport } from '../viewport/Viewport';
 import { C } from '../kit/theme';
-import { ResultValue, DeltaChip, ConfidenceSummary } from '../kit/Value';
+import { ResultValue, DeltaChip } from '../kit/Value';
+import { Segmented } from '../kit/Fields';
+import { InfoPopover } from '../kit/InfoPopover';
+import { MachChart } from '../kit/MachChart';
+import { saveProjectTo } from '../../io/files';
+import { aeroSweepCsvFilename, flightCnaSamples, formatAeroSweepCsv } from './aeroSweep';
+import { useAeroSweep } from './useAeroSweep';
 import { DataTable, type TableSection } from '../kit/Table';
 import { ShareBar } from '../kit/Charts';
 import { GateRow, EmptyState } from '../kit/Status';
 import { OverflowFold } from '../kit/Caveat';
 import { StabilityStrip } from './Airframe';
-import { WithDock, StageHeader } from './common';
+import { WithDock, StageHeader, Card, Kpi, KpiStrip } from './common';
 import { AeroControls } from './AeroControls';
 import { AirbrakesPanel } from './AirbrakesPanel';
 import { MomentArmHistoryPanel } from '../evidence/MomentArmHistoryPanel';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
-import { aeroModelDefect } from '../../application/aeroModel';
 import { CANDIDATE_REFUSAL } from '../../application/candidate';
 import { CandidateRefusalNotice } from './Candidate';
 import { classifyBreakdownRows, NON_LIFTING_DIVIDER, NON_LIFTING_FOOTNOTE, unknownRowSentence } from './aeroBreakdownText';
@@ -24,63 +30,162 @@ import type { StabilityRow } from '../data/contract';
 
 export { FlutterInspector, useLiveFlutter } from './FlutterInspector';
 
+const AERO_3D_KEY = 'ws.aero.show3d';
+
+function readShow3d(): boolean {
+  try { return localStorage.getItem(AERO_3D_KEY) === '1'; } catch { return false; }
+}
+
+/** Aero dock: the charts own the room; the dock asks for about a third. */
+function aeroDockDefault(available: number): number {
+  return Math.round(Math.max(190, Math.min(300, available * 0.28)));
+}
+
+/**
+ * Aero: a chart-first coefficient workbench. Four Mach 0–6 charts (CD power
+ * on/off, CP, static margin, CNα) share one hover Mach; the KPI strip carries
+ * the numbers a design review asks for first. The 3D view is one click away
+ * but collapsed by default: geometry is edited in Design.
+ */
 export function AeroStage() {
   const s = useWS();
   const preview = usePreviewDesign();
   const vehicle = preview.vehicle;
   const stab = useStability();
+  const liftoff = useLiftoffStability();
+  const units = useUnits();
   const fresh = useFreshness('flight');
   const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
   const run = candidateSelected ? undefined : s.committed?.run;
-  const stageRef = useRef<HTMLDivElement | null>(null);
+  const commitStructural = useProjectStore((st) => st.commitStructural);
   const isClassic = vehicle.transonicBoattailModel === 'classic_oracle';
-  const jumpToInputs = () => {
-    const tabs = stageRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-    const target = Array.from(tabs ?? []).find((el) => el.textContent?.trim() === 'Aerodynamic inputs');
-    if (target) {
-      target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
-      target.click();
-      target.focus();
-    }
+  const { sweep, stale, error } = useAeroSweep(vehicle, preview.aeroModel, candidateSelected);
+  const [show3d, setShow3dState] = useState(readShow3d);
+  const setShow3d = (on: boolean) => { setShow3dState(on); try { localStorage.setItem(AERO_3D_KEY, on ? '1' : '0'); } catch { /* preference only */ } };
+  const [hoverMach, setHoverMach] = useState<number | null>(null);
+  const [csvStatus, setCsvStatus] = useState<string | null>(null);
+  const setModel = (classic: boolean) => commitStructural(
+    classic ? 'Use Classic Rogers/RASAero transonic & boattail parity' : 'Use Astraea 1.1 RANS-calibrated transonic & boattail model',
+    (project) => ({ ...project, vehicle: { ...project.vehicle, transonicBoattailModel: classic ? 'classic_oracle' : undefined } }),
+  );
+  const pts = sweep?.points ?? [];
+  const cpSupported = stab !== null && Number.isFinite(stab.cp.value);
+  const lenFactor = units === 'imperial' ? 39.3701 : 1000;
+  const lenUnit = units === 'imperial' ? 'in' : 'mm';
+  const refD = stab?.refDiameter ?? 0;
+  const loadedCg = liftoff?.loadedCg.value;
+  const maxMach = run?.summary.maxMach.value;
+  const cnaSamples = useMemo(() => flightCnaSamples(run?.momentArmHistory), [run]);
+  const cnaSubsonic = stab ? stab.rows.reduce((sum, r) => sum + (r.cnAlpha.confidence !== 'unknown' && Number.isFinite(r.cnAlpha.value) ? r.cnAlpha.value : 0), 0) : NaN;
+  const cdAt = (m: number) => { const p = pts.find((x) => Math.abs(x.mach - m) < 1e-6) ?? pts.reduce<typeof pts[number] | undefined>((b, x) => (b === undefined || Math.abs(x.mach - m) < Math.abs(b.mach - m) ? x : b), undefined); return p?.off; };
+  const exportCsv = async () => {
+    if (!sweep) return;
+    const csv = formatAeroSweepCsv(sweep.points, { cpSupported });
+    const res = await saveProjectTo(aeroSweepCsvFilename(vehicle.name), csv, 'text/csv');
+    if (res.via !== 'cancelled') setCsvStatus(`Exported ${sweep.points.length} Mach rows`);
   };
+  const model = (
+    <span className="inline-flex items-center gap-1.5">
+      <Segmented size="md" ariaLabel="Transonic and boattail model" value={isClassic ? 'classic' : 'rans'} onChange={(v) => setModel(v === 'classic')}
+        options={[{ value: 'rans', label: 'RANS-calibrated', title: 'Astraea 1.1: wall-resolved SU2 transonic S-curve (M 0.80–1.05) and juncture-aware Ackeret boattail wave drag (M ≥ 1.05)' }, { value: 'classic', label: 'Classic', title: 'Rogers/RASAero parity: legacy transonic ramp (M 0.90–1.05) and original boattail correlation' }]} />
+      <span data-aero-model-pill={isClassic ? 'classic_oracle' : 'rans_matrix_a'} className="sr-only">{isClassic ? 'Classic parity' : 'RANS-calibrated'}</span>
+      <InfoPopover title="Transonic & boattail model" side="bottom" align="end">
+        <p><strong>RANS-calibrated</strong> (Astraea 1.1, default) uses a Matrix A wall-resolved SU2 C¹ transonic S-curve over M 0.80–1.05 and a juncture-aware Ackeret boattail wave-drag law at M ≥ 1.05.</p>
+        <p><strong>Classic</strong> keeps the Rogers/RASAero ramp over M 0.90–1.05 and the original boattail correlation. It carries a known 13–15 % high-apogee bias on transonic designs with large fins near a boattail.</p>
+        <p>Both are identical at M ≤ 0.80. Switching is one undo step.</p>
+      </InfoPopover>
+    </span>
+  );
+  const mDigits = (v: number | undefined, d = 3) => (v !== undefined && Number.isFinite(v) ? v.toFixed(d) : '—');
   return (
-    <div ref={stageRef} className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col" data-aero-workbench>
       <StageHeader
         stage="aero"
         title="Aero"
-        sub={s.design.aeroModel === undefined
-          ? 'Stability and aerodynamic coefficients, live as you edit. Hover a row to find the part.'
-          : aeroModelDefect(s.design.aeroModel) !== null
-            ? 'Built-up aero model selection is defective; choose a current model in Aerodynamic inputs.'
-            : `Built-up aero model ${s.design.aeroModel.modelId} ${s.design.aeroModel.modelVersion} (hybrid: Astraea legacy drag override Mach 0.80-1.20).`}
-        right={
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              data-aero-model-pill={isClassic ? 'classic_oracle' : 'rans_matrix_a'}
-              onClick={jumpToInputs}
-              className="rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors hover:bg-white/5"
-              style={{
-                border: `1px solid color-mix(in srgb, ${isClassic ? C.changed : C.accent} 45%, transparent)`,
-                background: `color-mix(in srgb, ${isClassic ? C.changed : C.accent} 10%, ${C.panel})`,
-                color: isClassic ? C.changed : C.accent,
-              }}
-              title="Active transonic & boattail drag model — click to open Aerodynamic inputs"
-            >
-              {isClassic ? 'Classic parity' : 'RANS-calibrated'}
-            </button>
-            {stab && <ConfidenceSummary results={[stab.margin, stab.cp, stab.cg]} labels={['Airframe-only margin', 'CP', 'CG']} />}
-          </div>
-        }
+        sub={stale ? 'Updating coefficients for the current geometry…' : 'Live coefficients across Mach 0–6 from the current design.'}
+        info={<>
+          <p>Every curve is recomputed from the part tree as you edit; nothing here needs a flight run except CNα along the ascent and the flown-Mach band.</p>
+          <p>Sweep and drag tables extend to Mach 6.0. Flight-validated empirical accuracy is demonstrated up to <strong>M 3.11</strong>; the hatched region beyond it is extrapolated.</p>
+          {s.design.aeroModel !== undefined && <p>Built-up aero model {s.design.aeroModel.modelId} {s.design.aeroModel.modelVersion} (hybrid: legacy drag override M 0.80–1.20).</p>}
+        </>}
+        right={<>
+          {model}
+          <button type="button" className="ws-ghost inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] whitespace-nowrap" aria-pressed={show3d} onClick={() => setShow3d(!show3d)} data-aero-3d-toggle>
+            <Box size={12} aria-hidden="true" />{show3d ? 'Hide 3D view' : 'Show 3D view'}
+          </button>
+          <button type="button" className="ws-ghost inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] whitespace-nowrap disabled:opacity-40" disabled={!sweep || stale} onClick={() => void exportCsv()} title={csvStatus ?? 'Export the full Mach sweep as a RASAero-style CSV'}>
+            <Download size={12} aria-hidden="true" />CSV
+          </button>
+        </>}
       />
       {candidateSelected && <div className="px-3 py-2"><CandidateRefusalNotice title="Legacy aero preview not evaluated" message={CANDIDATE_REFUSAL.legacyAero} /></div>}
-      <WithDock storageKey="aero" initial={320}
-        main={<Viewport vehicle={vehicle} aeroModel={preview.aeroModel} motor={s.motor() ?? undefined} markers look={{ selected: s.selectedId, hovered: s.hoverId }} onPick={(id) => s.set({ selectedId: id || s.selectedId })} onHover={(id) => s.set({ hoverId: id })} readout={<StabilityStrip />} />}
+      <KpiStrip aria-label="Aero summary">
+        <Kpi label="CD₀ subsonic" sub="power-off, M 0.3" info="Total drag coefficient, power-off, at Mach 0.3 on a sea-level standard day. Referenced to the body cross-section.">{mDigits(cdAt(0.3))}</Kpi>
+        <Kpi label="Peak CD" sub={sweep ? `at M ${sweep.machAtMaxCd.toFixed(2)} · transonic` : 'transonic'}>{mDigits(sweep?.maxTransonicCd)}</Kpi>
+        <Kpi label="CD at M 2" sub="power-off, supersonic">{mDigits(sweep?.supersonicCdMach2)}</Kpi>
+        <Kpi label="CP from nose" sub="subsonic, Barrowman">{stab && cpSupported ? <ResultValue r={stab.cp} kind="len" label="CP from nose" /> : '—'}</Kpi>
+        <Kpi label="Stability at liftoff" sub={liftoff?.motorDesignation ? `${liftoff.motorDesignation} loaded · target ${MARGIN_MIN}–${MARGIN_MAX} cal` : `target ${MARGIN_MIN}–${MARGIN_MAX} cal`}
+          tone={liftoff && Number.isFinite(liftoff.margin.value) ? (liftoff.margin.value < MARGIN_MIN ? C.bad : liftoff.margin.value > MARGIN_MAX ? C.warn : C.ok) : undefined}>
+          {liftoff ? <ResultValue r={liftoff.margin} label="Stability margin at liftoff" /> : '—'}
+        </Kpi>
+        <Kpi label="Peak flight Mach" sub={run ? (fresh.state === 'stale' ? 'last run · out of date' : 'committed run') : 'needs a run'}>{maxMach !== undefined && Number.isFinite(maxMach) ? maxMach.toFixed(2) : '—'}</Kpi>
+      </KpiStrip>
+      <WithDock storageKey="aero" initial={aeroDockDefault}
+        main={
+          <div className="thin-scroll absolute inset-0 overflow-auto p-3" style={{ background: C.bg }}>
+            {show3d && (
+              <div className="ws-card relative mb-3 h-[300px] overflow-hidden" data-aero-3d>
+                <Viewport vehicle={vehicle} aeroModel={preview.aeroModel} motor={s.motor() ?? undefined} markers look={{ selected: s.selectedId, hovered: s.hoverId }} onPick={(id) => s.set({ selectedId: id || s.selectedId })} onHover={(id) => s.set({ hoverId: id })} readout={<StabilityStrip />} />
+              </div>
+            )}
+            {error && <p role="alert" className="mb-3 text-[12px]" style={{ color: C.bad }}>Aero preview unavailable: {error}</p>}
+            <div className="grid grid-cols-1 gap-3 xl:grid-cols-2" data-aero-charts>
+              <Card title="CD(M) · power off / on" info={<p>Total drag coefficient across Mach. Power-on removes base drag while the motor burns. Hover any chart to read every chart at the same Mach.</p>}>
+                <MachChart height={142} ariaLabel="Drag coefficient CD versus Mach, power-off and power-on" hoverMach={hoverMach} onHoverMach={setHoverMach} stale={stale} flownMach={maxMach} yFloor={0} yDigits={3}
+                  empty={sweep ? undefined : 'Computing the Mach sweep…'}
+                  series={[
+                    { id: 'off', label: 'Power-off', color: C.s1, points: pts.map((p) => ({ x: p.mach, y: p.off })) },
+                    { id: 'on', label: 'Power-on', color: C.s2, dash: true, points: pts.filter((p) => Number.isFinite(p.on)).map((p) => ({ x: p.mach, y: p.on })) },
+                  ]} />
+              </Card>
+              <Card title={`CP(M) · ${lenUnit} from nose`} info={<p>Centre of pressure from the nose tip across Mach (power-off). CP moves aft through the transonic rise and forward again supersonically as the nose carries more lift.</p>}>
+                <MachChart height={142} ariaLabel={`Centre of pressure CP in ${lenUnit} from nose versus Mach`} hoverMach={hoverMach} onHoverMach={setHoverMach} stale={stale} flownMach={maxMach} yDigits={units === 'imperial' ? 1 : 0} yUnit={lenUnit}
+                  empty={!cpSupported ? 'CP unavailable for this geometry' : 'Computing the Mach sweep…'}
+                  series={cpSupported ? [
+                    { id: 'cp', label: 'CP', color: C.cp, points: pts.map((p) => ({ x: p.mach, y: p.cp * lenFactor })) },
+                    ...(loadedCg !== undefined && Number.isFinite(loadedCg) ? [{ id: 'cg', label: 'CG at liftoff', color: C.cg, dash: true, points: [{ x: 0, y: loadedCg * lenFactor }, { x: 6, y: loadedCg * lenFactor }] }] : []),
+                  ] : []} />
+              </Card>
+              <Card title="Static margin(M) · cal" info={<p><strong>Airframe</strong> is the engine's static margin without the motor. <strong>With motor at liftoff</strong> uses the loaded CG, so it is the margin the rocket leaves the rail with if it were at that Mach. Powered-flight margin over time is in Flight → <strong>Stability Margin(t)</strong>.</p>}>
+                <MachChart height={142} ariaLabel="Static margin in calibers versus Mach" hoverMach={hoverMach} onHoverMach={setHoverMach} stale={stale} flownMach={maxMach} yDigits={2} yUnit="cal"
+                  empty={!cpSupported ? 'Static margin unavailable for this geometry' : 'Computing the Mach sweep…'}
+                  refLines={[{ y: MARGIN_MIN, label: `${MARGIN_MIN} cal min`, color: C.warn }]}
+                  series={cpSupported ? [
+                    ...(loadedCg !== undefined && Number.isFinite(loadedCg) && refD > 0 ? [{ id: 'loaded', label: 'With motor at liftoff', color: C.ok, points: pts.map((p) => ({ x: p.mach, y: (p.cp - loadedCg) / refD })) }] : []),
+                    { id: 'airframe', label: 'Airframe', color: C.s3, dash: true, points: pts.filter((p) => p.margin !== undefined && Number.isFinite(p.margin)).map((p) => ({ x: p.mach, y: p.margin! })) },
+                  ] : []} />
+              </Card>
+              <Card title="CNα(M) · /rad" info={<p>Normal-force slope. Dots are the engine's recorded flight-model states along the committed ascent (off the rail, before recovery), so they span only the Mach range actually flown. The dashed line is the live subsonic Barrowman total.</p>}>
+                <MachChart height={142} ariaLabel="Normal force slope CN alpha per radian versus Mach" hoverMach={hoverMach} onHoverMach={setHoverMach} flownMach={maxMach} yDigits={2} yFloor={0}
+                  stale={fresh.state === 'stale' && cnaSamples.length > 0}
+                  empty={Number.isFinite(cnaSubsonic) ? undefined : 'Run a flight to record CNα along the ascent'}
+                  refLines={Number.isFinite(cnaSubsonic) && cnaSubsonic > 0 ? [{ y: cnaSubsonic, label: `subsonic ${cnaSubsonic.toFixed(2)}` }] : []}
+                  series={[
+                    { id: 'flight', label: cnaSamples.length > 0 ? 'Recorded in flight' : 'Recorded in flight (run a flight)', color: C.s1, dots: true, points: cnaSamples.map((p) => ({ x: p.mach, y: p.cna })) },
+                    ...(Number.isFinite(cnaSubsonic) && cnaSubsonic > 0 ? [{ id: 'sub', label: 'Barrowman subsonic', color: C.dim, dash: true, points: [{ x: 0, y: cnaSubsonic }, { x: 0.8, y: cnaSubsonic }] }] : []),
+                  ]} />
+              </Card>
+            </div>
+            <p className="mt-2.5 text-[11px]" style={{ color: C.dim }}>
+              Hatched: beyond the M 3.11 empirical corpus (extrapolated). {maxMach !== undefined && Number.isFinite(maxMach) ? 'Tinted: Mach range flown in the committed run. ' : ''}Pad coefficients on a sea-level standard day.
+            </p>
+          </div>
+        }
         tabs={[
           { id: 'breakdown', label: 'Stability breakdown', body: <Breakdown /> },
-          { id: 'history', label: 'Flight model history', body: <MomentArmHistoryPanel history={run?.momentArmHistory} engineIdentity={run?.engineIdentity} inputKey={run?.inputKey} stale={!!run && fresh.state !== 'current'} /> },
           { id: 'flutter', label: 'Fin flutter', body: <FlutterPanel /> },
           { id: 'inputs', label: 'Aerodynamic inputs', body: <AeroControls /> },
+          { id: 'history', label: 'Flight model history', body: <MomentArmHistoryPanel history={run?.momentArmHistory} engineIdentity={run?.engineIdentity} inputKey={run?.inputKey} stale={!!run && fresh.state !== 'current'} /> },
           { id: 'airbrakes', label: 'Air brakes', body: <AirbrakesPanel /> }
         ]} />
     </div>

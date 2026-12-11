@@ -14,7 +14,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Popover } from 'radix-ui';
-import { Upload, FolderOpen, Save, FileDown, FileUp, X, Bug, CheckCircle2, AlertTriangle, Undo2, Bookmark, Trash2 } from 'lucide-react';
+import { Upload, FolderOpen, LayoutTemplate, Save, FileDown, FileUp, X, Bug, CheckCircle2, AlertTriangle, Undo2, Bookmark, Trash2, FlaskConical, ChevronDown } from 'lucide-react';
+import { useSessionStore } from '../../state/session';
 import { reportProblemUrl } from '../../lib/links';
 import { isDesktop, openExternal } from '../../desktop/external';
 import { isEngineAvailable } from '../../io/backend';
@@ -43,7 +44,7 @@ import {
   type ProjectStatus,
 } from '../../state/projectIo';
 import { consoleActions, useWS } from '../store';
-import { hasUnsavedEdits, replaceDesign } from './StartChooser';
+import { hasUnsavedEdits, openStartChooser, replaceDesign } from './StartChooser';
 import { C } from '../kit/theme';
 
 /** Desktop bundles for Linux, Windows and macOS are attached to each release. */
@@ -234,8 +235,8 @@ export function VehicleNameField() {
         // the last one the user actually typed.
         if (name.trim().length === 0) rename(lastNamed.current);
       }}
-      className="w-[72px] min-w-0 shrink rounded px-2 py-1 text-[12.5px] outline-none sm:w-[96px] xl:w-[150px]"
-      style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.fg }}
+      className="w-[96px] min-w-0 shrink rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[13px] font-medium outline-none transition-colors hover:border-[var(--c-line)] focus:border-[var(--c-line-strong)] focus:bg-[var(--c-sunken)] xl:w-[180px]"
+      style={{ color: C.fg }}
     />
   );
 }
@@ -348,10 +349,10 @@ export function ProjectMenu() {
       <Popover.Trigger asChild>
         <button
           aria-label="Project menu"
-          className="inline-flex shrink-0 items-center gap-1.5 rounded px-2 py-1 text-[12px] hover:bg-[var(--c-hover)]"
-          style={{ border: `1px solid ${C.line}`, color: C.fg }}
+          className="ws-ghost inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[12px]"
+          style={{ color: C.fg }}
         >
-          <FolderOpen size={13} color={C.muted} /><span className="hidden sm:inline">Project</span>
+          <FolderOpen size={13} color={C.muted} /><span className="hidden sm:inline">Project</span><ChevronDown size={12} color={C.dim} aria-hidden="true" />
         </button>
       </Popover.Trigger>
       <Popover.Portal>
@@ -359,7 +360,7 @@ export function ProjectMenu() {
           sideOffset={6}
           align="start"
           collisionPadding={8}
-          className="z-50 max-h-[calc(100vh-72px)] w-[336px] max-w-[calc(100vw-16px)] overflow-y-auto rounded-lg p-2 shadow-2xl thin-scroll"
+          className="ws-pop z-50 max-h-[calc(100vh-72px)] w-[336px] max-w-[calc(100vw-16px)] overflow-y-auto rounded-xl p-2 thin-scroll"
           style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}
         >
           {pendingReplace && (
@@ -374,6 +375,13 @@ export function ProjectMenu() {
           <div className="px-2 pb-1 pt-1.5 text-[10.5px] uppercase tracking-wide" style={{ color: C.dim }}>
             Open
           </div>
+          <MenuItem
+            icon={<LayoutTemplate size={13} />}
+            label="New rocket or example…"
+            hint="Blank rocket, NASA Student Launch, Spaceport America, Estes Alpha III"
+            hook="start"
+            onClick={() => { setMenuOpen(false); openStartChooser(); }}
+          />
           <MenuItem
             icon={<Upload size={13} />}
             label="Import vehicle or motor…"
@@ -494,6 +502,8 @@ export function ProjectMenu() {
             onClick={() => void saveProjectToFile()}
           />
           <div className="my-1 h-px" style={{ background: C.line }} />
+          <LabsToggle />
+          <div className="my-1 h-px" style={{ background: C.line }} />
           <MenuItem
             icon={<Bug size={13} />}
             label="Report a problem…"
@@ -551,6 +561,31 @@ function MenuItem({ icon, label, hint, hook, onClick }: { icon: React.ReactNode;
         <span className="block text-[10.5px]" style={{ color: C.dim }}>
           {hint}
         </span>
+      </span>
+    </button>
+  );
+}
+
+/** Labs: opt-in experimental tools. A display preference; never changes the design. */
+function LabsToggle() {
+  const labsMode = useSessionStore((s) => s.labsMode);
+  const setLabsMode = useSessionStore((s) => s.setLabsMode);
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={labsMode}
+      data-project="labs"
+      onClick={() => setLabsMode(!labsMode)}
+      className="flex w-full items-start gap-2 rounded px-2 py-1.5 text-left hover:bg-[var(--c-hover)]"
+    >
+      <span className="mt-0.5" style={{ color: labsMode ? C.accent : C.muted }}><FlaskConical size={13} /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[12.5px]">Labs</span>
+        <span className="block text-[10.5px]" style={{ color: C.dim }}>Experimental SRAD tools: chamber &amp; nozzle, BATES grain, propellant recipe</span>
+      </span>
+      <span aria-hidden="true" className="relative mt-0.5 inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors" style={{ background: labsMode ? C.accent : C.line, border: `1px solid ${labsMode ? 'transparent' : C.lineStrong}` }}>
+        <span className="absolute h-3 w-3 rounded-full transition-[left]" style={{ left: labsMode ? 13 : 1, background: labsMode ? C.accentFg : C.muted }} />
       </span>
     </button>
   );

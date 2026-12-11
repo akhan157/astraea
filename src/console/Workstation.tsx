@@ -9,13 +9,12 @@ import { PartInspector } from './shell/Inspector';
 import { Toasts } from './shell/Toasts';
 import { StartChooser, openStartChooser } from './shell/StartChooser';
 import { useRecoveryNote } from '../state/workingSession';
-import { AirframeStage } from './stages/Airframe';
+import { DesignStage } from './stages/Airframe';
 import { VerifyStage, VerifyInspector } from './stages/Verify';
-import { Caveat } from './kit/Caveat';
+import { InfoPopover } from './kit/InfoPopover';
 import { hasToured, Onboarding } from './shell/Onboarding';
 import { AeroModelProvenanceDialog } from './evidence/AeroModelProvenance';
 import { DropOverlay, useProjectDrop } from './shell/ProjectChrome';
-import { stagedCount, useProjectStore } from '../state/project';
 import { ACCURACY_URL } from '../lib/links';
 import { BETA_ACCURACY_CLAIM, BETA_BANNER_SHORT } from './evidenceClaims';
 
@@ -42,37 +41,23 @@ function splitStage<M extends Record<string, unknown>, K extends keyof M>(
   return { preload, Component };
 }
 
-let missionMod: Promise<typeof import('./stages/Mission')> | null = null;
-let motorMod: Promise<typeof import('./stages/Motor')> | null = null;
 let aeroMod: Promise<typeof import('./stages/Aero')> | null = null;
 let flightMod: Promise<typeof import('./stages/Flight')> | null = null;
-let recoveryMod: Promise<typeof import('./stages/Recovery')> | null = null;
 let buildMod: Promise<typeof import('./stages/Build')> | null = null;
 
-const loadMission = () => (missionMod ??= import('./stages/Mission'));
-const loadMotor = () => (motorMod ??= import('./stages/Motor'));
 const loadAero = () => (aeroMod ??= import('./stages/Aero'));
 const loadFlight = () => (flightMod ??= import('./stages/Flight'));
-const loadRecovery = () => (recoveryMod ??= import('./stages/Recovery'));
 const loadBuild = () => (buildMod ??= import('./stages/Build'));
 
-const { Component: MissionStage, preload: preloadMission } = splitStage(loadMission, 'MissionStage');
-const { Component: MissionInspector, preload: preloadMissionInsp } = splitStage(loadMission, 'MissionInspector');
-const { Component: MotorStage, preload: preloadMotor } = splitStage(loadMotor, 'MotorStage');
-const { Component: MotorInspector, preload: preloadMotorInsp } = splitStage(loadMotor, 'MotorInspector');
 const { Component: AeroStage, preload: preloadAero } = splitStage(loadAero, 'AeroStage');
 const { Component: FlightStage, preload: preloadFlight } = splitStage(loadFlight, 'FlightStage');
 const { Component: FlightInspector, preload: preloadFlightInsp } = splitStage(loadFlight, 'FlightInspector');
-const { Component: RecoveryStage, preload: preloadRecovery } = splitStage(loadRecovery, 'RecoveryStage');
 const { Component: BuildStage, preload: preloadBuild } = splitStage(loadBuild, 'BuildStage');
 const { Component: BuildInspector, preload: preloadBuildInsp } = splitStage(loadBuild, 'BuildInspector');
 
 const STAGE_PREFETCHERS = [
-  preloadMission, preloadMissionInsp,
-  preloadMotor, preloadMotorInsp,
   preloadAero,
   preloadFlight, preloadFlightInsp,
-  preloadRecovery,
   preloadBuild, preloadBuildInsp,
 ];
 
@@ -190,16 +175,11 @@ export default function Workstation() {
   const [right, setRight] = useState(() => storedPaneWidth('ws.pane.right', 320, 270, 480));
   const [draggingRight, setDraggingRight] = useState(false);
   const [smallDismissed, setSmallDismissed] = useState(false);
-  // The inspector's own empty rule (item A): Airframe, Aero and Recovery show
-  // the part inspector; with no selected part and nothing staged it only holds
-  // the "Select a part…" line. Motor and Verify placeholders are diagnostics
-  // (a broken motor reference, no gates yet), so they count as content.
-  const airframeDraft = useProjectStore((state) => state.drafts.airframe);
-  const stagedAirframe = Object.keys(airframeDraft.components).length + airframeDraft.added.length + airframeDraft.removed.length;
+  // The inspector's own empty rule (item A): Design and Aero show the part
+  // inspector; with no selected part it only holds the "Select a part…" line.
+  // Verify's placeholder is a diagnostic (no gates yet), so it counts as content.
   const selectedPart = s.design.vehicle.components.find((component) => component.id === s.selectedId);
-  const inspectorEmpty = (s.stage === 'airframe' || s.stage === 'aero' || s.stage === 'recovery')
-    && selectedPart === undefined
-    && stagedAirframe === 0;
+  const inspectorEmpty = (s.stage === 'design' || s.stage === 'aero') && selectedPart === undefined;
   // Layout breakpoints: the inspector becomes a drawer before it starts
   // squeezing results, then the parts tree, then the workstation stops
   // pretending a phone-sized window can hold three columns.
@@ -397,14 +377,11 @@ export default function Workstation() {
       const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement;
       if (e.key === 'Escape') {
         // Escape inside a field belongs to the field (a select closes its
-        // dropdown, a number input cancels its own edit): it must not reach
-        // past it and wipe the staged airframe edits.
+        // dropdown, a number input cancels its own edit).
         if (typing) return;
-        const staged = stagedCount('airframe');
-        useProjectStore.getState().revertStudio('airframe');
         setPalette(false); setShortcuts(false);
         const modalOpen = paletteOpen.current || shortcutsOpen.current || document.querySelector('[role="dialog"]:not([data-panel-drawer])') !== null;
-        if (staged === 0 && !modalOpen) {
+        if (!modalOpen) {
           const leftDrawerOpen = narrowRef.current && st.leftOpen;
           const rightDrawerOpen = compactRef.current && st.rightOpen;
           if (leftDrawerOpen || rightDrawerOpen) {
@@ -436,12 +413,10 @@ export default function Workstation() {
   }, []);
 
   const center: Record<typeof s.stage, ReactNode> = {
-    mission: <MissionStage />, airframe: <AirframeStage />, motor: <MotorStage />, aero: <AeroStage />,
-    flight: <FlightStage />, recovery: <RecoveryStage />, verify: <VerifyStage />, build: <BuildStage />
+    design: <DesignStage />, aero: <AeroStage />, flight: <FlightStage />, verify: <VerifyStage />, build: <BuildStage />,
   };
   const inspector: Record<typeof s.stage, ReactNode> = {
-    mission: <MissionInspector />, airframe: <PartInspector />, motor: <MotorInspector />, aero: <PartInspector />,
-    flight: <FlightInspector />, recovery: <PartInspector />, verify: <VerifyInspector />, build: <BuildInspector />
+    design: <PartInspector />, aero: <PartInspector />, flight: <FlightInspector />, verify: <VerifyInspector />, build: <BuildInspector />,
   };
 
   if (phone && !smallDismissed) {
@@ -465,15 +440,16 @@ export default function Workstation() {
       <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden font-geist text-[13px]" style={{ background: C.bg, color: C.fg }}>
         {dragging && <DropOverlay />}
         <TopBar onPalette={() => setPalette(true)} onToggleLeft={toggleLeft} onToggleRight={toggleRight} />
-        <div data-beta-notice className="shrink-0 px-3 py-1 text-[11px] [&>[data-caveat]]:flex [&>[data-caveat]]:flex-wrap [&>[data-caveat]]:items-center [&>[data-caveat]]:gap-x-2 [&>[data-caveat]>button]:shrink-0 [&>[data-caveat]>div]:w-full [&>[data-caveat]>span]:min-w-0 [&>[data-caveat]>span]:max-w-full" style={{ borderBottom: `1px solid ${C.line}` }}>
-          <Caveat tone="warn" summary={
-            <span className="inline-flex max-w-full min-w-0 items-center gap-2">
-              <span className="min-w-0 truncate" title={BETA_ACCURACY_CLAIM}>{BETA_BANNER_SHORT}</span>
-              <a href={ACCURACY_URL} target="_blank" rel="noreferrer" className="shrink-0 underline">How accurate is it?</a>
-            </span>
-          }>
-            {BETA_ACCURACY_CLAIM}
-          </Caveat>
+        {/* One hairline line: the qualification and accuracy headline stay in the
+            reading path; the full claim is in the DOM and behind the `?`. */}
+        <div data-beta-notice className="flex h-[26px] shrink-0 items-center gap-2 overflow-hidden px-3 text-[11px] whitespace-nowrap" style={{ borderBottom: `1px solid ${C.line}`, background: `color-mix(in srgb, ${C.warn} 4%, var(--c-chrome))`, color: C.dim }}>
+          <span className="min-w-0 truncate" title={BETA_ACCURACY_CLAIM}>
+            <span className="mr-2 inline-flex h-[16px] items-center rounded px-1.5 text-[9.5px] font-semibold tracking-[0.08em] uppercase" style={{ color: C.warn, border: `1px solid color-mix(in srgb, ${C.warn} 40%, transparent)` }}>Beta</span>{" "}
+            <span style={{ color: C.muted }}>{BETA_BANNER_SHORT.replace(/^Beta · /, '')}</span>
+          </span>
+          <a href={ACCURACY_URL} target="_blank" rel="noreferrer" className="shrink-0 underline decoration-dotted underline-offset-2 hover:text-[var(--c-fg)]" style={{ color: C.muted }}>How accurate is it?</a>
+          <InfoPopover title="Beta accuracy statement" label="Full beta accuracy statement" width={420}>{BETA_ACCURACY_CLAIM}</InfoPopover>
+          <span className="sr-only">{BETA_ACCURACY_CLAIM}</span>
         </div>
         <div className="relative flex min-h-0 flex-1">
           <StageRail />

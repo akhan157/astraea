@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Columns2, ScanEye, Box } from 'lucide-react';
+import { Box, Columns2, Flame, History, Scale, ScanEye, Umbrella } from 'lucide-react';
 import { useWS, undoHistory } from '../store';
 import { useChangedParts, useCommittedStability, useCommittedLiftoffStability, useLiftoffStability, useStability, useChanges, usePreviewVehicle, useUnits } from '../hooks';
 import { stabilityAdvice } from '../data/liftoffStability';
@@ -14,7 +14,10 @@ import { show, toSI } from '../kit/units';
 import type { MeasuredMassGroup } from '../../core/types';
 import { DataTable } from '../kit/Table';
 import { ShareBar } from '../kit/Charts';
-import { WithDock, StageHeader } from './common';
+import { WithDock, StageHeader, requestDockTab } from './common';
+import { InfoPopover } from '../kit/InfoPopover';
+import { MotorStage } from './Motor';
+import { RecoveryStage } from './Recovery';
 import { STAGE_ICON } from '../shell/Shell';
 import { useProjectStore } from '../../state/project';
 import { ComparePanel } from '../shell/ComparePanel';
@@ -34,81 +37,176 @@ export function StabilityStrip() {
   const verdict = !known ? 'Not checked' : m < MARGIN_MIN ? 'Too little stability' : m > MARGIN_MAX ? 'More stability than needed' : 'Stable';
   const verdictColor = !known ? C.unknown : m < MARGIN_MIN ? C.bad : m > MARGIN_MAX ? C.changed : C.ok;
   return (
-    <div role="region" aria-label="Live stability and flight preview" className="rounded-md p-2.5 text-[11px]" style={{ background: C.panel, border: `1px solid ${C.line}` }}>
+    <div role="region" aria-label="Live stability and flight preview" data-stability-strip className="ws-pop rounded-xl p-3 text-[11px]" style={{ background: `color-mix(in srgb, ${C.panel} 94%, transparent)`, border: `1px solid ${C.line}`, backdropFilter: 'blur(8px)' }}>
       <div className="flex items-center justify-between gap-2 pr-5">
-        <span className="shrink-0 font-medium" style={{ color: C.muted }}>Stability at liftoff</span>
+        <span className="ws-eyebrow inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">Stability at liftoff
+          <InfoPopover title="Stability at liftoff" side="left">
+            <p>Static margin at ignition with the {liftoff.motorDesignation ?? 'selected'} motor loaded, before any propellant burns. Powered-flight margins come from a flight run: see <strong>Stability Margin(t)</strong> in Flight → Timeline.</p>
+            <p>Target band {MARGIN_MIN}–{MARGIN_MAX} cal. The airframe-only figure excludes the motor.</p>
+          </InfoPopover>
+        </span>
         <span className="min-w-0 truncate font-geist-mono text-[10px]" style={{ color: C.dim }} title={`${liftoff.motorDesignation ?? 'no motor'} loaded · live`}>
           {liftoff.motorDesignation ?? 'no motor'} loaded · live
         </span>
       </div>
-      <div className="mt-1 flex items-baseline gap-2">
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
         <ResultValue r={liftoff.margin} size="lg" label="Stability margin at liftoff" />
         {was !== undefined && Number.isFinite(was) && <DeltaChip now={m} was={was} kind="cal" />}
+        <span
+          className="ml-auto max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-medium"
+          data-stability-verdict
+          style={{
+            color: verdictColor,
+            background: `color-mix(in srgb, ${verdictColor} 12%, transparent)`,
+            border: `1px solid color-mix(in srgb, ${verdictColor} 32%, transparent)`,
+          }}
+        >
+          {verdict}
+        </span>
       </div>
-      <div className="mt-0.5 text-[11px] font-medium" data-stability-verdict style={{ color: verdictColor }}>
-        {verdict}{known && <span className="font-normal" style={{ color: C.dim }}> · target {MARGIN_MIN}–{MARGIN_MAX} cal</span>}
+      <div className="relative mt-2 h-[5px] rounded-full" style={{ background: C.line }}>
+        <span className="absolute inset-y-0 rounded-full" style={{ left: pct(MARGIN_MIN), width: `${((MARGIN_MAX - MARGIN_MIN) / 5) * 100}%`, background: `color-mix(in srgb, ${C.ok} 38%, transparent)` }} />
+        {was !== undefined && Number.isFinite(was) && <span className="absolute -top-[3px] h-[11px] w-[2px] rounded" style={{ left: pct(was), background: C.changed, opacity: 0.7 }} title="Last run" />}
+        {known && <span className="absolute -top-[4px] h-[13px] w-[3px] rounded" style={{ left: pct(m), background: m < MARGIN_MIN ? C.bad : m > MARGIN_MAX ? C.warn : C.fg }} />}
       </div>
-      <div className="relative mt-1.5 h-[6px] rounded-full" style={{ background: C.line }}>
-        <span className="absolute inset-y-0 rounded-full" style={{ left: pct(MARGIN_MIN), width: `${((MARGIN_MAX - MARGIN_MIN) / 5) * 100}%`, background: 'rgba(61,214,140,0.35)' }} />
-        {was !== undefined && Number.isFinite(was) && <span className="absolute -top-[3px] h-[12px] w-[2px] rounded" style={{ left: pct(was), background: C.changed, opacity: 0.7 }} title="Last run" />}
-        {known && <span className="absolute -top-[4px] h-[14px] w-[3px] rounded" style={{ left: pct(m), background: m < MARGIN_MIN ? C.bad : m > MARGIN_MAX ? C.warn : C.fg }} />}
-      </div>
-      <div className="mt-1 flex justify-between font-geist-mono text-[10px]" style={{ color: C.dim }}><span>0</span><span>{MARGIN_MIN}</span><span>{MARGIN_MAX}</span><span>5 cal</span></div>
+      <div className="mt-1 flex justify-between font-geist-mono text-[9.5px]" style={{ color: C.dim }}><span>0</span><span>{MARGIN_MIN}</span><span>{MARGIN_MAX}</span><span>5 cal</span></div>
       {advice && <div className="mt-1 text-[10.5px]" style={{ color: C.fg }} data-stability-advice>{advice}</div>}
       {!known && <div className="mt-1 text-[10.5px]" style={{ color: C.unknown }} data-margin-unavailable="true">Not checked: {liftoff.margin.reason}</div>}
-      <div className="mt-1.5 flex flex-wrap justify-between gap-x-3 gap-y-1">
-        <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: C.cg }} />CG with motor <ResultValue r={liftoff.loadedCg} kind="len" size="sm" label="CG with motor loaded, from nose" /></span>
-        <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: C.cp }} />CP <ResultValue r={stab.cp} kind="len" size="sm" label="CP from nose" /></span>
+      <div className="mt-2 grid grid-cols-2 gap-1.5">
+        <span className="flex items-center gap-1.5 rounded-md px-2 py-1" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: C.cg }} />
+          <span style={{ color: C.muted }}>CG</span>
+          <span className="ml-auto"><ResultValue r={liftoff.loadedCg} kind="len" size="sm" label="CG with motor loaded, from nose" /></span>
+        </span>
+        <span className="flex items-center gap-1.5 rounded-md px-2 py-1" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: C.cp }} />
+          <span style={{ color: C.muted }}>CP</span>
+          <span className="ml-auto"><ResultValue r={stab.cp} kind="len" size="sm" label="CP from nose" /></span>
+        </span>
       </div>
       <div className="mt-1 flex items-center justify-between text-[10.5px]" style={{ color: C.dim }}>
         <span>Airframe only, without the motor</span>
         <ResultValue r={stab.margin} size="sm" label="Airframe-only stability margin" />
       </div>
-      <div className="mt-1 text-[10px] leading-snug" style={{ color: C.dim }}>Margin at ignition, before propellant burns; powered-flight margins come from a flight run.</div>
       <LivePreview />
     </div>
   );
 }
 
-export function AirframeStage() {
-  const current = useWS();
+/** Height the Design dock asks for on first use: about two fifths of the workspace. */
+function designDockDefault(available: number): number {
+  return Math.round(Math.max(220, Math.min(380, available * 0.4)));
+}
+
+type DesignTab = 'mass' | 'motor' | 'recovery' | 'history';
+
+/**
+ * Design: one authoring surface for the whole rocket. The canvas is the part
+ * tree made visible; the dock holds the three things a designer iterates on
+ * beside geometry (mass, motor, recovery). Every edit is live and undoable.
+ */
+export function DesignStage() {
+  const s = useWS();
   const vehicle = usePreviewVehicle();
-  const s = { ...current, design: { ...current.design, vehicle } };
   const past = useProjectStore((state) => state.past);
   const checkpoint = past.at(-1)?.project.vehicle ?? null;
   const [compareOpen, setCompareOpen] = useState(false);
   const [blend, setBlend] = useState(50);
   const changedParts = useChangedParts();
   const changes = useChanges();
+  const stab = useStability();
+  const units = useUnits();
   const [view, setView] = useState<'3d' | 'split' | '2d'>('3d');
   const [xray, setXray] = useState(false);
+  const [tab, setTab] = useState<DesignTab>('mass');
+  const motor = s.motor();
   const ghost = compareOpen ? checkpoint : changes.some((c) => c.input === 'geometry') ? s.committed?.design.vehicle : null;
   const vp = (
-    <Viewport vehicle={s.design.vehicle} aeroModel={s.design.aeroModel} ghostAeroModel={compareOpen ? s.design.aeroModel : s.committed?.design.aeroModel} motor={s.motor() ?? undefined} ghost={ghost} markers
+    <Viewport vehicle={vehicle} aeroModel={s.design.aeroModel} ghostAeroModel={compareOpen ? s.design.aeroModel : s.committed?.design.aeroModel} motor={motor ?? undefined} ghost={ghost} markers
       look={{ selected: s.selectedId, hovered: s.hoverId, xray, changedParts, opacity: compareOpen && checkpoint ? blend / 100 : 1 }}
       ghostOpacity={compareOpen && checkpoint ? (100 - blend) / 100 : undefined} ghostLabel={compareOpen ? 'prior edit checkpoint' : 'committed run'}
       onPick={(id) => s.set({ selectedId: id || s.selectedId })} onHover={(id) => s.set({ hoverId: id })}
-      toolbar={<button onClick={() => setXray(!xray)} aria-pressed={xray} title="X-ray: show internal parts" className="rounded p-1.5" style={{ background: xray ? 'rgba(110,231,247,0.12)' : C.sunken, border: `1px solid ${C.line}` }}><ScanEye size={13} color={xray ? C.accent : C.muted} /></button>}
+      toolbar={<button onClick={() => setXray(!xray)} aria-pressed={xray} title="X-ray: show internal parts" className="grid h-7 w-7 place-items-center rounded-md transition-colors" style={{ background: xray ? `color-mix(in srgb, ${C.accent} 14%, ${C.panel})` : C.panel, border: `1px solid ${xray ? `color-mix(in srgb, ${C.accent} 45%, transparent)` : C.line}` }}><ScanEye size={13} color={xray ? C.accent : C.muted} /></button>}
       readout={<StabilityStrip />} />
+  );
+  const len = stab ? show(stab.length, 'len', units) : null;
+  const dia = stab ? show(stab.refDiameter, 'len', units) : null;
+  const parts = vehicle.components.length;
+  const chuteCount = vehicle.components.filter((c) => c.type === 'parachute').length;
+  const stages = vehicle.staging?.stages.length ?? 1;
+  const summary = (
+    <span className="flex min-w-0 items-center gap-2 font-geist-mono text-[11.5px] tnum" style={{ color: C.dim }}>
+      <span>{parts} parts</span>
+      {len && <><Dot /><span>L {len.text} {len.unit}</span></>}
+      {dia && <><Dot /><span>⌀ {dia.text} {dia.unit}</span></>}
+      {stab && <><Dot /><span>{show(stab.totalMass.value, 'mass', units).text} {show(stab.totalMass.value, 'mass', units).unit} dry</span></>}
+      {motor && <><Dot /><button type="button" className="hover:underline" style={{ color: C.muted }} onClick={() => requestDockTab('design', 'motor')}>{motor.designation}</button></>}
+      {stages > 1 && <><Dot /><span>{stages}-stage</span></>}
+    </span>
   );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <StageHeader stage="airframe" title="Airframe" sub="The part tree is the source of truth; the 3D view is derived from it."
-        right={<><button className="shrink-0 rounded border px-2 py-1 text-[11px] whitespace-nowrap" aria-pressed={compareOpen} onClick={() => setCompareOpen(!compareOpen)}>Compare revision</button><Segmented size="sm" value={view} onChange={setView} options={[{ value: '3d', label: <Box size={12} />, title: '3D' }, { value: 'split', label: <Columns2 size={12} />, title: '3D + 2D' }, { value: '2d', label: '2D', title: '2D drawing' }]} /></>} />
-      {compareOpen && <ComparePanel design={s.design} checkpoint={checkpoint} checkpointNumber={past.length} blend={blend} onBlend={setBlend} onClose={() => setCompareOpen(false)} />}
-      <WithDock storageKey="airframe"
+      <StageHeader stage="design" title="Design" sub={summary}
+        info={<><p>The part tree is the source of truth: the 3D and 2D views are drawn from it, and every edit (slider, number, list) applies immediately and is one undo step.</p><p>Mass, motor and recovery live in the dock below the canvas, so a whole iteration happens in one place.</p></>}
+        right={<>
+          <button className="ws-ghost h-7 shrink-0 rounded-md px-2.5 text-[11.5px] whitespace-nowrap" aria-pressed={compareOpen} onClick={() => setCompareOpen(!compareOpen)} style={compareOpen ? { color: C.fg, borderColor: C.lineStrong, background: C.hover } : undefined}>Compare revision</button>
+          <Segmented size="md" value={view} onChange={setView} ariaLabel="Canvas view" options={[{ value: '3d', label: <Box size={12} />, title: '3D' }, { value: 'split', label: <Columns2 size={12} />, title: '3D + 2D' }, { value: '2d', label: '2D', title: '2D drawing' }]} />
+        </>} />
+      {compareOpen && <ComparePanel design={{ ...s.design, vehicle }} checkpoint={checkpoint} checkpointNumber={past.length} blend={blend} onBlend={setBlend} onClose={() => setCompareOpen(false)} />}
+      <WithDock storageKey="design" initial={designDockDefault} onTabChange={(id) => setTab(id as DesignTab)}
         main={
           view === '3d' ? vp
-            : view === '2d' ? <div className="h-full p-4" style={{ background: C.bg }}><Drawing2D vehicle={s.design.vehicle} aeroModel={s.design.aeroModel} selectedId={s.selectedId} onPick={(id) => s.set({ selectedId: id })} /></div>
-              : <div className="grid h-full grid-rows-2"><div className="min-h-0">{vp}</div><div className="min-h-0 p-3" style={{ borderTop: `1px solid ${C.line}`, background: C.bg }}><Drawing2D vehicle={s.design.vehicle} aeroModel={s.design.aeroModel} selectedId={s.selectedId} onPick={(id) => s.set({ selectedId: id })} /></div></div>
+            : view === '2d' ? <div className="h-full p-4" style={{ background: C.bg }}><Drawing2D vehicle={vehicle} aeroModel={s.design.aeroModel} selectedId={s.selectedId} onPick={(id) => s.set({ selectedId: id })} /></div>
+              : <div className="grid h-full grid-rows-2"><div className="min-h-0">{vp}</div><div className="min-h-0 p-3" style={{ borderTop: `1px solid ${C.line}`, background: C.bg }}><Drawing2D vehicle={vehicle} aeroModel={s.design.aeroModel} selectedId={s.selectedId} onPick={(id) => s.set({ selectedId: id })} /></div></div>
         }
+        tabBarRight={tab === 'motor' && motor ? <span className="mr-2 hidden font-geist-mono text-[11px] lg:inline" style={{ color: C.dim }}>In use: <span style={{ color: C.fg }}>{motor.designation}</span></span> : undefined}
         tabs={[
-          { id: 'mass', label: 'Mass budget', body: <MassBudget /> },
-          { id: 'history', label: <>History <span className="ml-1 font-geist-mono text-[10.5px]" style={{ color: C.dim }}>{s.past}</span></>, body: <HistoryList /> }
+          {
+            id: 'mass',
+            label: <span className="inline-flex items-center gap-1.5"><Scale size={12} aria-hidden="true" />Mass budget</span>,
+            body: <MassBudget />,
+          },
+          {
+            id: 'motor',
+            label: (
+              <span className="inline-flex items-center gap-1.5">
+                <Flame size={12} aria-hidden="true" />Motor
+                {motor && <span className="font-geist-mono text-[10.5px]" style={{ color: C.dim }}>{motor.designation}</span>}
+              </span>
+            ),
+            body: <MotorStage embedded />,
+          },
+          {
+            id: 'recovery',
+            label: (
+              <span className="inline-flex items-center gap-1.5">
+                <Umbrella size={12} aria-hidden="true" />Recovery
+                <span className="font-geist-mono text-[10.5px]" style={{ color: C.dim }}>{chuteCount}</span>
+              </span>
+            ),
+            body: <RecoveryStage embedded />,
+          },
+          {
+            id: 'history',
+            label: (
+              <span className="inline-flex items-center gap-1.5">
+                <History size={12} aria-hidden="true" />History
+                <span className="font-geist-mono text-[10.5px]" style={{ color: C.dim }}>{s.past}</span>
+              </span>
+            ),
+            body: <HistoryList />,
+          },
         ]} />
     </div>
   );
 }
+
+function Dot() {
+  return <span aria-hidden="true" style={{ color: C.faint }}>·</span>;
+}
+
+/** @deprecated Pre-2.0 name; Design is the authoring workspace. */
+export const AirframeStage = DesignStage;
 
 function MassBudget() {
   const s = useWS();
@@ -235,7 +333,7 @@ function HistoryList() {
   const pastCount = useWS((s) => s.past);
   const futureCount = useWS((s) => s.future);
   const history = useMemo(() => undoHistory(), [pastCount, futureCount]);
-  const I = STAGE_ICON.airframe;
+  const I = STAGE_ICON.design;
   if (history.past.length === 0 && history.future.length === 0) {
     return <div className="p-4 text-[12px]" style={{ color: C.muted }}>No edits yet. Every edit lands here and can be undone with {shortcutLabel('undo')}.</div>;
   }

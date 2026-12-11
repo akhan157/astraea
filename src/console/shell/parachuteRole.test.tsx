@@ -114,12 +114,12 @@ describe('the inspector mounts it for a selected parachute', () => {
   });
   afterEach(() => { teardown(); cleanup(); });
 
-  it('stages a role change as an airframe edit, and the line follows it', () => {
+  it('commits a role change live, and the line follows it', () => {
     useSessionStore.getState().setSelectedId('nsl-drogue');
     render(<Tooltip.Provider delayDuration={250}><PartInspector /></Tooltip.Provider>);
     expect(screen.getByText('Opens at apogee.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Parachute role'), { target: { value: 'main' } });
-    expect(useProjectStore.getState().drafts.airframe.components['nsl-drogue']).toMatchObject({ deployRole: 'main' });
+    expect(useProjectStore.getState().project.vehicle.components.find((c) => c.id === 'nsl-drogue')).toMatchObject({ deployRole: 'main' });
     // Now the main, so the preset's other chute takes the drogue slot; the
     // main-deploy altitude is the preset's 213 m.
     expect(screen.getByText('Opens at 213 m on the way down.')).toBeTruthy();

@@ -17,8 +17,8 @@ const VIEWPORTS = [
   { width: 390, height: 844 },
   { width: 844, height: 390 },
 ];
-const STAGES = ['Mission', 'Airframe', 'Motor', 'Aero', 'Flight', 'Recovery', 'Verify', 'Build'];
-const DOCK_TABS = ['Timeline', 'Events', 'Monte Carlo', 'Weather', 'Trade study', 'Results'];
+const STAGES = ['Design', 'Aero', 'Flight', 'Verify', 'Build'];
+const DOCK_TABS = ['Timeline', 'Events', 'Mission & Weather', 'Monte Carlo', 'Trade study', 'Results'];
 
 async function reachable(locator) {
   if ((await locator.count()) === 0) return 'not found';
@@ -55,7 +55,7 @@ export async function responsiveJourneys(browser, origin) {
     if (await gate.isVisible()) await gate.click();
     const header = page.locator('header').first();
     await header.waitFor();
-    const rail = page.getByRole('navigation', { name: 'Pipeline stages' });
+    const rail = page.getByRole('navigation', { name: 'Workspaces' });
     for (const name of STAGES) await check(where, `stage ${name}`, rail.getByRole('button', { name, exact: true }));
     for (const name of ['Toggle parts panel', 'Project menu', 'Toggle inspector']) await check(where, name, header.getByRole('button', { name, exact: true }));
     await check(where, 'Search', header.getByRole('button', { name: /^Command palette/ }));
@@ -80,8 +80,10 @@ export async function responsiveJourneys(browser, origin) {
       const strip = await page.locator('[data-run-summary]').boundingBox();
       if (viewport.width >= 1280 && box && strip && box.x + box.width > strip.x + strip.width + 1) failures.push(`${where}: first finding Go-to button cut off by the run summary strip (button ${Math.round(box.x)}–${Math.round(box.x + box.width)}, strip ends ${Math.round(strip.x + strip.width)})`);
     }
-    // Expand gives Trade study the stage; Restore puts the dock back.
+    // Expand gives Trade study the stage when 3D pose is open; Restore puts the dock back.
     await page.getByRole('tab', { name: 'Trade study', exact: true }).click();
+    const showPose = page.getByRole('button', { name: /Show 3D pose/i });
+    if (await showPose.isVisible().catch(() => false)) await showPose.click();
     const before = (await page.getByRole('tabpanel').boundingBox())?.height ?? 0;
     await page.getByRole('button', { name: 'Expand panel' }).click();
     const expanded = (await page.getByRole('tabpanel').boundingBox())?.height ?? 0;
@@ -90,8 +92,9 @@ export async function responsiveJourneys(browser, origin) {
 
     if (viewport.width === 1440) {
       await rail.getByRole('button', { name: 'Verify', exact: true }).click();
-      const overStable = page.locator('[data-ruleset-panel] tr', { hasText: 'over-stable' });
-      const gateText = await page.getByText('Stability at liftoff', { exact: true }).first().locator('xpath=..').innerText();
+      const overStable = page.locator('[data-score-row="rule:marginMaxCal"]');
+      const gateRow = page.locator('[data-score-row="static_margin"]');
+      const gateText = await gateRow.innerText();
       const status = await overStable.locator('[data-check-status]').getAttribute('data-check-status');
       if (/Caution/i.test(gateText)) assert.equal(status, 'caution', 'Verify: the over-stable ruleset row must agree with the Caution stability gate');
       assert.notEqual(status, 'fail', 'Verify: an over-stable margin is a screen, never a fail');

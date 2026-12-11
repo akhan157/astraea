@@ -164,7 +164,7 @@ try {
 
   /** The rail's current stage, so a capture cannot silently show the wrong one. */
   async function expectStage(name) {
-    const current = await page.getByRole('navigation', { name: 'Pipeline stages' })
+    const current = await page.getByRole('navigation', { name: 'Workspaces' })
       .getByRole('button', { name: new RegExp(`^${name}`) }).getAttribute('aria-current');
     if (current !== 'page') throw new Error(`Expected the ${name} stage, the rail says ${current}`);
   }
@@ -222,9 +222,9 @@ try {
     console.log(`captured ${dest} ${width}x${height} ${size} B clip=${clip ? JSON.stringify(clip) : 'window'}`);
   };
 
-  const stage = (name) => page.getByRole('navigation', { name: 'Pipeline stages' })
+  const stage = (name) => page.getByRole('navigation', { name: 'Workspaces' })
     .getByRole('button', { name: new RegExp(`^${name}`) }).click();
-  const tab = (name) => page.getByRole('tab', { name, exact: true });
+  const tab = (name) => page.getByRole('tab', { name: typeof name === 'string' ? new RegExp(`^${name}\\b`) : name });
 
   await page.locator('[aria-label^="Apogee (committed run) "]').waitFor({ timeout: 60_000 });
   await page.locator('[data-preview-status="ready"]').waitFor({ timeout: 60_000 });
@@ -232,8 +232,8 @@ try {
   if (readme) {
     /* ───────────── README set ───────────── */
 
-    // design: the Airframe workspace, live stability and the mass budget dock.
-    await expectStage('Airframe');
+    // design: the Design workspace, live stability and the mass budget dock.
+    await expectStage('Design');
     await capture('design', stageClip, async (clip) => {
       const view = await solvedViewport({ markers: true });
       await seen(page.getByRole('region', { name: 'Live stability and flight preview' }), 'live stability strip', clip);
@@ -248,6 +248,8 @@ try {
     // flight: the 6-DOF timeline in the dock under the flight pose.
     await stage('Flight');
     await expectStage('Flight');
+    const showPose = page.getByRole('button', { name: /Show 3D pose/i });
+    if (await showPose.isVisible().catch(() => false)) await showPose.click();
     await capture('flight', stageClip, async (clip) => {
       const timeline = tab('Timeline');
       await seen(timeline, 'timeline tab', clip);
@@ -259,36 +261,30 @@ try {
       console.log(`  flight: timeline selected, viewport ${JSON.stringify(view)}`);
     });
 
-    // verify: the gates, including the Tripoli landing limit.
+    // verify: the competition scorecard, including the landing speed check.
     await stage('Verify');
     await expectStage('Verify');
     await capture('verify', stageClip, async (clip) => {
-      const gates = page.locator('main [data-gate-reason]');
-      const count = await gates.count();
-      if (count < 5) throw new Error(`Verify shows ${count} gate reasons`);
-      const landing = page.locator('main div[role="button"]').filter({ hasText: 'Landing speed' }).first();
-      await seen(landing, 'landing speed gate', clip);
-      if (!/35 ft\/s/.test(await landing.innerText())) throw new Error('The landing gate does not cite the 35 ft/s limit');
-      console.log(`  verify: ${count} gates, landing speed row ${JSON.stringify(await landing.boundingBox())}`);
+      const rows = page.locator('main [data-score-row]');
+      const count = await rows.count();
+      if (count < 5) throw new Error(`Verify shows ${count} scorecard rows`);
+      const landing = page.locator('main [data-score-row="landing_speed"]').first();
+      await seen(landing, 'landing speed check', clip);
+      console.log(`  verify: ${count} scorecard rows, landing speed row ${JSON.stringify(await landing.boundingBox())}`);
     });
 
     // aero-inputs: the aero inputs tab plus the selected fin's airfoil controls.
     await stage('Aero');
     await expectStage('Aero');
+    const showAero3d = page.getByRole('button', { name: /Show 3D view/i });
+    if (await showAero3d.isVisible().catch(() => false)) await showAero3d.click();
     const fin = page.locator('[data-component-id]').filter({ hasText: /fins?/i }).first();
     if (await fin.count() === 0) throw new Error('No fin set in the parts tree');
     await fin.click();
     await seen(page.getByLabel('Airfoil section'), 'fin airfoil controls');
     await tab('Aerodynamic inputs').click();
-    const builtUp = page.getByRole('checkbox', { name: /built-up aero model/ });
-    await seen(builtUp, 'built-up aero model toggle');
     await capture('aero-inputs', stageAndInspectorClip, async (clip) => {
       await expectStage('Aero');
-      // The legacy model stays selected. The built-up selection returns a
-      // stability DTO with no component contributions, so the viewport would
-      // draw no rocket; the inputs it reads are the same rows either way.
-      if (await builtUp.isChecked()) throw new Error('The built-up beta is on; its stability result carries no part layout');
-      await seen(builtUp, 'built-up aero model toggle', clip);
       await seen(page.getByRole('region', { name: 'Vehicle aero inputs' }), 'vehicle aero inputs', clip);
       await seen(page.getByLabel('Airfoil section'), 'fin airfoil controls', clip);
       const view = await solvedViewport({ markers: true });
@@ -296,8 +292,8 @@ try {
     });
 
     // live-sizing: the fin span slider held mid-drag while the viewport keeps a solved shape.
-    await stage('Airframe');
-    await expectStage('Airframe');
+    await stage('Design');
+    await expectStage('Design');
     const span = page.getByLabel('Span slider');
     await seen(span, 'fin span slider');
     const box = await span.boundingBox();
@@ -324,15 +320,7 @@ try {
   } else {
     /* ───────────── landing-page set ───────────── */
 
-    await expectStage('Airframe');
-    await capture('airframe', stageClip, async (clip) => {
-      const view = await solvedViewport({ markers: true });
-      await seen(page.getByRole('region', { name: 'Live stability and flight preview' }), 'live stability strip', clip);
-      console.log(`  airframe: viewport ${JSON.stringify(view)}`);
-    });
-
-    await stage('Aero');
-    await expectStage('Aero');
+    await expectStage('Design');
     await capture('hero', null, async () => {
       const view = await solvedViewport({ markers: true });
       await seen(page.getByRole('region', { name: 'Live stability and flight preview' }), 'live stability strip');
@@ -351,7 +339,18 @@ try {
     await themeToggle.click();
     await page.waitForFunction(() => document.documentElement.getAttribute('data-theme') !== 'light');
 
-    for (const name of ['Motor', 'Flight', 'Verify']) {
+    await capture('airframe', stageClip, async (clip) => {
+      const view = await solvedViewport({ markers: true });
+      await seen(page.getByRole('region', { name: 'Live stability and flight preview' }), 'live stability strip', clip);
+      console.log(`  airframe: viewport ${JSON.stringify(view)}`);
+    });
+
+    // Motor now lives inside Design's bottom dock; raise dock to show the full catalog & thrust curve.
+    await tab('Motor').click();
+    await raiseDock(680);
+    await capture('motor', dockClip);
+
+    for (const name of ['Aero', 'Flight', 'Verify', 'Build']) {
       await stage(name);
       await expectStage(name);
       await capture(name.toLowerCase(), stageClip);
@@ -368,11 +367,12 @@ try {
     // when the ensemble has finished. Every requested run stays counted.
     await page.locator('[data-mc-outcome-counts]').waitFor({ timeout: 240_000 });
     await page.waitForFunction(() => document.querySelectorAll('main .animate-spin').length === 0, undefined, { timeout: 240_000 });
-    await raiseDock(780);
+    const hasSep = await page.locator('main [role="separator"][aria-orientation="horizontal"]').isVisible().catch(() => false);
+    if (hasSep) await raiseDock(780);
     // The summary cards sit beside/under the scatter; scroll the scatter + legend cleanly into view.
     await page.getByText('Sample 50% radius', { exact: true }).scrollIntoViewIfNeeded();
     await page.getByText(/99% of samples within/).scrollIntoViewIfNeeded();
-    await capture('montecarlo', dockClip, async (clip) => {
+    await capture('montecarlo', hasSep ? dockClip : stageClip, async (clip) => {
       await seen(tab('Monte Carlo'), 'Monte Carlo tab', clip);
       if (await tab('Monte Carlo').getAttribute('aria-selected') !== 'true') throw new Error('The Monte Carlo tab is not selected');
       const counts = await page.locator('[data-mc-outcome-counts]').innerText();

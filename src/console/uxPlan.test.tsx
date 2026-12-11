@@ -30,7 +30,7 @@ beforeEach(() => {
   useProjectStore.setState({ past: [], future: [], toasts: [], file: { kind: 'clean' } });
   useAnalysisStore.getState().reset();
   useStartChooser.setState({ open: false, pending: null });
-  useSessionStore.setState({ stage: 'airframe', selectedId: null });
+  useSessionStore.setState({ stage: 'design', selectedId: null });
 });
 
 afterEach(() => {
@@ -66,17 +66,18 @@ describe('no silent changes', () => {
   });
 });
 
-describe('Apply N edits and run', () => {
-  it('names the staged edits on the Run button and in History', async () => {
+describe('Live edits and run preflight', () => {
+  it('commits any remaining draft edits as named undo entries when Run fires', async () => {
     act(() => {
       useProjectStore.getState().stageComponents('airframe', 'nsl-bt1', { length: 0.8 });
       useProjectStore.getState().stageComponents('airframe', 'nsl-nc', { length: 0.7 });
     });
     expect(stagedAirframeEdits()).toEqual(['Payload & Avionics Bay length', 'Von Kármán Nosecone length']);
     render(<Tooltip.Provider><TopBar onPalette={() => undefined} /></Tooltip.Provider>);
-    const run = screen.getByRole('button', { name: /Apply 2 edits and run/ });
+    const run = screen.getByRole('button', { name: /Run simulation/ });
     expect(run.hasAttribute('disabled')).toBe(false);
-    expect(run.getAttribute('title')).toMatch(/Applies 2 edits: Payload & Avionics Bay length, Von Kármán Nosecone length, then runs/);
+    await act(async () => { await useConsoleJobs.getState().run(); });
+    expect(useProjectStore.getState().past.at(-1)!.label).toBe('Apply 2 edits: Payload & Avionics Bay length, Von Kármán Nosecone length');
   });
 
   it('says why Run is unavailable next to the button, not only in its tooltip', () => {
@@ -137,13 +138,13 @@ describe('start screen', () => {
 });
 
 describe('selection keeps the stage', () => {
-  it('highlights a part on Verify without leaving, and offers Edit in Airframe', () => {
+  it('highlights a part on Verify without leaving, and offers Edit in Design', () => {
     useSessionStore.setState({ stage: 'verify' });
     render(<Tooltip.Provider><PartsTree /></Tooltip.Provider>);
     fireEvent.click(screen.getByRole('treeitem', { name: 'Payload & Avionics Bay' }));
     expect(useSessionStore.getState()).toMatchObject({ stage: 'verify', selectedId: 'nsl-bt1' });
-    fireEvent.click(screen.getByRole('button', { name: 'Edit in Airframe' }));
-    expect(useSessionStore.getState()).toMatchObject({ stage: 'airframe', selectedId: 'nsl-bt1' });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit in Design' }));
+    expect(useSessionStore.getState()).toMatchObject({ stage: 'design', selectedId: 'nsl-bt1' });
   });
 });
 
@@ -187,7 +188,7 @@ describe('fields', () => {
 describe('implausible values are flagged, never changed', () => {
   it('warns when a wall is over a quarter of the radius', async () => {
     const { PartInspector } = await import('./shell/Inspector');
-    useSessionStore.setState({ stage: 'airframe', selectedId: 'nsl-nc' });
+    useSessionStore.setState({ stage: 'design', selectedId: 'nsl-nc' });
     act(() => { useProjectStore.getState().stageComponents('airframe', 'nsl-nc', { wallThickness: 0.03 } as never); });
     render(<Tooltip.Provider><PartInspector /></Tooltip.Provider>);
     expect(screen.getByText(/over a quarter of the .* radius\. That is unusual for a rocket; check the units\./)).toBeTruthy();
@@ -196,13 +197,13 @@ describe('implausible values are flagged, never changed', () => {
 });
 
 describe('recovery packing', () => {
-  it('takes you to the chute when a packed length is missing, without leaving Recovery', async () => {
+  it('takes you to the chute when a packed length is missing, staying in Design', async () => {
     const { RecoveryCard } = await import('./evidence/RecoveryCard');
-    useSessionStore.setState({ stage: 'recovery', selectedId: null });
+    useSessionStore.setState({ stage: 'design', selectedId: null });
     render(<RecoveryCard />);
     fireEvent.click(screen.getAllByRole('button', { name: /Enter packed length for/ })[0]);
     const selected = useSessionStore.getState().selectedId;
     expect(useProjectStore.getState().project.vehicle.components.find((c) => c.id === selected)?.type).toBe('parachute');
-    expect(useSessionStore.getState().stage).toBe('recovery');
+    expect(useSessionStore.getState().stage).toBe('design');
   });
 });

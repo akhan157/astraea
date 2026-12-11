@@ -10,63 +10,75 @@
  */
 :root {
   color-scheme: dark;
-  --c-bg: #0B0C0E;
-  --c-panel: #101215;
-  --c-raised: #16191D;
-  --c-sunken: #0D0F11;
-  --c-hover: rgba(255, 255, 255, 0.035);
-  --c-line: rgba(255, 255, 255, 0.08);
+  --c-bg: #0A0B0D;
+  --c-panel: #111317;
+  --c-raised: #171A1F;
+  --c-sunken: #0C0E11;
+  --c-hover: rgba(255, 255, 255, 0.04);
+  --c-line: rgba(255, 255, 255, 0.075);
   --c-line-strong: rgba(255, 255, 255, 0.14);
-  --c-fg: #E7E9EC;
-  --c-muted: #9FA7B3;
-  --c-dim: #858D99;
-  --c-faint: #4B525C;
-  --c-accent: #6EE7F7;
-  --c-accent-fg: #06222A;
-  --c-changed: #F5B544;
-  --c-ok: #3DD68C;
-  --c-warn: #F5B544;
-  --c-bad: #F87185;
+  --c-fg: #E8EAED;
+  --c-muted: #A3AAB5;
+  --c-dim: #878F9B;
+  --c-faint: #4A515B;
+  --c-accent: #6CC6DE;
+  --c-accent-fg: #04161C;
+  --c-changed: #E9B24F;
+  --c-ok: #4CC98F;
+  --c-warn: #E9B24F;
+  --c-bad: #F0788A;
   --c-unknown: #9AA3AD;
-  --c-cg: #38BDF8;
-  --c-cp: #FB7185;
-  --c-s1: #3A98C8;
-  --c-s2: #C9803A;
-  --c-s3: #9877DD;
-  --c-viewport-bg: radial-gradient(ellipse at 50% 40%, #14171B 0%, #0B0C0E 70%);
+  --c-cg: #5BB6E8;
+  --c-cp: #F0788A;
+  --c-s1: #4A9FCC;
+  --c-s2: #D08A45;
+  --c-s3: #9D82DD;
+  --c-viewport-bg: radial-gradient(ellipse at 50% 38%, #15181D 0%, #0A0B0D 72%);
   --c-drawing-stroke: #A9B0B8;
   --c-drawing-fill: rgba(255, 255, 255, 0.025);
+  /* Surface depth: dark relies on value steps, not shadows. */
+  --c-card-shadow: none;
+  --c-pop-shadow: 0 18px 48px -12px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.4);
+  --c-chrome: #0E1013;
+  --c-focus: color-mix(in srgb, var(--c-accent) 55%, transparent);
+  --c-primary-hi: color-mix(in srgb, #FFFFFF 12%, var(--c-accent));
+  --c-primary-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
-/* Light / Launch-Field theme: high-contrast paper/slate palette for direct sunlight and PDR/FRR exports. */
+/* Launch-Field: paper cards on a cool field, navy ink. Built for direct sun and print. */
 [data-theme="light"] {
   color-scheme: light;
-  --c-bg: #F4F6F8;
+  --c-bg: #ECEFF3;
   --c-panel: #FFFFFF;
-  --c-raised: #F8FAFC;
-  --c-sunken: #EEF2F6;
-  --c-hover: rgba(15, 23, 42, 0.05);
-  --c-line: rgba(15, 23, 42, 0.12);
-  --c-line-strong: rgba(15, 23, 42, 0.22);
-  --c-fg: #0F172A;
-  --c-muted: #475569;
-  --c-dim: #526071;
-  --c-faint: #CBD5E1;
-  --c-accent: #0369A1;
+  --c-raised: #FFFFFF;
+  --c-sunken: #F3F5F8;
+  --c-hover: rgba(11, 18, 32, 0.045);
+  --c-line: rgba(11, 18, 32, 0.10);
+  --c-line-strong: rgba(11, 18, 32, 0.19);
+  --c-fg: #0B1220;
+  --c-muted: #3B4757;
+  --c-dim: #525E70;
+  --c-faint: #C7CFDA;
+  --c-accent: #0B5CA0;
   --c-accent-fg: #FFFFFF;
-  --c-changed: #B45309;
-  --c-ok: #047857;
-  --c-warn: #B45309;
-  --c-bad: #BE123C;
+  --c-changed: #9A5300;
+  --c-ok: #0D7448;
+  --c-warn: #9A5300;
+  --c-bad: #B42330;
   --c-unknown: #475569;
-  --c-cg: #0284C7;
-  --c-cp: #E11D48;
-  --c-s1: #0369A1;
+  --c-cg: #0369A1;
+  --c-cp: #C81E45;
+  --c-s1: #0B5CA0;
   --c-s2: #C2410C;
   --c-s3: #6D28D9;
-  --c-viewport-bg: radial-gradient(ellipse at 50% 40%, #F8FAFC 0%, #E2E8F0 75%);
+  --c-viewport-bg: radial-gradient(ellipse at 50% 38%, #FFFFFF 0%, #E3E8EF 78%);
   --c-drawing-stroke: #1E293B;
   --c-drawing-fill: rgba(15, 23, 42, 0.04);
+  --c-card-shadow: 0 1px 2px rgba(11, 18, 32, 0.05), 0 1px 1px rgba(11, 18, 32, 0.03);
+  --c-pop-shadow: 0 16px 40px -12px rgba(11, 18, 32, 0.22), 0 2px 6px rgba(11, 18, 32, 0.08);
+  --c-chrome: #FFFFFF;
+  --c-primary-hi: color-mix(in srgb, #FFFFFF 10%, var(--c-accent));
+  --c-primary-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
 @theme {
@@ -76,16 +88,16 @@
   /* The Console palette as utilities (`text-con-muted`, `bg-con-panel`, …), for
      components that style with classes. src/console/kit/theme.ts (`C`) is the
      source; themeTokens.test.ts fails if these drift from it. */
-  --color-con-fg: var(--c-fg, #E7E9EC);
-  --color-con-muted: var(--c-muted, #9FA7B3);
-  --color-con-dim: var(--c-dim, #858D99);
-  --color-con-panel: var(--c-panel, #101215);
-  --color-con-sunken: var(--c-sunken, #0D0F11);
-  --color-con-line: var(--c-line, rgba(255, 255, 255, 0.08));
-  --color-con-accent: var(--c-accent, #6EE7F7);
-  --color-con-ok: var(--c-ok, #3DD68C);
-  --color-con-warn: var(--c-warn, #F5B544);
-  --color-con-bad: var(--c-bad, #F87185);
+  --color-con-fg: var(--c-fg, #E8EAED);
+  --color-con-muted: var(--c-muted, #A3AAB5);
+  --color-con-dim: var(--c-dim, #878F9B);
+  --color-con-panel: var(--c-panel, #111317);
+  --color-con-sunken: var(--c-sunken, #0C0E11);
+  --color-con-line: var(--c-line, rgba(255, 255, 255, 0.075));
+  --color-con-accent: var(--c-accent, #6CC6DE);
+  --color-con-ok: var(--c-ok, #4CC98F);
+  --color-con-warn: var(--c-warn, #E9B24F);
+  --color-con-bad: var(--c-bad, #F0788A);
 }
 
 @layer base {
@@ -93,6 +105,7 @@
     background-color: var(--c-bg, #0B0C0E);
     color: var(--c-fg, #E7E9EC);
     font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
   }
   code, kbd, samp, pre {
     font-family: 'JetBrains Mono', monospace;
@@ -126,6 +139,63 @@
 [data-theme="light"] [data-highlighted].data-\[highlighted\]\:bg-white\/\[0\.06\],
 [data-theme="light"] [data-selected="true"].data-\[selected\=true\]\:bg-white\/\[0\.06\] {
   background-color: rgba(15, 23, 42, 0.08);
+}
+
+/* ───────────── Astraea 2.0 surface primitives ───────────── */
+
+/* A card: the one container shape. Hairline border; paper shadow in Launch-Field. */
+.ws-card {
+  background: var(--c-panel);
+  border: 1px solid var(--c-line);
+  border-radius: 10px;
+  box-shadow: var(--c-card-shadow);
+}
+/* Section eyebrow: small caps label above a group. */
+.ws-eyebrow {
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--c-dim);
+}
+/* Popovers, menus, palette: lifted surface. */
+.ws-pop {
+  box-shadow: var(--c-pop-shadow);
+}
+/* Primary action. */
+.ws-primary {
+  background: linear-gradient(180deg, var(--c-primary-hi), var(--c-accent));
+  color: var(--c-accent-fg);
+  box-shadow: var(--c-primary-sheen), 0 0 0 1px color-mix(in srgb, var(--c-accent) 70%, black);
+}
+.ws-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+/* Quiet ghost button. */
+.ws-ghost {
+  color: var(--c-muted);
+  border: 1px solid var(--c-line);
+  background: transparent;
+}
+.ws-ghost:hover:not(:disabled) {
+  background: var(--c-hover);
+  color: var(--c-fg);
+  border-color: var(--c-line-strong);
+}
+.ws-icon-btn {
+  color: var(--c-muted);
+}
+.ws-icon-btn:hover:not(:disabled) {
+  background: var(--c-hover);
+  color: var(--c-fg);
+}
+.ws-info-trigger:hover {
+  color: var(--c-fg) !important;
+  border-color: var(--c-line-strong) !important;
+}
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--c-focus, #6CC6DE);
+  outline-offset: 1px;
 }
 
 /* Numeric columns: tabular figures so digits line up in tables and readouts. */

@@ -29,12 +29,9 @@ import { useSessionStore, type ConsoleStage } from '../state/session';
 import { STAGES } from './store';
 
 const STAGE_LABEL: Record<ConsoleStage, string> = {
-  mission: 'Mission',
-  airframe: 'Airframe',
-  motor: 'Motor',
+  design: 'Design',
   aero: 'Aero',
   flight: 'Flight',
-  recovery: 'Recovery',
   verify: 'Verify',
   build: 'Build',
 };
@@ -61,7 +58,7 @@ describe('Console stages render', () => {
       const { container } = render(<Workstation />);
       expect(container.firstElementChild).not.toBeNull();
       // The rail, the parts tree and the status bar are always present.
-      expect(screen.getByRole('navigation', { name: 'Pipeline stages' })).toBeTruthy();
+      expect(screen.getByRole('navigation', { name: 'Workspaces' })).toBeTruthy();
       expect(container.textContent ?? '').toContain(STAGE_LABEL[stage]);
       // Every stage carries the beta label with its accuracy statement and a way to read more.
       const notice = container.querySelector('[data-beta-notice]');

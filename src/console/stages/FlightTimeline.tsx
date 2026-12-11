@@ -1,23 +1,27 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, FileImage, Pause, Play } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { FileCode, FileSpreadsheet, ImageDown, Pause, Play, RotateCcw } from 'lucide-react';
+import { InfoPopover } from '../kit/InfoPopover';
 import { useSessionStore } from '../../state/session';
 import type { FlightEvent, FlightRun } from '../data/contract';
 import { burnWindowsOf, displayFlightEvents } from '../data/adapter';
 import { useWS } from '../store';
 import { Viewport } from '../viewport/Viewport';
 import { canopyAt } from '../viewport/canopy';
-import { EventStrip, TimeStack, type Pane } from '../kit/Charts';
+import { EventStrip, TimeStack, paneValueAt, type Pane, type TimeDomain } from '../kit/Charts';
 import { ValueUnit } from '../kit/Value';
 import { C } from '../kit/theme';
 import { show } from '../kit/units';
 import { Checkbox, Range } from '../kit/Controls';
 import { saveProjectTo } from '../../io/files';
 import {
+  STABILITY_REF_CAL,
   STANDARD_GRAVITY,
   flightCsvFilename,
+  flightPngFilename,
   flightSvgFilename,
   formatFlightCsv,
   formatFlightSvg,
+  stabilityMarginSeries,
   type ExportChannelId,
 } from './flightExport';
 
@@ -137,6 +141,93 @@ export function FlightPose({ run }: { run: FlightRun }) {
 
 const DESCENT_EVENT_KINDS = new Set<FlightEvent['kind']>(['apogee_drogue', 'main', 'touchdown']);
 
+/** Raster scale for the PNG export (920 px wide SVG → 2760 px). */
+const PNG_SCALE = 3;
+
+/**
+ * Rasterizes a standalone SVG string to PNG bytes on a white background. The
+ * SVG is loaded through a `blob:` object URL (allowed by the app's
+ * `img-src 'self' data: blob:` CSP in both the web build and Tauri).
+ */
+export async function rasterizeSvgToPng(svg: string, scale = PNG_SCALE): Promise<Uint8Array> {
+  const m = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg);
+  const w = m ? Number(m[1]) : 920;
+  const h = m ? Number(m[2]) : 600;
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+  try {
+    const img = new Image();
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('Could not render the flight chart for PNG export.'));
+      img.src = url;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(w * scale);
+    canvas.height = Math.round(h * scale);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('PNG export needs a 2D canvas, which this browser did not provide.');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encoding failed.'))), 'image/png');
+    });
+    return new Uint8Array(await blob.arrayBuffer());
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function Chip({ on, onToggle, channel, children, title }: { on: boolean; onToggle: () => void; channel: string; children: ReactNode; title?: string }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      data-channel-toggle={channel}
+      onClick={onToggle}
+      title={title}
+      className="inline-flex h-[22px] items-center rounded-[5px] px-2 text-[11px] leading-none whitespace-nowrap transition-colors"
+      style={{
+        border: `1px solid ${on ? `color-mix(in srgb, ${C.accent} 55%, transparent)` : C.line}`,
+        background: on ? `color-mix(in srgb, ${C.accent} 9%, transparent)` : 'transparent',
+        color: on ? C.fg : C.muted,
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+function ExportButton({ label, ariaLabel, title, icon, onClick, busy = false, primary = false, dataAttr }: {
+  label: string; ariaLabel: string; title: string; icon: ReactNode; onClick: () => void; busy?: boolean; primary?: boolean; dataAttr?: Record<string, string>;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      aria-label={ariaLabel}
+      title={title}
+      {...dataAttr}
+      className="inline-flex h-[24px] items-center gap-1 rounded-[5px] px-2 text-[11px] font-medium leading-none whitespace-nowrap transition-colors hover:bg-[var(--c-hover)] disabled:opacity-50"
+      style={primary
+        ? {
+            border: `1px solid color-mix(in srgb, ${C.accent} 42%, transparent)`,
+            background: `color-mix(in srgb, ${C.accent} 10%, ${C.sunken})`,
+            color: C.fg,
+          }
+        : {
+            border: `1px solid ${C.line}`,
+            background: C.sunken,
+            color: C.muted,
+          }}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+}
+
 export function FlightTimeline({ run, descent = false }: { run: FlightRun; descent?: boolean }) {
   const cursor = useSessionStore((s) => s.scrubT);
   const units = useSessionStore((s) => s.units);
@@ -149,7 +240,13 @@ export function FlightTimeline({ run, descent = false }: { run: FlightRun; desce
   const [showQ, setShowQ] = useState(true);
   const [showAoa, setShowAoa] = useState(true);
   const [showBooster, setShowBooster] = useState(true);
+  const [showStability, setShowStability] = useState(true);
+  const [zoom, setZoom] = useState<TimeDomain | null>(null);
+  const [pngBusy, setPngBusy] = useState(false);
   const [exportStatus, setExportStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+
+  // A different run (or view) starts unzoomed.
+  useEffect(() => { setZoom(null); }, [run, descent]);
 
   const t = run.series.t;
   const channels = run.series.channels;
@@ -157,6 +254,8 @@ export function FlightTimeline({ run, descent = false }: { run: FlightRun; desce
   const hasAccel = !descent && (channels.accel?.value.length ?? 0) === t.length && t.length > 0;
   const hasQ = !descent && (channels.q?.value.length ?? 0) === t.length && t.length > 0;
   const hasAoa = !descent && (channels.aoa?.value.length ?? 0) === t.length && t.length > 0;
+  const stability = useMemo(() => (descent ? null : stabilityMarginSeries(run)), [descent, run]);
+  const hasStability = stability !== null;
 
   const activeChannelIds = useMemo<ExportChannelId[]>(() => [
     'altitude',
@@ -165,7 +264,8 @@ export function FlightTimeline({ run, descent = false }: { run: FlightRun; desce
     ...(hasAccel && showAccel ? (['accel'] as const) : []),
     ...(hasQ && showQ ? (['q'] as const) : []),
     ...(hasAoa && showAoa ? (['aoa'] as const) : []),
-  ], [descent, hasAccel, showAccel, hasQ, showQ, hasAoa, showAoa]);
+    ...(hasStability && showStability ? (['stability'] as const) : []),
+  ], [descent, hasAccel, showAccel, hasQ, showQ, hasAoa, showAoa, hasStability, showStability]);
 
   const displayEvents = useMemo(() => displayFlightEvents(run.events), [run.events]);
   const visibleEvents = useMemo(
@@ -206,15 +306,31 @@ export function FlightTimeline({ run, descent = false }: { run: FlightRun; desce
       if (hasAoa && showAoa) {
         out.push({ id: 'aoa', label: 'AoA', kind: 'angle', values: channels.aoa.value, color: C.s3 });
       }
+      if (stability && showStability) {
+        out.push({
+          id: 'stability',
+          label: 'Stability Margin(t)',
+          kind: 'cal',
+          digits: 2,
+          t: stability.t,
+          values: stability.values,
+          color: C.s3,
+          refLines: [
+            { value: STABILITY_REF_CAL.min, label: '1.0 cal min', color: C.bad },
+            { value: STABILITY_REF_CAL.target, label: '1.5 cal', color: C.dim },
+          ],
+        });
+      }
     }
     return out;
-  }, [channels, descent, hasAccel, showAccel, hasQ, showQ, hasAoa, showAoa, hasBooster, showBooster, run.boosterTrajectory]);
+  }, [channels, descent, hasAccel, showAccel, hasQ, showQ, hasAoa, showAoa, hasBooster, showBooster, run.boosterTrajectory, stability, showStability]);
 
   if (t.length === 0) return <p role="status" className="p-4">This run carries no display samples; rerun in the native app.</p>;
   const end = t[t.length - 1];
   const activeT = hoverT ?? cursor;
   const sampleIdx = activeT === null ? null : nearestSample(t, activeT);
   const pressUnit = show(1, 'press', units).unit;
+  const includeBooster = !descent && hasBooster && showBooster;
 
   const exportCsv = async () => {
     setExportStatus(null);
@@ -234,13 +350,7 @@ export function FlightTimeline({ run, descent = false }: { run: FlightRun; desce
     setExportStatus(null);
     try {
       const name = flightSvgFilename(vehicleName, run.runNumber);
-      const svg = formatFlightSvg(run, {
-        units,
-        channels: activeChannelIds,
-        theme,
-        vehicleName,
-        includeBooster: !descent && hasBooster && showBooster,
-      });
+      const svg = formatFlightSvg(run, { units, channels: activeChannelIds, theme, vehicleName, includeBooster, domain: zoom });
       const res = await saveProjectTo(name, svg, 'image/svg+xml');
       if (res.via !== 'cancelled') {
         setExportStatus({ kind: 'ok', text: `Exported flight chart to ${res.name ?? name}.` });
@@ -250,90 +360,72 @@ export function FlightTimeline({ run, descent = false }: { run: FlightRun; desce
     }
   };
 
-  const channelBtnStyle = (active: boolean) => ({
-    border: `1px solid ${active ? C.accent : C.line}`,
-    background: active ? `color-mix(in srgb, ${C.accent} 12%, ${C.panel})` : C.sunken,
-    color: active ? C.fg : C.muted,
-  });
+  const exportPng = async () => {
+    setExportStatus(null);
+    setPngBusy(true);
+    try {
+      const name = flightPngFilename(vehicleName, run.runNumber);
+      const svg = formatFlightSvg(run, { units, channels: activeChannelIds, theme: 'light', background: '#FFFFFF', vehicleName, includeBooster, domain: zoom });
+      const png = await rasterizeSvgToPng(svg, PNG_SCALE);
+      const res = await saveProjectTo(name, png, 'image/png', { enforceExt: 'png' });
+      if (res.via !== 'cancelled') {
+        setExportStatus({ kind: 'ok', text: `Exported ${PNG_SCALE}× PNG to ${res.name ?? name}.` });
+      }
+    } catch (err) {
+      setExportStatus({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setPngBusy(false);
+    }
+  };
 
   return (
-    <div className="p-2 space-y-1">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1">
+    <div className="space-y-1.5 p-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 pt-0.5">
         {!descent ? (
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Telemetry channels">
-            <span className="text-[10.5px] tracking-wide uppercase" style={{ color: C.dim }}>Channels</span>
-            {hasAccel && (
-              <button
-                type="button"
-                aria-pressed={showAccel}
-                data-channel-toggle="accel"
-                onClick={() => setShowAccel((v) => !v)}
-                className="rounded px-2 py-0.5 text-[11px] font-medium hover:bg-white/5"
-                style={channelBtnStyle(showAccel)}
-              >
-                Accel (G)
-              </button>
+          <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Telemetry channels">
+            {hasAccel && <Chip channel="accel" on={showAccel} onToggle={() => setShowAccel((v) => !v)}>Accel (G)</Chip>}
+            {hasQ && <Chip channel="q" on={showQ} onToggle={() => setShowQ((v) => !v)}>Dynamic pressure ({pressUnit})</Chip>}
+            {hasAoa && <Chip channel="aoa" on={showAoa} onToggle={() => setShowAoa((v) => !v)}>AoA (°)</Chip>}
+            {hasStability && (
+              <Chip channel="stability" on={showStability} onToggle={() => setShowStability((v) => !v)} title="Static margin from the recorded moment-arm history (normal-force arm, calibers)">
+                Stability margin
+              </Chip>
             )}
-            {hasQ && (
-              <button
-                type="button"
-                aria-pressed={showQ}
-                data-channel-toggle="q"
-                onClick={() => setShowQ((v) => !v)}
-                className="rounded px-2 py-0.5 text-[11px] font-medium hover:bg-white/5"
-                style={channelBtnStyle(showQ)}
-              >
-                Dynamic pressure ({pressUnit})
-              </button>
-            )}
-            {hasAoa && (
-              <button
-                type="button"
-                aria-pressed={showAoa}
-                data-channel-toggle="aoa"
-                onClick={() => setShowAoa((v) => !v)}
-                className="rounded px-2 py-0.5 text-[11px] font-medium hover:bg-white/5"
-                style={channelBtnStyle(showAoa)}
-              >
-                AoA (°)
-              </button>
-            )}
-            {hasBooster && (
-              <button
-                type="button"
-                aria-pressed={showBooster}
-                data-channel-toggle="booster"
-                onClick={() => setShowBooster((v) => !v)}
-                className="rounded px-2 py-0.5 text-[11px] font-medium hover:bg-white/5"
-                style={channelBtnStyle(showBooster)}
-              >
-                Booster altitude
-              </button>
-            )}
+            {hasBooster && <Chip channel="booster" on={showBooster} onToggle={() => setShowBooster((v) => !v)}>Booster altitude</Chip>}
           </div>
         ) : <span />}
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => void exportCsv()}
-            className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium hover:bg-white/5"
-            style={{ border: `1px solid ${C.line}`, background: C.sunken, color: C.fg }}
-            title="Export sampled flight telemetry as CSV (PDR/DTEG-ready)"
-          >
-            <Download size={11} aria-hidden="true" />
-            Export flight CSV
-          </button>
-          <button
-            type="button"
-            onClick={() => void exportSvg()}
-            className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium hover:bg-white/5"
-            style={{ border: `1px solid ${C.line}`, background: C.sunken, color: C.fg }}
-            title="Export stacked telemetry plots as a standalone vector SVG"
-          >
-            <FileImage size={11} aria-hidden="true" />
-            Export flight SVG
-          </button>
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Export flight chart">
+          {zoom && (
+            <button
+              type="button"
+              data-reset-zoom=""
+              onClick={() => setZoom(null)}
+              className="inline-flex h-[24px] items-center gap-1 rounded-[5px] px-2 font-geist-mono text-[10.5px] leading-none whitespace-nowrap transition-colors hover:bg-[var(--c-hover)]"
+              style={{
+                border: `1px solid color-mix(in srgb, ${C.accent} 45%, transparent)`,
+                background: `color-mix(in srgb, ${C.accent} 10%, ${C.sunken})`,
+                color: C.accent,
+              }}
+              title="Reset time-axis zoom (or double-click / Esc)"
+            >
+              <span>T+{zoom[0].toFixed(1)}–{zoom[1].toFixed(1)} s</span>
+              <RotateCcw size={10} aria-hidden="true" />
+              <span>Reset zoom</span>
+            </button>
+          )}
+          <ExportButton
+            primary
+            label="Export PNG"
+            ariaLabel="Export flight PNG"
+            dataAttr={{ 'data-export-png': '' }}
+            title={`Export the stacked telemetry plots (active channels, current zoom) as a ${PNG_SCALE}× white-background PNG for PDR / FRR / IREC reports`}
+            icon={<ImageDown size={12} aria-hidden="true" color={C.accent} />}
+            onClick={() => void exportPng()}
+            busy={pngBusy}
+          />
+          <ExportButton label="SVG" ariaLabel="Export flight SVG" title="Export the stacked telemetry plots (active channels, current zoom) as a standalone vector SVG" icon={<FileCode size={12} aria-hidden="true" />} onClick={() => void exportSvg()} />
+          <ExportButton label="CSV" ariaLabel="Export flight CSV" title="Export sampled flight telemetry as CSV (PDR/DTEG-ready)" icon={<FileSpreadsheet size={12} aria-hidden="true" />} onClick={() => void exportCsv()} />
         </div>
       </div>
 
@@ -349,29 +441,37 @@ export function FlightTimeline({ run, descent = false }: { run: FlightRun; desce
 
       <div
         data-flight-readout="true"
-        className="mx-3 flex flex-wrap items-center gap-x-4 gap-y-0.5 rounded px-2.5 py-1 font-geist-mono tnum text-[11px]"
+        className="mx-3 flex items-center gap-3 rounded-[5px] px-2.5 py-1 font-geist-mono tnum text-[11px]"
         style={{ background: C.sunken, border: `1px solid ${C.line}`, color: sampleIdx !== null ? C.fg : C.dim }}
       >
-        {sampleIdx !== null ? (
-          <>
-            <span style={{ color: C.accent }}>t = {t[sampleIdx].toFixed(2)} s</span>
-            {panes.map((p) => {
-              const formatted = show(p.values[sampleIdx], p.kind, units, p.digits);
-              return (
-                <span key={p.id} className="inline-flex items-center gap-1">
-                  <span style={{ color: C.muted }}>{p.label}</span>
-                  <span>{formatted.text}</span>
-                  {formatted.unit && <span style={{ color: C.dim }}>{formatted.unit}</span>}
-                </span>
-              );
-            })}
-          </>
-        ) : (
-          <span>Hover or click any chart to inspect synchronized telemetry · {t.length} samples (0–{end.toFixed(1)} s)</span>
-        )}
+        <div className="thin-scroll flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-0.5">
+          {sampleIdx !== null ? (
+            <>
+              <span style={{ color: C.accent }}>t = {t[sampleIdx].toFixed(2)} s</span>
+              {panes.map((p) => {
+                const formatted = show(paneValueAt(p, t, sampleIdx), p.kind, units, p.digits);
+                return (
+                  <span key={p.id} className="inline-flex items-center gap-1">
+                    <span style={{ color: C.muted }}>{p.label}</span>
+                    <span>{formatted.text}</span>
+                    {formatted.unit && <span style={{ color: C.dim }}>{formatted.unit}</span>}
+                  </span>
+                );
+              })}
+            </>
+          ) : (
+            <span>Drag horizontally to zoom · click or arrow keys to scrub · double-click or Esc to reset · {t.length} samples (0–{end.toFixed(1)} s)</span>
+          )}
+        </div>
+        <span className="shrink-0">
+          <InfoPopover label="Telemetry sampling and stability margin notes" title="Telemetry & Stability Margin(t)" side="left">
+            <p>Bounded native 6-DOF display samples. Max-Q is the sampled dynamic-pressure peak; drag horizontally to zoom any phase (boost, transonic, coast, deployment), Shift-drag or click to scrub, double-click or Esc to reset.</p>
+            <p><strong>Stability Margin(t)</strong> plots the recorded powered-burn moment arm (CP − CG) / D with live propellant depletion against the 1.0 cal floor and 1.5 cal target.</p>
+          </InfoPopover>
+        </span>
       </div>
 
-      <EventStrip events={visibleEvents} tMax={end} cursor={cursor} onPick={(nextT) => set({ scrubT: nextT })} onHoverEvent={setHoverEvent} />
+      <EventStrip events={visibleEvents} tMax={end} cursor={cursor} onPick={(nextT) => { if (zoom && (nextT < zoom[0] || nextT > zoom[1])) setZoom(null); set({ scrubT: nextT }); }} onHoverEvent={setHoverEvent} />
       <TimeStack
         t={t}
         panes={panes}
@@ -381,10 +481,12 @@ export function FlightTimeline({ run, descent = false }: { run: FlightRun; desce
         onHover={setHoverT}
         highlightEvent={hoverEvent}
         tMax={end}
-        paneHeight={64}
+        paneHeight={74}
         highlights={burnWindows}
+        zoomable
+        domain={zoom}
+        onDomainChange={setZoom}
       />
-      <p className="px-3 text-[11px]" style={{ color: C.dim }}>Bounded native display samples. Max-Q is the sampled dynamic-pressure peak. Click, drag or use arrow keys to scrub.</p>
     </div>
   );
 }

@@ -5,7 +5,9 @@ import { C } from '../kit/theme';
 import { useFreshness } from '../hooks';
 import { FreshnessBadge } from '../kit/Status';
 import { WhyStale } from '../shell/Shell';
-import { useCommittedRun, type StageId } from '../store';
+import { useCommittedRun, type StageRef } from '../store';
+import { takePendingDockTab, clearPendingDockTab } from '../../state/session';
+import { InfoPopover } from '../kit/InfoPopover';
 import { useProjectStore } from '../../state/project';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { DragCalibrationChip } from '../evidence/CalibrationChip';
@@ -26,16 +28,8 @@ export function storedDockHeight(storageKey: string): number | null {
   } catch { return null; }
 }
 
-/** Pending dock-tab selection requested before a stage mounts (e.g. from Command Palette). */
-let pendingDockTab: { storageKey: string; tabId: string } | null = null;
-
-/** Switch a stage's dock to a specific tab (works whether the stage is already mounted or about to mount). */
-export function requestDockTab(storageKey: string, tabId: string): void {
-  pendingDockTab = { storageKey, tabId };
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('ws:dock-tab', { detail: { storageKey, tabId } }));
-  }
-}
+/** Switch a workspace's dock to a tab (works whether it is already mounted or about to mount). */
+export { requestDockTab } from '../../state/session';
 
 /**
  * Center column: a main area over a resizable tabbed dock.
@@ -50,13 +44,16 @@ export function requestDockTab(storageKey: string, tabId: string): void {
  * except the main area's 160 px minimum, for reading a Trade study or a Monte
  * Carlo setup whole. Expand is a view state: it never changes the stored height.
  */
-export function WithDock({ main, tabs, initial = 260, storageKey, hideMain = false, tabBarRight }: {
+export function WithDock({ main, tabs, initial = 260, storageKey, hideMain = false, tabBarRight, tabBarLeft, onTabChange }: {
   main: ReactNode;
   tabs: { id: string; label: ReactNode; body: ReactNode }[];
   initial?: DockDefault;
   storageKey: string;
   hideMain?: boolean;
   tabBarRight?: ReactNode;
+  /** Quiet content before the tabs (a workspace's dock title). */
+  tabBarLeft?: ReactNode;
+  onTabChange?: (id: string) => void;
 }) {
   const root = useRef<HTMLDivElement | null>(null);
   const [stored, setStored] = useState<number | null>(() => storedDockHeight(storageKey));
@@ -78,25 +75,20 @@ export function WithDock({ main, tabs, initial = 260, storageKey, hideMain = fal
     observer.observe(el);
     return () => observer.disconnect();
   }, [initial, stored]);
-  const [tab, setTab] = useState(() => {
-    if (pendingDockTab?.storageKey === storageKey && tabs.some((t) => t.id === pendingDockTab!.tabId)) {
-      const id = pendingDockTab.tabId;
-      pendingDockTab = null;
-      return id;
-    }
-    return tabs[0]?.id;
-  });
+  const [tab, setTabState] = useState(() => takePendingDockTab(storageKey, tabs.map((t) => t.id)) ?? tabs[0]?.id);
+  const setTab = (id: string) => { setTabState(id); onTabChange?.(id); };
+  useEffect(() => { if (tab !== undefined) onTabChange?.(tab); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const onTabRequest = (event: Event) => {
       const detail = (event as CustomEvent<{ storageKey?: string; tabId?: string }>).detail;
       if (detail?.storageKey === storageKey && detail.tabId && tabs.some((t) => t.id === detail.tabId)) {
-        pendingDockTab = null;
+        clearPendingDockTab();
         setTab(detail.tabId);
       }
     };
     window.addEventListener('ws:dock-tab', onTabRequest);
     return () => window.removeEventListener('ws:dock-tab', onTabRequest);
-  }, [storageKey, tabs]);
+  }, [storageKey, tabs]); // eslint-disable-line react-hooks/exhaustive-deps
   const [expanded, setExpanded] = useState(false);
   const list = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -173,11 +165,12 @@ export function WithDock({ main, tabs, initial = 260, storageKey, hideMain = fal
         className={hideMain ? 'flex min-h-0 flex-1 flex-col' : 'flex shrink-0 flex-col'}
         style={hideMain ? { background: C.panel } : { height: expanded ? '100%' : h, maxHeight: 'calc(100% - 166px)', minHeight: 120, background: C.panel }}
       >
-        <div className="flex shrink-0 items-center" style={{ borderBottom: `1px solid ${C.line}` }}>
-          <Tabs.List ref={list} className="thin-scroll flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden px-2">
+        <div className="flex h-9 shrink-0 items-center" style={{ borderBottom: `1px solid ${C.line}` }}>
+          {tabBarLeft}
+          <Tabs.List ref={list} className="thin-scroll flex h-full min-w-0 flex-1 items-stretch gap-0.5 overflow-x-auto overflow-y-hidden px-2">
             {tabs.map((t) => (
-              <Tabs.Trigger key={t.id} value={t.id} className="relative shrink-0 px-2.5 py-2 text-[12px] whitespace-nowrap hover:bg-[var(--c-hover)]" style={{ color: tab === t.id ? C.fg : C.muted }}>
-                {t.label}{tab === t.id && <span className="absolute right-2 bottom-0 left-2 h-[2px] rounded-full" style={{ background: C.accent }} />}
+              <Tabs.Trigger key={t.id} value={t.id} data-dock-tab={t.id} className="relative shrink-0 rounded-t px-3 text-[12px] whitespace-nowrap transition-colors hover:text-[var(--c-fg)]" style={{ color: tab === t.id ? C.fg : C.dim, fontWeight: tab === t.id ? 500 : 400 }}>
+                {t.label}{tab === t.id && <span className="absolute right-2.5 bottom-0 left-2.5 h-[2px] rounded-full" style={{ background: C.accent }} />}
               </Tabs.Trigger>
             ))}
           </Tabs.List>
@@ -195,8 +188,15 @@ export function WithDock({ main, tabs, initial = 260, storageKey, hideMain = fal
   );
 }
 
-/** Stage title row with freshness badge; clicking a stale badge opens the dependency view. */
-export function StageHeader({ stage, title, sub, right, inlineSub = false, fill }: { stage: StageId; title: string; sub?: ReactNode; right?: ReactNode; inlineSub?: boolean; /** Takes the rest of the header row and truncates, never wrapping to a new row. */ fill?: ReactNode }) {
+/** Workspace title row with freshness badge; clicking a stale badge opens the dependency view. */
+export function StageHeader({ stage, title, sub, right, inlineSub = false, fill, info, infoTitle }: {
+  stage: StageRef; title: string; sub?: ReactNode; right?: ReactNode; inlineSub?: boolean;
+  /** Takes the rest of the header row and truncates, never wrapping to a new row. */
+  fill?: ReactNode;
+  /** Methodology prose, behind a `?` beside the title. */
+  info?: ReactNode;
+  infoTitle?: string;
+}) {
   const { state, reasons } = useFreshness(stage);
   // Stages that show flight results say when the stored run was computed with a drag calibration.
   const candidateSelected = useProjectStore((state) => isCandidateFlightModel(resolveFlightModel(state.project.flightModel)));
@@ -205,16 +205,59 @@ export function StageHeader({ stage, title, sub, right, inlineSub = false, fill 
   const showsFlight = stage === 'flight' || stage === 'recovery' || stage === 'verify' || stage === 'build';
   const badge = <FreshnessBadge state={state} detail={state === 'stale' ? `${reasons.length} input${reasons.length > 1 ? 's' : ''} changed` : undefined} onClick={state === 'stale' ? () => undefined : undefined} />;
   return (
-    <div data-stage-header tabIndex={-1} className="flex min-h-[42px] shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-1.5 outline-none" style={{ borderBottom: `1px solid ${C.line}`, background: C.panel }}>
-      <span className="text-[13.5px] font-medium">{title}</span>
+    <div data-stage-header tabIndex={-1} className="flex min-h-[44px] shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-1.5 outline-none" style={{ borderBottom: `1px solid ${C.line}`, background: C.panel }}>
+      <span className="flex items-center gap-1.5">
+        <span className="text-[14px] font-semibold tracking-[-0.01em]">{title}</span>
+        {info && <InfoPopover title={infoTitle ?? `About ${title}`}>{info}</InfoPopover>}
+      </span>
       {state === 'stale' ? <WhyStale trigger={<span>{badge}</span>} /> : badge}
-      {sub && <span className={inlineSub ? "min-w-0 text-[12px] leading-snug" : "w-full order-last min-w-0 text-[12px] leading-snug 2xl:order-none 2xl:w-auto 2xl:truncate"} style={{ color: C.muted }}>{sub}</span>}
+      {sub && <span className={inlineSub ? "min-w-0 text-[12px] leading-snug" : "min-w-0 truncate text-[12px] leading-snug"} style={{ color: C.dim }}>{sub}</span>}
       {fill && (
         <div className={state === 'stale' ? 'order-last w-full min-w-0 pt-0.5' : 'min-w-[260px] flex-1 basis-[260px] overflow-hidden'}>
           {fill}
         </div>
       )}
       <span className="ml-auto flex shrink-0 items-center gap-2">{showsFlight && calibration && <DragCalibrationChip calibration={calibration} />}{right}</span>
+    </div>
+  );
+}
+
+/** One card: the shared container (hairline border, paper shadow in Launch-Field). */
+export function Card({ title, info, infoTitle, right, children, className, bodyClassName, ...rest }: {
+  title?: ReactNode; info?: ReactNode; infoTitle?: string; right?: ReactNode; children: ReactNode; className?: string; bodyClassName?: string;
+} & Omit<React.HTMLAttributes<HTMLDivElement>, 'title'>) {
+  return (
+    <section {...rest} className={`ws-card ${className ?? ''}`}>
+      {(title || right) && (
+        <header className="flex min-h-[36px] items-center gap-2 px-3.5 pt-2.5 pb-1.5">
+          {title && <span className="ws-eyebrow">{title}</span>}
+          {info && <InfoPopover title={infoTitle ?? (typeof title === 'string' ? title : undefined)}>{info}</InfoPopover>}
+          {right && <span className="ml-auto flex items-center gap-2">{right}</span>}
+        </header>
+      )}
+      <div className={bodyClassName ?? 'px-3.5 pb-3.5'}>{children}</div>
+    </section>
+  );
+}
+
+/** One instrument readout in a workspace KPI strip: eyebrow label, a large tabular value, one quiet line under it. */
+export function Kpi({ label, children, sub, info, tone, ...rest }: {
+  label: ReactNode; children: ReactNode; sub?: ReactNode; info?: ReactNode; tone?: string;
+} & Omit<React.HTMLAttributes<HTMLDivElement>, 'children'>) {
+  return (
+    <div {...rest} className="min-w-0 px-4 py-2.5" data-kpi>
+      <div className="ws-eyebrow flex items-center gap-1.5 whitespace-nowrap">{label}{info && <InfoPopover title={typeof label === 'string' ? label : undefined}>{info}</InfoPopover>}</div>
+      <div className="mt-1 truncate font-geist-mono text-[19px] leading-none font-medium tracking-[-0.01em] tnum" style={{ color: tone ?? C.fg }}>{children}</div>
+      {sub && <div className="mt-1 truncate text-[11px]" style={{ color: C.dim }}>{sub}</div>}
+    </div>
+  );
+}
+
+/** The KPI strip: hairline-divided readouts under a workspace header. */
+export function KpiStrip({ children, ...rest }: { children: ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div {...rest} className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(150px,1fr))] divide-x divide-[var(--c-line)]" data-kpi-strip style={{ borderBottom: `1px solid ${C.line}`, background: C.panel }}>
+      {children}
     </div>
   );
 }
