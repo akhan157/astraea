@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import type { RocketVehicle } from '../../core/types';
 import type { MotorSpec } from '../../propulsion/motorDatabase';
 import type { AeroModelSelection } from '../../application/aeroModel';
-import { attitudeToThree, VehicleModel } from './Vehicle3D';
+import { attitudeToThree, motorAftStation, VehicleModel } from './Vehicle3D';
 import { useLayoutSnapshot, type LayoutSnapshot, type Look } from './layout';
 import { vehicleBounds, type Bounds } from './appearance';
 import {
@@ -19,9 +19,10 @@ import {
 } from './framing';
 import { viewcubeRect } from './overlays';
 import { ensureViewportRenderer, releaseViewportRenderer } from './viewportRenderer';
-import { PALETTE } from '../kit/theme';
-import { useSessionStore, type ThemeMode } from '../../state/session';
-import { CANOPY_LINES, canopyGeometry, canopyPoints, type CanopyGeometry, type OpenCanopy } from './canopy';
+import { useSessionStore } from '../../state/session';
+import { canopyAnimationProfile, canopyGeometry, canopyPoints, type CanopyAnimationState, type OpenCanopy } from './canopy';
+import { CanopyModel, ExhaustPlume } from './FlightEffects';
+import type { PlumeState } from '../stages/flightPlayback';
 import {
   deviceDpr,
   FULL_CUBE,
@@ -161,6 +162,33 @@ function CameraFit({ preset, nonce, fitNonce, vehicleKey, bounds, points, extra,
   const liveDir = useRef<THREE.Vector3 | null>(null);
   const orbitVersion = useRef(0);
   const orbitTurned = useRef(0);
+  const cameraEase = useRef<{
+    fromPos: THREE.Vector3;
+    toPos: THREE.Vector3;
+    fromTarget: THREE.Vector3;
+    toTarget: THREE.Vector3;
+    startMs: number;
+    durationMs: number;
+  } | null>(null);
+
+  useFrame(() => {
+    const active = cameraEase.current;
+    if (!active) return;
+    const elapsed = performance.now() - active.startMs;
+    const p = Math.min(1, Math.max(0, elapsed / active.durationMs));
+    const k = 1 - Math.pow(1 - p, 3);
+    camera.position.lerpVectors(active.fromPos, active.toPos, k);
+    controls?.target.lerpVectors(active.fromTarget, active.toTarget, k);
+    writing.current = true;
+    controls?.update();
+    writing.current = false;
+    camera.updateMatrixWorld();
+    if (p >= 1) {
+      cameraEase.current = null;
+    } else {
+      invalidate();
+    }
+  });
 
   useEffect(() => {
     const el = probe.current;
@@ -175,6 +203,7 @@ function CameraFit({ preset, nonce, fitNonce, vehicleKey, bounds, points, extra,
       const previous = liveDir.current;
       liveDir.current = direction;
       if (writing.current) return;
+      cameraEase.current = null;
       if (previous) {
         const degrees = THREE.MathUtils.radToDeg(direction.angleTo(previous));
         if (degrees > ORBIT_TURN_EPSILON) {
@@ -343,14 +372,30 @@ function CameraFit({ preset, nonce, fitNonce, vehicleKey, bounds, points, extra,
     }
 
     target.add(shift);
-    camera.position.copy(target).addScaledVector(direction, distance);
-    camera.up.set(...upFor(direction));
-    controls?.target.copy(target);
-    writing.current = true;
-    controls?.update();
-    writing.current = false;
-    camera.updateMatrixWorld();
-    invalidate();
+    const desiredPos = target.clone().addScaledVector(direction, distance);
+    const shouldEase = upright && reason === 'edit' && camera.position.distanceTo(desiredPos) > 1e-3;
+    if (shouldEase) {
+      cameraEase.current = {
+        fromPos: camera.position.clone(),
+        toPos: desiredPos,
+        fromTarget: (controls?.target ?? base).clone(),
+        toTarget: target.clone(),
+        startMs: performance.now(),
+        durationMs: 280,
+      };
+      camera.up.set(...upFor(direction));
+      invalidate();
+    } else {
+      cameraEase.current = null;
+      camera.position.copy(desiredPos);
+      camera.up.set(...upFor(direction));
+      controls?.target.copy(target);
+      writing.current = true;
+      controls?.update();
+      writing.current = false;
+      camera.updateMatrixWorld();
+      invalidate();
+    }
     lastKey.current = key;
     lastFitNonce.current = fitNonce;
     lastContext.current = { width: size.width, height: size.height, overlays, chromeReady, reserveGizmo, controls };
@@ -428,30 +473,16 @@ function RocketFrameProbe({ frame, points, attitude, probe }: {
   return null;
 }
 
-function CanopyModel({ geometry, theme }: { geometry: CanopyGeometry; theme: ThemeMode }) {
-  const hex = PALETTE[theme];
-  const lines = useMemo(() => {
-    const array = new Float32Array(CANOPY_LINES * 6);
-    for (let i = 0; i < CANOPY_LINES; i++) {
-      const a = (i / CANOPY_LINES) * Math.PI * 2;
-      array.set([0, 0, 0, Math.cos(a) * geometry.radius, geometry.rimY, Math.sin(a) * geometry.radius], i * 6);
-    }
-    return array;
-  }, [geometry.radius, geometry.rimY]);
-  return (
-    <group>
-      <mesh position={[0, geometry.rimY, 0]}>
-        <sphereGeometry args={[geometry.radius, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
-        <meshStandardMaterial color={hex.s3} side={THREE.DoubleSide} roughness={0.8} metalness={0} transparent opacity={0.9} />
-      </mesh>
-      <lineSegments>
-        <bufferGeometry key={`${geometry.radius}|${geometry.rimY}`}>
-          <bufferAttribute attach="attributes-position" args={[lines, 3]} />
-        </bufferGeometry>
-        <lineBasicMaterial color={hex.muted} />
-      </lineSegments>
-    </group>
-  );
+function toCanopyState(canopy: OpenCanopy | CanopyAnimationState | null): CanopyAnimationState | null {
+  if (canopy === null) return null;
+  if ('phase' in canopy) return canopy;
+  return {
+    ...canopy,
+    deployedAtS: 0,
+    elapsedS: 10,
+    ...canopyAnimationProfile(10, canopy.role),
+    previousDrogue: null,
+  };
 }
 
 function GhostVehicleModel({ vehicle, aeroModel, look }: { vehicle: RocketVehicle; aeroModel?: AeroModelSelection; look: Look }) {
@@ -470,7 +501,8 @@ export interface ViewportSceneProps {
   shownCg?: number;
   shownCp?: number;
   attitude?: { w: number; x: number; y: number; z: number } | null;
-  canopy: OpenCanopy | null;
+  canopy: OpenCanopy | CanopyAnimationState | null;
+  plume?: PlumeState | null;
   showGhost: boolean;
   ghostOpacity?: number;
   preset: ViewPreset;
@@ -489,7 +521,7 @@ export interface ViewportSceneProps {
 }
 
 export default function ViewportScene({
-  snapshot, aeroModel, ghostAeroModel, motor, ghost, look, shownCg, shownCp, attitude, canopy,
+  snapshot, aeroModel, ghostAeroModel, motor, ghost, look, shownCg, shownCp, attitude, canopy, plume = null,
   showGhost, ghostOpacity, preset, nonce, fitNonce, cubeSize, epoch, cssArea, chrome, shell,
   onPick, onHover, onContext, onRegisterRecover, onRendererUnavailable,
 }: ViewportSceneProps) {
@@ -515,12 +547,20 @@ export default function ViewportScene({
   const bounds = snapshot === null ? { halfLength: 0.5, radius: 0.1 } : vehicleBounds(snapshot.vehicle, snapshot.layout);
   const upright = attitude !== undefined && attitude !== null;
   const points = useMemo(() => (snapshot === null ? [] : silhouettePoints(snapshot.vehicle, snapshot.layout, upright)), [snapshot, upright]);
-  const canopyDiameter = upright && canopy ? canopy.diameterM : null;
+  const canopyState = upright ? toCanopyState(canopy) : null;
+  const canopyDiameter = canopyState ? canopyState.diameterM : null;
+  const envRadius = envelopeRadius(bounds.halfLength, bounds.radius);
   const canopyGeom = useMemo(
-    () => (canopyDiameter === null ? null : canopyGeometry(canopyDiameter, envelopeRadius(bounds.halfLength, bounds.radius))),
-    [canopyDiameter, bounds.halfLength, bounds.radius],
+    () => (canopyDiameter === null ? null : canopyGeometry(canopyDiameter, envRadius)),
+    [canopyDiameter, envRadius],
   );
   const extra = useMemo(() => (canopyGeom === null ? [] : canopyPoints(canopyGeom)), [canopyGeom]);
+  const aftY = useMemo(() => {
+    if (!snapshot) return -length / 2;
+    const aft = motorAftStation(snapshot.vehicle, snapshot.layout) ?? snapshot.layout.length;
+    return length / 2 - aft - 0.04;
+  }, [snapshot, length]);
+  const nozzleRadius = (motor?.diameter ?? bounds.radius * 0.75) / 2;
 
   const pose = useRef<THREE.Group>(null);
   const frame = useRef<FitFrame | null>(null);
@@ -550,6 +590,10 @@ export default function ViewportScene({
       requestFrame.current?.();
     }
   }, [attitude]);
+
+  useEffect(() => {
+    if (canopyState || plume) requestFrame.current?.();
+  }, [canopyState, plume]);
 
   useLayoutEffect(() => {
     const host = canvasHost.current;
@@ -594,11 +638,12 @@ export default function ViewportScene({
         <Suspense fallback={null}>
           {attitude ? (
             <group position={[0, length / 2, 0]}>
-              {canopyGeom && <CanopyModel geometry={canopyGeom} theme={theme} />}
+              {canopyGeom && canopyState && <CanopyModel geometry={canopyGeom} state={canopyState} envelopeRadiusM={envRadius} theme={theme} />}
               <group ref={pose}>
                 <group position={[0, -length / 2, 0]}>
                   {snapshot && <VehicleModel vehicle={snapshot.vehicle} layout={snapshot.layout} motor={motor} look={look} cg={shownCg} cp={shownCp} onPick={onPick} onHover={onHover} />}
                 </group>
+                {plume && <ExhaustPlume aftY={aftY} nozzleRadius={nozzleRadius} plume={plume} />}
               </group>
             </group>
           ) : (

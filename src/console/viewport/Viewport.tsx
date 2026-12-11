@@ -16,7 +16,8 @@ import { canvasOverlayRects, viewcubeRect } from './overlays';
 import { WEBGL_FALLBACK_TITLE, canUseWebGL, useWebGLLoss } from './webgl';
 import { C } from '../kit/theme';
 import { Segmented } from '../kit/Fields';
-import type { OpenCanopy } from './canopy';
+import type { CanopyAnimationState, OpenCanopy } from './canopy';
+import type { PlumeState } from '../stages/flightPlayback';
 import { consoleActions } from '../store';
 import { useProjectStore } from '../../state/project';
 import { moveComponentOp, removeComponentOp } from '../../state/componentOps';
@@ -102,12 +103,14 @@ export function PartContextMenu({ trigger, partId, vehicle, onPick, onNotice }: 
   );
 }
 
-export function Viewport({ vehicle, aeroModel, ghostAeroModel, motor, ghost, look, markers = false, attitude, canopy = null, onPick, onHover, readout, toolbar, showGhost = true, ghostOpacity, ghostLabel = 'committed run' }: {
+export function Viewport({ vehicle, aeroModel, ghostAeroModel, motor, ghost, look, markers = false, attitude, canopy = null, plume = null, onPick, onHover, readout, toolbar, showGhost = true, ghostOpacity, ghostLabel = 'committed run' }: {
   vehicle: RocketVehicle; aeroModel?: AeroModelSelection; ghostAeroModel?: AeroModelSelection; motor?: MotorSpec; ghost?: RocketVehicle | null; look?: Look; markers?: boolean;
   /** Pose the rocket with an engine attitude quaternion (flight scrubber). */
   attitude?: { w: number; x: number; y: number; z: number } | null;
-  /** Flight playback: the parachute open at the scrubbed moment (`canopyAt`), drawn above the posed rocket. */
-  canopy?: OpenCanopy | null;
+  /** Flight playback: the parachute open at the scrubbed moment (`canopyStateAt` / `canopyAt`), drawn above the posed rocket. */
+  canopy?: OpenCanopy | CanopyAnimationState | null;
+  /** Flight playback: thrust-driven motor exhaust plume (`plumeStateAt`). */
+  plume?: PlumeState | null;
   onPick?: (id: string) => void; onHover?: (id: string | null) => void; readout?: ReactNode; toolbar?: ReactNode; showGhost?: boolean;
   ghostOpacity?: number; ghostLabel?: string;
 }) {
@@ -203,6 +206,8 @@ export function Viewport({ vehicle, aeroModel, ghostAeroModel, motor, ghost, loo
     <div className="flex h-full w-full" style={{ background: 'var(--c-viewport-bg, radial-gradient(ellipse at 50% 40%, #14171B 0%, #0B0C0E 70%))' }}>
       <div ref={shell} className="relative min-w-0 flex-1" data-layout-state={layoutState} data-layout-length={snapshot?.layout.length ?? ''} data-layout-parts={snapshot === null ? '' : Object.keys(snapshot.layout.parts).length} data-markers={markerState} data-marker-cg={shownCg ?? ''} data-marker-cp={shownCp ?? ''} data-look-selected={look?.selected ?? ''} data-look-hovered={look?.hovered ?? ''}
         data-canopy={hasCanopy && canopy ? canopy.role : ''} data-canopy-diameter={hasCanopy && canopy ? canopy.diameterM : ''}
+        data-canopy-phase={hasCanopy && canopy && 'phase' in canopy ? canopy.phase : ''}
+        data-canopy-inflation={hasCanopy && canopy && 'inflation' in canopy ? canopy.inflation.toFixed(3) : ''}
         onPointerDownCapture={(e) => { rightDown.current = e.button === 2 ? { x: e.clientX, y: e.clientY } : null; }}>
         <div className="absolute inset-0">
           {!fallback ? (
@@ -218,6 +223,7 @@ export function Viewport({ vehicle, aeroModel, ghostAeroModel, motor, ghost, loo
                 shownCp={shownCp}
                 attitude={attitude}
                 canopy={canopy}
+                plume={plume}
                 showGhost={showGhost}
                 ghostOpacity={ghostOpacity}
                 preset={preset}
