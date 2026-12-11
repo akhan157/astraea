@@ -118,12 +118,22 @@ export function MachChart({
           )}
           <rect x={X(EMPIRICAL_MACH)} y={PAD.t} width={X(xMax) - X(EMPIRICAL_MACH)} height={ih} fill={`url(#${clip}-hatch)`} opacity={0.55} />
           <line x1={X(EMPIRICAL_MACH)} x2={X(EMPIRICAL_MACH)} y1={PAD.t} y2={PAD.t + ih} stroke={C.warn} strokeOpacity={0.55} strokeDasharray="3 3" />
-          {geom.ticks.map((t) => (
-            <g key={t}>
-              <line x1={PAD.l} x2={PAD.l + iw} y1={Y(t)} y2={Y(t)} stroke={C.line} />
-              <text x={PAD.l - 6} y={Y(t) + 3} textAnchor="end" style={{ fontSize: 9.5, fontFamily: mono, fill: C.dim }}>{Math.abs(t) >= 100 ? t.toFixed(0) : t.toFixed(Math.min(3, yDigits))}</text>
-            </g>
-          ))}
+          {(() => {
+            const step = geom.ticks.length >= 2 ? Math.abs(geom.ticks[1] - geom.ticks[0]) : 1;
+            const autoDigits = step < 0.005 ? 3 : step < 0.05 ? Math.max(2, yDigits) : Math.min(3, yDigits);
+            const seen = new Set<string>();
+            return geom.ticks.map((t) => {
+              const label = Math.abs(t) >= 100 ? t.toFixed(0) : t.toFixed(Math.min(3, autoDigits));
+              const showLabel = !seen.has(label);
+              seen.add(label);
+              return (
+                <g key={t}>
+                  <line x1={PAD.l} x2={PAD.l + iw} y1={Y(t)} y2={Y(t)} stroke={C.line} />
+                  {showLabel && <text x={PAD.l - 6} y={Y(t) + 3} textAnchor="end" style={{ fontSize: 9.5, fontFamily: mono, fill: C.dim }}>{label}</text>}
+                </g>
+              );
+            });
+          })()}
           {[0, 1, 2, 3, 4, 5, 6].filter((m) => m <= xMax).map((m) => (
             <text key={m} x={X(m)} y={height - 6} textAnchor="middle" style={{ fontSize: 9.5, fontFamily: mono, fill: C.dim }}>{m}</text>
           ))}

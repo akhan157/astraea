@@ -175,6 +175,12 @@ export function FlightStage() {
       <div className="flex min-h-0 flex-1 flex-col">
         <StageHeader stage="flight" title="Flight" />
         <FlightChrome compact={compactChrome} />
+        {s.runError && (
+          <div role="alert" data-flight-run-error="true" className="shrink-0 px-3 py-2 text-[12px]"
+            style={{ color: C.bad, background: `color-mix(in srgb, ${C.bad} 10%, ${C.panel})`, borderBottom: `1px solid color-mix(in srgb, ${C.bad} 35%, transparent)` }}>
+            <strong className="font-semibold">Run failed:</strong> {s.runError}
+          </div>
+        )}
         <WithDock storageKey="flight" initial={flightDockDefault} main={
         <EmptyState
           icon={<Activity size={22} />}
@@ -196,6 +202,12 @@ export function FlightStage() {
         fill={<RunSummaryStrip run={run} stale={fresh.state === 'stale'} />}
         right={<ConfidenceSummary results={allResults} labels={resultLabels} />} />
       <FlightChrome compact={compactChrome} findings={false} />
+      {s.runError && (
+        <div role="alert" data-flight-run-error="true" className="shrink-0 px-3 py-2 text-[12px]"
+          style={{ color: C.bad, background: `color-mix(in srgb, ${C.bad} 10%, ${C.panel})`, borderBottom: `1px solid color-mix(in srgb, ${C.bad} 35%, transparent)` }}>
+          <strong className="font-semibold">Run failed:</strong> {s.runError}
+        </div>
+      )}
       {fresh.state === 'stale' && (
         <div
           role="status"

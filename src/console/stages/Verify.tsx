@@ -128,9 +128,19 @@ export function VerifyStage() {
   const go = (stage: StageRef) => s.set({ stage });
   const ruleRows: Row[] = checks.map((c) => {
     const needsRun = c.status === 'unknown' && !activeRun && c.id !== 'marginMinCal' && c.id !== 'marginMaxCal';
-    const tone: Tone = needsRun ? 'needs-run' : c.status;
-    const fix = c.status === 'fail' || c.status === 'caution' ? RULE_FIX[c.id] ?? null : null;
-    return { key: `rule:${c.id}`, metric: c.label, value: c.value === null ? '—' : formatCheckValue(c.value, c.unit, units), criterion: formatCheckThreshold(c, units), tone, fix, note: c.citation };
+    const flightNotValid = activeRun !== undefined && activeRun.summary.validity !== 'PASS' && c.id !== 'marginMinCal' && c.id !== 'marginMaxCal';
+    const tone: Tone = needsRun ? 'needs-run' : flightNotValid && c.status === 'pass' ? 'unknown' : c.status;
+    const fix = tone === 'fail' || tone === 'caution'
+      ? (c.id === 'landingSpeedMaxMps' && !s.design.vehicle.components.some((part) => part.type === 'parachute')
+          ? { stage: 'recovery' as StageRef, hint: 'Add a parachute in Design → Recovery.' }
+          : RULE_FIX[c.id] ?? null)
+      : tone === 'unknown' && flightNotValid
+        ? { stage: 'build' as StageRef, hint: 'This run left the modeled envelope; inspect Build → Trace JSON or review Flight.' }
+        : null;
+    const note = tone === 'unknown' && flightNotValid
+      ? `Run validity is ${activeRun.summary.validity}; flight-derived rules are not vouched until the run stays inside the engine envelope.`
+      : c.citation;
+    return { key: `rule:${c.id}`, metric: c.label, value: c.value === null ? '—' : formatCheckValue(c.value, c.unit, units), criterion: formatCheckThreshold(c, units), tone, fix, note };
   });
   const gateRows: Row[] = gates.map((g) => ({
     key: g.id, metric: g.label,
@@ -139,16 +149,23 @@ export function VerifyStage() {
     stale: stale && g.id !== 'static_margin',
     onOpen: () => s.set({ selectedGate: g.id, rightOpen: true }),
   }));
-  const all = [...ruleRows, ...gateRows];
-  const n = (t: Tone) => all.filter((r) => r.tone === t).length;
+  // Summary tiles count safety screens (matching the status bar) plus any
+  // competition-only ruleset rows not duplicated in safety screens.
+  const DEDUP_RULE_IDS = new Set(['marginMinCal', 'marginMaxCal', 'railExitMinMps', 'landingSpeedMaxMps']);
+  const uniqueRuleRows = ruleRows.filter((r) => !DEDUP_RULE_IDS.has(r.key.replace(/^rule:/, '')));
+  const summaryRows = gateRows.length > 0 ? [...gateRows, ...uniqueRuleRows] : ruleRows;
+  const n = (t: Tone) => summaryRows.filter((r) => r.tone === t).length;
   const fails = n('fail') + n('invalid');
   const cautions = n('caution');
-  const pending = n('needs-run') + n('unknown');
+  const unknowns = n('unknown');
+  const needsRunCount = n('needs-run');
+  const unverified = unknowns + needsRunCount;
   const verdict = !hasRun ? { text: 'Needs a flight run', tone: C.unknown, sub: 'Stability is checked live; rail exit, recovery and flutter need a simulation.' }
     : stale ? { text: 'Out of date', tone: C.changed, sub: `The design changed since ${runName(s.committed!.run!)}. Press ${shortcutLabel('run')} to re-check.` }
       : fails > 0 ? { text: `${fails} check${fails === 1 ? '' : 's'} failing`, tone: C.bad, sub: 'Each failing row says what to change and where.' }
-        : cautions > 0 ? { text: `Passing with ${cautions} caution${cautions === 1 ? '' : 's'}`, tone: C.warn, sub: 'No failures. Cautions are worth a look before PDR/FRR.' }
-          : { text: 'All checks pass', tone: C.ok, sub: 'Against the selected ruleset and the generic safety screens.' };
+        : unknowns > 0 ? { text: `${unknowns} check${unknowns === 1 ? '' : 's'} not verified`, tone: C.unknown, sub: 'The run left the modeled envelope or lacked an input; inspect the unknown rows below before relying on this flight.' }
+          : cautions > 0 ? { text: `Passing with ${cautions} caution${cautions === 1 ? '' : 's'}`, tone: C.warn, sub: 'No failures. Cautions are worth a look before PDR/FRR.' }
+            : { text: 'All checks pass', tone: C.ok, sub: 'Against the selected ruleset and the generic safety screens.' };
   const setRuleset = (id: RulesetId) => consoleActions.setWorkspace({ ruleset: id }, `Ruleset: ${id}`);
   const exportReport = (kind: 'html' | 'md') => {
     const inputs = buildReportInputs(verification);
@@ -182,7 +199,7 @@ export function VerifyStage() {
                 <div className="mt-1 text-[12px]" style={{ color: C.muted }}>{verdict.sub}</div>
               </div>
               <div className="flex items-stretch gap-0 divide-x divide-[var(--c-line)] rounded-lg" style={{ border: `1px solid ${C.line}` }}>
-                {([['Pass', n('pass'), C.ok], ['Fail', fails, fails ? C.bad : C.dim], ['Caution', cautions, cautions ? C.warn : C.dim], ['Pending', pending, pending ? C.unknown : C.dim]] as const).map(([k, v, col]) => (
+                {([['Pass', n('pass'), C.ok], ['Fail', fails, fails ? C.bad : C.dim], ['Caution', cautions, cautions ? C.warn : C.dim], [unknowns > 0 && hasRun ? 'Unknown' : 'Pending', unverified, unverified ? C.unknown : C.dim]] as const).map(([k, v, col]) => (
                   <div key={k} className="min-w-[78px] px-4 py-2 text-center">
                     <div className="font-geist-mono text-[20px] leading-none font-medium tnum" style={{ color: col }}>{v}</div>
                     <div className="mt-1 text-[10.5px] tracking-[0.06em] uppercase" style={{ color: C.dim }}>{k}</div>
@@ -261,7 +278,7 @@ const FIX: Record<string, { stage: StageRef; hint: string }> = {
   flutter: { stage: 'aero', hint: 'Thicker fins, a stiffer material, a tested shear modulus, or less speed.' },
   envelope: { stage: 'flight', hint: 'Check where Mach or angle of attack left the modeled range.' },
   landing_speed: { stage: 'recovery', hint: 'A larger main parachute or a higher drag coefficient lowers touchdown speed.' },
-  validity: { stage: 'flight', hint: 'The engine flagged this run; see the run manifest.' }
+  validity: { stage: 'build', hint: 'The engine flagged this run; inspect Build → Trace JSON or review Flight conditions.' }
 };
 
 const STAGE_LABEL: Record<StageRef, string> = { design: 'Design', mission: 'Mission & Weather', airframe: 'Design', motor: 'Motor', aero: 'Aero', flight: 'Flight', recovery: 'Recovery', verify: 'Verify', build: 'Build' };

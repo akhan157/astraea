@@ -1,5 +1,5 @@
 import { INTERNAL_PART_KINDS, INTERNAL_PART_LABELS, type BodyTubeComponent, type InternalPartKind, type ParachuteComponent, type TransitionShape } from '../../core/types';
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { RocketComponent } from '../../core/types';
 import { STANDARD_MATERIALS, AIRFOIL_SECTION_NAMES } from '../../core/types';
 import { nextComponentId } from '../../state/componentOps';
@@ -70,6 +70,8 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
   const committedStab = useCommittedStability();
   const units = useUnits();
   const lengthAnchor = useRef<TubeAnchor | null>(null);
+  const [draftName, setDraftName] = useState(c?.name ?? '');
+  useEffect(() => { setDraftName(c?.name ?? ''); }, [c?.id, c?.name]);
   if (!c) return (
     <div className="flex h-full flex-col overflow-auto thin-scroll" style={{ background: C.panel }}>
       <div className="p-4 text-[12.5px]" style={{ color: C.muted }}>Select a part in the tree or the 3D view.</div>
@@ -243,13 +245,43 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
     || c.launchShoeArea !== undefined
   );
 
+  const commitName = () => {
+    const trimmed = draftName.trim();
+    if (!trimmed) { setDraftName(c.name); return; }
+    if (trimmed !== c.name) s.setComponent(c.id, { name: trimmed } as Partial<RocketComponent>, `Rename ${c.name} → ${trimmed}`);
+  };
+  const DEFAULT_NOSE_LABELS: Record<string, string> = {
+    ogive: 'Ogive Nosecone',
+    secantogive: 'Secant Ogive Nosecone',
+    vonkarman: 'Von Kármán Nosecone',
+    lvhaack: 'LV-Haack Nosecone',
+    powerlaw: 'Power Law Nosecone',
+    conical: 'Conical Nosecone',
+    parabolic: 'Parabolic Nosecone',
+    elliptical: 'Elliptical Nosecone',
+  };
+  const DEFAULT_INTERNAL_NAMES = new Set<string>([...Object.values(INTERNAL_PART_LABELS), 'Internal part']);
+
   return (
     <div className="flex h-full flex-col overflow-auto thin-scroll" style={{ background: C.panel }}>
       <div className="flex items-center gap-3 px-4 py-3" style={{ borderBottom: `1px solid ${C.line}` }}>
-        <span className="grid h-8 w-8 place-items-center rounded-md" style={{ background: 'rgba(110,231,247,0.08)' }}><I size={15} color={C.accent} /></span>
-        <div className="min-w-0">
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md" style={{ background: 'rgba(110,231,247,0.08)' }}><I size={15} color={C.accent} /></span>
+        <div className="min-w-0 flex-1">
           <div className="text-[11px]" style={{ color: C.dim }}>{TYPE_LABEL[c.type]}</div>
-          <div className="truncate text-[14px] font-medium">{c.name}</div>
+          <input
+            type="text"
+            aria-label="Part name"
+            title="Click to rename this part"
+            value={draftName}
+            onChange={(e) => setDraftName(e.target.value)}
+            onBlur={commitName}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { e.currentTarget.blur(); }
+              else if (e.key === 'Escape') { setDraftName(c.name); e.currentTarget.blur(); }
+            }}
+            className="w-full truncate rounded bg-transparent px-1 -ml-1 text-[14px] font-medium outline-none hover:bg-[var(--c-hover)] focus:bg-[var(--c-sunken)] focus:ring-1 focus:ring-[var(--c-accent)]"
+            style={{ color: C.fg }}
+          />
         </div>
       </div>
       {isBoosterPart && <StagingInspectorSection componentId={c.id} />}
@@ -276,6 +308,9 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
                 const patch: Record<string, unknown> = { shape: v };
                 if (v === 'powerlaw' && c.shapeParameter === undefined) patch.shapeParameter = 0.5;
                 if (v === 'secantogive' && c.ogiveRadiusRatio === undefined) patch.ogiveRadiusRatio = 1.5;
+                if (Object.values(DEFAULT_NOSE_LABELS).includes(c.name) || c.name === 'Tangent Ogive Nosecone') {
+                  patch.name = DEFAULT_NOSE_LABELS[v] ?? c.name;
+                }
                 s.setComponent(c.id, patch as Partial<RocketComponent>, `${c.name} · Profile`);
               }}
               options={[
@@ -499,6 +534,8 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
               const annular = part !== 'shockcord' && part !== 'streamer';
               s.setComponent(c.id, {
                 part,
+                ...(DEFAULT_INTERNAL_NAMES.has(c.name) ? { name: INTERNAL_PART_LABELS[part] } : {}),
+                ...(part !== 'innertube' && c.isMotorMount ? { isMotorMount: false } : {}),
                 ...(annular ? { outerDiameter: c.outerDiameter ?? 0.05, innerDiameter: part === 'bulkhead' ? 0 : (c.innerDiameter ?? 0) } : { mass: c.mass ?? 0.05 }),
               } as Partial<RocketComponent>, `${c.name} · Kind`);
             }} />
@@ -523,11 +560,16 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
         </InspectorSection>
       )}
 
-      {c.type === 'bodytube' && (
+      {(c.type === 'bodytube' || (c.type === 'internal' && c.part === 'innertube')) && (
         <InspectorSection title="Motor mount">
           <FieldRow label="Holds the motor" changed={isChanged('isMotorMount')} onRevert={() => revert('isMotorMount')}>
             <Segmented size="sm" value={c.isMotorMount ? 'yes' : 'no'} onChange={(v) => s.setComponent(c.id, { isMotorMount: v === 'yes' } as Partial<RocketComponent>, `${c.name} · Motor mount`)} options={[{ value: 'no', label: 'No' }, { value: 'yes', label: 'Yes' }]} />
           </FieldRow>
+          {c.type === 'internal' && c.part === 'innertube' && (
+            <p className="mt-1 text-[11px] leading-relaxed" style={{ color: C.dim }}>
+              Mark this inner tube as the motor mount so Motor fit checks against its bore instead of the outer airframe tube.
+            </p>
+          )}
         </InspectorSection>
       )}
 

@@ -108,14 +108,20 @@ export function ConfidenceSummary({ results, labels }: { results: Result<unknown
   const ex = named('extrapolated');
   const un = named('unknown');
   if (!ex.length && !un.length) return null;
-  const say = (list: (string | null)[], word: string) => {
+  const format = (list: (string | null)[], word: string, prefix: string) => {
     const names = list.filter((n): n is string => n !== null);
-    return names.length === list.length && names.length > 0 && names.length <= 2 ? `${names.join(' and ')} ${word}` : `${list.length} ${word}${names.length ? `: ${names.join(', ')}` : ''}`;
+    const short = names.length === list.length && names.length > 0 && names.length <= 2
+      ? `${names.join(' and ')} ${word}`
+      : `${list.length} ${word}`;
+    const detail = names.length > 0 ? `${prefix} (${names.join(', ')})` : prefix;
+    return { short, detail };
   };
+  const exFmt = ex.length > 0 ? format(ex, 'extrapolated', 'Extrapolated: computed outside the range the model was built for.') : null;
+  const unFmt = un.length > 0 ? format(un, 'unknown', 'Unknown: the engine cannot vouch for these values.') : null;
   return (
-    <span className="inline-flex items-center gap-2 text-[11px]" style={{ color: C.muted }}>
-      {ex.length > 0 && <span className="inline-flex items-center gap-1" title="Extrapolated: computed outside the range the model was built for."><ConfidenceGlyph c="extrapolated" />{say(ex, 'extrapolated')}</span>}
-      {un.length > 0 && <span className="inline-flex items-center gap-1" title="Unknown: the engine cannot vouch for these values."><ConfidenceGlyph c="unknown" />{say(un, 'unknown')}</span>}
+    <span className="inline-flex min-w-0 max-w-full shrink items-center gap-2 overflow-hidden text-[11px]" style={{ color: C.muted }}>
+      {exFmt && <span className="inline-flex min-w-0 items-center gap-1 truncate" title={exFmt.detail}><ConfidenceGlyph c="extrapolated" /><span className="truncate">{exFmt.short}</span></span>}
+      {unFmt && <span className="inline-flex min-w-0 items-center gap-1 truncate" title={unFmt.detail}><ConfidenceGlyph c="unknown" /><span className="truncate">{unFmt.short}</span></span>}
     </span>
   );
 }

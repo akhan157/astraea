@@ -7,10 +7,68 @@
 import { useEffect, useState } from 'react';
 import { aeroCurvesOf } from '../../tauri/bridge';
 import type { RocketVehicle } from '../../core/types';
-import type { AeroModelSelection } from '../../application/aeroModel';
+import { AERO_MODEL_VERSION_METHOD_ONLY, type AeroModelSelection } from '../../application/aeroModel';
 import { aeroModelDefect } from '../../application/aeroModel';
 import { CANDIDATE_REFUSAL } from '../../application/candidate';
 import type { AeroSweepPoint } from './aeroSweep';
+
+/** Calibrated built-up drag sweep (matches Flight's K3 default and respects `transonicBoattailModel`). */
+export const CALIBRATED_SWEEP_MODEL: AeroModelSelection = {
+  modelId: 'aero-buildup',
+  modelVersion: AERO_MODEL_VERSION_METHOD_ONLY,
+  terms: { transonic: 'buildup' },
+};
+
+/**
+ * Fetch power-off and power-on drag curves matching the vehicle's active flight
+ * drag model: when no explicit research `aeroModel` is selected and the vehicle
+ * uses calibrated built-up drag (the K3 default), query the built-up provider so
+ * `transonicBoattailModel` (RANS-calibrated vs Classic) updates Aero live, and
+ * gracefully fall back to legacy curves on shapes the built-up provider refuses.
+ */
+export async function fetchEffectiveAeroCurves(
+  vehicle: RocketVehicle,
+  aeroModel: AeroModelSelection | undefined,
+) {
+  if (aeroModel !== undefined || vehicle.flightDragSource === 'legacy') {
+    return Promise.all([
+      aeroCurvesOf(vehicle, false, aeroModel),
+      aeroCurvesOf(vehicle, true, aeroModel),
+    ]);
+  }
+  try {
+    return await Promise.all([
+      aeroCurvesOf(vehicle, false, CALIBRATED_SWEEP_MODEL),
+      aeroCurvesOf(vehicle, true, CALIBRATED_SWEEP_MODEL),
+    ]);
+  } catch {
+    return Promise.all([
+      aeroCurvesOf(vehicle, false, undefined),
+      aeroCurvesOf(vehicle, true, undefined),
+    ]);
+  }
+}
+
+/**
+ * Compute the peak transonic drag coefficient from the sweep points, excluding
+ * the low-Reynolds M ≈ 0.00 friction spike that can exceed the wave-drag peak
+ * on slender high-L/D vehicles.
+ */
+export function transonicPeakOf(
+  points: readonly AeroSweepPoint[],
+  fallbackCd: number,
+  fallbackMach: number,
+): { cd: number; mach: number } {
+  const finite = points.filter((p) => Number.isFinite(p.mach) && Number.isFinite(p.off));
+  const band = finite.filter((p) => p.mach >= 0.7 && p.mach <= 1.6);
+  const pool = band.length > 0 ? band : finite.filter((p) => p.mach >= 0.3);
+  if (pool.length === 0) return { cd: fallbackCd, mach: fallbackMach };
+  let best = pool[0];
+  for (const p of pool) {
+    if (p.off > best.off) best = p;
+  }
+  return { cd: best.off, mach: best.mach };
+}
 
 export interface AeroSweep {
   vehicle: RocketVehicle;
@@ -36,13 +94,14 @@ export function useAeroSweep(vehicle: RocketVehicle, aeroModel: AeroModelSelecti
     const timer = setTimeout(() => {
       void (async () => {
         try {
-          const [off, on] = await Promise.all([aeroCurvesOf(vehicle, false, aeroModel), aeroCurvesOf(vehicle, true, aeroModel)]);
+          const [off, on] = await fetchEffectiveAeroCurves(vehicle, aeroModel);
           const points: AeroSweepPoint[] = off.dragCurves.map((p, i) => ({
             mach: p.mach, off: p.totalCd, on: on.dragCurves[i]?.totalCd ?? NaN, cp: p.cp, margin: p.staticMarginCalibers,
           }));
+          const peak = transonicPeakOf(points, off.maxTransonicCd, off.machAtMaxCd);
           if (live) setSweep({
             vehicle, points,
-            maxTransonicCd: off.maxTransonicCd, machAtMaxCd: off.machAtMaxCd, subsonicCd: off.subsonicCd, supersonicCdMach2: off.supersonicCdMach2,
+            maxTransonicCd: peak.cd, machAtMaxCd: peak.mach, subsonicCd: off.subsonicCd, supersonicCdMach2: off.supersonicCdMach2,
             breakdownUnavailable: off.breakdownUnavailable === true || on.breakdownUnavailable === true,
           });
         } catch (err) {

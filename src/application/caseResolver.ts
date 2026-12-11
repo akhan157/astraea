@@ -392,20 +392,23 @@ export function motorContentKey(motor: MotorSpec): string {
 
 /** Pure mount assessment; same rules as the FlightSim prefilter. */
 export function assessMounts(vehicle: RocketVehicle): MountAssessment {
-  const mounts = vehicle.components.filter(
-    (c): c is BodyTubeComponent => c.type === 'bodytube' && c.isMotorMount === true
+  const inner = vehicle.components.filter(
+    (c): c is InternalComponent => c.type === 'internal' && c.part === 'innertube' && c.isMotorMount === true,
   );
+  const mounts = vehicle.components.filter(
+    (c): c is BodyTubeComponent => c.type === 'bodytube' && c.isMotorMount === true,
+  );
+  // A dedicated inner motor-mount tube takes precedence over an outer body tube
+  // (e.g., 38 mm or 54 mm MMT inside a 4" airframe started from Blank rocket).
+  if (inner.length > 1) return { mounts: [], boreM: null, solidMount: false, ambiguous: true };
+  if (inner.length === 1) {
+    const boreM = (inner[0].innerDiameter ?? 0) > 0 ? inner[0].innerDiameter! : null;
+    return { mounts: [], boreM, solidMount: boreM === null, ambiguous: false, innerMount: inner[0] };
+  }
   if (mounts.length === 1) {
     const raw = mounts[0].innerDiameter ?? Math.max(0, mounts[0].outerDiameter - 0.003);
     const boreM = raw > 0 ? raw : null;
     return { mounts, boreM, solidMount: raw <= 0, ambiguous: false };
-  }
-  if (mounts.length === 0) {
-    const inner = vehicle.components.filter((c): c is InternalComponent => c.type === 'internal' && c.part === 'innertube' && c.isMotorMount === true);
-    if (inner.length > 1) return { mounts, boreM: null, solidMount: false, ambiguous: true };
-    if (inner.length === 1 && (inner[0].innerDiameter ?? 0) > 0) {
-      return { mounts, boreM: inner[0].innerDiameter!, solidMount: false, ambiguous: false, innerMount: inner[0] };
-    }
   }
   return { mounts, boreM: null, solidMount: false, ambiguous: mounts.length > 1 };
 }

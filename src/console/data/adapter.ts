@@ -651,7 +651,11 @@ function flightGates(
           id: 'flutter', label: 'Fin flutter margin', stage: 'aero', status, value: flutter.worst.margin,
           threshold: `\u2265 ${FLUTTER_GATE}\u00d7`,
           reason: notVouched(status, judged),
-          ...(status === 'fail' ? { advice: 'Thicker fins, a stiffer material, a tested shear modulus, or less speed.' } : status === 'invalid' ? validityFix : {}),
+          ...(status === 'fail'
+            ? { advice: 'Thicker fins, a stiffer material, a tested shear modulus, or less speed.' }
+            : status === 'invalid' || (status === 'unknown' && validity !== 'PASS')
+              ? validityFix
+              : {}),
         } satisfies Gate;
       })()
     : {
@@ -719,7 +723,7 @@ function flightGates(
       display: VALIDITY_DISPLAY[validity],
       threshold: 'Must be valid',
       reason: why,
-      ...(validity === 'PASS' ? {} : { advice: 'Open the run manifest in Flight to see what the engine flagged.' }),
+      ...(validity === 'PASS' ? {} : { advice: 'Inspect Build → Trace JSON (or review Flight conditions) to see what the engine flagged.' }),
     },
   ];
 }
