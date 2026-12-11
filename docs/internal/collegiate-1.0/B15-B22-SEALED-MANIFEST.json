@@ -1,0 +1,370 @@
+{
+  "cohort": "B15-B22",
+  "harvestedAt": "2026-12-11T17:44:38.411Z",
+  "inputsRoot": "/tmp/astraea-b15-b22-inputs",
+  "sealedRoot": "/tmp/astraea-b15-b22-sealed",
+  "note": "Raw flight telemetry harvested directly into mode-0400 files without reading or printing any outcome values.",
+  "vehicles": [
+    {
+      "id": "B15-PSAS-Launch14",
+      "source": "psas/Launch-14",
+      "commit": "ab5ed42ef505ea532bfa77bf739ff28f1cdc050c",
+      "inputs": [
+        {
+          "repo": "psas/Launch-14",
+          "commit": "ab5ed42ef505ea532bfa77bf739ff28f1cdc050c",
+          "path": "simulation/Launch-14.ork",
+          "file": "Launch-14.ork",
+          "bytes": 15702,
+          "sha256": "98aa139bfbc538f903e04b2f11e0f7c68ed175cab9e05e2f72646f5b08e94c4c"
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "psas/Launch-14",
+          "commit": "ab5ed42ef505ea532bfa77bf739ff28f1cdc050c",
+          "path": "data/PerfectFlite/altimeter.pf2",
+          "file": "altimeter.pf2",
+          "bytes": 157961,
+          "sha256": "7060073b7e52ceb9b076aacca5730b4bab3a9dbebb851106944fd2797fa9e753"
+        },
+        {
+          "repo": "psas/Launch-14",
+          "commit": "ab5ed42ef505ea532bfa77bf739ff28f1cdc050c",
+          "path": "data/TeleMetrum/2026-05-16-serial-11511-flight-0001-via-7247.telem",
+          "file": "2026-05-16-serial-11511-flight-0001-via-7247.telem",
+          "bytes": 958349,
+          "sha256": "a238a3c22470953aea6ca60208df7840cee058e4c988380f06ca770b54fb592f"
+        }
+      ]
+    },
+    {
+      "id": "B16-ICL-APEX-I",
+      "source": "icl-rocketry/art-designs",
+      "commit": "c0885352869b911df0ef0a7a41e127c486429603",
+      "inputs": [
+        {
+          "repo": "icl-rocketry/art-designs",
+          "commit": "c0885352869b911df0ef0a7a41e127c486429603",
+          "path": "APEX.ork",
+          "file": "APEX.ork",
+          "bytes": 596132,
+          "sha256": "3b21ecdc09b5221d9c492075274ec3977902a48e33b3ad4226aede6c1d51a81a"
+        },
+        {
+          "repo": "icl-rocketry/art-designs",
+          "commit": "e13510359c596cb97986a74d71c64e004c1cbebd",
+          "path": "Rockets that flew/APEX 29.08.2021.ork",
+          "file": "APEX_29.08.2021.ork",
+          "bytes": 4092,
+          "sha256": "fcfc851fd8ba42339180ee6120351ef1236db304f0a060ad34986ab3744c4e8c"
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "icl-rocketry/art-data",
+          "commit": "bee1c863eb7da701e93da640862aea94d04a8af0",
+          "path": "APEX I/apexI-jul02.pf2",
+          "file": "apexI-jul02.pf2",
+          "bytes": 92372,
+          "sha256": "bf980c3411a2ad46307f09ca14c77ac3a6f72c8a0ec371d762d2f35d0ed5ec75"
+        },
+        {
+          "repo": "icl-rocketry/art-data",
+          "commit": "bee1c863eb7da701e93da640862aea94d04a8af0",
+          "path": "APEX I/APEXI-jul02-custom_parsed.csv",
+          "file": "APEXI-jul02-custom_parsed.csv",
+          "bytes": 2634067,
+          "sha256": "6bc2c4836a5a3504c3b7039b26157daeeb742fd742ccef83ef377fac1671cc37"
+        }
+      ]
+    },
+    {
+      "id": "B17-ProjG-DX3",
+      "source": "proj-g/rocket",
+      "commit": "31c9e6349dcae74c0420d59fcfe5e11ee502ecbd",
+      "inputs": [
+        {
+          "repo": "proj-g/rocket",
+          "commit": "31c9e6349dcae74c0420d59fcfe5e11ee502ecbd",
+          "path": "Designs/DX3 2.6in/dx3.rkt/dx3.ork",
+          "file": "dx3.ork",
+          "bytes": 1249981,
+          "sha256": "9f554347cb2ff5797d079223d9b9c4d96d7204865a814e87b04decd803a9b75a"
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "proj-g/rocket",
+          "commit": "31c9e6349dcae74c0420d59fcfe5e11ee502ecbd",
+          "path": "flight_data/DX3/2020-06-27 J415.txt",
+          "file": "2020-06-27_J415.txt",
+          "bytes": 92599,
+          "sha256": "0ed0a85f84b318490f949919929588a566bd9fa63c02baeaa769a14fa370e215"
+        },
+        {
+          "repo": "proj-g/rocket",
+          "commit": "31c9e6349dcae74c0420d59fcfe5e11ee502ecbd",
+          "path": "Designs/DX3 2.6in/Flight Data/2019JUN29 Flight 3.pf2",
+          "file": "2019JUN29_Flight_3.pf2",
+          "bytes": 83255,
+          "sha256": "251cc4c723f2ffd4bde2b5a23d1e0ccb291d7d9364a5e509155640611db2fcb5"
+        },
+        {
+          "repo": "proj-g/rocket",
+          "commit": "31c9e6349dcae74c0420d59fcfe5e11ee502ecbd",
+          "path": "flight_data/DX3/2019-06-29 I225.txt",
+          "file": "2019-06-29_I225.txt",
+          "bytes": 60782,
+          "sha256": "c9bcbd7bdcf795bdcc1d0c1581a976ab6bd086322cb0ddfe0c0e7fb440331d95"
+        }
+      ]
+    },
+    {
+      "id": "B18-SpaceConcordia-Arcturus",
+      "source": "spaceconcordia/rocketry-performance",
+      "commit": "baa7a7fe3cfbf194c9b98a1caca5680dd40ef2ba",
+      "inputs": [
+        {
+          "repo": "spaceconcordia/rocketry-performance",
+          "commit": "baa7a7fe3cfbf194c9b98a1caca5680dd40ef2ba",
+          "path": "models/OpenRocket/arcturus_2_0.ork",
+          "file": "arcturus_2_0.ork",
+          "bytes": 126400,
+          "sha256": "d4b97e4a89c1802c5a3796cdbd5d0a39cb85b84746af593a972040c9a65848bc"
+        },
+        {
+          "repo": "spaceconcordia/rocketry-performance",
+          "commit": "baa7a7fe3cfbf194c9b98a1caca5680dd40ef2ba",
+          "path": "data/motors/Cesaroni_M1540.eng",
+          "file": "Cesaroni_M1540.eng",
+          "bytes": 199,
+          "sha256": "4bc71b4e0e6da03a9839e4ec2b1284ba2fe2dd54c6f66943e5a1ecdc884ff8b5"
+        },
+        {
+          "repo": "spaceconcordia/rocketry-performance",
+          "commit": "baa7a7fe3cfbf194c9b98a1caca5680dd40ef2ba",
+          "path": "data/motors/Cesaroni_M1590.eng",
+          "file": "Cesaroni_M1590.eng",
+          "bytes": 553,
+          "sha256": "9153494d64b1f8a294082dc10349dab744c6df502125a0856fc70a65408fc712"
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "spaceconcordia/rocketry-performance",
+          "commit": "baa7a7fe3cfbf194c9b98a1caca5680dd40ef2ba",
+          "path": "data/Arcturus_Analysis/Arcturus Flight Data/RocketFlightCleanedBmp.csv",
+          "file": "RocketFlightCleanedBmp.csv",
+          "bytes": 116726,
+          "sha256": "8720c50cdeaf8ad3e3b894b0d75639bda62f75bc0c1b11d0f6e952f1346634dc"
+        },
+        {
+          "repo": "spaceconcordia/rocketry-performance",
+          "commit": "baa7a7fe3cfbf194c9b98a1caca5680dd40ef2ba",
+          "path": "data/Arcturus_Analysis/Arcturus Flight Data/RocketFlightCleaned.csv",
+          "file": "RocketFlightCleaned.csv",
+          "bytes": 236225,
+          "sha256": "3a36f081e5be9e9d3826e22860a52f50f8528301907ae5b9520e6335d1080d62"
+        }
+      ]
+    },
+    {
+      "id": "B19-ICL-ASTRA-Mk1",
+      "source": "icl-rocketry/art-designs",
+      "commit": "e13510359c596cb97986a74d71c64e004c1cbebd",
+      "inputs": [
+        {
+          "repo": "icl-rocketry/art-designs",
+          "commit": "e13510359c596cb97986a74d71c64e004c1cbebd",
+          "path": "Rockets that flew/ASTRA 11.04.2021.ork",
+          "file": "ASTRA_11.04.2021.ork",
+          "bytes": 16436,
+          "sha256": "7a15aa767d23e2596b0fdb719cc2d65837da1de685542a96f2e36f6d945af475"
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "icl-rocketry/art-data",
+          "commit": "bee1c863eb7da701e93da640862aea94d04a8af0",
+          "path": "ASTRA Mk 1/astra_apr11.pf2",
+          "file": "astra_apr11.pf2",
+          "bytes": 21633,
+          "sha256": "dfdc145ceb29f6c0d32ad3f4d1588b4e274de2971296ff549fbcae0ac5772640"
+        },
+        {
+          "repo": "icl-rocketry/art-data",
+          "commit": "bee1c863eb7da701e93da640862aea94d04a8af0",
+          "path": "ASTRA Mk 1/pnut_apr11.csv",
+          "file": "pnut_apr11.csv",
+          "bytes": 15173,
+          "sha256": "a0f814e69afe42b646e5a4ae418d08e9f10622ed29fbfd51ad1674c75fb05593"
+        }
+      ]
+    },
+    {
+      "id": "B20-Northeastern-PTR",
+      "source": "AIAANortheastern/KarmanSims",
+      "commit": "0d4e22e783bee316fc50e7ec7dca085189c4aaa3",
+      "inputs": [
+        {
+          "repo": "AIAANortheastern/KarmanSims",
+          "commit": "0d4e22e783bee316fc50e7ec7dca085189c4aaa3",
+          "path": "P_Test/Parachute Test V3.6.ork",
+          "file": "Parachute_Test_V3.6.ork",
+          "bytes": 5546,
+          "sha256": "e04afa84f75820779cf8153f348ccb0b61e0234ca759870802fce098152c0f16"
+        },
+        {
+          "repo": "AIAANortheastern/KarmanSims",
+          "commit": "0d4e22e783bee316fc50e7ec7dca085189c4aaa3",
+          "path": "Motor files/full-rasp.eng",
+          "file": "full-rasp.eng",
+          "bytes": 382863,
+          "sha256": "88e7bf8592b077c93455f211607ca15d73813fb3ccd7380933c32dfc136b0c0b"
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "AIAANortheastern/KarmanSims",
+          "commit": "0d4e22e783bee316fc50e7ec7dca085189c4aaa3",
+          "path": "Flight Data - Recorded/10-28-17_NH_PTR/PTR_telemetry_10-28-17.txt",
+          "file": "PTR_telemetry_10-28-17.txt",
+          "bytes": 910509,
+          "sha256": "022419f52f2f23dfc574baaaf5d3de1aad4021ae0dada03a812f8b4f402a9737"
+        },
+        {
+          "repo": "AIAANortheastern/KarmanSims",
+          "commit": "0d4e22e783bee316fc50e7ec7dca085189c4aaa3",
+          "path": "Flight Data - Recorded/10-28-17_NH_PTR/PTR_F03.telem",
+          "file": "PTR_F03.telem",
+          "bytes": 362373,
+          "sha256": "836d6a109e3a0799c571bd6d0cdb6e5d3dead18be713b40aac0ebdde9443d85e"
+        }
+      ]
+    },
+    {
+      "id": "B21-Hatcher-Phoenix75",
+      "source": "rlhatcher/rocketry-files",
+      "commit": "2ddcaf8858a71f9b4d910877c603ed95fe0a9769",
+      "inputs": [
+        {
+          "repo": "rlhatcher/rocketry-files",
+          "commit": "2ddcaf8858a71f9b4d910877c603ed95fe0a9769",
+          "path": "phoenix/phoenix-L.ork",
+          "file": "phoenix-L.ork",
+          "bytes": 152418,
+          "sha256": "7fa841f5aa0c4836ff9451eaa9f8e728e7bb72e5647cfcc0bd2404fabe1af843"
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "rlhatcher/rocketry-files",
+          "commit": "2ddcaf8858a71f9b4d910877c603ed95fe0a9769",
+          "path": "phoenix/20230430-phoenix.pf2",
+          "file": "20230430-phoenix.pf2",
+          "bytes": 74115,
+          "sha256": "46a21054eb11d586d2a657ced02bbb5aac1f1ddd4744272e5e34b74e4ab01162"
+        },
+        {
+          "repo": "rlhatcher/rocketry-files",
+          "commit": "2ddcaf8858a71f9b4d910877c603ed95fe0a9769",
+          "path": "phoenix/20230430-phoenix.csv",
+          "file": "20230430-phoenix.csv",
+          "bytes": 74115,
+          "sha256": "46a21054eb11d586d2a657ced02bbb5aac1f1ddd4744272e5e34b74e4ab01162"
+        }
+      ]
+    },
+    {
+      "id": "B22-Procyon-Vega",
+      "source": "prs2026/Procyon",
+      "commit": "51e79cce477c654812eaec98f2136d10b662ff38",
+      "inputs": [
+        {
+          "repo": "prs2026/Procyon",
+          "commit": "51e79cce477c654812eaec98f2136d10b662ff38",
+          "path": "sim files/vega.ork",
+          "file": "vega.ork",
+          "bytes": 8869,
+          "sha256": "b6703c5d487c63447136b7610bdd566b04f6f3902b4ec9103030deca22587ed6"
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "prs2026/Procyon",
+          "commit": "51e79cce477c654812eaec98f2136d10b662ff38",
+          "path": "strat data/vegarealflight.pf2",
+          "file": "vegarealflight.pf2",
+          "bytes": 87109,
+          "sha256": "88cd96f1d8a98c891ad210b16dc54f0fcfe9cfaa67c9023819fa00a75cbaa3b1"
+        }
+      ]
+    }
+  ],
+  "motors": [
+    {
+      "file": "Cesaroni_N2540.rse",
+      "motorId": "5f4294d200023100000003df",
+      "designation": "17907N2540-P",
+      "commonName": "N2540",
+      "format": "RockSim",
+      "bytes": 1461,
+      "sha256": "7ac6f9501aa26c85f87824a45e003b46e292311818d37035b804541a9c1ae20e"
+    },
+    {
+      "file": "Cesaroni_I216.rse",
+      "motorId": "5f4294d200023100000002cc",
+      "designation": "636I216-14A",
+      "commonName": "I216",
+      "format": "RockSim",
+      "bytes": 1640,
+      "sha256": "dc96e9c3ca47bb4140d59896725baa661a89617288bdc4f548247ab7c0a16f57"
+    },
+    {
+      "file": "Cesaroni_G54.rse",
+      "motorId": "5f4294d20002310000000370",
+      "designation": "159G54-12A",
+      "commonName": "G54",
+      "format": "RockSim",
+      "bytes": 1451,
+      "sha256": "2f49acd2d1330f2575108d48b12ed9fa51b8adec2435467c7308d25e09cb4fab"
+    },
+    {
+      "file": "AeroTech_J415W.rse",
+      "motorId": "5f4294d2000231000000011a",
+      "designation": "J415W",
+      "commonName": "J415",
+      "format": "RockSim",
+      "bytes": 2377,
+      "sha256": "816138c5aa1895dcad81636886f4ecd21db9a3756ef4f488a144c256c6e03ed4"
+    },
+    {
+      "file": "AeroTech_I435T.rse",
+      "motorId": "5f4294d200023100000000da",
+      "designation": "I435T",
+      "commonName": "I435",
+      "format": "RockSim",
+      "bytes": 2397,
+      "sha256": "21303626e6857ff80e5b30f2d6c66e2696a902cef35c470e87672c6282812436"
+    },
+    {
+      "file": "AeroTech_L1256WS.rse",
+      "motorId": "5f4294d200023100000003f2",
+      "designation": "L1256WS",
+      "commonName": "L1256",
+      "format": "RockSim",
+      "bytes": 1600,
+      "sha256": "f5b4317fbb2e3ecc4581ad49a3bf21207c4ad805308e55f7f4f7990feb841327"
+    },
+    {
+      "file": "AeroTech_H148R.rse",
+      "motorId": "5f4294d200023100000000aa",
+      "designation": "H148R",
+      "commonName": "H148",
+      "format": "RockSim",
+      "bytes": 1900,
+      "sha256": "ad30e45904894d4a74d04f22f4535881330c366f01cbb508fe62f227e81acadf"
+    }
+  ]
+}
