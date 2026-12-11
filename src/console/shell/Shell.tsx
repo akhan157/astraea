@@ -33,68 +33,120 @@ export { PART_ICON } from './partsIcons';
 
 /* ───────────── top bar ───────────── */
 
+/** The brand mark: a delta silhouette over a rail line. */
+export function BrandMark({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" aria-hidden="true">
+      <path d="M9 1.5 L14.2 14.6 L9 11.6 L3.8 14.6 Z" fill={C.accent} />
+      <path d="M9 1.5 L9 11.6 L3.8 14.6 Z" fill="currentColor" opacity="0.18" />
+      <line x1="2.5" y1="16.6" x2="15.5" y2="16.6" stroke={C.lineStrong} strokeWidth="1" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** One-line run state for the breadcrumb pill. */
+function useRunStatus(): { tone: 'ok' | 'changed' | 'idle' | 'running' | 'bad'; text: string; long: string } {
+  const s = useWS();
+  const changes = useChanges();
+  const flightFreshness = useFreshness('flight');
+  const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
+  if (s.running) return { tone: 'running', text: 'Running…', long: 'Running the 6-DOF simulation' };
+  if (s.runError) return { tone: 'bad', text: 'Run failed', long: `Run failed: ${s.runError}` };
+  if (candidateSelected) {
+    if (!s.committed?.candidate) return { tone: 'idle', text: 'Candidate · not run', long: 'Candidate selection · not run' };
+    return flightFreshness.state === 'stale'
+      ? { tone: 'changed', text: 'Candidate stale', long: 'Candidate result stale: selection or inputs changed' }
+      : { tone: 'ok', text: 'Candidate · experimental', long: 'Candidate result · experimental' };
+  }
+  const run = s.committed?.run;
+  if (!s.committed || !run) return { tone: 'idle', text: 'Not run yet', long: 'Current design · not run yet' };
+  const name = runName(run);
+  if (changes.length) {
+    return { tone: 'changed', text: `${changes.length} change${changes.length > 1 ? 's' : ''} since ${name}`, long: `Current design: ${changes.length} change${changes.length > 1 ? 's' : ''} since ${name}` };
+  }
+  return { tone: 'ok', text: `${name} · current`, long: `${name} · matches current design` };
+}
+
 export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: () => void; onToggleLeft?: () => void; onToggleRight?: () => void }) {
   const s = useWS();
   const toggleLeft = onToggleLeft ?? (() => s.set({ leftOpen: !s.leftOpen }));
   const toggleRight = onToggleRight ?? (() => s.set({ rightOpen: !s.rightOpen }));
-  const changes = useChanges();
-  const flightFreshness = useFreshness('flight');
-  useProjectStore((state) => state.drafts.airframe);
   const presetKey = presetKeyOf(s.design.vehicle);
   const copyOf = presetKey === null ? null : PRESETS.find((p) => p.id === presetKey)?.label ?? null;
   const readiness = runPreflight();
   const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
   const candidateReadiness = candidateSelected ? currentCandidateReadiness() : null;
-  const staged = candidateSelected ? [] : stagedAirframeEdits();
-  // Staged airframe edits no longer block a run: Run applies them first, as one undo step.
   const ready = candidateSelected
-    ? candidateReadiness !== null && candidateReadiness.issues.length === 0 && !airframeDraftPending()
+    ? candidateReadiness !== null && candidateReadiness.issues.length === 0
     : readiness.runnable;
-  const runLabel = s.running ? 'Running…' : candidateSelected ? 'Run candidate' : staged.length > 0 ? `Apply ${staged.length} edit${staged.length === 1 ? '' : 's'} and run` : 'Run simulation';
+  const runLabel = s.running ? 'Running…' : candidateSelected ? 'Run candidate' : 'Run simulation';
   const blocker = !s.native ? 'this browser cannot run the engine'
-    : !ready ? (candidateSelected ? candidateReadiness?.issues[0]?.message ?? 'Apply or discard staged edits first' : readiness.issues[0]?.message ?? 'the inputs are incomplete')
+    : !ready ? (candidateSelected ? candidateReadiness?.issues[0]?.message ?? 'the candidate inputs are incomplete' : readiness.issues[0]?.message ?? 'the inputs are incomplete')
       : null;
-  const runTitle = `${staged.length > 0 ? `Applies ${applyEditsLabel(staged).replace(/^Apply /, '')}, then runs. ` : ''}Run the ${candidateSelected ? 'candidate' : '6-DOF'} simulation  ${shortcutLabel('run')}${blocker ? ` (can't run: ${blocker})` : ''}`;
+  const runTitle = `Run the ${candidateSelected ? 'candidate' : '6-DOF'} simulation  ${shortcutLabel('run')}${blocker ? ` (can't run: ${blocker})` : ''}`;
+  const status = useRunStatus();
+  const toneColor = status.tone === 'ok' ? C.ok : status.tone === 'changed' ? C.changed : status.tone === 'running' ? C.accent : status.tone === 'bad' ? C.bad : C.dim;
+  const iconBtn = 'ws-icon-btn grid h-8 w-8 shrink-0 place-items-center rounded-md transition-colors disabled:opacity-30';
   return (
-    // Below sm (phones) the gaps tighten, the logo and the run-status chip (the status bar says the same)
-    // hide and Project/Run go compact; anything that still does not fit scrolls rather than being cut off.
-    <header className="thin-scroll flex h-11 shrink-0 items-center gap-1 overflow-x-auto overflow-y-hidden px-2 sm:gap-2 sm:px-3" style={{ borderBottom: `1px solid ${C.line}`, background: C.panel }}>
-      <span className="hidden shrink-0 items-center gap-2 pr-2 text-[13px] font-semibold tracking-tight sm:flex"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden><path d="M8 1 L13 14 L8 11 L3 14 Z" fill={C.accent} /></svg><span className="hidden xl:inline">Astraea</span></span>
-      <button onClick={toggleLeft} aria-expanded={s.leftOpen} aria-label="Toggle parts panel" className="shrink-0 rounded p-1.5 hover:bg-[var(--c-hover)]" title="Parts panel  ["><PanelLeft size={15} color={C.muted} /></button>
-      <span className="hidden min-w-0 items-center gap-1.5 text-[12.5px] xl:flex" style={{ color: C.muted }}>
-        <InlineText value={s.design.mission.name} ariaLabel="Mission name" onCommit={(name) => s.setMission({ name }, 'Rename mission')} className="w-[min(200px,14vw)] truncate text-[12.5px]" style={{ color: C.muted }} /><ChevronRight size={12} aria-hidden="true" />
-      </span>
-      <VehicleNameField />
-      {copyOf && <span className="hidden shrink-0 text-[11px] 2xl:inline" style={{ color: C.dim }} title={`This design started as an editable copy of the ${copyOf} example. Your edits don't change the example.`}>copy of {copyOf}</span>}
-      <WhyStale trigger={
-        <button className="ml-1 hidden max-w-[132px] shrink-0 items-center gap-1.5 rounded-full sm:inline-flex px-2 py-0.5 text-[11.5px] xl:ml-2 xl:max-w-[190px] xl:px-2.5" style={changes.length ? { color: C.changed, border: `1px solid color-mix(in srgb, ${C.changed} 45%, transparent)`, background: `color-mix(in srgb, ${C.changed} 10%, transparent)` } : { color: C.muted, border: `1px solid ${C.line}` }}>
-          <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: changes.length ? C.changed : C.ok }} />
-          <span className="truncate">{candidateSelected
-            ? (s.committed?.candidate
-              ? (flightFreshness.state === 'stale' ? 'Candidate result stale: selection or inputs changed' : 'Candidate result · experimental')
-              : 'Candidate selection · not run')
-            : s.committed
-              ? (changes.length ? `Current design: ${changes.length} change${changes.length > 1 ? 's' : ''} since ${s.committed.run ? runName(s.committed.run) : 'the last run'}` : `${s.committed.run ? runName(s.committed.run) : 'Last run'} · matches current design`)
-              : 'Current design · not run yet'}</span>
+    <header data-topbar className="thin-scroll flex h-12 shrink-0 items-center gap-2 overflow-x-auto overflow-y-hidden px-2.5" style={{ borderBottom: `1px solid ${C.line}`, background: 'var(--c-chrome)' }}>
+      {/* 1 · Brand + parts toggle */}
+      <span className="flex shrink-0 items-center gap-1">
+        <span className="flex items-center gap-2 pr-1.5 pl-1 text-[13.5px] font-semibold tracking-[-0.01em]" style={{ color: C.fg }}>
+          <BrandMark /><span className="hidden lg:inline">Astraea</span>
+        </span>
+        <button onClick={toggleLeft} aria-expanded={s.leftOpen} aria-label="Toggle parts panel" className={iconBtn} title="Parts panel  [">
+          <PanelLeft size={16} strokeWidth={1.6} />
         </button>
-      } />
-      <span className="flex shrink-0 items-center">
-        <button onClick={() => s.undo()} disabled={!s.canUndo} aria-label="Undo" title={s.canUndo ? `Undo  ${shortcutLabel('undo')}` : `Undo  ${shortcutLabel('undo')} (nothing to undo)`} className="rounded p-1.5 hover:bg-[var(--c-hover)] disabled:opacity-30"><Undo2 size={14} color={C.muted} /></button>
-        <button onClick={() => s.redo()} disabled={!s.canRedo} aria-label="Redo" title={s.canRedo ? `Redo  ${shortcutLabel('redo')}` : `Redo  ${shortcutLabel('redo')} (nothing to redo)`} className="rounded p-1.5 hover:bg-[var(--c-hover)] disabled:opacity-30"><Redo2 size={14} color={C.muted} /></button>
       </span>
-      <ProjectMenu />
-      <button onClick={onPalette} aria-label={`Command palette  ${shortcutLabel('search')}`} title={`Search, or type a value  ${shortcutLabel('search')}`} className="mx-auto flex w-auto shrink-0 items-center gap-2 rounded-md px-2 py-1 text-[12px] xl:w-[min(240px,22vw)] xl:px-2.5 2xl:w-[min(320px,26vw)]" style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.dim }}>
-        <Search size={13} /><span className="hidden truncate xl:inline">Search<span className="hidden 2xl:inline">, or type <span className="font-geist-mono" style={{ color: C.muted }}>span 200</span></span></span><span className="ml-auto hidden xl:inline"><Kbd>{shortcutLabel('search')}</Kbd></span>
+      <span aria-hidden="true" className="h-5 w-px shrink-0" style={{ background: C.line }} />
+
+      {/* 2 · Mission / vehicle breadcrumb + status pill */}
+      <nav aria-label="Project" className="flex min-w-0 shrink items-center gap-1 text-[12.5px]">
+        <span className="hidden min-w-0 items-center gap-1 xl:flex" style={{ color: C.dim }}>
+          <InlineText value={s.design.mission.name} ariaLabel="Mission name" onCommit={(name) => s.setMission({ name }, 'Rename mission')} className="w-auto max-w-[200px] truncate py-0.5 text-[12.5px]" style={{ color: C.dim, fieldSizing: 'content' } as React.CSSProperties} />
+          <ChevronRight size={12} aria-hidden="true" className="shrink-0" />
+        </span>
+        <VehicleNameField />
+        {copyOf && <span className="hidden shrink-0 text-[11px] 2xl:inline" style={{ color: C.dim }} title={`This design started as an editable copy of the ${copyOf} example. Your edits don't change the example.`}>copy of {copyOf}</span>}
+        <WhyStale trigger={
+          <button data-run-status={status.tone} className="ml-1.5 inline-flex h-6 max-w-[220px] shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] transition-colors hover:bg-[var(--c-hover)]" title={status.long}
+            style={{ color: status.tone === 'changed' ? C.changed : C.muted, border: `1px solid ${status.tone === 'changed' ? `color-mix(in srgb, ${C.changed} 40%, transparent)` : C.line}` }}>
+            {status.tone === 'running' ? <Loader2 size={11} className="animate-spin" /> : <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: toneColor }} />}
+            <span className="truncate">{status.text}</span>
+          </button>
+        } />
+      </nav>
+
+      {/* 3 · Command palette */}
+      <button onClick={onPalette} data-palette-trigger aria-label={`Command palette  ${shortcutLabel('search')}`} title={`Search, or type a value  ${shortcutLabel('search')}`}
+        className="mx-auto flex h-8 w-auto min-w-[36px] shrink-0 items-center gap-2 rounded-md px-2.5 text-[12px] transition-colors hover:border-[var(--c-line-strong)] lg:w-[min(300px,24vw)]"
+        style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.dim }}>
+        <Search size={13} className="shrink-0" /><span className="hidden truncate lg:inline">Search or type <span className="font-geist-mono" style={{ color: C.muted }}>span 200</span></span><span className="ml-auto hidden lg:inline"><Kbd>{shortcutLabel('search')}</Kbd></span>
       </button>
+
+      {/* 4 · Project menu + undo / redo */}
+      <span className="flex shrink-0 items-center gap-1">
+        <ProjectMenu />
+        <span className="flex items-center rounded-md" style={{ border: `1px solid ${C.line}` }}>
+          <button onClick={() => s.undo()} disabled={!s.canUndo} aria-label="Undo" title={s.canUndo ? `Undo  ${shortcutLabel('undo')}` : `Undo  ${shortcutLabel('undo')} (nothing to undo)`} className="ws-icon-btn grid h-[30px] w-[30px] place-items-center rounded-l-md disabled:opacity-30"><Undo2 size={14} strokeWidth={1.7} /></button>
+          <span aria-hidden="true" className="h-4 w-px" style={{ background: C.line }} />
+          <button onClick={() => s.redo()} disabled={!s.canRedo} aria-label="Redo" title={s.canRedo ? `Redo  ${shortcutLabel('redo')}` : `Redo  ${shortcutLabel('redo')} (nothing to redo)`} className="ws-icon-btn grid h-[30px] w-[30px] place-items-center rounded-r-md disabled:opacity-30"><Redo2 size={14} strokeWidth={1.7} /></button>
+        </span>
+      </span>
+
+      {/* 5 · Primary: run */}
       <span className="relative inline-flex shrink-0 flex-col items-end">
-        <button onClick={() => { s.set({ stage: 'flight' }); void s.run(); }} disabled={s.running || !ready || !s.native} aria-describedby={blocker ? 'run-blocker' : undefined} className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1 text-[12.5px] font-medium whitespace-nowrap disabled:opacity-40" style={{ background: C.accent, color: C.accentFg }} title={runTitle}>
-          {s.running ? <Loader2 size={13} className="animate-spin" /> : <Play size={12} fill="currentColor" />}<span className="sr-only sm:not-sr-only">{runLabel}</span><span aria-hidden className="sm:hidden">Run</span><span className="sr-only text-[10.5px] opacity-70 2xl:not-sr-only 2xl:inline">{shortcutLabel('run')}</span>
+        <button onClick={() => { s.set({ stage: 'flight' }); void s.run(); }} disabled={s.running || !ready || !s.native} aria-describedby={blocker ? 'run-blocker' : undefined}
+          className="ws-primary inline-flex h-8 shrink-0 items-center gap-2 rounded-md px-3.5 text-[12.5px] font-semibold whitespace-nowrap disabled:opacity-40" title={runTitle}>
+          {s.running ? <Loader2 size={13} className="animate-spin" /> : <Play size={11} fill="currentColor" />}<span className="sr-only sm:not-sr-only">{runLabel}</span><span aria-hidden className="sm:hidden">Run</span>
+          <span className="sr-only rounded px-1 font-geist-mono text-[10px] opacity-70 2xl:not-sr-only" style={{ border: '1px solid color-mix(in srgb, currentColor 30%, transparent)' }}>{shortcutLabel('run')}</span>
         </button>
         {/* Why Run is unavailable is said next to it, not only in a tooltip. */}
-        {blocker && !s.running && <span id="run-blocker" role="status" className="pointer-events-none absolute top-full right-0 z-30 mt-1 max-w-[280px] truncate rounded px-2 py-0.5 text-[10.5px]" style={{ background: C.raised, color: C.changed, border: `1px solid ${C.line}` }} title={blocker}>Can't run: {blocker}</span>}
+        {blocker && !s.running && <span id="run-blocker" role="status" className="ws-pop pointer-events-none absolute top-full right-0 z-30 mt-1.5 max-w-[300px] truncate rounded-md px-2 py-1 text-[10.5px]" style={{ background: C.raised, color: C.changed, border: `1px solid ${C.line}` }} title={blocker}>Can't run: {blocker}</span>}
       </span>
-      <CopilotSlot />
-      <button onClick={toggleRight} aria-expanded={s.rightOpen} aria-label="Toggle inspector" className="shrink-0 rounded p-1.5 hover:bg-[var(--c-hover)]" title="Inspector  ]"><PanelRight size={15} color={C.muted} /></button>
+
+      {/* 6 · Inspector toggle */}
+      <button onClick={toggleRight} aria-expanded={s.rightOpen} aria-label="Toggle inspector" className={iconBtn} title="Inspector  ]"><PanelRight size={16} strokeWidth={1.6} /></button>
     </header>
   );
 }

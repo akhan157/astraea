@@ -13,7 +13,7 @@ export function InspectorSection({ title, children, defaultOpen = true, right }:
   return (
     <section style={{ borderBottom: `1px solid ${C.line}` }}>
       <div className="flex items-center px-4 pt-3 pb-1.5">
-        <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex flex-1 items-center gap-1.5 text-left text-[10.5px] font-medium tracking-[0.12em] uppercase" style={{ color: C.dim }}>
+        <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex flex-1 items-center gap-1.5 text-left text-[10.5px] font-medium tracking-[0.08em] uppercase" style={{ color: C.dim }}>
           <ChevronDown size={11} style={{ transform: open ? undefined : 'rotate(-90deg)', transition: 'transform .12s' }} />{title}
         </button>
         {right}
@@ -277,11 +277,11 @@ export function SliderField({ value, kind, min, max, step, digits, onChange, ari
 export function Segmented<T extends string | number>({ value, options, onChange, size = 'md', ariaLabel }: { value: T; options: { value: T; label: ReactNode; title?: string }[]; onChange: (v: T) => void; size?: 'sm' | 'md'; ariaLabel?: string }) {
   const rowLabel = useContext(FieldLabel);
   return (
-    <span role="radiogroup" aria-label={ariaLabel ?? rowLabel ?? undefined} className="inline-flex rounded p-0.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+    <span role="radiogroup" aria-label={ariaLabel ?? rowLabel ?? undefined} className="inline-flex rounded-md p-0.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
       {options.map((o) => (
         <button key={String(o.value)} role="radio" aria-checked={o.value === value} title={o.title} onClick={() => onChange(o.value)}
-          className={cn('rounded-[3px] font-geist-mono', size === 'sm' ? 'px-1.5 py-0 text-[10.5px]' : 'px-2 py-0.5 text-[11.5px]')}
-          style={{ background: o.value === value ? C.raised : 'transparent', color: o.value === value ? C.fg : C.dim, boxShadow: o.value === value ? `inset 0 0 0 1px ${C.lineStrong}` : undefined }}>
+          className={cn('rounded-[4px] transition-colors', size === 'sm' ? 'px-1.5 py-0 text-[10.5px]' : 'px-2.5 py-0.5 text-[11.5px]')}
+          style={{ background: o.value === value ? C.raised : 'transparent', color: o.value === value ? C.fg : C.dim, boxShadow: o.value === value ? `inset 0 0 0 1px ${C.lineStrong}, var(--c-card-shadow)` : undefined, fontWeight: o.value === value ? 500 : 400 }}>
           {o.label}
         </button>
       ))}
@@ -360,13 +360,13 @@ export function InlineText({ value, onCommit, ariaLabel, className, style, place
 export function Button({ children, onClick, primary, disabled, title, small, type = 'button' }: { children: ReactNode; onClick?: () => void; primary?: boolean; disabled?: boolean; title?: string; small?: boolean; type?: 'button' | 'submit' | 'reset' }) {
   return (
     <button type={type} onClick={onClick} disabled={disabled} title={title}
-      className={cn('inline-flex items-center gap-1.5 rounded font-medium transition-colors disabled:opacity-40', small ? 'px-2 py-0.5 text-[11.5px]' : 'px-3 py-1.5 text-[12.5px]', !primary && 'hover:bg-[var(--c-hover)]')}
-      style={primary ? { background: C.accent, color: C.accentFg } : { border: `1px solid ${C.line}`, color: C.fg }}>
+      className={cn('inline-flex items-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-colors disabled:opacity-40', small ? 'h-6 px-2 text-[11.5px]' : 'h-8 px-3 text-[12.5px]', primary ? 'ws-primary' : 'ws-ghost')}
+      style={primary ? undefined : { color: C.fg }}>
       {children}
     </button>
   );
 }
 
 export function Kbd({ children }: { children: ReactNode }) {
-  return <kbd className="rounded px-1 font-geist-mono text-[10px]" style={{ border: `1px solid ${C.line}`, color: C.dim }}>{children}</kbd>;
+  return <kbd className="inline-flex h-[18px] items-center rounded px-1.5 font-geist-mono text-[10px] leading-none" style={{ border: `1px solid ${C.line}`, borderBottomWidth: 2, color: C.dim, background: C.panel }}>{children}</kbd>;
 }

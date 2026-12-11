@@ -53,17 +53,17 @@ import type { Dispersion, FlightRun, Job } from './data/contract';
 
 export type { Design } from './design';
 export type StageId = ConsoleStage;
+export type { StageRef, LegacyStage } from '../state/session';
+export { resolveStage, requestDockTab, LEGACY_STAGE_ROUTE } from '../state/session';
 export type { Units } from '../state/session';
 
-export const STAGES: { id: StageId; label: string; key: string }[] = [
-  { id: 'mission', label: 'Mission', key: '1' },
-  { id: 'airframe', label: 'Airframe', key: '2' },
-  { id: 'motor', label: 'Motor', key: '3' },
-  { id: 'aero', label: 'Aero', key: '4' },
-  { id: 'flight', label: 'Flight', key: '5' },
-  { id: 'recovery', label: 'Recovery', key: '6' },
-  { id: 'verify', label: 'Verify', key: '7' },
-  { id: 'build', label: 'Build', key: '8' },
+/** The five workspaces, in rail order. Keys 1–5 jump to them. */
+export const STAGES: { id: StageId; label: string; key: string; blurb: string }[] = [
+  { id: 'design', label: 'Design', key: '1', blurb: 'Airframe, motor and recovery' },
+  { id: 'aero', label: 'Aero', key: '2', blurb: 'CD, CP and stability across Mach' },
+  { id: 'flight', label: 'Flight', key: '3', blurb: '6-DOF trajectory, dispersion and mission' },
+  { id: 'verify', label: 'Verify', key: '4', blurb: 'Competition scorecard and checks' },
+  { id: 'build', label: 'Build', key: '5', blurb: 'Exports, drawings and reports' },
 ];
 
 /** Plain names of part types, for History entries and menus. */

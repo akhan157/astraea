@@ -13,7 +13,7 @@ import { qualifyResult, type GateOutcome, type QualifiedResult } from '../applic
 import { useProjectStore } from '../state/project';
 import { useSessionStore, type SessionConsolePatch } from '../state/session';
 import { diffDesigns, staleReasons, type Change } from './diff';
-import { candidateInvocationMatches, contentKeyOf, currentRunKey, engineIsAvailable, motorOfId, useCommittedRun, type Design, type StageId } from './store';
+import { candidateInvocationMatches, contentKeyOf, currentRunKey, engineIsAvailable, motorOfId, useCommittedRun, type Design, type StageRef } from './store';
 import { liftoffStability, type LiftoffStability } from './data/liftoffStability';
 import { normalizeMotorId, type MotorSpec } from '../propulsion/motorDatabase';
 import { designOf } from './design';
@@ -346,9 +346,9 @@ export function useFieldChanged(partId: string | null, field: string): boolean {
   return changes.some((c) => (partId === null ? c.partId === undefined : c.partId === partId) && c.field === field);
 }
 
-const LIVE_STAGES: StageId[] = ['airframe', 'motor', 'aero', 'mission'];
+const LIVE_STAGES: StageRef[] = ['design', 'airframe', 'motor', 'aero', 'mission'];
 
-export function useFreshness(stage: StageId): { state: Freshness; reasons: Change[] } {
+export function useFreshness(stage: StageRef): { state: Freshness; reasons: Change[] } {
   const changes = useChanges();
   const environmentProfile = useSessionStore((s) => s.environmentProfile);
   const committedRecord = useAnalysisStore((s) => s.completed.flight);
