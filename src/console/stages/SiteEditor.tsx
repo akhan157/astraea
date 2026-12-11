@@ -34,9 +34,9 @@ export function SiteEditor() {
       return;
     }
     const altitudeM = imperial ? typed / FT_PER_M : typed;
-    // The retained candidate atmosphere supports 0–20,000 m ASL.
+    // Pad elevation is limited to 0–20,000 m ASL; flight atmosphere runs 7-layer US76 to 86 km.
     if (altitudeM < 0 || altitudeM > 20000) {
-      setError(`Enter an altitude from 0 to ${imperial ? '65,617 ft' : '20,000 m'} above sea level; the retained atmosphere supports this range.`);
+      setError(`Enter an altitude from 0 to ${imperial ? '65,617 ft' : '20,000 m'} ASL pad elevation; flight atmosphere runs 7-layer US76 to 86 km.`);
       return;
     }
     const blankTemperature = temperature.trim() === '';
@@ -79,7 +79,7 @@ export function SiteEditor() {
       </div>
     </div>
     <p className="mt-1.5 text-[11.5px]" style={{ color: C.muted }}>{site ? (imperial ? `${toAlt(site.altitudeM)} ft above sea level${site.temperatureC === undefined ? '' : `, ${toTemp(site.temperatureC)} °F`}` : describeLaunchSite(vehicle)) : 'Not set · sea level standard day assumed'}</p>
-    <p className="text-[11px]" style={{ color: C.dim }}>Altitude is the pad elevation and feeds every run. Temperature is the air temperature at the pad; leave it empty for the standard atmosphere.</p>
+    <p className="text-[11px]" style={{ color: C.dim }}>Pad elevation (0 to 20,000 m ASL) feeds every run; flight atmosphere runs 7-layer US76 to 86 km. Temperature is the air temperature at the pad; leave it empty for the standard atmosphere.</p>
     {error && <p role="alert" className="mt-1 text-[12px]" style={{ color: C.bad }}>{error}</p>}
   </form>;
 }

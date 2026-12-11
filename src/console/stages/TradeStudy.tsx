@@ -80,7 +80,7 @@ function useBase() {
 
 export function TradeStudyPanel() {
   return (
-    <div className="grid h-full min-h-0 gap-3 overflow-auto p-3 thin-scroll lg:grid-cols-3" data-trade-study>
+    <div className="grid h-full min-h-0 grid-cols-1 gap-3 overflow-auto p-3 thin-scroll xl:grid-cols-2 2xl:grid-cols-3" data-trade-study>
       <SweepCard />
       <MotorFinderCard />
       <CompareCard />
@@ -154,38 +154,49 @@ function SweepCard() {
           </label>
         )}
         <label className="flex w-20 flex-col gap-0.5">From ({pUnit})
-          <input aria-label="Sweep from" type="number" step="any" value={fmtNum(fromSI(lo, pKind, units), 3)} onChange={(e) => { if (Number.isFinite(e.target.valueAsNumber)) setTS({ lo: toSI(e.target.valueAsNumber, pKind, units) }); }} className="rounded p-1" style={{ background: C.sunken }} />
+          <input aria-label="Sweep from" type="number" step="any" value={fmtNum(fromSI(lo, pKind, units), 3)} onChange={(e) => { if (Number.isFinite(e.target.valueAsNumber)) setTS({ lo: toSI(e.target.valueAsNumber, pKind, units) }); }} className="rounded p-1" style={{ background: C.sunken, border: `1px solid ${C.lineStrong}`, color: C.fg }} />
         </label>
         <label className="flex w-20 flex-col gap-0.5">To ({pUnit})
-          <input aria-label="Sweep to" type="number" step="any" value={fmtNum(fromSI(hi, pKind, units), 3)} onChange={(e) => { if (Number.isFinite(e.target.valueAsNumber)) setTS({ hi: toSI(e.target.valueAsNumber, pKind, units) }); }} className="rounded p-1" style={{ background: C.sunken }} />
+          <input aria-label="Sweep to" type="number" step="any" value={fmtNum(fromSI(hi, pKind, units), 3)} onChange={(e) => { if (Number.isFinite(e.target.valueAsNumber)) setTS({ hi: toSI(e.target.valueAsNumber, pKind, units) }); }} className="rounded p-1" style={{ background: C.sunken, border: `1px solid ${C.lineStrong}`, color: C.fg }} />
         </label>
         <Button small disabled={busy || !motor || !s.native} onClick={() => void run(async () => setTS({ points: await sweep(ENGINE, vehicle, motor!, options, param, linspace(lo, hi, 7), project.finShearModulusPa, ballastTarget) }))}>Sweep 7 points</Button>
       </div>
       <p style={{ color: C.dim }}>Current value: {show(current, pKind, units).text} {pUnit}.</p>
       {points && <SweepChart points={points} param={param} units={units} />}
       {points && (
-        <table aria-label="Sweep results" className="w-full text-left font-geist-mono text-[11px]">
-          <thead><tr style={{ color: C.dim }}><th>{pUnit}</th><th>Apogee {distUnit}</th><th>Margin</th><th>Rail {speedUnit}</th><th>Flutter %</th><th>Drift {distUnit}</th></tr></thead>
-          <tbody>{points.map((p) => (
-            <tr key={p.x} style={{ borderTop: `1px solid ${C.line}` }}>
-              <td>{show(p.x, pKind, units, pKind === 'mass' ? 2 : 1).text}</td>
-              {p.metrics ? (
-                <>
-                  <td>{show(p.metrics.apogeeM, 'dist', units, 0).text}</td>
-                  <td>{n1(p.metrics.marginCal, 2)}</td>
-                  <td>{show(p.metrics.railExitMps, 'speed', units, 1).text}</td>
-                  <td>{n1(p.metrics.flutterMarginPct, 0)}</td>
-                  <td>{show(p.metrics.driftM, 'dist', units, 0).text}</td>
-                </>
-              ) : <td colSpan={5} style={{ color: C.bad }}>{p.error}</td>}
-            </tr>
-          ))}</tbody>
-        </table>
+        <div className="overflow-x-auto">
+          <table aria-label="Sweep results" className="w-full text-left font-geist-mono text-[11px]">
+            <thead>
+              <tr style={{ color: C.dim }}>
+                <th className="px-1.5 py-1 whitespace-nowrap">{pUnit}</th>
+                <th className="px-1.5 py-1 whitespace-nowrap">Apogee {distUnit}</th>
+                <th className="px-1.5 py-1 whitespace-nowrap">Margin</th>
+                <th className="px-1.5 py-1 whitespace-nowrap">Rail {speedUnit}</th>
+                <th className="px-1.5 py-1 whitespace-nowrap">Flutter %</th>
+                <th className="px-1.5 py-1 whitespace-nowrap">Drift {distUnit}</th>
+              </tr>
+            </thead>
+            <tbody>{points.map((p) => (
+              <tr key={p.x} style={{ borderTop: `1px solid ${C.line}` }}>
+                <td className="px-1.5 py-1 tabular-nums whitespace-nowrap">{show(p.x, pKind, units, pKind === 'mass' ? 2 : 1).text}</td>
+                {p.metrics ? (
+                  <>
+                    <td className="px-1.5 py-1 tabular-nums whitespace-nowrap">{show(p.metrics.apogeeM, 'dist', units, 0).text}</td>
+                    <td className="px-1.5 py-1 tabular-nums whitespace-nowrap">{n1(p.metrics.marginCal, 2)}</td>
+                    <td className="px-1.5 py-1 tabular-nums whitespace-nowrap">{show(p.metrics.railExitMps, 'speed', units, 1).text}</td>
+                    <td className="px-1.5 py-1 tabular-nums whitespace-nowrap">{n1(p.metrics.flutterMarginPct, 0)}</td>
+                    <td className="px-1.5 py-1 tabular-nums whitespace-nowrap">{show(p.metrics.driftM, 'dist', units, 0).text}</td>
+                  </>
+                ) : <td colSpan={5} className="px-1.5 py-1" style={{ color: C.bad }}>{p.error}</td>}
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
       )}
       {param !== 'mainDeployM' && (
         <div className="flex flex-wrap items-end gap-2" style={{ borderTop: `1px solid ${C.line}`, paddingTop: 8 }}>
           <label className="flex w-28 flex-col gap-0.5">Target apogee ({distUnit})
-            <input aria-label="Target apogee" type="number" value={fmtNum(fromSI(targetM, 'dist', units), 0)} onChange={(e) => { if (Number.isFinite(e.target.valueAsNumber)) setTS({ targetApogeeM: toSI(e.target.valueAsNumber, 'dist', units) }); }} className="rounded p-1" style={{ background: C.sunken }} />
+            <input aria-label="Target apogee" type="number" value={fmtNum(fromSI(targetM, 'dist', units), 0)} onChange={(e) => { if (Number.isFinite(e.target.valueAsNumber)) setTS({ targetApogeeM: toSI(e.target.valueAsNumber, 'dist', units) }); }} className="rounded p-1" style={{ background: C.sunken, border: `1px solid ${C.lineStrong}`, color: C.fg }} />
           </label>
           <Button small primary disabled={busy || !motor || !s.native || !Number.isFinite(targetM)} onClick={() => void run(async () => setTS({ solved: await solveForApogee(ENGINE, vehicle, motor!, options, param, targetM, lo, hi, 1, 30, project.finShearModulusPa, ballastTarget) }))}>Solve {SWEEP_LABELS[param].label.toLowerCase()} for target</Button>
         </div>
@@ -218,7 +229,7 @@ function SweepCard() {
 function SweepChart({ points, param, units }: { points: TradePoint[]; param: SweepParam; units: Units }) {
   const valid = points.filter((p): p is { x: number; metrics: DesignMetrics } => p.metrics !== null);
   if (valid.length < 2) return null;
-  const W = 320, H = 136, PL = 36, PR = 12, PT = 16, PB = 22;
+  const W = 360, H = 148, PL = 48, PR = 14, PT = 16, PB = 22;
   const pKind = PARAM_KIND[param];
   const pUnit = paramUnit(param, units);
   const distUnit = units === 'imperial' ? 'ft' : 'm';
@@ -240,22 +251,29 @@ function SweepChart({ points, param, units }: { points: TradePoint[]; param: Swe
   const margins = valid.map((p) => p.metrics.marginCal);
   const drifts = valid.map((p) => p.metrics.driftM);
   const apMin = Math.min(...apogees), apMax = Math.max(...apogees);
+  const mMin = Math.min(...margins), mMax = Math.max(...margins);
+  const dMin = Math.min(...drifts), dMax = Math.max(...drifts);
 
   return (
-    <svg width="100%" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Sweep chart of ${SWEEP_LABELS[param].label}`} data-sweep-chart>
-      <line x1={PL} y1={H - PB} x2={W - PR} y2={H - PB} stroke={C.line} />
-      <line x1={PL} y1={PT} x2={PL} y2={H - PB} stroke={C.line} />
-      <text x={2} y={PT + 4} fill={C.s1} fontSize={8.5}>{show(apMax, 'dist', units, 0).text}</text>
-      <text x={2} y={H - PB} fill={C.s1} fontSize={8.5}>{show(apMin, 'dist', units, 0).text} {distUnit}</text>
-      <text x={PL} y={H - 6} fill={C.dim} fontSize={8.5}>{show(xMin, pKind, units, 2).text}</text>
-      <text x={W - PR - 44} y={H - 6} fill={C.dim} fontSize={8.5}>{show(xMax, pKind, units, 2).text} {pUnit}</text>
-      <path d={curve(apogees)} fill="none" stroke={C.s1} strokeWidth={1.8} />
-      <path d={curve(margins)} fill="none" stroke={C.ok} strokeWidth={1.2} strokeDasharray="3 2" />
-      <path d={curve(drifts)} fill="none" stroke={C.s2} strokeWidth={1.2} strokeDasharray="2 2" />
-      <text x={PL + 4} y={10} fill={C.s1} fontSize={8.5}>— Apogee</text>
-      <text x={PL + 64} y={10} fill={C.ok} fontSize={8.5}>-- Margin</text>
-      <text x={PL + 124} y={10} fill={C.s2} fontSize={8.5}>··· Drift</text>
-    </svg>
+    <div className="space-y-1">
+      <svg width="100%" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Sweep chart of ${SWEEP_LABELS[param].label}`} data-sweep-chart>
+        <line x1={PL} y1={H - PB} x2={W - PR} y2={H - PB} stroke={C.line} />
+        <line x1={PL} y1={PT} x2={PL} y2={H - PB} stroke={C.line} />
+        <text x={PL - 5} y={PT + 3} textAnchor="end" fill={C.s1} fontSize={8.5}>{show(apMax, 'dist', units, 0).text}</text>
+        <text x={PL - 5} y={H - PB} textAnchor="end" fill={C.s1} fontSize={8.5}>{show(apMin, 'dist', units, 0).text} {distUnit}</text>
+        <text x={PL} y={H - 6} fill={C.dim} fontSize={8.5}>{show(xMin, pKind, units, 2).text}</text>
+        <text x={W - PR} y={H - 6} textAnchor="end" fill={C.dim} fontSize={8.5}>{show(xMax, pKind, units, 2).text} {pUnit}</text>
+        <path d={curve(apogees)} fill="none" stroke={C.s1} strokeWidth={1.8} />
+        <path d={curve(margins)} fill="none" stroke={C.ok} strokeWidth={1.2} strokeDasharray="3 2" />
+        <path d={curve(drifts)} fill="none" stroke={C.s2} strokeWidth={1.2} strokeDasharray="2 2" />
+        <text x={PL + 4} y={10} fill={C.dim} fontSize={8}>Each series normalized to its own min→max range</text>
+      </svg>
+      <div className="flex flex-wrap gap-x-3 gap-y-0.5 font-geist-mono text-[10.5px]" data-sweep-legend>
+        <span style={{ color: C.s1 }}>— Apogee {show(apMin, 'dist', units, 0).text}→{show(apMax, 'dist', units, 0).text} {distUnit}</span>
+        <span style={{ color: C.ok }}>-- Margin {n1(mMin, 2)}→{n1(mMax, 2)} cal</span>
+        <span style={{ color: C.s2 }}>··· Drift {show(dMin, 'dist', units, 0).text}→{show(dMax, 'dist', units, 0).text} {distUnit}</span>
+      </div>
+    </div>
   );
 }
 
@@ -277,30 +295,40 @@ function MotorFinderCard() {
     <Card title="Motor trade-off finder" sub={`Ranks the ${motors.length} motors in this project's catalog against your targets.`}>
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex w-24 flex-col gap-0.5">Apogee ({distUnit})
-          <input aria-label="Finder target apogee" type="number" value={fmtNum(fromSI(targetM, 'dist', units), 0)} onChange={(e) => { if (Number.isFinite(e.target.valueAsNumber)) setTargetM(toSI(e.target.valueAsNumber, 'dist', units)); }} className="rounded p-1" style={{ background: C.sunken }} />
+          <input aria-label="Finder target apogee" type="number" value={fmtNum(fromSI(targetM, 'dist', units), 0)} onChange={(e) => { if (Number.isFinite(e.target.valueAsNumber)) setTargetM(toSI(e.target.valueAsNumber, 'dist', units)); }} className="rounded p-1" style={{ background: C.sunken, border: `1px solid ${C.lineStrong}`, color: C.fg }} />
         </label>
         <label className="flex w-24 flex-col gap-0.5">Rail ≥ {speedUnit}
-          <input aria-label="Finder rail exit" type="number" step="any" value={fmtNum(fromSI(railMps, 'speed', units), 1)} onChange={(e) => { if (Number.isFinite(e.target.valueAsNumber)) setRailMps(toSI(e.target.valueAsNumber, 'speed', units)); }} className="rounded p-1" style={{ background: C.sunken }} />
+          <input aria-label="Finder rail exit" type="number" step="any" value={fmtNum(fromSI(railMps, 'speed', units), 1)} onChange={(e) => { if (Number.isFinite(e.target.valueAsNumber)) setRailMps(toSI(e.target.valueAsNumber, 'speed', units)); }} className="rounded p-1" style={{ background: C.sunken, border: `1px solid ${C.lineStrong}`, color: C.fg }} />
         </label>
         <label className="flex w-24 flex-col gap-0.5">Margin ≥ cal
-          <input aria-label="Finder margin" type="number" step="0.1" value={margin} onChange={(e) => setMargin(e.target.valueAsNumber)} className="rounded p-1" style={{ background: C.sunken }} />
+          <input aria-label="Finder margin" type="number" step="0.1" value={margin} onChange={(e) => setMargin(e.target.valueAsNumber)} className="rounded p-1" style={{ background: C.sunken, border: `1px solid ${C.lineStrong}`, color: C.fg }} />
         </label>
         <Button small primary disabled={busy || !s.native} onClick={() => { setBusy(true); void rankMotors(ENGINE, vehicle, options, motors, { apogeeM: targetM, railExitMinMps: railMps, marginMinCal: margin }, project.finShearModulusPa).then((r) => setTS({ motorRows: r })).finally(() => setBusy(false)); }}>Rank motors</Button>
       </div>
       {busy && <p role="status" style={{ color: C.muted }}>Flying each motor…</p>}
       {rows && (
-        <table aria-label="Motor ranking" className="w-full text-left text-[11px]">
-          <thead><tr style={{ color: C.dim }}><th>Motor</th><th>Apogee</th><th>Rail</th><th>Margin</th><th /></tr></thead>
-          <tbody>{rows.map((r) => (
-            <tr key={r.motor.id} style={{ borderTop: `1px solid ${C.line}` }} data-motor-feasible={r.issues.length === 0}>
-              <td>{r.motor.designation}{r.issues.length > 0 && <div style={{ color: C.warn }}>{r.issues.join('; ')}</div>}</td>
-              <td className="font-geist-mono">{r.metrics ? `${show(r.metrics.apogeeM, 'dist', units, 0).text} ${distUnit}` : '—'}</td>
-              <td className="font-geist-mono">{r.metrics ? `${show(r.metrics.railExitMps, 'speed', units, 1).text} ${speedUnit}` : '—'}</td>
-              <td className="font-geist-mono">{r.metrics ? n1(r.metrics.marginCal, 2) : '—'}</td>
-              <td>{r.metrics && <Button small onClick={() => s.setMotor(r.motor.id)}>{s.design.motorId === r.motor.id ? 'Selected' : 'Use'}</Button>}</td>
-            </tr>
-          ))}</tbody>
-        </table>
+        <div className="overflow-x-auto">
+          <table aria-label="Motor ranking" className="w-full text-left text-[11px]">
+            <thead>
+              <tr style={{ color: C.dim }}>
+                <th className="px-1.5 py-1">Motor</th>
+                <th className="px-1.5 py-1 whitespace-nowrap">Apogee</th>
+                <th className="px-1.5 py-1 whitespace-nowrap">Rail</th>
+                <th className="px-1.5 py-1 whitespace-nowrap">Margin</th>
+                <th className="px-1.5 py-1" />
+              </tr>
+            </thead>
+            <tbody>{rows.map((r) => (
+              <tr key={r.motor.id} style={{ borderTop: `1px solid ${C.line}` }} data-motor-feasible={r.issues.length === 0}>
+                <td className="px-1.5 py-1">{r.motor.designation}{r.issues.length > 0 && <div style={{ color: C.warn }}>{r.issues.join('; ')}</div>}</td>
+                <td className="px-1.5 py-1 font-geist-mono tabular-nums whitespace-nowrap">{r.metrics ? `${show(r.metrics.apogeeM, 'dist', units, 0).text} ${distUnit}` : '—'}</td>
+                <td className="px-1.5 py-1 font-geist-mono tabular-nums whitespace-nowrap">{r.metrics ? `${show(r.metrics.railExitMps, 'speed', units, 1).text} ${speedUnit}` : '—'}</td>
+                <td className="px-1.5 py-1 font-geist-mono tabular-nums whitespace-nowrap">{r.metrics ? n1(r.metrics.marginCal, 2) : '—'}</td>
+                <td className="px-1.5 py-1 whitespace-nowrap">{r.metrics && <Button small onClick={() => s.setMotor(r.motor.id)}>{s.design.motorId === r.motor.id ? 'Selected' : 'Use'}</Button>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
       )}
       <Disclosure className="pt-1 text-[11px]" summary={<span style={{ color: C.muted }}>Add more motors from ThrustCurve.org ({motors.length} in catalog)</span>}>
         <div className="mt-2">
@@ -353,25 +381,34 @@ function CompareCard() {
         </div>
       )}
       {rows.length > 0 && (
-        <table aria-label="Variant deltas" className="w-full text-left font-geist-mono text-[11px]">
-          <thead><tr style={{ color: C.dim }}><th className="font-sans">Quantity</th><th>A</th><th>B</th><th>B − A</th></tr></thead>
-          <tbody>{rows.map((r) => {
-            const kind = METRIC_KIND[r.key];
-            const d = r.key === 'marginCal' || r.key === 'maxMach' ? 2 : r.key === 'apogeeM' || r.key === 'driftM' || r.key === 'flutterMarginPct' ? 0 : 1;
-            const unitLabel = kind ? show(1, kind, units).unit : r.unit;
-            const aText = kind ? show(r.a, kind, units, d).text : n1(r.a, d);
-            const bText = kind ? show(r.b, kind, units, d).text : n1(r.b, d);
-            const dVal = kind ? fromSI(r.delta, kind, units) : r.delta;
-            return (
-              <tr key={r.key} style={{ borderTop: `1px solid ${C.line}` }}>
-                <td className="font-sans">{r.label}{unitLabel ? ` (${unitLabel})` : ''}</td>
-                <td>{aText}</td>
-                <td>{bText}</td>
-                <td style={{ color: r.delta === 0 ? C.muted : C.fg }}>{dVal > 0 ? '+' : ''}{n1(dVal, d)}</td>
+        <div className="overflow-x-auto">
+          <table aria-label="Variant deltas" className="w-full text-left font-geist-mono text-[11px]">
+            <thead>
+              <tr style={{ color: C.dim }}>
+                <th className="px-1.5 py-1 font-sans">Quantity</th>
+                <th className="px-1.5 py-1 whitespace-nowrap">A</th>
+                <th className="px-1.5 py-1 whitespace-nowrap">B</th>
+                <th className="px-1.5 py-1 whitespace-nowrap">B − A</th>
               </tr>
-            );
-          })}</tbody>
-        </table>
+            </thead>
+            <tbody>{rows.map((r) => {
+              const kind = METRIC_KIND[r.key];
+              const d = r.key === 'marginCal' || r.key === 'maxMach' ? 2 : r.key === 'apogeeM' || r.key === 'driftM' || r.key === 'flutterMarginPct' ? 0 : 1;
+              const unitLabel = kind ? show(1, kind, units).unit : r.unit;
+              const aText = kind ? show(r.a, kind, units, d).text : n1(r.a, d);
+              const bText = kind ? show(r.b, kind, units, d).text : n1(r.b, d);
+              const dVal = kind ? fromSI(r.delta, kind, units) : r.delta;
+              return (
+                <tr key={r.key} style={{ borderTop: `1px solid ${C.line}` }}>
+                  <td className="px-1.5 py-1 font-sans">{r.label}{unitLabel ? ` (${unitLabel})` : ''}</td>
+                  <td className="px-1.5 py-1 tabular-nums whitespace-nowrap">{aText}</td>
+                  <td className="px-1.5 py-1 tabular-nums whitespace-nowrap">{bText}</td>
+                  <td className="px-1.5 py-1 tabular-nums whitespace-nowrap" style={{ color: r.delta === 0 ? C.muted : C.fg }}>{dVal > 0 ? '+' : ''}{n1(dVal, d)}</td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
+        </div>
       )}
       {busy && <p role="status" style={{ color: C.muted }}>Running the engine…</p>}
       {error && <p role="alert" style={{ color: C.bad }}>{error}</p>}

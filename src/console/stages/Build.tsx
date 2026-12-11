@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CheckCircle2, AlertTriangle, XCircle, Download, FileText } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, XCircle, Download, FileText, Info } from 'lucide-react';
 import { printableNoseSolid, describePrintableNose, startingShoulderLengthM } from '../../formats/printableNose';
 import type { BlueprintExportOptions } from '../../formats/blueprint';
 import { liftoffStability } from '../data/liftoffStability';
@@ -12,7 +12,18 @@ import { exportBlueprintSvg } from '../../formats/blueprint';
 import { exportToEng, exportToRse } from '../../formats/engParser';
 import { writeProject, type ProjectEnvelope } from '../../formats/projectJson';
 import { stringifyReportJson } from '../../formats/reportJson';
-import { describeEngPreview, describeRsePreview, describeRktPreview, describeStepPreview, describeStlPreview, slugify, type OmissionPreview } from '../../formats/exportPreview';
+import {
+  describeBlueprintPreview,
+  describeEngPreview,
+  describeOrkPreview,
+  describeRsePreview,
+  describeRktPreview,
+  describeStepPreview,
+  describeStlPreview,
+  isInformationalExportNote,
+  slugify,
+  type OmissionPreview,
+} from '../../formats/exportPreview';
 import { exportToOrk } from '../../formats/orkParser';
 import { renderBlueprintPng } from '../../formats/blueprintPng';
 import { exportKml } from '../../sim/waiverContainment';
@@ -24,13 +35,15 @@ import { useChanges, useFlightQualification, useFreshness, useStabilityOf, useUn
 import { candidateOutputDictionary } from '../../application/candidateResult';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { useGates } from './Verify';
+import { buildReportInputs, RulesetSummaryPill, useVerificationData } from './RulesetPanel';
+import { verificationReportHtml, verificationReportMarkdown } from '../../application/verificationReport';
 import type { Result, FlightRun } from '../data/contract';
 import { C } from '../kit/theme';
 import { Button, InspectorSection, NumberField, Segmented } from '../kit/Fields';
 import { Disclosure } from '../kit/Disclosure';
 import { StageHeader } from './common';
 import { saveExport } from '../../io/bundle';
-import { projectArchiveBudget, projectFileName } from '../../io/files';
+import { downloadText, projectArchiveBudget, projectFileName } from '../../io/files';
 import { shortcutLabel } from '../../lib/platform';
 import { SavedRuns } from './SavedRuns';
 import { ModelStatusPanel } from '../evidence/ModelStatusPanel';
@@ -66,6 +79,8 @@ interface Format {
   /** Inserted before the extension, e.g. "-nose-cone". */
   suffix?: string;
   what: string;
+  /** Compact capability tags rendered beside the format title. */
+  badges?: string[];
   preview?: (v: RocketVehicle, m: MotorSpec, inputs: ExportInputs) => OmissionPreview;
   make: (v: RocketVehicle, m: MotorSpec, snapshot: ExportSnapshot) => string | Uint8Array | ArrayBuffer | Promise<string | Uint8Array | ArrayBuffer>;
 }
@@ -86,15 +101,15 @@ const blueprintOf = (v: RocketVehicle, snapshot: ExportSnapshot, theme: 'light' 
   exportBlueprintSvg(v, { theme, ...snapshot.inputs.blueprint, exportedAt: new Date() });
 
 const FORMATS: Format[] = [
-  { id: 'project', purpose: 'keep', label: 'Save project file', ext: 'astraea.json', what: 'The whole design: parts, motors, launch settings and saved runs. Opens in Astraea on any computer.', make: (_v, _m, snapshot) => {
+  { id: 'project', purpose: 'keep', label: 'Save project file', ext: 'astraea.json', badges: ['2-stage', 'Freeform fins', 'Full state'], what: 'The whole design: parts, motors, launch settings and saved runs. Opens in Astraea on any computer.', make: (_v, _m, snapshot) => {
     const text = writeProject(snapshot.project);
     const budget = projectArchiveBudget(text, projectFileName(snapshot.vehicle.name));
     if (!budget.ok) throw new Error(budget.message);
     return text;
   } },
-  { id: 'svg', purpose: 'drawing', label: 'Drawing (SVG)', ext: 'svg', what: 'Dimensioned side view in your units: part sizes, fin dimensions and positions, and CG/CP when the stability estimate is ready.', make: (v, _m, snapshot) => blueprintOf(v, snapshot, 'dark') },
-  { id: 'png', purpose: 'drawing', label: 'Drawing for printing (PNG)', ext: 'png', what: 'The same drawing on white, as an image for paper.', make: async (v, _m, snapshot) => (await renderBlueprintPng(blueprintOf(v, snapshot, 'light'))).arrayBuffer() },
-  { id: 'stl-nose', purpose: 'print', label: 'Nose cone to print (STL)', ext: 'stl', suffix: '-nose-cone', what: 'Hollow nose cone with a shoulder that slips into the tube behind it, in millimetres.',
+  { id: 'svg', purpose: 'drawing', label: 'Drawing (SVG)', ext: 'svg', badges: ['Freeform fins', 'Schematic'], what: 'Dimensioned side view in your units: part sizes, fin dimensions and positions, and CG/CP when the stability estimate is ready.', preview: (v) => describeBlueprintPreview(v, 'svg'), make: (v, _m, snapshot) => blueprintOf(v, snapshot, 'dark') },
+  { id: 'png', purpose: 'drawing', label: 'Drawing for printing (PNG)', ext: 'png', badges: ['Freeform fins', 'Schematic'], what: 'The same drawing on white, as an image for paper.', preview: (v) => describeBlueprintPreview(v, 'png'), make: async (v, _m, snapshot) => (await renderBlueprintPng(blueprintOf(v, snapshot, 'light'))).arrayBuffer() },
+  { id: 'stl-nose', purpose: 'print', label: 'Nose cone to print (STL)', ext: 'stl', suffix: '-nose-cone', badges: ['Exact nosecone', 'Hollow · mm'], what: 'Hollow nose cone with a shoulder that slips into the tube behind it, in millimetres.',
     preview: (v, _m, inputs) => {
       const notes = describePrintableNose(v, inputs.shoulderLengthM ?? Number.NaN);
       return { title: 'Nose cone (STL)', filename: fileNameOf(v.name, { ext: 'stl', suffix: '-nose-cone' }), refused: notes.refused, omissions: notes.omissions, canExport: notes.refused.length === 0 };
@@ -103,13 +118,13 @@ const FORMATS: Format[] = [
       if (snapshot.inputs.shoulderLengthM === null) throw new Error('This design has no nose cone that can be printed.');
       return exportStlBinary([printableNoseSolid(v, { shoulderLengthM: snapshot.inputs.shoulderLengthM }).solid], { units: 'mm' });
     } },
-  { id: 'stl', purpose: 'print', label: 'Outer shape (STL)', ext: 'stl', what: 'Solid outer shape of the whole rocket, for previews and renders. Not hollow, so not a part to print.', preview: (v) => describeStlPreview(v), make: (v) => exportStlBinary(tessellateVehicle(v).solids) },
-  { id: 'step', purpose: 'cad', label: 'CAD model (STEP)', ext: 'step', what: 'Outer shape as faceted solids for CAD layout and fit checks.', preview: (v) => describeStepPreview(v), make: (v) => exportStep(tessellateVehicle(v).solids) },
-  { id: 'ork', purpose: 'sim', label: 'OpenRocket', ext: 'ork', what: 'Parametric OpenRocket archive.', make: (v) => exportToOrk(v) },
-  { id: 'rkt', purpose: 'sim', label: 'RockSim', ext: 'rkt', what: 'For RockSim and tools that read .rkt.', preview: (v) => describeRktPreview(v), make: (v) => exportRkt(v) },
-  { id: 'eng', purpose: 'motor', label: 'RASP motor file', ext: 'eng', what: 'The motor in use, for other simulators.', preview: (_v, m) => describeEngPreview(m), make: (_v, m) => exportToEng(m) },
-  { id: 'rse', purpose: 'motor', label: 'RockSim motor file', ext: 'rse', what: 'The motor in use, as RockSim XML.', preview: (_v, m) => describeRsePreview(m), make: (_v, m) => exportToRse(m) },
-  { id: 'kml', purpose: 'track', label: 'Flight track (KML)', ext: 'kml', what: 'The simulated flight path and touchdown, around a local origin.', make: (_v, _m, snapshot) => {
+  { id: 'stl', purpose: 'print', label: 'Outer shape (STL)', ext: 'stl', badges: ['OML only', 'Exact nosecone', 'Freeform fins'], what: 'Solid outer shape of the whole rocket, for previews and renders. Not hollow, so not a part to print.', preview: (v) => describeStlPreview(v), make: (v) => exportStlBinary(tessellateVehicle(v).solids) },
+  { id: 'step', purpose: 'cad', label: 'CAD model (STEP)', ext: 'step', badges: ['OML only', 'Exact nosecone', 'Freeform fins'], what: 'Outer shape as faceted solids for CAD layout and fit checks.', preview: (v) => describeStepPreview(v), make: (v) => exportStep(tessellateVehicle(v).solids) },
+  { id: 'ork', purpose: 'sim', label: 'OpenRocket', ext: 'ork', badges: ['Parametric', 'Freeform fins', '1-stage'], what: 'Parametric OpenRocket archive.', preview: (v) => describeOrkPreview(v), make: (v) => exportToOrk(v) },
+  { id: 'rkt', purpose: 'sim', label: 'RockSim', ext: 'rkt', badges: ['Parametric', '1-stage'], what: 'For RockSim and tools that read .rkt.', preview: (v) => describeRktPreview(v), make: (v) => exportRkt(v) },
+  { id: 'eng', purpose: 'motor', label: 'RASP motor file', ext: 'eng', badges: ['Thrust curve'], what: 'The motor in use, for other simulators.', preview: (_v, m) => describeEngPreview(m), make: (_v, m) => exportToEng(m) },
+  { id: 'rse', purpose: 'motor', label: 'RockSim motor file', ext: 'rse', badges: ['RockSim XML'], what: 'The motor in use, as RockSim XML.', preview: (_v, m) => describeRsePreview(m), make: (_v, m) => exportToRse(m) },
+  { id: 'kml', purpose: 'track', label: 'Flight track (KML)', ext: 'kml', badges: ['Local ENU'], what: 'The simulated flight path and touchdown, around a local origin.', make: (_v, _m, snapshot) => {
     const run = snapshot.run;
     if (!hasKmlNominalTouchdown(run)) throw new Error(NOMINAL_TOUCHDOWN_REQUIRED);
     const points = run.telemetry;
@@ -324,8 +339,17 @@ export function BuildStage() {
     } });
   };
 
+  const verification = useVerificationData();
+  const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
+  const exportVerificationReport = (kind: 'html' | 'md') => {
+    const reportInputs = buildReportInputs(verification);
+    const base = projectFileName(reportInputs.vehicleName).replace(/\.astraea\.json$/, '');
+    if (kind === 'html') downloadText(`${base}-verification.html`, verificationReportHtml(reportInputs), 'text/html');
+    else downloadText(`${base}-verification.md`, verificationReportMarkdown(reportInputs), 'text/markdown');
+  };
   const Icon = ({ st }: { st: Check['state'] }) => st === 'ok' ? <CheckCircle2 size={14} color={C.ok} /> : st === 'warn' ? <AlertTriangle size={14} color={C.warn} /> : <XCircle size={14} color={C.bad} />;
   const checkSummary = blocked ? 'issues to look at' : warned ? 'exportable, with warnings' : 'ready';
+  const showInlineReviewError = review !== null && done?.kind === 'error';
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <StageHeader stage="build" title="Build" sub="Make the files you need: a project file to keep, drawings, and print or CAD files." />
@@ -349,7 +373,19 @@ export function BuildStage() {
                   <Fragment key={f.id}>
                     <div data-format={f.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3.5 py-2.5" style={{ borderBottom: `1px solid ${C.line}` }}>
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-[13px]">{f.label}<span className="font-geist-mono text-[11px]" style={{ color: C.dim }}>{fileNameOf(s.design.vehicle.name, f)}</span></div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[13px]">
+                          <span>{f.label}</span>
+                          <span className="font-geist-mono text-[11px]" style={{ color: C.dim }}>{fileNameOf(s.design.vehicle.name, f)}</span>
+                          {f.badges?.map((badge) => (
+                            <span
+                              key={badge}
+                              className="rounded px-1.5 py-px text-[10px] font-medium"
+                              style={{ color: C.muted, border: `1px solid ${C.line}`, background: C.sunken }}
+                            >
+                              {badge}
+                            </span>
+                          ))}
+                        </div>
                         <div className="text-[11.5px]" style={{ color: C.muted }}>{f.what}</div>
                         {f.id === 'stl-nose' && shoulderLengthM !== null && (
                           <div className="mt-1 flex flex-wrap items-center gap-2 text-[11.5px]" style={{ color: C.muted }}>
@@ -361,7 +397,17 @@ export function BuildStage() {
                           </div>
                         )}
                         {refused.map((r) => <div key={r} className="mt-0.5 text-[11.5px]" style={{ color: C.bad }}>{r}</div>)}
-                        {p?.omissions.map((o) => <div key={o} className="mt-0.5 flex gap-1.5 text-[11.5px]" style={{ color: C.muted }}><AlertTriangle size={11} color={C.warn} className="mt-[2px] shrink-0" />{o}</div>)}
+                        {p?.omissions.map((o) => {
+                          const infoOnly = isInformationalExportNote(o);
+                          return (
+                            <div key={o} className="mt-0.5 flex gap-1.5 text-[11.5px]" style={{ color: infoOnly ? C.dim : C.muted }}>
+                              {infoOnly
+                                ? <Info size={11} color={C.dim} className="mt-[2px] shrink-0" aria-hidden="true" />
+                                : <AlertTriangle size={11} color={C.warn} className="mt-[2px] shrink-0" aria-hidden="true" />}
+                              <span>{o}</span>
+                            </div>
+                          );
+                        })}
                       </div>
                       <Button small disabled={refused.length > 0 || motor === null} onClick={() => startReview(f, p)} title={refused.length ? 'The exporter refuses this design' : undefined}><Download size={12} />Review export</Button>
                     </div>
@@ -372,6 +418,20 @@ export function BuildStage() {
                           Confirm writes this reviewed snapshot as {review.snapshot.trace ? 'a .zip with its evidence trace' : 'a plain file'}, even if you edit the design or change motors first.
                         </p>
                         {review.snapshot.preview?.omissions.map((note) => <p key={note} className="text-[11px]" style={{ color: C.muted }}>{note}</p>)}
+                        {showInlineReviewError && done && (
+                          <div
+                            role="alert"
+                            data-export-outcome={done.kind}
+                            className="rounded-md px-2.5 py-2 text-[12px]"
+                            style={{
+                              color: C.bad,
+                              border: `1px solid color-mix(in srgb, ${C.bad} 40%, transparent)`,
+                              background: `color-mix(in srgb, ${C.bad} 8%, transparent)`,
+                            }}
+                          >
+                            {done.message}
+                          </div>
+                        )}
                         <div className="flex gap-2"><Button primary onClick={() => void go()}>Confirm export</Button><Button onClick={() => setReview(null)}>Cancel export</Button></div>
                       </section>
                     )}
@@ -380,8 +440,26 @@ export function BuildStage() {
               })}
             </div>
           ))}
-          {done && <div role="status" data-export-outcome={done.kind} className="px-3.5 py-2 text-[12px]" style={{ color: OUTCOME_COLOR[done.kind] }}>{done.message}</div>}
+          {done && !showInlineReviewError && <div role="status" data-export-outcome={done.kind} className="px-3.5 py-2 text-[12px]" style={{ color: OUTCOME_COLOR[done.kind] }}>{done.message}</div>}
         </section>
+
+        {!candidateSelected && (
+          <section aria-label="Verification summary" data-verification-export className="flex flex-wrap items-center gap-3 rounded-md px-3.5 py-3" style={{ background: C.panel, border: `1px solid ${C.line}` }}>
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium">
+                <span>Verification summary (PDR/FRR)</span>
+                <RulesetSummaryPill ruleset={verification.ruleset} checks={verification.checks} />
+              </div>
+              <div className="text-[11.5px]" style={{ color: C.muted }}>
+                Self-contained design-review package with ruleset checks, recovery section energies, model limits, and run provenance.
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-wrap gap-2">
+              <Button small onClick={() => exportVerificationReport('html')}><Download size={11} /> PDR/FRR summary (HTML)</Button>
+              <Button small onClick={() => exportVerificationReport('md')}><Download size={11} /> Markdown</Button>
+            </div>
+          </section>
+        )}
 
         <section id="pre-export-check" aria-label="Pre-export check" className="rounded-md" style={{ background: C.panel, border: `1px solid ${C.line}` }}>
           <div className="flex items-center px-3.5 py-2.5 text-[12.5px] font-medium" style={{ borderBottom: `1px solid ${C.line}` }}>Pre-export check<span className="ml-auto text-[11.5px] font-normal" style={{ color: blocked ? C.bad : warned ? C.warn : C.ok }}>{blocked ? 'Issues to look at' : warned ? 'Exportable, with warnings' : 'Ready'}</span></div>

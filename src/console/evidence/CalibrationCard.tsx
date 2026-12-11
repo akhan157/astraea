@@ -237,10 +237,14 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
   const alreadyApplied = shown !== null && applied !== undefined && eligibility?.status === 'conditional' && eligibility.evidence !== null
     && contentKeyOf(applied) === contentKeyOf(buildDragCalibration(shown.fit, shown.provenance, applied.appliedAt, shown.flightModel, eligibility.evidence, shown.modelKey, shown.normalizedLogKey, shown.engineIdentity));
 
+  const builtUpBlocked = !isCandidateFlightModel(resolveFlightModel(project.flightModel))
+    && effectiveFlightDragSource(withResolvedDragChoice(project.vehicle, activeApplied)) !== undefined;
+  const explicitlyLegacy = project.vehicle.flightDragSource === 'legacy';
+
   const blocked = isCandidateFlightModel(resolveFlightModel(project.flightModel))
     ? CANDIDATE_REFUSAL.calibration
-    : effectiveFlightDragSource(withResolvedDragChoice(project.vehicle, activeApplied)) !== undefined
-    ? 'Built-up flight drag is on. A drag scale from a flight log is fitted against the legacy drag model only, so no fit is made while built-up drag flies this rocket. Turn built-up flight drag off to fit.'
+    : builtUpBlocked
+    ? 'Coast-phase drag calibration fits a scale against the legacy constant-scale drag model only. Switch this vehicle to legacy drag below to fit a flight log (undoable).'
     : !engineIsAvailable()
     ? 'The engine cannot run in this browser.'
     : log === null
@@ -362,6 +366,27 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
         <Button primary disabled={blocked !== null || busy} onClick={() => void handleFit()} title={blocked ?? undefined}>
           {busy ? 'Fitting…' : 'Fit drag to this log'}
         </Button>
+        {builtUpBlocked && (
+          <Button
+            small
+            data-calibration-switch-legacy
+            onClick={() => consoleActions.setVehicle({ flightDragSource: 'legacy' }, 'Switch to legacy drag for fitting')}
+          >
+            Switch to legacy drag for fitting
+          </Button>
+        )}
+        {explicitlyLegacy && (
+          <Button
+            small
+            data-calibration-restore-builtup
+            onClick={() => consoleActions.setVehicle(
+              { flightDragSource: activeApplied !== undefined ? 'calibrated' : undefined },
+              'Restore built-up drag',
+            )}
+          >
+            Restore built-up drag
+          </Button>
+        )}
         {blocked !== null && <Note>{blocked}</Note>}
       </div>
 
