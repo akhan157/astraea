@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ParachuteComponent, RocketComponent } from '../../core/types';
-import { canopyAt, canopyGeometry, canopyPoints } from './canopy';
+import { canopyAnimationProfile, canopyAt, canopyGeometry, canopyPoints, canopyStateAt, DROGUE_HANDOFF_S } from './canopy';
 import { envelopeRadius } from './framing';
 
 const chute = (id: string, diameter: number, deployRole?: ParachuteComponent['deployRole']): ParachuteComponent => ({
@@ -50,5 +50,58 @@ describe('canopy geometry', () => {
     expect(points).toHaveLength(9);
     expect(Math.max(...points.map((p) => p.y))).toBeCloseTo(g.rimY + g.radius, 9);
     expect(Math.max(...points.map((p) => Math.hypot(p.x, p.z)))).toBeCloseTo(1.2, 9);
+  });
+});
+
+describe('canopyAnimationProfile & canopyStateAt', () => {
+  const parts = [TUBE, chute('small', 0.6), chute('big', 2.4)];
+
+  it('progresses smoothly through ejection, line-stretch, inflation overshoot, and steady open', () => {
+    const p0 = canopyAnimationProfile(0, 'main');
+    const pStretch = canopyAnimationProfile(0.25, 'main');
+    const pInflate = canopyAnimationProfile(0.65, 'main');
+    const pPeak = canopyAnimationProfile(0.95, 'main');
+    const pOpen = canopyAnimationProfile(2.5, 'main');
+
+    expect(p0.phase).toBe('ejection');
+    expect(p0.lineExtension).toBe(0);
+    expect(p0.inflation).toBeLessThan(0.2);
+    expect(p0.puffProgress).toBe(0);
+
+    expect(pStretch.phase).toBe('line-stretch');
+    expect(pStretch.lineExtension).toBeGreaterThan(0.5);
+    expect(pStretch.inflation).toBeLessThan(0.25);
+
+    expect(pInflate.phase).toBe('inflating');
+    expect(pInflate.lineExtension).toBe(1);
+    expect(pInflate.inflation).toBeGreaterThan(pStretch.inflation);
+    expect(pInflate.verticalStretch).toBeLessThan(p0.verticalStretch);
+
+    // Elastic opening overshoot briefly exceeds 1.0 before settling cleanly.
+    expect(pPeak.inflation).toBeGreaterThan(1.0);
+
+    expect(pOpen.phase).toBe('open');
+    expect(pOpen.puffProgress).toBeNull();
+    expect(pOpen.inflation).toBeCloseTo(1, 2);
+    expect(pOpen.verticalStretch).toBeCloseTo(1, 6);
+    expect(pOpen.breathe).toBeGreaterThan(0.97);
+    expect(pOpen.breathe).toBeLessThan(1.03);
+  });
+
+  it('retains a fading previousDrogue during main deployment handoff and drops it after DROGUE_HANDOFF_S', () => {
+    const earlyMain = canopyStateAt(EVENTS, 27.8 + 0.1, parts)!;
+    expect(earlyMain.role).toBe('main');
+    expect(earlyMain.phase).toBe('ejection');
+    expect(earlyMain.previousDrogue).not.toBeNull();
+    expect(earlyMain.previousDrogue!.diameterM).toBe(0.6);
+    expect(earlyMain.previousDrogue!.fade).toBeGreaterThan(0.9);
+
+    const midMain = canopyStateAt(EVENTS, 27.8 + 0.5, parts)!;
+    expect(midMain.previousDrogue).not.toBeNull();
+    expect(midMain.previousDrogue!.fade).toBeLessThan(earlyMain.previousDrogue!.fade);
+
+    const settledMain = canopyStateAt(EVENTS, 27.8 + DROGUE_HANDOFF_S + 0.4, parts)!;
+    expect(settledMain.previousDrogue).toBeNull();
+    expect(settledMain.phase).toBe('open');
   });
 });

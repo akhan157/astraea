@@ -6,7 +6,8 @@ import type { FlightEvent, FlightRun } from '../data/contract';
 import { burnWindowsOf, displayFlightEvents } from '../data/adapter';
 import { useWS } from '../store';
 import { Viewport } from '../viewport/Viewport';
-import { canopyAt } from '../viewport/canopy';
+import { canopyStateAt } from '../viewport/canopy';
+import { flightPhaseLabel, plumeStateAt, sampleTelemetryAt } from './flightPlayback';
 import { EventStrip, TimeStack, paneValueAt, type Pane, type TimeDomain } from '../kit/Charts';
 import { ValueUnit } from '../kit/Value';
 import { C } from '../kit/theme';
@@ -36,15 +37,32 @@ function nearestSample(times: number[], t: number): number {
   return Math.abs(times[low] - t) <= Math.abs(times[high] - t) ? low : high;
 }
 
+const PLAYBACK_SPEEDS = [0.5, 1, 2, 4] as const;
+
 export function FlightPose({ run }: { run: FlightRun }) {
   const s = useWS();
   const [playing, setPlaying] = useState(false);
   const [full, setFull] = useState(false);
+  const [speed, setSpeed] = useState<number>(1);
   const [viewport, setViewport] = useState({ w: 0, h: 0 });
   const frame = useRef<HTMLDivElement | null>(null);
   const times = run.series.t;
   const end = full ? times[times.length - 1] ?? 0 : Math.min(times[times.length - 1] ?? 0, run.summary.apogeeTime.value * 1.08);
   const set = s.set;
+  const peakThrust = useMemo(
+    () => run.telemetry.reduce((max, pt) => (Number.isFinite(pt.thrust) && pt.thrust > max ? pt.thrust : max), 0),
+    [run.telemetry],
+  );
+  const jumpEvents = useMemo(() => {
+    const pick: Array<{ kind: FlightEvent['kind']; label: string; t: number; lead: number }> = [];
+    const burnout = run.events.find((e) => e.kind === 'burnout');
+    if (burnout) pick.push({ kind: 'burnout', label: 'Burnout', t: burnout.t, lead: 0 });
+    const drogue = run.events.find((e) => e.kind === 'apogee_drogue');
+    if (drogue) pick.push({ kind: 'apogee_drogue', label: 'Drogue', t: drogue.t, lead: 0.25 });
+    const main = run.events.find((e) => e.kind === 'main');
+    if (main) pick.push({ kind: 'main', label: 'Main', t: main.t, lead: 0.25 });
+    return pick;
+  }, [run.events]);
   useEffect(() => {
     const el = frame.current;
     if (!el) return;
@@ -66,7 +84,8 @@ export function FlightPose({ run }: { run: FlightRun }) {
     let last = performance.now();
     const advance = (now: number) => {
       const state = useSessionStore.getState();
-      const t = Math.min(end, (state.scrubT ?? 0) + (now - last) / 1000 * (full ? 4 : 1));
+      const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+      const t = Math.min(end, (state.scrubT ?? 0) + dt * speed);
       last = now;
       set({ scrubT: t });
       if (t >= end) setPlaying(false);
@@ -74,10 +93,17 @@ export function FlightPose({ run }: { run: FlightRun }) {
     };
     raf = requestAnimationFrame(advance);
     return () => cancelAnimationFrame(raf);
-  }, [playing, end, full, set, times]);
-  const i = times.length ? nearestSample(times, s.scrubT ?? 0) : 0;
-  const point = run.telemetry[i];
+  }, [playing, end, speed, set, times]);
+  const point = sampleTelemetryAt(run.telemetry, times, s.scrubT ?? 0);
   const design = s.committed!.design;
+  const canopyState = canopyStateAt(run.events, point?.time, design.vehicle.components);
+  const plume = plumeStateAt(point, peakThrust);
+  const phase = flightPhaseLabel(point, run.events, canopyState);
+  const phaseColor = phase?.tone === 'burn' ? C.changed
+    : phase?.tone === 'chute' ? C.s3
+      : phase?.tone === 'ok' ? C.ok
+        : phase?.tone === 'accent' ? C.accent
+          : C.muted;
   const railExitT = run.events.find((e) => e.kind === 'rail_exit')?.t;
   // Angle of attack is not meaningful while the vehicle is still constrained
   // by the rail (or, without a recorded rail exit, at low airspeed). This is a
@@ -98,14 +124,33 @@ export function FlightPose({ run }: { run: FlightRun }) {
   // A full-width strip cuts a clean horizontal band out of the region instead
   // and keeps every value on one visible line.
   const compactReadout = viewport.w > 0 && (viewport.w < 700 || viewport.h < 420);
+  const cycleSpeed = () => {
+    const idx = PLAYBACK_SPEEDS.indexOf(speed as typeof PLAYBACK_SPEEDS[number]);
+    setSpeed(PLAYBACK_SPEEDS[(idx + 1) % PLAYBACK_SPEEDS.length]);
+  };
+  const jumpToEvent = (ev: { t: number; lead: number }) => {
+    const target = Math.max(0, ev.t - ev.lead);
+    if (!full && ev.t > end) setFull(true);
+    set({ scrubT: target });
+  };
   const scrubber = <label className="flex min-w-0 items-center gap-3 text-[11px]">Flight scrubber<Range ariaLabel="Flight scrubber" className="flex-1" min={0} max={end} step="0.01" value={Math.min(s.scrubT ?? 0, end)} onChange={(t) => set({ scrubT: t })} /></label>;
   return <div ref={frame} className="relative h-full min-h-0">
-    <Viewport vehicle={design.vehicle} aeroModel={design.aeroModel} motor={design.motors?.[design.motorId]} attitude={point?.q} canopy={canopyAt(run.events, point?.time, design.vehicle.components)} look={{}} showGhost={false} toolbar={<>
+    <Viewport vehicle={design.vehicle} aeroModel={design.aeroModel} motor={design.motors?.[design.motorId]} attitude={point?.q} canopy={canopyState} plume={plume} look={{}} showGhost={false} toolbar={<>
       <button className="inline-flex items-center gap-1 rounded px-2 py-1" style={{ background: C.panel, border: `1px solid ${C.line}` }} disabled={!point} onClick={() => {
         if (!playing && (s.scrubT ?? 0) >= end) set({ scrubT: 0 });
         setPlaying(!playing);
       }}>{playing ? <Pause size={12} /> : <Play size={12} />}{playing ? 'Pause' : 'Play'}</button>
-      <Checkbox checked={full} onChange={setFull} className="text-[11px]">Full flight</Checkbox>
+      <button
+        type="button"
+        onClick={cycleSpeed}
+        aria-label={`Playback speed ${speed}x`}
+        title="Click to cycle playback speed (0.5×, 1×, 2×, 4×)"
+        className="rounded px-1.5 py-1 font-geist-mono text-[10.5px] leading-none hover:bg-[var(--c-hover)]"
+        style={{ background: C.panel, border: `1px solid ${C.line}`, color: speed === 1 ? C.muted : C.accent }}
+      >
+        {speed}×
+      </button>
+      <Checkbox checked={full} onChange={(next) => { setFull(next); if (next && speed === 1) setSpeed(2); else if (!next && speed > 2) setSpeed(1); }} className="text-[11px]">Full flight</Checkbox>
     </>} />
     {point ? (compactReadout ? (
       // Short or narrow canvas: the readout shares the bottom band with the
@@ -117,6 +162,7 @@ export function FlightPose({ run }: { run: FlightRun }) {
           className="thin-scroll flex items-center gap-3 overflow-x-auto whitespace-nowrap rounded px-2.5 py-0.5 text-[11px] leading-tight"
           style={{ background: C.panel, border: `1px solid ${C.line}` }} title="Pose from the native body-to-navigation quaternion.">
           <span className="font-geist-mono" style={{ color: C.fg }}>T+{point.time.toFixed(2)} s</span>
+          {phase && <span className="rounded px-1.5 py-px text-[10px] font-medium" style={{ color: phaseColor, background: `color-mix(in srgb, ${phaseColor} 12%, transparent)` }}>{phase.label}</span>}
           <span>Alt <ValueUnit value={point.altitude} kind="dist" /></span>
           <span>Airspeed <ValueUnit value={point.speed} kind="speed" /></span>
           <span>Mach <ValueUnit value={point.mach} kind="mach" /></span>
@@ -125,14 +171,33 @@ export function FlightPose({ run }: { run: FlightRun }) {
         </div>
         {scrubber}
       </div>
-    ) : <div role="group" aria-label="Flight pose readout" className="absolute top-12 right-3 w-52 space-y-1 overflow-y-auto rounded p-3 text-[12px]"
+    ) : <div role="group" aria-label="Flight pose readout" className="absolute top-12 right-3 w-56 space-y-1 overflow-y-auto rounded p-3 text-[12px]"
       style={{ background: C.panel, border: `1px solid ${C.line}`, maxHeight: 'calc(100% - 5.5rem)' }}>
-      <p className="font-geist-mono text-[15px]">T+{point.time.toFixed(2)} s</p>
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <p className="font-geist-mono text-[14px] whitespace-nowrap">T+{point.time.toFixed(2)} s</p>
+        {phase && <span className="rounded px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap" style={{ color: phaseColor, background: `color-mix(in srgb, ${phaseColor} 12%, transparent)`, border: `1px solid color-mix(in srgb, ${phaseColor} 28%, transparent)` }}>{phase.label}</span>}
+      </div>
       <div>Altitude <ValueUnit value={point.altitude} kind="dist" /></div>
       <div>Airspeed <ValueUnit value={point.speed} kind="speed" /></div>
       <div>Mach <ValueUnit value={point.mach} kind="mach" /></div>
       <div>AoA {aoaReadout}</div>
       <div>Dynamic pressure <ValueUnit value={point.dynamicPressure} kind="press" /></div>
+      {jumpEvents.length > 0 && (
+        <div className="flex flex-wrap gap-1 pt-1" style={{ borderTop: `1px solid ${C.line}` }}>
+          {jumpEvents.map((ev) => (
+            <button
+              key={ev.kind}
+              type="button"
+              onClick={() => jumpToEvent(ev)}
+              title={`Jump to ${ev.label.toLowerCase()} (T+${ev.t.toFixed(2)} s)`}
+              className="rounded px-1.5 py-0.5 text-[10px] hover:bg-[var(--c-hover)]"
+              style={{ border: `1px solid ${C.line}`, color: C.muted, background: C.sunken }}
+            >
+              {ev.label}
+            </button>
+          ))}
+        </div>
+      )}
       <p className="text-[10.5px]" style={{ color: C.dim }}>Pose from the native body-to-navigation quaternion.</p>
     </div>) : <p className="absolute bottom-3 left-3" role="status">No telemetry in this run.</p>}
     {point && !compactReadout && <label className="absolute right-3 bottom-3 left-3 flex items-center gap-3 text-[11px]">Flight scrubber<Range ariaLabel="Flight scrubber" className="flex-1" min={0} max={end} step="0.01" value={Math.min(s.scrubT ?? 0, end)} onChange={(t) => set({ scrubT: t })} /></label>}
