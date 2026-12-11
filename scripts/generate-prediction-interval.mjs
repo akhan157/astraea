@@ -5,8 +5,8 @@
 // apogee errors of every reproducible measured flight (the same 61 flights as
 // generate-error-band.mjs). Each airframe gets equal total weight (1/n per
 // flight), so an airframe with many flights does not dominate. The interval is
-// the weighted 5th..95th percentile of the residuals, applied multiplicatively
-// to the nominal prediction: [pred*(1+q05/100), pred*(1+q95/100)].
+// the weighted 5th..95th percentile of the residuals e = 100*(pred/meas - 1),
+// inverted onto the nominal prediction: [pred/(1+q95/100), pred/(1+q05/100)].
 //
 // Measured-flight residuals already contain both model discrepancy and the
 // input uncertainty of real teams' documented inputs, so the interval is a
