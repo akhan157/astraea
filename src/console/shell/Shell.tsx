@@ -79,8 +79,8 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
         </button>
       } />
       <span className="flex shrink-0 items-center">
-        <button onClick={() => s.undo()} disabled={!s.canUndo} aria-label="Undo" title={s.canUndo ? `Undo  ${shortcutLabel('undo')}` : 'Nothing to undo'} className="rounded p-1.5 hover:bg-[var(--c-hover)] disabled:opacity-30"><Undo2 size={14} color={C.muted} /></button>
-        <button onClick={() => s.redo()} disabled={!s.canRedo} aria-label="Redo" title={s.canRedo ? `Redo  ${shortcutLabel('redo')}` : 'Nothing to redo'} className="rounded p-1.5 hover:bg-[var(--c-hover)] disabled:opacity-30"><Redo2 size={14} color={C.muted} /></button>
+        <button onClick={() => s.undo()} disabled={!s.canUndo} aria-label="Undo" title={s.canUndo ? `Undo  ${shortcutLabel('undo')}` : `Undo  ${shortcutLabel('undo')} (nothing to undo)`} className="rounded p-1.5 hover:bg-[var(--c-hover)] disabled:opacity-30"><Undo2 size={14} color={C.muted} /></button>
+        <button onClick={() => s.redo()} disabled={!s.canRedo} aria-label="Redo" title={s.canRedo ? `Redo  ${shortcutLabel('redo')}` : `Redo  ${shortcutLabel('redo')} (nothing to redo)`} className="rounded p-1.5 hover:bg-[var(--c-hover)] disabled:opacity-30"><Redo2 size={14} color={C.muted} /></button>
       </span>
       <ProjectMenu />
       <button onClick={onPalette} aria-label={`Command palette  ${shortcutLabel('search')}`} title={`Search, or type a value  ${shortcutLabel('search')}`} className="mx-auto flex w-auto shrink-0 items-center gap-2 rounded-md px-2 py-1 text-[12px] xl:w-[min(240px,22vw)] xl:px-2.5 2xl:w-[min(320px,26vw)]" style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.dim }}>

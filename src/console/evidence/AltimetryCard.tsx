@@ -320,7 +320,7 @@ function ProjectAltimetryCard(): JSX.Element {
         <Well><KvRow label="Samples parsed" value={parsed === null ? '—' : String(parsed.length)} tone={parsed ? 'ok' : 'dim'} /></Well>
         <Well><KvRow label="Samples @ dt" value={resampled === null ? '—' : String(resampled.length)} tone={resampled ? 'ok' : 'dim'} /></Well>
         <Well>
-          <KvRow label={resampled !== null ? 'Apogee altitude (resampled)' : 'Apogee altitude'} value={apogeeDisplay === null ? '—' : `${apogeeDisplay.text} ${apogeeDisplay.unit}`} />
+          <KvRow label="Apogee altitude" value={apogeeDisplay === null ? '—' : `${apogeeDisplay.text} ${apogeeDisplay.unit}`} />
           <KvRow label="Apogee at" value={apogee === null ? '—' : `${apogee.timeS.toFixed(1)} s`} tone="muted" />
         </Well>
       </div>

@@ -78,9 +78,11 @@ export function BrowserPreviewBanner() {
 export function ImportReportBanner() {
   const report = useProjectIo((s) => s.report);
   const dismissReport = useProjectIo((s) => s.dismissReport);
+  const [notesOpen, setNotesOpen] = useState(false);
   // Undo is offered only while the import is still the latest edit, so the
   // button can never revert something else.
   const undoable = useProjectStore((s) => report?.undoLabel !== undefined && s.past[s.past.length - 1]?.label === report.undoLabel);
+  useEffect(() => { setNotesOpen(false); }, [report]);
   if (report === null) return null;
   const failed = report.kind === 'error';
   return (
@@ -102,14 +104,27 @@ export function ImportReportBanner() {
           <p data-import-motor-note="true" className="mt-0.5 text-[11px]" style={{ color: C.warn }}>{report.motorNote}</p>
         )}
         {report.details !== undefined && report.details.length > 0 && (
-          <details className="mt-1">
-            <summary className="cursor-pointer select-none text-[11px] font-medium" style={{ color: C.muted }}>
-              Import notes ({report.details.length})
-            </summary>
-            <ul data-import-details="true" className="mt-1 max-h-28 list-disc space-y-0.5 overflow-y-auto pl-4 text-[11px] thin-scroll" style={{ color: C.muted }}>
-              {report.details.map((line) => <li key={line}>{line}</li>)}
-            </ul>
-          </details>
+          <div className="mt-1">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11px]" style={{ color: C.muted }}>
+              <span>{report.details[0]}</span>
+              {report.details.length > 1 && (
+                <button
+                  type="button"
+                  aria-expanded={notesOpen}
+                  onClick={() => setNotesOpen((v) => !v)}
+                  className="cursor-pointer select-none font-medium hover:underline"
+                  style={{ color: C.fg }}
+                >
+                  {notesOpen ? '▾ Hide' : `▸ +${report.details.length - 1} more`}
+                </button>
+              )}
+            </div>
+            {notesOpen && report.details.length > 1 && (
+              <ul data-import-details="true" className="mt-1 max-h-28 list-disc space-y-0.5 overflow-y-auto pl-4 text-[11px] thin-scroll" style={{ color: C.muted }}>
+                {report.details.slice(1).map((line) => <li key={line}>{line}</li>)}
+              </ul>
+            )}
+          </div>
         )}
       </div>
       {undoable && (

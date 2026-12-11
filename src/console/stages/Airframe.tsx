@@ -38,7 +38,7 @@ export function StabilityStrip() {
       <div className="flex items-center justify-between gap-2 pr-5">
         <span className="shrink-0 font-medium" style={{ color: C.muted }}>Stability at liftoff</span>
         <span className="min-w-0 truncate font-geist-mono text-[10px]" style={{ color: C.dim }} title={`${liftoff.motorDesignation ?? 'no motor'} loaded · live`}>
-          {liftoff.motorDesignation ?? 'no motor'} · live
+          {liftoff.motorDesignation ?? 'no motor'} loaded · live
         </span>
       </div>
       <div className="mt-1 flex items-baseline gap-2">
