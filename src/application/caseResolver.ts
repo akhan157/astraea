@@ -512,16 +512,42 @@ export function preflight(
 
   // Two chutes declaring one role: the engine refuses to choose between them
   // (`recovery_chutes`), so say so before dispatch instead of after a failed run.
-  const chutes = resolveRecoveryChutes(launchCase.vehicle.components);
-  if (!chutes.ok) {
-    issues.push({
-      code: 'parachute-roles',
-      severity: 'error',
-      message: chutes.clash === undefined
-        ? chutes.reason
-        : `${chutes.clash.chutes[0].name} and ${chutes.clash.chutes[1].name} are both set as the ${chutes.clash.role} parachute; a flight opens one ${chutes.clash.role}. Set one of them to the other role or to Automatic`,
-      repair: { studio: 'airframe', target: 'parachute roles' },
+  // For multi-stage stacks, each stage resolves its own recovery chutes
+  // independently (matching `staging.ts` `buildFlightStages`), so a Booster (S1)
+  // chute never clashes with Sustainer (S2) Main/Drogue chutes.
+  const staging = launchCase.vehicle.staging;
+  if (staging && staging.stages.length >= 2) {
+    const n = staging.stages.length;
+    staging.stages.forEach((st, idx) => {
+      const ids = new Set(st.componentIds);
+      const stageComps = launchCase.vehicle.components.filter((c) => ids.has(c.id));
+      const chutes = resolveRecoveryChutes(stageComps);
+      if (!chutes.ok) {
+        const stageLabel = n === 2
+          ? (idx === 0 ? 'Sustainer (S2)' : 'Booster (S1)')
+          : `${st.name} (S${n - idx})`;
+        issues.push({
+          code: 'parachute-roles',
+          severity: 'error',
+          message: chutes.clash === undefined
+            ? `${stageLabel}: ${chutes.reason}`
+            : `${stageLabel}: ${chutes.clash.chutes[0].name} and ${chutes.clash.chutes[1].name} are both set as the ${chutes.clash.role} parachute; a stage opens one ${chutes.clash.role}. Set one of them to the other role or to Automatic`,
+          repair: { studio: 'airframe', target: 'parachute roles' },
+        });
+      }
     });
+  } else {
+    const chutes = resolveRecoveryChutes(launchCase.vehicle.components);
+    if (!chutes.ok) {
+      issues.push({
+        code: 'parachute-roles',
+        severity: 'error',
+        message: chutes.clash === undefined
+          ? chutes.reason
+          : `${chutes.clash.chutes[0].name} and ${chutes.clash.chutes[1].name} are both set as the ${chutes.clash.role} parachute; a flight opens one ${chutes.clash.role}. Set one of them to the other role or to Automatic`,
+        repair: { studio: 'airframe', target: 'parachute roles' },
+      });
+    }
   }
 
   for (const { key, label } of OPTION_FIELDS) {

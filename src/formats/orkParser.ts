@@ -602,7 +602,11 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
   try {
     zip = await JSZip.loadAsync(data);
   } catch (err) {
-    throw new InvalidOrkFileError(`Archive extraction failed: ${(err as Error).message}`);
+    const raw = (err as Error).message;
+    const friendly = /end of central directory|jszip|corrupted zip/i.test(raw)
+      ? 'Not a valid .ork archive (expected zipped OpenRocket file)'
+      : `Archive extraction failed: ${raw}`;
+    throw new InvalidOrkFileError(friendly);
   }
 
   // Find rocket.ork XML entry
@@ -1066,6 +1070,15 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           if (projectedArea > prevArea) {
             parentBodyTube.hostTube.railGuideDiameter = effectiveWidth;
             parentBodyTube.hostTube.railGuideHeight = totalHeight;
+            const label = name || 'Rail Button';
+            const effMm = (effectiveWidth * 1000).toFixed(1);
+            const hMm = (totalHeight * 1000).toFixed(1);
+            const areaMm2 = (projectedArea * 1e6).toFixed(1);
+            losses.defaulted.push(
+              Math.abs(effectiveWidth - od) > 1e-6
+                ? `Rail button “${label}” converted to an equivalent-area rail guide (${effMm} mm × ${hMm} mm = ${areaMm2} mm² frontal area on “${parentBodyTube.hostTube.name}”).`
+                : `Rail button “${label}” mapped to rail guide (${effMm} mm × ${hMm} mm on “${parentBodyTube.hostTube.name}”).`,
+            );
           }
         }
         if (ownMass !== undefined && ownMass > 0) {
@@ -1375,6 +1388,21 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
     const dragArea = (p: ParachuteComponent) => p.cd * Math.PI * (p.diameter / 2) ** 2;
     const apogeeChutes = parsedChutes.filter((e) => e.deployEvent === 'apogee');
     const altitudeChutes = parsedChutes.filter((e) => e.deployEvent === 'altitude');
+    const convertToMassOnly = (chute: ParachuteComponent) => {
+      const idx = components.findIndex((c) => c.id === chute.id);
+      if (idx < 0) return;
+      const massComp: MassComponent = {
+        id: chute.id,
+        name: chute.name,
+        type: 'masscomponent',
+        mass: chute.mass,
+        length: chute.packedLengthM ?? 0.05,
+        axialOffset: chute.axialOffset,
+        materialId: chute.materialId,
+        ...(chute.cgOverride === undefined ? {} : { cgOverride: chute.cgOverride }),
+      };
+      components[idx] = massComp;
+    };
 
     if (apogeeChutes.length === 1) {
       apogeeChutes[0].chute.deployRole = 'drogue';
@@ -1386,6 +1414,13 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
       });
       const primary = ranked[0];
       primary.chute.deployRole = 'drogue';
+      // When no altitude chute claims the main slot, leaving extra apogee
+      // chutes as automatic ParachuteComponents would cause resolveRecoveryChutes
+      // to silently promote the first extra chute to Main. Convert them to
+      // inert mass components so "kept for mass only" matches flight behavior.
+      if (altitudeChutes.length === 0) {
+        for (const extra of ranked.slice(1)) convertToMassOnly(extra.chute);
+      }
       const allNames = apogeeChutes.map((e) => `“${e.chute.name}”`).join(', ');
       const otherNames = ranked.slice(1).map((e) => `“${e.chute.name}”`).join(', ');
       losses.defaulted.push(
@@ -1429,6 +1464,9 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
       }
       const allNames = altitudeChutes.map((e) => `“${e.chute.name}”`).join(', ');
       const massOnly = secondary.filter((e) => e !== promotedDrogue);
+      if (apogeeChutes.length === 0 && !promotedDrogue) {
+        for (const extra of massOnly) convertToMassOnly(extra.chute);
+      }
       const parts: string[] = [`“${primary.chute.name}” (largest drag area) is assigned as the main parachute`];
       if (promotedDrogue) {
         parts.push(`higher-altitude “${promotedDrogue.chute.name}” (${promotedDrogue.deployAltitude} m) is assigned as the drogue parachute`);

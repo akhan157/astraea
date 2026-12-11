@@ -51,7 +51,7 @@ function sameRects(a: readonly Rect[], b: readonly Rect[]): boolean {
 }
 
 /** Menu item style shared with the parts tree's context menu. */
-const MENU_ITEM = 'cursor-pointer rounded px-2 py-1.5 outline-none data-[disabled]:cursor-default data-[disabled]:opacity-40 data-[highlighted]:bg-white/[0.06]';
+const MENU_ITEM = 'cursor-pointer rounded px-2 py-1.5 outline-none data-[disabled]:cursor-default data-[disabled]:opacity-40 data-[highlighted]:bg-[var(--c-hover)]';
 /** A right press that travels further than this (px) is a pan, not a click. */
 const CONTEXT_CLICK_SLOP = 4;
 
@@ -115,7 +115,15 @@ export function Viewport({ vehicle, aeroModel, ghostAeroModel, motor, ghost, loo
   const [nonce, setNonce] = useState(0);
   const laptop = useMediaQueryLocal('(max-width: 1439px)');
   const cubeSize = laptop ? COMPACT_CUBE : FULL_CUBE;
-  const [readoutOpen, setReadoutOpen] = useState(() => { try { return localStorage.getItem('ws.viewport.readout') !== 'closed'; } catch { return true; } });
+  const [readoutOpen, setReadoutOpen] = useState(() => {
+    try {
+      const saved = localStorage.getItem('ws.viewport.readout');
+      if (saved === 'closed') return false;
+      if (saved === 'open') return true;
+    } catch { /* storage unavailable */ }
+    if (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth < 720) return false;
+    return true;
+  });
   const toggleReadout = () => setReadoutOpen((open) => { try { localStorage.setItem('ws.viewport.readout', open ? 'closed' : 'open'); } catch { /* storage unavailable */ } return !open; });
   const [fitNonce, setFitNonce] = useState(0);
   const snapshot = useLayoutSnapshot(vehicle, aeroModel);
@@ -245,7 +253,7 @@ export function Viewport({ vehicle, aeroModel, ghostAeroModel, motor, ghost, loo
           {!fallback && <Segmented size="sm" value={preset} onChange={(v) => { setPreset(v); setNonce((n) => n + 1); }} options={[{ value: 'iso', label: 'ISO' }, { value: 'side', label: 'SIDE' }, { value: 'top', label: 'NOSE' }, { value: 'aft', label: 'AFT' }]} />}
           {!fallback && (
             <button type="button" onClick={() => setFitNonce((n) => n + 1)} aria-label="Fit to view" title="Fit to view: frame the whole rocket from the current angle"
-              className="rounded px-1.5 py-0.5 font-geist-mono text-[10.5px] hover:bg-white/5" style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.muted }}>
+              className="rounded px-1.5 py-0.5 font-geist-mono text-[10.5px] hover:bg-[var(--c-hover)]" style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.muted }}>
               FIT
             </button>
           )}
@@ -267,11 +275,11 @@ export function Viewport({ vehicle, aeroModel, ghostAeroModel, motor, ghost, loo
       </div>
       {readout && (readoutOpen
         ? <div className="relative w-[250px] shrink-0 overflow-y-auto p-2" data-viewport-readout="open">
-            <button type="button" onClick={toggleReadout} aria-expanded="true" aria-label="Hide the readout card" title="Hide the readout card" className="absolute top-3 right-3 z-10 rounded p-0.5 hover:bg-white/5"><ChevronRight size={12} color={C.dim} /></button>
+            <button type="button" onClick={toggleReadout} aria-expanded="true" aria-label="Hide the readout card" title="Hide the readout card" className="absolute top-3 right-3 z-10 rounded p-0.5 hover:bg-[var(--c-hover)]"><ChevronRight size={12} color={C.dim} /></button>
             {readout}
           </div>
         : <button type="button" onClick={toggleReadout} aria-expanded="false" aria-label="Show the readout card" title="Show the readout card" data-viewport-readout="closed"
-            className="flex w-7 shrink-0 flex-col items-center gap-2 py-3 text-[10.5px] hover:bg-white/5" style={{ borderLeft: `1px solid ${C.line}`, color: C.dim }}>
+            className="flex w-7 shrink-0 flex-col items-center gap-2 py-3 text-[10.5px] hover:bg-[var(--c-hover)]" style={{ borderLeft: `1px solid ${C.line}`, color: C.dim }}>
             <ChevronLeft size={12} /><span style={{ writingMode: 'vertical-rl' }}>Readout</span>
           </button>)}
     </div>

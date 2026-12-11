@@ -286,4 +286,30 @@ describe('parts tree visual hierarchy', () => {
     expect(row(fin.id).getAttribute('aria-level')).toBe('1');
     expect(row(fin.id).querySelector('[data-tree-guide]')).toBeNull();
   });
+
+  it('does not nest parts following a transition under the transition and locks reorder while name-filtered', () => {
+    const withTransition = [
+      ...components(),
+      { id: 'bt-tail', name: 'Boattail Transition', type: 'transition' as const, length: 0.08, foreDiameter: 0.15, aftDiameter: 0.11, wallThickness: 0.002, isHollow: true, materialId: 'aluminum' },
+      { id: 'after-fin', name: 'After Fins', type: 'trapezoidfinset' as const, finCount: 3, rootChord: 0.1, tipChord: 0.05, span: 0.06, sweepLength: 0.03, thickness: 0.003, crossSection: 'rounded' as const, axialOffset: 0.1, materialId: 'carbonfiber' },
+    ];
+    const meta = computeTreeHierarchy(withTransition, true);
+    const tailMeta = meta[meta.length - 2];
+    const afterFinMeta = meta[meta.length - 1];
+    expect(tailMeta.depth).toBe(0);
+    expect(tailMeta.parentId).toBeNull();
+    expect(afterFinMeta.depth).toBe(0);
+    expect(afterFinMeta.parentId).toBeNull();
+
+    renderTree();
+    fireEvent.change(screen.getByLabelText('Filter parts by name'), { target: { value: 'Parachute' } });
+    const rows = [...document.querySelectorAll('[role="treeitem"]')];
+    expect(rows.length).toBeGreaterThanOrEqual(2);
+    for (const r of rows) {
+      expect((r.querySelector('button[aria-label="Move up"]') as HTMLButtonElement).disabled).toBe(true);
+      expect((r.querySelector('button[aria-label="Move down"]') as HTMLButtonElement).disabled).toBe(true);
+      // Remove stays enabled while name-filtering so targeted deletion works.
+      expect((r.querySelector('button[aria-label="Remove component"]') as HTMLButtonElement).disabled).toBe(false);
+    }
+  });
 });

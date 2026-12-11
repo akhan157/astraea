@@ -1,7 +1,8 @@
-import { INTERNAL_PART_KINDS, INTERNAL_PART_LABELS, type InternalPartKind } from '../../core/types';
+import { INTERNAL_PART_KINDS, INTERNAL_PART_LABELS, type BodyTubeComponent, type InternalPartKind, type ParachuteComponent, type TransitionShape } from '../../core/types';
 import { useRef, useState, type ReactNode } from 'react';
 import type { RocketComponent } from '../../core/types';
 import { STANDARD_MATERIALS, AIRFOIL_SECTION_NAMES } from '../../core/types';
+import { nextComponentId } from '../../state/componentOps';
 import { applyEditsLabel, stagedAirframeEdits, useWS } from '../store';
 import { useProjectStore } from '../../state/project';
 import { useChanges, useCommittedStability, useStability, usePreviewDesign, useUnits } from '../hooks';
@@ -216,7 +217,7 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
           ? <button
               aria-label={`Add ${label}`}
               onClick={() => s.setComponent(c.id, { [field]: seed } as Partial<RocketComponent>, `${c.name} · ${label}`)}
-              className="rounded px-2 py-1 text-[11.5px] hover:bg-white/5"
+              className="rounded px-2 py-1 text-[11.5px] hover:bg-[var(--c-hover)]"
               style={{ border: `1px solid ${C.line}`, color: C.muted }}
             >Add</button>
           : <span className="flex items-center gap-1">
@@ -245,6 +246,14 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
   const committedRow = committedStab?.rows.find((r) => r.partId === c.id);
   const modeledMass = committedRow && committedRow.mass.confidence !== 'measured' ? committedRow.mass.value : null;
   const I = PART_ICON[c.type];
+  const staging = s.design.vehicle.staging && s.design.vehicle.staging.stages.length >= 2 ? s.design.vehicle.staging : null;
+  const isBoosterPart = staging !== null && staging.stages.findIndex((st) => st.componentIds.includes(c.id)) > 0;
+  const hasLaunchHardware = c.type === 'bodytube' && (
+    c.railGuideDiameter !== undefined
+    || c.railGuideHeight !== undefined
+    || c.launchLugDiameter !== undefined
+    || c.launchShoeArea !== undefined
+  );
 
   return (
     <div className="flex h-full flex-col overflow-auto thin-scroll" style={{ background: C.panel }}>
@@ -256,6 +265,7 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
         </div>
       </div>
       {stagedBanner}
+      {isBoosterPart && <StagingInspectorSection componentId={c.id} />}
 
       {(c.type === 'trapezoidfinset' || c.type === 'ellipticalfinset' || c.type === 'freeformfinset') && (
         <InspectorSection title="Count">
@@ -299,6 +309,43 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
               changed={isChanged('shapeParameter')}
               onRevert={() => revert('shapeParameter')}
               hint="Power Law exponent n in [0, 1] (r(x) = R · (x/L)^n). 0.5 is parabolic, 0.75 minimizes wave drag, 1.0 is conical."
+              below={(
+                <div className="space-y-1">
+                  <SliderField
+                    value={c.shapeParameter ?? 0.5}
+                    kind="raw"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    digits={2}
+                    ariaLabel="Power exponent n slider"
+                    onChange={(v) => s.setComponent(c.id, { shapeParameter: v } as Partial<RocketComponent>, `${c.name} · Power exponent n`)}
+                  />
+                  <div className="flex flex-wrap items-center gap-1">
+                    {[{ v: 0.5, label: '0.5 Parabolic' }, { v: 0.75, label: '0.75 Min Drag' }].map((preset) => {
+                      const active = Math.abs((c.shapeParameter ?? 0.5) - preset.v) < 1e-6;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => s.setComponent(c.id, { shapeParameter: preset.v } as Partial<RocketComponent>, `${c.name} · Power exponent n`)}
+                          className="rounded px-1.5 py-0.5 font-geist-mono text-[10px] hover:bg-[var(--c-hover)]"
+                          style={{
+                            border: `1px solid ${active ? C.accent : C.line}`,
+                            color: active ? C.accent : C.muted,
+                            background: active ? `color-mix(in srgb, ${C.accent} 10%, transparent)` : C.sunken,
+                          }}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[10.5px] leading-snug" style={{ color: C.dim }}>
+                    r(x) = R·(x/L)ⁿ — 0.5 parabolic, 0.75 min wave drag, 1.0 conical.
+                  </p>
+                </div>
+              )}
             >
               <NumberField
                 value={c.shapeParameter ?? 0.5}
@@ -317,6 +364,43 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
               changed={isChanged('ogiveRadiusRatio')}
               onRevert={() => revert('ogiveRadiusRatio')}
               hint="Ratio k = R_sec / R_tan >= 1.0. k = 1.0 matches a tangent ogive; larger k approaches conical."
+              below={(
+                <div className="space-y-1">
+                  <SliderField
+                    value={Math.min(10, c.ogiveRadiusRatio ?? 1.5)}
+                    kind="raw"
+                    min={1}
+                    max={10}
+                    step={0.1}
+                    digits={2}
+                    ariaLabel="Ogive radius ratio k slider"
+                    onChange={(v) => s.setComponent(c.id, { ogiveRadiusRatio: v } as Partial<RocketComponent>, `${c.name} · Ogive radius ratio k`)}
+                  />
+                  <div className="flex flex-wrap items-center gap-1">
+                    {[{ v: 1.0, label: '1.0 Tangent' }, { v: 1.5, label: '1.5' }, { v: 2.0, label: '2.0' }].map((preset) => {
+                      const active = Math.abs((c.ogiveRadiusRatio ?? 1.5) - preset.v) < 1e-6;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => s.setComponent(c.id, { ogiveRadiusRatio: preset.v } as Partial<RocketComponent>, `${c.name} · Ogive radius ratio k`)}
+                          className="rounded px-1.5 py-0.5 font-geist-mono text-[10px] hover:bg-[var(--c-hover)]"
+                          style={{
+                            border: `1px solid ${active ? C.accent : C.line}`,
+                            color: active ? C.accent : C.muted,
+                            background: active ? `color-mix(in srgb, ${C.accent} 10%, transparent)` : C.sunken,
+                          }}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[10.5px] leading-snug" style={{ color: C.dim }}>
+                    k = R_sec / R_tan — 1.0 tangent ogive, larger k approaches conical.
+                  </p>
+                </div>
+              )}
             >
               <NumberField
                 value={c.ogiveRadiusRatio ?? 1.5}
@@ -339,7 +423,7 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
               ? <button
                   aria-label="Add Nose tip radius"
                   onClick={() => s.setComponent(c.id, { tipRadius: 0.001 } as Partial<RocketComponent>, `${c.name} · Nose tip radius`)}
-                  className="rounded px-2 py-1 text-[11.5px] hover:bg-white/5"
+                  className="rounded px-2 py-1 text-[11.5px] hover:bg-[var(--c-hover)]"
                   style={{ border: `1px solid ${C.line}`, color: C.muted }}
                 >Add</button>
               : <span className="flex items-center gap-1">
@@ -361,6 +445,27 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
           {tipRadiusOutOfRange && warning(
             'This nose tip radius is outside what the engine accepts (0 to the nose base diameter). Stability, aero curves and flights are refused until it is corrected or cleared.',
           )}
+        </InspectorSection>
+      )}
+      {c.type === 'transition' && (
+        <InspectorSection title="Shape">
+          <FieldRow label="Profile" changed={isChanged('shape')} onRevert={() => revert('shape')}>
+            <SelectField
+              value={c.shape ?? 'conical'}
+              width={150}
+              onChange={(v) => s.setComponent(c.id, { shape: v as TransitionShape } as Partial<RocketComponent>, `${c.name} · Profile`)}
+              options={[
+                { value: 'conical', label: 'Conical' },
+                { value: 'ogive', label: 'Ogive' },
+                { value: 'parabolic', label: 'Parabolic' },
+                { value: 'haack', label: 'Haack' },
+                { value: 'elliptical', label: 'Elliptical' },
+              ]}
+            />
+          </FieldRow>
+          <p className="mt-1 text-[10.5px] leading-snug" style={{ color: C.dim }}>
+            Curved boattails use smooth pressure-drag calibration under Astraea 1.1 RANS; conical uses the juncture-aware conical law.
+          </p>
         </InspectorSection>
       )}
 
@@ -418,7 +523,7 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
           </p>
         </div>
       )}
-      {c.type === 'parachute' && <ParachuteRole chute={c} components={s.design.vehicle.components} mainDeployAltitudeM={s.design.options.mainDeployAltitudeAGL} units={units} changed={isChanged('deployRole')} onRevert={() => revert('deployRole')} onRoleChange={(role) => s.setComponent(c.id, { deployRole: role } as Partial<RocketComponent>, `${c.name} · Role`)} />}
+      {c.type === 'parachute' && <ParachuteRole chute={c} components={s.design.vehicle.components} staging={s.design.vehicle.staging} mainDeployAltitudeM={s.design.options.mainDeployAltitudeAGL} units={units} changed={isChanged('deployRole')} onRevert={() => revert('deployRole')} onRoleChange={(role) => s.setComponent(c.id, { deployRole: role } as Partial<RocketComponent>, `${c.name} · Role`)} />}
       {c.type === 'parachute' && (
         <InspectorSection title="Packing">
           <FieldRow label="Packed length" changed={isChanged('packedLengthM')} onRevert={() => revert('packedLengthM')} hint="Length of the folded, packed chute. Recovery uses it to check that everything fits in the bay; without it the fit is unknown.">
@@ -440,7 +545,7 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
       )}
 
       {c.type === 'bodytube' && (
-        <InspectorSection title="Launch hardware">
+        <InspectorSection key={`launch-hw-${c.id}`} title="Launch hardware" defaultOpen={hasLaunchHardware}>
           {optionalNumber('railGuideDiameter', 'Rail guide diameter', 'len', 0.006, 0.0001, 0.1, 'Rail-guide button diameter; absent = no rail guide.')}
           {optionalNumber('railGuideHeight', 'Rail guide height', 'len', 0.004, 0.0001, 0.1, 'Rail-guide button height above the tube surface; absent = none.')}
           {optionalNumber('launchLugDiameter', 'Launch lug diameter', 'len', 0.008, 0.0001, 0.2, 'Launch-lug diameter; absent = no launch lug.')}
@@ -492,7 +597,7 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
           )}
         >
           {c.massOverride === undefined
-            ? <button onClick={() => s.setComponent(c.id, { massOverride: row?.mass.value ?? 0.1 } as Partial<RocketComponent>, `${c.name} · Weighed mass`)} className="rounded px-2 py-1 text-[11.5px] hover:bg-white/5" style={{ border: `1px solid ${C.line}`, color: C.muted }}>Enter weighed</button>
+            ? <button onClick={() => s.setComponent(c.id, { massOverride: row?.mass.value ?? 0.1 } as Partial<RocketComponent>, `${c.name} · Weighed mass`)} className="rounded px-2 py-1 text-[11.5px] hover:bg-[var(--c-hover)]" style={{ border: `1px solid ${C.line}`, color: C.muted }}>Enter weighed</button>
             : <span className="flex items-center gap-1"><NumberField value={c.massOverride} kind="mass" min={0} max={200} onChange={(v) => s.setComponent(c.id, { massOverride: v } as Partial<RocketComponent>, `${c.name} · Weighed mass`)} /><button onClick={() => s.clearComponentField(c.id, 'massOverride', `${c.name} · Clear weighed mass`)} className="text-[11px]" style={{ color: C.dim }} title="Use computed mass">×</button></span>}
         </FieldRow>
         {row && c.massOverride !== undefined && row.mass.confidence === 'measured' && modeledMass !== null && modeledMass > 0 && (c.massOverride > 5 * modeledMass || c.massOverride < 0.2 * modeledMass) && warning(
@@ -514,7 +619,7 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
           <div className="text-[11.5px] leading-relaxed" style={{ color: C.muted }}>Not computed. NACA TN-4197 flutter speed is defined for a trapezoidal planform and Astraea does not substitute an equivalent one for a freeform outline.</div>
         </InspectorSection>
       )}
-      {s.design.vehicle.staging && s.design.vehicle.staging.stages.length >= 2 && (
+      {staging !== null && !isBoosterPart && (
         <StagingInspectorSection componentId={c.id} />
       )}
       {extra}
@@ -524,6 +629,7 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
 
 function StagingInspectorSection({ componentId }: { componentId: string }) {
   const s = useWS();
+  const units = useUnits();
   const staging = s.design.vehicle.staging;
   if (!staging || staging.stages.length < 2) return null;
   const sustainer = staging.stages[0];
@@ -531,11 +637,76 @@ function StagingInspectorSection({ componentId }: { componentId: string }) {
   const currentStageIdx = staging.stages.findIndex((st) => st.componentIds.includes(componentId));
   const motorList = Object.values(s.motors);
 
+  const committedStaging = s.committed?.design.vehicle.staging;
+  const sameStageCount = committedStaging !== undefined && committedStaging.stages.length === staging.stages.length;
+  const committedSustainer = sameStageCount ? committedStaging.stages[0] : undefined;
+  const committedBooster = sameStageCount ? committedStaging.stages[committedStaging.stages.length - 1] : undefined;
+  const stageChanged = sameStageCount
+    && committedStaging.stages.findIndex((st) => st.componentIds.includes(componentId)) !== currentStageIdx;
+  const motorChanged = committedSustainer !== undefined && (sustainer.motor?.id ?? '') !== (committedSustainer.motor?.id ?? '');
+  const sepChanged = committedBooster !== undefined && Math.abs(booster.separationDelayS - committedBooster.separationDelayS) > 1e-9;
+  const ignChanged = committedSustainer !== undefined && Math.abs(sustainer.ignitionDelayS - committedSustainer.ignitionDelayS) > 1e-9;
+  const tiltChanged = committedSustainer !== undefined && sustainer.maxIgnitionTiltDeg !== committedSustainer.maxIgnitionTiltDeg;
+
+  const boosterIds = new Set(booster.componentIds);
+  const boosterChutes = s.design.vehicle.components.filter(
+    (c): c is ParachuteComponent => c.type === 'parachute' && boosterIds.has(c.id),
+  );
+  const boosterTube = [...s.design.vehicle.components]
+    .reverse()
+    .find((c): c is BodyTubeComponent => c.type === 'bodytube' && boosterIds.has(c.id));
+
   const patchStages = (
     updater: (stages: NonNullable<typeof staging>['stages']) => NonNullable<typeof staging>['stages'],
     label: string,
   ) => {
     s.setVehicle({ staging: { ...staging, stages: updater(staging.stages) } }, label);
+  };
+
+  const addBoosterParachute = () => {
+    const comps = s.design.vehicle.components;
+    const id = nextComponentId(comps, 'parachute');
+    const tubeLen = boosterTube?.length ?? 0.3;
+    const newChute: ParachuteComponent = {
+      id,
+      name: 'Booster Parachute',
+      type: 'parachute',
+      diameter: 0.45,
+      cd: 0.8,
+      mass: 0.025,
+      axialOffset: Math.min(0.05, Math.max(0, tubeLen - 0.05)),
+      materialId: 'cardboard',
+    };
+    let lastBoosterIdx = -1;
+    for (let i = comps.length - 1; i >= 0; i -= 1) {
+      if (boosterIds.has(comps[i].id)) {
+        lastBoosterIdx = i;
+        break;
+      }
+    }
+    const insertAt = lastBoosterIdx >= 0 ? lastBoosterIdx + 1 : comps.length;
+    const nextComponents = [...comps.slice(0, insertAt), newChute, ...comps.slice(insertAt)];
+    const nextStages = staging.stages.map((st, idx) =>
+      idx === staging.stages.length - 1 ? { ...st, componentIds: [...st.componentIds, id] } : st,
+    );
+    s.setVehicle({ components: nextComponents, staging: { ...staging, stages: nextStages } }, 'Add booster parachute');
+    s.set({ selectedId: id });
+  };
+
+  const switchBoosterToBallistic = () => {
+    const removeIds = new Set(boosterChutes.map((ch) => ch.id));
+    if (removeIds.size === 0) return;
+    const nextComponents = s.design.vehicle.components.filter((c) => !removeIds.has(c.id));
+    const nextStages = staging.stages.map((st, idx) =>
+      idx === staging.stages.length - 1
+        ? { ...st, componentIds: st.componentIds.filter((id) => !removeIds.has(id)) }
+        : st,
+    );
+    s.setVehicle({ components: nextComponents, staging: { ...staging, stages: nextStages } }, 'Switch booster to ballistic');
+    if (s.selectedId && removeIds.has(s.selectedId)) {
+      const fallback = boosterTube?.id ?? nextStages.at(-1)?.componentIds[0] ?? nextComponents[0]?.id ?? null;
+      s.set({ selectedId: fallback });
+    }
   };
 
   const stageCount = staging.stages.length;
@@ -549,6 +720,7 @@ function StagingInspectorSection({ componentId }: { componentId: string }) {
     <InspectorSection title={stageCount === 2 ? 'Two-stage staging' : `${stageCount}-stage staging`}>
       <FieldRow
         label="Part stage"
+        changed={stageChanged}
         hint={
           stageCount === 2
             ? 'Assign this part to the Sustainer (upper stage) or Booster (Stage 1).'
@@ -564,11 +736,16 @@ function StagingInspectorSection({ componentId }: { componentId: string }) {
       </FieldRow>
       <FieldRow
         label={stageCount === 2 ? 'Sustainer motor' : `Stage ${stageCount} motor`}
+        changed={motorChanged}
+        onRevert={committedSustainer?.motor ? () => patchStages(
+          (stages) => stages.map((st, idx) => (idx === 0 ? { ...st, motor: committedSustainer.motor } : st)),
+          'Revert sustainer motor',
+        ) : undefined}
         hint="Upper-stage motor. The workspace Motor stage selects the Booster (Stage 1) motor."
       >
         <SelectField
           value={sustainer.motor?.id ?? ''}
-          width={165}
+          width={185}
           ariaLabel="Sustainer motor"
           onChange={(id) => {
             const m = s.motors[id];
@@ -581,7 +758,15 @@ function StagingInspectorSection({ componentId }: { componentId: string }) {
           options={motorList.map((m) => ({ value: m.id, label: m.designation }))}
         />
       </FieldRow>
-      <FieldRow label="Separation delay" hint="Seconds from Booster burnout to stage separation.">
+      <FieldRow
+        label="Separation delay"
+        changed={sepChanged}
+        onRevert={committedBooster ? () => patchStages(
+          (stages) => stages.map((st, idx) => (idx === stages.length - 1 ? { ...st, separationDelayS: committedBooster.separationDelayS } : st)),
+          'Revert separation delay',
+        ) : undefined}
+        hint="Seconds from Booster burnout to stage separation."
+      >
         <NumberField
           value={booster.separationDelayS}
           kind="time"
@@ -597,7 +782,15 @@ function StagingInspectorSection({ componentId }: { componentId: string }) {
           }
         />
       </FieldRow>
-      <FieldRow label="Ignition delay" hint="Seconds from stage separation to Sustainer motor ignition.">
+      <FieldRow
+        label="Ignition delay"
+        changed={ignChanged}
+        onRevert={committedSustainer ? () => patchStages(
+          (stages) => stages.map((st, idx) => (idx === 0 ? { ...st, ignitionDelayS: committedSustainer.ignitionDelayS } : st)),
+          'Revert ignition delay',
+        ) : undefined}
+        hint="Seconds from stage separation to Sustainer motor ignition."
+      >
         <NumberField
           value={sustainer.ignitionDelayS}
           kind="time"
@@ -615,6 +808,18 @@ function StagingInspectorSection({ componentId }: { componentId: string }) {
       </FieldRow>
       <FieldRow
         label="Max ignition tilt lockout"
+        changed={tiltChanged}
+        onRevert={committedSustainer ? () => patchStages(
+          (stages) => stages.map((st, idx) => {
+            if (idx !== 0) return st;
+            if (committedSustainer.maxIgnitionTiltDeg === undefined) {
+              const { maxIgnitionTiltDeg: _drop, ...rest } = st;
+              return rest;
+            }
+            return { ...st, maxIgnitionTiltDeg: committedSustainer.maxIgnitionTiltDeg };
+          }),
+          'Revert max ignition tilt lockout',
+        ) : undefined}
         hint="Locks out upper-stage ignition if zenith tilt exceeds this angle at scheduled ignition. Clear to disable."
       >
         {sustainer.maxIgnitionTiltDeg === undefined ? (
@@ -627,7 +832,7 @@ function StagingInspectorSection({ componentId }: { componentId: string }) {
                 'Enable max ignition tilt lockout',
               )
             }
-            className="rounded px-2 py-1 text-[11.5px] hover:bg-white/5"
+            className="rounded px-2 py-1 text-[11.5px] hover:bg-[var(--c-hover)]"
             style={{ border: `1px solid ${C.line}`, color: C.muted }}
           >
             Set limit
@@ -671,11 +876,69 @@ function StagingInspectorSection({ componentId }: { componentId: string }) {
           </span>
         )}
       </FieldRow>
-      <div className="pt-1">
+      <div className="mt-1.5 rounded-md p-2" data-booster-recovery="" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+        <div className="flex items-center justify-between gap-2 text-[11.5px]">
+          <span style={{ color: C.muted }}>Booster recovery</span>
+          <span
+            className="rounded px-1.5 py-0.5 font-geist-mono text-[10px]"
+            style={{
+              background: boosterChutes.length > 0 ? 'rgba(61,214,140,0.14)' : 'rgba(245,158,11,0.14)',
+              color: boosterChutes.length > 0 ? C.ok : C.changed,
+            }}
+          >
+            {boosterChutes.length > 0 ? `${boosterChutes.length} S1 chute${boosterChutes.length === 1 ? '' : 's'}` : 'Ballistic'}
+          </span>
+        </div>
+        {boosterChutes.length === 0 ? (
+          <div className="mt-1.5 space-y-1.5">
+            <p className="text-[11px]" style={{ color: C.dim }}>Ballistic (no S1 parachute)</p>
+            <button
+              type="button"
+              onClick={addBoosterParachute}
+              className="w-full rounded px-2 py-1 text-[11.5px] hover:bg-[var(--c-hover)]"
+              style={{ border: `1px solid ${C.line}`, color: C.accent }}
+            >
+              Add booster parachute
+            </button>
+          </div>
+        ) : (
+          <div className="mt-1.5 space-y-1.5">
+            <div className="space-y-0.5 text-[11px]" style={{ color: C.fg }}>
+              {boosterChutes.map((ch) => {
+                const diam = show(ch.diameter, 'len', units);
+                return (
+                  <div key={ch.id} className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => s.set({ selectedId: ch.id })}
+                      className="min-w-0 truncate text-left underline-offset-2 hover:underline"
+                      style={{ color: ch.id === componentId ? C.accent : C.fg }}
+                    >
+                      {ch.name}
+                    </button>
+                    <span className="shrink-0 font-geist-mono text-[10.5px]" style={{ color: C.dim }}>
+                      ⌀{diam.text} {diam.unit} · Cd {ch.cd.toFixed(2)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={switchBoosterToBallistic}
+              className="w-full rounded px-2 py-1 text-[11.5px] hover:bg-[var(--c-hover)]"
+              style={{ border: `1px solid ${C.line}`, color: C.muted }}
+            >
+              Switch to ballistic
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="pt-1.5">
         <button
           type="button"
           onClick={() => s.removeBoosterStage()}
-          className="w-full rounded px-2 py-1 text-[11.5px] hover:bg-white/5"
+          className="w-full rounded px-2 py-1 text-[11.5px] hover:bg-[var(--c-hover)]"
           style={{ border: `1px solid ${C.line}`, color: C.muted }}
         >
           Remove {stageCount === 2 ? 'booster stage' : 'Stage 1 (booster)'}

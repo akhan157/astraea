@@ -81,7 +81,9 @@ export function describeImportLosses(losses: ImportLosses): string[] {
   }
   const stages = unique(losses.mergedStages);
   if (stages.length > 1) lines.push(`Stages merged into one airframe: ${quoted(stages)}.`);
-  const side = unique(losses.sideAssemblies);
+  const side = unique(losses.sideAssemblies).filter(
+    (name) => !losses.defaulted.some((note) => note.includes(`Parallel stage “${name}”`)),
+  );
   if (side.length > 0) lines.push(`Side boosters or pods laid onto the main body, not beside it: ${quoted(side)}. Check the airframe.`);
   const motors = unique(losses.fileMotors);
   if (motors.length > 0) lines.push(`Motor${motors.length > 1 ? 's' : ''} named in the file, not applied: ${motors.join(', ')}.`);

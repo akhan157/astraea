@@ -605,5 +605,52 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
       await expect(parseOrkFileWithReport(await zip.generateAsync({ type: 'uint8array' })))
         .rejects.toThrow(InvalidOrkFileError);
     });
+
+    it('surfaces a friendly error for non-zip .ork inputs instead of raw JSZip text', async () => {
+      const bad = new TextEncoder().encode('not a zip file at all');
+      await expect(parseOrkFileWithReport(bad))
+        .rejects.toThrow(/Not a valid \.ork archive \(expected zipped OpenRocket file\)/);
+    });
+  });
+
+  describe('v0.15 import disclosures', () => {
+    it('does not silently promote secondary mass-only apogee chutes to Main when no altitude chute exists', async () => {
+      const { resolveRecoveryChutes } = await import('../sim/parachuteRoles');
+      const xml = sampleOrkXml.replace(
+        /<parachute>[\s\S]*?<\/parachute>/,
+        `<parachute><name>Drogue A</name><diameter>0.60</diameter><cd>0.8</cd><overridemass>0.04</overridemass><deployevent>apogee</deployevent></parachute>`
+        + `<parachute><name>Payload Chute B</name><diameter>0.35</diameter><cd>0.8</cd><overridemass>0.02</overridemass><deployevent>apogee</deployevent></parachute>`,
+      );
+      const zip = new JSZip();
+      zip.file('rocket.ork', xml);
+      const { vehicle, losses } = await parseOrkFileWithReport(await zip.generateAsync({ type: 'uint8array' }));
+      const resolved = resolveRecoveryChutes(vehicle.components);
+      expect(resolved.ok).toBe(true);
+      if (resolved.ok) {
+        expect(resolved.drogue?.name).toBe('Drogue A');
+        expect(resolved.main).toBeNull();
+      }
+      // Payload Chute B is converted to a mass component so its mass stays in the vehicle without opening as Main.
+      const massB = vehicle.components.find((c) => c.name === 'Payload Chute B');
+      expect(massB?.type).toBe('masscomponent');
+      expect(losses.defaulted.join(' ')).toMatch(/Drogue A.*assigned as the drogue parachute.*Payload Chute B.*kept for mass only/);
+    });
+
+    it('deduplicates parallelstage disclosure and adds a railbutton equivalent-area note', async () => {
+      const xml = sampleOrkXml.replace(
+        '<parachute>',
+        `<railbutton><name>1515 Button</name><outerdiameter>0.020</outerdiameter><innerdiameter>0.008</innerdiameter><height>0.012</height><baseheight>0.002</baseheight><flangeheight>0.002</flangeheight><overridemass>0.004</overridemass></railbutton>`
+        + `<parallelstage><name>Side Fairings</name><instancecount>2</instancecount><subcomponents>`
+        + `<bodytube><name>Pod</name><length>0.1</length><radius>0.01</radius><thickness>0.001</thickness><overridemass>0.02</overridemass></bodytube>`
+        + `</subcomponents></parallelstage><parachute>`,
+      );
+      const zip = new JSZip();
+      zip.file('rocket.ork', xml);
+      const { losses } = await parseOrkFileWithReport(await zip.generateAsync({ type: 'uint8array' }));
+      const lines = describeImportLosses(losses);
+      expect(lines.some((l) => l.includes('Parallel stage “Side Fairings”'))).toBe(true);
+      expect(lines.some((l) => l.includes('Side boosters or pods laid onto the main body'))).toBe(false);
+      expect(lines.some((l) => l.includes('Rail button “1515 Button”') && l.includes('equivalent-area'))).toBe(true);
+    });
   });
 });

@@ -13,7 +13,7 @@
  * main-deploy altitude and the units, and receives the role change, so the
  * staging and undo wiring stay in the inspector.
  */
-import type { ParachuteComponent, ParachuteDeployRole, RocketComponent } from '../../core/types';
+import type { ParachuteComponent, ParachuteDeployRole, RocketComponent, VehicleStaging } from '../../core/types';
 import { chuteEvents, resolveRecoveryChutes } from '../../sim/parachuteRoles';
 import { C } from '../kit/theme';
 import { show } from '../kit/units';
@@ -32,6 +32,8 @@ export interface ParachuteRoleProps {
   chute: ParachuteComponent;
   /** The whole parts list (the drafted preview), in order. */
   components: readonly RocketComponent[];
+  /** Optional multi-stage structure; when >=2 stages, roles resolve per stage. */
+  staging?: VehicleStaging;
   /** Workspace main-deploy altitude above the pad, metres. */
   mainDeployAltitudeM: number;
   units: Units;
@@ -48,42 +50,101 @@ export interface DeploymentStatement {
   answer: string;
   /** Why, or what happens around it. */
   detail: string;
+  /** Present when scoped to one stage of a multi-stage stack (e.g. "Booster (S1)"). */
+  stageLabel?: string;
+}
+
+export interface StageRecoveryScope {
+  components: readonly RocketComponent[];
+  stageLabel?: string;
+  isBooster: boolean;
+}
+
+/**
+ * Scope parachute resolution to the chute's owning stage when the vehicle has
+ * 2+ stages, matching `staging.ts` (`buildFlightStages`), which resolves each
+ * booster stage's recovery chutes independently from the sustainer.
+ */
+export function stageScopeForChute(
+  chuteId: string,
+  components: readonly RocketComponent[],
+  staging?: VehicleStaging,
+): StageRecoveryScope {
+  if (!staging || staging.stages.length < 2) {
+    return { components, isBooster: false };
+  }
+  const n = staging.stages.length;
+  const idx = staging.stages.findIndex((st) => st.componentIds.includes(chuteId));
+  if (idx < 0) return { components, isBooster: false };
+  const ids = new Set(staging.stages[idx].componentIds);
+  const code = `S${n - idx}`;
+  const isBooster = idx > 0;
+  const stageLabel = n === 2
+    ? (idx === 0 ? 'Sustainer (S2)' : 'Booster (S1)')
+    : `${staging.stages[idx].name} (${code})`;
+  return {
+    components: components.filter((c) => ids.has(c.id)),
+    stageLabel,
+    isBooster,
+  };
 }
 
 /**
  * The deployment statement for one chute. Pure, so the wording for every case
  * is testable without rendering.
  */
-export function deploymentStatement(chute: ParachuteComponent, components: readonly RocketComponent[], mainDeployAltitudeM: number, units: Units): DeploymentStatement {
+export function deploymentStatement(
+  chute: ParachuteComponent,
+  components: readonly RocketComponent[],
+  mainDeployAltitudeM: number,
+  units: Units,
+  staging?: VehicleStaging,
+): DeploymentStatement {
+  const scope = stageScopeForChute(chute.id, components, staging);
+  const scoped = scope.components;
+  const stagePrefix = scope.stageLabel ? `${scope.stageLabel}: ` : '';
+  const stageSuffix = scope.stageLabel ? { stageLabel: scope.stageLabel } : {};
   const altitude = show(mainDeployAltitudeM, 'dist', units);
   const altitudeText = Number.isFinite(mainDeployAltitudeM) ? `${altitude.text} ${altitude.unit}` : 'the main-deploy altitude (not set)';
-  const resolved = resolveRecoveryChutes(components);
+  const resolved = resolveRecoveryChutes(scoped);
   if (!resolved.ok) {
     const role = chute.deployRole;
-    const clash = role === undefined ? undefined : components.find((c): c is ParachuteComponent => c.type === 'parachute' && c.id !== chute.id && c.deployRole === role);
+    const clash = role === undefined ? undefined : scoped.find((c): c is ParachuteComponent => c.type === 'parachute' && c.id !== chute.id && c.deployRole === role);
     return clash !== undefined && role !== undefined
-      ? { tone: 'warn', answer: `Runs are blocked: ${clash.name} is also set as the ${role}.`, detail: `A flight opens one ${role}. Set one of the two to the other role or to Automatic.` }
+      ? {
+        ...stageSuffix,
+        tone: 'warn',
+        answer: `Runs are blocked: ${clash.name} is also set as the ${role}.`,
+        detail: `${stagePrefix}A flight opens one ${role}${scope.stageLabel ? ' on this stage' : ''}. Set one of the two to the other role or to Automatic.`,
+      }
       : {
+        ...stageSuffix,
         tone: 'warn',
         answer: 'Runs are blocked by the parachute roles.',
         detail: resolved.clash === undefined
-          ? `The roles cannot be flown: ${resolved.reason}.`
-          : `${resolved.clash.chutes[0].name} and ${resolved.clash.chutes[1].name} are both set as the ${resolved.clash.role}; a flight opens one. Change one of them.`,
+          ? `${stagePrefix}The roles cannot be flown: ${resolved.reason}.`
+          : `${stagePrefix}${resolved.clash.chutes[0].name} and ${resolved.clash.chutes[1].name} are both set as the ${resolved.clash.role}; a flight opens one${scope.stageLabel ? ' per stage' : ''}. Change one of them.`,
       };
   }
   const events = chuteEvents(chute, resolved);
   const byPosition = chute.deployRole === undefined
-    ? ' Automatic: the first parachute in the parts list is the drogue, the second the main. Pick a role so reordering parts cannot swap them.'
+    ? ` Automatic: the first parachute${scope.stageLabel ? ` on ${scope.stageLabel}` : ' in the parts list'} is the drogue, the second the main. Pick a role so reordering parts cannot swap them.`
     : '';
   if (events.length === 2) {
-    return { tone: 'ok', answer: 'Opens at apogee.', detail: `It is the only parachute, so it is both drogue and main and stays open to the ground.${byPosition}` };
+    return {
+      ...stageSuffix,
+      tone: 'ok',
+      answer: scope.isBooster ? 'Opens at booster apogee.' : 'Opens at apogee.',
+      detail: `${stagePrefix}${scope.isBooster ? 'After separation, it' : 'It'} is the only parachute${scope.stageLabel ? ' on this stage' : ''}, so it is both drogue and main and stays open to the ground.${byPosition}`,
+    };
   }
   if (events[0] === 'drogue') {
     const main = resolved.main;
     return {
+      ...stageSuffix,
       tone: 'ok',
-      answer: 'Opens at apogee.',
-      detail: (main === null
+      answer: scope.isBooster ? 'Opens at booster apogee.' : 'Opens at apogee.',
+      detail: stagePrefix + (main === null
         ? 'No parachute is the main, so this one stays the only canopy down to the ground.'
         : `${main.name} takes over as the main at ${altitudeText} on the way down.`) + byPosition,
     };
@@ -91,21 +152,42 @@ export function deploymentStatement(chute: ParachuteComponent, components: reado
   if (events[0] === 'main') {
     const drogue = resolved.drogue;
     return {
+      ...stageSuffix,
       tone: 'ok',
       answer: `Opens at ${altitudeText} on the way down.`,
-      detail: (drogue === null
-        ? 'No parachute opens at apogee: the rocket falls without a canopy until then.'
-        : `${drogue.name} opens first, at apogee.`) + ' The altitude is the main-deploy altitude set in Flight.' + byPosition,
+      detail: stagePrefix + (drogue === null
+        ? `No parachute opens at ${scope.isBooster ? 'booster ' : ''}apogee: the ${scope.isBooster ? 'booster' : 'rocket'} falls without a canopy until then.`
+        : `${drogue.name} opens first, at ${scope.isBooster ? 'booster ' : ''}apogee.`) + ' The altitude is the main-deploy altitude set in Flight.' + byPosition,
     };
   }
   const named = [resolved.drogue && `${resolved.drogue.name} is the drogue`, resolved.main && `${resolved.main.name} is the main`].filter(Boolean).join(' and ');
-  return { tone: 'warn', answer: 'Not opened in flights.', detail: `${named}; a flight opens one of each. Give this chute a role to use it instead.` };
+  return {
+    ...stageSuffix,
+    tone: 'warn',
+    answer: 'Not opened in flights.',
+    detail: `${stagePrefix}${named}; a flight opens one of each${scope.stageLabel ? ' on this stage' : ''}. Give this chute a role to use it instead.`,
+  };
 }
 
-export function ParachuteRole({ chute, components, mainDeployAltitudeM, units, onRoleChange, changed, onRevert }: ParachuteRoleProps) {
-  const statement = deploymentStatement(chute, components, mainDeployAltitudeM, units);
+export function ParachuteRole({ chute, components, staging, mainDeployAltitudeM, units, onRoleChange, changed, onRevert }: ParachuteRoleProps) {
+  const statement = deploymentStatement(chute, components, mainDeployAltitudeM, units, staging);
+  const scope = stageScopeForChute(chute.id, components, staging);
   return (
-    <InspectorSection title="Deployment">
+    <InspectorSection
+      title="Deployment"
+      right={statement.stageLabel ? (
+        <span
+          data-parachute-stage=""
+          className="rounded px-1.5 py-0.5 font-geist-mono text-[10px]"
+          style={{
+            background: scope.isBooster ? 'rgba(245,158,11,0.16)' : `color-mix(in srgb, ${C.accent} 14%, transparent)`,
+            color: scope.isBooster ? C.changed : C.accent,
+          }}
+        >
+          {statement.stageLabel}
+        </span>
+      ) : undefined}
+    >
       <FieldRow label="Role" changed={changed} onRevert={onRevert} hint="Drogue opens at apogee; Main opens at the main-deploy altitude. Automatic picks by position in the parts list.">
         <SelectField
           value={chute.deployRole ?? 'auto'}

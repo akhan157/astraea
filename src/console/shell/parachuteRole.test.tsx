@@ -54,6 +54,36 @@ describe('deployment statement', () => {
     const b = chute('m', 'main');
     expect(deploymentStatement(a, [TUBE, a, b], 213, 'metric')).toMatchObject({ tone: 'warn', answer: 'Runs are blocked: Main chute is also set as the main.' });
   });
+
+  it('scopes recovery chutes per stage in 2-stage rockets so S1 booster chutes do not clash with S2 sustainer chutes', () => {
+    const s2Drogue = chute('d');
+    const s2Main = chute('m', 'main');
+    const s1Tube: RocketComponent = { ...TUBE, id: 's1-tube', name: 'Booster Tube' };
+    const s1Chute = chute('b', 'main');
+    const parts: RocketComponent[] = [TUBE, s2Drogue, s2Main, s1Tube, s1Chute];
+    const staging = {
+      stages: [
+        { name: 'Sustainer', componentIds: ['tube', 'd', 'm'], ignitionDelayS: 0.5, separationDelayS: 0 },
+        { name: 'Booster', componentIds: ['s1-tube', 'b'], ignitionDelayS: 0, separationDelayS: 0.5 },
+      ],
+    };
+
+    // S1 chute set to Main does NOT clash with S2 Main, and an automatic S1 chute is NOT warned as unused.
+    const s1MainStmt = deploymentStatement(s1Chute, parts, 213, 'metric', staging);
+    expect(s1MainStmt.tone).toBe('ok');
+    expect(s1MainStmt.stageLabel).toBe('Booster (S1)');
+    expect(s1MainStmt.answer).toBe('Opens at 213 m on the way down.');
+
+    const s1Auto = chute('b');
+    const s1AutoStmt = deploymentStatement(s1Auto, [TUBE, s2Drogue, s2Main, s1Tube, s1Auto], 213, 'metric', staging);
+    expect(s1AutoStmt.tone).toBe('ok');
+    expect(s1AutoStmt.stageLabel).toBe('Booster (S1)');
+    expect(s1AutoStmt.answer).toBe('Opens at booster apogee.');
+
+    const s2MainStmt = deploymentStatement(s2Main, parts, 213, 'metric', staging);
+    expect(s2MainStmt.tone).toBe('ok');
+    expect(s2MainStmt.stageLabel).toBe('Sustainer (S2)');
+  });
 });
 
 describe('ParachuteRole', () => {

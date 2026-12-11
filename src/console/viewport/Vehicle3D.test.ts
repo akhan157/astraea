@@ -6,11 +6,12 @@
  */
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import type { EllipticalFinSetComponent, FreeformFinSetComponent, NoseconeComponent, TrapezoidFinSetComponent } from '../../core/types';
+import type { EllipticalFinSetComponent, FreeformFinSetComponent, NoseconeComponent, RocketVehicle, TransitionComponent, TrapezoidFinSetComponent } from '../../core/types';
 import { PRESET_NASA_STUDENT_LAUNCH } from '../../state/presets';
 import {
   BODY_RADIAL_SEGMENTS, NOSE_PROFILE_SAMPLES, NOSE_RADIAL_SEGMENTS, SEAM_TUBULAR_SEGMENTS,
-  cosineStations, finBevel, finExtrudeGeometry, noseLatheGeometry, noseProfile,
+  TRANSITION_PROFILE_SAMPLES, cosineStations, finBevel, finExtrudeGeometry, layoutFrom,
+  noseLatheGeometry, noseProfile, transitionLatheGeometry, transitionProfile, transitionR,
 } from './Vehicle3D';
 
 const nose = (): NoseconeComponent => PRESET_NASA_STUDENT_LAUNCH.components.find((c) => c.id === 'nsl-nc') as NoseconeComponent;
@@ -198,5 +199,67 @@ describe('fin bevel', () => {
       for (let i = 0; i < normal.count * 3; i++) expect(Number.isFinite(normal.array[i])).toBe(true);
       geo.dispose();
     }
+  });
+});
+
+describe('curved transition profile and stepped radiusAt', () => {
+  const boattail = (shape: TransitionComponent['shape']): TransitionComponent => ({
+    id: 'bt-tr', name: 'Boattail', type: 'transition', length: 0.12,
+    foreDiameter: 0.12, aftDiameter: 0.08, wallThickness: 0.002, isHollow: true,
+    materialId: 'aluminum', shape,
+  });
+
+  it('evaluates smooth curved transition radii matching authored fore/aft diameters and differing from linear cone', () => {
+    const conical = boattail('conical');
+    expect(transitionR(conical, 0)).toBeCloseTo(0.06, 9);
+    expect(transitionR(conical, 0.06)).toBeCloseTo(0.05, 9);
+    expect(transitionR(conical, 0.12)).toBeCloseTo(0.04, 9);
+
+    for (const shape of ['ogive', 'parabolic', 'haack', 'elliptical'] as const) {
+      const c = boattail(shape);
+      expect(transitionR(c, 0)).toBeCloseTo(0.06, 9);
+      expect(transitionR(c, 0.12)).toBeCloseTo(0.04, 9);
+      // Curved boattails bow smoothly outward relative to a straight cone.
+      expect(transitionR(c, 0.06)).toBeGreaterThan(0.05);
+      const pts = transitionProfile(c, 1.0, c.length, 1.12);
+      expect(pts).toHaveLength(TRANSITION_PROFILE_SAMPLES + 1);
+      const geo = transitionLatheGeometry(c, 1.0, c.length, 1.12);
+      const normal = geo.getAttribute('normal');
+      for (let i = 0; i < normal.count; i++) {
+        expect(Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i))).toBeCloseTo(1, 5);
+      }
+      geo.dispose();
+    }
+  });
+
+  it('interpolates actual hull radius along stepped upper/lower tubes in layoutFrom', () => {
+    const vehicle: RocketVehicle = {
+      id: 'stepped', name: 'Stepped', version: '1', author: 'test',
+      components: [
+        { id: 'nc', name: 'Nose', type: 'nosecone', shape: 'conical', length: 0.2, baseDiameter: 0.06, wallThickness: 0.002, isHollow: true, materialId: 'fiberglass' },
+        { id: 'upper', name: 'Upper', type: 'bodytube', length: 0.4, outerDiameter: 0.06, innerDiameter: 0.056, materialId: 'fiberglass' },
+        { id: 'sh', name: 'Shoulder', type: 'transition', length: 0.1, foreDiameter: 0.06, aftDiameter: 0.10, wallThickness: 0.002, isHollow: true, materialId: 'fiberglass', shape: 'conical' },
+        { id: 'lower', name: 'Lower', type: 'bodytube', length: 0.5, outerDiameter: 0.10, innerDiameter: 0.096, materialId: 'fiberglass' },
+      ],
+    };
+    const lay = layoutFrom({
+      cg: { value: 0.6, unit: 'm', confidence: 'modeled' },
+      cp: { value: 0.8, unit: 'm', confidence: 'modeled' },
+      margin: { value: 2.0, unit: 'cal', confidence: 'modeled' },
+      totalMass: { value: 1.0, unit: 'kg', confidence: 'modeled' },
+      length: 1.2,
+      refDiameter: 0.10,
+      rows: [],
+      notes: [],
+      parts: [
+        { id: 'nc', axialStart: 0, axialEnd: 0.2, cg: 0.13, mass: 0.1 },
+        { id: 'upper', axialStart: 0.2, axialEnd: 0.6, cg: 0.4, mass: 0.3 },
+        { id: 'sh', axialStart: 0.6, axialEnd: 0.7, cg: 0.65, mass: 0.1 },
+        { id: 'lower', axialStart: 0.7, axialEnd: 1.2, cg: 0.95, mass: 0.5 },
+      ],
+    }, vehicle);
+    expect(lay.radiusAt(0.3)).toBeCloseTo(0.03, 9);
+    expect(lay.radiusAt(0.65)).toBeCloseTo(0.04, 9);
+    expect(lay.radiusAt(0.9)).toBeCloseTo(0.05, 9);
   });
 });
