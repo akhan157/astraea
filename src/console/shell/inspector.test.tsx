@@ -173,6 +173,7 @@ describe('live size slider', () => {
 
   it('gives optional dimensions a slider once they are entered', () => {
     select('nsl-bt2');
+    fireEvent.click(screen.getByRole('button', { name: 'Launch hardware' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add Rail guide diameter' }));
     expect(screen.getByRole('slider', { name: 'Rail guide diameter slider' })).toBeTruthy();
   });
@@ -226,9 +227,13 @@ describe('physics readout with a Rust null CP/CNa', () => {
 });
 
 describe('launch hardware', () => {
-  it('adds, stages and clears rail hardware and a launch shoe', () => {
+  it('collapses when empty, opens when expanded or populated, and adds, stages and clears rail hardware and a launch shoe', () => {
     select('nsl-bt1');
     expect(byId<BodyTubeComponent>('nsl-bt1').railGuideDiameter).toBeUndefined();
+    const toggle = screen.getByRole('button', { name: 'Launch hardware' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
 
     fireEvent.click(screen.getByRole('button', { name: 'Add Rail guide diameter' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add Rail guide height' }));
@@ -251,6 +256,79 @@ describe('launch hardware', () => {
     expect(byId<BodyTubeComponent>('nsl-bt1').launchShoeArea).toBeUndefined();
     expect(Object.hasOwn(byId('nsl-bt1'), 'railGuideDiameter')).toBe(false);
     expect(Object.hasOwn(byId('nsl-bt1'), 'launchShoeArea')).toBe(false);
+  });
+});
+
+describe('transition shape profile & supersonic nosecone controls', () => {
+  it('exposes curved transition profiles (Conical, Ogive, Parabolic, Haack, Elliptical) in Inspector', () => {
+    adoptProject(createProjectEnvelope({
+      vehicle: {
+        id: 'boattail-test',
+        name: 'Boattail Test',
+        version: '1',
+        author: 'test',
+        components: [
+          { id: 'nc', name: 'Nose', type: 'nosecone', shape: 'ogive', length: 0.3, baseDiameter: 0.1, wallThickness: 0.002, isHollow: true, materialId: 'fiberglass' },
+          { id: 'bt', name: 'Body', type: 'bodytube', length: 0.8, outerDiameter: 0.1, innerDiameter: 0.096, isMotorMount: true, materialId: 'fiberglass' },
+          { id: 'tr', name: 'Boattail', type: 'transition', length: 0.12, foreDiameter: 0.1, aftDiameter: 0.075, wallThickness: 0.002, isHollow: true, materialId: 'aluminum' },
+        ],
+      },
+    }));
+    select('tr');
+    const profile = screen.getByRole('combobox', { name: 'Profile' }) as HTMLSelectElement;
+    expect(profile.value).toBe('conical');
+    expect([...profile.options].map((o) => o.label)).toEqual(['Conical', 'Ogive', 'Parabolic', 'Haack', 'Elliptical']);
+    expect(screen.getByText(/smooth pressure-drag calibration under Astraea 1\.1 RANS/i)).toBeTruthy();
+
+    fireEvent.change(profile, { target: { value: 'ogive' } });
+    applyEdits();
+    expect((byId('tr') as { shape?: string }).shape).toBe('ogive');
+  });
+
+  it('adds sliders and preset buttons for Power Law and Secant Ogive while preserving exact textbox labels', () => {
+    select('nsl-nc');
+    const profile = screen.getByRole('combobox', { name: 'Profile' }) as HTMLSelectElement;
+    fireEvent.change(profile, { target: { value: 'powerlaw' } });
+    expect(screen.getByRole('textbox', { name: 'Power exponent n' })).toBeTruthy();
+    expect(screen.getByRole('slider', { name: 'Power exponent n slider' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '0.75 Min Drag' }));
+    applyEdits();
+    expect((byId('nsl-nc') as { shapeParameter?: number }).shapeParameter).toBeCloseTo(0.75, 6);
+
+    fireEvent.change(profile, { target: { value: 'secantogive' } });
+    expect(screen.getByRole('textbox', { name: 'Ogive radius ratio k' })).toBeTruthy();
+    expect(screen.getByRole('slider', { name: 'Ogive radius ratio k slider' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '2.0' }));
+    applyEdits();
+    expect((byId('nsl-nc') as { ogiveRadiusRatio?: number }).ogiveRadiusRatio).toBeCloseTo(2.0, 6);
+  });
+
+  it('renders accessible point labels, unit headers, and Root/Span/Area summary in FreeformPointsEditor', () => {
+    adoptProject(createProjectEnvelope({
+      vehicle: {
+        id: 'ff-test',
+        name: 'Freeform Test',
+        version: '1',
+        author: 'test',
+        components: [
+          { id: 'bt', name: 'Body', type: 'bodytube', length: 0.8, outerDiameter: 0.1, innerDiameter: 0.096, isMotorMount: true, materialId: 'fiberglass' },
+          {
+            id: 'ff', name: 'Freeform Fins', type: 'freeformfinset', finCount: 3, thickness: 0.003,
+            crossSection: 'rounded', axialOffset: 0.5, materialId: 'carbonfiber',
+            points: [{ x: 0, y: 0 }, { x: 0.05, y: 0.1 }, { x: 0.15, y: 0.1 }, { x: 0.2, y: 0 }],
+          },
+        ],
+      },
+    }));
+    select('ff');
+    expect(screen.getByRole('textbox', { name: 'Point 2 x (mm)' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Point 2 y (mm)' })).toBeTruthy();
+    expect(screen.getByText('x (mm)')).toBeTruthy();
+    expect(screen.getByText('y (mm)')).toBeTruthy();
+    const summary = document.querySelector('[data-freeform-summary]')?.textContent ?? '';
+    expect(summary).toContain('Root');
+    expect(summary).toContain('Span');
+    expect(summary).toContain('Area');
   });
 });
 
@@ -419,12 +497,13 @@ describe('aft-anchored fins', () => {
     expect(previewOffset('nsl-fins')).toBeCloseTo(1.1, 12);
   });
 
-  it('moves every fin set on the tube, including freeform, and leaves front-anchored children alone', () => {
+  it('moves every aft-half fin set on the tube, including freeform, and leaves front-anchored children and forward canards alone', () => {
     adoptSynthetic([
       { id: 'nc', name: 'Nose', type: 'nosecone', shape: 'ogive', length: 0.4, baseDiameter: 0.1, wallThickness: 0.002, isHollow: true, materialId: 'fiberglass', color: '#ffffff' },
       { id: 't1', name: 'Main tube', type: 'bodytube', length: 1.45, outerDiameter: 0.152, innerDiameter: 0.145, materialId: 'fiberglass', color: '#18181b' },
+      { id: 'can', name: 'Forward Canards', type: 'trapezoidfinset', finCount: 4, rootChord: 0.08, tipChord: 0.04, span: 0.05, sweepLength: 0.03, thickness: 0.003, crossSection: 'rounded', axialOffset: 0.06, materialId: 'carbonfiber', color: '#06b6d4' },
       { id: 'fa', name: 'Trapezoid fins', type: 'trapezoidfinset', finCount: 4, rootChord: 0.32, tipChord: 0.12, span: 0.18, sweepLength: 0.18, thickness: 0.0048, crossSection: 'airfoil', axialOffset: 1.1, materialId: 'carbonfiber', color: '#06b6d4' },
-      { id: 'fb', name: 'Freeform fins', type: 'freeformfinset', finCount: 3, points: [{ x: 0, y: 0 }, { x: 0.1, y: 0.1 }, { x: 0.3, y: 0 }], thickness: 0.004, crossSection: 'rounded', axialOffset: 0.4, materialId: 'carbonfiber', color: '#06b6d4' },
+      { id: 'fb', name: 'Freeform fins', type: 'freeformfinset', finCount: 3, points: [{ x: 0, y: 0 }, { x: 0.1, y: 0.1 }, { x: 0.3, y: 0 }], thickness: 0.004, crossSection: 'rounded', axialOffset: 0.65, materialId: 'carbonfiber', color: '#06b6d4' },
       { id: 'm', name: 'Ballast', type: 'masscomponent', mass: 0.2, length: 0.1, axialOffset: 0.1, materialId: 'aluminum', color: '#71717a' },
       { id: 'ch', name: 'Chute', type: 'parachute', diameter: 0.5, cd: 1.2, mass: 0.1, axialOffset: 0.2, packedLengthM: 0.05, materialId: 'cardboard', color: '#ffffff' },
       { id: 't2', name: 'Aft tube', type: 'bodytube', length: 0.5, outerDiameter: 0.1, innerDiameter: 0.09, materialId: 'fiberglass', color: '#18181b' },
@@ -432,21 +511,24 @@ describe('aft-anchored fins', () => {
     ]);
     select('t1');
     const slider = screen.getByRole('slider', { name: 'Length slider' }) as HTMLInputElement;
-    // Front-anchored children end at 0.20 m (mass) and 0.25 m (chute); the
-    // freeform fin at 0.40 m with a 0.30 m root floors the tube at 1.05 m.
-    expect(Number(slider.min)).toBeCloseTo(1050, 9);
+    // Front-anchored children end at 0.14 m (canards), 0.20 m (mass), and 0.25 m (chute);
+    // the aft-half freeform fin at 0.65 m (midpoint 0.80 >= 0.725) floors the tube at 0.80 m.
+    expect(Number(slider.min)).toBeCloseTo(800, 9);
     fireEvent.change(slider, { target: { value: '1050' } });
 
     expect(draftLength('t1')).toBeCloseTo(1.05, 12);
     expect(draftOffset('fa')).toBeCloseTo(0.7, 12);
-    expect(draftOffset('fb')).toBeCloseTo(0, 9);
+    expect(draftOffset('fb')).toBeCloseTo(0.25, 9);
+    // Forward canards stay front-anchored at 0.06 m!
+    expect(draftOffset('can')).toBeUndefined();
+    expect(previewOffset('can')).toBeCloseTo(0.06, 9);
     expect(draftOffset('m')).toBeUndefined();
     expect(draftOffset('ch')).toBeUndefined();
     expect(draftOffset('fc')).toBeUndefined();
     expect(useProjectStore.getState().drafts.airframe.components['t2']).toBeUndefined();
-    // Each fin keeps its own distance from the aft end.
+    // Each aft fin keeps its own distance from the aft end.
     expect(previewOffset('fa') + 0.32).toBeCloseTo(1.05 - 0.03, 9);
-    expect(previewOffset('fb') + 0.3).toBeCloseTo(1.05 - 0.75, 9);
+    expect(previewOffset('fb') + 0.3).toBeCloseTo(1.05 - 0.5, 9);
   });
 
   it('floors a fin-only tube at the root chord and keeps a flush fin flush', () => {
@@ -471,13 +553,22 @@ describe('aft-anchored fins', () => {
     expect(previewOffset('f') + 0.32).toBeCloseTo(0.5, 12);
   });
 
-  it('floors the tube at its current length when a fin sits at the tube front', () => {
+  it('keeps a front-mounted fin (canard) front-anchored and floors the tube at its trailing edge', () => {
     adoptSynthetic([
       { id: 't', name: 'Tube', type: 'bodytube', length: 1.0, outerDiameter: 0.1, innerDiameter: 0.09, materialId: 'fiberglass', color: '#18181b' },
-      { id: 'f', name: 'Front fins', type: 'trapezoidfinset', finCount: 3, rootChord: 0.2, tipChord: 0.08, span: 0.1, sweepLength: 0.05, thickness: 0.004, crossSection: 'rounded', axialOffset: 0, materialId: 'carbonfiber', color: '#06b6d4' },
+      { id: 'f', name: 'Front canards', type: 'trapezoidfinset', finCount: 3, rootChord: 0.2, tipChord: 0.08, span: 0.1, sweepLength: 0.05, thickness: 0.004, crossSection: 'rounded', axialOffset: 0.05, materialId: 'carbonfiber', color: '#06b6d4' },
     ]);
     select('t');
-    const slider = screen.getByRole('slider', { name: 'Length slider' }) as HTMLInputElement;
-    expect(Number(slider.min)).toBeCloseTo(1000, 9);
+    const input = inputFor('Length');
+    // Lengthening the tube leaves front-mounted canards at 0.05 m (not dragged aft).
+    fireEvent.change(input, { target: { value: '1,400' } });
+    fireEvent.blur(input);
+    expect(draftLength('t')).toBeCloseTo(1.4, 12);
+    expect(draftOffset('f')).toBeUndefined();
+    expect(previewOffset('f')).toBeCloseTo(0.05, 12);
+    // Shortening floors at the canards' trailing edge (0.05 + 0.20 = 0.25 m).
+    fireEvent.change(input, { target: { value: '100' } });
+    fireEvent.blur(input);
+    expect(draftLength('t')).toBeCloseTo(0.25, 12);
   });
 });

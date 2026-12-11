@@ -393,7 +393,11 @@ export async function importVehicleFile(file: File): Promise<VehicleImport> {
     );
   } catch (err) {
     if (err instanceof Error && err.message.startsWith('File "')) throw err;
-    throw new Error(`Cannot import vehicle file "${file.name}": ${(err as Error).message}`);
+    const raw = (err as Error).message;
+    const friendly = /end of central directory|jszip|corrupted zip/i.test(raw)
+      ? 'Not a valid .ork archive (expected zipped OpenRocket file)'
+      : raw;
+    throw new Error(`Cannot import vehicle file "${file.name}": ${friendly}`);
   }
 }
 

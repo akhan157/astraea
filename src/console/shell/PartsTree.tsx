@@ -49,13 +49,14 @@ export interface TreeRowMeta {
   hasChildren: boolean;
 }
 
-const HULL_CONTAINERS = new Set<RocketComponent['type']>(['bodytube', 'transition']);
+const HULL_CONTAINERS = new Set<RocketComponent['type']>(['bodytube']);
 
 /**
  * Computes visual parent-child nesting metadata for the flat axial assembly list.
  * Attached parts (fins, parachutes, mass items, internal structure) indent under
- * their enclosing body tube or transition when `enabled` is true (`filter === 'all'`),
- * while preserving the exact flat DOM order and roving-tabindex semantics.
+ * their enclosing body tube when `enabled` is true (`filter === 'all'` and no
+ * active name search), matching `partBounds.ts` (`parentTubeOf`). Transitions
+ * and nosecones are top-level hull segments that never host children.
  */
 export function computeTreeHierarchy(components: readonly RocketComponent[], enabled: boolean): TreeRowMeta[] {
   if (!enabled) {
@@ -71,7 +72,7 @@ export function computeTreeHierarchy(components: readonly RocketComponent[], ena
       currentParentId = c.id;
       parentIndex.set(c.id, i);
       meta.push({ depth: 0, parentId: null, isLastChild: false, hasChildren: false });
-    } else if (c.type === 'nosecone') {
+    } else if (c.type === 'nosecone' || c.type === 'transition') {
       currentParentId = null;
       meta.push({ depth: 0, parentId: null, isLastChild: false, hasChildren: false });
     } else if (currentParentId !== null) {
@@ -136,11 +137,17 @@ export function PartsTree() {
 
   const stateOf = (c: RocketComponent): PickState => pickStateFor(c, selectedId, mounts);
   const byFamily = vehicle.components.filter((c) => matchesFilter(c, filter));
+  const hasNameFilter = nameFilter.trim() !== '';
   const visible = byFamily.filter((c) => c.name.toLowerCase().includes(nameFilter.trim().toLowerCase()));
-  const hierarchy = useMemo(() => computeTreeHierarchy(visible, filter === 'all'), [visible, filter]);
+  const hierarchy = useMemo(() => computeTreeHierarchy(visible, filter === 'all' && !hasNameFilter), [visible, filter, hasNameFilter]);
   const hiddenRepair = filter === 'all' ? [] : vehicle.components.filter((c) => !matchesFilter(c, filter) && stateOf(c) === 'action-needed');
   const actionNeeded = vehicle.components.filter((c) => stateOf(c) === 'action-needed');
-  const structuralLocked = filter !== 'all';
+  const reorderLocked = filter !== 'all' || hasNameFilter;
+  const removeLocked = filter !== 'all';
+  const reorderLockReason = hasNameFilter
+    ? 'Clear the name filter to reorder parts'
+    : 'Switch the filter to All to reorder parts';
+  const removeLockReason = 'Switch the filter to All to remove parts';
   const selectedVisible = visible.some((c) => c.id === selectedId);
   const tabbableId = selectedVisible ? selectedId : (visible[0]?.id ?? null);
 
@@ -242,21 +249,21 @@ export function PartsTree() {
               onClick={() => select(c.id)}
               onKeyDown={(e) => onRowKeyDown(e, c, idx)}
               onPointerEnter={() => set({ hoverId: c.id })} onPointerLeave={() => set({ hoverId: null })}
-              className="group relative mx-1.5 flex cursor-pointer items-center gap-2 rounded px-2 py-[5px] text-[12.5px]"
-              style={{ background: state !== 'candidate' ? STATE_BG[state] : hoverId === c.id ? C.hover : undefined, paddingLeft: nested ? 26 : 8 }}>
+              className="group relative mx-1 flex cursor-pointer items-center gap-1.5 rounded px-1.5 py-[5px] text-[12.5px]"
+              style={{ background: state !== 'candidate' ? STATE_BG[state] : hoverId === c.id ? C.hover : undefined, paddingLeft: nested ? 24 : 6 }}>
               {nested && (
-                <span aria-hidden="true" data-tree-guide="" className="pointer-events-none absolute inset-y-0 left-0 w-6">
+                <span aria-hidden="true" data-tree-guide="" className="pointer-events-none absolute inset-y-0 left-0 w-5">
                   <span
-                    className="absolute left-[13px] w-px"
+                    className="absolute left-[11px] w-px"
                     style={{ top: 0, height: rowMeta.isLastChild ? '50%' : '100%', background: C.lineStrong }}
                   />
                   <span
-                    className="absolute top-1/2 left-[13px] h-px w-[9px]"
+                    className="absolute top-1/2 left-[11px] h-px w-[9px]"
                     style={{ background: C.lineStrong }}
                   />
                 </span>
               )}
-              <I size={13} color={isSelected ? C.accent : C.dim} strokeWidth={1.6} />
+              <I size={13} className="shrink-0" color={isSelected ? C.accent : C.dim} strokeWidth={1.6} />
               <span title={c.name} className="min-w-0 flex-1 truncate" style={{ color: C.fg, fontWeight: isSelected ? 500 : undefined }}>{c.name}</span>
               {stageBadgeOf.has(c.id) && (
                 <span
@@ -271,18 +278,18 @@ export function PartsTree() {
                   {stageBadgeOf.get(c.id)}
                 </span>
               )}
-              {state === 'action-needed' && <span title="Needs action — inspect the motor mount" className="rounded px-1 text-[9px]" style={{ background: 'rgba(245,180,60,0.2)', color: C.changed }}>needs action</span>}
+              {state === 'action-needed' && <span title="Needs action — inspect the motor mount" className="shrink-0 rounded px-1 text-[9px]" style={{ background: 'rgba(245,180,60,0.2)', color: C.changed }}>needs action</span>}
               {isSelected && !partInspectorStage && (
-                <button type="button" onClick={(e) => { e.stopPropagation(); editInAirframe(c.id); }} className="shrink-0 rounded px-1.5 text-[10.5px] hover:bg-white/5" style={{ border: `1px solid ${C.line}`, color: C.accent }} title={`Edit ${c.name} in the Airframe stage`}>Edit in Airframe</button>
+                <button type="button" onClick={(e) => { e.stopPropagation(); editInAirframe(c.id); }} className="shrink-0 rounded px-1.5 text-[10.5px] hover:bg-[var(--c-hover)]" style={{ border: `1px solid ${C.line}`, color: C.accent }} title={`Edit ${c.name} in the Airframe stage`}>Edit in Airframe</button>
               )}
-              {changed.has(c.id) && <span className="h-1.5 w-1.5 rounded-full" style={{ background: C.changed }} title="Changed since the committed run" />}
-              <span className="w-12 text-right font-geist-mono text-[10.5px]" style={{ color: C.dim }}>{lay ? show(m, 'mass', units).text : 'N/A'}</span>
+              {changed.has(c.id) && <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: C.changed }} title="Changed since the committed run" />}
+              <span className="w-12 shrink-0 text-right font-geist-mono text-[10.5px]" title={lay ? `${show(m, 'mass', units).text} ${show(m, 'mass', units).unit}` : undefined} style={{ color: C.dim }}>{lay ? show(m, 'mass', units).text : 'N/A'}</span>
               <span className="pointer-events-none absolute inset-y-0 right-0.5 flex items-center gap-0.5 rounded px-1 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100" style={{ background: C.panel, boxShadow: `-8px 0 10px ${C.panel}` }}>
                 <span className="flex flex-col">
-                  <button type="button" onClick={(e) => { e.stopPropagation(); runOp(moveComponent(c.id, -1)); }} disabled={structuralLocked || idx === 0} aria-label="Move up" title={structuralLocked ? 'Switch the filter to All to reorder or remove parts' : 'Move toward the nose'} className="px-0.5" style={{ color: C.muted }}><ChevronUp size={11} /></button>
-                  <button type="button" onClick={(e) => { e.stopPropagation(); runOp(moveComponent(c.id, 1)); }} disabled={structuralLocked || idx === byFamily.length - 1} aria-label="Move down" title={structuralLocked ? 'Switch the filter to All to reorder or remove parts' : 'Move toward the tail'} className="px-0.5" style={{ color: C.muted }}><ChevronDown size={11} /></button>
+                  <button type="button" onClick={(e) => { e.stopPropagation(); runOp(moveComponent(c.id, -1)); }} disabled={reorderLocked || idx === 0} aria-label="Move up" title={reorderLocked ? reorderLockReason : 'Move toward the nose'} className="px-0.5 hover:bg-[var(--c-hover)]" style={{ color: C.muted }}><ChevronUp size={11} /></button>
+                  <button type="button" onClick={(e) => { e.stopPropagation(); runOp(moveComponent(c.id, 1)); }} disabled={reorderLocked || idx === visible.length - 1} aria-label="Move down" title={reorderLocked ? reorderLockReason : 'Move toward the tail'} className="px-0.5 hover:bg-[var(--c-hover)]" style={{ color: C.muted }}><ChevronDown size={11} /></button>
                 </span>
-                <button type="button" onClick={(e) => { e.stopPropagation(); runOp(removeComponent(c.id)); }} disabled={structuralLocked || vehicle.components.length <= 1} aria-label="Remove component" title={structuralLocked ? 'Switch the filter to All to remove parts' : 'Remove this part'} className="px-0.5" style={{ color: C.muted }}><Trash2 size={11} /></button>
+                <button type="button" onClick={(e) => { e.stopPropagation(); runOp(removeComponent(c.id)); }} disabled={removeLocked || vehicle.components.length <= 1} aria-label="Remove component" title={removeLocked ? removeLockReason : 'Remove this part'} className="px-0.5 hover:bg-[var(--c-hover)]" style={{ color: C.muted }}><Trash2 size={11} /></button>
               </span>
             </div>
             </ContextMenu.Trigger>
@@ -290,10 +297,10 @@ export function PartsTree() {
               <ContextMenu.Content className="z-50 min-w-[180px] rounded-md p-1 text-[12.5px] shadow-2xl" style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}>
                 <ContextMenu.Label className="px-2 py-1 text-[11px]" style={{ color: C.dim }}>{c.name}</ContextMenu.Label>
                 <ContextMenu.Item className={MENU_ITEM} onSelect={() => editInAirframe(c.id)}>Edit in Airframe</ContextMenu.Item>
-                <ContextMenu.Item className={MENU_ITEM} disabled={structuralLocked || idx === 0} onSelect={() => runOp(moveComponent(c.id, -1))}>Move toward the nose</ContextMenu.Item>
-                <ContextMenu.Item className={MENU_ITEM} disabled={structuralLocked || idx === byFamily.length - 1} onSelect={() => runOp(moveComponent(c.id, 1))}>Move toward the tail</ContextMenu.Item>
+                <ContextMenu.Item className={MENU_ITEM} disabled={reorderLocked || idx === 0} onSelect={() => runOp(moveComponent(c.id, -1))}>Move toward the nose</ContextMenu.Item>
+                <ContextMenu.Item className={MENU_ITEM} disabled={reorderLocked || idx === visible.length - 1} onSelect={() => runOp(moveComponent(c.id, 1))}>Move toward the tail</ContextMenu.Item>
                 <ContextMenu.Separator className="my-1 h-px" style={{ background: C.line }} />
-                <ContextMenu.Item className={MENU_ITEM} disabled={structuralLocked || vehicle.components.length <= 1} onSelect={() => runOp(removeComponent(c.id))}>Remove</ContextMenu.Item>
+                <ContextMenu.Item className={MENU_ITEM} disabled={removeLocked || vehicle.components.length <= 1} onSelect={() => runOp(removeComponent(c.id))}>Remove</ContextMenu.Item>
               </ContextMenu.Content>
             </ContextMenu.Portal>
             </ContextMenu.Root>
@@ -310,16 +317,16 @@ export function PartsTree() {
             <Popover.Content side="top" align="start" sideOffset={6} className="z-50 w-[250px] rounded-md p-1 shadow-2xl" style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}>
               {ADDABLE_COMPONENTS.map(({ type, label }) => (
                 <Popover.Close key={type} asChild>
-                  <button onClick={() => runOp(addComponent(type, refDiameter))} className="block w-full rounded px-2.5 py-1.5 text-left text-[12.5px] hover:bg-white/5">{label}</button>
+                  <button onClick={() => runOp(addComponent(type, refDiameter))} className="block w-full rounded px-2.5 py-1.5 text-left text-[12.5px] hover:bg-[var(--c-hover)]">{label}</button>
                 </Popover.Close>
               ))}
               <div className="my-1 h-px" style={{ background: C.line }} />
               <Popover.Close asChild>
-                <button onClick={() => addCanards()} className="block w-full rounded px-2.5 py-1.5 text-left text-[12.5px] hover:bg-white/5">Forward canards (fin set)</button>
+                <button onClick={() => addCanards()} className="block w-full rounded px-2.5 py-1.5 text-left text-[12.5px] hover:bg-[var(--c-hover)]">Forward canards (fin set)</button>
               </Popover.Close>
               {!staging && (
                 <Popover.Close asChild>
-                  <button onClick={() => addBoosterStage()} className="block w-full rounded px-2.5 py-1.5 text-left text-[12.5px] hover:bg-white/5" style={{ color: C.accent }}>Add booster stage (2-stage)</button>
+                  <button onClick={() => addBoosterStage()} className="block w-full rounded px-2.5 py-1.5 text-left text-[12.5px] hover:bg-[var(--c-hover)]" style={{ color: C.accent }}>Add booster stage (2-stage)</button>
                 </Popover.Close>
               )}
               <div className="px-2.5 py-1.5 text-[10.5px]" style={{ color: C.dim }}>Undoable. The new part is selected for editing.</div>
@@ -332,20 +339,20 @@ export function PartsTree() {
   );
 }
 
-const MENU_ITEM = 'cursor-pointer rounded px-2 py-1.5 outline-none data-[disabled]:cursor-default data-[disabled]:opacity-40 data-[highlighted]:bg-white/[0.06]';
+const MENU_ITEM = 'cursor-pointer rounded px-2 py-1.5 outline-none data-[disabled]:cursor-default data-[disabled]:opacity-40 data-[highlighted]:bg-[var(--c-hover)]';
 
 function TemplateMenu() {
   const loadPreset = useWS((s) => s.loadPreset);
   return (
     <Popover.Root>
       <Popover.Trigger asChild>
-        <button className="flex items-center gap-2 rounded px-2 py-1.5 text-[12px] hover:bg-white/5" style={{ border: `1px solid ${C.line}`, color: C.muted }} title="Start from a template"><LayoutTemplate size={13} /></button>
+        <button className="flex items-center gap-2 rounded px-2 py-1.5 text-[12px] hover:bg-[var(--c-hover)]" style={{ border: `1px solid ${C.line}`, color: C.muted }} title="Start from a template"><LayoutTemplate size={13} /></button>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content side="top" align="end" sideOffset={6} className="z-50 w-[260px] rounded-md p-1 shadow-2xl" style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}>
           {PRESETS.map((p) => (
             <Popover.Close key={p.id} asChild>
-              <button onClick={() => replaceDesign(`the ${p.label} example`, () => loadPreset(p.id))} className="block w-full rounded px-2.5 py-2 text-left hover:bg-white/5">
+              <button onClick={() => replaceDesign(`the ${p.label} example`, () => loadPreset(p.id))} className="block w-full rounded px-2.5 py-2 text-left hover:bg-[var(--c-hover)]">
                 <div className="text-[12.5px]">{p.label}</div>
               </button>
             </Popover.Close>
