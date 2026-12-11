@@ -1,0 +1,266 @@
+{
+  "runRecord": "docs/internal/collegiate-1.0/RUN-RECORD-B23-B26-blind.md",
+  "engineVersion": "0.16.1",
+  "engineSource": "https://astraea-5e2.pages.dev/assets/astraea_engine-P2IuejSI.wasm (identical to GitHub Release v0.16.1 Astraea.Workstation_0.16.1_amd64.deb)",
+  "engineSha256": "9172986156e716e250fb4d6261e1f7fa24576d5ef5c1b53910546e95b23ebce8",
+  "predictedAt": "2026-12-11T21:13:30.239Z",
+  "cases": [
+    {
+      "id": "B23-ITBA-Aconcagua",
+      "vehicleId": "B23-ITBA-Aconcagua",
+      "source": "vnemegabriel/CFD-ITBA-ROCKETRY",
+      "siteAltitudeM": 890,
+      "railLengthM": 5.2,
+      "railElevationDeg": 88,
+      "primary": {
+        "designFile": "B23-ITBA-Aconcagua/Aconcagua.ork",
+        "designSha256": "59cd2dd16b46a03170bb33386066ab22f1cf00aedbf530eeaed385460cb3613e",
+        "motorFile": "motors/AeroTech_O5500X.eng",
+        "motorSha256": "cd4b200271a18b9d1bd5ca46e6cf51c5263fde899bd5f334a92d93f7a959a616",
+        "motorDesignation": "O5500X",
+        "totalImpulseNs": 21395.484646999994,
+        "dryMassKg": 17.51105818777947,
+        "motorTotalMassKg": 16.783,
+        "motorPropMassKg": 9.779,
+        "padMassKg": 34.29405818777947,
+        "burnoutMassKg": 24.51505818777947,
+        "siteAltitudeM": 890,
+        "railLengthM": 5.2,
+        "railElevationDeg": 88,
+        "mainDeployM": 365.76,
+        "preSealNotes": [
+          "Sole motor in Aconcagua.ork (AeroTech O5500X-PS, official cert RASP .eng 21,384 Ns / 16.783 kg), explicitly paired with AconcaguaIREC_TeleMega.csv in cdFlight.py; 19 weighed overrides; Midland TX 890 m ASL, 5.2 m rail at 2 deg tilt.",
+          "zero-mass parachute 'Drogue Parachute' -> 1e-6 kg",
+          "zero-mass parachute 'Main Parachute' -> 1e-6 kg"
+        ],
+        "skippedParts": [],
+        "importNotes": [
+          "Inner tube “Sliding Field Joint”: material density 1780 kg/m³ is not in Astraea's catalog; its file mass (67.1 g) is kept as a mass override.",
+          "Nose shoulder on “Nose Cone” is counted in the nose's mass override (OpenRocket includes it), so it is not added again.",
+          "Fin root fillets on “Trapezoidal Fin Set” (radius 15.0 mm) are not modelled — their mass and interference drag are omitted; add a measured mass override if you weighed the fin can.",
+          "Parachute “Main Parachute” deploys at 365.76 m in the file; Astraea opens the main at the flight's main-deployment altitude setting."
+        ],
+        "apogeeM": 8095.711997353122,
+        "apogeeTimeS": 37.25530010223505,
+        "maxMach": 1.7868441873470227,
+        "railExitMps": 43.86569969124,
+        "mainDescentMps": 6.478138561814971,
+        "landingDriftM": 851.0561001837181,
+        "axialDrag": "calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); nose tipRadius none (sharp); design nozzle exit none (method default); method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model",
+        "apogeeWind0M": 8155.415995551815,
+        "apogeeWind6M": 7984.249089402319,
+        "interval90M": [
+          7037.327639197492,
+          9224.539397309733
+        ]
+      }
+    },
+    {
+      "id": "B24-UTRGV-Itzamina",
+      "vehicleId": "B24-UTRGV-Itzamina",
+      "source": "Lmx154/RL-RocketPy-Notebook",
+      "siteAltitudeM": 392.9,
+      "railLengthM": 6.096,
+      "railElevationDeg": 84,
+      "primary": {
+        "designFile": "B24-UTRGV-Itzamina/Lonestar_2026_Itzamina.ork",
+        "designSha256": "d0e542e9f507ba9fd7fc6f856e953d2b1357045f4684a4109ee9b9f361f11fdc",
+        "motorFile": "B24-UTRGV-Itzamina/AeroTech_M2500T.eng",
+        "motorSha256": "9358a4763ed4ee3e415c576ef066f1882dade5dade1e9be91c9fe23a6ef7e4f6",
+        "motorDesignation": "M2500T",
+        "totalImpulseNs": 9056.02077672243,
+        "dryMassKg": 17.303090353905983,
+        "motorTotalMassKg": 8.064,
+        "motorPropMassKg": 4.711,
+        "padMassKg": 25.367090353905983,
+        "burnoutMassKg": 20.65609035390598,
+        "siteAltitudeM": 392.9,
+        "railLengthM": 6.096,
+        "railElevationDeg": 84,
+        "mainDeployM": 396.24,
+        "preSealNotes": [
+          "Sole motor in Lonestar_2026_Itzamina.ork (AeroTech M2500T, repo .eng), paired in same folder with BlRv_SN2487 BlueRaven CSV; 26 weighed overrides; Seymour TX 392.9 m ASL, 20 ft rail at 6 deg tilt.",
+          "wrapped plain uncompressed XML .ork in zip container (XML byte-identical)"
+        ],
+        "skippedParts": [],
+        "importNotes": [
+          "Nose shoulder on “Nose cone” is counted in the nose's mass override (OpenRocket includes it), so it is not added again.",
+          "Tube coupler “Tube coupler” sits 190.5 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “Coupler Bulkhead FWD With charge wells” sits 388.6 mm ahead of its host tube's front; placed at the tube front.",
+          "Fin root fillets on “Freeform fin set” (radius 25.4 mm) are not modelled — their mass and interference drag are omitted; add a measured mass override if you weighed the fin can.",
+          "Parachute “Main Parachute + Bag” deploys at 396.24 m in the file; Astraea opens the main at the flight's main-deployment altitude setting.",
+          "Mixed OpenRocket surface finishes imported as “Galvanized Metal” (most common external finish)."
+        ],
+        "apogeeM": 3195.9994838703306,
+        "apogeeTimeS": 24.24194227597706,
+        "maxMach": 0.9320634769033401,
+        "railExitMps": 36.66791018895873,
+        "mainDescentMps": 5.1586457270617725,
+        "landingDriftM": 360.23534421614215,
+        "axialDrag": "calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); fin set 'ork-freeformfinset-ctvj94c' (freeform) modelled as its equivalent trapezoid (same span, area, mid-chord length and fin CP): root 0.3048 m, tip 0.0127 m, span 0.1524 m, sweep 0.2540 m; nose tipRadius none (sharp); design nozzle exit none (method default); method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model",
+        "apogeeWind0M": 3255.0119491491464,
+        "apogeeWind6M": 3112.021874004482,
+        "interval90M": [
+          2778.173866616684,
+          3641.6343815568534
+        ]
+      }
+    },
+    {
+      "id": "B25-PSP-DarkMatter2",
+      "vehicleId": "B25-PSP-DarkMatter",
+      "source": "PSP-High-Altitude/OpenRocket-Files",
+      "siteAltitudeM": 216.1,
+      "railLengthM": 2.438,
+      "railElevationDeg": 85,
+      "primary": {
+        "designFile": "B25-PSP-DarkMatter2/DarkMatter2.ork",
+        "designSha256": "9af032b4e3986d0fc4f3feb41052af99465aeb44e4146f2e4b4273980d191653",
+        "motorFile": "motors/AeroTech_M1340W.eng",
+        "motorSha256": "aeadbcd586c3859534d90977995846496ba8420176a932ff17507e0908cfca23",
+        "motorDesignation": "M1340W",
+        "totalImpulseNs": 7371.215372500001,
+        "dryMassKg": 14.51495583999999,
+        "motorTotalMassKg": 6.998,
+        "motorPropMassKg": 4.0360000000000005,
+        "padMassKg": 21.51295583999999,
+        "burnoutMassKg": 17.476955839999988,
+        "siteAltitudeM": 216.1,
+        "railLengthM": 2.438,
+        "railElevationDeg": 85,
+        "mainDeployM": 243.84,
+        "preSealNotes": [
+          "Sole motor in DarkMatter2.ork (AeroTech M1340W), stage override 14.515 kg / CG 1.4605 m (zero bodytube wall thickness 0.0->0.002 m under stage override; zero mass/CG/OD impact), paired with DM2-2023-04-15 Altus Metrum CSV; Indiana Rocketry 216.1 m ASL, 8 ft rail.",
+          "sanitized zero bodytube wall thickness 0.0 -> 0.002 m under stage mass/CG override"
+        ],
+        "skippedParts": [],
+        "importNotes": [
+          "Mass component “AVI Components” sits 29.0 mm ahead of its host tube's front; placed at the tube front.",
+          "Shock cord “Main Chute Shock Cord” sits 164.0 mm ahead of its host tube's front; placed at the tube front.",
+          "Parachute “Drogue Parachute” sits 82.0 mm ahead of its host tube's front; placed at the tube front.",
+          "Tube coupler “BlueTube Coupler” sits 165.1 mm ahead of its host tube's front; placed at the tube front.",
+          "Centering ring “Centering ring”: material density 1780 kg/m³ is not in Astraea's catalog; its file mass (152.5 g) is kept as a mass override.",
+          "Centering ring “Centering ring”: material density 1780 kg/m³ is not in Astraea's catalog; its file mass (152.5 g) is kept as a mass override.",
+          "Centering ring “Centering ring”: material density 1780 kg/m³ is not in Astraea's catalog; its file mass (152.5 g) is kept as a mass override.",
+          "Centering ring “Centering ring”: material density 1780 kg/m³ is not in Astraea's catalog; its file mass (152.5 g) is kept as a mass override.",
+          "Parachute “Main Parachute” deploys at 243.84 m in the file; Astraea opens the main at the flight's main-deployment altitude setting.",
+          "Mixed OpenRocket surface finishes imported as “Polished” (most common external finish)."
+        ],
+        "apogeeM": 3502.703837912474,
+        "apogeeTimeS": 26.820267143250902,
+        "maxMach": 0.8695589119940768,
+        "railExitMps": 16.815580115241847,
+        "mainDescentMps": 10.034654971748287,
+        "landingDriftM": 386.67252343654206,
+        "axialDrag": "calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); fin set 'ork-freeformfinset-p8b0h55' (freeform) modelled as its equivalent trapezoid (same span, area, mid-chord length and fin CP): root 0.3300 m, tip 0.0900 m, span 0.2400 m, sweep 0.2400 m; nose tipRadius none (sharp); design nozzle exit none (method default); method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model",
+        "apogeeWind0M": 3672.664225009571,
+        "apogeeWind6M": 3230.926719873229,
+        "interval90M": [
+          3044.781550841205,
+          3991.104125306778
+        ]
+      }
+    },
+    {
+      "id": "B25-PSP-DarkMatter3",
+      "vehicleId": "B25-PSP-DarkMatter",
+      "source": "PSP-High-Altitude/OpenRocket-Files",
+      "siteAltitudeM": 216.1,
+      "railLengthM": 2.438,
+      "railElevationDeg": 85,
+      "primary": {
+        "designFile": "B25-PSP-DarkMatter2/DarkMatter3.ork",
+        "designSha256": "2b2b220cdce6f1ee668b5efc2594f0a9d7b876c8e955e3062dfe49ee313900dc",
+        "motorFile": "motors/AeroTech_M1340W.eng",
+        "motorSha256": "aeadbcd586c3859534d90977995846496ba8420176a932ff17507e0908cfca23",
+        "motorDesignation": "M1340W",
+        "totalImpulseNs": 7371.215372500001,
+        "dryMassKg": 14.51495584,
+        "motorTotalMassKg": 6.998,
+        "motorPropMassKg": 4.0360000000000005,
+        "padMassKg": 21.51295584,
+        "burnoutMassKg": 17.476955840000002,
+        "siteAltitudeM": 216.1,
+        "railLengthM": 2.438,
+        "railElevationDeg": 85,
+        "mainDeployM": 243.84,
+        "preSealNotes": [
+          "Second flight of PSP DarkMatter airframe (DM3, sole motor AeroTech M1340W), stage override 14.515 kg (zero bodytube wall thickness 0.0->0.002 m under stage override; zero mass/CG/OD impact), paired with DM3-2023-11-12 Altus Metrum CSV; Indiana Rocketry 216.1 m ASL, 8 ft rail.",
+          "sanitized zero bodytube wall thickness 0.0 -> 0.002 m under stage mass/CG override"
+        ],
+        "skippedParts": [],
+        "importNotes": [
+          "Mass component “AVI Components” sits 29.0 mm ahead of its host tube's front; placed at the tube front.",
+          "Shock cord “Main Chute Shock Cord” sits 164.0 mm ahead of its host tube's front; placed at the tube front.",
+          "Tube coupler “BlueTube Coupler” sits 165.1 mm ahead of its host tube's front; placed at the tube front.",
+          "Centering ring “Centering ring”: material density 1780 kg/m³ is not in Astraea's catalog; its file mass (152.5 g) is kept as a mass override.",
+          "Centering ring “Centering ring”: material density 1780 kg/m³ is not in Astraea's catalog; its file mass (152.5 g) is kept as a mass override.",
+          "Centering ring “Centering ring”: material density 1780 kg/m³ is not in Astraea's catalog; its file mass (152.5 g) is kept as a mass override.",
+          "Centering ring “Centering ring”: material density 1780 kg/m³ is not in Astraea's catalog; its file mass (152.5 g) is kept as a mass override.",
+          "Parachute “Main Parachute” deploys at 243.84 m in the file; Astraea opens the main at the flight's main-deployment altitude setting.",
+          "Mixed OpenRocket surface finishes imported as “Polished” (most common external finish)."
+        ],
+        "apogeeM": 3532.721490337208,
+        "apogeeTimeS": 26.981254548448256,
+        "maxMach": 0.8715789441704966,
+        "railExitMps": 16.815543401526437,
+        "mainDescentMps": 10.03553879806208,
+        "landingDriftM": 2384.371957120501,
+        "axialDrag": "calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); fin set 'ork-freeformfinset-2js1qbw' (freeform) modelled as its equivalent trapezoid (same span, area, mid-chord length and fin CP): root 0.2600 m, tip 0.0400 m, span 0.3000 m, sweep 0.2200 m; nose tipRadius none (sharp); design nozzle exit none (method default); method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model",
+        "apogeeWind0M": 3714.350035100722,
+        "apogeeWind6M": 3241.650401106915,
+        "interval90M": [
+          3070.8748771776,
+          4025.3072957625996
+        ]
+      }
+    },
+    {
+      "id": "B26-GreenEggs",
+      "vehicleId": "B26-GreenEggs",
+      "source": "boulaetans/numericalrocketry",
+      "siteAltitudeM": 512,
+      "railLengthM": 0.9144,
+      "railElevationDeg": 85,
+      "primary": {
+        "designFile": "B26-GreenEggs/green_eggs_openrocket_design.ork",
+        "designSha256": "dced9aa022b275fef6e8856f6d0f9263ba01042af8014fdba8fa1b97e7dd1e8d",
+        "motorFile": "B26-GreenEggs/estes_c11.eng",
+        "motorSha256": "76759a5d1d7c32686cbcbcf9eabd86b248d26ce896f88f8e5387308aeb1aff3b",
+        "motorDesignation": "C11",
+        "totalImpulseNs": 8.796057000000001,
+        "dryMassKg": 0.1306755963156434,
+        "motorTotalMassKg": 0.0353,
+        "motorPropMassKg": 0.012,
+        "padMassKg": 0.1659755963156434,
+        "burnoutMassKg": 0.1539755963156434,
+        "siteAltitudeM": 512,
+        "railLengthM": 0.9144,
+        "railElevationDeg": 85,
+        "mainDeployM": 300,
+        "preSealNotes": [
+          "Sole motor in green_eggs_openrocket_design.ork (Estes C11-5, repo .eng), paired with green_eggs_real_flight_raw.csv (EasyMini 2); 6 weighed overrides + EasyMini/battery; Riverside CA 512 m ASL, 36 in rod."
+        ],
+        "skippedParts": [],
+        "importNotes": [
+          "Nose shoulder on “Nose Cone” is counted in the nose's mass override (OpenRocket includes it), so it is not added again.",
+          "Fin root fillets on “Freeform Fin Set” (radius 1.3 mm) are not modelled — their mass and interference drag are omitted; add a measured mass override if you weighed the fin can.",
+          "Inner tube “Inner Tube”: material density 894.4 kg/m³ is not in Astraea's catalog; its file mass (1.6 g) is kept as a mass override."
+        ],
+        "apogeeM": 94.71809383669337,
+        "apogeeTimeS": 4.592674149702949,
+        "maxMach": 0.13640348131768754,
+        "railExitMps": 12.699828935004215,
+        "mainDescentMps": 4.436817722240404,
+        "landingDriftM": 67.83026789633605,
+        "axialDrag": "calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); fin set 'ork-freeformfinset-eudu9z0' (freeform) modelled as its equivalent trapezoid (same span, area, mid-chord length and fin CP): root 0.0768 m, tip 0.0271 m, span 0.0686 m, sweep 0.0775 m; nose tipRadius none (sharp); design nozzle exit none (method default); method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model",
+        "apogeeWind0M": 98.27919885507606,
+        "apogeeWind6M": 88.15383068244763,
+        "interval90M": [
+          82.3352238699938,
+          107.92513228241356
+        ]
+      }
+    }
+  ]
+}
