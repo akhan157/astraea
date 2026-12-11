@@ -447,5 +447,19 @@ describe('RockSim engine-database .rse (the published ThrustCurve layout)', () =
     ].join(''));
     expect(() => parseRseXml(decreasingRse)).toThrow(InvalidRseFileError);
   });
+
+  it('skips a bare leading "Time Thrust" column header line in RASP .eng files', () => {
+    const withBareHeader = [
+      'Time Thrust',
+      'M1590 75 893 P 3.59 6.076 CTI',
+      '0.0 0.0',
+      '0.5 1800.0',
+      '4.5 0.0',
+    ].join('\n');
+    const motor = parseRaspEng(withBareHeader);
+    expect(motor.designation).toBe('M1590');
+    expect(motor.propellantMass).toBeCloseTo(3.59, 4);
+    expect(motor.totalMass).toBeCloseTo(6.076, 4);
+  });
 });
 

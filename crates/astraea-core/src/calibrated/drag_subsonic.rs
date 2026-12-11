@@ -3,7 +3,7 @@
 //! Floating-point operation order matches the TS oracle exactly; do not
 //! reassociate. `NoseShape`/`Airfoil` matches replace the TS string compares.
 
-use super::design::{Airfoil, Design, Fin, NoseShape, PartKind};
+use super::design::{Airfoil, Design, Fin, NoseShape, PartKind, TransonicBoattailModel};
 use super::friction::skin_friction;
 use super::atmosphere::Site;
 use super::{atmosphere, CalibratedError};
@@ -326,6 +326,37 @@ pub fn evaluate_drag_subsonic(
     }
     let mr = (0.029 * (cb / cd_max).powf(3.0) / (ms + mt).sqrt()) * (PI_T * (cd_max / 2.0).powf(2.0) / ce);
 
+    // Barrowman / Niskanen (§3.4.3, Eq. 3.64–3.65) separated subsonic boattail
+    // pressure drag for steep reducing transitions (L / ΔD < 3, half-angle > ~9.5°).
+    // Gated strictly to RansMatrixA so ClassicOracle parity remains bit-identical.
+    let mut mt_boattail = 0.0;
+    if design.transonic_boattail_model == TransonicBoattailModel::RansMatrixA && (ms + mt) > 0.0 {
+        let cd_base_fore = 0.029 / (ms + mt).sqrt();
+        for part in chain.iter() {
+            if part.kind != PartKind::Reducer {
+                continue;
+            }
+            let fore_d = part.diameter;
+            let aft_d = part.aft_diameter();
+            let delta_d = fore_d - aft_d;
+            if delta_d <= 0.0 || part.length <= 0.0 || cd_max <= 0.0 {
+                continue;
+            }
+            let slenderness = part.length / delta_d;
+            let gamma = if slenderness <= 1.0 {
+                1.0
+            } else if slenderness >= 3.0 {
+                0.0
+            } else {
+                (3.0 - slenderness) / 2.0
+            };
+            if gamma > 0.0 {
+                let annular_area_ratio = (fore_d * fore_d - aft_d * aft_d) / (cd_max * cd_max);
+                mt_boattail += gamma * cd_base_fore * annular_area_ratio;
+            }
+        }
+    }
+
     let mut cj = 0.0;
     let mut ck = 0.0;
     let mut cl = 0.0;
@@ -358,7 +389,7 @@ pub fn evaluate_drag_subsonic(
     }
 
     let body_friction = ms;
-    let body_pressure = mt;
+    let body_pressure = mt + mt_boattail;
     let body_base = mr;
     let fin_friction_pressure = cj;
     let fin_interference = ck;
@@ -391,4 +422,109 @@ pub fn evaluate_drag_subsonic(
         cd_power_on: cd_on,
         reynolds: re,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::calibrated::design::{Part, SurfaceFinish};
+
+    fn boattail_design(boat_len_in: f64, model: TransonicBoattailModel) -> Design {
+        let d_fore = 5.626; // 142.9 mm
+        let d_aft = 3.937;  // 100.0 mm (delta_d = 1.689 in)
+        let nose = Part {
+            kind: PartKind::Nose,
+            length: 21.0,
+            diameter: d_fore,
+            rear_diameter: None,
+            blunt_radius: None,
+            fin: None,
+            extra_fins: vec![],
+            rail_diameter: None,
+            rail_height: None,
+            lug_diameter: None,
+            shoe_area: None,
+            location: 0.0,
+            smooth_boattail: false,
+        };
+        let body = Part {
+            kind: PartKind::Body,
+            length: 91.4,
+            diameter: d_fore,
+            rear_diameter: None,
+            blunt_radius: None,
+            fin: None,
+            extra_fins: vec![],
+            rail_diameter: None,
+            rail_height: None,
+            lug_diameter: None,
+            shoe_area: None,
+            location: 21.0,
+            smooth_boattail: false,
+        };
+        let boat = Part {
+            kind: PartKind::Reducer,
+            length: boat_len_in,
+            diameter: d_fore,
+            rear_diameter: Some(d_aft),
+            blunt_radius: None,
+            fin: None,
+            extra_fins: vec![],
+            rail_diameter: None,
+            rail_height: None,
+            lug_diameter: None,
+            shoe_area: None,
+            location: 112.4,
+            smooth_boattail: false,
+        };
+        Design {
+            chain: vec![nose, body, boat],
+            nose_shape: NoseShape::VonKarmanOgive,
+            nose_power_law_exponent: None,
+            nose_ogive_radius_ratio: None,
+            surface: SurfaceFinish::Polished,
+            turbulence: true,
+            sustainer_length: 112.4 + boat_len_in,
+            max_diameter: d_fore,
+            first_diameter: d_fore,
+            base_diameter: d_aft,
+            sustainer_nozzle: 0.0,
+            mach_alt: vec![],
+            transonic_boattail_model: model,
+        }
+    }
+
+    #[test]
+    fn steep_subsonic_boattail_adds_separation_drag_only_in_rans_mode() {
+        // Steep 27.5 deg boattail: L / delta_d = 1.625 / 1.689 = 0.962 <= 1.0 => gamma = 1.0
+        let steep_rans = boattail_design(1.625, TransonicBoattailModel::RansMatrixA);
+        let steep_classic = boattail_design(1.625, TransonicBoattailModel::LegacyOracle);
+        let d_rans = evaluate_drag_subsonic(&steep_rans, 0.75, None, 4000.0, None).unwrap();
+        let d_classic = evaluate_drag_subsonic(&steep_classic, 0.75, None, 4000.0, None).unwrap();
+
+        let expected_annulus = (5.626_f64.powi(2) - 3.937_f64.powi(2)) / 5.626_f64.powi(2);
+        let expected_sep = (0.029 / (d_classic.body_friction + d_classic.body_pressure).sqrt()) * expected_annulus;
+        assert!(
+            ((d_rans.body_pressure - d_classic.body_pressure) - expected_sep).abs() < 1e-12,
+            "expected steep boattail separation drag {expected_sep}, got {}",
+            d_rans.body_pressure - d_classic.body_pressure
+        );
+        assert!((d_rans.body_base - d_classic.body_base).abs() < 1e-12, "base drag formula unchanged");
+
+        // Gentle boattail: L / delta_d = 6.0 / 1.689 = 3.55 >= 3.0 => gamma = 0.0 (exact match)
+        let gentle_rans = boattail_design(6.0, TransonicBoattailModel::RansMatrixA);
+        let gentle_classic = boattail_design(6.0, TransonicBoattailModel::LegacyOracle);
+        let g_rans = evaluate_drag_subsonic(&gentle_rans, 0.75, None, 4000.0, None).unwrap();
+        let g_classic = evaluate_drag_subsonic(&gentle_classic, 0.75, None, 4000.0, None).unwrap();
+        assert!((g_rans.cd_power_off - g_classic.cd_power_off).abs() < 1e-12, "gentle boattail L/dD>=3 must be unchanged");
+
+        // Midpoint boattail: L / delta_d = 2.0 => gamma = 0.5
+        let mid_rans = boattail_design(2.0 * (5.626 - 3.937), TransonicBoattailModel::RansMatrixA);
+        let mid_classic = boattail_design(2.0 * (5.626 - 3.937), TransonicBoattailModel::LegacyOracle);
+        let m_rans = evaluate_drag_subsonic(&mid_rans, 0.75, None, 4000.0, None).unwrap();
+        let m_classic = evaluate_drag_subsonic(&mid_classic, 0.75, None, 4000.0, None).unwrap();
+        let delta_steep = d_rans.body_pressure - d_classic.body_pressure;
+        let delta_mid = m_rans.body_pressure - m_classic.body_pressure;
+        assert!((delta_mid / delta_steep - 0.5).abs() < 0.05, "L/dD=2.0 should be half of gamma=1 separation drag");
+    }
 }

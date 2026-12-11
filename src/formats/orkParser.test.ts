@@ -652,5 +652,39 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
       expect(lines.some((l) => l.includes('Side boosters or pods laid onto the main body'))).toBe(false);
       expect(lines.some((l) => l.includes('Rail button “1515 Button”') && l.includes('equivalent-area'))).toBe(true);
     });
+
+    it('accepts uncompressed plain-XML .ork files directly', async () => {
+      const bytes = new TextEncoder().encode(sampleOrkXml);
+      const { vehicle } = await parseOrkFileWithReport(bytes);
+      expect(vehicle.components.some((c) => c.type === 'nosecone')).toBe(true);
+      expect(vehicle.components.some((c) => c.type === 'bodytube')).toBe(true);
+    });
+
+    it('sanitizes zero nose-shoulder and body-tube wall thicknesses to positive walls', async () => {
+      const xml = sampleOrkXml
+        .replace(/<aftradius>([^<]+)<\/aftradius>/, '<aftradius>$1</aftradius><aftshoulderradius>0.02</aftshoulderradius><aftshoulderlength>0.04</aftshoulderlength><aftshoulderthickness>0.0</aftshoulderthickness>')
+        .replace(/<bodytube>([\s\S]*?)<thickness>[^<]+<\/thickness>/, '<bodytube>$1<thickness>0.0</thickness>');
+      const { vehicle, losses } = await parseOrkFileWithReport(new TextEncoder().encode(xml));
+      const tube = vehicle.components.find((c) => c.type === 'bodytube') as any;
+      expect(tube.innerDiameter).toBeLessThan(tube.outerDiameter);
+      const shoulder = vehicle.components.find((c) => c.type === 'internal' && c.name.includes('shoulder')) as any;
+      expect(shoulder).toBeDefined();
+      expect(shoulder.innerDiameter).toBeLessThan(shoulder.outerDiameter);
+      expect(losses.defaulted.join(' ')).toMatch(/zero wall thickness/);
+    });
+
+    it('uses wetted-area-weighted roughness for mixed OpenRocket finishes', async () => {
+      // One large unfinished body tube (150 µm) outweighs a small polished nose cone (2 µm) and fins.
+      const xml = `<?xml version="1.0" encoding="utf-8"?>
+<openrocket version="1.9"><rocket><name>MixedFinish</name><subcomponents><stage><name>Sustainer</name><subcomponents>
+  <nosecone><name>Nose</name><finish>polished</finish><length>0.2</length><thickness>0.002</thickness><shape>ogive</shape><aftradius>0.05</aftradius></nosecone>
+  <bodytube><name>Main</name><finish>unfinished</finish><length>2.0</length><radius>0.05</radius><thickness>0.002</thickness><subcomponents>
+    <trapezoidfinset><name>Fins</name><finish>polished</finish><fincount>3</fincount><rootchord>0.1</rootchord><tipchord>0.05</tipchord><height>0.06</height><sweeplength>0.02</sweeplength><thickness>0.003</thickness></trapezoidfinset>
+  </subcomponents></bodytube>
+</subcomponents></stage></subcomponents></rocket></openrocket>`;
+      const { vehicle, losses } = await parseOrkFileWithReport(new TextEncoder().encode(xml));
+      expect(vehicle.surfaceFinish).toBe('Galvanized Metal');
+      expect(losses.defaulted.join(' ')).toMatch(/wetted-area-weighted roughness/);
+    });
   });
 });
