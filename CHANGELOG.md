@@ -2,6 +2,21 @@
 
 User-facing changes. Detailed internal engineering notes live in `docs/internal/`.
 
+## 0.16.1 — 2026-12-11
+
+> **Astraea 2.0 workstation UI/UX beta release, not 1.0.** Identical engine and
+> workstation build to `0.16.0`; updates the remaining `README.md` beta-version
+> label so desktop release preflight and signed desktop packaging succeed
+> cleanly. Read [docs/accuracy.md](docs/accuracy.md) before relying on a
+> prediction.
+
+### Fixed
+
+- **Release preflight metadata:** Updated the `README.md` top callout beta label
+  from `0.15 beta` to `0.16 beta` and cut `v0.16.1` for the signed Windows,
+  macOS, and Linux desktop installers (all `0.16.0` Astraea 2.0 UI re-haul,
+  staged 3D flight/parachute animation, and student-trial P1 fixes are included).
+
 ## 0.16.0 — 2026-12-11
 
 > **Astraea 2.0 workstation UI/UX beta release, not 1.0.** Ships the
