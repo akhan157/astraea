@@ -5,7 +5,7 @@
 import type { RocketVehicle, TrapezoidFinSetComponent, EllipticalFinSetComponent, FreeformFinSetComponent } from '../../core/types';
 import type { AeroModelSelection } from '../../application/aeroModel';
 import { freeformExtents } from '../../aero/finPlanform';
-import { noseR, useLayoutSnapshot } from './layout';
+import { noseR, transitionR, useLayoutSnapshot } from './layout';
 import { useWS } from '../store';
 import { C } from '../kit/theme';
 import { show } from '../kit/units';
@@ -41,7 +41,22 @@ export function Drawing2D({ vehicle, aeroModel, selectedId, onPick }: { vehicle:
       return <path {...common} d={d + 'Z'} />;
     }
     if (c.type === 'bodytube') return <rect {...common} x={X(p.start)} y={cy - R(c.outerDiameter / 2)} width={R(c.length)} height={R(c.outerDiameter)} />;
-    if (c.type === 'transition') return <path {...common} d={`M${X(p.start)} ${cy - R(c.foreDiameter / 2)} L${X(p.end)} ${cy - R(c.aftDiameter / 2)} L${X(p.end)} ${cy + R(c.aftDiameter / 2)} L${X(p.start)} ${cy + R(c.foreDiameter / 2)} Z`} />;
+    if (c.type === 'transition') {
+      if (c.shape && c.shape !== 'conical') {
+        const samples = 32;
+        let d = '';
+        for (let i = 0; i <= samples; i++) {
+          const x = (i / samples) * c.length;
+          d += `${i ? 'L' : 'M'}${X(p.start + x)} ${cy - R(transitionR(c, x))}`;
+        }
+        for (let i = samples; i >= 0; i--) {
+          const x = (i / samples) * c.length;
+          d += `L${X(p.start + x)} ${cy + R(transitionR(c, x))}`;
+        }
+        return <path {...common} d={d + 'Z'} />;
+      }
+      return <path {...common} d={`M${X(p.start)} ${cy - R(c.foreDiameter / 2)} L${X(p.end)} ${cy - R(c.aftDiameter / 2)} L${X(p.end)} ${cy + R(c.aftDiameter / 2)} L${X(p.start)} ${cy + R(c.foreDiameter / 2)} Z`} />;
+    }
     if (c.type === 'trapezoidfinset' || c.type === 'ellipticalfinset' || c.type === 'freeformfinset') {
       const r0 = lay.radiusAt(p.start + 0.001);
       const pts = c.type === 'freeformfinset'

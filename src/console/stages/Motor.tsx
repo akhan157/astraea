@@ -87,33 +87,143 @@ export function MotorStage() {
   const [peKPa, setPeKPa] = useState('101');
   const [paKPa, setPaKPa] = useState('101');
 
-  const current = s.motor();
+  const stages = s.design.vehicle.staging?.stages;
+  const isStaged = stages !== undefined && stages.length >= 2;
+  const boosterIdx = isStaged ? stages.length - 1 : 0;
+  // Store the edited stage index (null = booster / lowest stage).
+  const [selectedStageIdx, setSelectedStageIdx] = useState<number | null>(null);
+  const activeStageIdx = isStaged
+    ? (selectedStageIdx !== null && selectedStageIdx >= 0 && selectedStageIdx < stages.length ? selectedStageIdx : boosterIdx)
+    : 0;
+  const editingBooster = !isStaged || activeStageIdx === boosterIdx;
+
+  const activeMotorId = editingBooster
+    ? s.design.motorId
+    : (stages![activeStageIdx].motor?.id ?? '');
+  const activeStageMotor = editingBooster
+    ? s.motor()
+    : (s.motors[activeMotorId] ?? stages![activeStageIdx].motor ?? null);
+
   const motorsById = s.motors;
-  const shown = motorsById[preview] ?? current;
-  const mounts = assessMounts(s.design.vehicle);
+  const shown = motorsById[preview] ?? activeStageMotor ?? s.motor();
+  const mounts = useMemo(() => {
+    if (!isStaged || !stages) return assessMounts(s.design.vehicle);
+    const idSet = new Set(stages[activeStageIdx].componentIds);
+    const scoped = { ...s.design.vehicle, components: s.design.vehicle.components.filter((c) => idSet.has(c.id)) };
+    return assessMounts(scoped);
+  }, [isStaged, stages, activeStageIdx, s.design.vehicle]);
+
   const motors = useMemo(() => Object.values(s.motors).sort((a, b) => a.totalImpulse - b.totalImpulse), [s.motors]);
   const changes = useChanges();
-  const motorChanged = changes.some((c) => c.field === 'motorId' || c.field === 'motorCurve');
+  const motorChanged = changes.some((c) => c.field === 'motorId' || c.field === 'motorCurve' || c.field === 'staging');
   const motorLevel = shown === null ? null : motorConfidence(motorProvenance(shown.id));
   const offline = !engineIsAvailable();
   const chamber = useChamberState(parseFloat(pcMPa) * 1e6, parseFloat(peKPa) * 1e3, parseFloat(paKPa) * 1e3, offline);
   const shownFit = fitOf(shown ?? undefined, mounts, units);
 
+  const stagePillLabel = (idx: number): string => {
+    if (!stages) return 'Motor';
+    const stageNum = stages.length - idx;
+    const rawName = stages[idx].name;
+    if (stages.length === 2) {
+      return idx === boosterIdx ? 'Booster (S1)' : 'Sustainer (S2)';
+    }
+    return `${rawName} (S${stageNum})`;
+  };
+
+  const stageMotorDesignation = (idx: number): string => {
+    if (!stages) return s.motor()?.designation ?? '—';
+    if (idx === boosterIdx) return s.motor()?.designation ?? s.design.motorId;
+    return stages[idx].motor?.designation ?? 'Unassigned';
+  };
+
+  const assignToActiveStage = (motor: MotorSpec): void => {
+    if (editingBooster || !stages) {
+      s.setMotor(motor.id);
+      return;
+    }
+    const nextStages = stages.map((st, idx) => (idx === activeStageIdx ? { ...st, motor } : st));
+    s.setVehicle({ staging: { stages: nextStages } }, `${stagePillLabel(activeStageIdx)} motor · ${motor.designation}`);
+  };
+
+  const selectStage = (idx: number): void => {
+    setSelectedStageIdx(idx);
+    if (!stages) return;
+    const nextId = idx === boosterIdx ? s.design.motorId : (stages[idx].motor?.id ?? s.design.motorId);
+    if (nextId) setPreview(nextId);
+  };
+
+  // Display order in the stage pill bar: Booster (S1) first, then upper stages ascending (S2, S3...).
+  const stageIndicesAscending = isStaged && stages
+    ? stages.map((_, idx) => idx).reverse()
+    : [];
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <StageHeader stage="motor" title="Motor" sub="Pick from the catalog, import a thrust curve, or size a chamber, grain and recipe."
         right={<Button small onClick={() => setImportOpen(true)}><FileUp size={12} />Import .eng / .rse</Button>} />
+      {isStaged && stages && (
+        <div
+          className="flex flex-wrap items-center gap-2 px-4 py-1.5 text-[11.5px]"
+          style={{ background: C.sunken, borderBottom: `1px solid ${C.line}` }}
+          role="group"
+          aria-label="Stage motor selector"
+          data-motor-stage-selector="true"
+        >
+          <span className="text-[10.5px] font-medium tracking-wide uppercase" style={{ color: C.dim }}>Stage motor</span>
+          {stageIndicesAscending.map((idx) => {
+            const active = idx === activeStageIdx;
+            return (
+              <button
+                key={idx}
+                type="button"
+                aria-pressed={active}
+                data-motor-stage-pill={idx === boosterIdx ? 'S1' : `S${stages.length - idx}`}
+                onClick={() => selectStage(idx)}
+                className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-medium hover:bg-white/5"
+                style={{
+                  border: `1px solid ${active ? C.accent : C.line}`,
+                  background: active ? `color-mix(in srgb, ${C.accent} 12%, ${C.panel})` : C.panel,
+                  color: active ? C.fg : C.muted,
+                }}
+              >
+                <span>{stagePillLabel(idx)}</span>
+                <span className="font-geist-mono text-[10.5px]" style={{ color: active ? C.accent : C.dim }}>
+                  {stageMotorDesignation(idx)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto]">
-        <div className="grid min-h-0 grid-cols-[minmax(0,1.3fr)_minmax(320px,1fr)]">
+        <div className="grid min-h-0 grid-cols-[minmax(0,1.65fr)_minmax(244px,1fr)]">
           <div className="min-h-0 overflow-auto thin-scroll" style={{ borderRight: `1px solid ${C.line}` }}>
             <DataTable rows={motors} rowKey={(m) => m.id} activeKey={preview} onRowClick={setPreview}
               columns={[
-                { key: 'sel', label: '', width: '14px', render: (m) => m.id === s.design.motorId ? <span className="block h-2 w-2 rounded-full" style={{ background: motorChanged ? C.changed : C.accent }} title="In use" /> : null },
-                { key: 'd', label: 'Motor', width: 'minmax(100px,1fr)', render: (m) => <span className="block min-w-0" title={`${m.designation} · ${m.manufacturer} · class ${m.impulseClass}`}>{/* The designation wraps rather than truncates: two motors must never read the same (0.12 audit). */}<span className="block font-geist-mono leading-tight break-words">{m.designation}</span><span className="block truncate text-[11px]" style={{ color: C.dim }}>{m.manufacturer} · class {m.impulseClass}</span></span> },
-                { key: 'fit', label: 'Mount fit', width: '108px', render: (m) => <FitLabel f={fitOf(m, mounts, units)} /> },
-                { key: 'i', label: 'Impulse', align: 'right', width: '74px', render: (m) => <span className="font-geist-mono">{m.totalImpulse.toFixed(0)}<span className="text-[10.5px]" style={{ color: C.dim }}> N·s</span></span> },
-                { key: 'dia', label: 'Diameter', align: 'right', width: '66px', render: (m) => <ValueUnit value={m.diameter} kind="len" /> },
-                { key: 'b', label: 'Burn', align: 'right', width: '56px', render: (m) => <ValueUnit value={m.burnTime} kind="time" digits={2} /> }
+                {
+                  key: 'd',
+                  label: 'Motor',
+                  width: 'minmax(76px,1fr)',
+                  render: (m) => (
+                    <span className="flex min-w-0 items-start gap-1.5" title={`${m.designation} · ${m.manufacturer} · class ${m.impulseClass}`}>
+                      <span
+                        className="mt-1.5 block h-2 w-2 shrink-0 rounded-full"
+                        style={{ background: m.id === activeMotorId ? (motorChanged ? C.changed : C.accent) : 'transparent' }}
+                        title={m.id === activeMotorId ? (isStaged ? `In use (${stagePillLabel(activeStageIdx)})` : 'In use') : undefined}
+                      />
+                      <span className="block min-w-0">
+                        {/* The designation wraps rather than truncates: two motors must never read the same (0.12 audit). */}
+                        <span className="block font-geist-mono leading-tight break-words text-[12px]">{m.designation}</span>
+                        <span className="block truncate text-[10.5px]" style={{ color: C.dim }}>{m.manufacturer} · class {m.impulseClass}</span>
+                      </span>
+                    </span>
+                  ),
+                },
+                { key: 'fit', label: 'Mount fit', width: '78px', render: (m) => <FitLabel f={fitOf(m, mounts, units)} /> },
+                { key: 'i', label: 'Impulse', align: 'right', width: '56px', render: (m) => <span className="font-geist-mono whitespace-nowrap text-[11px]">{m.totalImpulse.toFixed(0)}<span className="text-[10px]" style={{ color: C.dim }}> N·s</span></span> },
+                { key: 'dia', label: 'Diameter', align: 'right', width: '54px', render: (m) => <span className="whitespace-nowrap text-[11px]"><ValueUnit value={m.diameter} kind="len" /></span> },
+                { key: 'b', label: 'Burn', align: 'right', width: '44px', render: (m) => <span className="whitespace-nowrap text-[11px]"><ValueUnit value={m.burnTime} kind="time" digits={2} /></span> }
               ]} />
           </div>
           <div className="min-h-0 min-w-0 overflow-auto p-3 thin-scroll">
@@ -136,12 +246,12 @@ export function MotorStage() {
                   <Stat label="Diameter"><ValueUnit value={shown.diameter} kind="len" /></Stat>
                 </div>
                 <div className="mt-2 text-[11.5px]" style={{ color: shownFit.fits ? C.muted : C.bad }} title={shownFit.title} data-motor-fit-detail>
-                  Mount: <strong className="font-medium">{shownFit.label}{shownFit.detail ? ` · ${shownFit.detail}` : ''}</strong> — {shownFit.title}
+                  Mount{isStaged ? ` (${stagePillLabel(activeStageIdx)})` : ''}: <strong className="font-medium">{shownFit.label}{shownFit.detail ? ` · ${shownFit.detail}` : ''}</strong> — {shownFit.title}
                 </div>
                 <div className="mt-3">
-                  {shown.id === s.design.motorId
-                    ? <span className="text-[12px]" style={{ color: C.muted }}>In use.</span>
-                    : <Button primary small disabled={!shownFit.fits} title={shownFit.fits ? `Use ${shown.designation}` : shownFit.title} onClick={() => s.setMotor(shown.id)}>Use {shown.designation}</Button>}
+                  {shown.id === activeMotorId
+                    ? <span className="text-[12px]" style={{ color: C.muted }}>In use{isStaged ? ` for ${stagePillLabel(activeStageIdx)}` : ''}.</span>
+                    : <Button primary small disabled={!shownFit.fits} title={shownFit.fits ? `Use ${shown.designation}${isStaged ? ` for ${stagePillLabel(activeStageIdx)}` : ''}` : shownFit.title} onClick={() => assignToActiveStage(shown)}>Use {shown.designation}{isStaged && !editingBooster ? ` (${stagePillLabel(activeStageIdx)})` : ''}</Button>}
                 </div>
               </>
             )}
@@ -154,7 +264,7 @@ export function MotorStage() {
               { value: 'editor', label: 'Curve editor' },
               { value: 'cluster', label: 'Cluster' },
             ] satisfies { value: ToolId; label: string }[]} />
-            <span aria-hidden="true" className="h-4 w-px" style={{ background: C.line }} />
+            <span aria-hidden="true" className="hidden h-4 w-px 2xl:block" style={{ background: C.line }} />
             <div className="flex items-center gap-1.5" data-motor-srad-group="true">
               <span className="text-[10px] font-medium tracking-[0.08em] uppercase" style={{ color: C.dim }}>Experimental SRAD</span>
               <Segmented ariaLabel="Experimental SRAD tools" value={tool} onChange={setTool} size="sm" options={[
@@ -205,7 +315,46 @@ export function MotorStage() {
 export function MotorInspector() {
   const s = useWS();
   const m = s.motor();
+  const stages = s.design.vehicle.staging?.stages;
+  const isStaged = stages !== undefined && stages.length >= 2;
   if (m === null) return <div className="p-4 text-[12.5px]" style={{ color: C.muted }}>No motor in the catalog matches this project's motor reference.</div>;
+  if (isStaged && stages) {
+    const boosterIdx = stages.length - 1;
+    const stageOrder = stages.map((_, idx) => idx).reverse();
+    return (
+      <div className="flex h-full flex-col overflow-auto thin-scroll" style={{ background: C.panel }} data-motor-inspector-staged="true">
+        <div className="px-4 py-3" style={{ borderBottom: `1px solid ${C.line}` }}>
+          <div className="text-[11px]" style={{ color: C.dim }}>Motors in use ({stages.length}-stage)</div>
+          <div className="font-geist-mono text-[13.5px]">{m.designation} + {stages[0].motor?.designation ?? 'Unassigned'}</div>
+        </div>
+        {stageOrder.map((idx) => {
+          const isBooster = idx === boosterIdx;
+          const stageMotor = isBooster ? m : (stages[idx].motor ?? null);
+          const stageLabel = stages.length === 2
+            ? (isBooster ? 'Booster (S1)' : 'Sustainer (S2)')
+            : `${stages[idx].name} (S${stages.length - idx})`;
+          return (
+            <InspectorSection key={idx} title={stageLabel}>
+              {stageMotor ? (
+                <div className="space-y-2">
+                  <div className="font-geist-mono text-[13px]" style={{ color: C.fg }}>{stageMotor.designation}</div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Stat label="Loaded"><ValueUnit value={stageMotor.totalMass} kind="mass" /></Stat>
+                    <Stat label="Burnout"><ValueUnit value={stageMotor.dryMass} kind="mass" /></Stat>
+                  </div>
+                </div>
+              ) : (
+                <div className="text-[12px]" style={{ color: C.muted }}>No motor assigned to this stage.</div>
+              )}
+            </InspectorSection>
+          );
+        })}
+        <InspectorSection title="Where it sits">
+          <div className="text-[12px] leading-relaxed" style={{ color: C.muted }}>Each stage seats its motor in that stage&apos;s flagged motor-mount tube, or at the stage&apos;s aft end when no mount is flagged.</div>
+        </InspectorSection>
+      </div>
+    );
+  }
   return (
     <div className="flex h-full flex-col overflow-auto thin-scroll" style={{ background: C.panel }}>
       <div className="px-4 py-3" style={{ borderBottom: `1px solid ${C.line}` }}><div className="text-[11px]" style={{ color: C.dim }}>Motor in use</div><div className="font-geist-mono text-[14px]">{m.designation}</div></div>

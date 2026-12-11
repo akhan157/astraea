@@ -93,6 +93,9 @@ describe('AeroControls Mach sweep workbench & CSV export', () => {
     expect(cdChart.querySelector('[data-series="cd-power-on"]')?.getAttribute('d')).toContain('M');
     expect(cpChart.querySelector('[data-series="cp-mach"]')?.getAttribute('d')).toContain('M');
     expect(screen.getByText(/Full sweep: 41 points/i)).toBeTruthy();
+    expect(document.querySelector('[data-aero-model-caption="true"]')?.textContent).toContain('Identical ≤ M 0.80');
+    expect(document.querySelector('[data-atmosphere-note="true"]')?.textContent).toContain('US76 atmosphere (0–86 km)');
+    expect(cdChart.querySelector('[data-extrapolated-band="true"]')).not.toBeNull();
 
     // Pointer hover updates the live Mach/Cd/CP readout.
     vi.spyOn(cdChart, 'getBoundingClientRect').mockReturnValue({

@@ -47,12 +47,47 @@ export function RecoveryStage() {
       <div className="min-h-0 flex-1 space-y-4 overflow-auto p-4 thin-scroll" style={{ opacity: stale ? 0.85 : 1 }}>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-4 rounded-md p-3.5" style={{ background: C.panel, border: `1px solid ${C.line}` }}>
           <Stat label="Landing speed">{landing.available ? <ResultValue r={run.summary.landingSpeed} size="lg" label="Landing speed" /> : `N/A — ${landing.reason}`}</Stat>
-          <Stat label="Landing energy" sub={<Caveat summary="lumped whole-vehicle estimate; no standard energy threshold">Whole-vehicle kinetic energy from one lumped mass; per-section energy is not computed and no standard energy threshold is applied. Landing speed is checked against the Tripoli Level 1 certification limit.</Caveat>}>{landing.available ? <ResultValue r={run.summary.landingEnergy} size="lg" label="Landing energy" /> : `N/A — ${landing.reason}`}</Stat>
+          <Stat
+            label="Landing energy"
+            sub={
+              <div className="space-y-1">
+                <Caveat summary="lumped whole-vehicle estimate; no standard energy threshold">
+                  Whole-vehicle kinetic energy from one lumped mass; per-section energy is not computed in the 6-DOF solver and no standard energy threshold is applied. Landing speed is checked against the Tripoli Level 1 certification limit.
+                </Caveat>
+                <button
+                  type="button"
+                  onClick={() => s.set({ stage: 'verify' })}
+                  className="text-left text-[11px] hover:underline"
+                  style={{ color: C.accent }}
+                >
+                  View per-section landing energy in Verify →
+                </button>
+              </div>
+            }
+          >
+            {landing.available ? <ResultValue r={run.summary.landingEnergy} size="lg" label="Landing energy" /> : `N/A — ${landing.reason}`}
+          </Stat>
           <Stat label="Drift from pad"><ResultValue r={run.summary.drift} size="lg" label="Drift" /></Stat>
           <Stat label="Apogee → touchdown" sub={<Caveat summary="apogee to touchdown, recorded">Recorded apogee time to recorded touchdown time, not deployment-to-touchdown.</Caveat>}>{descent.available ? <ValueUnit value={descent.seconds} kind="time" size="lg" /> : `N/A — ${descent.reason}`}</Stat>
           <Stat label="Main opens at"><ValueUnit value={main?.altitude ?? NaN} kind="dist" size="lg" /></Stat>
         </div>
         <div className="rounded-md" style={{ background: C.panel, border: `1px solid ${C.line}` }}>{gates.map((g) => <GateRow key={g.id} g={g} stale={stale} />)}</div>
+        {run.boosterTrajectory && (
+          <div className="rounded-md p-3.5" data-booster-recovery-card="true" style={{ background: C.panel, border: `1px solid ${C.line}` }}>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[10.5px] tracking-wide uppercase" style={{ color: C.dim }}>Booster recovery</span>
+              <span className="text-[11px]" style={{ color: run.boosterTrajectory.hasRecovery ? C.ok : C.changed }}>
+                {run.boosterTrajectory.hasRecovery ? 'Booster parachute recovery' : 'Ballistic / tumble descent'} · separated at T+{run.boosterTrajectory.separationTime.toFixed(2)} s
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <Stat label="Booster apogee"><ValueUnit value={run.boosterTrajectory.apogeeAltitude} kind="dist" /></Stat>
+              <Stat label="Landing distance"><ValueUnit value={run.boosterTrajectory.landingDistance} kind="dist" /></Stat>
+              <Stat label="Impact time (T+)"><span className="font-geist-mono tnum" style={{ color: C.fg }}>{run.boosterTrajectory.impactTime.toFixed(1)} s</span></Stat>
+              <Stat label="Impact speed"><ValueUnit value={run.boosterTrajectory.landingVelocity} kind="speed" /></Stat>
+            </div>
+          </div>
+        )}
         <div className="rounded-md p-3.5" style={{ background: C.panel, border: `1px solid ${C.line}` }}>
           <div className="mb-2 text-[10.5px] tracking-wide uppercase" style={{ color: C.dim }}>Descent events</div>
           <DataTable rows={run.events.filter((e) => e.kind === 'apogee_drogue' || e.kind === 'main' || e.kind === 'touchdown')} rowKey={(e) => e.kind} dense

@@ -52,8 +52,8 @@ export function Onboarding() {
           role="dialog" aria-label="Guided tour" className={`absolute right-3 ${step === 0 ? 'top-3' : 'bottom-3'} z-10 w-[340px] rounded-lg p-4 shadow-2xl`} style={{ maxWidth: 'calc(100% - 24px)', background: C.raised, border: `1px solid ${C.lineStrong}` }}>
           <div className="mb-2 flex items-center gap-2">
             <span className="font-geist-mono text-[11px]" style={{ color: C.accent }}>{step + 1} / {STEPS.length}</span>
-            <div className="flex flex-1 gap-1">{STEPS.map((_, i) => <button key={i} onClick={() => goTo(i)} aria-label={`Step ${i + 1}`} className="h-1 flex-1 rounded-full" style={{ background: i <= step ? C.accent : 'rgba(255,255,255,0.1)' }} />)}</div>
-            <button onClick={finish} aria-label="Close tour" className="rounded p-0.5 hover:bg-white/5"><X size={13} color={C.dim} /></button>
+            <div className="flex flex-1 gap-1">{STEPS.map((_, i) => <button key={i} onClick={() => goTo(i)} aria-label={`Step ${i + 1}`} className="h-1 flex-1 rounded-full" style={{ background: i <= step ? C.accent : C.lineStrong }} />)}</div>
+            <button onClick={finish} aria-label="Close tour" className="rounded p-0.5 hover:bg-[var(--c-hover)]"><X size={13} color={C.dim} /></button>
           </div>
           <div className="text-[14px] font-medium">{STEPS[step].title}</div>
           <p className="mt-1 text-[12.5px] leading-relaxed" style={{ color: C.muted }}>{STEPS[step].body}</p>

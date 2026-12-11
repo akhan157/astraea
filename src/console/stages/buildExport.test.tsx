@@ -362,14 +362,35 @@ describe('Build stage export', () => {
     expect(String.fromCharCode(...bytes.slice(0, 40))).toContain('MILLIMETRES');
   });
 
-  it('refuses a project export over the archive budget before any file write', async () => {
+  it('refuses a project export over the archive budget before any file write and shows the error inline in Reviewed export', async () => {
     adoptProject(largeProject(18));
     const { container } = render(<BuildStage />);
     const row = container.querySelector('[data-format="project"]');
     fireEvent.click(row!.querySelector('button')!);
     fireEvent.click(screen.getByRole('button', { name: 'Confirm export' }));
     await waitFor(() => expect(screen.getByText(/Export failed: .*64 MB/)).toBeTruthy(), { timeout: 60_000 });
+    const reviewed = screen.getByRole('region', { name: 'Reviewed export' });
+    expect(within(reviewed).getByRole('alert').textContent).toMatch(/Export failed: .*64 MB/);
     expect(screen.getByText(/no file was written/)).toBeTruthy();
     expect(downloads).toHaveLength(0);
   }, 180_000);
+
+  it('refuses OpenRocket (.ork) at Review when the vehicle has multiple fin sets', () => {
+    const v = useProjectStore.getState().project.vehicle;
+    const fin = v.components.find((c) => c.type === 'trapezoidfinset')!;
+    act(() => consoleActions.setVehicle({ components: [...v.components, { ...fin, id: 'canards', name: 'Forward Canards' }] }, 'Add canards'));
+    const { container } = render(<BuildStage />);
+    const row = container.querySelector('[data-format="ork"]');
+    expect(row).not.toBeNull();
+    expect(row!.textContent).toMatch(/refuses multiple fin sets/);
+    expect(row!.querySelector('button')!.hasAttribute('disabled')).toBe(true);
+  });
+
+  it('offers the Verification summary (PDR/FRR) shortcut card on Build', () => {
+    render(<BuildStage />);
+    const card = screen.getByRole('region', { name: 'Verification summary' });
+    expect(card.textContent).toContain('Verification summary (PDR/FRR)');
+    expect(within(card).getByRole('button', { name: /PDR\/FRR summary \(HTML\)/ })).toBeTruthy();
+    expect(within(card).getByRole('button', { name: /Markdown/ })).toBeTruthy();
+  });
 });

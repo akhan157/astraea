@@ -14,7 +14,7 @@ import { attitudeToThree, VehicleModel } from './Vehicle3D';
 import { useLayoutSnapshot, type LayoutSnapshot, type Look } from './layout';
 import { vehicleBounds, type Bounds } from './appearance';
 import {
-  FIT_FRACTION, FULL_VIEW, cameraBox, convexHull, editNeedsRefit, envelopePoints, envelopeRadius, fitDistance, framePoints, ndcBoxToPixels,
+  FIT_FRACTION, FULL_VIEW, cameraBox, convexHull, editNeedsRefit, envelopePoints, envelopeRadius, framePoints, ndcBoxToPixels,
   pixelsToNdcBox, projectedBox, projectedFraction, projectedPoints, rotatePoints, silhouettePoints, upFor, type Rect, type Vector,
 } from './framing';
 import { viewcubeRect } from './overlays';
@@ -220,14 +220,15 @@ function CameraFit({ preset, nonce, fitNonce, vehicleKey, bounds, points, extra,
 
     const reason: 'snap' | 'fit' | 'resize' | 'edit' = snap ? 'snap' : fitRequested ? 'fit' : resized ? 'resize' : 'edit';
     if (reason === 'edit') {
-      const view = upright && lastRegion.current ? pixelsToNdcBox(lastRegion.current, size) : FULL_VIEW;
+      const view = lastRegion.current ? pixelsToNdcBox(lastRegion.current, size) : FULL_VIEW;
       const before = lastWorld.current === null ? null : cameraBox(lastWorld.current, camera);
       const after = cameraBox(world, camera);
       if (!editNeedsRefit(before, after, view)) {
         lastWorld.current = world;
+        const gizmo = reserveGizmo ? [viewcubeRect(size.width, size.height, cube.margin, cube.size)] : [];
         const fit = upright
-          ? framePoints(envelope, direction, camera.fov, size, reserveGizmo ? [...overlays, viewcubeRect(size.width, size.height, cube.margin, cube.size)] : overlays, FIT_FRACTION).distance
-          : fitDistance(points, direction, camera.fov, aspect, FIT_FRACTION);
+          ? framePoints(envelope, direction, camera.fov, size, reserveGizmo ? [...overlays, ...gizmo] : overlays, FIT_FRACTION).distance
+          : framePoints(points, direction, camera.fov, size, gizmo, FIT_FRACTION).distance;
         if (fit > 1e-6 && currentDistance > 1e-4) {
           lastFit.current = fit;
           zoom.current = clamp(currentDistance / fit, 0.4, 3);
@@ -275,9 +276,70 @@ function CameraFit({ preset, nonce, fitNonce, vehicleKey, bounds, points, extra,
       distance = Math.max(framed.distance * zoom.current, 1e-3);
       achieved = framed.span;
     } else {
-      lastFit.current = fitDistance(points, direction, camera.fov, aspect, FIT_FRACTION);
-      distance = Math.max(lastFit.current * zoom.current, 1e-3);
-      achieved = projectedFraction(points, direction, camera.fov, aspect, distance);
+      const gizmo = reserveGizmo ? viewcubeRect(size.width, size.height, cube.margin, cube.size) : null;
+      const baseFramed = framePoints(points, direction, camera.fov, size, [], FIT_FRACTION);
+      lastFit.current = baseFramed.distance;
+      distance = Math.max(baseFramed.distance * zoom.current, 1e-3);
+      achieved = baseFramed.span;
+      // Check actual Three.js screen projection against the bottom-right ViewCube.
+      // Only when the centered fit collides with the ViewCube (e.g. short Split 3D+2D
+      // pane), shrink the horizontal safe region to `[0, gizmo.x0 - 8]` and shift the
+      // camera/target right (`+trueRight`) so the rocket moves cleanly left of the cube.
+      if (gizmo) {
+        const fwd = direction.clone().negate().normalize();
+        const upVec = new THREE.Vector3(...upFor(direction)).normalize();
+        const trueRight = new THREE.Vector3().crossVectors(fwd, upVec).normalize();
+        const trueUp = new THREE.Vector3().crossVectors(trueRight, fwd).normalize();
+        const tanV = Math.tan((camera.fov * Math.PI) / 360);
+        const tanH = tanV * aspect;
+        const projectPx = (dist: number, shiftVec: THREE.Vector3): Rect => {
+          let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+          for (const pt of points) {
+            const dx = pt.x - shiftVec.x;
+            const dy = pt.y - shiftVec.y;
+            const dz = pt.z - shiftVec.z;
+            const depth = dist + dx * fwd.x + dy * fwd.y + dz * fwd.z;
+            if (depth <= 1e-6) return { x0: 0, y0: 0, x1: size.width, y1: size.height };
+            const nx = (dx * trueRight.x + dy * trueRight.y + dz * trueRight.z) / (depth * tanH);
+            const ny = (dx * trueUp.x + dy * trueUp.y + dz * trueUp.z) / (depth * tanV);
+            const px = ((nx + 1) / 2) * size.width;
+            const py = ((1 - ny) / 2) * size.height;
+            if (px < x0) x0 = px;
+            if (px > x1) x1 = px;
+            if (py < y0) y0 = py;
+            if (py > y1) y1 = py;
+          }
+          return { x0, y0, x1, y1 };
+        };
+        const initialPx = projectPx(distance, shift);
+        const pad = 8;
+        const hitsGizmo = initialPx.x1 > gizmo.x0 - pad
+          && initialPx.x0 < gizmo.x1 + pad
+          && initialPx.y1 > gizmo.y0 - pad
+          && initialPx.y0 < gizmo.y1 + pad;
+        if (hitsGizmo && gizmo.x0 > 80) {
+          const safeX1 = gizmo.x0 - pad;
+          region = { x0: 0, y0: 0, x1: safeX1, y1: size.height };
+          const maxSpanPx = safeX1 * FIT_FRACTION;
+          const curSpanPx = Math.max(1, initialPx.x1 - initialPx.x0);
+          if (curSpanPx > maxSpanPx) {
+            distance *= curSpanPx / maxSpanPx;
+            lastFit.current = distance / zoom.current;
+          }
+          const scaledPx = projectPx(distance, shift);
+          const curCenterX = (scaledPx.x0 + scaledPx.x1) / 2;
+          const targetCenterX = safeX1 / 2;
+          // Moving camera & target by +trueRight shifts the rocket LEFT on screen.
+          const deltaNdcX = ((curCenterX - targetCenterX) / Math.max(size.width, 1)) * 2;
+          const worldShift = deltaNdcX * distance * tanH;
+          shift.addScaledVector(trueRight, worldShift);
+          const finalPx = projectPx(distance, shift);
+          achieved = {
+            x: (finalPx.x1 - finalPx.x0) / Math.max(size.width, 1),
+            y: (finalPx.y1 - finalPx.y0) / Math.max(size.height, 1),
+          };
+        }
+      }
     }
 
     target.add(shift);
@@ -307,11 +369,26 @@ function CameraFit({ preset, nonce, fitNonce, vehicleKey, bounds, points, extra,
     };
     const live = attitude.current;
     const scene = live ? attitudeToThree(live) : null;
-    writeFrameReport(
-      probe.current, frame.current, points,
-      scene ? { w: scene.w, x: scene.x, y: scene.y, z: scene.z } : null,
-      live ? `${live.w.toFixed(6)},${live.x.toFixed(6)},${live.y.toFixed(6)},${live.z.toFixed(6)}` : '',
-    );
+    if (upright) {
+      writeFrameReport(
+        probe.current, frame.current, points,
+        scene ? { w: scene.w, x: scene.x, y: scene.y, z: scene.z } : null,
+        live ? `${live.w.toFixed(6)},${live.x.toFixed(6)},${live.y.toFixed(6)},${live.z.toFixed(6)}` : '',
+      );
+    } else if (probe.current && points.length >= 2) {
+      const projected = points.map((pt) => {
+        const v = new THREE.Vector3(pt.x, pt.y, pt.z).project(camera);
+        return { x: ((v.x + 1) / 2) * size.width, y: ((1 - v.y) / 2) * size.height };
+      });
+      const x0 = Math.min(...projected.map((p) => p.x));
+      const y0 = Math.min(...projected.map((p) => p.y));
+      const x1 = Math.max(...projected.map((p) => p.x));
+      const y1 = Math.max(...projected.map((p) => p.y));
+      const hull = convexHull(projected);
+      probe.current.setAttribute('data-rocket-bbox', `${x0.toFixed(1)},${y0.toFixed(1)},${x1.toFixed(1)},${y1.toFixed(1)}`);
+      probe.current.setAttribute('data-rocket-hull', hull.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+      probe.current.setAttribute('data-pose-q', '');
+    }
 
     const el = probe.current;
     if (el) {
@@ -340,11 +417,12 @@ function RocketFrameProbe({ frame, points, attitude, probe }: {
   probe: RefObject<HTMLDivElement | null>;
 }) {
   useEffect(() => {
-    const scene = attitude ? attitudeToThree(attitude) : null;
+    if (!attitude) return;
+    const scene = attitudeToThree(attitude);
     writeFrameReport(
       probe.current, frame.current, points,
-      scene ? { w: scene.w, x: scene.x, y: scene.y, z: scene.z } : null,
-      attitude ? `${attitude.w.toFixed(6)},${attitude.x.toFixed(6)},${attitude.y.toFixed(6)},${attitude.z.toFixed(6)}` : '',
+      { w: scene.w, x: scene.x, y: scene.y, z: scene.z },
+      `${attitude.w.toFixed(6)},${attitude.x.toFixed(6)},${attitude.y.toFixed(6)},${attitude.z.toFixed(6)}`,
     );
   }, [frame, points, attitude, attitude?.w, attitude?.x, attitude?.y, attitude?.z, probe]);
   return null;
@@ -532,11 +610,11 @@ export default function ViewportScene({
         </Suspense>
         <Grid ref={untoneMapped} position={[0, groundY, 0]} args={[10, 10]} cellSize={0.1} cellThickness={0.5} cellColor={light ? '#CBD5E1' : '#1C2025'} sectionSize={0.5} sectionThickness={0.8} sectionColor={light ? '#94A3B8' : '#262B31'} fadeDistance={length * 4 + 4} infiniteGrid />
         <OrbitControls makeDefault enableDamping dampingFactor={0.12} />
-        <CameraFit preset={preset} nonce={nonce} fitNonce={fitNonce} vehicleKey={snapshot?.vehicle.id ?? ''} bounds={bounds} points={points} extra={extra} upright={upright} overlays={chrome.rects} chromeReady={chrome.ready} reserveGizmo={upright} cube={cubeSize} frame={frame} attitude={attitudeRef} probe={shell} />
+        <CameraFit preset={preset} nonce={nonce} fitNonce={fitNonce} vehicleKey={snapshot?.vehicle.id ?? ''} bounds={bounds} points={points} extra={extra} upright={upright} overlays={chrome.rects} chromeReady={chrome.ready} reserveGizmo={true} cube={cubeSize} frame={frame} attitude={attitudeRef} probe={shell} />
         <RocketFrameProbe frame={frame} points={points} attitude={attitude} probe={shell} />
         <GizmoHelper alignment="bottom-right" margin={[cubeSize.margin, cubeSize.margin]}>
           <group scale={cubeSize.scale}>
-            <GizmoViewcube color={light ? '#FFFFFF' : '#16191D'} textColor={light ? '#334155' : '#9FA7B3'} strokeColor={light ? '#CBD5E1' : '#4B525C'} hoverColor={light ? '#BAE6FD' : '#22414A'} opacity={0.95} />
+            <GizmoViewcube color={light ? '#E2E8F0' : '#16191D'} textColor={light ? '#0F172A' : '#9FA7B3'} strokeColor={light ? '#475569' : '#4B525C'} hoverColor={light ? '#BAE6FD' : '#22414A'} opacity={0.96} />
           </group>
         </GizmoHelper>
       </Canvas>

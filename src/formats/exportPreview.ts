@@ -22,9 +22,10 @@
  * Every export freezes its reviewed inputs; live views qualify independently.
  */
 
-import type { RocketVehicle } from '../core/types';
+import type { RocketComponent, RocketVehicle } from '../core/types';
 import type { MotorSpec } from '../propulsion/motorDatabase';
 import { validateMotorSpec } from '../propulsion/motorDatabase';
+import { analyzeFreeformPlanform } from '../aero/finPlanform';
 import { tessellateVehicle } from './stepExport';
 import { rktOverrideRefusals } from './rktExport';
 
@@ -64,6 +65,133 @@ function preview(
   omissions: string[],
 ): OmissionPreview {
   return { title, filename, refused, omissions, canExport: refused.length === 0 };
+}
+
+/**
+ * True when an export preview note is a positive capability / unit-fidelity
+ * confirmation rather than a lossy warning (so the UI shows a neutral info icon
+ * instead of an orange warning triangle).
+ */
+export function isInformationalExportNote(note: string): boolean {
+  return (
+    note.startsWith('SI metre LENGTH_UNIT declared')
+    || note.startsWith('Geometry is written in millimetres and masses in grams')
+    || note.includes('round-trips exactly as')
+    || note.startsWith('Hollow nose:')
+    || note.startsWith('Shoulder diameter')
+    || note.startsWith('Shoulder slips')
+  );
+}
+
+/**
+ * OpenRocket (.ork) archive preview mirroring `exportToOrk` refusals and omissions:
+ * refuses multiple fin sets, fin sets not placed after the last body tube,
+ * internal parts ahead of the nose/first tube, invalid freeform fin outlines,
+ * and partial/multiple measured mass overrides; discloses stage flattening and
+ * secant-ogive tag caveats.
+ */
+export function describeOrkPreview(vehicle: RocketVehicle): OmissionPreview {
+  const refused: string[] = [];
+  const omissions: string[] = [];
+  const isFin = (part: RocketComponent) =>
+    part.type === 'trapezoidfinset' || part.type === 'ellipticalfinset' || part.type === 'freeformfinset';
+
+  const finIndex = vehicle.components.findIndex(isFin);
+  if (finIndex >= 0) {
+    const later = vehicle.components.slice(finIndex + 1);
+    if (later.some(isFin)) {
+      refused.push('OpenRocket export refuses multiple fin sets; use an Astraea project to preserve all geometry.');
+    } else if (
+      !vehicle.components.slice(0, finIndex).some((part) => part.type === 'bodytube')
+      || later.some((part) => part.type === 'bodytube')
+    ) {
+      refused.push('OpenRocket export requires the fin set after the last body tube; refusing to change its attachment.');
+    }
+    const finSet = vehicle.components[finIndex];
+    if (finSet.type === 'freeformfinset') {
+      try {
+        analyzeFreeformPlanform(finSet.points);
+      } catch (err) {
+        refused.push(
+          `OpenRocket export refuses freeform fin set '${finSet.name}': ${(err as Error).message.replace(/^vehicle geometry: freeform fin /, '')}`,
+        );
+      }
+    }
+  }
+
+  let hasInnerHost = false;
+  let secantOgive = 0;
+  for (const comp of vehicle.components) {
+    if (comp.type === 'nosecone') {
+      hasInnerHost = true;
+      if (comp.shape === 'secantogive') secantOgive++;
+    } else if (comp.type === 'bodytube') {
+      hasInnerHost = true;
+    } else if (comp.type === 'parachute' || comp.type === 'masscomponent' || comp.type === 'internal') {
+      if (!hasInnerHost) {
+        refused.push(
+          `OpenRocket export refuses '${comp.name}' ahead of the nose cone and first body tube; OpenRocket keeps internal parts inside a component.`,
+        );
+      }
+    }
+  }
+
+  if (vehicle.measuredMass && vehicle.measuredMass.length > 0) {
+    const allIds = new Set(vehicle.components.map((c) => c.id));
+    const single = vehicle.measuredMass.length === 1 ? vehicle.measuredMass[0] : undefined;
+    const isWhole = single !== undefined && (
+      !single.componentIds || single.componentIds.length === 0
+      || (single.componentIds.length === allIds.size && single.componentIds.every((id) => allIds.has(id)))
+    );
+    if (!isWhole || !single) {
+      refused.push('OpenRocket export supports one whole-vehicle measured mass/CG override; use an Astraea project to preserve per-group overrides.');
+    }
+  }
+
+  if (vehicle.staging && vehicle.staging.stages.length > 1) {
+    omissions.push(
+      `Multi-stage design (${vehicle.staging.stages.length} stages) is flattened into a single Sustainer Stage — stage separation, ignition delays, and booster motor are not serialized.`,
+    );
+  }
+  if (secantOgive > 0) {
+    omissions.push(
+      `${secantOgive} secant ogive nosecone${secantOgive === 1 ? '' : 's'} export with a custom SECANT OGIVE shape tag and radius ratio; OpenRocket may fall back to standard ogive if unrecognized.`,
+    );
+  }
+  omissions.push('Launch-site weather, flight options, and saved runs are not carried in .ork; save an Astraea project to keep full simulation state.');
+
+  return preview('OpenRocket (.ork)', `${slugify(vehicle.name)}.ork`, refused, omissions);
+}
+
+/**
+ * 2D Blueprint drawing (.svg / .png) preview: verifies axial body presence and
+ * discloses schematic nosecone and curved-transition drawing approximations.
+ */
+export function describeBlueprintPreview(vehicle: RocketVehicle, ext: 'svg' | 'png'): OmissionPreview {
+  const title = ext === 'svg' ? 'Drawing (SVG)' : 'Drawing for printing (PNG)';
+  const filename = `${slugify(vehicle.name)}.${ext}`;
+  const hasAxial = vehicle.components.some(
+    (c) => c.type === 'nosecone' || c.type === 'bodytube' || c.type === 'transition',
+  );
+  if (!hasAxial) {
+    return preview(title, filename, ['Vehicle has no axial body components to draw.'], []);
+  }
+  const omissions: string[] = [];
+  const nose = vehicle.components.find((c) => c.type === 'nosecone');
+  if (nose) {
+    omissions.push(
+      'Schematic nosecone profile: 2D drawings render a stylized ogive curve regardless of nose shape (labels show exact length and diameter; use STEP/STL for the analytical profile).',
+    );
+  }
+  const curvedTransitions = vehicle.components.filter(
+    (c) => c.type === 'transition' && c.shape !== undefined && c.shape !== 'conical',
+  );
+  if (curvedTransitions.length > 0) {
+    omissions.push(
+      `${curvedTransitions.length} curved transition${curvedTransitions.length === 1 ? '' : 's'} drawn as straight-sided conical segments in 2D blueprint view.`,
+    );
+  }
+  return preview(title, filename, [], omissions);
 }
 
 /**
@@ -306,8 +434,12 @@ function describeMeshPreview(
 ): OmissionPreview {
   const filename = `${slugify(vehicle.name)}.${extension}`;
   const skipped: string[] = [];
+  const curvedTransitions: string[] = [];
   for (const comp of vehicle.components) {
     if (comp.type === 'masscomponent' || comp.type === 'parachute') skipped.push(comp.name);
+    if (comp.type === 'transition' && comp.shape !== undefined && comp.shape !== 'conical') {
+      curvedTransitions.push(`${comp.name} (${comp.shape})`);
+    }
   }
   let solidCount = 0;
   try {
@@ -324,6 +456,11 @@ function describeMeshPreview(
       'and fin cross-section shaping are not modeled.',
     'Faceted planar approximation — no BREP curves beyond straight facets.',
   ];
+  if (curvedTransitions.length > 0) {
+    omissions.push(
+      `Curved transition${curvedTransitions.length === 1 ? '' : 's'} tessellated as straight conical frustum${curvedTransitions.length === 1 ? '' : 's'}: ${curvedTransitions.join(', ')}.`,
+    );
+  }
   if (skipped.length > 0) {
     omissions.push(
       `Skipped internal hardware (not outer-mold-line geometry): ${skipped.map((n) => `"${n}"`).join(', ')}.`,

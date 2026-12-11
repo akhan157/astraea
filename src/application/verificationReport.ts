@@ -7,6 +7,20 @@
  */
 import type { RuleCheck, Ruleset, RecoverySection } from './rulesets';
 
+export interface ReportSection extends RecoverySection {
+  stageLabel?: string;
+}
+
+export interface ReportStagingProvenance {
+  stageCount: number;
+  ignitionLockedOut?: boolean;
+  ignitionTiltDeg?: number;
+  lockoutReason?: string;
+  boosterLandingSpeedMps?: number;
+  boosterDriftM?: number;
+  boosterHasRecovery?: boolean;
+}
+
 export interface ReportInputs {
   vehicleName: string;
   appVersion: string;
@@ -14,13 +28,23 @@ export interface ReportInputs {
   motor: string;
   ruleset: Ruleset;
   checks: RuleCheck[];
-  sections: RecoverySection[];
+  sections: ReportSection[];
   vehicle: { lengthM?: number; diameterM?: number; liftoffMassKg?: number; cgM?: number; cpM?: number; marginCal?: number };
   flight?: { apogeeM?: number; apogeeTimeS?: number; maxSpeedMps?: number; maxMach?: number; railExitMps?: number; landingSpeedMps?: number; driftM?: number; flightTimeS?: number; validity?: string };
   dispersion?: { runs: number; apogee?: { p10: number; p50: number; p90: number }; landingSpeed?: { p10: number; p50: number; p90: number }; pad?: { p50: number; p90: number; p99: number }; waiverRadiusM?: number; insideFraction?: number; sigmas: Record<string, number> };
   windModel: string;
   uncertaintyLine?: string;
-  provenance: { inputKey?: string; engine?: string; runAt?: string };
+  provenance: {
+    inputKey?: string;
+    engine?: string;
+    runAt?: string;
+    transonicModel?: string;
+    atmosphere?: string;
+    empiricalScope?: string;
+    aboveEmpiricalMach?: boolean;
+    maxMach?: number;
+    staging?: ReportStagingProvenance;
+  };
 }
 
 const f = (v: number | undefined | null, d = 1) => (v === undefined || v === null || !Number.isFinite(v) ? '—' : v.toFixed(d));
@@ -58,10 +82,17 @@ export function verificationReportMarkdown(r: ReportInputs): string {
   for (const c of r.checks) L.push(`| ${c.label} | ${c.value === null ? '—' : `${c.value.toFixed(c.unit === 'cal' ? 2 : 1)} ${c.unit}`} | ${c.threshold} | ${STATUS[c.status]} | ${c.citation ?? ''} |`);
   L.push('');
   if (r.sections.length > 0) {
+    const hasStages = r.sections.some((s) => s.stageLabel !== undefined);
     L.push('## Recovery sections (landing kinetic energy)', '');
-    L.push('| Section | Mass | Landing energy |', '|---|---|---|');
-    for (const s of r.sections) L.push(`| ${s.name} | ${s.massKg.toFixed(3)} kg | ${s.energyJ === null ? '—' : `${s.energyJ.toFixed(1)} J (${(s.energyJ / 1.3558179483).toFixed(1)} ft-lbf)`} |`);
-    L.push('', 'All sections share the main-parachute landing speed of the nominal run. The burned-out motor case is counted with its mount section.', '');
+    if (hasStages) {
+      L.push('| Stage | Section | Mass | Landing energy |', '|---|---|---|---|');
+      for (const s of r.sections) L.push(`| ${s.stageLabel ?? '—'} | ${s.name} | ${s.massKg.toFixed(3)} kg | ${s.energyJ === null ? '—' : `${s.energyJ.toFixed(1)} J (${(s.energyJ / 1.3558179483).toFixed(1)} ft-lbf)`} |`);
+      L.push('', 'Each stage uses its own landing speed and burned-out motor case mass (booster uses jettisoned booster landing speed when staged).', '');
+    } else {
+      L.push('| Section | Mass | Landing energy |', '|---|---|---|');
+      for (const s of r.sections) L.push(`| ${s.name} | ${s.massKg.toFixed(3)} kg | ${s.energyJ === null ? '—' : `${s.energyJ.toFixed(1)} J (${(s.energyJ / 1.3558179483).toFixed(1)} ft-lbf)`} |`);
+      L.push('', 'All sections share the main-parachute landing speed of the nominal run. The burned-out motor case is counted with its mount section.', '');
+    }
   }
   if (r.dispersion) {
     const d = r.dispersion;
@@ -75,10 +106,28 @@ export function verificationReportMarkdown(r: ReportInputs): string {
   }
   L.push('## Model limits', '');
   if (r.uncertaintyLine) L.push(`- Expected apogee error: ${r.uncertaintyLine}`);
+  if (r.provenance.aboveEmpiricalMach) {
+    L.push(`- **Caution:** Peak Mach (${f(r.provenance.maxMach, 2)}) exceeds the M ≤ 3.11 flight-validated empirical scope; supersonic drag and stability above Mach 3.11 are extrapolated.`);
+  }
   L.push('- Rail exit speed and static margin are numerically and wind-tunnel verified quantities, not flight-validated.');
-  L.push('- Drag above Mach 2.5 and transonic fin drag carry larger, documented errors; see the accuracy record.');
+  L.push('- Flight-validated empirical scope covers Mach ≤ 3.11 under 7-layer US76 atmosphere (0–86 km); flights above Mach 3.11 and transonic fin/boattail interference carry larger, documented errors; see the accuracy record.');
   L.push('- Dispersion percentiles describe the declared input spreads; they are not a landing-probability guarantee.', '');
   L.push('## Provenance', '');
+  L.push(`- Transonic / boattail model: ${r.provenance.transonicModel ?? 'Astraea 1.1 RANS-calibrated'}`);
+  L.push(`- Atmosphere: ${r.provenance.atmosphere ?? 'US76 atmosphere (0–86 km)'}`);
+  L.push(`- Empirical scope: ${r.provenance.empiricalScope ?? 'M ≤ 3.11'}${r.provenance.aboveEmpiricalMach ? ` (caution: peak Mach ${f(r.provenance.maxMach, 2)} exceeds M ≤ 3.11)` : ''}`);
+  if (r.provenance.staging && r.provenance.staging.stageCount > 1) {
+    const st = r.provenance.staging;
+    const lockoutText = st.ignitionLockedOut === true
+      ? `locked out${st.ignitionTiltDeg !== undefined ? ` at ${f(st.ignitionTiltDeg, 1)}° tilt` : ''}${st.lockoutReason ? ` (${st.lockoutReason})` : ''}`
+      : st.ignitionLockedOut === false
+        ? `armed / ignited${st.ignitionTiltDeg !== undefined ? ` (${f(st.ignitionTiltDeg, 1)}° tilt)` : ''}`
+        : 'not run';
+    L.push(`- Two-stage ignition lockout: ${lockoutText}`);
+    if (st.boosterLandingSpeedMps !== undefined || st.boosterDriftM !== undefined) {
+      L.push(`- Jettisoned booster landing: ${f(st.boosterLandingSpeedMps, 2)} m/s, drift ${f(st.boosterDriftM, 0)} m${ft(st.boosterDriftM)}${st.boosterHasRecovery === false ? ' (ballistic)' : ''}`);
+    }
+  }
   L.push(`- Run input key: \`${r.provenance.inputKey ?? '—'}\``);
   L.push(`- Engine: ${r.provenance.engine ?? '—'}`);
   L.push(`- Run time: ${r.provenance.runAt ?? '—'}`);

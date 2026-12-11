@@ -73,7 +73,7 @@ export function blankVehicle(): RocketVehicle {
 /** Whether replacing the design would lose edits the user has not saved. */
 export function hasUnsavedEdits(): boolean {
   const { past, file } = useProjectStore.getState();
-  return past.length > 0 && file.kind !== 'clean';
+  return past.length > 0 && file.kind !== 'clean' && file.kind !== 'saved';
 }
 
 export function StartChooser({ canResume, onResume }: { canResume: boolean; onResume?: () => void }) {
@@ -115,7 +115,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
       setImportError(err instanceof Error ? err.message : String(err));
     }
   };
-  const tile = 'flex w-full items-start gap-3 rounded-md p-3 text-left hover:bg-white/[0.04]';
+  const tile = 'flex w-full items-start gap-3 rounded-md p-3 text-left hover:bg-[var(--c-hover)]';
   return (
     <Dialog.Root open={open} onOpenChange={(o) => { if (!o) close(); }}>
       <Dialog.Portal>
@@ -123,7 +123,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
         <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100vh-32px)] w-[560px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg p-5 shadow-2xl thin-scroll" style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}>
           <div className="mb-1 flex items-center">
             <Dialog.Title className="text-[15px] font-medium">Start a rocket</Dialog.Title>
-            <Dialog.Close className="ml-auto rounded p-1 hover:bg-white/5" aria-label="Close"><X size={14} /></Dialog.Close>
+            <Dialog.Close className="ml-auto rounded p-1 hover:bg-[var(--c-hover)]" aria-label="Close"><X size={14} /></Dialog.Close>
           </div>
           <Dialog.Description className="mb-4 text-[12.5px]" style={{ color: C.muted }}>
             Pick a starting point. Everything is editable, and replacing the current design can be undone.
@@ -140,7 +140,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
           ) : (
             <div className="space-y-1.5">
               {canResume && (
-                <button className={tile} onClick={() => { onResume?.(); close(); }} style={{ border: `1px solid rgba(110,231,247,.35)` }}>
+                <button className={tile} onClick={() => { onResume?.(); close(); }} style={{ border: `1px solid color-mix(in srgb, ${C.accent} 45%, transparent)` }}>
                   <History size={16} color={C.accent} className="mt-0.5 shrink-0" />
                   <span><span className="block text-[13px] font-medium">Resume {s.design.vehicle.name}</span><span className="block text-[12px]" style={{ color: C.muted }}>Carry on where you left off.</span></span>
                 </button>
@@ -154,7 +154,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                   </div>
                   <div className="max-h-[156px] space-y-1 overflow-y-auto thin-scroll">
                     {savedProjects.map((entry) => (
-                      <div key={entry.id} className="flex items-center gap-1.5 rounded px-2 py-1.5 hover:bg-white/[0.04]" style={{ border: `1px solid ${C.line}` }}>
+                      <div key={entry.id} className="flex items-center gap-1.5 rounded px-2 py-1.5 hover:bg-[var(--c-hover)]" style={{ border: `1px solid ${C.line}` }}>
                         <button
                           type="button"
                           className="min-w-0 flex-1 text-left"
@@ -176,7 +176,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                           aria-label={`Delete ${entry.name} from browser library`}
                           title={`Delete ${entry.name} from browser library`}
                           onClick={() => void deleteProjectSlot(entry.id)}
-                          className="shrink-0 rounded p-1 hover:bg-white/10"
+                          className="shrink-0 rounded p-1 hover:bg-[var(--c-hover)]"
                           style={{ color: C.dim }}
                         >
                           <Trash2 size={13} />
@@ -194,7 +194,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                 <div className="mb-2 flex items-center gap-3"><LayoutTemplate size={16} color={C.muted} className="shrink-0" /><span className="text-[13px] font-medium">Use an example</span><span className="text-[12px]" style={{ color: C.muted }}>you edit a copy</span></div>
                 <div className="grid grid-cols-3 gap-2">
                   {PRESETS.map((p) => (
-                    <button key={p.id} className="rounded p-2 text-left text-[12px] hover:bg-white/[0.04]" style={{ border: `1px solid ${C.line}` }}
+                    <button key={p.id} className="rounded p-2 text-left text-[12px] hover:bg-[var(--c-hover)]" style={{ border: `1px solid ${C.line}` }}
                       onClick={() => replace(`the ${p.label} example`, () => { consoleActions.loadPreset(p.id); s.set({ stage: 'mission' }); })}>
                       <span className="block font-medium">{p.label}</span>
                       <span className="block text-[11px]" style={{ color: C.dim }}>{s.motors[p.motorId]?.designation} · {p.mission.site}</span>

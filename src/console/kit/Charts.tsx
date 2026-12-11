@@ -51,10 +51,10 @@ export interface PaneOverlay {
 
 export interface Pane { id: string; label: string; kind: Kind; values: number[]; color: string; digits?: number; note?: ReactNode; threshold?: { value: number; label: string }; overlay?: PaneOverlay }
 
-export function TimeStack({ t, panes, events = [], cursor, onCursor, onHover, highlightEvent = null, paneHeight = 74, tMax, highlight }: {
+export function TimeStack({ t, panes, events = [], cursor, onCursor, onHover, highlightEvent = null, paneHeight = 74, tMax, highlight, highlights }: {
   t: number[]; panes: Pane[]; events?: FlightEvent[]; cursor: number | null; onCursor: (t: number | null) => void;
   onHover?: (t: number | null) => void; highlightEvent?: FlightEvent['kind'] | null;
-  paneHeight?: number; tMax?: number; highlight?: [number, number];
+  paneHeight?: number; tMax?: number; highlight?: [number, number]; highlights?: Array<[number, number]>;
 }) {
   const units = useSessionStore((s) => s.units);
   const ref = useRef<HTMLDivElement>(null);
@@ -109,7 +109,11 @@ export function TimeStack({ t, panes, events = [], cursor, onCursor, onHover, hi
       tabIndex={0} role="slider" aria-label="Flight time" aria-valuemin={0} aria-valuemax={t1} aria-valuenow={cursor ?? 0}
       style={{ cursor: 'crosshair', outline: 'none' }}>
       <svg width={w} height={totalH} style={{ display: 'block' }}>
-        {highlight && highlight[1] > highlight[0] && <rect x={X(highlight[0])} y={0} width={Math.max(1, X(highlight[1]) - X(highlight[0]))} height={totalH - 24} fill={C.hover} />}
+        {(highlights ?? (highlight ? [highlight] : []))
+          .filter(([s, e]) => e > s)
+          .map(([s, e], i) => (
+            <rect key={`${s}-${e}-${i}`} data-burn-highlight="true" x={X(s)} y={0} width={Math.max(1, X(e) - X(s))} height={totalH - 24} fill={C.hover} />
+          ))}
         {conv.map((p, i) => {
           const y0 = i * paneHeight + 6, h = paneHeight - 22, top = y0 + 8;
           const Y = (v: number) => top + h - ((v - p.lo) / (p.hi - p.lo)) * h;
@@ -282,9 +286,29 @@ export function LandingScatter({ landings, mean, rings, boundaryM }: { landings:
       <div ref={box} className="relative flex min-h-0 w-full flex-1 items-center justify-center">
         <div className="relative" style={{ width: S, height: S }}>
           <svg width={S} height={S} role="img" aria-label={`${landings.length} simulated landing points`}>
-            {tk.map((v) => <g key={v}><circle cx={half} cy={half} r={(v / ext) * (half - 14)} fill="none" stroke={C.line} /><text x={half - 8} textAnchor="end" y={half - (v / ext) * (half - 14) - 3} style={axisText}>{(v * f.value).toFixed(0)} {f.unit}</text></g>)}
+            {tk.map((v) => {
+              const rPx = (v / ext) * (half - 14);
+              const labelY = Math.max(12, half - rPx - 2);
+              return (
+                <g key={v}>
+                  <circle cx={half} cy={half} r={rPx} fill="none" stroke={C.line} />
+                  <text
+                    x={half - 6}
+                    textAnchor="end"
+                    y={labelY}
+                    paintOrder="stroke"
+                    stroke={C.panel}
+                    strokeWidth={3}
+                    strokeLinejoin="round"
+                    style={axisText}
+                  >
+                    {(v * f.value).toFixed(0)} {f.unit}
+                  </text>
+                </g>
+              );
+            })}
             <line x1={half} x2={half} y1={8} y2={S - 8} stroke={C.line} /><line x1={8} x2={S - 8} y1={half} y2={half} stroke={C.line} />
-            <text x={half + 4} y={16} style={axisText}>N</text>
+            <text x={half + 4} y={14} paintOrder="stroke" stroke={C.panel} strokeWidth={3} strokeLinejoin="round" style={axisText}>N</text>
             {rings.map((r, i) => { const [cx, cy] = P(mean.x, mean.y); return <circle key={r.label} cx={cx} cy={cy} r={(r.r / ext) * (half - 14)} fill="none" stroke={[C.s1, C.s2, C.s3][i]} strokeWidth={1.5} strokeDasharray={i === 2 ? '4 3' : undefined} />; })}
             {boundaryM !== undefined && <circle data-waiver-boundary cx={half} cy={half} r={(boundaryM / ext) * (half - 14)} fill="none" stroke={C.bad} strokeWidth={1.5} strokeDasharray="6 3" />}
             {landings.map((p, i) => { const [x, y] = P(p.x, p.y); return <circle key={i} cx={x} cy={y} r={hover === i ? 4 : 2.5} fill={C.fg} fillOpacity={0.55} stroke={C.panel} strokeWidth={1} onPointerEnter={() => setHover(i)} onPointerLeave={() => setHover(null)} />; })}
@@ -293,10 +317,10 @@ export function LandingScatter({ landings, mean, rings, boundaryM }: { landings:
           {hover !== null && (() => { const [x, y] = P(landings[hover].x, landings[hover].y); return <div className="pointer-events-none absolute rounded px-2 py-1 font-geist-mono text-[11px]" style={{ left: x + 8, top: y - 30, background: C.raised, border: `1px solid ${C.lineStrong}` }}>{(landings[hover].x * f.value).toFixed(0)} E, {(landings[hover].y * f.value).toFixed(0)} N {f.unit}</div>; })()}
         </div>
       </div>
-      <div className="mt-1 flex w-full justify-center gap-4 text-[11px]" style={{ color: C.muted }}>
-        {rings.map((r, i) => <span key={r.label} className="inline-flex items-center gap-1.5"><svg width="14" height="6" aria-hidden><line x1="0" y1="3" x2="14" y2="3" stroke={[C.s1, C.s2, C.s3][i]} strokeWidth="1.5" strokeDasharray={i === 2 ? '4 3' : undefined} /></svg>{r.label} of samples within {(r.r * f.value).toFixed(0)} {f.unit}</span>)}
-        <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rotate-45" style={{ background: C.accent }} />Pad</span>
-        {boundaryM !== undefined && <span className="inline-flex items-center gap-1.5"><svg width="14" height="6" aria-hidden><line x1="0" y1="3" x2="14" y2="3" stroke={C.bad} strokeWidth="1.5" strokeDasharray="6 3" /></svg>Boundary {(boundaryM * f.value).toFixed(0)} {f.unit}</span>}
+      <div className="mt-1 flex w-full flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[10.5px] leading-tight" style={{ color: C.muted }}>
+        {rings.map((r, i) => <span key={r.label} className="inline-flex items-center gap-1 whitespace-nowrap"><svg width="12" height="6" aria-hidden><line x1="0" y1="3" x2="12" y2="3" stroke={[C.s1, C.s2, C.s3][i]} strokeWidth="1.5" strokeDasharray={i === 2 ? '4 3' : undefined} /></svg>{r.label} of samples within {(r.r * f.value).toFixed(0)} {f.unit}</span>)}
+        <span className="inline-flex items-center gap-1 whitespace-nowrap"><span className="h-2 w-2 rotate-45" style={{ background: C.accent }} />Pad</span>
+        {boundaryM !== undefined && <span className="inline-flex items-center gap-1 whitespace-nowrap"><svg width="12" height="6" aria-hidden><line x1="0" y1="3" x2="12" y2="3" stroke={C.bad} strokeWidth="1.5" strokeDasharray="6 3" /></svg>Boundary {(boundaryM * f.value).toFixed(0)} {f.unit}</span>}
       </div>
     </div>
   );

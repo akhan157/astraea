@@ -33,7 +33,7 @@ function sampleFlightRun(): FlightRun {
 }
 
 describe('Native 2-stage authoring, canards, and multi-stage Flight UI', () => {
-  it('keeps single-stage Inspector clean and exposes 2-stage staging controls once a booster is added', () => {
+  it('keeps single-stage Inspector clean and exposes 2-stage staging controls once a booster is added', async () => {
     const { rerender } = render(<PartInspector />);
     expect(screen.queryByText('Two-stage staging')).toBeNull();
 
@@ -55,6 +55,34 @@ describe('Native 2-stage authoring, canards, and multi-stage Flight UI', () => {
     // Disable max ignition tilt lockout
     fireEvent.click(screen.getByRole('button', { name: /Clear max ignition tilt lockout/i }));
     expect(useProjectStore.getState().project.vehicle.staging?.stages[0].maxIgnitionTiltDeg).toBeUndefined();
+
+    // Booster recovery control: defaults to Ballistic, 1-click Add booster parachute & Switch to ballistic
+    expect(screen.getByText(/Ballistic \(no S1 parachute\)/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Add booster parachute/i }));
+    const afterAddChute = useProjectStore.getState().project.vehicle;
+    const s1Ids = new Set(afterAddChute.staging!.stages[1].componentIds);
+    const s1Chutes = afterAddChute.components.filter((c) => c.type === 'parachute' && s1Ids.has(c.id));
+    expect(s1Chutes).toHaveLength(1);
+    rerender(<PartInspector />);
+    // Booster parachute resolves cleanly in S1 scope without false "Not opened in flights" warning.
+    expect(screen.getByText('Booster (S1)')).toBeTruthy();
+    expect(screen.getByText('Opens at booster apogee.')).toBeTruthy();
+
+    // Preflight accepts a Main role on both S2 and S1 without false clash.
+    const { preflight } = await import('../../application/caseResolver');
+    const storeState = useProjectStore.getState();
+    const withBothMain = structuredClone(storeState.project);
+    for (const comp of withBothMain.vehicle.components) {
+      if (comp.type === 'parachute' && (comp.id === s1Chutes[0]!.id || comp.name.toLowerCase().includes('main'))) {
+        comp.deployRole = 'main';
+      }
+    }
+    const pf = preflight({ vehicle: withBothMain.vehicle, motorId: withBothMain.workspace.motorId, options: withBothMain.workspace.launch }, {});
+    expect(pf.issues.filter((i) => i.code === 'parachute-roles')).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: /Switch to ballistic/i }));
+    const afterBallistic = useProjectStore.getState().project.vehicle;
+    expect(afterBallistic.components.filter((c) => c.id === s1Chutes[0]!.id)).toHaveLength(0);
 
     // Remove booster stage restores clean single-stage state
     fireEvent.click(screen.getByRole('button', { name: /Remove booster stage/i }));

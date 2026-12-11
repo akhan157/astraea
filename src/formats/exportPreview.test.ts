@@ -1,11 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import {
+  describeOrkPreview,
+  describeBlueprintPreview,
   describeRktPreview,
   describeEngPreview,
   describeRsePreview,
   describeKmlPreview,
   describeStepPreview,
   describeStlPreview,
+  isInformationalExportNote,
   buildKmlInputs,
   type KmlRunSnapshot,
 } from './exportPreview';
@@ -338,4 +341,95 @@ it('RockSim preview states the mass-preservation subset precisely', () => {
   expect(omissions).toMatch(/Material-derived masses are recomputed/);
   expect(omissions).toMatch(/mass-object and parachute masses are carried/);
   expect(omissions).toMatch(/overrides are refused/);
+});
+
+describe('describeOrkPreview', () => {
+  it('clears the single-stage Estes Alpha preset', () => {
+    const preview = describeOrkPreview(PRESET_ESTES_ALPHA);
+    expect(preview.canExport).toBe(true);
+    expect(preview.refused).toEqual([]);
+    expect(preview.filename).toBe('estes-alpha-iii-replica.ork');
+  });
+
+  it('refuses multiple fin sets (e.g. canards or 2-stage fins)', () => {
+    const fin = PRESET_ESTES_ALPHA.components.find((c) => c.type === 'trapezoidfinset')!;
+    const vehicle: RocketVehicle = {
+      ...PRESET_ESTES_ALPHA,
+      components: [...PRESET_ESTES_ALPHA.components, { ...fin, id: 'canards', name: 'Forward Canards' }],
+    };
+    const preview = describeOrkPreview(vehicle);
+    expect(preview.canExport).toBe(false);
+    expect(preview.refused[0]).toMatch(/refuses multiple fin sets/);
+  });
+
+  it('refuses a fin set placed before a later body tube', () => {
+    const [nose, tube, fin] = PRESET_ESTES_ALPHA.components;
+    const vehicle: RocketVehicle = {
+      ...PRESET_ESTES_ALPHA,
+      components: [nose, tube, fin, { ...tube, id: 'aft-tube', name: 'Aft Tube' }],
+    };
+    const preview = describeOrkPreview(vehicle);
+    expect(preview.canExport).toBe(false);
+    expect(preview.refused[0]).toMatch(/after the last body tube/);
+  });
+
+  it('refuses partial or multiple measured mass overrides', () => {
+    const vehicle: RocketVehicle = {
+      ...PRESET_ESTES_ALPHA,
+      measuredMass: [{ name: 'Nose group', componentIds: [PRESET_ESTES_ALPHA.components[0].id], massKg: 0.05, source: 'measured' }],
+    };
+    const preview = describeOrkPreview(vehicle);
+    expect(preview.canExport).toBe(false);
+    expect(preview.refused[0]).toMatch(/whole-vehicle measured mass\/CG override/);
+  });
+
+  it('discloses multi-stage flattening and secant ogive caveats', () => {
+    const vehicle: RocketVehicle = {
+      ...PRESET_ESTES_ALPHA,
+      components: PRESET_ESTES_ALPHA.components.map((c) =>
+        c.type === 'nosecone' ? { ...c, shape: 'secantogive' as const, ogiveRadiusRatio: 1.5 } : c,
+      ),
+      staging: {
+        stages: [
+          { name: 'Sustainer', componentIds: [PRESET_ESTES_ALPHA.components[0].id], ignitionDelayS: 1, separationDelayS: 0 },
+          { name: 'Booster', componentIds: PRESET_ESTES_ALPHA.components.slice(1).map((c) => c.id), ignitionDelayS: 0, separationDelayS: 0.5 },
+        ],
+      },
+    };
+    const preview = describeOrkPreview(vehicle);
+    expect(preview.canExport).toBe(true);
+    expect(preview.omissions.join('\n')).toMatch(/flattened into a single Sustainer Stage/);
+    expect(preview.omissions.join('\n')).toMatch(/secant ogive/);
+  });
+});
+
+describe('describeBlueprintPreview and informational note classification', () => {
+  it('discloses schematic nosecone and curved transition notes in SVG and STEP previews', () => {
+    const vehicle: RocketVehicle = {
+      ...PRESET_ESTES_ALPHA,
+      components: [
+        ...PRESET_ESTES_ALPHA.components.slice(0, 2),
+        {
+          id: 'boattail', name: 'Curved Boattail', type: 'transition', length: 0.04,
+          foreDiameter: 0.0248, aftDiameter: 0.019, wallThickness: 0.001, isHollow: true,
+          shape: 'ogive', materialId: 'cardboard',
+        },
+      ],
+    };
+    const svg = describeBlueprintPreview(vehicle, 'svg');
+    expect(svg.canExport).toBe(true);
+    expect(svg.omissions.join('\n')).toMatch(/Schematic nosecone/);
+    expect(svg.omissions.join('\n')).toMatch(/curved transition/i);
+    const step = describeStepPreview(vehicle);
+    expect(step.canExport).toBe(true);
+    expect(step.omissions.join('\n')).toMatch(/Curved transition tessellated as straight conical frustum/);
+  });
+
+  it('distinguishes informational SI-metre notes from lossy warnings', () => {
+    const step = describeStepPreview(PRESET_ESTES_ALPHA);
+    const infoNotes = step.omissions.filter(isInformationalExportNote);
+    const lossyNotes = step.omissions.filter((n) => !isInformationalExportNote(n));
+    expect(infoNotes.some((n) => n.includes('SI metre LENGTH_UNIT'))).toBe(true);
+    expect(lossyNotes.some((n) => n.includes('Outer mold line only'))).toBe(true);
+  });
 });

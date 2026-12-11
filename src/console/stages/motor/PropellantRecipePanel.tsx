@@ -72,6 +72,26 @@ export function PropellantRecipePanel({ offline }: { offline: boolean }) {
 
   const total = lines.reduce((sum, l) => sum + l.mass, 0);
 
+  const loadExampleApcp = (): void => {
+    const standard: RecipeLine[] = [
+      { id: 'ammonium_perchlorate', mass: 68 },
+      { id: 'aluminum', mass: 18 },
+      { id: 'htpb', mass: 14 },
+    ];
+    if (byId.has('ammonium_perchlorate') && byId.has('aluminum') && byId.has('htpb')) {
+      setLines(standard);
+    } else if (library && library.length > 0) {
+      const matched = standard.filter((l) => byId.has(l.id));
+      if (matched.length > 0) {
+        setLines(matched);
+      } else {
+        setLines(library.slice(0, 2).map((ing, idx) => ({ id: ing.id, mass: idx === 0 ? 75 : 25 })));
+      }
+    }
+    setPcBar('68');
+    setPerf({ kind: 'idle' });
+  };
+
   return (
     <div className="flex flex-col gap-3 p-3">
       <div className="flex flex-wrap items-end gap-3">
@@ -80,6 +100,7 @@ export function PropellantRecipePanel({ offline }: { offline: boolean }) {
           <SelectField value={pick} options={[{ value: '', label: 'Choose an ingredient…' }, ...options]} width={240} onChange={setPick} />
         </label>
         <Button small disabled={pick === ''} onClick={() => { setLines((prev) => [...prev, { id: pick, mass: 10 }]); setPick(''); }}>Add line</Button>
+        <Button small disabled={library === null} onClick={loadExampleApcp}>Load example (APCP)</Button>
         <label className="flex flex-col gap-1 text-[11px]" style={{ color: C.muted }}>
           Chamber pressure (bar)
           <input aria-label="Recipe chamber pressure (bar)" value={pcBar} onChange={(e) => setPcBar(e.target.value)} className={FIELD} style={FIELD_STYLE} />

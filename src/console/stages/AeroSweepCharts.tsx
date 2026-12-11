@@ -13,9 +13,10 @@ import { C } from '../kit/theme';
 import { show } from '../kit/units';
 import type { AeroSweepPoint } from './aeroSweep';
 
-const PAD = { l: 48, r: 14, t: 20, b: 24 };
-const CHART_H = 152;
+const PAD = { l: 48, r: 14, t: 28, b: 24 };
+const CHART_H = 160;
 const DEFAULT_W = 460;
+const EMPIRICAL_SCOPE_MACH = 3.11;
 const axisText = { fontSize: 10, fontFamily: "'Geist Mono', ui-monospace, Menlo, monospace", fill: C.dim } as const;
 
 function niceTicks(min: number, max: number, count = 4): number[] {
@@ -130,6 +131,9 @@ export function AeroSweepCharts({
   const cpPath = polylinePath(xs, geom.cpVals.map((v) => Ycp(v)));
   const hasSonic = geom.mMin < 1 && geom.mMax > 1;
   const sonicX = X(1);
+  const hasEmpiricalBound = geom.mMin < EMPIRICAL_SCOPE_MACH && geom.mMax > EMPIRICAL_SCOPE_MACH;
+  const empiricalX = X(EMPIRICAL_SCOPE_MACH);
+  const extrapWidth = Math.max(0, paneW - PAD.r - empiricalX);
 
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -183,6 +187,15 @@ export function AeroSweepCharts({
             <text x={PAD.l} y={12} style={{ fontSize: 11, fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif", fill: C.muted }}>
               CD(Mach)
             </text>
+            {hasEmpiricalBound && (
+              <g data-extrapolated-band="true">
+                <rect x={empiricalX} y={PAD.t} width={extrapWidth} height={innerH} fill={C.changed} fillOpacity={0.07} />
+                <line x1={empiricalX} x2={empiricalX} y1={PAD.t} y2={CHART_H - PAD.b} stroke={C.changed} strokeOpacity={0.75} strokeDasharray="3 3" />
+                <text x={empiricalX + 3} y={PAD.t - 5} style={{ ...axisText, fill: C.changed }}>
+                  {extrapWidth >= 132 ? 'M 3.11 · extrapolated' : 'M 3.11'}
+                </text>
+              </g>
+            )}
             {geom.cdTicks.map((v) => (
               <g key={v}>
                 <line x1={PAD.l} x2={paneW - PAD.r} y1={Ycd(v)} y2={Ycd(v)} stroke={C.line} />
@@ -192,7 +205,7 @@ export function AeroSweepCharts({
             {hasSonic && (
               <g>
                 <line x1={sonicX} x2={sonicX} y1={PAD.t} y2={CHART_H - PAD.b} stroke={C.lineStrong} strokeDasharray="3 3" />
-                <text x={sonicX + 3} y={PAD.t + 9} style={axisText}>M 1</text>
+                <text x={sonicX} y={PAD.t - 5} textAnchor="middle" style={axisText}>M 1</text>
               </g>
             )}
             {geom.xTicks.map((m) => (
@@ -226,6 +239,15 @@ export function AeroSweepCharts({
               <text x={PAD.l} y={12} style={{ fontSize: 11, fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif", fill: C.muted }}>
                 CP(Mach) <tspan style={axisText} dx={4}>{geom.lenUnit} from nose</tspan>
               </text>
+              {hasEmpiricalBound && (
+                <g data-extrapolated-band="true">
+                  <rect x={empiricalX} y={PAD.t} width={extrapWidth} height={innerH} fill={C.changed} fillOpacity={0.07} />
+                  <line x1={empiricalX} x2={empiricalX} y1={PAD.t} y2={CHART_H - PAD.b} stroke={C.changed} strokeOpacity={0.75} strokeDasharray="3 3" />
+                  <text x={empiricalX + 3} y={PAD.t - 5} style={{ ...axisText, fill: C.changed }}>
+                    {extrapWidth >= 132 ? 'M 3.11 · extrapolated' : 'M 3.11'}
+                  </text>
+                </g>
+              )}
               {geom.cpTicks.map((v) => (
                 <g key={v}>
                   <line x1={PAD.l} x2={paneW - PAD.r} y1={Ycp(v)} y2={Ycp(v)} stroke={C.line} />
@@ -237,7 +259,7 @@ export function AeroSweepCharts({
               {hasSonic && (
                 <g>
                   <line x1={sonicX} x2={sonicX} y1={PAD.t} y2={CHART_H - PAD.b} stroke={C.lineStrong} strokeDasharray="3 3" />
-                  <text x={sonicX + 3} y={PAD.t + 9} style={axisText}>M 1</text>
+                  <text x={sonicX} y={PAD.t - 5} textAnchor="middle" style={axisText}>M 1</text>
                 </g>
               )}
               {geom.xTicks.map((m) => (
@@ -254,11 +276,15 @@ export function AeroSweepCharts({
               )}
             </svg>
           ) : (
-            <div className="flex h-[152px] items-center justify-center px-3 text-center text-[11.5px]" style={{ color: C.dim }}>
+            <div className="flex h-[160px] items-center justify-center px-3 text-center text-[11.5px]" style={{ color: C.dim }}>
               CP(Mach) plot unavailable for this geometry.
             </div>
           )}
         </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]" style={{ color: C.dim }} data-atmosphere-note="true">
+        <span>US76 atmosphere (0–86 km)</span>
+        {hasEmpiricalBound && <span>Empirical validation corpus ends at Mach 3.11; shaded region (&gt; M 3.11) is extrapolated.</span>}
       </div>
     </div>
   );

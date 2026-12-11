@@ -23,7 +23,8 @@ import { designOf } from '../design';
 import { sixDofOptions } from '../data/adapter';
 import { physicsOptionsOf } from '../../application/caseResolver';
 import { AERO_MODEL_VERSION, type AeroModelSelection } from '../../application/aeroModel';
-import { builtUpDragWasRefused } from './builtUpDrag';
+import { builtUpDragStatus, builtUpDragWasRefused, parseStagedAxialDrag } from './builtUpDrag';
+import { flightAeroConfidence } from './adapter';
 import type { RocketVehicle } from '../../core/types';
 import type { SixDofSimulationResult } from '../../sim/sixDofSimulator';
 
@@ -139,5 +140,42 @@ describe('built-up flight drag through the real engine', () => {
     // A refused shape is bit-identical to its own flight without the opt-in.
     expect(requested.apogeeAltitude).toBe(legacy.apogeeAltitude);
     expect(requested.maxMach).toBe(legacy.maxMach);
+  });
+});
+
+describe('staged built-up drag provenance parsing', () => {
+  it('recognizes pipe-delimited per-stage calibrated built-up drag as used and modeled', () => {
+    const manifest = {
+      axialDrag:
+        'stage 1: calibrated build-up axial drag (RANS-calibrated transonic/boattail) | stage 2: calibrated build-up axial drag (RANS-calibrated transonic/boattail)',
+    };
+    expect(builtUpDragStatus(manifest)).toBe('used');
+    expect(builtUpDragWasRefused({ flightDragSource: 'calibrated' }, manifest)).toBe(false);
+    const clauses = parseStagedAxialDrag(manifest.axialDrag);
+    expect(clauses).toHaveLength(2);
+    expect(clauses?.[0]).toMatchObject({ stage: 'Stage 1', status: 'used' });
+    expect(clauses?.[1]).toMatchObject({ stage: 'Stage 2', status: 'used' });
+
+    const { vehicle } = template('nasaStudent', 'default');
+    const conf = flightAeroConfidence(vehicle, undefined, undefined, manifest);
+    expect(conf.confidence).toBe('modeled');
+  });
+
+  it('handles capitalized Stage prefixes, partial refusals, and fails closed on unknown clauses', () => {
+    const mixed = {
+      axialDrag:
+        'Stage 1: calibrated build-up axial drag | Stage 2: legacy 25-station Mach drag tables; legacy drag used (refused: multiple fin sets)',
+    };
+    expect(builtUpDragStatus(mixed)).toBe('refused');
+    expect(builtUpDragWasRefused({ flightDragSource: 'calibrated' }, mixed)).toBe(true);
+
+    const unknownClause = {
+      axialDrag: 'stage 1: calibrated build-up axial drag | stage 2: unrecognized drag source',
+    };
+    expect(builtUpDragStatus(unknownClause)).toBe('unknown');
+
+    const malformed = { axialDrag: 'not a stage clause | calibrated build-up axial drag' };
+    expect(builtUpDragStatus(malformed)).toBe('unknown');
+    expect(parseStagedAxialDrag(malformed.axialDrag)).toBeNull();
   });
 });

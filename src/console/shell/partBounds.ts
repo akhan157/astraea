@@ -87,7 +87,8 @@ export function tubeChildEnds(components: readonly RocketComponent[], tubeIndex:
       && component.type !== 'ellipticalfinset'
       && component.type !== 'freeformfinset'
       && component.type !== 'masscomponent'
-      && component.type !== 'parachute') continue;
+      && component.type !== 'parachute'
+      && component.type !== 'internal') continue;
     if (parentTubeOf(components, i)?.id !== tube.id) continue;
     ends.push({ component, end: component.axialOffset + childAxialExtent(component) });
   }
@@ -100,6 +101,17 @@ function isFinSet(component: RocketComponent): component is FinSetComponent {
   return component.type === 'trapezoidfinset'
     || component.type === 'ellipticalfinset'
     || component.type === 'freeformfinset';
+}
+
+/**
+ * True when a fin set sits in the aft half of its parent tube and should slide
+ * with the tube's aft end during length edits. Forward-mounted fin sets (such
+ * as Forward Canards, where `axialOffset + rootChord / 2 < tubeLength / 2`)
+ * stay front-anchored so lengthening a tube never drags canards aft.
+ */
+export function isAftAnchoredFin(fin: FinSetComponent, tubeLength: number): boolean {
+  const rootChord = childAxialExtent(fin);
+  return fin.axialOffset + rootChord / 2 >= tubeLength / 2;
 }
 
 /** Fin sets whose parent is the tube at `tubeIndex`, in component order. */
@@ -117,29 +129,33 @@ function tubeFinSets(components: readonly RocketComponent[], tubeIndex: number):
 export interface TubeAnchor {
   /** Tube length at gesture start, metres. */
   length: number;
-  /** Fin offsets at gesture start, so every step shifts from the same base. */
+  /** Aft-anchored fin offsets at gesture start, so every step shifts from the same base. */
   fins: Array<{ id: string; axialOffset: number }>;
 }
 
 /**
  * Snapshot of what a tube-length gesture preserves: the length the drag
- * started from and the axial offset of every fin set attached to the tube.
+ * started from and the axial offset of every aft-anchored fin set attached to
+ * the tube. Forward-mounted fin sets (e.g. Forward Canards) stay front-anchored.
  */
 export function captureTubeAnchor(components: readonly RocketComponent[], tubeIndex: number): TubeAnchor | null {
   const tube = components[tubeIndex];
   if (tube === undefined || tube.type !== 'bodytube') return null;
   return {
     length: tube.length,
-    fins: tubeFinSets(components, tubeIndex).map((fin) => ({ id: fin.id, axialOffset: fin.axialOffset })),
+    fins: tubeFinSets(components, tubeIndex)
+      .filter((fin) => isAftAnchoredFin(fin, tube.length))
+      .map((fin) => ({ id: fin.id, axialOffset: fin.axialOffset })),
   };
 }
 
 /**
  * Smallest length that keeps the tube's children valid after the anchored
- * edit. Front-anchored children (mass, parachute) stay put, so their end is the
- * floor. Fin sets slide with the aft end, so their floor is the length at which
- * the leading edge reaches the tube front: `length - axialOffset`, which equals
- * root chord plus the fin's current aft margin.
+ * edit. Front-anchored children (mass, parachute, internal, and forward-half
+ * fins like canards) stay put, so their end is the floor. Aft-half fin sets
+ * slide with the aft end, so their floor is the length at which the leading
+ * edge reaches the tube front: `length - axialOffset`, which equals root chord
+ * plus the fin's current aft margin.
  */
 export function tubeLengthFloor(components: readonly RocketComponent[], tubeIndex: number): number {
   const tube = components[tubeIndex];
@@ -147,9 +163,9 @@ export function tubeLengthFloor(components: readonly RocketComponent[], tubeInde
   let floor = 0;
   for (let i = 0; i < components.length; i += 1) {
     const component = components[i];
-    if (!isFinSet(component) && component.type !== 'masscomponent' && component.type !== 'parachute') continue;
+    if (!isFinSet(component) && component.type !== 'masscomponent' && component.type !== 'parachute' && component.type !== 'internal') continue;
     if (parentTubeOf(components, i)?.id !== tube.id) continue;
-    const term = isFinSet(component)
+    const term = isFinSet(component) && isAftAnchoredFin(component, tube.length)
       ? tube.length - component.axialOffset
       : component.axialOffset + childAxialExtent(component);
     if (term > floor) floor = term;

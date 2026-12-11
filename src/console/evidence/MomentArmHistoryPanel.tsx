@@ -5,7 +5,7 @@ import { C } from '../kit/theme';
 import { Range } from '../kit/Controls';
 import { Disclosure } from '../kit/Disclosure';
 import { show } from '../kit/units';
-import { useSessionStore } from '../../state/session';
+import { useSessionStore, type Units } from '../../state/session';
 
 const display = (v: number) => v.toPrecision(8);
 /** Raw retained data only. No live geometry, coefficient API, or result rerun. */
@@ -45,8 +45,8 @@ export function MomentArmHistoryPanel({ history, engineIdentity, inputKey, stale
     <p>Modeled, not measured. These are the flight model’s recorded states with motor depletion, not geometry-only stability. No dynamic-stability, continuous-minimum or competition assessment.</p>
     <p data-history-sampling>{history.sampleCount} raw committed-macro samples · {display(history.timeRangeS[0])}–{display(history.timeRangeS[1])} s · maximum observed gap {display(history.maxGapS)} s.</p>
     <p>Declared motor burn time: {display(history.burnoutTimeS)} s; last sample is {display(history.lastSampleToBurnoutS)} s before that time. {history.exactBurnoutSampleExists ? 'An exact timestamp sample exists; this is not an independently observed burnout.' : 'No exact burnout sample. The nearest sample is not relabeled as burnout.'}</p>
-    <HistoryPlot history={history} quantity="station" selected={point} />
-    <HistoryPlot history={history} quantity="arm" selected={point} />
+    <HistoryPlot history={history} quantity="station" selected={point} units={units} />
+    <HistoryPlot history={history} quantity="arm" selected={point} units={units} />
     <p style={{color:C.dim}}>Lines only connect recorded samples as visual guides; no interior states are evaluated. Airframe CP and arm paths break where a live canopy makes them not applicable.</p>
     <label className="flex items-center gap-2">Recorded point {Math.min(index,history.points.length-1)+1} of {history.points.length}
       <Range ariaLabel="Recorded history point" min={0} max={history.points.length-1} step={1} value={Math.min(index,history.points.length-1)}
@@ -70,29 +70,35 @@ export function MomentArmHistoryPanel({ history, engineIdentity, inputKey, stale
   </section>;
 }
 
-function HistoryPlot({history,quantity,selected}:{history:MomentArmHistory;quantity:'station'|'arm';selected:MomentArmPoint}) {
+function HistoryPlot({history,quantity,selected,units}:{history:MomentArmHistory;quantity:'station'|'arm';selected:MomentArmPoint;units:Units}) {
   const width=720, height=142, left=62, right=18, top=18, bottom=26;
+  const stationScale = units === 'imperial' ? show(1, 'len', 'imperial') : { value: 1, unit: 'm' };
   const channels: {name:string; color:string; value:(p:MomentArmPoint)=>number|null}[] = quantity==='station'
-    ? [{name:'CG',color:C.s1,value:p=>p.cgFromNoseM},{name:'Normal CP',color:C.s2,value:p=>p.normal?.cpFromNoseM??null}]
+    ? [
+        {name:'CG',color:C.s1,value:p=>p.cgFromNoseM * stationScale.value},
+        {name:'Normal CP',color:C.s2,value:p=>p.normal ? p.normal.cpFromNoseM * stationScale.value : null},
+      ]
     : [{name:'Normal arm',color:C.s3,value:p=>p.normal?.armCalibers??null}];
   const values=channels.flatMap(c=>history.points.flatMap(p=>{const v=c.value(p);return v===null?[]:[v];}));
   if (values.length === 0) return <p>Normal arm N/A — live canopy; no airframe values to plot.</p>;
   const lo=Math.min(0,...values), hi=Math.max(0,...values);
   const span=hi-lo||1;
-  const x=(t:number)=>left+t/history.burnoutTimeS*(width-left-right);
+  const tMax = Math.max(history.burnoutTimeS, history.timeRangeS[1], 1e-6);
+  const x=(t:number)=>left+t/tMax*(width-left-right);
   const y=(v:number)=>top+(hi-v)/span*(height-top-bottom);
   const path=(value:(p:MomentArmPoint)=>number|null)=>{
     let connected=false;
     return history.points.map(p=>{const v=value(p);if(v===null){connected=false;return '';}
       const segment=`${connected?'L':'M'}${x(p.timeS)},${y(v)}`;connected=true;return segment;}).join(' ');
   };
-  const unit=quantity==='station'?'m aft of nose':'cal';
-  return <svg role="img" aria-label={quantity==='station'?'Recorded CG and normal CP stations (meters)':'Recorded normal moment arm (calibers)'} viewBox={`0 0 ${width} ${height}`} className="w-full min-w-64">
+  const unit=quantity==='station'?`${stationScale.unit} aft of nose`:'cal';
+  const stationUnitLabel = units === 'imperial' ? 'inches' : 'meters';
+  return <svg role="img" aria-label={quantity==='station'?`Recorded CG and normal CP stations (${stationUnitLabel})`:'Recorded normal moment arm (calibers)'} viewBox={`0 0 ${width} ${height}`} className="w-full min-w-64">
     <path d={`M${left},${top}V${height-bottom}H${width-right}`} fill="none" stroke={C.line} />
     {[lo,hi].map((v,i)=><text key={i} x={left-5} y={y(v)+3} textAnchor="end" fill={C.dim} fontSize={9}>{v.toPrecision(3)}</text>)}
     <text x={left} y={12} fill={C.muted} fontSize={9}>{unit}</text>
     <text x={left} y={height-8} fill={C.dim} fontSize={9}>0 s</text>
-    <text x={width-right} y={height-8} textAnchor="end" fill={C.dim} fontSize={9}>{display(history.burnoutTimeS)} s declared motor burn time</text>
+    <text x={width-right} y={height-8} textAnchor="end" fill={C.dim} fontSize={9}>{display(tMax)} s{tMax > history.burnoutTimeS ? ` (burnout ${display(history.burnoutTimeS)} s)` : ' declared motor burn time'}</text>
     {channels.map((c,i)=><g key={c.name}><path d={path(c.value)} fill="none" stroke={c.color} strokeWidth={1.5} />
       {c.value(selected)!==null && <circle cx={x(selected.timeS)} cy={y(c.value(selected)!)} r={3} fill={c.color} />}
       <text x={left+90+i*110} y={12} fill={c.color} fontSize={10}>{c.name}</text></g>)}

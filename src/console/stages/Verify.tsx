@@ -2,9 +2,10 @@ import { useId } from 'react';
 import { ArrowRight, ChevronRight, FlaskConical, Play } from 'lucide-react';
 import { runName, useWS, type StageId } from '../store';
 import { useSessionStore } from '../../state/session';
-import { useFreshness } from '../hooks';
+import { useFreshness, useUnits } from '../hooks';
 import type { Gate } from '../data/contract';
 import { C } from '../kit/theme';
+import { show } from '../kit/units';
 import { ResultValue } from '../kit/Value';
 import { Button, InspectorSection } from '../kit/Fields';
 import { GateRow, GateStatusText, GateSummary, gateCountsText } from '../kit/Status';
@@ -14,7 +15,7 @@ import { shortcutLabel } from '../../lib/platform';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { Note } from '../evidence/studioKit';
 import { useGates } from '../gates';
-import { RulesetPanel } from './RulesetPanel';
+import { EMPIRICAL_MACH_LIMIT, RulesetPanel, RulesetSummaryPill, transonicModelLabel, useVerificationData } from './RulesetPanel';
 
 export { useGates } from '../gates';
 
@@ -24,6 +25,8 @@ export function VerifyStage() {
   const s = useWS();
   const gates = useGates();
   const fresh = useFreshness('verify');
+  const units = useUnits();
+  const verification = useVerificationData();
   const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
   const sel = s.selectedGate;
   const setSel = (id: string) => s.set({ selectedGate: id });
@@ -31,9 +34,19 @@ export function VerifyStage() {
   const setValidationOpen = useSessionStore((state) => state.setValidationOpen);
   const validationId = useId();
   const hasRun = s.committed?.run !== undefined;
+  const activeRun = verification.run;
+  const maxMach = activeRun?.summary.maxMach.value;
+  const aboveMachScope = maxMach !== undefined && Number.isFinite(maxMach) && maxMach > EMPIRICAL_MACH_LIMIT;
+  const booster = activeRun?.boosterTrajectory;
+  const headerRight = (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      {!candidateSelected && <RulesetSummaryPill ruleset={verification.ruleset} checks={verification.checks} />}
+      {gates.length > 0 && <GateSummary gates={gates} />}
+    </span>
+  );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <StageHeader stage="verify" title="Verify" sub="Checks the design against a competition or certification ruleset and generic safety screens." right={gates.length > 0 ? <GateSummary gates={gates} /> : undefined} />
+      <StageHeader stage="verify" title="Verify" sub="Checks the design against a competition or certification ruleset and generic safety screens." right={!candidateSelected || gates.length > 0 ? headerRight : undefined} />
       <div className="min-h-0 flex-1 space-y-5 overflow-auto p-4 thin-scroll">
         {candidateSelected && <Note tone="warn" role="status"><strong>Checks not evaluated.</strong> The experimental candidate report has no pass/fail checks. Candidate computational/support statuses and observed-prefix readouts are in Flight.</Note>}
         {!candidateSelected && gates.length > 0 && <p className="sr-only" role="status">{gateCountsText(gates)}</p>}
@@ -42,6 +55,61 @@ export function VerifyStage() {
           <div className="flex flex-wrap items-center gap-3 rounded-md px-3 py-2.5 text-[12.5px]" style={{ border: `1px solid ${C.line}`, background: C.panel }}>
             <span style={{ color: C.muted }}>Flight checks (rail exit, flutter, landing speed, run validity) need a simulation.</span>
             <Button small onClick={() => { void s.run(); }} disabled={s.running || !s.native}><Play size={11} /> {s.running ? 'Running…' : 'Run simulation'}</Button>
+          </div>
+        )}
+        {!candidateSelected && (
+          <div
+            data-run-provenance
+            className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md px-3 py-2 text-[11.5px]"
+            style={{ background: C.panel, border: `1px solid ${C.line}`, color: C.muted }}
+          >
+            <span className="text-[10px] font-medium tracking-[0.12em] uppercase" style={{ color: C.dim }}>Run provenance</span>
+            <span>Transonic / boattail: <strong className="font-medium" style={{ color: C.fg }}>{transonicModelLabel(s.design.vehicle)}</strong></span>
+            <span aria-hidden="true" style={{ color: C.lineStrong }}>·</span>
+            <span>US76 atmosphere (0–86 km)</span>
+            <span aria-hidden="true" style={{ color: C.lineStrong }}>·</span>
+            {aboveMachScope ? (
+              <span
+                data-empirical-mach-caution
+                className="inline-flex items-center rounded px-1.5 py-px font-geist-mono text-[11px] font-medium"
+                style={{ color: C.warn, border: `1px solid color-mix(in srgb, ${C.warn} 40%, transparent)`, background: `color-mix(in srgb, ${C.warn} 10%, transparent)` }}
+              >
+                Caution: peak M {maxMach.toFixed(2)} &gt; M {EMPIRICAL_MACH_LIMIT} empirical scope
+              </span>
+            ) : (
+              <span>Empirical scope: <span className="font-geist-mono" style={{ color: C.fg }}>M ≤ {EMPIRICAL_MACH_LIMIT}</span></span>
+            )}
+            {verification.isStaged && (
+              <>
+                <span aria-hidden="true" style={{ color: C.lineStrong }}>·</span>
+                <span data-staging-lockout style={{ color: activeRun?.ignitionLockedOut ? C.warn : C.muted }}>
+                  Ignition lockout:{' '}
+                  <strong className="font-medium" style={{ color: activeRun?.ignitionLockedOut ? C.warn : C.fg }}>
+                    {activeRun === undefined
+                      ? 'pending run'
+                      : activeRun.ignitionLockedOut
+                        ? `Locked out (${activeRun.ignitionTiltDeg?.toFixed(1) ?? '?'}°${activeRun.lockoutReason ? ` · ${activeRun.lockoutReason}` : ''})`
+                        : `Armed${activeRun.ignitionTiltDeg !== undefined ? ` (${activeRun.ignitionTiltDeg.toFixed(1)}°)` : ''}`}
+                  </strong>
+                </span>
+                {booster && (
+                  <>
+                    <span aria-hidden="true" style={{ color: C.lineStrong }}>·</span>
+                    <span data-booster-landing>
+                      Jettisoned booster landing:{' '}
+                      <strong className="font-geist-mono font-medium" style={{ color: C.fg }}>
+                        {show(booster.landingVelocity, 'speed', units, 1).text} {show(booster.landingVelocity, 'speed', units, 1).unit}
+                      </strong>
+                      {' · drift '}
+                      <strong className="font-geist-mono font-medium" style={{ color: C.fg }}>
+                        {show(booster.landingDistance, 'dist', units, 0).text} {show(booster.landingDistance, 'dist', units, 0).unit}
+                      </strong>
+                      {!booster.hasRecovery && <span style={{ color: C.warn }}> (ballistic)</span>}
+                    </span>
+                  </>
+                )}
+              </>
+            )}
           </div>
         )}
         {!candidateSelected && <RulesetPanel />}

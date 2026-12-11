@@ -26,7 +26,8 @@ import { RunSummaryStrip } from './RunSummary';
 import { stableStringify } from '../../application/caseResolver';
 import { RunReadiness } from '../shell/RunReadiness';
 import { DragCalibrationChip } from '../evidence/CalibrationChip';
-import { BUILT_UP_DRAG_REFUSED, axialDragText, builtUpDragWasRefused } from '../data/builtUpDrag';
+import { BUILT_UP_DRAG_REFUSED, axialDragText, builtUpDragWasRefused, parseStagedAxialDrag } from '../data/builtUpDrag';
+import { displayFlightEvents } from '../data/adapter';
 import { shortcutLabel } from '../../lib/platform';
 import { landingAvailability } from '../../application/flightLanding';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
@@ -105,6 +106,16 @@ const RESULT_LABEL: Record<string, string> = {
   drift: 'Drift', flightTime: 'Flight time', weathercockAngleDeg: 'Incidence at rail exit',
 };
 
+function runTransonicModel(run: FlightRun, vehicle?: Design['vehicle']): { isClassic: boolean; label: string; shortLabel: string } {
+  const manifestLine = run.manifest.transonicBoattailModel;
+  const isClassic = manifestLine !== undefined
+    ? manifestLine.includes('classic_oracle')
+    : vehicle?.transonicBoattailModel === 'classic_oracle';
+  return isClassic
+    ? { isClassic: true, label: 'Classic Rogers/RASAero parity', shortLabel: 'Classic parity' }
+    : { isClassic: false, label: 'Astraea 1.1 RANS-calibrated', shortLabel: 'RANS-calibrated' };
+}
+
 export function FlightStage() {
   const s = useWS();
   const [showPose, setShowPose] = useState(true);
@@ -169,6 +180,40 @@ export function FlightStage() {
         fill={<RunSummaryStrip run={run} stale={fresh.state === 'stale'} />}
         right={<ConfidenceSummary results={allResults} labels={resultLabels} />} />
       <FlightChrome compact={compactChrome} findings={false} />
+      {fresh.state === 'stale' && (
+        <div
+          role="status"
+          data-flight-stale-banner="true"
+          className="flex shrink-0 items-center justify-between gap-2 px-3 py-1 text-[11.5px]"
+          style={{
+            color: C.changed,
+            background: `color-mix(in srgb, ${C.changed} 9%, ${C.panel})`,
+            borderBottom: `1px solid color-mix(in srgb, ${C.changed} 32%, transparent)`,
+          }}
+        >
+          <span>
+            Showing the committed run. {fresh.reasons.length} input{fresh.reasons.length > 1 ? 's have' : ' has'} changed since; press {shortcutLabel('run')} to re-run.
+          </span>
+        </div>
+      )}
+      {run.ignitionLockedOut === true && (
+        <div
+          role="status"
+          data-ignition-lockout="true"
+          data-flight-lockout-banner="true"
+          className="flex shrink-0 items-center gap-2 px-3 py-1.5 text-[11.5px]"
+          style={{
+            background: 'rgba(239,68,68,0.12)',
+            borderBottom: '1px solid rgba(239,68,68,0.45)',
+            color: C.fg,
+          }}
+        >
+          <span className="font-semibold" style={{ color: C.bad }}>Ignition lockout</span>
+          <span className="min-w-0 truncate" style={{ color: C.fg }}>
+            {run.lockoutReason ?? 'Upper-stage ignition locked out by tilt limit.'}
+          </span>
+        </div>
+      )}
       <WithDock storageKey="flight" initial={flightDockDefault}
         hideMain={!showPose}
         tabBarRight={
@@ -188,11 +233,6 @@ export function FlightStage() {
         main={
           <div className="relative h-full" style={{ opacity: fresh.state === 'stale' ? 0.85 : 1 }}>
             <FlightPose run={run} />
-            {fresh.state === 'stale' && (
-              <div className="absolute top-2 left-1/2 -translate-x-1/2 rounded px-2.5 py-1 text-[11.5px]" style={{ color: C.changed, background: C.panel, border: `1px solid color-mix(in srgb, ${C.changed} 40%, transparent)` }}>
-                Showing the committed run. {fresh.reasons.length} input{fresh.reasons.length > 1 ? 's have' : ' has'} changed since; press {shortcutLabel('run')} to re-run.
-              </div>
-            )}
           </div>
         }
         tabs={[
@@ -209,12 +249,12 @@ export function FlightStage() {
 
 /** The engine's event record, in flight order. */
 function Events({ run }: { run: FlightRun }) {
-  const rows = run.events;
+  const rows = useMemo(() => displayFlightEvents(run.events), [run.events]);
   return (
     <div className="min-h-0">
       <PanelHeader title="Flight events" sub={`${rows.length} markers · max-Q is derived from recorded samples`} />
       <StagingNotices run={run} />
-      <DataTable rows={rows} rowKey={(e) => `${e.kind}-${e.t}`} dense
+      <DataTable rows={rows} rowKey={(e) => `${e.kind}-${e.t}-${e.label}`} dense
         columns={[
           { key: 't', label: 'Time', width: '90px', render: (e: FlightEvent) => <span className="font-geist-mono">{e.t.toFixed(2)} s</span> },
           { key: 'e', label: 'Event', width: 'minmax(120px,1fr)', render: (e) => e.label },
@@ -296,6 +336,7 @@ function AxialDragLine({ physics, manifest, value }: {
   manifest: Record<string, string>;
   value: string;
 }) {
+  const staged = parseStagedAxialDrag(value);
   return (
     <div className="px-3 py-2 text-[11px]" data-axial-drag="true">
       {builtUpDragWasRefused(physics, manifest) && (
@@ -303,15 +344,28 @@ function AxialDragLine({ physics, manifest, value }: {
           {BUILT_UP_DRAG_REFUSED}
         </p>
       )}
-      <p style={{ color: C.muted }}>
-        <span style={{ color: C.dim }}>Axial drag</span> {value}
-      </p>
+      {staged ? (
+        <div className="space-y-0.5" style={{ color: C.muted }}>
+          <span style={{ color: C.dim }}>Axial drag</span>
+          {staged.map((c) => (
+            <p key={c.stage} className="pl-2">
+              <span className="font-medium" style={{ color: C.fg }}>{c.stage}:</span> {c.body}
+            </p>
+          ))}
+        </div>
+      ) : (
+        <p style={{ color: C.muted }}>
+          <span style={{ color: C.dim }}>Axial drag</span> {value}
+        </p>
+      )}
     </div>
   );
 }
 
 export function ResultsTable({ run }: { run: FlightRun }) {
   const prev = useWS((s) => s.previous);
+  const committedVehicle = useWS((s) => s.committed?.design.vehicle);
+  const transonic = runTransonicModel(run, committedVehicle);
   const landing = landingAvailability(run);
   const previousLanding = prev ? landingAvailability(prev) : null;
   const rows: { id: keyof FlightRun['summary']; label: string; better?: 'up' | 'down' }[] = [
@@ -355,6 +409,10 @@ export function ResultsTable({ run }: { run: FlightRun }) {
         ]} />
       <StagingNotices run={run} />
       <BoosterSummaryCard run={run} />
+      <div className="px-3 pt-2 text-[11px]" data-results-transonic-model={transonic.isClassic ? 'classic_oracle' : 'rans_matrix_a'} style={{ color: C.muted }}>
+        <span style={{ color: C.dim }}>Transonic &amp; boattail model</span>{' '}
+        <span style={{ color: transonic.isClassic ? C.changed : C.fg }}>{transonic.label}</span>
+      </div>
       {axialDragText(run.manifest.axialDrag) === undefined
         ? null
         : <AxialDragLine physics={run.physicsOptions} manifest={run.manifest} value={axialDragText(run.manifest.axialDrag) ?? ''} />}
@@ -445,7 +503,7 @@ function MonteCarlo() {
   const waiverDisp = waiver !== undefined ? Number(show(waiver, 'dist', units, 0).value.toFixed(0)) : '';
   return (
     <div className="grid min-h-full grid-cols-[minmax(0,1fr)_minmax(280px,380px)]">
-      <div className="sticky top-0 flex h-[235px] min-h-0 items-center justify-center p-3" style={{ borderRight: `1px solid ${C.line}` }}>
+      <div className="sticky top-0 flex h-[236px] min-h-0 items-center justify-center p-2" style={{ borderRight: `1px solid ${C.line}` }}>
         {d && eligible.length > 0
           ? <LandingScatter landings={eligible} mean={d.mean} rings={rings} boundaryM={waiver} />
           : <EmptyState title={d ? 'No supported footprint' : 'No dispersion yet'} body={d ? 'The ledger has no supported nominal terminal samples, so no footprint is drawn. Every requested run stays counted below; scenario variation is not probability.' : 'Monte Carlo re-flies the current design many times with varied wind direction, rail angle and motor impulse, and shows where it lands.'} />}
@@ -661,6 +719,7 @@ export function FlightInspector() {
   const s = useWS();
   const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
   const run = candidateSelected ? undefined : s.committed?.run;
+  const transonic = run ? runTransonicModel(run, s.committed?.design.vehicle) : null;
   return (
     <div className="flex h-full flex-col overflow-auto thin-scroll" style={{ background: C.panel }}>
       <div className="px-4 py-3" style={{ borderBottom: `1px solid ${C.line}` }}>
@@ -669,9 +728,35 @@ export function FlightInspector() {
       </div>
       {run && (
         <InspectorSection title={runName(run)}>
+          {run.ignitionLockedOut === true && (
+            <div
+              role="status"
+              data-ignition-lockout="true"
+              className="mb-2 rounded px-2.5 py-1.5 text-[11px] leading-snug"
+              style={{ background: 'rgba(239,68,68,0.10)', border: '1px solid rgba(239,68,68,0.45)', color: C.fg }}
+            >
+              <span className="font-semibold" style={{ color: C.bad }}>Ignition lockout</span>
+              {run.lockoutReason ? ` · ${run.lockoutReason}` : ''}
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <Stat label="Apogee"><ResultValue r={run.summary.apogee} size="lg" label="Apogee" /></Stat>
             <Stat label="Max Mach"><ResultValue r={run.summary.maxMach} size="lg" label="Max Mach" /></Stat>
+            {transonic && (
+              <div className="col-span-2 -mt-1 flex items-center justify-between gap-2 text-[11px]" data-flight-transonic-model={transonic.isClassic ? 'classic_oracle' : 'rans_matrix_a'}>
+                <span style={{ color: C.dim }}>Transonic model</span>
+                <span
+                  className="rounded px-1.5 py-0.5 font-medium"
+                  style={{
+                    color: transonic.isClassic ? C.changed : C.accent,
+                    background: `color-mix(in srgb, ${transonic.isClassic ? C.changed : C.accent} 10%, ${C.sunken})`,
+                    border: `1px solid color-mix(in srgb, ${transonic.isClassic ? C.changed : C.accent} 30%, transparent)`,
+                  }}
+                >
+                  {transonic.shortLabel}
+                </span>
+              </div>
+            )}
             <div className="col-span-2 -mt-2 text-[10.5px] leading-snug" style={{ color: C.muted }}>{expectedErrorLine(run)}</div>
             {calibratedApogeeInterval(run) && <div data-calibrated-interval className="col-span-2 -mt-1 text-[10.5px] leading-snug" style={{ color: C.muted }}>{calibratedApogeeInterval(run)!.text}</div>}
             {typeof run.summary.maxMach.value === 'number' && run.summary.maxMach.value >= 2.5 && (
@@ -679,9 +764,9 @@ export function FlightInspector() {
                 Peak Mach ≥ 2.5 is outside the validated collegiate 1.0 range.
               </div>
             )}
-            {typeof run.summary.maxMach.value === 'number' && run.summary.maxMach.value >= 0.9 && run.summary.maxMach.value <= 1.2 && (
+            {transonic?.isClassic && typeof run.summary.maxMach.value === 'number' && run.summary.maxMach.value >= 0.9 && run.summary.maxMach.value <= 1.2 && (
               <div data-speed-scope-note className="col-span-2 -mt-1 text-[10.5px] leading-snug" style={{ color: C.muted }}>
-                Transonic scope note (Mach 0.9–1.2): designs with large fins near a boattail carry a known 13–15 % high-apogee bias.
+                Transonic scope note (Mach 0.9–1.2, Classic parity): designs with large fins near a boattail carry a known 13–15 % high-apogee bias.
               </div>
             )}
             <Stat label="Rail exit"><ResultValue r={run.summary.railExitSpeed} label="Rail exit speed" /></Stat>

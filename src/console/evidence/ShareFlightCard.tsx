@@ -87,6 +87,24 @@ export function ShareFlightCard(): JSX.Element {
     setForm((f) => ({ ...f, [key]: value }));
     setResult(null);
   };
+  const handlePrefillFromProject = (): void => {
+    const state = useProjectStore.getState();
+    const { project, mission } = state;
+    const launch = project.workspace.launch;
+    const elevation = project.vehicle.launchSite?.altitudeM ?? project.workspace.site.altitudeASLM;
+    const temperatureC = project.vehicle.launchSite?.temperatureC;
+    const angleFromVertical = Math.max(0, Number((90 - launch.railElevationDeg).toFixed(1)));
+    setForm((f) => ({
+      ...f,
+      siteName: mission.site && mission.site !== 'Unspecified site' ? mission.site : f.siteName,
+      siteElevationM: Number.isFinite(elevation) ? String(Number(elevation.toFixed(1))) : f.siteElevationM,
+      temperatureC: temperatureC !== undefined && Number.isFinite(temperatureC) ? String(Number(temperatureC.toFixed(1))) : f.temperatureC,
+      windSpeedMps: Number.isFinite(launch.windSpeedMps) ? String(Number(launch.windSpeedMps.toFixed(2))) : f.windSpeedMps,
+      railLengthM: Number.isFinite(launch.railLengthM) ? String(Number(launch.railLengthM.toFixed(2))) : f.railLengthM,
+      railAngleDeg: Number.isFinite(angleFromVertical) ? String(angleFromVertical) : f.railAngleDeg,
+    }));
+    setResult(null);
+  };
   const err = (key: keyof FlightInfoForm): string | undefined => (tried ? check.errors[key] : undefined);
 
   const handleExport = async (): Promise<void> => {
@@ -151,12 +169,22 @@ export function ShareFlightCard(): JSX.Element {
         ? <Notice tone="warn" role="status">Import a flight log above first: the bundle is built around it.</Notice>
         : (
           <Well>
-            <p className="text-[11.5px]" style={{ color: C.muted }}>
-              Sharing <strong style={{ color: C.fg }}>{loaded.log.provenance.sourceFileName ?? 'pasted flight log'}</strong>{' '}
-              ({loaded.log.originalBytes.byteLength.toLocaleString()} bytes, {loaded.log.provenance.rowCount} rows), exactly as imported.
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11.5px]" style={{ color: C.muted }}>
+                Sharing <strong style={{ color: C.fg }}>{loaded.log.provenance.sourceFileName ?? 'pasted flight log'}</strong>{' '}
+                ({loaded.log.originalBytes.byteLength.toLocaleString()} bytes, {loaded.log.provenance.rowCount} rows), exactly as imported.
+              </p>
+              <Button small type="button" onClick={handlePrefillFromProject}>Prefill from project</Button>
+            </div>
           </Well>
         )}
+
+      {loaded === null && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Note>Fill in launch details below, or prefill site and pad settings from the active design.</Note>
+          <Button small type="button" onClick={handlePrefillFromProject}>Prefill from project</Button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Liftoff mass (g)" required error={err('liftoffMassG')} hint="Weigh the rocket as flown: motor, recovery gear and electronics installed. Validation cannot run without it.">

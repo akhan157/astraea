@@ -57,7 +57,7 @@ export function BrowserPreviewBanner() {
       role="status"
       data-web-preview="true"
       className="shrink-0 px-3 py-2 text-[11px]"
-      style={{ borderBottom: `1px solid rgba(245,181,68,.3)`, background: 'rgba(69,45,10,.4)', color: '#F0C674' }}
+      style={{ borderBottom: `1px solid color-mix(in srgb, ${C.warn} 35%, transparent)`, background: `color-mix(in srgb, ${C.warn} 12%, ${C.panel})`, color: C.fg }}
     >
       This browser can't run the Astraea engine (it needs WebAssembly and Web Workers), so
       simulation, Monte Carlo, stability and aero curves are unavailable here. Editing, imports,
@@ -78,33 +78,52 @@ export function BrowserPreviewBanner() {
 export function ImportReportBanner() {
   const report = useProjectIo((s) => s.report);
   const dismissReport = useProjectIo((s) => s.dismissReport);
+  const [notesOpen, setNotesOpen] = useState(false);
   // Undo is offered only while the import is still the latest edit, so the
   // button can never revert something else.
   const undoable = useProjectStore((s) => report?.undoLabel !== undefined && s.past[s.past.length - 1]?.label === report.undoLabel);
+  useEffect(() => { setNotesOpen(false); }, [report]);
   if (report === null) return null;
   const failed = report.kind === 'error';
   return (
     <div
       role={failed ? 'alert' : 'status'}
       data-import-report={report.kind}
-      className="flex shrink-0 items-start gap-3 px-3 py-2 text-[12px]"
+      className="flex shrink-0 items-start gap-2.5 px-3 py-1.5 text-[12px]"
       style={failed
         ? { borderBottom: `1px solid color-mix(in srgb, ${C.bad} 40%, transparent)`, background: `color-mix(in srgb, ${C.bad} 14%, ${C.panel})`, color: C.fg }
         : { borderBottom: `1px solid color-mix(in srgb, ${C.ok} 30%, transparent)`, background: `color-mix(in srgb, ${C.ok} 12%, ${C.panel})`, color: C.fg }}
     >
       <span className="mt-0.5 shrink-0">{failed ? <AlertTriangle size={13} color={C.bad} /> : <CheckCircle2 size={13} color={C.ok} />}</span>
       <div className="min-w-0 flex-1">
-        <p className="font-semibold">{report.title}</p>
-        <p className="whitespace-pre-line text-[11.5px]" style={{ opacity: failed ? 0.8 : 1 }}>{report.message}</p>
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <span className="font-semibold">{report.title}</span>
+          <span className="whitespace-pre-line text-[11.5px]" style={{ color: failed ? C.fg : C.muted }}>{report.message}</span>
+        </div>
         {report.motorNote !== undefined && (
-          <p data-import-motor-note="true" className="mt-0.5 text-[11.5px]" style={{ color: C.warn }}>{report.motorNote}</p>
+          <p data-import-motor-note="true" className="mt-0.5 text-[11px]" style={{ color: C.warn }}>{report.motorNote}</p>
         )}
         {report.details !== undefined && report.details.length > 0 && (
           <div className="mt-1">
-            <p className="text-[11px]" style={{ color: C.muted }}>Not carried over</p>
-            <ul data-import-details="true" className="list-disc space-y-0.5 pl-4 text-[11px]" style={{ color: C.muted }}>
-              {report.details.map((line) => <li key={line}>{line}</li>)}
-            </ul>
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11px]" style={{ color: C.muted }}>
+              <span>{report.details[0]}</span>
+              {report.details.length > 1 && (
+                <button
+                  type="button"
+                  aria-expanded={notesOpen}
+                  onClick={() => setNotesOpen((v) => !v)}
+                  className="cursor-pointer select-none font-medium hover:underline"
+                  style={{ color: C.fg }}
+                >
+                  {notesOpen ? '▾ Hide' : `▸ +${report.details.length - 1} more`}
+                </button>
+              )}
+            </div>
+            {notesOpen && report.details.length > 1 && (
+              <ul data-import-details="true" className="mt-1 max-h-28 list-disc space-y-0.5 overflow-y-auto pl-4 text-[11px] thin-scroll" style={{ color: C.muted }}>
+                {report.details.slice(1).map((line) => <li key={line}>{line}</li>)}
+              </ul>
+            )}
           </div>
         )}
       </div>
@@ -112,7 +131,7 @@ export function ImportReportBanner() {
         <button
           type="button"
           onClick={undoImport}
-          className="shrink-0 rounded px-2 py-0.5 text-[11px]"
+          className="shrink-0 rounded px-2 py-0.5 text-[11px] hover:bg-[var(--c-hover)]"
           style={{ border: `1px solid ${C.lineStrong}`, color: C.fg }}
         >
           <Undo2 size={11} className="inline" /> Undo import
@@ -122,8 +141,8 @@ export function ImportReportBanner() {
         type="button"
         onClick={dismissReport}
         aria-label="Dismiss disclosure"
-        className="shrink-0 rounded px-2 py-0.5 text-[11px]"
-        style={{ border: '1px solid currentColor', opacity: 0.85 }}
+        className="shrink-0 rounded px-2 py-0.5 text-[11px] hover:bg-[var(--c-hover)]"
+        style={{ border: `1px solid ${C.lineStrong}`, color: C.fg }}
       >
         <X size={11} className="inline" /> Dismiss
       </button>
@@ -180,7 +199,7 @@ export function DropOverlay() {
     <div
       data-drop-overlay="true"
       className="pointer-events-none fixed inset-0 z-50 flex flex-col items-center justify-center gap-1"
-      style={{ background: 'rgba(6,32,38,.85)', border: `4px dashed ${C.accent}` }}
+      style={{ background: `color-mix(in srgb, ${C.panel} 92%, transparent)`, border: `4px dashed ${C.accent}` }}
     >
       <Upload size={48} color={C.accent} />
       <h2 className="text-[15px] font-semibold" style={{ color: C.fg }}>
@@ -280,7 +299,9 @@ export function ProjectMenu() {
     if (libraryBusy) return;
     setLibraryBusy(true);
     try {
-      const saved = await saveProjectSlot(slotName, exportableProject());
+      const project = exportableProject();
+      const saved = await saveProjectSlot(slotName, project);
+      useProjectStore.getState().setFile({ kind: 'saved', revision: project.revision });
       setStatus({ kind: 'ok', message: `Saved “${saved.name}” to browser library` });
     } catch (err) {
       setStatus({ kind: 'error', message: `Save to library failed: ${err instanceof Error ? err.message : String(err)}` });
@@ -327,7 +348,7 @@ export function ProjectMenu() {
       <Popover.Trigger asChild>
         <button
           aria-label="Project menu"
-          className="inline-flex shrink-0 items-center gap-1.5 rounded px-2 py-1 text-[12px] hover:bg-white/5"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded px-2 py-1 text-[12px] hover:bg-[var(--c-hover)]"
           style={{ border: `1px solid ${C.line}`, color: C.fg }}
         >
           <FolderOpen size={13} color={C.muted} /><span className="hidden sm:inline">Project</span>
@@ -337,7 +358,8 @@ export function ProjectMenu() {
         <Popover.Content
           sideOffset={6}
           align="start"
-          className="z-50 max-h-[calc(100vh-72px)] w-[336px] overflow-y-auto rounded-lg p-2 shadow-2xl thin-scroll"
+          collisionPadding={8}
+          className="z-50 max-h-[calc(100vh-72px)] w-[336px] max-w-[calc(100vw-16px)] overflow-y-auto rounded-lg p-2 shadow-2xl thin-scroll"
           style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}
         >
           {pendingReplace && (
@@ -410,7 +432,7 @@ export function ProjectMenu() {
                 type="submit"
                 disabled={libraryBusy}
                 data-project="library-save"
-                className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11.5px] font-medium hover:bg-white/5 disabled:opacity-50"
+                className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11.5px] font-medium hover:bg-[var(--c-hover)] disabled:opacity-50"
                 style={{ border: `1px solid ${C.lineStrong}`, color: C.fg }}
               >
                 <Bookmark size={11} /> Save to library
@@ -425,7 +447,7 @@ export function ProjectMenu() {
                 {savedProjects.map((entry) => (
                   <div
                     key={entry.id}
-                    className="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-white/5"
+                    className="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-[var(--c-hover)]"
                     style={{ border: `1px solid ${C.line}` }}
                   >
                     <button
@@ -450,7 +472,7 @@ export function ProjectMenu() {
                       aria-label={`Delete ${entry.name} from browser library`}
                       title={`Delete ${entry.name} from browser library`}
                       onClick={() => void handleDeleteFromLibrary(entry)}
-                      className="shrink-0 rounded p-1 hover:bg-white/10 disabled:opacity-50"
+                      className="shrink-0 rounded p-1 hover:bg-[var(--c-hover)] disabled:opacity-50"
                       style={{ color: C.dim }}
                     >
                       <Trash2 size={12} />
@@ -519,7 +541,7 @@ function MenuItem({ icon, label, hint, hook, onClick }: { icon: React.ReactNode;
       onClick={onClick}
       title={label}
       data-project={hook}
-      className="flex w-full items-start gap-2 rounded px-2 py-1.5 text-left hover:bg-white/5"
+      className="flex w-full items-start gap-2 rounded px-2 py-1.5 text-left hover:bg-[var(--c-hover)]"
     >
       <span className="mt-0.5" style={{ color: C.muted }}>
         {icon}

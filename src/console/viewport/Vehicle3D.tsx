@@ -9,13 +9,13 @@
 import { useEffect, useMemo, type ReactNode } from 'react';
 import * as THREE from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { RocketVehicle, RocketComponent, NoseconeComponent, TrapezoidFinSetComponent, EllipticalFinSetComponent, FreeformFinSetComponent } from '../../core/types';
+import type { RocketVehicle, RocketComponent, NoseconeComponent, TransitionComponent, TrapezoidFinSetComponent, EllipticalFinSetComponent, FreeformFinSetComponent } from '../../core/types';
 import type { MotorSpec } from '../../propulsion/motorDatabase';
 import { DARK_PALETTE as C } from '../kit/theme';
 import { SEAM_COLOR, SELECTION_EMISSIVE, partTone, resolvePartAppearance, sectionJoints } from './appearance';
-import { noseR, type Layout, type Look } from './layout';
+import { noseR, transitionR, type Layout, type Look } from './layout';
 
-export { layoutFrom, layoutFromGeometry, noseR, useLayout, useLayoutSnapshot, type Layout, type LayoutPart, type LayoutSnapshot, type Look } from './layout';
+export { layoutFrom, layoutFromGeometry, noseR, transitionR, useLayout, useLayoutSnapshot, type Layout, type LayoutPart, type LayoutSnapshot, type Look } from './layout';
 
 /**
  * Surface tessellation. A 76 mm tube subtends ~0.4° per segment at 128 radial
@@ -155,6 +155,22 @@ export function noseLatheGeometry(c: NoseconeComponent, x0: number, len: number,
   return geo;
 }
 
+/** Axial profile samples for curved transitions (boattails and shoulders). */
+export const TRANSITION_PROFILE_SAMPLES = 48;
+
+export function transitionProfile(c: TransitionComponent, x0: number, len: number, L: number): THREE.Vector2[] {
+  return cosineStations(TRANSITION_PROFILE_SAMPLES).map((u) => {
+    const x = u * len;
+    return new THREE.Vector2(Math.max(transitionR(c, x), NOSE_TIP_RADIUS), L - (x0 + x));
+  });
+}
+
+export function transitionLatheGeometry(c: TransitionComponent, x0: number, len: number, L: number): THREE.LatheGeometry {
+  const geo = new THREE.LatheGeometry(transitionProfile(c, x0, len, L), BODY_RADIAL_SEGMENTS);
+  geo.normalizeNormals();
+  return geo;
+}
+
 export function VehicleModel({ vehicle, layout, motor, look = {}, cg, cp, onPick, onHover, onContext }: {
   vehicle: RocketVehicle; layout: Layout; motor?: MotorSpec; look?: Look; cg?: number; cp?: number; onPick?: (id: string) => void; onHover?: (id: string | null) => void;
   /**
@@ -213,7 +229,12 @@ export function VehicleModel({ vehicle, layout, motor, look = {}, cg, cp, onPick
         const p = layout.parts[c.id]; if (!p) return null;
         if (c.type === 'nosecone') return <Lathe key={c.id} c={c} x0={p.start} len={c.length} L={L} {...ev(c.id)}>{mat(c)}</Lathe>;
         if (c.type === 'bodytube') return <mesh key={c.id} position={[0, Y((p.start + p.end) / 2), 0]} {...ev(c.id)}><cylinderGeometry args={[c.outerDiameter / 2, c.outerDiameter / 2, c.length, BODY_RADIAL_SEGMENTS, 1, true]} />{mat(c)}</mesh>;
-        if (c.type === 'transition') return <mesh key={c.id} position={[0, Y((p.start + p.end) / 2), 0]} {...ev(c.id)}><cylinderGeometry args={[c.foreDiameter / 2, c.aftDiameter / 2, c.length, BODY_RADIAL_SEGMENTS, 1, true]} />{mat(c)}</mesh>;
+        if (c.type === 'transition') {
+          if (c.shape && c.shape !== 'conical') {
+            return <TransitionLathe key={c.id} c={c} x0={p.start} len={c.length} L={L} {...ev(c.id)}>{mat(c)}</TransitionLathe>;
+          }
+          return <mesh key={c.id} position={[0, Y((p.start + p.end) / 2), 0]} {...ev(c.id)}><cylinderGeometry args={[c.foreDiameter / 2, c.aftDiameter / 2, c.length, BODY_RADIAL_SEGMENTS, 1, true]} />{mat(c)}</mesh>;
+        }
         if (c.type === 'trapezoidfinset' || c.type === 'ellipticalfinset' || c.type === 'freeformfinset') return <Fins key={c.id} c={c} start={p.start} r={layout.radiusAt(p.start + 0.001)} Y={Y} ev={ev(c.id)}>{mat(c)}</Fins>;
         if (c.type === 'internal') {
           if (!look.xray && look.selected !== c.id && look.hovered !== c.id) return null;
@@ -244,6 +265,12 @@ export function VehicleModel({ vehicle, layout, motor, look = {}, cg, cp, onPick
 
 function Lathe({ c, x0, len, L, children, ...rest }: { c: NoseconeComponent; x0: number; len: number; L: number; children: React.ReactNode } & Record<string, unknown>) {
   const geo = useMemo(() => noseLatheGeometry(c, x0, len, L), [c, x0, len, L]);
+  useEffect(() => () => geo.dispose(), [geo]);
+  return <mesh geometry={geo} {...rest}>{children}</mesh>;
+}
+
+function TransitionLathe({ c, x0, len, L, children, ...rest }: { c: TransitionComponent; x0: number; len: number; L: number; children: React.ReactNode } & Record<string, unknown>) {
+  const geo = useMemo(() => transitionLatheGeometry(c, x0, len, L), [c, x0, len, L]);
   useEffect(() => () => geo.dispose(), [geo]);
   return <mesh geometry={geo} {...rest}>{children}</mesh>;
 }

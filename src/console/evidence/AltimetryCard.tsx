@@ -13,6 +13,8 @@ import { buildLogProvenance, UNAVAILABLE_HASH, type LogProvenance } from '../../
 import { C } from '../kit/theme';
 import { Button } from '../kit/Fields';
 import { Select } from '../kit/Controls';
+import { show } from '../kit/units';
+import { useUnits } from '../hooks';
 import { recordEvidence } from './ProjectLedger';
 import { currentLoadedLog, rememberLoadedLog, type ImportedLog } from './loadedLog';
 import { Card, FIELD_STYLE, KvRow, Note, Notice, Well, toNumber } from './studioKit';
@@ -25,6 +27,7 @@ export function AltimetryCard(): JSX.Element {
 }
 
 function ProjectAltimetryCard(): JSX.Element {
+  const units = useUnits();
   // A log imported earlier in the session comes back when the card is shown again.
   const remembered = useRef(currentLoadedLog()).current;
   const [csvText, setCsvText] = useState<string>(remembered?.csvText ?? '');
@@ -162,12 +165,14 @@ function ProjectAltimetryCard(): JSX.Element {
     }
   };
 
+  const activeSeries = resampled ?? parsed;
   let apogee: AltitudeSample | null = null;
-  for (const sample of resampled ?? []) {
+  for (const sample of activeSeries ?? []) {
     if (apogee === null || sample.altitudeM > apogee.altitudeM) apogee = sample;
   }
+  const apogeeDisplay = apogee === null ? null : show(apogee.altitudeM, 'dist', units, 1);
 
-  const heading = resampled === null
+  const heading = parsed === null
     ? 'Paste flight-log CSV columns: time, t, timestamp, time_s, "time (s)", time_ms for time; alt, altitude, agl, altitude_m, "altitude (m)", altitude_ft, "altitude (ft)" for height. A velocity column (velocity, "Velocity(m/s)") is used when present. Units named in the header are applied; set them below when the header does not say.'
     : '';
 
@@ -315,7 +320,7 @@ function ProjectAltimetryCard(): JSX.Element {
         <Well><KvRow label="Samples parsed" value={parsed === null ? '—' : String(parsed.length)} tone={parsed ? 'ok' : 'dim'} /></Well>
         <Well><KvRow label="Samples @ dt" value={resampled === null ? '—' : String(resampled.length)} tone={resampled ? 'ok' : 'dim'} /></Well>
         <Well>
-          <KvRow label="Apogee altitude" value={apogee === null ? '—' : `${apogee.altitudeM.toFixed(1)} m`} />
+          <KvRow label="Apogee altitude" value={apogeeDisplay === null ? '—' : `${apogeeDisplay.text} ${apogeeDisplay.unit}`} />
           <KvRow label="Apogee at" value={apogee === null ? '—' : `${apogee.timeS.toFixed(1)} s`} tone="muted" />
         </Well>
       </div>

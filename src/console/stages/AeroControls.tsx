@@ -185,6 +185,11 @@ export function AeroControls() {
       <FieldRow
         label="Transonic & boattail model"
         hint="Astraea 1.1 RANS-calibrated uses the Matrix A wall-resolved SU2 C¹ transonic S-curve (Mach 0.80–1.05) and juncture-aware Ackeret boattail wave-drag law (Mach ≥ 1.05). Classic Rogers/RASAero parity retains the legacy ramp (Mach 0.90–1.05) and original boattail correlation. Both are bit-for-bit identical for Mach ≤ 0.80."
+        below={
+          <p className="text-[11px]" style={{ color: C.dim }} data-aero-model-caption="true">
+            Identical ≤ M 0.80 · differs M 0.80–1.05 transonic &amp; M ≥ 1.05 boattail
+          </p>
+        }
       >
         <SelectField
           value={vehicle.transonicBoattailModel === 'classic_oracle' ? 'classic_oracle' : 'rans_matrix_a'}
@@ -261,8 +266,11 @@ export function AeroControls() {
         Flights use Astraea&apos;s built-up drag method at every Mach number, with Barrowman stability (CP). The table below is the
         slender-body coefficient preview used for stability. A shape the built-up method cannot model flies on the slender-body
         drag tables, and the run result says so. Sweep and drag tables extend to Mach 6.0; flight-validated empirical accuracy is
-        demonstrated across the corpus up to Mach 3.11 (collegiate 1.0 scope ends at Mach 2.5; transonic Mach 0.9–1.2 designs
-        with large fins near a boattail carry a known 13–15 % high-apogee bias).
+        demonstrated across the corpus up to Mach 3.11 (collegiate 1.0 scope ends at Mach 2.5
+        {vehicle.transonicBoattailModel === 'classic_oracle'
+          ? '; Classic parity carries a known 13–15 % high-apogee bias on transonic Mach 0.9–1.2 designs with large fins near a boattail'
+          : '; Astraea 1.1 RANS-calibrated replaces the legacy transonic/boattail ramp to mitigate transonic boattail bias'}
+        ).
       </p>
     )}
     {showModelToggles && <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -335,7 +343,7 @@ export function AeroControls() {
         </div>
       )}
     </div>}
-    <div className="grid gap-4 md:grid-cols-[minmax(240px,1fr)_2fr]">
+    <div className="space-y-2">
       <p className="text-[11.5px] leading-relaxed" style={{ color: C.muted }}>
         {aeroModel === undefined
           ? 'Aerodynamics are derived from the vehicle geometry by one slender-body model with modeled transonic drag curves. Editing a part recomputes this preview.'

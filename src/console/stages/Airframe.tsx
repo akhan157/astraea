@@ -34,29 +34,37 @@ export function StabilityStrip() {
   const verdict = !known ? 'Not checked' : m < MARGIN_MIN ? 'Too little stability' : m > MARGIN_MAX ? 'More stability than needed' : 'Stable';
   const verdictColor = !known ? C.unknown : m < MARGIN_MIN ? C.bad : m > MARGIN_MAX ? C.changed : C.ok;
   return (
-    <div role="region" aria-label="Live stability and flight preview" className="rounded-md p-3 text-[11px]" style={{ background: C.panel, border: `1px solid ${C.line}` }}>
-      <div className="flex items-baseline justify-between gap-2">
-        <span style={{ color: C.muted }}>Stability at liftoff <span style={{ color: C.dim }}>· {liftoff.motorDesignation ?? 'no motor'} loaded · live</span></span>
-        <span className="flex items-baseline gap-2">{was !== undefined && Number.isFinite(was) && <DeltaChip now={m} was={was} kind="cal" />}<ResultValue r={liftoff.margin} size="lg" label="Stability margin at liftoff" /></span>
+    <div role="region" aria-label="Live stability and flight preview" className="rounded-md p-2.5 text-[11px]" style={{ background: C.panel, border: `1px solid ${C.line}` }}>
+      <div className="flex items-center justify-between gap-2 pr-5">
+        <span className="shrink-0 font-medium" style={{ color: C.muted }}>Stability at liftoff</span>
+        <span className="min-w-0 truncate font-geist-mono text-[10px]" style={{ color: C.dim }} title={`${liftoff.motorDesignation ?? 'no motor'} loaded · live`}>
+          {liftoff.motorDesignation ?? 'no motor'} loaded · live
+        </span>
       </div>
-      <div className="mt-0.5 text-[11px] font-medium" data-stability-verdict style={{ color: verdictColor }}>{verdict}{known && <span className="font-normal" style={{ color: C.dim }}> · target {MARGIN_MIN}–{MARGIN_MAX} cal</span>}</div>
-      <div className="relative mt-2 h-[6px] rounded-full" style={{ background: C.line }}>
+      <div className="mt-1 flex items-baseline gap-2">
+        <ResultValue r={liftoff.margin} size="lg" label="Stability margin at liftoff" />
+        {was !== undefined && Number.isFinite(was) && <DeltaChip now={m} was={was} kind="cal" />}
+      </div>
+      <div className="mt-0.5 text-[11px] font-medium" data-stability-verdict style={{ color: verdictColor }}>
+        {verdict}{known && <span className="font-normal" style={{ color: C.dim }}> · target {MARGIN_MIN}–{MARGIN_MAX} cal</span>}
+      </div>
+      <div className="relative mt-1.5 h-[6px] rounded-full" style={{ background: C.line }}>
         <span className="absolute inset-y-0 rounded-full" style={{ left: pct(MARGIN_MIN), width: `${((MARGIN_MAX - MARGIN_MIN) / 5) * 100}%`, background: 'rgba(61,214,140,0.35)' }} />
         {was !== undefined && Number.isFinite(was) && <span className="absolute -top-[3px] h-[12px] w-[2px] rounded" style={{ left: pct(was), background: C.changed, opacity: 0.7 }} title="Last run" />}
         {known && <span className="absolute -top-[4px] h-[14px] w-[3px] rounded" style={{ left: pct(m), background: m < MARGIN_MIN ? C.bad : m > MARGIN_MAX ? C.warn : C.fg }} />}
       </div>
       <div className="mt-1 flex justify-between font-geist-mono text-[10px]" style={{ color: C.dim }}><span>0</span><span>{MARGIN_MIN}</span><span>{MARGIN_MAX}</span><span>5 cal</span></div>
-      {advice && <div className="mt-1.5 text-[10.5px]" style={{ color: C.fg }} data-stability-advice>{advice}</div>}
-      {!known && <div className="mt-1.5 text-[10.5px]" style={{ color: C.unknown }} data-margin-unavailable="true">Not checked: {liftoff.margin.reason}</div>}
-      <div className="mt-2 flex flex-wrap justify-between gap-x-3 gap-y-1">
+      {advice && <div className="mt-1 text-[10.5px]" style={{ color: C.fg }} data-stability-advice>{advice}</div>}
+      {!known && <div className="mt-1 text-[10.5px]" style={{ color: C.unknown }} data-margin-unavailable="true">Not checked: {liftoff.margin.reason}</div>}
+      <div className="mt-1.5 flex flex-wrap justify-between gap-x-3 gap-y-1">
         <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: C.cg }} />CG with motor <ResultValue r={liftoff.loadedCg} kind="len" size="sm" label="CG with motor loaded, from nose" /></span>
         <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: C.cp }} />CP <ResultValue r={stab.cp} kind="len" size="sm" label="CP from nose" /></span>
       </div>
-      <div className="mt-1.5 flex items-center justify-between text-[10.5px]" style={{ color: C.dim }}>
+      <div className="mt-1 flex items-center justify-between text-[10.5px]" style={{ color: C.dim }}>
         <span>Airframe only, without the motor</span>
         <ResultValue r={stab.margin} size="sm" label="Airframe-only stability margin" />
       </div>
-      <div className="mt-1 text-[10.5px]" style={{ color: C.dim }}>Margin at ignition, before propellant burns; powered-flight margins come from a flight run.</div>
+      <div className="mt-1 text-[10px] leading-snug" style={{ color: C.dim }}>Margin at ignition, before propellant burns; powered-flight margins come from a flight run.</div>
       <LivePreview />
     </div>
   );
