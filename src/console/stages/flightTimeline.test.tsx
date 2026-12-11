@@ -187,6 +187,63 @@ describe('FlightTimeline interactive telemetry workbench', () => {
     expect(saveSpy.mock.calls[1][1]).toContain('<svg xmlns="http://www.w3.org/2000/svg"');
     expect(saveSpy.mock.calls[1][2]).toBe('image/svg+xml');
   });
+
+  it('shades both S1 and S2 burns, labels multi-stage events, exports booster altitude in SVG, and filters descent events', () => {
+    const base = sampleRun();
+    const staged: FlightRun = {
+      ...base,
+      events: [
+        { t: 0, kind: 'ignition', label: 'Ignition', altitude: 0, velocity: 0 },
+        { t: 1.0, kind: 'burnout', label: 'Burnout', altitude: 48, velocity: 95 },
+        { t: 1.2, kind: 'stage_separation', label: 'Stage separation', altitude: 65, velocity: 90 },
+        { t: 1.5, kind: 'stage_ignition', label: 'Stage ignition', altitude: 92, velocity: 85 },
+        { t: 2.5, kind: 'burnout', label: 'Burnout', altitude: 220, velocity: 130 },
+        { t: 10.0, kind: 'apogee_drogue', label: 'Apogee · drogue', altitude: 547, velocity: 0.4 },
+        { t: 25.0, kind: 'touchdown', label: 'Touchdown', altitude: 0, velocity: 5.2 },
+      ],
+      boosterTrajectory: {
+        separationTime: 1.2,
+        separationAltitude: 65,
+        apogeeAltitude: 110,
+        apogeeTime: 3.1,
+        landingPosition: { x: 20, y: 10, z: 0 },
+        landingDistance: 22.4,
+        landingVelocity: 18.0,
+        impactTime: 12.0,
+        descentTime: 10.8,
+        boosterMass: 0.3,
+        hasRecovery: false,
+        terminated: true,
+        points: [
+          { time: 1.2, x: 2, y: 1, altitude: 65, speed: 90 },
+          { time: 3.1, x: 10, y: 5, altitude: 110, speed: 15 },
+          { time: 12.0, x: 20, y: 10, altitude: 0, speed: 18 },
+        ],
+      },
+    };
+
+    const tl = render(<FlightTimeline run={staged} />);
+    expect(tl.container.querySelectorAll('[data-burn-highlight="true"]')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: /S1 Burnout/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /S1 Stage separation/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /S2 Burnout/ })).toBeTruthy();
+    tl.unmount();
+
+    const svg = formatFlightSvg(staged, { units: 'metric', channels: ['altitude', 'airspeed'], includeBooster: true });
+    expect(svg).toContain('data-series="booster-altitude"');
+    expect(svg).toContain('S1 Burnout 1.0s');
+    expect(svg).toContain('S2 Burnout 2.5s');
+    expect((svg.match(/data-burn-highlight="true"/g) ?? []).length).toBe(2);
+
+    const descentView = render(<FlightTimeline run={staged} descent />);
+    const strip = descentView.container.querySelector('[data-event-strip="inline"]');
+    expect(strip?.textContent).toContain('Apogee');
+    expect(strip?.textContent).toContain('Touchdown');
+    expect(strip?.textContent).not.toContain('Burnout');
+    expect(strip?.textContent).not.toContain('Stage separation');
+    expect(descentView.container.querySelector('[data-pane-overlay="altitude"]')).toBeNull();
+    descentView.unmount();
+  });
 });
 
 describe('WithDock hideMain mode (Flight 3D pose collapse)', () => {

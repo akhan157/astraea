@@ -5,6 +5,7 @@
  * independently of React or browser download APIs.
  */
 import type { FlightEvent, FlightRun } from '../data/contract';
+import { burnWindowsOf, displayFlightEvents } from '../data/adapter';
 import { slugify } from '../../formats/exportPreview';
 import type { ThemeMode, Units } from '../../state/session';
 import { PALETTE } from '../kit/theme';
@@ -157,6 +158,7 @@ export function formatFlightSvg(
     channels?: readonly ExportChannelId[];
     theme?: ThemeMode;
     vehicleName?: string;
+    includeBooster?: boolean;
   } = {},
 ): string {
   const units: Units = opts.units ?? 'metric';
@@ -166,6 +168,8 @@ export function formatFlightSvg(
   const panes = resolvePanes(run, requested);
   const t = run.series.t;
   const tMax = t[t.length - 1] ?? 1;
+  const booster = run.boosterTrajectory;
+  const showBoosterCurve = opts.includeBooster !== false && (booster?.points.length ?? 0) > 1;
 
   const width = 920;
   const padL = 64;
@@ -183,11 +187,11 @@ export function formatFlightSvg(
   const maxAccel = show(run.summary.maxAccelG.value, 'g', units);
   const subtitle = `Apogee ${apogee.text} ${apogee.unit} · Max Mach ${maxMach.text} ${maxMach.unit} · Max Accel ${maxAccel.text} ${maxAccel.unit}`;
 
-  const sortedEvents = [...run.events].filter((e) => e.t <= tMax).sort((a, b) => a.t - b.t);
+  const sortedEvents = displayFlightEvents(run.events).filter((e) => e.t <= tMax).sort((a, b) => a.t - b.t);
   const xTicks = niceTicks(0, tMax, 8);
   const gridColor = theme === 'light' ? '#E2E8F0' : '#1F242B';
   const borderColor = theme === 'light' ? '#CBD5E1' : '#2C323B';
-  const burnEnd = run.events.find((e) => e.kind === 'burnout')?.t ?? 0;
+  const burnWindows = burnWindowsOf(run.events);
 
   const parts: string[] = [];
   parts.push(`<?xml version="1.0" encoding="UTF-8"?>`);
@@ -214,10 +218,12 @@ export function formatFlightSvg(
   const plotTop = headerH;
   const plotBottom = headerH + Math.max(1, panes.length) * paneH;
 
-  // Burn phase highlight
-  if (burnEnd > 0) {
-    const bw = Math.max(1, X(burnEnd) - X(0));
-    parts.push(`<rect x="${X(0).toFixed(1)}" y="${plotTop}" width="${bw.toFixed(1)}" height="${plotBottom - plotTop}" fill="${palette.s2}" fill-opacity="0.06" />`);
+  // Burn phase highlights (single-stage or multi-stage)
+  for (const [bStart, bEnd] of burnWindows) {
+    if (bEnd > bStart) {
+      const bw = Math.max(1, X(Math.min(bEnd, tMax)) - X(Math.max(bStart, 0)));
+      parts.push(`<rect data-burn-highlight="true" x="${X(Math.max(bStart, 0)).toFixed(1)}" y="${plotTop}" width="${bw.toFixed(1)}" height="${plotBottom - plotTop}" fill="${palette.s2}" fill-opacity="0.06" />`);
+    }
   }
 
   // Event vertical marker lines
@@ -234,7 +240,9 @@ export function formatFlightSvg(
     const h = paneH - 30;
     const scale = show(1, pane.kind, units);
     const vals = pane.values.map((v) => v * scale.value);
-    const finite = vals.filter((v) => Number.isFinite(v));
+    const hasBoosterOnPane = pane.id === 'altitude' && showBoosterCurve && booster !== undefined;
+    const boosterVals = hasBoosterOnPane ? booster.points.map((p) => p.altitude * scale.value) : [];
+    const finite = [...vals, ...boosterVals].filter((v) => Number.isFinite(v));
     let lo = finite.length > 0 ? Math.min(0, ...finite) : 0;
     let hi = finite.length > 0 ? Math.max(...finite) : 1;
     if (hi <= lo) hi = lo + 1;
@@ -250,6 +258,19 @@ export function formatFlightSvg(
       parts.push(`<text x="${padL - 8}" y="${(Number(py) + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace, Menlo, monospace" font-size="10" fill="${palette.dim}">${escXml(v.toLocaleString('en-US', { maximumFractionDigits: 2 }))}</text>`);
     }
 
+    if (hasBoosterOnPane && booster) {
+      let bd = '';
+      for (let i = 0; i < booster.points.length; i++) {
+        const pt = booster.points[i];
+        const bv = boosterVals[i];
+        if (pt.time > tMax || !Number.isFinite(bv)) continue;
+        bd += `${bd === '' ? 'M' : 'L'}${X(pt.time).toFixed(1)} ${Y(bv).toFixed(1)}`;
+      }
+      if (bd !== '') {
+        parts.push(`<path data-series="booster-altitude" d="${bd}" fill="none" stroke="${palette.changed}" stroke-width="1.5" stroke-dasharray="4 3" stroke-linejoin="round" />`);
+      }
+    }
+
     let d = '';
     for (let i = 0; i < t.length; i++) {
       const v = vals[i];
@@ -259,7 +280,10 @@ export function formatFlightSvg(
     if (d !== '') {
       parts.push(`<path d="${d}" fill="none" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round" />`);
     }
-    parts.push(`<text x="${padL + 6}" y="${y0 + 14}" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="500" fill="${palette.fg}">${escXml(pane.label)} <tspan font-family="ui-monospace, Menlo, monospace" font-size="10" fill="${palette.dim}">${escXml(scale.unit)}</tspan></text>`);
+    const boosterLegend = hasBoosterOnPane
+      ? ` <tspan font-family="ui-monospace, Menlo, monospace" font-size="10" fill="${palette.changed}" dx="8">-- Booster</tspan>`
+      : '';
+    parts.push(`<text x="${padL + 6}" y="${y0 + 14}" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="500" fill="${palette.fg}">${escXml(pane.label)} <tspan font-family="ui-monospace, Menlo, monospace" font-size="10" fill="${palette.dim}">${escXml(scale.unit)}</tspan>${boosterLegend}</text>`);
   });
 
   // X-axis baseline & ticks
