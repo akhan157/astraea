@@ -344,8 +344,9 @@ try {
 
   const aeroMark = await drawMark();
   await stage('Aero');
-  const showAero3d = page.getByRole('button', { name: /Show 3D view/i });
-  if (await showAero3d.isVisible().catch(() => false)) await showAero3d.click();
+  const toggleAero3d = page.getByRole('button', { name: /^(Show|Hide) 3D view$/i });
+  await toggleAero3d.waitFor({ timeout: 30_000 });
+  if (/^Show 3D view$/i.test((await toggleAero3d.textContent())?.trim() ?? '')) await toggleAero3d.click();
   await waitForActualCanvas();
   const aero = await expectOneVisibleCanvas('Aero');
   assert.equal(aero.actual.ctxId, sharedCtx, 'Aero must reuse the shared context');
@@ -356,9 +357,10 @@ try {
 
   const flightMark = await drawMark();
   await stage('Flight');
-  const showFlight3d = page.getByRole('button', { name: /Show 3D pose/i });
-  if (await showFlight3d.isVisible().catch(() => false)) await showFlight3d.click();
   await page.getByRole('tab', { name: 'Timeline', exact: true }).click();
+  const toggleFlight3d = page.getByRole('button', { name: /^(Show|Hide) 3D pose$/i });
+  await toggleFlight3d.waitFor({ timeout: 30_000 });
+  if (/^Show 3D pose$/i.test((await toggleFlight3d.textContent())?.trim() ?? '')) await toggleFlight3d.click();
   await waitForActualCanvas();
   const flight = await expectOneVisibleCanvas('Flight');
   assert.equal(flight.actual.ctxId, sharedCtx, 'Flight must reuse the shared context');

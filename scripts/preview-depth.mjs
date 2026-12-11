@@ -294,10 +294,24 @@ export async function accuracyBundleJourneys(page, origin) {
   await expectAbsent('Axial drag');
   console.log(`Accuracy bundle legacy journey passed: no new line on the explicit legacy flight (baseline ${nasaBaseline} m)`);
 
+  const ensureInspectorOpen = async () => {
+    const btn = page.getByRole('button', { name: 'Toggle inspector', exact: true });
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    if ((await btn.getAttribute('aria-expanded')) === 'false') await btn.click();
+    await expect(btn).toHaveAttribute('aria-expanded', 'true');
+    const panel = page.locator('[data-inspector-panel]');
+    if (await panel.count() > 0) {
+      await expect(panel).not.toHaveAttribute('inert', '');
+      await expect.poll(async () => {
+        const box = await panel.boundingBox();
+        return box ? box.width : 0;
+      }, { message: 'inspector panel must expand to a visible width', timeout: 10_000 }).toBeGreaterThan(200);
+    }
+  };
+
   // ── site temperature ──────────────────────────────────────────────────────
   await stage('Flight');
-  const inspectorToggle = page.getByRole('button', { name: 'Toggle inspector', exact: true });
-  if ((await inspectorToggle.getAttribute('aria-expanded')) === 'false') await inspectorToggle.click();
+  await ensureInspectorOpen();
   await page.getByLabel('Launch site altitude in metres above sea level', { exact: true }).fill('400');
   await page.getByLabel('Launch site air temperature in degrees Celsius', { exact: true }).fill('30');
   await page.getByRole('button', { name: 'Apply launch site', exact: true }).click();
@@ -320,6 +334,7 @@ export async function accuracyBundleJourneys(page, origin) {
 
   // ── nozzle back-pressure thrust (site cleared, so it is isolated) ─────────
   await stage('Flight');
+  await ensureInspectorOpen();
   await page.getByRole('button', { name: 'Clear launch site', exact: true }).click();
   await openAeroInputs();
   await page.getByRole('button', { name: 'Add nozzle exit diameter', exact: true }).click();

@@ -280,8 +280,9 @@ export async function previewJourneys(page, origin) {
     return Number.isFinite(seen) && Math.abs(seen - target) < 1e-6;
   }, cp, { timeout: 60_000 });
   await stage('Aero');
-  const showAero3dBtn = page.getByRole('button', { name: /Show 3D view/i });
-  if (await showAero3dBtn.isVisible().catch(() => false)) await showAero3dBtn.click();
+  const toggleAero3d = page.getByRole('button', { name: /^(Show|Hide) 3D view$/i });
+  await toggleAero3d.waitFor({ timeout: 30_000 });
+  if (/^Show 3D view$/i.test((await toggleAero3d.textContent())?.trim() ?? '')) await toggleAero3d.click();
   await waitForLayout(7);
   await waitForCp(2.409174961652899);
   const legacyLayout = await layoutProbe();
@@ -310,15 +311,32 @@ export async function previewJourneys(page, origin) {
   assert.ok(Math.abs(restoredLayout.cp - legacyLayout.cp) < 1e-9, `legacy CP must be restored (got ${restoredLayout.cp})`);
   pass('beta aero model: full rocket stays laid out; CP stays the model\'s own');
 
+  const ensureInspectorOpen = async () => {
+    const btn = page.getByRole('button', { name: 'Toggle inspector', exact: true });
+    // Wait two frames so Workstation's auto-open effect settles before we decide
+    // whether a manual click is needed; otherwise a click can race the effect
+    // and toggle the panel right back shut (leaving it inert in WebKit).
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    if (await btn.getAttribute('aria-expanded') === 'false') await btn.click();
+    await expect(btn).toHaveAttribute('aria-expanded', 'true');
+    const panel = page.locator('[data-inspector-panel]');
+    if (await panel.count() > 0) {
+      await expect(panel).not.toHaveAttribute('inert', '');
+      await expect.poll(async () => {
+        const box = await panel.boundingBox();
+        return box ? box.width : 0;
+      }, { message: 'inspector panel must expand to a visible width', timeout: 10_000 }).toBeGreaterThan(200);
+    }
+  };
+
   await stage('Flight');
-  const inspBtn = page.getByRole('button', { name: 'Toggle inspector', exact: true });
-  if (await inspBtn.getAttribute('aria-expanded') === 'false') { await inspBtn.click(); await page.waitForTimeout(200); }
+  await ensureInspectorOpen();
   const siteEditor = page.locator('[data-site-editor]');
   await expect(siteEditor).toBeVisible();
-  const siteEditorText = await siteEditor.innerText();
-  assert.match(siteEditorText, /Not set/, 'Unset launch site must read as not set');
-  assert.match(siteEditorText, /sea level standard day assumed/, 'Unset launch site must state the default atmosphere');
-  assert.doesNotMatch(siteEditorText, /\b0 m\b/, 'Unset launch site must not show a measured-looking zero');
+  await siteEditor.scrollIntoViewIfNeeded();
+  await expect(siteEditor).toContainText(/Not set/);
+  await expect(siteEditor).toContainText(/sea level standard day assumed/);
+  await expect(siteEditor).not.toContainText(/\b0 m\b/);
   await page.getByRole('tab', { name: 'Results' }).click();
   const basis = page.locator('[data-result-basis]');
   assert.ok(await basis.count() > 0, 'Flight results must expose their basis reasons');
@@ -333,8 +351,9 @@ export async function previewJourneys(page, origin) {
   for (const name of ['Design', 'Aero']) {
     await stage(name);
     if (name === 'Aero') {
-      const show3d = page.getByRole('button', { name: /Show 3D view/i });
-      if (await show3d.isVisible().catch(() => false)) await show3d.click();
+      const aero3d = page.getByRole('button', { name: /^(Show|Hide) 3D view$/i });
+      await aero3d.waitFor({ timeout: 30_000 });
+      if (/^Show 3D view$/i.test((await aero3d.textContent())?.trim() ?? '')) await aero3d.click();
     }
     const readout = page.getByRole('region', { name: 'Live stability and flight preview' });
     await expect(readout).toBeVisible();
@@ -447,9 +466,10 @@ export async function previewJourneys(page, origin) {
   // still orients the view. The floor shadow rig is gone, so its map probe and
   // catcher must not exist.
   await stage('Flight');
-  const showFlight3dBtn = page.getByRole('button', { name: /Show 3D pose/i });
-  if (await showFlight3dBtn.isVisible().catch(() => false)) await showFlight3dBtn.click();
   await page.getByRole('tab', { name: 'Timeline' }).click();
+  const toggleFlight3d = page.getByRole('button', { name: /^(Show|Hide) 3D pose$/i });
+  await toggleFlight3d.waitFor({ timeout: 30_000 });
+  if (/^Show 3D pose$/i.test((await toggleFlight3d.textContent())?.trim() ?? '')) await toggleFlight3d.click();
   await page.locator('main canvas:visible, [data-webgl-fallback="true"]').first().waitFor({ timeout: 30_000 });
   if (await page.locator('[data-webgl-fallback="true"]').count() === 0) {
     const cubeState = () => page.evaluate(() => {
