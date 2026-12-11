@@ -30,7 +30,7 @@ beforeEach(() => {
   useProjectStore.setState({ past: [], future: [], toasts: [], file: { kind: 'clean' } });
   useAnalysisStore.getState().reset();
   useStartChooser.setState({ open: false, pending: null });
-  useSessionStore.setState({ stage: 'airframe', selectedId: null });
+  useSessionStore.setState({ stage: 'design', selectedId: null });
 });
 
 afterEach(() => {
@@ -187,7 +187,7 @@ describe('fields', () => {
 describe('implausible values are flagged, never changed', () => {
   it('warns when a wall is over a quarter of the radius', async () => {
     const { PartInspector } = await import('./shell/Inspector');
-    useSessionStore.setState({ stage: 'airframe', selectedId: 'nsl-nc' });
+    useSessionStore.setState({ stage: 'design', selectedId: 'nsl-nc' });
     act(() => { useProjectStore.getState().stageComponents('airframe', 'nsl-nc', { wallThickness: 0.03 } as never); });
     render(<Tooltip.Provider><PartInspector /></Tooltip.Provider>);
     expect(screen.getByText(/over a quarter of the .* radius\. That is unusual for a rocket; check the units\./)).toBeTruthy();
@@ -198,7 +198,7 @@ describe('implausible values are flagged, never changed', () => {
 describe('recovery packing', () => {
   it('takes you to the chute when a packed length is missing, without leaving Recovery', async () => {
     const { RecoveryCard } = await import('./evidence/RecoveryCard');
-    useSessionStore.setState({ stage: 'recovery', selectedId: null });
+    useSessionStore.setState({ stage: 'design', selectedId: null });
     render(<RecoveryCard />);
     fireEvent.click(screen.getAllByRole('button', { name: /Enter packed length for/ })[0]);
     const selected = useSessionStore.getState().selectedId;

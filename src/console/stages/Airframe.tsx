@@ -39,7 +39,7 @@ export function StabilityStrip() {
   return (
     <div role="region" aria-label="Live stability and flight preview" data-stability-strip className="ws-pop rounded-xl p-3 text-[11px]" style={{ background: `color-mix(in srgb, ${C.panel} 94%, transparent)`, border: `1px solid ${C.line}`, backdropFilter: 'blur(8px)' }}>
       <div className="flex items-center justify-between gap-2 pr-5">
-        <span className="ws-eyebrow inline-flex items-center gap-1.5">Stability at liftoff
+        <span className="ws-eyebrow inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">Stability at liftoff
           <InfoPopover title="Stability at liftoff" side="left">
             <p>Static margin at ignition with the {liftoff.motorDesignation ?? 'selected'} motor loaded, before any propellant burns. Powered-flight margins come from a flight run: see <strong>Stability Margin(t)</strong> in Flight → Timeline.</p>
             <p>Target band {MARGIN_MIN}–{MARGIN_MAX} cal. The airframe-only figure excludes the motor.</p>

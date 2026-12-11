@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CheckCircle2, AlertTriangle, XCircle, Download, FileText, Info } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, XCircle, Download, FileText, Save, PencilRuler, Printer, Box, Rocket, Flame, MapPin } from 'lucide-react';
+import { InfoPopover } from '../kit/InfoPopover';
 import { printableNoseSolid, describePrintableNose, startingShoulderLengthM } from '../../formats/printableNose';
 import type { BlueprintExportOptions } from '../../formats/blueprint';
 import { liftoffStability } from '../data/liftoffStability';
@@ -61,6 +62,7 @@ interface ExportSnapshot { vehicle: RocketVehicle; motor: MotorSpec; project: Pr
 
 /** What the user wants to make. The Build stage is organised by these, most common first. */
 type Purpose = 'keep' | 'drawing' | 'print' | 'cad' | 'sim' | 'motor' | 'track';
+const PURPOSE_ICON: Record<Purpose, typeof Save> = { keep: Save, drawing: PencilRuler, print: Printer, cad: Box, sim: Rocket, motor: Flame, track: MapPin };
 const PURPOSES: { id: Purpose; title: string }[] = [
   { id: 'keep', title: 'Keep or share the project' },
   { id: 'drawing', title: 'Drawing' },
@@ -348,133 +350,133 @@ export function BuildStage() {
     else downloadText(`${base}-verification.md`, verificationReportMarkdown(reportInputs), 'text/markdown');
   };
   const Icon = ({ st }: { st: Check['state'] }) => st === 'ok' ? <CheckCircle2 size={14} color={C.ok} /> : st === 'warn' ? <AlertTriangle size={14} color={C.warn} /> : <XCircle size={14} color={C.bad} />;
-  const checkSummary = blocked ? 'issues to look at' : warned ? 'exportable, with warnings' : 'ready';
   const showInlineReviewError = review !== null && done?.kind === 'error';
+  const reviewPanel = review && (
+    <section ref={reviewRef} tabIndex={-1} aria-label="Reviewed export" className="ws-card col-span-full space-y-2 px-4 py-3 outline-none" style={{ borderColor: `color-mix(in srgb, ${C.accent} 45%, transparent)` }}>
+      <h3 className="text-[13px] font-medium">{review.format.label} · {review.snapshot.vehicle.name}</h3>
+      <p className="text-[12px]" style={{ color: C.muted }}>
+        Confirm writes this reviewed snapshot as {review.snapshot.trace ? 'a .zip with its evidence trace' : 'a plain file'}, even if you edit the design or change motors first.
+      </p>
+      {review.snapshot.preview?.omissions.map((note) => <p key={note} className="text-[11px]" style={{ color: C.muted }}>{note}</p>)}
+      {showInlineReviewError && done && (
+        <div role="alert" data-export-outcome={done.kind} className="rounded-md px-2.5 py-2 text-[12px]" style={{ color: C.bad, border: `1px solid color-mix(in srgb, ${C.bad} 40%, transparent)`, background: `color-mix(in srgb, ${C.bad} 8%, transparent)` }}>
+          {done.message}
+        </div>
+      )}
+      <div className="flex gap-2"><Button primary onClick={() => void go()}>Confirm export</Button><Button onClick={() => setReview(null)}>Cancel export</Button></div>
+    </section>
+  );
+  const statusColor = blocked ? C.bad : warned ? C.warn : C.ok;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <StageHeader stage="build" title="Build" sub="Make the files you need: a project file to keep, drawings, and print or CAD files." />
-      <div className="min-h-0 flex-1 space-y-4 overflow-auto p-4 thin-scroll">
-        <section aria-label="Export files" className="rounded-md" style={{ background: C.panel, border: `1px solid ${C.line}` }}>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2.5 text-[12.5px]" style={{ borderBottom: `1px solid ${C.line}` }}>
-            <span className="font-medium">What do you want to make?</span>
-            <a href="#pre-export-check" className="ml-auto text-[11.5px] hover:underline" style={{ color: blocked ? C.bad : warned ? C.warn : C.ok }}>Pre-export check: {checkSummary}</a>
-          </div>
-          <div className="flex flex-wrap items-center gap-3 px-3.5 py-2 text-[12px]" style={{ color: C.muted, borderBottom: `1px solid ${C.line}` }}>
-            Save as <Segmented size="sm" ariaLabel="Save as" value={packaging} onChange={setPackaging} options={[{ value: 'plain', label: 'Plain file' }, { value: 'bundle', label: 'File + evidence (.zip)' }]} />
-            <span style={{ color: C.dim }}>{packaging === 'plain' ? 'Just the file.' : 'A .zip with the file and a trace of what was checked: the pre-export check, the run and its gates.'}</span>
-          </div>
-          {PURPOSES.map((group) => (
-            <div key={group.id} role="group" aria-label={group.title}>
-              <div className="px-3.5 pb-1 pt-3 text-[10.5px] font-medium uppercase tracking-[0.12em]" style={{ color: C.dim }}>{group.title}</div>
-              {FORMATS.filter((f) => f.purpose === group.id).map((f) => {
-                const p = previews[f.id] as OmissionPreview | null;
-                const refused = p?.refused ?? [];
-                return (
-                  <Fragment key={f.id}>
-                    <div data-format={f.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3.5 py-2.5" style={{ borderBottom: `1px solid ${C.line}` }}>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5 text-[13px]">
-                          <span>{f.label}</span>
-                          <span className="font-geist-mono text-[11px]" style={{ color: C.dim }}>{fileNameOf(s.design.vehicle.name, f)}</span>
-                          {f.badges?.map((badge) => (
-                            <span
-                              key={badge}
-                              className="rounded px-1.5 py-px text-[10px] font-medium"
-                              style={{ color: C.muted, border: `1px solid ${C.line}`, background: C.sunken }}
-                            >
-                              {badge}
-                            </span>
-                          ))}
-                        </div>
-                        <div className="text-[11.5px]" style={{ color: C.muted }}>{f.what}</div>
-                        {f.id === 'stl-nose' && shoulderLengthM !== null && (
-                          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11.5px]" style={{ color: C.muted }}>
-                            <span>Shoulder length</span>
-                            <NumberField value={shoulderLengthM} kind="len" min={0.001} onChange={setShoulderChoice} width={84} />
-                            {shoulderChoice === null
-                              ? <span style={{ color: C.dim }}>Starts at one tube inner diameter, a common rule of thumb, not a strength check.</span>
-                              : <button type="button" className="underline" style={{ color: C.dim }} onClick={() => setShoulderChoice(null)}>Back to one tube inner diameter</button>}
-                          </div>
-                        )}
-                        {refused.map((r) => <div key={r} className="mt-0.5 text-[11.5px]" style={{ color: C.bad }}>{r}</div>)}
-                        {p?.omissions.map((o) => {
-                          const infoOnly = isInformationalExportNote(o);
-                          return (
-                            <div key={o} className="mt-0.5 flex gap-1.5 text-[11.5px]" style={{ color: infoOnly ? C.dim : C.muted }}>
-                              {infoOnly
-                                ? <Info size={11} color={C.dim} className="mt-[2px] shrink-0" aria-hidden="true" />
-                                : <AlertTriangle size={11} color={C.warn} className="mt-[2px] shrink-0" aria-hidden="true" />}
-                              <span>{o}</span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                      <Button small disabled={refused.length > 0 || motor === null} onClick={() => startReview(f, p)} title={refused.length ? 'The exporter refuses this design' : undefined}><Download size={12} />Review export</Button>
+      <StageHeader stage="build" title="Build" sub="Export gallery"
+        info={<><p>Every export works from the current design. Review shows exactly what a format keeps and what it leaves out before anything is written.</p><p><strong>File + evidence</strong> adds a trace of the pre-export check, the run and its gates to a .zip.</p></>}
+        right={<>
+          <span className="text-[11.5px]" style={{ color: C.dim }}>Save as</span>
+          <Segmented size="sm" ariaLabel="Save as" value={packaging} onChange={setPackaging} options={[{ value: 'plain', label: 'Plain file' }, { value: 'bundle', label: 'File + evidence (.zip)' }]} />
+        </>} />
+      <div className="thin-scroll min-h-0 flex-1 overflow-auto" style={{ background: C.bg }}>
+        <div className="mx-auto max-w-[1240px] space-y-4 p-4">
+          <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+            {!candidateSelected && (
+              <section aria-label="Verification summary" data-verification-export className="ws-card flex flex-col gap-3 px-4 py-3.5">
+                <div className="flex items-start gap-3">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg" style={{ background: `color-mix(in srgb, ${C.accent} 12%, transparent)`, color: C.accent }}><FileText size={17} /></span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2 text-[13.5px] font-medium">
+                      <span>PDR/FRR verification summary</span>
+                      <RulesetSummaryPill ruleset={verification.ruleset} checks={verification.checks} />
                     </div>
-                    {review?.format.id === f.id && (
-                      <section ref={reviewRef} tabIndex={-1} aria-label="Reviewed export" className="space-y-2 px-3.5 py-3" style={{ background: C.raised, borderBottom: `1px solid ${C.line}` }}>
-                        <h3 className="text-[12.5px] font-medium">{review.format.label} · {review.snapshot.vehicle.name}</h3>
-                        <p className="text-[12px]" style={{ color: C.muted }}>
-                          Confirm writes this reviewed snapshot as {review.snapshot.trace ? 'a .zip with its evidence trace' : 'a plain file'}, even if you edit the design or change motors first.
-                        </p>
-                        {review.snapshot.preview?.omissions.map((note) => <p key={note} className="text-[11px]" style={{ color: C.muted }}>{note}</p>)}
-                        {showInlineReviewError && done && (
-                          <div
-                            role="alert"
-                            data-export-outcome={done.kind}
-                            className="rounded-md px-2.5 py-2 text-[12px]"
-                            style={{
-                              color: C.bad,
-                              border: `1px solid color-mix(in srgb, ${C.bad} 40%, transparent)`,
-                              background: `color-mix(in srgb, ${C.bad} 8%, transparent)`,
-                            }}
-                          >
-                            {done.message}
-                          </div>
-                        )}
-                        <div className="flex gap-2"><Button primary onClick={() => void go()}>Confirm export</Button><Button onClick={() => setReview(null)}>Cancel export</Button></div>
-                      </section>
-                    )}
-                  </Fragment>
-                );
-              })}
-            </div>
-          ))}
-          {done && !showInlineReviewError && <div role="status" data-export-outcome={done.kind} className="px-3.5 py-2 text-[12px]" style={{ color: OUTCOME_COLOR[done.kind] }}>{done.message}</div>}
-        </section>
-
-        {!candidateSelected && (
-          <section aria-label="Verification summary" data-verification-export className="flex flex-wrap items-center gap-3 rounded-md px-3.5 py-3" style={{ background: C.panel, border: `1px solid ${C.line}` }}>
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium">
-                <span>Verification summary (PDR/FRR)</span>
-                <RulesetSummaryPill ruleset={verification.ruleset} checks={verification.checks} />
+                    <div className="mt-0.5 text-[12px]" style={{ color: C.muted }}>Self-contained design-review package: ruleset checks, recovery section energies, model limits and run provenance.</div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button primary small onClick={() => exportVerificationReport('html')}><Download size={11} /> PDR/FRR summary (HTML)</Button>
+                  <Button small onClick={() => exportVerificationReport('md')}><Download size={11} /> Markdown</Button>
+                </div>
+              </section>
+            )}
+            <section id="pre-export-check" aria-label="Pre-export check" className="ws-card">
+              <div className="flex items-center gap-2 px-4 pt-3 pb-2">
+                <span className="ws-eyebrow">Pre-export check</span>
+                <InfoPopover title="Pre-export check">None of these stops an export. With File + evidence, each check and its detail is written into the trace.</InfoPopover>
+                <span className="ml-auto inline-flex items-center gap-1.5 text-[11.5px] font-medium" style={{ color: statusColor }}><span className="h-1.5 w-1.5 rounded-full" style={{ background: statusColor }} />{blocked ? 'Issues to look at' : warned ? 'Exportable, with warnings' : 'Ready'}</span>
               </div>
-              <div className="text-[11.5px]" style={{ color: C.muted }}>
-                Self-contained design-review package with ruleset checks, recovery section energies, model limits, and run provenance.
+              <div className="px-2 pb-2">
+                {checks.map((c) => (
+                  <div key={c.label} className="grid grid-cols-[18px_minmax(120px,170px)_minmax(0,1fr)] items-center gap-2 rounded px-2 py-1.5 text-[12px]">
+                    <Icon st={c.state} /><span>{c.label}</span><span className="truncate" style={{ color: C.muted }} title={c.detail}>{c.detail}</span>
+                  </div>
+                ))}
               </div>
-            </div>
-            <div className="flex shrink-0 flex-wrap gap-2">
-              <Button small onClick={() => exportVerificationReport('html')}><Download size={11} /> PDR/FRR summary (HTML)</Button>
-              <Button small onClick={() => exportVerificationReport('md')}><Download size={11} /> Markdown</Button>
-            </div>
-          </section>
-        )}
-
-        <section id="pre-export-check" aria-label="Pre-export check" className="rounded-md" style={{ background: C.panel, border: `1px solid ${C.line}` }}>
-          <div className="flex items-center px-3.5 py-2.5 text-[12.5px] font-medium" style={{ borderBottom: `1px solid ${C.line}` }}>Pre-export check<span className="ml-auto text-[11.5px] font-normal" style={{ color: blocked ? C.bad : warned ? C.warn : C.ok }}>{blocked ? 'Issues to look at' : warned ? 'Exportable, with warnings' : 'Ready'}</span></div>
-          {checks.map((c) => (
-            <div key={c.label} className="grid grid-cols-[18px_200px_1fr] items-center gap-2 px-3.5 py-2 text-[12.5px]" style={{ borderBottom: `1px solid ${C.line}` }}>
-              <Icon st={c.state} /><span>{c.label}</span><span style={{ color: C.muted }}>{c.detail}</span>
-            </div>
-          ))}
-          <div className="px-3.5 py-2.5 text-[12px]" style={{ color: C.dim }}>
-            None of these stops an export. With File + evidence, each check and its detail is written into the trace.
+            </section>
           </div>
-        </section>
 
-        <ModelStatusPanel />
-        <SavedRuns />
+          <section aria-label="Export files" className="space-y-4" data-export-gallery>
+            {done && !showInlineReviewError && <div role="status" data-export-outcome={done.kind} className="ws-card px-4 py-2 text-[12px]" style={{ color: OUTCOME_COLOR[done.kind] }}>{done.message}</div>}
+            {PURPOSES.map((group) => {
+              const GroupIcon = PURPOSE_ICON[group.id];
+              const formats = FORMATS.filter((f) => f.purpose === group.id);
+              return (
+                <div key={group.id} role="group" aria-label={group.title}>
+                  <div className="ws-eyebrow mb-2 flex items-center gap-1.5"><GroupIcon size={12} aria-hidden="true" />{group.title}</div>
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-3">
+                    {formats.map((f) => {
+                      const p = previews[f.id] as OmissionPreview | null;
+                      const refused = p?.refused ?? [];
+                      const notes = p?.omissions ?? [];
+                      const warnNotes = notes.filter((o) => !isInformationalExportNote(o));
+                      return (
+                        <Fragment key={f.id}>
+                          <article data-format={f.id} className="ws-card flex flex-col gap-2 px-3.5 py-3 transition-colors" style={review?.format.id === f.id ? { borderColor: `color-mix(in srgb, ${C.accent} 55%, transparent)` } : undefined}>
+                            <div className="flex items-start gap-2.5">
+                              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md" style={{ background: C.sunken, border: `1px solid ${C.line}`, color: refused.length ? C.faint : C.muted }}><GroupIcon size={15} aria-hidden="true" /></span>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 text-[13px] font-medium">
+                                  <span className="truncate">{f.label}</span>
+                                  {notes.length > 0 && (
+                                    <InfoPopover title={`${f.label}: what to know`} label={`${f.label} export notes`}>
+                                      {notes.map((o) => <p key={o}>{o}</p>)}
+                                    </InfoPopover>
+                                  )}
+                                </div>
+                                <div className="truncate font-geist-mono text-[10.5px]" style={{ color: C.dim }} title={fileNameOf(s.design.vehicle.name, f)}>{fileNameOf(s.design.vehicle.name, f)}</div>
+                              </div>
+                              <span className="shrink-0 rounded px-1.5 py-px font-geist-mono text-[10px] uppercase" style={{ color: C.muted, border: `1px solid ${C.line}` }}>.{f.ext.split('.').pop()}</span>
+                            </div>
+                            <div className="line-clamp-2 min-h-[32px] text-[11.5px] leading-snug" style={{ color: C.muted }}>{f.what}</div>
+                            {f.badges && <div className="flex flex-wrap gap-1">{f.badges.map((badge) => <span key={badge} className="rounded px-1.5 py-px text-[10px]" style={{ color: C.dim, background: C.sunken }}>{badge}</span>)}</div>}
+                            {f.id === 'stl-nose' && shoulderLengthM !== null && (
+                              <div className="flex flex-wrap items-center gap-2 text-[11.5px]" style={{ color: C.muted }}>
+                                <span>Shoulder</span>
+                                <NumberField value={shoulderLengthM} kind="len" min={0.001} onChange={setShoulderChoice} width={84} />
+                                {shoulderChoice === null
+                                  ? <InfoPopover title="Shoulder length">Starts at one tube inner diameter, a common rule of thumb, not a strength check.</InfoPopover>
+                                  : <button type="button" className="underline" style={{ color: C.dim }} onClick={() => setShoulderChoice(null)}>Reset</button>}
+                              </div>
+                            )}
+                            <div className="mt-auto flex items-center gap-2 pt-1">
+                              {refused.length > 0
+                                ? <span className="min-w-0 flex-1 truncate text-[11px]" style={{ color: C.bad }} title={refused.join(' ')}>{refused[0]}</span>
+                                : warnNotes.length > 0
+                                  ? <span className="inline-flex min-w-0 flex-1 items-center gap-1 text-[11px]" style={{ color: C.warn }}><AlertTriangle size={11} aria-hidden="true" />{warnNotes.length} note{warnNotes.length === 1 ? '' : 's'}</span>
+                                  : <span className="inline-flex min-w-0 flex-1 items-center gap-1 text-[11px]" style={{ color: C.ok }}><CheckCircle2 size={11} aria-hidden="true" />Ready</span>}
+                              <Button small disabled={refused.length > 0 || motor === null} onClick={() => startReview(f, p)} title={refused.length ? 'The exporter refuses this design' : undefined}><Download size={12} />Review export</Button>
+                            </div>
+                          </article>
+                          {review?.format.id === f.id && reviewPanel}
+                        </Fragment>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+
+          <ModelStatusPanel />
+          <SavedRuns />
+        </div>
       </div>
     </div>
   );

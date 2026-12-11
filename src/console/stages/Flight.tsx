@@ -1,5 +1,5 @@
 import { calibratedApogeeInterval, expectedErrorLine } from '../data/expectedError';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import { Activity, ChevronDown, Eye, EyeOff } from 'lucide-react';
 import { runName, useWS } from '../store';
 import { useFreshness, useMediaQuery, useUnits } from '../hooks';
@@ -21,7 +21,8 @@ import { TradeStudyPanel } from './TradeStudy';
 import { useProjectStore } from '../../state/project';
 import { useSessionStore } from '../../state/session';
 import { useAnalysisStore } from '../../state/analysis';
-import { consoleActions, currentRunKey, runPreflight, airframeDraftPending, currentCandidateReadiness } from '../store';
+import { consoleActions, currentRunKey, runPreflight, currentCandidateReadiness } from '../store';
+import { MissionStage } from './Mission';
 import { RunSummaryStrip } from './RunSummary';
 import { stableStringify } from '../../application/caseResolver';
 import { RunReadiness } from '../shell/RunReadiness';
@@ -116,9 +117,23 @@ function runTransonicModel(run: FlightRun, vehicle?: Design['vehicle']): { isCla
     : { isClassic: false, label: 'Astraea 1.1 RANS-calibrated', shortLabel: 'RANS-calibrated' };
 }
 
+const POSE_KEY = 'ws.flight.pose';
+
+/** Mission & Weather: the goal, the site and the upper-air profile the run flies through. */
+function MissionWeather() {
+  return (
+    <div data-mission-weather>
+      <MissionStage embedded />
+      <div style={{ borderTop: `1px solid ${C.line}` }}><WeatherPanel /></div>
+    </div>
+  );
+}
+
 export function FlightStage() {
   const s = useWS();
-  const [showPose, setShowPose] = useState(true);
+  // Chart-first: the 3D pose is one click away, collapsed by default (remembered).
+  const [showPose, setShowPoseState] = useState(() => { try { return localStorage.getItem(POSE_KEY) === '1'; } catch { return false; } });
+  const setShowPose = (update: (v: boolean) => boolean) => setShowPoseState((v) => { const next = update(v); try { localStorage.setItem(POSE_KEY, next ? '1' : '0'); } catch { /* preference only */ } return next; });
   const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
   const candidate = s.committed?.candidate;
   const run = s.committed?.run;
@@ -164,9 +179,9 @@ export function FlightStage() {
           icon={<Activity size={22} />}
           title={s.running ? 'Running the 6-DOF simulation…' : 'No flight yet'}
           body={s.native ? 'Run the simulation to see the events, the result summary and every check.' : 'The flight run needs the Astraea engine, and this browser cannot run it (it needs WebAssembly and Web Workers). There is no substitute engine.'}
-          action={<Button primary disabled={!s.native || !runPreflight().runnable || s.running} onClick={() => void s.run()}>{airframeDraftPending() ? 'Apply staged edits and run' : 'Run simulation'}</Button>}
+          action={<Button primary disabled={!s.native || !runPreflight().runnable || s.running} onClick={() => void s.run()}>Run simulation</Button>}
         />
-        } tabs={[{ id: 'weather', label: 'Weather', body: <WeatherPanel /> }, { id: 'mc', label: 'Monte Carlo', body: <MonteCarlo /> }, { id: 'trade', label: 'Trade study', body: <TradeStudyPanel /> }]} />
+        } tabs={[{ id: 'mission', label: 'Mission & Weather', body: <MissionWeather /> }, { id: 'mc', label: 'Monte Carlo', body: <MonteCarlo /> }, { id: 'trade', label: 'Trade study', body: <TradeStudyPanel /> }]} />
       </div>
     );
   }
@@ -238,8 +253,8 @@ export function FlightStage() {
         tabs={[
           { id: 'timeline', label: 'Timeline', body: <FlightTimeline run={run} /> },
           { id: 'events', label: 'Events', body: <Events run={run} /> },
+          { id: 'mission', label: 'Mission & Weather', body: <MissionWeather /> },
           { id: 'mc', label: 'Monte Carlo', body: <MonteCarlo /> },
-          { id: 'weather', label: 'Weather', body: <WeatherPanel /> },
           { id: 'trade', label: 'Trade study', body: <TradeStudyPanel /> },
           { id: 'summary', label: 'Results', body: <ResultsTable run={run} /> },
         ]} />
@@ -667,51 +682,13 @@ export function LaunchInspector() {
         <Field k="windSpeedSurface" label="Surface wind" kind="speed" min={0} max={15} />
         <Field k="windAzimuthDeg" label="Wind from" kind="angle" min={0} max={359} />
         <div className="mt-1 text-[11px] leading-relaxed" style={{ color: C.dim }}>
-          Set launch-site altitude and temperature in Mission. Wind changes do not change the stored launch site.
+          Set launch-site altitude and temperature in Mission & Weather. Wind changes do not change the stored launch site.
         </div>
       </InspectorSection>
       <InspectorSection title="Recovery">
         <Field k="mainDeployAltitudeAGL" label="Main deploy altitude" kind="dist" min={30} max={1500} />
       </InspectorSection>
     </>
-  );
-}
-
-function ReadOnlyRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-h-[24px] items-baseline justify-between gap-3 py-0.5 text-[12.5px]">
-      <span className="min-w-0" style={{ color: C.muted }}>{label}</span>
-      <span className="text-right font-geist-mono tnum">{children}</span>
-    </div>
-  );
-}
-
-function LaunchSummary({ s }: { s: WSView }) {
-  const o = s.design.options;
-  const site = s.design.vehicle.launchSite;
-  return (
-    <div data-launch-summary>
-      <div className="mb-1 text-[10.5px] tracking-[0.12em] uppercase" style={{ color: C.dim }}>Rail</div>
-      <ReadOnlyRow label="Rail length (guide travel)"><ValueUnit value={o.railLength} kind="dist" digits={2} /></ReadOnlyRow>
-      <ReadOnlyRow label="Rail angle"><ValueUnit value={o.railElevationDeg} kind="angle" /></ReadOnlyRow>
-      <ReadOnlyRow label="Rail azimuth"><ValueUnit value={o.railAzimuthDeg} kind="angle" /></ReadOnlyRow>
-      <div className="mt-3 mb-1 text-[10.5px] tracking-[0.12em] uppercase" style={{ color: C.dim }}>Site and wind</div>
-      <ReadOnlyRow label="Surface wind"><ValueUnit value={o.windSpeedSurface} kind="speed" /></ReadOnlyRow>
-      <ReadOnlyRow label="Wind from"><ValueUnit value={o.windAzimuthDeg} kind="angle" /></ReadOnlyRow>
-      {site?.temperatureC === undefined ? null : (
-        <div className="flex items-baseline justify-between gap-3 py-0.5 text-[12.5px]">
-          <span className="min-w-0" style={{ color: C.muted }}>Site temperature</span>
-          <span className="text-right font-geist-mono tnum">{site.temperatureC} °C</span>
-        </div>
-      )}
-      <div className="flex items-baseline justify-between gap-3 py-0.5 text-[12.5px]">
-        <span className="min-w-0" style={{ color: C.muted }}>Launch-site elevation</span>
-        <span className="text-right font-geist-mono tnum">{site ? <ValueUnit value={site.altitudeM} kind="dist" /> : 'Not set'}</span>
-      </div>
-      {!site && <div className="text-right text-[10.5px] leading-snug" style={{ color: C.dim }}>sea level standard day assumed</div>}
-      <div className="mt-3 mb-1 text-[10.5px] tracking-[0.12em] uppercase" style={{ color: C.dim }}>Recovery</div>
-      <ReadOnlyRow label="Main deploy altitude"><ValueUnit value={o.mainDeployAltitudeAGL} kind="dist" /></ReadOnlyRow>
-    </div>
   );
 }
 
@@ -774,12 +751,10 @@ export function FlightInspector() {
           </div>
         </InspectorSection>
       )}
-      <InspectorSection
-        title="Launch settings"
-        right={<Button small onClick={() => s.set({ stage: 'mission' })}>Edit in Mission</Button>}
-      >
-        <LaunchSummary s={s} />
+      <InspectorSection title="Goal">
+        <FieldRow label="Target apogee"><NumberField value={s.design.mission.targetApogeeM} kind="dist" min={10} max={100000} onChange={(v) => s.setMission({ targetApogeeM: v }, 'Target apogee')} /></FieldRow>
       </InspectorSection>
+      <LaunchInspector />
     </div>
   );
 }

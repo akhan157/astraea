@@ -239,3 +239,25 @@ export function Card({ title, info, infoTitle, right, children, className, bodyC
     </section>
   );
 }
+
+/** One instrument readout in a workspace KPI strip: eyebrow label, a large tabular value, one quiet line under it. */
+export function Kpi({ label, children, sub, info, tone, ...rest }: {
+  label: ReactNode; children: ReactNode; sub?: ReactNode; info?: ReactNode; tone?: string;
+} & Omit<React.HTMLAttributes<HTMLDivElement>, 'children'>) {
+  return (
+    <div {...rest} className="min-w-0 px-4 py-2.5" data-kpi>
+      <div className="ws-eyebrow flex items-center gap-1.5 whitespace-nowrap">{label}{info && <InfoPopover title={typeof label === 'string' ? label : undefined}>{info}</InfoPopover>}</div>
+      <div className="mt-1 truncate font-geist-mono text-[19px] leading-none font-medium tracking-[-0.01em] tnum" style={{ color: tone ?? C.fg }}>{children}</div>
+      {sub && <div className="mt-1 truncate text-[11px]" style={{ color: C.dim }}>{sub}</div>}
+    </div>
+  );
+}
+
+/** The KPI strip: hairline-divided readouts under a workspace header. */
+export function KpiStrip({ children, ...rest }: { children: ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div {...rest} className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(150px,1fr))] divide-x divide-[var(--c-line)]" data-kpi-strip style={{ borderBottom: `1px solid ${C.line}`, background: C.panel }}>
+      {children}
+    </div>
+  );
+}

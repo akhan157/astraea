@@ -152,10 +152,10 @@ export function PartsTree() {
   const tabbableId = selectedVisible ? selectedId : (visible[0]?.id ?? null);
 
   // Selecting a part never changes the stage: the part highlights where you
-  // are, and stages without a part inspector offer "Edit in Airframe".
+  // are, and stages without a part inspector offer "Edit in Design".
   const select = (id: string) => set({ selectedId: id });
-  const partInspectorStage = stage === 'airframe' || stage === 'aero' || stage === 'recovery';
-  const editInAirframe = (id: string) => set({ selectedId: id, stage: 'airframe', rightOpen: true });
+  const partInspectorStage = stage === 'design' || stage === 'aero';
+  const editInAirframe = (id: string) => set({ selectedId: id, stage: 'design', rightOpen: true });
 
   const runOp = (op: ComponentOpResult) => {
     if (!op.ok) setMessage(op.reason);
@@ -280,7 +280,7 @@ export function PartsTree() {
               )}
               {state === 'action-needed' && <span title="Needs action — inspect the motor mount" className="shrink-0 rounded px-1 text-[9px]" style={{ background: 'rgba(245,180,60,0.2)', color: C.changed }}>needs action</span>}
               {isSelected && !partInspectorStage && (
-                <button type="button" onClick={(e) => { e.stopPropagation(); editInAirframe(c.id); }} className="shrink-0 rounded px-1.5 text-[10.5px] hover:bg-[var(--c-hover)]" style={{ border: `1px solid ${C.line}`, color: C.accent }} title={`Edit ${c.name} in the Airframe stage`}>Edit in Airframe</button>
+                <button type="button" onClick={(e) => { e.stopPropagation(); editInAirframe(c.id); }} className="shrink-0 rounded px-1.5 text-[10.5px] hover:bg-[var(--c-hover)]" style={{ border: `1px solid ${C.line}`, color: C.accent }} title={`Edit ${c.name} in Design`}>Edit in Design</button>
               )}
               {changed.has(c.id) && <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: C.changed }} title="Changed since the committed run" />}
               <span className="w-12 shrink-0 text-right font-geist-mono text-[10.5px]" title={lay ? `${show(m, 'mass', units).text} ${show(m, 'mass', units).unit}` : undefined} style={{ color: C.dim }}>{lay ? show(m, 'mass', units).text : 'N/A'}</span>
@@ -296,7 +296,7 @@ export function PartsTree() {
             <ContextMenu.Portal>
               <ContextMenu.Content className="z-50 min-w-[180px] rounded-md p-1 text-[12.5px] shadow-2xl" style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}>
                 <ContextMenu.Label className="px-2 py-1 text-[11px]" style={{ color: C.dim }}>{c.name}</ContextMenu.Label>
-                <ContextMenu.Item className={MENU_ITEM} onSelect={() => editInAirframe(c.id)}>Edit in Airframe</ContextMenu.Item>
+                <ContextMenu.Item className={MENU_ITEM} onSelect={() => editInAirframe(c.id)}>Edit in Design</ContextMenu.Item>
                 <ContextMenu.Item className={MENU_ITEM} disabled={reorderLocked || idx === 0} onSelect={() => runOp(moveComponent(c.id, -1))}>Move toward the nose</ContextMenu.Item>
                 <ContextMenu.Item className={MENU_ITEM} disabled={reorderLocked || idx === visible.length - 1} onSelect={() => runOp(moveComponent(c.id, 1))}>Move toward the tail</ContextMenu.Item>
                 <ContextMenu.Separator className="my-1 h-px" style={{ background: C.line }} />

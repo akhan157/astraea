@@ -56,7 +56,7 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', ResizeObserverStub);
   if (typeof Element.prototype.scrollIntoView !== 'function') Element.prototype.scrollIntoView = () => undefined;
   teardown = stubEngine().teardown;
-  useSessionStore.setState({ stage: 'airframe', selectedId: null, rightOpen: true, leftOpen: true, onboarding: null });
+  useSessionStore.setState({ stage: 'design', selectedId: null, rightOpen: true, leftOpen: true, onboarding: null });
 });
 afterEach(() => {
   cleanup();
@@ -116,7 +116,7 @@ describe('inspector auto open and close', () => {
   });
 
   it('keeps a manual close with no selection across stage changes until a new selection', async () => {
-    useSessionStore.setState({ stage: 'mission', selectedId: null, rightOpen: true });
+    useSessionStore.setState({ stage: 'flight', selectedId: null, rightOpen: true });
     render(<Workstation />);
     await act(async () => { await Promise.resolve(); });
     expect(useSessionStore.getState().rightOpen).toBe(true);
@@ -139,7 +139,7 @@ describe('inspector auto open and close', () => {
   });
 
   it('keeps the inspector open while airframe edits are staged, then closes when they are discarded', async () => {
-    useSessionStore.setState({ stage: 'airframe', selectedId: null, rightOpen: false });
+    useSessionStore.setState({ stage: 'design', selectedId: null, rightOpen: false });
     render(<Workstation />);
     act(() => { useSessionStore.getState().setSelectedId('nsl-bt1'); });
     await waitFor(() => expect(useSessionStore.getState().rightOpen).toBe(true));
@@ -235,7 +235,7 @@ describe('Escape deselect guards', () => {
 describe('first visit and guided tour', () => {
   it('opens the start screen, not the tour, on a first visit', async () => {
     localStorage.removeItem(TOURED_KEY);
-    useSessionStore.setState({ onboarding: null, selectedId: null, rightOpen: false, stage: 'mission' });
+    useSessionStore.setState({ onboarding: null, selectedId: null, rightOpen: false, stage: 'flight' });
     render(<Workstation />);
     expect(await screen.findByRole('dialog', { name: 'Start a rocket' })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Blank rocket/ })).toBeTruthy();
@@ -244,7 +244,7 @@ describe('first visit and guided tour', () => {
   });
 
   it('opens the inspector when the airframe tour step selects the fin', async () => {
-    useSessionStore.setState({ onboarding: 0, selectedId: null, rightOpen: false, stage: 'mission' });
+    useSessionStore.setState({ onboarding: 0, selectedId: null, rightOpen: false, stage: 'flight' });
     render(<Workstation />);
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     const state = useSessionStore.getState();

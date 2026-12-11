@@ -92,7 +92,7 @@ export function RulesetSummaryPill({ ruleset, checks }: { ruleset: Pick<Ruleset,
   );
 }
 
-const STATUS_COLOR: Record<RuleCheck['status'], string> = { pass: C.ok, fail: C.bad, caution: C.warn, unknown: C.unknown, info: C.muted };
+export const STATUS_COLOR: Record<RuleCheck['status'], string> = { pass: C.ok, fail: C.bad, caution: C.warn, unknown: C.unknown, info: C.muted };
 
 export interface StageSectionGroup {
   stageLabel: string;
@@ -100,14 +100,14 @@ export interface StageSectionGroup {
   sections: ReportSection[];
 }
 
-function formatCheckValue(v: number, unit: RuleCheck['unit'], units: Units): string {
+export function formatCheckValue(v: number, unit: RuleCheck['unit'], units: Units): string {
   const k = kindOf(unit);
   const digits = unit === 'cal' ? 2 : unit === 'm' ? 0 : unit === 'J' && units === 'imperial' ? 0 : 1;
   const s = show(v, k, units, digits);
   return `${s.text} ${s.unit}`;
 }
 
-function formatCheckThreshold(c: RuleCheck, units: Units): string {
+export function formatCheckThreshold(c: RuleCheck, units: Units): string {
   const k = kindOf(c.unit);
   const digits = c.unit === 'cal' ? 2 : c.unit === 'm' ? 0 : c.unit === 'J' || (c.unit === 'm/s' && units === 'imperial') ? 0 : 1;
   if (c.min !== undefined && c.max !== undefined) {
@@ -256,7 +256,11 @@ export function buildReportInputs(d: ReturnType<typeof useVerificationData>): Re
   };
 }
 
-export function RulesetPanel() {
+/**
+ * `details` drops the selector, export buttons and the checks table (Verify's
+ * scorecard shows those) and keeps custom rules and per-section energy.
+ */
+export function RulesetPanel({ details = false }: { details?: boolean } = {}) {
   const d = useVerificationData();
   const units = useUnits();
   const { workspace, ruleset, checks, sections, run } = d;
@@ -276,8 +280,8 @@ export function RulesetPanel() {
   const presetKey = presetKeyOf(d.s.design.vehicle);
   const practice = presetKey === null ? undefined : PRESETS.find((p) => p.id === presetKey)?.practice;
   return (
-    <section data-ruleset-panel className="space-y-3 rounded-md p-3" style={{ background: C.panel, border: `1px solid ${C.line}` }}>
-      <div className="flex flex-wrap items-center gap-2">
+    <section data-ruleset-panel={details ? 'details' : 'full'} className={details ? 'space-y-3' : 'space-y-3 rounded-md p-3'} style={details ? undefined : { background: C.panel, border: `1px solid ${C.line}` }}>
+      {!details && <div className="flex flex-wrap items-center gap-2">
         <span className="text-[13px] font-medium">Requirements</span>
         <SelectField ariaLabel="Ruleset" width={240} value={workspace.ruleset ?? 'generic'} onChange={(v) => setRuleset(v as RulesetId)}
           options={[...Object.values(RULESETS).map((r) => ({ value: r.id, label: r.label })), { value: 'custom', label: 'Custom' }]} />
@@ -285,13 +289,13 @@ export function RulesetPanel() {
           <Button small onClick={() => exportReport('html')}><Download size={11} /> PDR/FRR summary (HTML)</Button>
           <Button small onClick={() => exportReport('md')}><Download size={11} /> Markdown</Button>
         </span>
-      </div>
-      {practice && <p role="note" data-practice-example className="text-[11.5px] leading-snug" style={{ color: C.muted }}>{practice.note}</p>}
-      <p className="text-[11px]" style={{ color: C.dim }}>{ruleset.source}. Confirm every threshold against your own year&apos;s handbook: rules change. Margin is the live value at liftoff with the motor loaded.</p>
-      {d.runStale && <p role="status" data-ruleset-stale style={{ color: C.changed }}>The committed run is from an earlier design, so flight checks show “needs a run” and the summary leaves its results out. Run again to check this design.</p>}
-      {d.ensembleStale && <p role="status" style={{ color: C.changed }}>The last Monte Carlo is from earlier inputs; the summary leaves its dispersion out until you rerun it.</p>}
+      </div>}
+      {!details && practice && <p role="note" data-practice-example className="text-[11.5px] leading-snug" style={{ color: C.muted }}>{practice.note}</p>}
+      {!details && <p className="text-[11px]" style={{ color: C.dim }}>{ruleset.source}. Confirm every threshold against your own year&apos;s handbook: rules change. Margin is the live value at liftoff with the motor loaded.</p>}
+      {!details && d.runStale && <p role="status" data-ruleset-stale style={{ color: C.changed }}>The committed run is from an earlier design, so flight checks show “needs a run” and the summary leaves its results out. Run again to check this design.</p>}
+      {!details && d.ensembleStale && <p role="status" style={{ color: C.changed }}>The last Monte Carlo is from earlier inputs; the summary leaves its dispersion out until you rerun it.</p>}
       {ruleset.id === 'custom' && <CustomRules />}
-      <table className="w-full text-left text-[12px]" aria-label="Ruleset checks">
+      {!details && <table className="w-full text-left text-[12px]" aria-label="Ruleset checks">
         <thead><tr style={{ color: C.dim }}><th className="py-1 pr-2">Check</th><th className="px-2">Value</th><th className="px-2">Threshold</th><th className="pl-2">Status</th></tr></thead>
         <tbody>{checks.map((c) => {
           const statusColor = STATUS_COLOR[c.status];
@@ -320,10 +324,10 @@ export function RulesetPanel() {
             </tr>
           );
         })}</tbody>
-      </table>
+      </table>}
       {sections.length > 0 && (
         <div>
-          <div className="mb-1 text-[10.5px] tracking-[0.12em] uppercase" style={{ color: C.dim }}>Recovery sections · landing energy</div>
+          {!details && <div className="mb-1 text-[10.5px] tracking-[0.12em] uppercase" style={{ color: C.dim }}>Recovery sections · landing energy</div>}
           <table className="w-full text-left text-[12px]" aria-label="Recovery sections">
             <thead><tr style={{ color: C.dim }}><th className="py-1 pr-2">Section (starts at)</th><th className="px-2">Mass</th><th className="pl-2">Energy</th></tr></thead>
             <tbody>{d.stageSectionGroups.map((group) => {

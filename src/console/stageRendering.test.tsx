@@ -29,12 +29,9 @@ import { useSessionStore, type ConsoleStage } from '../state/session';
 import { STAGES } from './store';
 
 const STAGE_LABEL: Record<ConsoleStage, string> = {
-  mission: 'Mission',
-  airframe: 'Airframe',
-  motor: 'Motor',
+  design: 'Design',
   aero: 'Aero',
   flight: 'Flight',
-  recovery: 'Recovery',
   verify: 'Verify',
   build: 'Build',
 };

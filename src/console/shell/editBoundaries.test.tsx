@@ -110,7 +110,7 @@ describe('Console edit boundaries', () => {
   });
 
   it('discards staged airframe edits when Escape is pressed on the page body', () => {
-    useSessionStore.setState({ stage: 'airframe', rightOpen: true });
+    useSessionStore.setState({ stage: 'design', rightOpen: true });
     const stub = stubEngine();
     const before = useProjectStore.getState().project.vehicle;
     render(<Workstation />);
@@ -124,7 +124,7 @@ describe('Console edit boundaries', () => {
   });
 
   it('keeps staged airframe edits when Escape is pressed inside a field', () => {
-    useSessionStore.setState({ stage: 'airframe', rightOpen: true });
+    useSessionStore.setState({ stage: 'design', rightOpen: true });
     const stub = stubEngine();
     const before = useProjectStore.getState().project.vehicle;
     render(<Workstation />);

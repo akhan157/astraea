@@ -4,7 +4,7 @@ import type { ParachuteComponent } from '../../core/types';
 import { useWS } from '../store';
 import { useFreshness } from '../hooks';
 import { C } from '../kit/theme';
-import { Caveat } from '../kit/Caveat';
+import { InfoPopover } from '../kit/InfoPopover';
 import { ResultValue, ValueUnit } from '../kit/Value';
 import { EmptyState, GateRow } from '../kit/Status';
 import { DataTable, Stat } from '../kit/Table';
@@ -21,11 +21,16 @@ import { isCandidateFlightModel, resolveFlightModel } from '../../application/fl
 import { CANDIDATE_REFUSAL } from '../../application/candidate';
 import { CandidateRefusalNotice } from './Candidate';
 
-export function RecoveryStage() {
+/**
+ * Recovery results. `embedded` is the Design dock tab: no workspace header,
+ * the same cards in a scrolling column.
+ */
+export function RecoveryStage({ embedded = false }: { embedded?: boolean } = {}) {
   const s = useWS();
   const run = s.committed?.run;
   const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
   const fresh = useFreshness('recovery');
+  const header = (sub?: string) => embedded ? null : <StageHeader stage="recovery" title="Recovery" sub={sub} />;
   const chutes = s.design.vehicle.components.filter((c): c is ParachuteComponent => c.type === 'parachute');
   // Point the inspector at a parachute when arriving here.
   useEffect(() => {
@@ -33,16 +38,16 @@ export function RecoveryStage() {
     if (sel?.type !== 'parachute' && chutes[0]) s.set({ selectedId: chutes[0].id });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (candidateSelected) return <div className="flex min-h-0 flex-1 flex-col"><StageHeader stage="recovery" title="Recovery" /><NoParachuteNote components={s.design.vehicle.components} className="shrink-0 px-4 pt-3" /><div className="min-h-0 flex-1 space-y-3 overflow-auto p-4"><CandidateRefusalNotice title="Legacy recovery readout not evaluated" message={CANDIDATE_REFUSAL.legacyAero} /><p className="text-[11.5px]" style={{ color: C.muted }}>Candidate recorded events and landing availability are presented in Flight. No legacy recovery gate or landing value is substituted.</p><RecoveryCard /></div></div>;
-  if (!run) return <div className="flex min-h-0 flex-1 flex-col"><StageHeader stage="recovery" title="Recovery" /><NoParachuteNote components={s.design.vehicle.components} className="shrink-0 px-4 pt-3" /><div className="min-h-0 flex-1 overflow-auto"><EmptyState icon={<Umbrella size={22} />} title="No flight yet" action={<Button primary onClick={() => void s.run()}>Run simulation</Button>} /><RecoveryCard /></div></div>;
+  if (candidateSelected) return <div className={embedded ? "flex min-h-0 flex-col" : "flex min-h-0 flex-1 flex-col"}>{header()}<NoParachuteNote components={s.design.vehicle.components} className="shrink-0 px-4 pt-3" /><div className="min-h-0 flex-1 space-y-3 overflow-auto p-4"><CandidateRefusalNotice title="Legacy recovery readout not evaluated" message={CANDIDATE_REFUSAL.legacyAero} /><p className="text-[11.5px]" style={{ color: C.muted }}>Candidate recorded events and landing availability are presented in Flight. No legacy recovery gate or landing value is substituted.</p><RecoveryCard /></div></div>;
+  if (!run) return <div className={embedded ? "flex min-h-0 flex-col" : "flex min-h-0 flex-1 flex-col"}>{header()}<NoParachuteNote components={s.design.vehicle.components} className="shrink-0 px-4 pt-3" /><div className="min-h-0 flex-1 overflow-auto"><EmptyState icon={<Umbrella size={22} />} title="No flight yet" action={<Button primary onClick={() => void s.run()}>Run simulation</Button>} /><RecoveryCard /></div></div>;
   const descent = recordedDescentInterval(run);
   const landing = landingAvailability(run);
   const main = run.events.find((e) => e.kind === 'main');
   const gates = run.gates.filter((g) => g.stage === 'recovery');
   const stale = fresh.state === 'stale';
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <StageHeader stage="recovery" title="Recovery" sub="Descent from apogee to touchdown, from the committed 6-DOF run." />
+    <div className={embedded ? "flex min-h-0 flex-col" : "flex min-h-0 flex-1 flex-col"} data-recovery-workspace={embedded ? 'embedded' : 'stage'}>
+      {header('Descent from apogee to touchdown, from the committed 6-DOF run.')}
       <NoParachuteNote components={s.design.vehicle.components} className="shrink-0 px-4 pt-3" />
       <div className="min-h-0 flex-1 space-y-4 overflow-auto p-4 thin-scroll" style={{ opacity: stale ? 0.85 : 1 }}>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-4 rounded-md p-3.5" style={{ background: C.panel, border: `1px solid ${C.line}` }}>
@@ -51,9 +56,9 @@ export function RecoveryStage() {
             label="Landing energy"
             sub={
               <div className="space-y-1">
-                <Caveat summary="lumped whole-vehicle estimate; no standard energy threshold">
-                  Whole-vehicle kinetic energy from one lumped mass; per-section energy is not computed in the 6-DOF solver and no standard energy threshold is applied. Landing speed is checked against the Tripoli Level 1 certification limit.
-                </Caveat>
+                <span className="inline-flex items-center gap-1 text-[11px]" style={{ color: C.dim }}>whole-vehicle estimate
+                  <InfoPopover title="Landing energy">Whole-vehicle kinetic energy from one lumped mass; per-section energy is not computed in the 6-DOF solver and no standard energy threshold is applied. Landing speed is checked against the Tripoli Level 1 certification limit.</InfoPopover>
+                </span>
                 <button
                   type="button"
                   onClick={() => s.set({ stage: 'verify' })}
@@ -68,7 +73,7 @@ export function RecoveryStage() {
             {landing.available ? <ResultValue r={run.summary.landingEnergy} size="lg" label="Landing energy" /> : `N/A — ${landing.reason}`}
           </Stat>
           <Stat label="Drift from pad"><ResultValue r={run.summary.drift} size="lg" label="Drift" /></Stat>
-          <Stat label="Apogee → touchdown" sub={<Caveat summary="apogee to touchdown, recorded">Recorded apogee time to recorded touchdown time, not deployment-to-touchdown.</Caveat>}>{descent.available ? <ValueUnit value={descent.seconds} kind="time" size="lg" /> : `N/A — ${descent.reason}`}</Stat>
+          <Stat label="Apogee → touchdown" sub={<span className="inline-flex items-center gap-1 text-[11px]" style={{ color: C.dim }}>recorded<InfoPopover title="Apogee → touchdown">Recorded apogee time to recorded touchdown time, not deployment-to-touchdown.</InfoPopover></span>}>{descent.available ? <ValueUnit value={descent.seconds} kind="time" size="lg" /> : `N/A — ${descent.reason}`}</Stat>
           <Stat label="Main opens at"><ValueUnit value={main?.altitude ?? NaN} kind="dist" size="lg" /></Stat>
         </div>
         <div className="rounded-md" style={{ background: C.panel, border: `1px solid ${C.line}` }}>{gates.map((g) => <GateRow key={g.id} g={g} stale={stale} />)}</div>
