@@ -12,8 +12,8 @@ import { create } from 'zustand';
 export const WORKING_SESSION_KEY = 'astraea.working-session.v1';
 /** Hard UTF-8 storage/read cap. Oversize work stays in memory, never truncated. */
 export const WORKING_SESSION_MAX_BYTES = 32 * 1024 * 1024;
-export const useRecoveryNote = create<{ message: string | null; dismiss: () => void }>(set => ({
-  message: null, dismiss: () => set({ message: null }),
+export const useRecoveryNote = create<{ message: string | null; tone: 'info' | 'error'; dismiss: () => void }>(set => ({
+  message: null, tone: 'info', dismiss: () => set({ message: null, tone: 'info' }),
 }));
 type StoredLog = Omit<LoadedLog, 'epoch' | 'log'> & { log: Omit<LoadedLog['log'], 'originalBytes'> & { originalBytes: number[] } };
 export interface WorkingData { project: ProjectEnvelope; loaded: StoredLog | null; flights: FlightLog[] }
@@ -98,8 +98,9 @@ export async function startWorkingSession(backend: ProjectBackend = createIndexe
   const notified = new Set<string>();
   const notice = (key: string, message: string) => {
     if (notified.has(key)) return;
-    notified.add(key); useSessionStore.getState().notify(message, key === 'restore' ? 'info' : 'error');
-    useRecoveryNote.setState({ message });
+    const tone: 'info' | 'error' = key === 'restore' ? 'info' : 'error';
+    notified.add(key); useSessionStore.getState().notify(message, tone);
+    useRecoveryNote.setState({ message, tone });
   };
   try {
     const saved = await slot.load();
