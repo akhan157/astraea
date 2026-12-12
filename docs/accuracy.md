@@ -1,7 +1,7 @@
 # How accurate is Astraea?
 
 <!-- evidence:claim:start (generated from src/evidence/records/collegiate-b15-b27.v1.json; run pnpm evidence:sync, do not edit by hand) -->
-Astraea 1.0 default model: apogee error averaged 5.6% across 20 published rockets (18 of 20 within 10%) with site temperature set and the nozzle exit set where the design has one, 5.9% (16 of 20) with them blank (development data). Blind cohorts B15–B27 (13 vehicles, subset chosen after post-unseal audits): 9 selected composite-motor collegiate/HPR vehicles were within ±10% on audited readings (mean error +2.41% to +2.51% depending on the B20 and B22 reading; 9 of 9 inside the 90% interval), including 6 of 6 at Mach 0.93–1.79 within ±7.6%. Counting the B25 DM3 miss (+27.7% blind, +19.0% after the 1.0 fix), 9 of 10 were within ±10%. B17 and B21 have disputed comparability and B26 (low-power, −17.3%) is out of scope. The original frozen scorers failed B15–B22 and B23–B26 and passed B27; predictions used three engine builds, none the 1.0.0 release binary. Not a prospective pass rate. Shapes it cannot model use legacy drag, which has no blind test on those shapes. Engineering design tool — not flight approval.
+Astraea 1.0 default model: apogee error averaged 5.6% across 20 published rockets (18 of 20 within 10%) with site temperature set and the nozzle exit set where the design has one, 5.9% (16 of 20) with them blank (development data). Blind cohorts B15–B27 (13 vehicles, subset chosen after post-unseal audits): 9 selected composite-motor collegiate/HPR vehicles were within ±10% on audited readings (mean error +2.41% to +2.51% depending on the B20 and B22 reading; 9 of 9 inside the 90% interval), including 6 of 6 at Mach 0.93–1.79 within ±7.6%. Counting the B25 DM3 miss (+27.7% blind, +19.0% after the 1.0 fix), 9 of 10 were within ±10%. B17 and B21 have disputed comparability and B26 (low-power, −17.3%) is out of scope. The original frozen scorers failed B15–B22 and B23–B26 and passed B27; predictions used three engine builds, none the 1.0.0 release binary. Not a prospective pass rate. Shapes it cannot model use legacy drag, which lacks a clean blind comparison on those shapes. Engineering design tool — not flight approval.
 <!-- evidence:claim:end -->
 
 The development figures come from flights the model was chosen on. Shapes it cannot model use legacy drag; on one small rocket with freeform fins it predicted about 26% low (10 flights, development comparison).
@@ -301,8 +301,9 @@ are scored; it is axial force that has no comparable data.)
   Mach. See the section above.
 - **Untested or unvalidated:** rail-exit speed and in-flight stability margin
   (numerically and wind-tunnel verified only), landing drift, multi-stage and
-  clustered rockets in flight. Descent rate has three blind flights (B1) and
-  is biased slow.
+  clustered rockets in flight. Main descent was slow on all three B1 flights. Other vehicles show mixed
+  results. See the [flight inventory](flight-validation/coverage.md) for phase
+  comparisons, missing data and configuration gaps.
 
 ## Full record
 

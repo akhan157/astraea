@@ -135,7 +135,7 @@ const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'e
 const word = (n: number) => words[n] ?? String(n);
 
 const DEVELOPMENT_BODY = 'apogee error averaged 5.6% across 20 published rockets (18 of 20 within 10%) with site temperature set and the nozzle exit set where the design has one, 5.9% (16 of 20) with them blank (development data).';
-const SCOPE_TAIL = 'Shapes it cannot model use legacy drag, which has no blind test on those shapes. Engineering design tool — not flight approval.';
+const SCOPE_TAIL = 'Shapes it cannot model use legacy drag, which lacks a clean blind comparison on those shapes. Engineering design tool — not flight approval.';
 
 /** The blind-cohort sentences, shared by every surface. */
 export function blindClaim(sum: BlindSummary = summarizeBlindRecord(), record: BlindRecord = BLIND_RECORD): string {
