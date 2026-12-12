@@ -118,14 +118,14 @@ export class EnginePool {
     return job;
   }
 
-  private settle(slot: Slot, msg: { id: number; json?: string; error?: string }): void {
+  private settle(slot: Slot, msg: { id: number; json?: string; samples?: Float64Array; error?: string }): void {
     if (slot.job?.id !== msg.id) return;
     const job = this.finish(slot);
     if (job) {
       if (msg.error !== undefined) job.reject(new Error(msg.error));
       else {
         try {
-          job.resolve(parseReply(msg.json ?? ''));
+          job.resolve(parseReply(msg.json ?? '', msg.samples));
         } catch (err) {
           // A normal command error leaves the worker reusable. A corrupt
           // envelope invalidates the instance just like a trap.

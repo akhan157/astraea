@@ -46,6 +46,10 @@ fn arg<T: DeserializeOwned>(args: &Value, key: &str, cmd: &str) -> Result<T, Str
 trait Output: Sized {
     fn encode<T: Serialize>(value: T) -> Result<Self, String>;
 
+    fn flight(value: models::FlightResultDto) -> Result<Self, String> {
+        Self::encode(value)
+    }
+
     fn from_value(value: Value) -> Result<Self, String> {
         Self::encode(value)
     }
@@ -106,13 +110,13 @@ fn dispatch_as<O: Output>(cmd: &str, args: &Value) -> Result<O, String> {
         "evaluate_environment_diagnostic" => environment_diagnostic::evaluate(args).and_then(O::from_value),
         "evaluate_skin_friction_diagnostic" => friction_diagnostic::evaluate(args).and_then(O::from_value),
         "simulate_candidate" => native_candidate::evaluate_dispatch(args).and_then(O::from_value),
-        "simulate_flight" => O::encode(commands::simulate_flight_with_history(
+        "simulate_flight" => O::flight(commands::simulate_flight_with_history(
             arg(args, "vehicle", cmd)?,
             arg(args, "motor", cmd)?,
             arg(args, "options", cmd)?,
             report,
         )?),
-        "simulate_staged_flight" => O::encode(commands::simulate_staged_flight(
+        "simulate_staged_flight" => O::flight(commands::simulate_staged_flight(
             arg(args, "stages", cmd)?,
             arg(args, "options", cmd)?,
         )?),
@@ -158,8 +162,15 @@ fn dispatch_as<O: Output>(cmd: &str, args: &Value) -> Result<O, String> {
 /// `dispatch` over JSON text, as the WebAssembly boundary uses it: returns
 /// `{"ok": result}` or `{"error": message}`.
 pub fn dispatch_json(cmd: &str, args_json: &str) -> String {
+    dispatch_text::<String>(cmd, args_json).unwrap_or_else(error_reply)
+}
+
+fn error_reply(message: String) -> String {
+    serde_json::json!({ "error": message }).to_string()
+}
+
+fn dispatch_text<O: Output>(cmd: &str, args_json: &str) -> Result<O, String> {
     serde_json::from_str::<Value>(args_json)
         .map_err(|e| format!("engine: arguments are not valid JSON: {e}"))
-        .and_then(|args| dispatch_as::<String>(cmd, &args))
-        .unwrap_or_else(|message| serde_json::json!({ "error": message }).to_string())
+        .and_then(|args| dispatch_as::<O>(cmd, &args))
 }
