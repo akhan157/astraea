@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1020" height="758" viewBox="0 0 1020 758" role="img" aria-labelledby="title desc">
+  <title id="title">Astraea roadmap · Stable 1.0</title>
+  <desc id="desc">Astraea roadmap through stable 1.0, followed by design iteration, accuracy and validation, advanced flight simulation, and calibration and intelligence.</desc>
+  <defs>
+    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="1" fill="#262b32"/>
+    </pattern>
+    <g id="node" fill="#0a0b0d" stroke="#4cc98f" stroke-width="2.5">
+      <circle r="6"/>
+    </g>
+    <style>
+      text { font-family: Geist, 'Segoe UI', Arial, sans-serif; fill: #e8eaed }
+      .label { font-family: 'Geist Mono', 'SFMono-Regular', Consolas, monospace; font-size: 15px; letter-spacing: 1px }
+      .muted { fill: #a3aab5 }
+      .green { fill: #4cc98f }
+      .blue { fill: #6cc6de }
+      .gold { fill: #e9b24f }
+      .heading { font-size: 23px; font-weight: 600 }
+      .purple { fill: #c2a5ff }
+      .item { font-size: 18px; fill: #c4cad3 }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="1018" height="756" rx="18" fill="#0a0b0d" stroke="#30343a"/>
+  <rect x="2" y="2" width="1016" height="234" rx="17" fill="url(#dots)"/>
+  <path d="M45 26 57 57 45 50 33 57Z" fill="#6cc6de"/>
+  <text x="72" y="52" font-size="29" font-weight="600" letter-spacing="-.8">Astraea roadmap</text>
+  <rect x="802" y="23" width="184" height="36" rx="18" fill="#10251f" stroke="#235641"/>
+  <circle cx="822" cy="41" r="4.5" fill="#4cc98f"/>
+  <text x="836" y="46" class="label green">1.0 · SHIPPED</text>
+  <path d="M36 80H984" stroke="#292d33"/>
+  <g class="label">
+    <text x="40" y="119" class="label muted">0.10–0.11</text>
+    <text x="234" y="119" class="label muted">0.12–0.13</text>
+    <text x="428" y="119" class="label muted">0.14–0.15</text>
+    <text x="622" y="119" class="label muted">0.16</text>
+    <text x="816" y="119" class="label green">1.0</text>
+  </g>
+  <path d="M46 144H822" stroke="#4cc98f" stroke-width="2"/>
+  <use href="#node" x="46" y="144"/><use href="#node" x="240" y="144"/>
+  <use href="#node" x="434" y="144"/><use href="#node" x="628" y="144"/>
+  <path d="M822 144H980V237H267V259M753 237V259" fill="none" stroke="#59626e" stroke-width="1.5" stroke-dasharray="5 5"/>
+  <circle cx="822" cy="144" r="17" fill="#133628"/>
+  <circle cx="822" cy="144" r="11" fill="#4cc98f"/>
+  <path d="m817 144 3.5 3.5 6.5-7" fill="none" stroke="#081710" stroke-width="2.4"/>
+  <g font-size="19" font-weight="600">
+    <text x="40" y="182">3D design<tspan x="40" dy="24">and simulation</tspan></text>
+    <text x="234" y="182">Blind tests on<tspan x="234" dy="24">14 vehicles</tspan></text>
+    <text x="428" y="182">Two stages and<tspan x="428" dy="24">calibrated drag</tspan></text>
+    <text x="622" y="182">Five connected<tspan x="622" dy="24">workspaces</tspan></text>
+    <text x="816" y="182">Stable web and<tspan x="816" dy="24">desktop apps</tspan></text>
+  </g>
+  <g transform="translate(34 259)">
+    <rect width="466" height="226" rx="12" fill="#111317" stroke="#30343a"/>
+    <text x="22" y="38" class="heading">Design iteration</text>
+    <path d="M22 55H444" stroke="#30343a"/>
+    <text x="22" y="85" class="label blue">NEXT</text><text x="119" y="85" class="item">Named design variants</text>
+    <text x="22" y="115" class="label blue">NEXT</text><text x="119" y="115" class="item">Side-by-side revision comparisons</text>
+    <text x="22" y="145" class="label blue">NEXT</text><text x="119" y="145" class="item">Flight history by revision</text>
+    <text x="22" y="175" class="label gold">PLANNED</text><text x="119" y="175" class="item">Sensitivity analysis</text>
+    <text x="22" y="205" class="label purple">RESEARCH</text><text x="119" y="205" class="item">Multi-variable optimization</text>
+  </g>
+  <g transform="translate(520 259)">
+    <rect width="466" height="226" rx="12" fill="#111317" stroke="#30343a"/>
+    <text x="22" y="38" class="heading">Accuracy &amp; validation</text>
+    <path d="M22 55H444" stroke="#30343a"/>
+    <text x="22" y="85" class="label blue">NEXT</text><text x="119" y="85" class="item">Blind tests on new vehicles</text>
+    <text x="22" y="115" class="label blue">NEXT</text><text x="119" y="115" class="item">Time to apogee and descent rates</text>
+    <text x="22" y="145" class="label gold">PLANNED</text><text x="119" y="145" class="item">GPS landing dispersion checks</text>
+    <text x="22" y="175" class="label gold">PLANNED</text><text x="119" y="175" class="item">Low-power and steep-boattail tests</text>
+    <text x="22" y="205" class="label gold">PLANNED</text><text x="119" y="205" class="item">Independent verification</text>
+  </g>
+  <g transform="translate(34 501)">
+    <rect width="466" height="226" rx="12" fill="#111317" stroke="#30343a"/>
+    <text x="22" y="38" class="heading">Advanced flight simulation</text>
+    <path d="M22 55H444" stroke="#30343a"/>
+    <text x="22" y="85" class="label gold">PLANNED</text><text x="119" y="85" class="item">Recovery and canopy dynamics</text>
+    <text x="22" y="115" class="label purple">RESEARCH</text><text x="119" y="115" class="item">Three or more stages</text>
+    <text x="22" y="145" class="label purple">RESEARCH</text><text x="119" y="145" class="item">High-altitude atmosphere</text>
+    <text x="22" y="175" class="label purple">RESEARCH</text><text x="119" y="175" class="item">Transonic and high-speed drag</text>
+    <text x="22" y="205" class="label purple">RESEARCH</text><text x="119" y="205" class="item">Hybrid and liquid propulsion</text>
+  </g>
+  <g transform="translate(520 501)">
+    <rect width="466" height="226" rx="12" fill="#111317" stroke="#30343a"/>
+    <text x="22" y="38" class="heading">Calibration &amp; intelligence</text>
+    <path d="M22 55H444" stroke="#30343a"/>
+    <text x="22" y="85" class="label blue">NEXT</text><text x="119" y="85" class="item">Prediction vs. flight summaries</text>
+    <text x="22" y="115" class="label gold">PLANNED</text><text x="119" y="115" class="item">Automated design feedback</text>
+    <text x="22" y="145" class="label gold">PLANNED</text><text x="119" y="145" class="item">Prediction interval refinement</text>
+    <text x="22" y="175" class="label purple">RESEARCH</text><text x="119" y="175" class="item">Multi-flight calibration</text>
+  </g>
+</svg>
