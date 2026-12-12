@@ -111,7 +111,7 @@ jobs:
           releaseName: 'Astraea v__VERSION__'
           releaseBody: ${{ needs.preflight.outputs.notes }}
           releaseDraft: true
-          prerelease: true
+          prerelease: ${{ startsWith(needs.preflight.outputs.version, '0.') }}
           args: ${{ matrix.args }}
 
   # Assemble latest.json deterministically after all 4 parallel bundle jobs finish

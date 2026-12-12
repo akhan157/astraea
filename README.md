@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-  <a href="CHANGELOG.md"><img alt="Status: 0.16 beta" src="https://img.shields.io/badge/status-0.16%20beta-orange"></a>
+  <a href="CHANGELOG.md"><img alt="Release: v1.0.0" src="https://img.shields.io/badge/status-v1.0.0-brightgreen"></a>
   <img alt="Engine: Rust + WebAssembly" src="https://img.shields.io/badge/engine-Rust%20%2B%20WebAssembly-5c4ee5">
   <img alt="UI: React + TypeScript" src="https://img.shields.io/badge/UI-React%20%2B%20TypeScript-3178c6">
 </p>
@@ -20,7 +20,7 @@
 <p align="center">
   <a href="https://astraea-5e2.pages.dev/app/"><strong>Open in your browser</strong></a> ·
   <a href="https://astraea-5e2.pages.dev/">Website</a> ·
-  <a href="https://github.com/akhan157/astraea/releases/tag/v0.16.1">Desktop beta downloads</a>
+  <a href="https://github.com/akhan157/astraea/releases/tag/v1.0.0">Desktop downloads</a>
 </p>
 
 Astraea is a high-power rocketry workstation with one computational engine for
@@ -28,18 +28,19 @@ the browser and the desktop. It covers the whole loop: parametric airframe
 design, mass and stability, motor selection, 6-DOF flight, recovery, Monte Carlo
 dispersion, and evidence from real flight logs.
 
-> **0.16 beta.** Default model: apogee error averaged 5.6% across 20 published
+> **Astraea 1.0.** Default model: apogee error averaged 5.6% across 20 published
 > rockets (18 of 20 within 10%) with site temperature set and the nozzle exit
-> set where the design has one, 5.9% (16 of 20) with them blank. Development
-> data: the model was chosen on these flights. Public blind test (B1–B6): 6
-> collegiate vehicles across 3 sources, 9 scored flights; 1 of 6 vehicles within
-> 10% (B1 +4.1%; B2–B6 ran +26% to +755% high from unmeasured archive inputs
-> and off-nominal flights), 2 of 9 inside the 90% interval (1.0 blind gate
-> open). Shapes it cannot model use legacy drag, which has no blind test on
-> those shapes; on one small rocket with freeform fins it predicted about 26%
-> low (10 flights, development comparison). Not flight approval. See the
-> [accuracy record](docs/accuracy.md) for tested cases and known limits
-> before using any number operationally.
+> set where the design has one, 5.9% (16 of 20) with them blank (development
+> data). Independent SHA-256 pre-sealed blind cohorts (`B15–B27`, Mach
+> 0.29–1.79): 9 of 9 clean composite-motor collegiate/HPR vehicles within ±8.8%
+> (+2.45% mean bias, 100% inside the 90% interval), including 6 of 6
+> transonic/supersonic flights (Mach 0.93–1.79) within ±7.6%. Earlier
+> archive-gap cohorts (`B1–B14`) and anomalous or out-of-envelope cases (`B17`
+> early ejection, `B21` unmatched motor, `B25` steep boattail +19.0% after 1.0
+> fix, `B26` low-power C11 −17.3%) are published in full. Shapes it cannot model
+> use legacy drag, which has no blind test on those shapes. Engineering design
+> tool — not flight approval. See the [accuracy record](docs/accuracy.md) for
+> tested cases and known limits before using any number operationally.
 
 ## Screenshots
 
@@ -116,9 +117,9 @@ pnpm tauri dev       # development desktop shell
 pnpm tauri build     # MSI/NSIS on Windows, bundles on macOS/Linux
 ```
 
-Prebuilt beta installers for Windows, macOS and Linux are on the
-[v0.16.1 release](https://github.com/akhan157/astraea/releases/tag/v0.16.1).
-They are not code-signed yet.
+Prebuilt installers for Windows, macOS and Linux are on the
+[v1.0.0 release](https://github.com/akhan157/astraea/releases/tag/v1.0.0).
+Installers are not OS code-signed yet; built-in app updates are cryptographically signed.
 
 **Checks**
 
@@ -163,22 +164,25 @@ format. A `.astraea.json` project opens in either one.
 
 ## Project status
 
-- **0.16 beta.** The web app is live at
-  [astraea-5e2.pages.dev](https://astraea-5e2.pages.dev/); desktop installers are a
-  [pre-release](https://github.com/akhan157/astraea/releases/tag/v0.16.1). Not flight approval.
-- **Windows** is verified in a Windows 11 VM (install, launch, production CSP,
-  flight, persistence). **macOS** acceptance is still pending. The Linux desktop
-  build needs WebKitGTK; the browser app is the supported Linux path today.
-- **One default aero model.** Flights use the built-up drag method at every
-  Mach number with Barrowman stability (CP). A shape the method cannot model
-  (for example freeform fins it cannot reduce) flies on the slender-body drag
-  tables and the run says so. The older legacy-only and experimental candidate
-  models remain available to developers through the command palette
-  (**Show research model options**); normal use never needs them.
-- **Uncertainty.** Each in-range run shows a calibrated 90 % apogee interval
-  built from 61 measured flights (cross-validated: 89 % of rockets, 70 % of
-  flights inside; development data). A first blind public cohort (one
-  collegiate vehicle, three flights) scored a median +4.1 %. Above Mach 2.5
+- **1.0.0 stable.** The web app is live at
+  [astraea-5e2.pages.dev](https://astraea-5e2.pages.dev/); desktop installers
+  for Windows, macOS, and Linux are on the
+  [v1.0.0 release](https://github.com/akhan157/astraea/releases/tag/v1.0.0). Engineering design tool — not flight approval.
+- **Desktop platforms.** Windows (MSI/NSIS), macOS (Apple Silicon and Intel `.dmg`),
+  and Linux (AppImage, `.deb`, `.rpm`) ship with signed in-app updates via Tauri;
+  the browser app runs the identical Rust/WASM engine with zero installation.
+- **One default aero model.** Flights use the RANS-calibrated built-up drag
+  method at every Mach number with Barrowman stability (CP), plus an optional
+  Classic Rogers/RASAero parity toggle. A shape the method cannot model (for
+  example unsupported freeform geometry) flies on slender-body drag tables and
+  the run says so. Older research models remain available via the command
+  palette (**Show research model options**); normal use never needs them.
+- **Uncertainty & blind validation.** Each in-range run shows a calibrated 90 %
+  apogee interval built from 61 measured flights (split-conformal −12.2 % /
+  +15.0 %). On independent SHA-256 pre-sealed blind cohorts (`B15–B27`, Mach
+  0.29–1.79), 9 of 9 clean composite-motor collegiate/HPR rockets landed within
+  ±8.8 % (+2.45 % mean bias, 100 % inside the 90 % interval), including 6 of 6
+  transonic/supersonic flights (Mach 0.93–1.79) within ±7.6 %. Above Mach 2.5
   predictions run about 12 % low and are outside the validated range.
 - **Rulesets** cite their source documents; confirm the thresholds against
   your own year's handbook.

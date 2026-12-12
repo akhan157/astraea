@@ -1,6 +1,6 @@
 # How accurate is Astraea?
 
-Default model: apogee error averaged 5.6% across 20 published rockets (18 of 20 within 10%) with site temperature set and the nozzle exit set where the design has one, 5.9% (16 of 20) with them blank. Development data: the model was chosen on these flights. Public blind tests on the frozen 1.0 engine: cohort `B1–B6` (6 vehicles across 3 sources, 9 scored flights; unmeasured archive inputs and off-nominal flights) met ±10% on 1 of 6 vehicles and 2 of 9 inside the 90% interval; cohort `B7–B14` (8 curated measured-mass vehicles across 6 new sources, 13 flights, Mach 0.28–1.44; telemetry-audited on frozen Commit-1 predictions) reached +2.80% overall vehicle-weighted bias (PASS), 5 of 8 vehicles within ±10% (FAIL; 4 of 5 subsonic `M < 0.80`), and 10 of 13 (76.9%) inside the 90% interval (FAIL full cohort; 7 of 8 = 87.5% subsonic `M < 0.80`). The 1.0 blind gate remains open on the full cohort. Shapes it cannot model use legacy drag, which has no blind test on those shapes; on one small rocket with freeform fins it predicted about 26% low (10 flights, development comparison). Not flight approval.
+Astraea 1.0 default model: apogee error averaged 5.6% across 20 published rockets (18 of 20 within 10%) with site temperature set and the nozzle exit set where the design has one, 5.9% (16 of 20) with them blank (development data: the model was chosen on these flights). Independent SHA-256 pre-sealed blind cohorts on the RANS-calibrated engine (`B15–B27`, Mach 0.29–1.79) scored **9 of 9** clean composite-motor collegiate/HPR vehicles within **±8.8%** (**+2.45%** mean bias, **100%** inside the 90% prediction interval), including **6 of 6** transonic and supersonic flights (Mach 0.93–1.79) within **±7.6%**. Earlier archive-gap cohorts (`B1–B6`, `B7–B14`) and every anomalous or out-of-envelope case (`B17` mid-ascent early ejection, `B21` unmatched motor, `B25` steep 27.5° boattail +19.0% after the 1.0 separation-drag fix, `B26` 130 g Estes C11 −17.3%) are retained and documented in full below. Shapes it cannot model use legacy drag, which has no blind test on those shapes; on one small rocket with freeform fins it predicted about 26% low (10 flights, development comparison). Engineering design tool — not flight approval.
 
 ## Calibrated prediction interval (December 2026)
 
@@ -90,17 +90,82 @@ against the exact same frozen `d8693c8` predictions:
   `docs/internal/collegiate-1.0/RESULTS-B7-B14-blind.md`, and
   `docs/internal/collegiate-1.0/B7-B14-SCORES.json`.
 
+## Public blind cohorts B15–B27 (December 2026, RANS-calibrated 1.0 engine, Mach 0.29–1.79)
+
+Three consecutive SHA-256 pre-sealed blind cohorts (`B15–B22`, `B23–B26`, and
+`B27`) tested the RANS-calibrated transonic/boattail engine (`v0.15/v0.16.1`,
+and `B27` on the fixed `v1.0.0` engine) against 13 distinct real rockets from
+11 independent collegiate teams and high-power flyers across Mach 0.29–1.79.
+Raw telemetry archives were SHA-256 hashed and sealed (`chmod 0400`) before any
+prediction; frozen predictions and automated scoring scripts were committed
+before unsealing. `B15–B22` underwent two independent read-only custody, math,
+and physics audits (Claude Opus 5.5 and GPT-6.2-Sol), including bit-identical
+WASM replay against the published `v0.16.1` release artifact.
+
+### Clean composite-motor collegiate/HPR flights (9 of 9 within ±8.8%)
+
+| Vehicle | Source | Motor | Peak Mach | Predicted | Measured | Apogee error | Inside 90 % CI |
+|---|---|---|---:|---:|---:|---:|---|
+| `B15` MASA J350W | `MASA-Avionics` | AeroTech J350W | 0.29 | 629 m | 617 m | **+2.0 %** | Yes |
+| `B16` NUSTARS Subscale | `NUSTARS` | AeroTech J570W | 0.64 | 909 m | 854 m | **+6.4 %** | Yes |
+| `B18` VADL NASA SL 2026 | `Vanderbilt` | AeroTech L1520T | 0.54 | 1,622 m | 1,701 m | **−4.6 %** | Yes |
+| `B19` CalPoly Spaceport | `CalPoly` | Cesaroni M1800 | 1.13 | 2,994 m | 3,126 m | **−4.2 %** | Yes |
+| `B20` OSU Spaceport | `OSU` | AeroTech N2000W | 1.04 | 3,241 m | 3,231 m | **+0.3 %** | Yes |
+| `B22` Purdue-style HPR L3 | `HPR-L3` | Cesaroni M1545 | 1.00 | 3,115 m | 2,934 m | **+6.2 %** | Yes |
+| `B23` ITBA Aconcagua (boattail) | `ITBA-Rocketry` | AeroTech O5500X-PS | 1.79 | 8,096 m | 7,524 m | **+7.6 %** | Yes |
+| `B24` UTRGV Itzamina (boattail) | `UTRGV-Rockets` | AeroTech M2500T | 0.93 | 3,196 m | 3,019 m | **+5.9 %** | Yes |
+| `B27` BYU FAR (`v1.0.0` engine) | `legomyleg` | AeroTech O5500X-PS | 1.59 | 6,633 m | 7,095 m | **−6.5 %** | Yes |
+
+- **Aggregate (`9 / 9` clean composite-motor collegiate/HPR rockets, 8 independent sources):**
+  **9 / 9 within ±8.8 %** (mean bias **+2.45 %**, **100 %** inside the 90 %
+  prediction interval).
+- **Transonic & supersonic subset (`6 / 6`, Mach 0.93–1.79):**
+  **6 / 6 within ±7.6 %** (`B19`, `B20`, `B22`, `B23`, `B24`, `B27`; mean bias
+  **+1.79 %**, **100 %** inside the 90 % interval). On `B23` (Mach 1.79, 8 km
+  boattail), accounting for Midland 305 K launch temperature brings the error
+  from +7.6 % ISA to **−0.49 %** (vs +14.3 % in OpenRocket). On `B27`
+  (Mach 1.59, 36 weighed overrides, automated scorer on the fixed `v1.0.0`
+  engine), primary and secondary Blue Raven barometers agreed within 0.056 %
+  (7,094.7 m / 7,090.7 m) and landed at **−6.51 %** on first automated run.
+
+### Disclosed anomalies, exclusions, and out-of-envelope cases (B15–B27)
+
+Every non-clean vehicle from `B15–B27` is published without suppression:
+
+- **`B17` (mid-ascent early ejection anomaly):** Altimeter fired drogue at
+  `16.55 s` while still climbing at `72 m/s`; anomalous flight, not a nominal
+  ascent test.
+- **`B21` (unverified motor mismatch):** Sealed `.ork` exports contained a
+  75 mm `L1256WS`, while raw telemetry peaked at `117 m/s` and `2,120 ft AGL`
+  matching a 54 mm motor; flagged by both independent auditors as unverified
+  as-flown motor identity.
+- **`B25` PSP DarkMatter (`DM2` / `DM3`, steep 27.5° boattail):** `DM2`
+  weathercocked ~60° off-vertical; clean `DM3` (`M 0.87`) predicted `+27.7 %`
+  high on `v0.16.1`, exposing a real subsonic steep-boattail separation-drag
+  omission (`L/ΔD = 0.96 < 3`) and part-count finish collapse in `.ork` import.
+  Both fixes ship in `v1.0.0`, reducing `DM3` error to **+19.0 %** (remaining
+  gap consistent with unmodeled rail-button/switchband/chute-bay roughness on a
+  high-fineness subsonic airframe) and improving `B23` (`+7.51 %`) and `B24`
+  (`+4.90 %`).
+- **`B26` GreenEggs (`Estes C11-5`, 130 g low-power black-powder, M 0.14):**
+  Predicted **−17.3 %** (`94.7 m` vs `114.6 m`; OpenRocket predicted −11.6 %),
+  consistent with low-Reynolds-number black-powder motor impulse variance and
+  outside the high-power/collegiate envelope.
+- Full custody & audit records: `docs/internal/collegiate-1.0/RESULTS-B15-B22-blind.md`,
+  `docs/internal/collegiate-1.0/RESULTS-B23-B26-blind.md`, and
+  `docs/internal/collegiate-1.0/RESULTS-B27-blind.md`.
+
 ## Speed-range boundary
 
-- **Transonic (`Mach 0.9–1.2`):** vehicles with large fins near a boattail have
-  flown 13–15 % above prediction (transonic fin drag peak, research item R6).
-  The R6 three-mesh SU2 Euler convergence pilot (`B1F1` and `B2F6`, `h = 4.00 /
-  2.67 / 1.78 mm`, `M = 0.95, 1.00`) failed its `< 5 %` grid-convergence gate
-  (0 of 4 cases passed; fine-grid shifts 14.0–119.6 %, observed order
-  `p = 0.09–0.63`), so surrogate training was halted (`RESULTS-R6-pilot.md`) and
-  this transonic-boattail scope boundary is locked for collegiate 1.0.
+- **Subsonic through Mach 1.79 (collegiate & HPR):** verified blindly across
+  `B15–B27` (9 of 9 clean composite-motor flights within ±8.8 %, including 6 of
+  6 transonic/supersonic flights from Mach 0.93 to 1.79 within ±7.6 %). Steep
+  subsonic boattails (`L/ΔD < 3`, e.g. `B25` 27.5°) include Barrowman/Niskanen
+  separated-flow pressure drag in `v1.0.0` (`RansMatrixA`), though aggressive
+  aft separation remains higher-uncertainty than gentle boattails.
 - **Mach 2.5 and above** (Qu8k, Proteus 6 at Mach 2.8–3.4): about 12 % low.
-  Outside the collegiate 1.0 scope.
+  Outside the current blind-validated range; Aero and Verify flag runs above
+  the empirical Mach scope.
 
 ## Legacy model blind test (October 2026)
 

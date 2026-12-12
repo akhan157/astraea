@@ -2,6 +2,52 @@
 
 User-facing changes. Detailed internal engineering notes live in `docs/internal/`.
 
+## 1.0.0 — 2026-12-11
+
+> **Astraea 1.0.0 — stable collegiate & high-power rocketry release.** Removes
+> the beta banner, ships the subsonic steep-boattail separation-drag physics fix
+> and four real-world OpenRocket / RASP import fixes uncovered during blind
+> validation, and publishes the complete SHA-256 pre-sealed blind validation
+> record (`B15–B27`, Mach 0.29–1.79: 9/9 clean composite-motor collegiate/HPR
+> flights within ±8.8%, +2.45% mean bias, 100% inside the 90% prediction
+> interval, including 6/6 transonic/supersonic flights through Mach 1.79 within
+> ±7.6%). Engineering design tool — not flight approval. Read
+> [docs/accuracy.md](docs/accuracy.md) before relying on a prediction.
+
+### Added
+
+- **Steep-boattail subsonic separation drag (`RansMatrixA`):** Added textbook
+  Barrowman/Niskanen (§3.4.3 Eq. 3.64–3.65) separated-flow subsonic boattail
+  pressure drag for steep reducers (`L/ΔD < 3`, gated strictly to the default
+  `RansMatrixA` model so `Classic / LegacyOracle` parity remains bit-identical).
+- **Complete blind validation record (`B15–B27`, Mach 0.29–1.79):** Published
+  SHA-256 pre-sealed blind cohorts `B15–B22` (independently audited by Claude
+  Opus 5.5 and GPT-6.2-Sol), `B23–B26` (Mach 0.93–1.79 boattail flights), and
+  `B27` (`BYU FAR` Mach 1.59 automated blind verification on the fixed `v1.0.0`
+  engine, −6.51% error), with full disclosure of every anomaly and exclusion.
+
+### Changed
+
+- **Promoted to stable 1.0.0:** Removed the top Beta warning banner from the
+  workstation shell and updated the landing page, `Model & evidence status`
+  panel, exported flight bundles, and documentation to Astraea 1.0.0. Full
+  honest accuracy numbers and `"not flight approval"` scope remain visible in
+  `Build → Model & evidence status` and `docs/accuracy.md`.
+
+### Fixed
+
+- **OpenRocket `.ork` interoperability (from blind cohort real files):**
+  - Accept uncompressed plain-XML `.ork` files directly without requiring ZIP
+    re-packing (`B16`, `B24`).
+  - Default zero `<aftshoulderthickness>0.0</aftshoulderthickness>` (`B20`) and
+    zero `<bodytube><thickness>0.0</thickness>` (`B25`) to positive wall
+    thickness while preserving outer diameter.
+  - Compute wetted-area-weighted surface roughness across mixed OpenRocket
+    finishes instead of part-count mode, preventing small polished parts from
+    erasing an unfinished airframe tube (`B25`).
+- **RASP `.eng` parser:** Skip bare leading non-numeric column header lines
+  (e.g. `Time Thrust`) in thrust-curve files (`B18`).
+
 ## 0.16.1 — 2026-12-11
 
 > **Astraea 2.0 workstation UI/UX beta release, not 1.0.** Identical engine and

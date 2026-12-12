@@ -15,8 +15,8 @@ describe('landing page version', () => {
     const transform = plugin?.transformIndexHtml as { handler?: (source: string) => string } | undefined;
     expect(typeof transform?.handler).toBe('function');
     const out = transform!.handler!(html);
-    expect(out).toContain(`Beta ${pkg.version}`);
+    expect(out).toContain(`v${pkg.version}`);
     expect(out).not.toContain('%APP_VERSION%');
-    expect(out).not.toMatch(/Beta 0\.9\b/);
+    expect(out).not.toMatch(/Beta 0\.\d+\b/);
   });
 });

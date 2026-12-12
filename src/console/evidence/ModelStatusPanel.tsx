@@ -10,7 +10,7 @@ import { isCandidateFlightModel, resolveFlightModel } from '../../application/fl
 import { calibrationEngineStatus } from '../../application/calibrationApplicability';
 import { compareEngineIdentity, describeEngineIdentity, type EngineIdentity } from '../../engine/identity';
 import { ACCURACY_URL } from '../../lib/links';
-import { BETA_ACCURACY_CLAIM } from '../evidenceClaims';
+import { ACCURACY_CLAIM } from '../evidenceClaims';
 import { useAnalysisStore } from '../../state/analysis';
 import type { Dispersion, FlightRun } from '../data/contract';
 import { BUILT_UP_DRAG_REFUSED, axialDragText, builtUpDragWasRefused } from '../data/builtUpDrag';
@@ -196,7 +196,7 @@ export function ModelStatusPanel(): JSX.Element {
         )}
       </Row>
       <Row label="Validation scope">
-        <div data-validation-claim>{BETA_ACCURACY_CLAIM}</div>
+        <div data-validation-claim>{ACCURACY_CLAIM}</div>
         <Caveat summary="Software verification is separate from physical/numerical qualification.">
           Software verification (tests, builds, journeys) is separate from physical/numerical qualification, which is
           ongoing. Run-level gates and confidence are shown in the pre-export check below.

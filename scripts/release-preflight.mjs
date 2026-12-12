@@ -35,9 +35,14 @@ if (readmeLinks.length === 0) problems.push('README.md: no link to a versioned r
 for (const v of new Set(readmeLinks)) expect('README.md release link', v);
 for (const m of read('README.md').matchAll(/\[v(\d+\.\d+\.\d+) release\]/g)) expect('README.md release link text', m[1]);
 const minor = version.split('.').slice(0, 2).join('.');
+const isPrereleaseSeries = version.startsWith('0.');
 for (const m of read('README.md').matchAll(/\b(\d+\.\d+) beta\b|status-(\d+\.\d+)%20beta/g)) {
   const found = m[1] ?? m[2];
-  if (found !== minor) problems.push(`README.md beta label: ${found} (package.json says ${minor})`);
+  if (!isPrereleaseSeries) problems.push(`README.md still has beta label "${m[0]}" on stable ${version}`);
+  else if (found !== minor) problems.push(`README.md beta label: ${found} (package.json says ${minor})`);
+}
+for (const m of read('README.md').matchAll(/status-v?(\d+\.\d+\.\d+)-/g)) {
+  if (m[1] !== version) problems.push(`README.md status badge: ${m[1]} (package.json says ${version})`);
 }
 
 const tag = opt('--tag');
