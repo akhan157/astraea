@@ -61,3 +61,19 @@ Use Node 22.18+ and adjust CPU affinity to the test host. These are local measur
 - Reuse only exact preparation inputs, one entry per WASM instance, with a 256 KiB key limit. No completed result, random seed, or partial run is cached.
 - Preserve full baseline validation, numerical order and the existing reference tests. Ending the baseline early could hide later errors. Reusing a derivative across event transitions or relaxing rounding would need separate equivalence evidence.
 - Retain the JSON interface for existing consumers. The packed worker path sends 26 doubles per telemetry sample and keeps optional history in JSON. Non-finite rows fall back to JSON to preserve null semantics.
+
+## Three- and four-core desktop follow-up
+
+The worker pool already reserves one slot for interactive calls. On clients reporting three or four logical cores, the old policy reserved another core before sizing the pool. The new policy allows two or three simultaneous batch workers respectively. The extra worker starts on demand and can increase peak memory use. Other reported core counts and the unknown-count fallback keep their prior budgets.
+
+These are incremental medians in milliseconds from 639b855 to fc7447a. Each pair ran on the same machine with the same WASM hash. Each process timed seven standalone Run actions after two warmups, then five 50-run batches with the same seed. Three launches per build ran in new, old, old, new, new, old order. The batch column includes all 15 observations per build. First and subsequent columns separate the three first batches from the 12 remaining ones.
+
+| Desktop | All batches | Time saved | First batch | Subsequent batches | Standalone Run |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Windows Server 2025 | 1802.5 → 1613 | 10.5% | 2558 → 2335 | 1786 → 1581 | 311 → 319 |
+| Apple silicon | 1385 → 949 | 31.5% | 1459 → 1390 | 1355 → 937 | 163 → 160 |
+| Intel Mac | 2895 → 1775 | 38.7% | 3879 → 3009 | 2848 → 1772 | 504 → 340 |
+| Linux, four cores | 751 → 507 | 32.5% | 1279 → 1298 | 750 → 505 | 128 → 127 |
+| Linux, three cores | 1532 → 775 | 49.4% | 2056 → 1317 | 1507 → 761 | 129 → 128 |
+
+The [hosted tests](https://github.com/akhan157/astraea/actions/runs/49003161935) used Windows and macOS runners reporting four cores. Linux used WebKitGTK on an i9-14900K with CPU affinity restricted to three or four physical cores and the WebView count overridden to match. Each batch's ordered rows and the sampled standalone summaries matched within each platform. The standalone action ran before batch dispatch. Its substantial variation on Intel Mac suggests host load affected the comparison. These measurements exclude paint and do not establish responsiveness during concurrent interactive work. The website shares the scheduler and was not timed here.
