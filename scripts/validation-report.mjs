@@ -10,7 +10,10 @@ const usage = 'Usage: node scripts/validation-report.mjs REPORT.json [PLAN_DIGES
 // line breaks, backticks and direction overrides.
 function cell(value) {
   if (value == null) return '—';
-  if (Array.isArray(value)) return '[' + value.join(', ') + ']';
+  if (Array.isArray(value)) return '[' + value.map(cell).join(', ') + ']';
+  if (typeof value === 'number') return String(Number(value.toPrecision(5)));
+  if (typeof value === 'boolean') return value ? 'yes' : 'no';
+  if (['eligible', 'excluded', 'inside', 'outside', 'unknown', 'indeterminate'].includes(value)) return value;
   if (typeof value !== 'string') return String(value);
   const literal = value.replace(/[\\`|\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,
     c => '\\u{' + c.codePointAt(0).toString(16) + '}');
@@ -71,7 +74,7 @@ function render(report, planDigest, originalDigest) {
   table('## Corrections', ['Flight', 'Metric', 'Replacement or missing reason', 'Reason', 'Reviewer', 'Reviewed'],
     corrections.map(c => [c.flightId, metric(c.metric), c.value.missing ?? c.value, c.reason, c.reviewer, c.at]));
 
-  lines.push('Errors are prediction minus observation. Brackets show ranges. A dash means unavailable or inapplicable.',
+  lines.push('Errors are prediction minus observation. Values use up to five significant digits. Brackets show ranges. A dash means unavailable or inapplicable.',
     'Phase summaries include all eligible flights. Percentage errors use only supported metrics with observations excluding zero.',
     '',
     'Coverage is a fraction of unambiguous held-out readings with intervals. Partial overlaps are indeterminate.',
@@ -114,6 +117,8 @@ try {
     process.stdout.write(render(report, planDigest, originalDigest));
   }
 } catch (error) {
-  console.error(error instanceof SyntaxError ? 'Invalid audit JSON' : error.message);
+  const diagnostics = [usage, 'Prediction seal mismatch', 'Original observation digest mismatch',
+    'Report differs from audit replay', 'Expected an audit corrections array'];
+  console.error(diagnostics.includes(error.message) ? error.message : 'Cannot read or verify audit report');
   process.exitCode = 1;
 }

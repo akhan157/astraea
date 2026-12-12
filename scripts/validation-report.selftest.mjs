@@ -96,3 +96,13 @@ test('rejects incorrect external digests even with a consistent report', () => {
   assert.match(run(report, '0'.repeat(64)).stderr, /seal mismatch/);
   assert.match(run(report, report.digest, '0'.repeat(64)).stderr, /observation digest mismatch/);
 });
+
+test('keeps private paths and identifiers out of errors and limits display precision', () => {
+  const report = fixture();
+  assert.doesNotMatch(run(report).stdout, /\.\d{7,}/);
+  report.plan.flights[0].flightId = 'private-id';
+  delete report.plan.flights[0].vehicle;
+  const failure = run(report);
+  assert.equal(failure.status, 1);
+  assert.doesNotMatch(failure.stderr, /private-id|validation-report-/);
+});

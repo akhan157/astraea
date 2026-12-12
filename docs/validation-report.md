@@ -30,3 +30,5 @@ A self-consistent report can be regenerated with different inputs. Only independ
 - Coverage and nominal level are fractions. Only held-out inside and outside readings contribute to n. Inspect missing, indeterminate, development and unknown counts separately. Wilson bounds describe sampling uncertainty under independence. Repeated flights can be correlated.
 
 Run the synthetic command tests with `node --test scripts/validation-report.selftest.mjs`.
+
+Numbers in tables use up to five significant digits. Retain the JSON for full precision. Error messages omit local paths and identifiers.
