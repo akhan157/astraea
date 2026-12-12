@@ -43,6 +43,27 @@ describe('RevisionPanel and DesignStage integration', () => {
     resetConsoleState();
   });
 
+  it('protects checkpoint and whole variant deletion with a cancellable confirmation', () => {
+    requestDockTab('design', 'history');
+    render(<Tooltip.Provider><DesignStage /></Tooltip.Provider>);
+    fireEvent.click(screen.getByRole('button', { name: 'New variant' }));
+    fireEvent.change(screen.getByLabelText('New variant name'), { target: { value: 'Draft' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+    const ledger = () => useRevisionStore.getState().ledger;
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    const cancel = within(screen.getByRole('alertdialog')).getByText('Cancel');
+    expect(document.activeElement).toBe(cancel);
+    fireEvent.click(cancel);
+    expect(ledger().revisions).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete variant Draft' }));
+    const dialog = within(screen.getByRole('alertdialog'));
+    expect(dialog.getByText(/1 saved checkpoint/)).toBeTruthy();
+    expect(ledger().variants).toHaveLength(2);
+    fireEvent.click(dialog.getByText('Delete variant'));
+    expect(ledger().variants).toHaveLength(1);
+    expect(ledger().revisions).toHaveLength(0);
+  });
+
   it('creates named variants, saves persistent revisions, compares snapshots, and restores with unsaved protection', () => {
     const tube = useProjectStore.getState().project.vehicle.components.find((c) => c.id === 'nsl-bt1') as BodyTubeComponent;
     const originalLength = tube.length;

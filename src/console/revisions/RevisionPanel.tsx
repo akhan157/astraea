@@ -8,6 +8,7 @@
  * or branch a named variant from it.
  */
 
+import { AlertDialog } from 'radix-ui';
 import { readHistoryBackup } from '../../state/revisionBackup';
 import { saveProjectTo } from '../../io/files';
 import { useEffect, useMemo, useState } from 'react';
@@ -84,6 +85,36 @@ function EvidenceSummary({ snapshot }: { snapshot: RevisionSnapshot }) {
         <div className="break-all" style={{ color: C.dim }}>Content hash: {snapshot.contentHash}</div>
       </div>
     </Disclosure>
+  );
+}
+
+function DeleteHistory({ name, count, onDelete }: { name: string; count?: number; onDelete: () => void }) {
+  const variant = count !== undefined;
+  const label = variant ? 'Delete variant' : 'Delete revision';
+  return (
+    <AlertDialog.Root>
+      <AlertDialog.Trigger aria-label={variant ? 'Delete variant ' + name : 'Delete'}
+        className="ws-ghost h-6 rounded-md px-2" style={{ color: C.muted }}>
+        {variant ? <Trash2 size={12} aria-hidden="true" /> : 'Delete'}
+      </AlertDialog.Trigger>
+      <AlertDialog.Portal>
+        <AlertDialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
+        <AlertDialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(90vw,24rem)] -translate-x-1/2 -translate-y-1/2 space-y-3 rounded-lg p-5 text-sm shadow-xl"
+          style={{ background: C.panel, color: C.fg }}>
+          <AlertDialog.Title className="font-semibold [overflow-wrap:anywhere]">{label} “{name}”?</AlertDialog.Title>
+          <AlertDialog.Description>
+            {variant && <>This removes the variant and {count} saved {count === 1 ? 'checkpoint' : 'checkpoints'}. </>}
+            Linked records may show missing references. You cannot undo this deletion.
+          </AlertDialog.Description>
+          <div className="flex justify-end gap-3">
+            <AlertDialog.Cancel className="ws-ghost rounded-md px-3 py-2">Cancel</AlertDialog.Cancel>
+            <AlertDialog.Action className="ws-ghost rounded-md px-3 py-2" style={{ color: C.bad }} onClick={onDelete}>
+              {label}
+            </AlertDialog.Action>
+          </div>
+        </AlertDialog.Content>
+      </AlertDialog.Portal>
+    </AlertDialog.Root>
   );
 }
 
@@ -209,7 +240,9 @@ export function RevisionPanel({ onCompareSnapshot }: { onCompareSnapshot?: (revi
       setVariantDesc('');
       setBranchSource({ kind: 'current' });
       setShowNewVariant(false);
-      setStatusMessage(`Created variant "${res.variant.name}" with initial snapshot.`);
+      setStatusMessage(branchSource.kind === 'current'
+        ? `Created variant "${res.variant.name}" with initial snapshot.`
+        : `Created variant "${res.variant.name}". Your working design is unchanged. Restore the new checkpoint to edit that version.`);
     }
   };
 
@@ -411,17 +444,15 @@ export function RevisionPanel({ onCompareSnapshot }: { onCompareSnapshot?: (revi
                       rename
                     </button>
                     {ledger.variants.length > 1 && (
-                      <button
-                        type="button"
-                        aria-label={`Delete variant ${variant.name}`}
-                        onClick={() => {
-                          const res = deleteVariant(variant.id);
-                          if (res.ok) setStatusMessage(`Deleted variant "${variant.name}".`);
-                        }}
-                        style={{ color: C.dim }}
-                      >
-                        <Trash2 size={11} aria-hidden="true" />
-                      </button>
+                      <DeleteHistory key={count} name={variant.name} count={count} onDelete={() => {
+                        const res = deleteVariant(variant.id);
+                        if (res.ok) {
+                          const removed = ledger.revisions.filter(r => r.variantId === variant.id);
+                          if (removed.some(r => r.id === baselineId)) setBaselineId('');
+                          if (removed.some(r => r.id === targetId)) setTargetId(CURRENT_SENTINEL);
+                          setStatusMessage(`Deleted variant "${variant.name}".`);
+                        }
+                      }} />
                     )}
                   </>
                 )}
@@ -599,15 +630,13 @@ export function RevisionPanel({ onCompareSnapshot }: { onCompareSnapshot?: (revi
                     }}>
                       <span className="inline-flex items-center gap-1"><GitBranch size={11} aria-hidden="true" />Branch</span>
                     </Button>
-                    <Button small onClick={() => {
+                    <DeleteHistory name={rev.label} onDelete={() => {
                       if (deleteRevision(rev.id)) {
                         if (baselineId === rev.id) setBaselineId('');
                         if (targetId === rev.id) setTargetId(CURRENT_SENTINEL);
                         setStatusMessage(`Deleted revision "${rev.label}".`);
                       }
-                    }}>
-                      Delete
-                    </Button>
+                    }} />
                   </div>
                   <EvidenceSummary snapshot={rev} />
                 </div>
