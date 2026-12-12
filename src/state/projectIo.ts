@@ -137,8 +137,8 @@ function sameDocument(snapshot: ReturnType<typeof captureDocument>): boolean {
   return snapshot.epoch === useProjectStore.getState().projectEpoch && snapshot.content === documentContent(snapshot.includeResults);
 }
 
-function beginOpen() {
-  return { document: ++documentIntent, feedback: ++feedbackIntent, snapshot: captureDocument() };
+function beginOpen(includeResults = false) {
+  return { document: ++documentIntent, feedback: ++feedbackIntent, snapshot: captureDocument(includeResults) };
 }
 
 function canApply(request: ReturnType<typeof beginOpen>): boolean {
@@ -519,4 +519,17 @@ export async function downloadUnreadableLibraryData(): Promise<ProjectStatus> {
   }
   useProjectIo.setState({ status });
   return status;
+}
+
+/** Archive review spans file selection, verification and explicit confirmation.
+ * A newer Open supersedes it. Include completed runs and undo history too. */
+export function beginArchiveReview() {
+  const request = beginOpen(true);
+  const { past, future } = useProjectStore.getState();
+  return () => {
+    const current = useProjectStore.getState();
+    if (!canApply(request) || past !== current.past || future !== current.future) {
+      throw new Error('The project changed or another open started. Review the archive again.');
+    }
+  };
 }

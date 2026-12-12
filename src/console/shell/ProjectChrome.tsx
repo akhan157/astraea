@@ -1,4 +1,5 @@
 import { fileStateLabel } from './projectFileStatus';
+import { downloadProjectArchive, reviewProjectArchive } from '../../state/projectArchive';
 import { ProjectList } from './ProjectList';
 /**
  * Project chrome: the TopBar project menu, the editable vehicle name, the
@@ -523,6 +524,8 @@ export function ProjectMenu() {
             onClick={() => void saveProjectToFile()}
           />
           <div className="my-1 h-px" style={{ background: C.line }} />
+          <ArchiveActions onReview={() => setPendingReplace(null)} />
+          <div className="my-1 h-px" style={{ background: C.line }} />
           <LabsToggle />
           <div className="my-1 h-px" style={{ background: C.line }} />
           <MenuItem
@@ -619,5 +622,67 @@ function LabsToggle() {
         <span className="absolute h-3 w-3 rounded-full transition-[left]" style={{ left: labsMode ? 13 : 1, background: labsMode ? C.accentFg : C.muted }} />
       </span>
     </button>
+  );
+}
+
+function ArchiveActions({ onReview }: { onReview: () => void }) {
+  const [review, setReview] = useState<Awaited<ReturnType<typeof reviewProjectArchive>>>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<ProjectStatus | null>(null);
+
+  async function run(action: 'download' | 'review' | 'confirm') {
+    if (busy) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      if (action === 'review') {
+        onReview();
+        setReview(await reviewProjectArchive());
+      } else if (action === 'download') {
+        setMessage({ kind: 'info', message: await downloadProjectArchive() });
+      } else if (review) {
+        review.confirm();
+        setMessage({ kind: 'ok', message: 'Opened with separate revision history. Save the project in this browser to reopen it later.' });
+      }
+    } catch (err) {
+      setMessage({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      if (action === 'confirm') setReview(null);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-label="Complete project archive" className="text-[11.5px]">
+      <p className="px-2 py-1" style={{ color: C.warn }}>
+        Complete archives are unencrypted. The current project and past revisions may contain private notes,
+        raw flight logs and GPS coordinates, even after removal from the current design.
+      </p>
+      {busy ? <p role="status" className="px-2">Processing archive…</p> : review ? (
+        <div role="alertdialog" aria-label="Review project archive" className="space-y-2 break-words p-2">
+          <p>“{review.name}” includes {review.variants} variants and {review.revisions} revisions.
+            The active project has {review.cases} saved cases, {review.logs} linked logs and {review.evidence} evidence references.</p>
+          <p style={{ color: C.warn }}>
+            {review.unsaved && 'You have unsaved changes. '}
+            Replacing “{review.currentName}” discards unsaved work and clears undo history. Save a copy first to keep your work.
+          </p>
+          <div className="flex gap-2">
+            <button type="button" className="rounded px-2 py-1" style={{ border: `1px solid ${C.line}` }}
+              onClick={() => setReview(null)}>Keep my project</button>
+            <button type="button" className="rounded px-2 py-1" style={{ background: C.accent, color: C.accentFg }}
+              onClick={() => void run('confirm')}>Replace project</button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <MenuItem icon={<FileDown size={13} />} label="Download complete archive…" hook="archive-download"
+            hint="Project, saved cases, evidence, variants and revision history · 64 MiB limit" onClick={() => void run('download')} />
+          <MenuItem icon={<FileUp size={13} />} label="Import complete archive…" hook="archive-import"
+            hint="Review an .astraea-archive.json file before opening a separate copy" onClick={() => void run('review')} />
+        </>
+      )}
+      {message && <p className="break-words px-2" role={message.kind === 'error' ? 'alert' : 'status'}
+        style={{ color: STATUS_COLOR[message.kind] }}>{message.message}</p>}
+    </section>
   );
 }

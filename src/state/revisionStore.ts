@@ -889,3 +889,22 @@ export function resetRevisionStoreForTests(): void {
   const loaded = loadProjectState();
   useRevisionStore.setState({ ...loaded, lastError: null });
 }
+
+/**
+ * Stage an archive in a fresh namespace before replacing the document.
+ * Unlike checkpoint edits, this must never merge, evict or fall back to RAM.
+ */
+export function persistNewArchiveHistory(ledger: ProjectRevisionLedger): void {
+  const storage = getStorage();
+  if (!storage) throw new Error('Browser history storage is unavailable.');
+  const before = storage.getItem(REVISION_STORAGE_KEY);
+  const read = readAllLedgers();
+  if (read.mode !== 'localstorage') throw new Error(read.warning ?? 'Cannot read revision history.');
+  if (Object.hasOwn(read.projects, ledger.projectKey) || memoryFallback.has(ledger.projectKey)) {
+    throw new Error('This history slot is already in use.');
+  }
+  const next = encodeHistory({ version: 1, projects: { ...read.projects, [ledger.projectKey]: ledger } });
+  if (storage.getItem(REVISION_STORAGE_KEY) !== before) throw new Error('History changed in another tab. Try again.');
+  storage.setItem(REVISION_STORAGE_KEY, next);
+  if (storage.getItem(REVISION_STORAGE_KEY) !== next) throw new Error('Could not verify saved history.');
+}
