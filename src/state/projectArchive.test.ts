@@ -52,6 +52,7 @@ it('round trips working changes, cases, evidence, links and independent variant 
   });
   current().editProject({ label: 'Working', key: 'work', project: {
     ...project, vehicle: { ...project.vehicle, name: 'Uncommitted name' },
+    experimentNotes: [{ id: 'decision', title: 'Decision', body: 'Private text', createdAt, updatedAt: createdAt, revisionId: revision.id }],
     cases: [{ id: 'case', kind: 'flight', createdAt, motorRecordId: project.motorRecords[0].id, summary: { apogeeM: 1 } }],
     linkedFlights: [{ id: 'flight-1', samples, link }], ledger: [evidence],
   } });
@@ -59,11 +60,12 @@ it('round trips working changes, cases, evidence, links and independent variant 
   const text = await archive();
   const before = current();
   const pending = await review(text);
-  expect(pending).toMatchObject({ unsaved: true, cases: 1, logs: 1, evidence: 1, variants: 2, revisions: 2 });
+  expect(pending).toMatchObject({ unsaved: true, notes: 1, cases: 1, logs: 1, evidence: 1, variants: 2, revisions: 2 });
   expect(current()).toBe(before);
   pending!.confirm();
   const copy = current().project;
   expect(copy.vehicle.name).toBe('Uncommitted name');
+  expect(copy.experimentNotes?.[0]).toMatchObject({ revisionId: revision.id, body: 'Private text' });
   expect(copy.linkedFlights?.[0].link).toEqual(link);
   expect(copy.ledger).toEqual([evidence]);
   expect(copy.cases[0].id).toBe('case');
@@ -106,12 +108,12 @@ it('rejects oversized files before reading and refuses unavailable crypto', asyn
 it.each(['quota', 'blocked', 'corrupt', 'silent'])('keeps the document and history intact on %s storage failure', async failure => {
   history().saveCheckpoint({ label: 'Keep' });
   const pending = await review(await archive());
-  if (failure === 'quota') vi.spyOn(storage, 'setItem').mockImplementation(() => { throw Error('quota'); });
+  if (failure === 'quota') vi.spyOn(storage, 'setItem').mockImplementation(() => { throw new DOMException('quota', 'QuotaExceededError'); });
   if (failure === 'silent') vi.spyOn(storage, 'setItem').mockImplementation(() => {});
   if (failure === 'blocked') configureRevisionStorage(null);
   if (failure === 'corrupt') stored = 'unreadable';
   const previous = [stored, current(), history()];
-  expect(() => pending!.confirm()).toThrow();
+  expect(() => pending!.confirm()).toThrow(failure === 'quota' ? /too little browser storage/ : undefined);
   expect([stored, current(), history()]).toEqual(previous);
 });
 

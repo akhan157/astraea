@@ -910,6 +910,13 @@ export function persistNewArchiveHistory(ledger: ProjectRevisionLedger): void {
   }
   const next = encodeHistory({ version: 1, projects: { ...read.projects, [ledger.projectKey]: ledger } });
   if (storage.getItem(REVISION_STORAGE_KEY) !== before) throw new Error('History changed in another tab. Try again.');
-  storage.setItem(REVISION_STORAGE_KEY, next);
+  try {
+    storage.setItem(REVISION_STORAGE_KEY, next);
+  } catch (error) {
+    if (error instanceof Error && error.name === 'QuotaExceededError') {
+      throw new Error('There is too little browser storage for this history. Your current project is unchanged. Keep the archive and try a browser profile with more space.');
+    }
+    throw error;
+  }
   if (storage.getItem(REVISION_STORAGE_KEY) !== next) throw new Error('Could not verify saved history.');
 }

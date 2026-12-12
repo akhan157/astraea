@@ -661,13 +661,14 @@ function ArchiveActions({ onReview }: { onReview: () => void }) {
       {busy ? <p role="status" className="px-2">Processing archive…</p> : review ? (
         <div role="alertdialog" aria-label="Review project archive" className="space-y-2 break-words p-2">
           <p>“{review.name}” includes {review.variants} variants and {review.revisions} revisions.
-            The active project has {review.cases} saved cases, {review.logs} linked logs and {review.evidence} evidence references.</p>
+            The archived project has {review.cases} saved cases, {review.logs} linked logs,
+            {' '}{review.evidence} evidence references and {review.notes} experiment {review.notes === 1 ? 'note' : 'notes'}.</p>
           <p style={{ color: C.warn }}>
             {review.unsaved && 'You have unsaved changes. '}
             Replacing “{review.currentName}” discards unsaved work and clears undo history. Save a copy first to keep your work.
           </p>
           <div className="flex gap-2">
-            <button type="button" className="rounded px-2 py-1" style={{ border: `1px solid ${C.line}` }}
+            <button autoFocus type="button" className="rounded px-2 py-1" style={{ border: `1px solid ${C.line}` }}
               onClick={() => setReview(null)}>Keep my project</button>
             <button type="button" className="rounded px-2 py-1" style={{ background: C.accent, color: C.accentFg }}
               onClick={() => void run('confirm')}>Replace project</button>
@@ -676,7 +677,7 @@ function ArchiveActions({ onReview }: { onReview: () => void }) {
       ) : (
         <>
           <MenuItem icon={<FileDown size={13} />} label="Download complete archive…" hook="archive-download"
-            hint="Project, saved cases, evidence, variants and revision history · 64 MiB limit" onClick={() => void run('download')} />
+            hint="Project, notes, evidence and history · 64 MiB file limit. Browser storage may allow less." onClick={() => void run('download')} />
           <MenuItem icon={<FileUp size={13} />} label="Import complete archive…" hook="archive-import"
             hint="Review an .astraea-archive.json file before opening a separate copy" onClick={() => void run('review')} />
         </>

@@ -31,7 +31,10 @@ it('discloses historical private data and waits for explicit replacement even fo
   expect(name).toMatch(/\.astraea-archive\.json$/);
   vi.spyOn(files, 'pickFile').mockResolvedValue({ size: content.length, text: async () => content } as File);
   fireEvent.click(screen.getByText('Import complete archive…'));
-  fireEvent.click(await screen.findByText('Keep my project'));
+  const keep = await screen.findByText('Keep my project');
+  expect(document.activeElement).toBe(keep);
+  expect(screen.getByText(/0 experiment notes/)).toBeTruthy();
+  fireEvent.click(keep);
   expect(useProjectStore.getState()).toBe(before);
   fireEvent.click(screen.getByText('Import complete archive…'));
   const confirm = await screen.findByText('Replace project');
