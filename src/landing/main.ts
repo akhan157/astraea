@@ -166,6 +166,7 @@ function init(): void {
         { threshold: 0.08, rootMargin: '0px 0px -40px 0px' },
       );
       reveals.forEach((el) => rev.observe(el));
+      document.documentElement.classList.add('reveal-ready');
     }
   } else reveals.forEach((el) => el.classList.add('is-visible'));
 
@@ -194,17 +195,19 @@ function init(): void {
   const stagePanels = $$<HTMLElement>('[data-stage-panel]');
   const pickStage = (k: string) => {
     stageTabs.forEach((t) => {
+      t.tabIndex = t.dataset.stageTab === k ? 0 : -1;
       t.classList.toggle('is-active', t.dataset.stageTab === k);
       t.setAttribute('aria-selected', String(t.dataset.stageTab === k));
     });
     stagePanels.forEach((p) => (p.hidden = p.dataset.stagePanel !== k));
   };
+  pickStage(stageTabs.find(t => t.getAttribute('aria-selected') === 'true')?.dataset.stageTab ?? 'airframe');
   stageTabs.forEach((tab, i) => {
     tab.addEventListener('click', () => pickStage(tab.dataset.stageTab ?? 'airframe'));
     tab.addEventListener('keydown', (e) => {
-      if (!/Arrow(Up|Down|Left|Right)/.test(e.key)) return;
+      if (!/^(Arrow(Up|Down|Left|Right)|Home|End)$/.test(e.key)) return;
       e.preventDefault();
-      const next = stageTabs[(i + (/Down|Right/.test(e.key) ? 1 : -1) + stageTabs.length) % stageTabs.length];
+      const next = e.key === 'Home' ? stageTabs[0] : e.key === 'End' ? stageTabs[stageTabs.length - 1] : stageTabs[(i + (/Down|Right/.test(e.key) ? 1 : -1) + stageTabs.length) % stageTabs.length];
       next.focus();
       pickStage(next.dataset.stageTab ?? 'airframe');
     });
@@ -230,6 +233,7 @@ function init(): void {
       const pts = DRAG_DATASETS[geom];
       const m = Math.min(pts[pts.length - 1][0], Math.max(0.8, mach));
       const v = interpolateDrag(pts, m);
+      slider?.setAttribute('aria-valuetext', `Mach ${m.toFixed(2)}`);
       const cx = xOf(m).toFixed(1);
       $<SVGLineElement>('[data-lab-cursor]', lab)?.setAttribute('x1', cx);
       $<SVGLineElement>('[data-lab-cursor]', lab)?.setAttribute('x2', cx);
@@ -298,7 +302,7 @@ function init(): void {
         geom = (tab.dataset.labGeom as GeomKey) ?? 'bt8';
         gTabs.forEach((t) => {
           t.classList.toggle('is-active', t === tab);
-          t.setAttribute('aria-selected', String(t === tab));
+          t.setAttribute('aria-pressed', String(t === tab));
         });
         drawSeries(tab);
       }),
@@ -345,7 +349,7 @@ function init(): void {
       tab.addEventListener('click', () => {
         nTabs.forEach((t) => {
           t.classList.toggle('is-active', t === tab);
-          t.setAttribute('aria-selected', String(t === tab));
+          t.setAttribute('aria-pressed', String(t === tab));
         });
         drawNose(tab);
       }),
@@ -381,7 +385,7 @@ function init(): void {
     });
   });
   $<HTMLButtonElement>('[data-lightbox-trigger="hero"]')?.addEventListener('click', () => {
-    if (heroImg) openLb(heroImg.src, 'Astraea Workstation — Aero & Live Stability');
+    if (heroImg) openLb(heroImg.src, `Astraea Workstation · Design · ${heroImg.src.includes('hero-light') ? 'Light' : 'Dark'}`);
   });
 }
 

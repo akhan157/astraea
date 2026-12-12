@@ -27,6 +27,20 @@ function memoryStorage(): StorageLike & { data: Map<string, string> } {
   };
 }
 
+it.each(['indexeddb', 'localstorage', 'memory'])('keeps imported history on first save and isolates copies in %s', async backend => {
+  const lib = createProjectLibrary({
+    indexedDB: backend === 'indexeddb' ? new IDBFactory() : null,
+    storage: backend === 'localstorage' ? memoryStorage() : null,
+  });
+  const project = { ...makeProject('Original'), historySlotId: 'archive-1234' };
+  const first = await lib.saveProjectSlot('First', project);
+  const second = await lib.saveProjectSlot('Second', { ...makeProject('Copy'), historySlotId: project.historySlotId });
+  expect(first.id).toBe(project.historySlotId);
+  expect(second.id).not.toBe(first.id);
+  expect((await lib.loadProjectSlot(first.id))?.vehicle.name).toBe('Original');
+  expect((await lib.saveProjectSlot('Second', project)).id).toBe(second.id);
+});
+
 describe('projectLibrary — IndexedDB backend', () => {
   it('saves, lists, loads, updates by name, and deletes named project slots', async () => {
     const lib = createProjectLibrary({ indexedDB: new IDBFactory(), storage: null });

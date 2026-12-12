@@ -6,9 +6,10 @@
  * terms needed by first-time and returning users.
  */
 import { EXPLAINER_TOPICS, type ExplainerSection, type ExplainerTopic } from '../../onboarding/explainers';
+import { LESSONS } from './learningLessons';
 import type { StageId } from '../store';
 
-export type HelpCategory = 'glossary' | 'concepts' | 'workflow';
+export type HelpCategory = 'glossary' | 'concepts' | 'workflow' | 'lessons';
 
 export interface HelpEntry {
   id: string;
@@ -43,6 +44,19 @@ export const GLOSSARY_ENTRIES: readonly HelpEntry[] = [
     ],
     keywords: ['6-dof', '6dof', 'six degrees of freedom', 'simulation', 'flight', 'trajectory', 'pitch', 'yaw', 'roll'],
     stageLink: { stage: 'flight', label: 'Open Flight' },
+  },
+  {
+    id: 'run-provenance',
+    category: 'workflow',
+    title: 'Compare runs in Research mode',
+    summary: 'Run provenance identifies the completed simulation and the engine that produced it.',
+    sections: [
+      sec('Check the inputs', 'Choose Research in Help and expand Run provenance. An outdated result belongs to earlier inputs. Run again before exporting a current report.'),
+      sec('Check the engine', 'Matching SHA-256 values identify identical engine files. Different files may still produce the same result. A missing digest leaves the engine identity unknown.'),
+      sec('Check the evidence', 'A repeatable simulation is still a prediction. Use measured flight logs for comparisons and keep the original files with your project.'),
+    ],
+    keywords: ['research', 'reproduce', 'hash', 'engine', 'sha256', 'provenance'],
+    stageLink: { stage: 'build', label: 'Open Build' },
   },
   {
     id: 'result-freshness',
@@ -87,6 +101,24 @@ export const GLOSSARY_ENTRIES: readonly HelpEntry[] = [
       ),
     ],
     keywords: ['save', 'reopen', 'library', 'browser', 'storage', 'temporary', 'private', 'download', 'file', 'backup', 'export'],
+  },
+  {
+    id: 'revision-history',
+    category: 'workflow',
+    title: 'Checkpoints, variants and comparisons',
+    summary: 'A checkpoint records one version of a project. A variant groups checkpoints for an alternative you want to explore.',
+    sections: [
+      sec('Keep a baseline', 'Open Design → Revisions. Give the checkpoint a label and add a note about the decision you want to revisit. Choose Save revision.'),
+      sec('Explore an alternative', 'Choose Branch on a saved revision and name the variant. Check which design is open before editing. To bring a saved design into the editor, choose Restore. If you have unsaved changes, choose Save backup & restore or Cancel.'),
+      sec('Review changes', 'In Compare saved snapshots, choose the earlier checkpoint as Baseline and the later one as Target. A missing result means there is no recorded value to compare.'),
+      sec('Explain a decision', 'In Revisions, choose Add note. Link the note to a checkpoint, saved case, flight or evidence record, then choose Save note. Save the project to keep your notes.'),
+      sec('Find a record', 'Open Project menu → Project dashboard → Project timeline. Search for a phrase from a note or filter by variant. Follow a link to inspect the record while keeping your working design open.'),
+      sec('Share a comparison', 'Download HTML to print or Markdown to paste into a review. The report includes labels and changed inputs. Review them for private details before sharing.'),
+      sec('Move the whole project', 'A regular project file keeps notes but leaves checkpoint history in this browser. Download history saves just the revision records. To move both together, choose Project menu → Download complete archive. Archives are unencrypted and older checkpoints may contain private notes, raw logs and GPS data.'),
+      sec('Open an archive', 'Save your current work first. Choose Import complete archive, review the contents and choose Replace project. Save the imported copy under a new name in your browser library.'),
+    ],
+    keywords: ['checkpoint', 'baseline', 'branch', 'restore', 'revision history', 'variant', 'compare', 'snapshot', 'timeline', 'experiment notes', 'archive', 'report'],
+    stageLink: { stage: 'design', label: 'Open Design' },
   },
   {
     id: 'undo-and-safe-edits',
@@ -197,10 +229,12 @@ function explainerToHelpEntry(t: ExplainerTopic): HelpEntry {
 export const ALL_HELP_ENTRIES: readonly HelpEntry[] = [
   ...GLOSSARY_ENTRIES,
   ...EXPLAINER_TOPICS.map(explainerToHelpEntry),
+  ...LESSONS,
 ];
 
 export const HELP_CATEGORIES: { id: 'all' | HelpCategory; label: string }[] = [
   { id: 'all', label: 'All topics' },
+  { id: 'lessons', label: 'Lessons' },
   { id: 'workflow', label: 'Workflow' },
   { id: 'glossary', label: 'Glossary' },
   { id: 'concepts', label: 'Frames & units' },
@@ -217,6 +251,7 @@ export function searchHelpItems(query: string, category: 'all' | HelpCategory = 
   if (terms.length === 0) return [...pool];
   return pool.filter((entry) => {
     const haystack = [
+      entry.category,
       entry.title,
       entry.summary,
       ...entry.keywords,

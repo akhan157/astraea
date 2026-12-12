@@ -37,17 +37,55 @@ use serde::Serialize;
 use serde_json::Value;
 
 fn arg<T: DeserializeOwned>(args: &Value, key: &str, cmd: &str) -> Result<T, String> {
-    let raw = args.get(key).cloned().unwrap_or(Value::Null);
-    serde_json::from_value(raw).map_err(|e| format!("{cmd}: invalid argument '{key}': {e}"))
+    let raw = args.get(key).unwrap_or(&Value::Null);
+    T::deserialize(raw).map_err(|e| format!("{cmd}: invalid argument '{key}': {e}"))
 }
 
-fn out<T: Serialize>(value: T) -> Result<Value, String> {
-    serde_json::to_value(value).map_err(|e| format!("engine: result serialization failed: {e}"))
+// Native callers need a Value, but WASM can serialize directly into the
+// reply string without building and copying a tree for every telemetry row.
+trait Output: Sized {
+    fn encode<T: Serialize>(value: T) -> Result<Self, String>;
+
+    fn flight(value: models::FlightResultDto) -> Result<Self, String> {
+        Self::encode(value)
+    }
+
+    fn from_value(value: Value) -> Result<Self, String> {
+        Self::encode(value)
+    }
+}
+
+fn serialization_error(e: serde_json::Error) -> String {
+    format!("engine: result serialization failed: {e}")
+}
+
+impl Output for Value {
+    fn encode<T: Serialize>(value: T) -> Result<Self, String> {
+        serde_json::to_value(value).map_err(serialization_error)
+    }
+
+    fn from_value(value: Value) -> Result<Self, String> {
+        Ok(value)
+    }
+}
+
+impl Output for String {
+    fn encode<T: Serialize>(ok: T) -> Result<Self, String> {
+        #[derive(Serialize)]
+        struct Reply<T> {
+            ok: T,
+        }
+        serde_json::to_string(&Reply { ok }).map_err(serialization_error)
+    }
 }
 
 /// Run one command by name. Unknown commands and malformed arguments are
 /// errors, never defaults.
 pub fn dispatch(cmd: &str, args: &Value) -> Result<Value, String> {
+    dispatch_as(cmd, args)
+}
+
+fn dispatch_as<O: Output>(cmd: &str, args: &Value) -> Result<O, String> {
     if cmd != "simulate_flight" && (args.get("reportMomentArmHistory").is_some()
         || args.get("req").and_then(|req| req.get("reportMomentArmHistory")).is_some())
     {
@@ -65,35 +103,35 @@ pub fn dispatch(cmd: &str, args: &Value) -> Result<Value, String> {
         "e1_test_set_trial_limit" => {
             let limit: u32 = arg(args, "limit", cmd)?;
             astraea_core::six_dof::e1_test_set_trial_limit(limit);
-            Ok(Value::Null)
+            O::from_value(Value::Null)
         }
-        "evaluate_sb1_diagnostic" => sb1_diagnostic::evaluate(args),
-        "evaluate_supplied_aero_diagnostic" => supplied_aero::evaluate(args),
-        "evaluate_environment_diagnostic" => environment_diagnostic::evaluate(args),
-        "evaluate_skin_friction_diagnostic" => friction_diagnostic::evaluate(args),
-        "simulate_candidate" => native_candidate::evaluate_dispatch(args),
-        "simulate_flight" => out(commands::simulate_flight_with_history(
+        "evaluate_sb1_diagnostic" => sb1_diagnostic::evaluate(args).and_then(O::from_value),
+        "evaluate_supplied_aero_diagnostic" => supplied_aero::evaluate(args).and_then(O::from_value),
+        "evaluate_environment_diagnostic" => environment_diagnostic::evaluate(args).and_then(O::from_value),
+        "evaluate_skin_friction_diagnostic" => friction_diagnostic::evaluate(args).and_then(O::from_value),
+        "simulate_candidate" => native_candidate::evaluate_dispatch(args).and_then(O::from_value),
+        "simulate_flight" => O::flight(commands::simulate_flight_with_history(
             arg(args, "vehicle", cmd)?,
             arg(args, "motor", cmd)?,
             arg(args, "options", cmd)?,
             report,
         )?),
-        "simulate_staged_flight" => out(commands::simulate_staged_flight(
+        "simulate_staged_flight" => O::flight(commands::simulate_staged_flight(
             arg(args, "stages", cmd)?,
             arg(args, "options", cmd)?,
         )?),
-        "flight_summary" => out(commands::flight_summary(
+        "flight_summary" => O::encode(commands::flight_summary(
             arg(args, "vehicle", cmd)?,
             arg(args, "motor", cmd)?,
             arg(args, "options", cmd)?,
         )?),
-        "run_ensemble" => out(commands::run_ensemble(arg(args, "req", cmd)?)?),
+        "run_ensemble" => O::encode(commands::run_ensemble(arg(args, "req", cmd)?)?),
         "run_ensemble_classified" => {
-            out(commands::run_ensemble_classified(arg(args, "req", cmd)?)?)
+            O::encode(commands::run_ensemble_classified(arg(args, "req", cmd)?)?)
         }
-        "run_ensemble_chunk" => out(commands::run_ensemble_chunk(arg(args, "req", cmd)?)?),
-        "solve_chamber" => out(commands::solve_chamber(arg(args, "pressure", cmd)?)?),
-        "nozzle_performance" => out(commands::nozzle_performance(
+        "run_ensemble_chunk" => O::encode(commands::run_ensemble_chunk(arg(args, "req", cmd)?)?),
+        "solve_chamber" => O::encode(commands::solve_chamber(arg(args, "pressure", cmd)?)?),
+        "nozzle_performance" => O::encode(commands::nozzle_performance(
             arg(args, "tc", cmd)?,
             arg(args, "gamma", cmd)?,
             arg(args, "molWeight", cmd)?,
@@ -101,22 +139,26 @@ pub fn dispatch(cmd: &str, args: &Value) -> Result<Value, String> {
             arg(args, "pe", cmd)?,
             arg(args, "pa", cmd)?,
         )?),
-        "ingredient_library" => out(commands::ingredient_library()),
-        "propellant_performance" => out(commands::propellant_performance(arg(args, "request", cmd)?)?),
-        "stability" => out(commands::stability(
+        "ingredient_library" => O::encode(commands::ingredient_library()),
+        "propellant_performance" => O::encode(commands::propellant_performance(arg(args, "request", cmd)?)?),
+        "stability" => O::encode(commands::stability(
             arg(args, "vehicle", cmd)?,
             arg(args, "aeroModel", cmd)?,
         )?),
-        "aero_curves" => out(commands::aero_curves(
+        "aero_curves_pair" => O::encode(commands::aero_curves_pair(
+            arg(args, "vehicle", cmd)?,
+            arg(args, "aeroModel", cmd)?,
+        )?),
+        "aero_curves" => O::encode(commands::aero_curves(
             arg(args, "vehicle", cmd)?,
             arg(args, "motorBurning", cmd)?,
             arg(args, "aeroModel", cmd)?,
         )?),
-        "aero_model_status" => out(commands::aero_model_status(
+        "aero_model_status" => O::encode(commands::aero_model_status(
             arg(args, "vehicle", cmd)?,
             arg(args, "aeroModel", cmd)?,
         )?),
-        "aggregate_mass" => out(commands::aggregate_mass(arg(args, "vehicle", cmd)?)?),
+        "aggregate_mass" => O::encode(commands::aggregate_mass(arg(args, "vehicle", cmd)?)?),
         _ => Err(format!("engine: unknown command '{cmd}'")),
     }
 }
@@ -124,12 +166,15 @@ pub fn dispatch(cmd: &str, args: &Value) -> Result<Value, String> {
 /// `dispatch` over JSON text, as the WebAssembly boundary uses it: returns
 /// `{"ok": result}` or `{"error": message}`.
 pub fn dispatch_json(cmd: &str, args_json: &str) -> String {
-    let reply = match serde_json::from_str::<Value>(args_json) {
-        Ok(args) => match dispatch(cmd, &args) {
-            Ok(value) => serde_json::json!({ "ok": value }),
-            Err(message) => serde_json::json!({ "error": message }),
-        },
-        Err(e) => serde_json::json!({ "error": format!("engine: arguments are not valid JSON: {e}") }),
-    };
-    reply.to_string()
+    dispatch_text::<String>(cmd, args_json).unwrap_or_else(error_reply)
+}
+
+fn error_reply(message: String) -> String {
+    serde_json::json!({ "error": message }).to_string()
+}
+
+fn dispatch_text<O: Output>(cmd: &str, args_json: &str) -> Result<O, String> {
+    serde_json::from_str::<Value>(args_json)
+        .map_err(|e| format!("engine: arguments are not valid JSON: {e}"))
+        .and_then(|args| dispatch_as::<O>(cmd, &args))
 }

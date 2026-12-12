@@ -203,6 +203,8 @@ export interface VerificationComparison {
 }
 
 export interface SnapshotComparison {
+  baselineSavedAt: string | null;
+  variantSavedAt: string | null;
   baselineLabel: string;
   variantLabel: string;
   inputChanges: Change[];
@@ -569,7 +571,9 @@ export function createRevisionSnapshot(params: {
   createdAt?: string;
   id?: string;
 }): RevisionSnapshot {
-  const projectJson = writeProject(params.project);
+  // Experiment notes belong to the project and survive restores. Keeping a
+  // hidden copy here would also export deleted notes with revision history.
+  const projectJson = writeProject({ ...params.project, experimentNotes: undefined });
   const { metrics, evidence, verification } = captureMetricsAndEvidence(params.project, params.liveRun);
   const note = (params.note ?? '').trim().slice(0, MAX_SNAPSHOT_NOTE_LENGTH);
   return {
@@ -638,10 +642,11 @@ export function buildLiveComparisonSubject(
   label = 'Current working design',
 ): ComparisonSubject {
   const { metrics, evidence, verification } = captureMetricsAndEvidence(project, liveRun);
-  return { label, envelope: project, metrics, evidence, verification };
+  return { label, savedAt: null, envelope: project, metrics, evidence, verification };
 }
 
 export interface ComparisonSubject {
+  savedAt: string | null;
   label: string;
   envelope: ProjectEnvelope;
   metrics: SnapshotMetrics;
@@ -652,6 +657,7 @@ export interface ComparisonSubject {
 export function subjectFromSnapshot(snapshot: RevisionSnapshot): ComparisonSubject {
   return {
     label: snapshot.label,
+    savedAt: snapshot.createdAt,
     envelope: parseSnapshotEnvelope(snapshot),
     metrics: snapshot.metrics,
     evidence: snapshot.evidence,
@@ -844,6 +850,8 @@ export function compareSubjects(
   }
 
   return {
+    baselineSavedAt: baseline.savedAt,
+    variantSavedAt: variant.savedAt,
     baselineLabel: baseline.label,
     variantLabel: variant.label,
     inputChanges,

@@ -219,6 +219,18 @@ pub fn curves_with_max_mach(
     points: usize,
     max_mach: f64,
 ) -> Result<ProviderCurves, String> {
+    evaluate_grid(vehicle, powered, points, max_mach, None)
+}
+
+// The provider already returns both totals. Collect the second curve on
+// demand, leaving single-curve callers free of the second allocation.
+fn evaluate_grid(
+    vehicle: &Vehicle,
+    powered: bool,
+    points: usize,
+    max_mach: f64,
+    mut powered_rows: Option<&mut Vec<DragBreakdown>>,
+) -> Result<ProviderCurves, String> {
     if points < 2 {
         return Err(format!("aero curves: point count must be at least 2 (got {points})"));
     }
@@ -255,7 +267,7 @@ pub fn curves_with_max_mach(
             }
         };
         let total_cd = if powered { point.cd_power_on } else { point.cd_power_off };
-        drag_curves.push(DragBreakdown {
+        let row = DragBreakdown {
             mach,
             total_cd,
             friction_cd: friction,
@@ -264,7 +276,11 @@ pub fn curves_with_max_mach(
             protuberance_cd: protuberance,
             cp: cp_m,
             static_margin_calibers: (cp_m - base.cg) / base.reference_diameter,
-        });
+        };
+        if let Some(rows) = powered_rows.as_deref_mut() {
+            rows.push(DragBreakdown { total_cd: point.cd_power_on, ..row.clone() });
+        }
+        drag_curves.push(row);
     }
     Ok(ProviderCurves {
         curves: summarize(drag_curves),
@@ -284,7 +300,31 @@ pub fn composed_curves(vehicle: &Vehicle, powered: bool, points: usize) -> Resul
     } else {
         LEGACY_CURVE_MAX_MACH
     };
-    let mut provider = curves_with_max_mach(vehicle, powered, points, max_mach)?;
+    let provider = curves_with_max_mach(vehicle, powered, points, max_mach)?;
+    compose(provider, vehicle, powered, points, max_mach)
+}
+
+pub(crate) fn panel_pair(vehicle: &Vehicle, composed: bool) -> Result<[ProviderCurves; 2], String> {
+    let points = astraea_core::aero::AERO_CURVE_POINTS;
+    let mut rows = Vec::with_capacity(points);
+    let off = evaluate_grid(vehicle, false, points, CURVE_MAX_MACH, Some(&mut rows))?;
+    let on = ProviderCurves {
+        curves: summarize(rows),
+        breakdown_available: off.breakdown_available,
+        composition: None,
+    };
+    if !composed {
+        return Ok([off, on]);
+    }
+    Ok([
+        compose(off, vehicle, false, points, CURVE_MAX_MACH)?,
+        compose(on, vehicle, true, points, CURVE_MAX_MACH)?,
+    ])
+}
+
+fn compose(
+    mut provider: ProviderCurves, vehicle: &Vehicle, powered: bool, points: usize, max_mach: f64,
+) -> Result<ProviderCurves, String> {
     let legacy =
         astraea_core::aero::compute_aerodynamic_curves_with_max_mach(vehicle, powered, points, max_mach)?;
     if legacy.drag_curves.len() != provider.curves.drag_curves.len() {
@@ -307,8 +347,7 @@ pub fn composed_curves(vehicle: &Vehicle, powered: bool, points: usize) -> Resul
             breakdown_available = false;
         }
     }
-    let drag = provider.curves.drag_curves.clone();
-    provider.curves = summarize(drag);
+    provider.curves = summarize(provider.curves.drag_curves);
     provider.breakdown_available = breakdown_available;
     provider.composition = Some(CompositionMeta {
         band_low_mach: TRANSONIC_BAND_LOW_MACH,

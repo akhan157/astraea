@@ -12,9 +12,13 @@ export async function firstVisitJourney(browser, origin) {
     const button = name => page.getByRole('button', { name });
     const start = button(/^Try a guided example$/);
     await start.waitFor();
+    assert.ok(await start.evaluate(el => el === document.activeElement), 'Keyboard starts on the guided example');
     const rect = await start.boundingBox();
     assert.ok(rect && rect.y >= 0 && rect.y + rect.height <= 800, 'Starter action visible without scrolling');
-    await button(/^Essentials$/).click();
+    if (process.env.ASTRAEA_REVIEW_DIR) {
+      await page.screenshot({ path: `${process.env.ASTRAEA_REVIEW_DIR}/welcome.png`, animations: 'disabled' });
+    }
+    assert.equal(await button(/^Essentials$/).getAttribute('aria-pressed'), 'true');
     await start.click();
     await button(/^Minimize$/).click();
     await button(/^More tools$/).click();
@@ -59,6 +63,56 @@ export async function firstVisitJourney(browser, origin) {
     await page.reload();
     await page.getByRole('banner').waitFor();
     assert.equal(await start.count(), 0);
+    // The responsive suite uses a returning Engineering profile. Check the
+    // first-time Essentials controls here before switching to Research.
+    const stages = page.getByRole('navigation', { name: 'Workspaces' });
+    for (const [stage, label] of [
+      ['Aero', 'aero tools'],
+      ['Flight', 'studies'],
+      ['Verify', 'report exports'],
+      ['Build', 'CAD, simulator, motor and flight track exports'],
+    ]) {
+      await stages.getByRole('button', { name: stage, exact: true }).click();
+      const show = page.getByRole('button', { name: 'Show ' + label, exact: true });
+      const hide = page.getByRole('button', { name: 'Hide ' + label, exact: true });
+      await show.click();
+      assert.equal(await hide.getAttribute('aria-expanded'), 'true', stage);
+      await hide.press('Enter');
+      assert.equal(await show.getAttribute('aria-expanded'), 'false', stage);
+    }
+    await stages.getByRole('button', { name: 'Design', exact: true }).click();
+    await button(/^Help menu$/).click();
+    await button(/^Research$/).click();
+    await page.keyboard.press('Escape');
+    await page.locator('summary').filter({ hasText: 'Run provenance' }).click();
+    await button(/^How to compare runs$/).click();
+    await page.getByRole('dialog', { name: 'Help & Learning Center' }).waitFor();
+    await button(/^Engineering$/).click();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.getByText(/Run provenance ·/).count(), 0);
+    // Practice with a real library entry present. A lesson must not replace it.
+    await button(/^Help menu$/).click();
+    await button(/^Learning center & glossary/).click();
+    await page.getByRole('tab', { name: /Lessons/ }).click();
+    await page.getByRole('option', { name: /Organize saved projects/ }).click();
+    await button(/^Save to library as Atlas · Trial$/).click();
+    await button(/^Search for Trial$/).click();
+    await page.getByText('Lesson complete', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await button(/^Project menu$/).click();
+    await page.getByText('Project dashboard', { exact: true }).click();
+    const dashboard = page.getByRole('dialog', { name: 'Project dashboard' });
+    await dashboard.getByRole('searchbox').fill('Practice copy');
+    const remove = dashboard.getByRole('button', { name: 'Delete Practice copy from browser library' });
+    await remove.press('Enter');
+    const cancel = dashboard.getByRole('button', { name: 'Cancel', exact: true });
+    assert.ok(await cancel.evaluate(el => el === document.activeElement), 'Cancel receives focus');
+    await cancel.press('Enter');
+    assert.ok(await remove.evaluate(el => el === document.activeElement), 'Focus returns to the original row');
+    await dashboard.getByRole('button', { name: 'Pin Practice copy' }).click();
+    await dashboard.getByRole('button', { name: 'Unpin Practice copy' }).waitFor();
+    await dashboard.getByRole('button', { name: 'Continue editing' }).click();
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Project menu', null, { timeout: 3000 });
     assert.deepEqual(errors, []);
     console.log('First visit passed with guided save, reopen and reload');
   } finally {
