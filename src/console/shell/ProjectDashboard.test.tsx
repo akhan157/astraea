@@ -129,3 +129,18 @@ it('announces deletion, restores keyboard focus and omits malformed dates', () =
   expect(remove).toHaveBeenCalledWith(entry);
   expect(document.activeElement).toBe(screen.getByRole('searchbox'));
 });
+
+it('inspects the timeline from the dashboard without changing unsaved edits', async () => {
+  consoleActions.setVehicle({ name: 'Working copy' }, 'Rename');
+  const project = useProjectStore.getState().project;
+  render(<StartChooser canResume={false} />);
+  act(openProjectDashboard);
+  fireEvent.click(await screen.findByRole('button', { name: 'Project timeline' }));
+  expect(screen.queryByText('Browser library')).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: /Main.*Variant/ }));
+  expect(screen.getByText('Active variant')).toBeTruthy();
+  fireEvent.click(screen.getByText('Back to dashboard'));
+  expect(screen.getByText('Browser library')).toBeTruthy();
+  expect(screen.getByText('Unsaved edits')).toBeTruthy();
+  expect(useProjectStore.getState().project).toBe(project);
+});
