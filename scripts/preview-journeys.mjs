@@ -150,6 +150,9 @@ export async function previewJourneys(page, origin) {
   // The palette trigger keeps an explicit accessible name; its label text is
   // collapsed below the xl breakpoint, so the role name is the stable locator.
   const searchButton = page.getByRole('button', { name: /Command palette/ });
+  // The first automatic run temporarily replaces the shortcut with “Running…”.
+  // Wait for the control to become usable before checking its platform label.
+  await expect(runButton).toBeEnabled({ timeout: 60_000 });
   await expect(runButton).toContainText(isMac ? '⌘↵' : 'Ctrl+Enter');
   await expect(searchButton).toContainText(isMac ? '⌘K' : 'Ctrl+K');
   if (!isMac) {
