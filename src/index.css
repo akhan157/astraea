@@ -40,7 +40,6 @@
   --c-card-shadow: none;
   --c-pop-shadow: 0 18px 48px -12px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.4);
   --c-chrome: #0E1013;
-  --c-focus: color-mix(in srgb, var(--c-accent) 55%, transparent);
   --c-primary-hi: color-mix(in srgb, #FFFFFF 12%, var(--c-accent));
   --c-primary-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
@@ -193,9 +192,21 @@
   color: var(--c-fg) !important;
   border-color: var(--c-line-strong) !important;
 }
-:where(button, a, input, select, textarea, [tabindex]):focus-visible {
-  outline: 2px solid var(--c-focus, #6CC6DE);
+:where(button, a, input, select, textarea, summary, [tabindex]):focus-visible,
+[data-kit-checkbox]:focus-visible + span,
+[data-kit-range]:focus-visible ~ span:last-child {
+  outline: 2px solid var(--c-accent, #6CC6DE);
   outline-offset: 1px;
+}
+
+[data-workstation] main:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Custom checkboxes and sliders dim their visible wrapper instead. */
+[data-workstation] :is(button, select, textarea, input:not([data-kit-checkbox], [data-kit-range])):disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 
 /* Numeric columns: tabular figures so digits line up in tables and readouts. */
@@ -247,7 +258,11 @@
   *,
   *::before,
   *::after {
+    scroll-behavior: auto !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
     animation-duration: 0.001ms !important;
+    transition-delay: 0s !important;
     transition-duration: 0.001ms !important;
   }
 }
