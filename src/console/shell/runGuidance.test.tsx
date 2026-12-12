@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useProjectStore } from '../../state/project';
 import { useSessionStore } from '../../state/session';
+import * as workstation from '../store';
 import { consoleActions, useConsoleJobs } from '../store';
 import { consoleJobStub, resetConsoleState, stubEngine } from '../testFixtures';
 import { useOnboardingStore } from './onboardingState';
@@ -82,4 +83,23 @@ describe('workspace run guidance', () => {
     expect(screen.getByLabelText('Run inputs').textContent).toContain('WebAssembly and Web Workers');
     expect(screen.queryByText(/ready to simulate/)).toBeNull();
   });
+});
+
+it('reuses input checks across hover and timeline updates, but recomputes on drafts and edits', () => {
+  const check = vi.spyOn(workstation, 'runPreflight');
+  try {
+    render(<RunReadiness />);
+    const first = check.mock.calls.length;
+    expect(first).toBeGreaterThan(0);
+    act(() => useSessionStore.getState().setHoverId('nsl-bt1'));
+    act(() => useSessionStore.getState().setScrubT(1));
+    expect(check).toHaveBeenCalledTimes(first);
+    act(() => useProjectStore.getState().stageComponents('airframe', 'nsl-bt1', { length: 0.5 }));
+    const staged = check.mock.calls.length;
+    expect(staged).toBeGreaterThan(first);
+    act(() => consoleActions.setOptions({ windSpeedSurface: 7 }, 'Surface wind'));
+    expect(check.mock.calls.length).toBeGreaterThan(staged);
+  } finally {
+    check.mockRestore();
+  }
 });

@@ -36,8 +36,7 @@ export default defineConfig({
   },
   build: {
     // The lazy-loaded three.js chunk (~984 kB) renders the 3D viewport on
-    // demand without blocking initial paint; every initial chunk is well under
-    // 500 kB.
+    // demand. CI checks the entire static import graph for both pages.
     chunkSizeWarningLimit: 1000,
     // The landing-entry budget check reads the actual built import graph.
     // Output-only artifact; it changes no runtime asset or hash.

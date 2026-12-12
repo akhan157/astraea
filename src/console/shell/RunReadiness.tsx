@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useProjectStore } from '../../state/project';
 import { airframeDraftPending, runPreflight, stagedAirframeEdits, useWS } from '../store';
 import { C } from '../kit/theme';
@@ -15,12 +16,15 @@ import { MARGIN_MIN } from '../data/adapter';
  */
 export function RunReadiness({ inline = false, findings = true }: { inline?: boolean; findings?: boolean } = {}) {
   const s = useWS();
-  useProjectStore((state) => state.drafts.airframe);
+  const draft = useProjectStore(state => state.drafts.airframe);
   const liftoff = useLiftoffStability();
   // Judged on the design Run will fly: staged airframe edits are applied by Run itself.
-  const readiness = runPreflight();
-  const pending = airframeDraftPending();
-  const staged = pending ? stagedAirframeEdits() : [];
+  // The design memo tracks project, mission, shear and motor changes. Hover
+  // and timeline updates must not rebuild the case or enumerate staged edits.
+  const { readiness, pending, staged } = useMemo(() => {
+    const pending = airframeDraftPending();
+    return { readiness: runPreflight(), pending, staged: pending ? stagedAirframeEdits() : [] };
+  }, [s.design, draft]);
   const complete = readiness.runnable;
   const nextStep = s.running ? 'Simulation in progress. Wait for the new result.'
     : !s.native ? 'Engine unavailable. Reopen the project in a browser with WebAssembly and Web Workers.'
