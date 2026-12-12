@@ -145,6 +145,10 @@ fn dispatch_as<O: Output>(cmd: &str, args: &Value) -> Result<O, String> {
             arg(args, "vehicle", cmd)?,
             arg(args, "aeroModel", cmd)?,
         )?),
+        "aero_curves_pair" => O::encode(commands::aero_curves_pair(
+            arg(args, "vehicle", cmd)?,
+            arg(args, "aeroModel", cmd)?,
+        )?),
         "aero_curves" => O::encode(commands::aero_curves(
             arg(args, "vehicle", cmd)?,
             arg(args, "motorBurning", cmd)?,

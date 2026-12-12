@@ -30,3 +30,19 @@ fn malformed_json_returns_an_error_envelope() {
     let wire: Value = serde_json::from_str(&dispatch_json("aggregate_mass", "{")).unwrap();
     assert!(wire["error"].as_str().unwrap().contains("not valid JSON"));
 }
+
+#[test]
+fn paired_curves_match_both_individual_commands() {
+    let vehicle: Value = serde_json::from_str(include_str!("fixtures/alpha-vehicle.json")).unwrap();
+    for (version, term) in [("1.0.0", "buildup"), ("1.1.0", "legacy")] {
+        let mut args = json!({
+            "vehicle": vehicle,
+            "aeroModel": { "modelId": "aero-buildup", "modelVersion": version, "terms": { "transonic": term } },
+        });
+        let pair = dispatch("aero_curves_pair", &args).unwrap();
+        for (index, powered) in [false, true].into_iter().enumerate() {
+            args["motorBurning"] = json!(powered);
+            assert_eq!(pair[index], dispatch("aero_curves", &args).unwrap());
+        }
+    }
+}

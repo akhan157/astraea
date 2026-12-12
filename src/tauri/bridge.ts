@@ -456,6 +456,10 @@ export async function aeroCurvesOf(
   });
 }
 
+export function aeroCurvePairOf(vehicle: RocketVehicle, aeroModel: AeroModelSelection): Promise<[AeroCurveResult, AeroCurveResult]> {
+  return engineInvoke('aero_curves_pair', { vehicle: vehicleDto(vehicle), aeroModel });
+}
+
 /** Scoped pre-run status for a selected aero model (panels vs flight). */
 export interface AeroModelStatus {
   panels: 'supported' | 'fallback' | 'refused';

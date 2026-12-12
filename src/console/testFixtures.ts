@@ -208,6 +208,8 @@ export function stubEngine(overrides: { onInvoke?: (cmd: string) => void } = {})
       }
       case 'run_ensemble':
         return { landings: [], mean: { x: 0, y: 0 }, covariance: { xx: 0, xy: 0, yy: 0 }, sigma1: 0, sigma2: 0, thetaDeg: 0, containmentRadii: { r50: 0, r90: 0, r99: 0 }, successfulRuns: 0, failedRuns: 0 };
+      case 'aero_curves_pair':
+        return [{ dragCurves: [] }, { dragCurves: [] }];
       case 'aero_curves':
         return { machPoints: [], cdPowerOff: [], cdPowerOn: [], cnAlpha: [], cpFromNose: [], maxTransonicCd: 0 };
       case 'aggregate_mass':

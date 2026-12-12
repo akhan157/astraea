@@ -40,7 +40,7 @@ describe('student trial P1 regression suite', () => {
   it('P1-1: fetchEffectiveAeroCurves queries calibrated sweep by default and falls back to legacy on refusal', async () => {
     const seenModels: unknown[] = [];
     teardown = installTestEngine(async (cmd, args) => {
-      if (cmd === 'aero_curves') {
+      if (cmd === 'aero_curves' || cmd === 'aero_curves_pair') {
         seenModels.push(args?.aeroModel);
         if (args?.aeroModel) throw new Error('calibrated unsupported feature: freeformfinset');
         return { dragCurves: [{ mach: 0.5, totalCd: 0.4, cp: 1.2, staticMarginCalibers: 2.0 }], maxTransonicCd: 0.5, machAtMaxCd: 1.0, subsonicCd: 0.4, supersonicCdMach2: 0.45 };
@@ -50,7 +50,7 @@ describe('student trial P1 regression suite', () => {
 
     const vehicle = useProjectStore.getState().project.vehicle;
     const [off] = await fetchEffectiveAeroCurves(vehicle, undefined);
-    expect(seenModels[0]).toEqual(CALIBRATED_SWEEP_MODEL);
+    expect(seenModels).toEqual([CALIBRATED_SWEEP_MODEL, undefined, undefined]);
     expect(seenModels.at(-1)).toBeUndefined();
     expect(off.dragCurves).toHaveLength(1);
   });

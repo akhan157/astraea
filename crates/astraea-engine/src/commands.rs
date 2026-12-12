@@ -727,6 +727,19 @@ pub fn stability(
     }
 }
 
+pub(crate) fn aero_curves_pair(
+    vehicle: FrontendVehicle,
+    selection: crate::aero_provider::AeroModelSelection,
+) -> Result<[AeroCurvesDto; 2], String> {
+    let av = models::to_aero_vehicle(&vehicle)?;
+    crate::aero_provider::validate(&selection)?;
+    let pair = crate::aero_provider::panel_pair(&av, selection.terms.transonic == "legacy")?;
+    Ok(pair.map(|provider| models::to_provider_curves_dto(
+        &provider.curves, provider.breakdown_available, &selection.model_id,
+        &selection.model_version, provider.composition.as_ref(),
+    )))
+}
+
 pub fn aero_curves(
     vehicle: FrontendVehicle,
     motor_burning: bool,

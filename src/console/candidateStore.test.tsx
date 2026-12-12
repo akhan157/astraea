@@ -61,7 +61,7 @@ function installEngine(overrides: { candidate?: (args?: Record<string, unknown>,
       }
       return report;
     }
-    if (cmd === 'simulate_flight' || cmd === 'flight_summary' || cmd === 'stability' || cmd === 'aero_curves'
+    if (cmd === 'simulate_flight' || cmd === 'flight_summary' || cmd === 'stability' || cmd === 'aero_curves' || cmd === 'aero_curves_pair'
       || cmd === 'run_ensemble' || cmd === 'run_ensemble_chunk') {
       throw new Error(`legacy command ${cmd} must not run for a candidate selection`);
     }
