@@ -282,3 +282,27 @@ describe('projectLibrary — names are unique per normalized name', () => {
     expect(await lib.listSavedProjects()).toHaveLength(1);
   });
 });
+
+it('lists only safe team labels even when adjacent project data is malformed', async () => {
+  const storage = memoryStorage();
+  const lib = createProjectLibrary({ indexedDB: null, storage });
+  const { id } = await lib.saveProjectSlot('Original', makeProject('Orion'));
+  const original = JSON.parse(storage.getItem(PROJECT_LIBRARY_FALLBACK_KEY)!)[id];
+  const team = { name: '  North\n Wing ', owner: ' Ada ', contributors: ['Sam'], history: [{}], reviews: [{}] };
+  const raw = JSON.stringify({
+    [id]: original,
+    valid: { ...original, id: 'valid', projectJson: JSON.stringify({ schemaVersion: '1.15.0', team }) },
+    invalid: { ...original, id: 'invalid', projectJson: '{"team":{"name":[],"owner":42}}' },
+    broken: { ...original, id: 'broken', projectJson: '{"team":' },
+  });
+  storage.setItem(PROJECT_LIBRARY_FALLBACK_KEY, raw);
+  const entries = await lib.listSavedProjects();
+  const legacy = entries.find(entry => entry.id === id)!;
+  expect(entries).toHaveLength(4);
+  expect(legacy).not.toHaveProperty('teamName');
+  expect(entries.find(entry => entry.id === 'valid')).toEqual({ ...legacy, id: 'valid', teamName: 'North Wing', owner: 'Ada' });
+  for (const key of ['invalid', 'broken']) {
+    expect(entries.find(entry => entry.id === key)).toEqual({ ...legacy, id: key });
+  }
+  expect(storage.getItem(PROJECT_LIBRARY_FALLBACK_KEY)).toBe(raw);
+});
