@@ -326,7 +326,12 @@ function applyEnvelopeUndoably(envelope: ProjectEnvelope, label: string): void {
   store.editProject({
     label,
     key: `restore-revision:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`,
-    project: { ...structuredClone(envelope), linkedFlights: store.project.linkedFlights ?? envelope.linkedFlights, historySlotId: store.project.historySlotId },
+    project: {
+      ...structuredClone(envelope),
+      linkedFlights: store.project.linkedFlights ?? envelope.linkedFlights,
+      experimentNotes: store.project.experimentNotes,
+      historySlotId: store.project.historySlotId,
+    },
     mission: { ...envelope.mission },
     shearPa: envelope.finShearModulusPa,
   });
@@ -888,4 +893,30 @@ export function resetRevisionStoreForTests(): void {
   memoryFallback.clear();
   const loaded = loadProjectState();
   useRevisionStore.setState({ ...loaded, lastError: null });
+}
+
+/**
+ * Stage an archive in a fresh namespace before replacing the document.
+ * Unlike checkpoint edits, this must never merge, evict or fall back to RAM.
+ */
+export function persistNewArchiveHistory(ledger: ProjectRevisionLedger): void {
+  const storage = getStorage();
+  if (!storage) throw new Error('Browser history storage is unavailable.');
+  const before = storage.getItem(REVISION_STORAGE_KEY);
+  const read = readAllLedgers();
+  if (read.mode !== 'localstorage') throw new Error(read.warning ?? 'Cannot read revision history.');
+  if (Object.hasOwn(read.projects, ledger.projectKey) || memoryFallback.has(ledger.projectKey)) {
+    throw new Error('This history slot is already in use.');
+  }
+  const next = encodeHistory({ version: 1, projects: { ...read.projects, [ledger.projectKey]: ledger } });
+  if (storage.getItem(REVISION_STORAGE_KEY) !== before) throw new Error('History changed in another tab. Try again.');
+  try {
+    storage.setItem(REVISION_STORAGE_KEY, next);
+  } catch (error) {
+    if (error instanceof Error && error.name === 'QuotaExceededError') {
+      throw new Error('There is too little browser storage for this history. Your current project is unchanged. Keep the archive and try a browser profile with more space.');
+    }
+    throw error;
+  }
+  if (storage.getItem(REVISION_STORAGE_KEY) !== next) throw new Error('Could not verify saved history.');
 }
