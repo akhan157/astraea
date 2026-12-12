@@ -1,5 +1,5 @@
 import { ChevronDown, RotateCcw } from 'lucide-react';
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useSessionStore } from '../../state/session';
 import { C } from './theme';
 import { cn, show, toSI, type Kind } from './units';
@@ -13,7 +13,7 @@ export function InspectorSection({ title, children, defaultOpen = true, right }:
   return (
     <section style={{ borderBottom: `1px solid ${C.line}` }}>
       <div className="flex items-center px-4 pt-3 pb-1.5">
-        <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex flex-1 items-center gap-1.5 text-left text-[10.5px] font-medium tracking-[0.08em] uppercase" style={{ color: C.dim }}>
+        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex flex-1 items-center gap-1.5 text-left text-[10.5px] font-medium tracking-[0.08em] uppercase" style={{ color: C.dim }}>
           <ChevronDown size={11} style={{ transform: open ? undefined : 'rotate(-90deg)', transition: 'transform .12s' }} />{title}
         </button>
         {right}
@@ -36,7 +36,7 @@ export function FieldRow({ label, changed, onRevert, children, hint, below }: { 
         <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[12.5px]" style={{ color: changed ? C.fg : C.muted }}>
           {changed && <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: C.changed }} title="Changed since the committed run" />}
           <span className="truncate">{label}</span>
-          {changed && onRevert && <button onClick={onRevert} aria-label={`Revert ${label}`} className="opacity-0 transition-opacity group-hover:opacity-100" title="Revert to the committed value"><RotateCcw size={11} color={C.dim} /></button>}
+          {changed && onRevert && <button type="button" onClick={onRevert} aria-label={`Revert ${label}`} className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100" title="Revert to the committed value"><RotateCcw size={11} color={C.dim} /></button>}
         </span>
         {children}
       </div>
@@ -64,6 +64,7 @@ export function NumberField({ value, kind, onChange, min, max, step, digits, wid
   const [text, setText] = useState(shown.text);
   const [focus, setFocus] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const feedbackId = useId();
   const cancelBlur = useRef(false);
   useEffect(() => { if (!focus) setText(shown.text); }, [shown.text, focus]);
   const clamp = (v: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v));
@@ -91,6 +92,7 @@ export function NumberField({ value, kind, onChange, min, max, step, digits, wid
       <input
         value={text}
         inputMode="decimal"
+        aria-describedby={feedback ? feedbackId : undefined}
         aria-label={(ariaLabel ?? rowLabel) ? `${ariaLabel ?? rowLabel}${shown.unit ? ` (${shown.unit})` : ''}` : undefined}
         onFocus={(e) => { setFocus(true); e.target.select(); }}
         onBlur={() => { setFocus(false); if (cancelBlur.current) { cancelBlur.current = false; return; } commit(text); }}
@@ -112,7 +114,7 @@ export function NumberField({ value, kind, onChange, min, max, step, digits, wid
         className="w-full min-w-0 bg-transparent px-2 py-1 text-right font-geist-mono tnum text-[12.5px] outline-none"
         style={{ color: C.fg }}
       />
-      {feedback && <span role="status" className="pointer-events-none absolute right-0 bottom-full z-10 max-w-[260px] rounded px-2 py-1 text-[10.5px] leading-snug" style={{ background: C.raised, color: C.fg, border: `1px solid ${C.lineStrong}` }}>{feedback}</span>}
+      {feedback && <span id={feedbackId} role="status" className="pointer-events-none absolute right-0 bottom-full z-10 max-w-[260px] rounded px-2 py-1 text-[10.5px] leading-snug" style={{ background: C.raised, color: C.fg, border: `1px solid ${C.lineStrong}` }}>{feedback}</span>}
       {shown.unit && (
         <span
           className="cursor-ew-resize select-none pr-2 text-[10.5px]"
@@ -143,6 +145,7 @@ export function OptionalNumberField({ value, kind, onChange, onClear, min, max, 
   const unit = show(1, kind, units, digits).unit;
   const [text, setText] = useState(shown?.text ?? '');
   const [focus, setFocus] = useState(false);
+  const errorId = useId();
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { if (!focus && error === null) setText(shown?.text ?? ''); }, [shown?.text, focus, error]);
   const commit = (t: string) => {
@@ -166,6 +169,7 @@ export function OptionalNumberField({ value, kind, onChange, onClear, min, max, 
         inputMode="decimal"
         placeholder={placeholder}
         aria-label={`${ariaLabel}${unit ? ` (${unit})` : ''}`}
+        aria-describedby={error ? errorId : undefined}
         aria-invalid={error !== null || undefined}
         onFocus={(e) => { setFocus(true); e.target.select(); }}
         onBlur={() => { setFocus(false); commit(text); }}
@@ -175,7 +179,7 @@ export function OptionalNumberField({ value, kind, onChange, onClear, min, max, 
         style={{ color: C.fg }}
       />
       {unit && <span className="select-none pr-2 text-[10.5px]" style={{ color: C.dim }}>{unit}</span>}
-      {error && <span role="alert" className="pointer-events-none absolute right-0 top-full z-10 mt-0.5 whitespace-nowrap rounded px-2 py-1 text-[10.5px]" style={{ background: C.raised, color: C.bad, border: `1px solid ${C.lineStrong}` }}>{error}</span>}
+      {error && <span id={errorId} role="alert" className="pointer-events-none absolute right-0 top-full z-10 mt-0.5 whitespace-nowrap rounded px-2 py-1 text-[10.5px]" style={{ background: C.raised, color: C.bad, border: `1px solid ${C.lineStrong}` }}>{error}</span>}
     </span>
   );
 }
@@ -276,10 +280,29 @@ export function SliderField({ value, kind, min, max, step, digits, onChange, ari
 
 export function Segmented<T extends string | number>({ value, options, onChange, size = 'md', ariaLabel }: { value: T; options: { value: T; label: ReactNode; title?: string }[]; onChange: (v: T) => void; size?: 'sm' | 'md'; ariaLabel?: string }) {
   const rowLabel = useContext(FieldLabel);
+  const selected = options.findIndex((option) => option.value === value);
   return (
     <span role="radiogroup" aria-label={ariaLabel ?? rowLabel ?? undefined} className="inline-flex rounded-md p-0.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
-      {options.map((o) => (
-        <button key={String(o.value)} role="radio" aria-checked={o.value === value} title={o.title} onClick={() => onChange(o.value)}
+      {options.map((o, index) => (
+        <button key={String(o.value)} type="button" role="radio"
+          tabIndex={index === Math.max(0, selected) ? 0 : -1}
+          onKeyDown={(event) => {
+            if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            let next: number;
+            switch (event.key) {
+              case 'ArrowRight': case 'ArrowDown': next = (index + 1) % options.length; break;
+              case 'ArrowLeft': case 'ArrowUp': next = (index + options.length - 1) % options.length; break;
+              case 'Home': next = 0; break;
+              case 'End': next = options.length - 1; break;
+              default: return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            const target = event.currentTarget.parentElement?.children[next];
+            if (target instanceof HTMLButtonElement) target.focus();
+            if (options[next].value !== value) onChange(options[next].value);
+          }}
+          aria-checked={o.value === value} title={o.title} onClick={() => onChange(o.value)}
           className={cn('rounded-[4px] transition-colors', size === 'sm' ? 'px-1.5 py-0 text-[10.5px]' : 'px-2.5 py-0.5 text-[11.5px]')}
           style={{ background: o.value === value ? C.raised : 'transparent', color: o.value === value ? C.fg : C.dim, boxShadow: o.value === value ? `inset 0 0 0 1px ${C.lineStrong}, var(--c-card-shadow)` : undefined, fontWeight: o.value === value ? 500 : 400 }}>
           {o.label}
@@ -311,13 +334,14 @@ export function TextField({ value, onChange, ariaLabel, id, width = 120, inputMo
   onFocus?: () => void;
   onBlur?: () => void;
 }) {
+  const rowLabel = useContext(FieldLabel);
   const [focus, setFocus] = useState(false);
   return (
     <span className="flex items-center rounded" style={{ background: C.sunken, border: `1px solid ${invalid ? C.bad : focus ? `color-mix(in srgb, ${C.accent} 60%, transparent)` : C.line}`, width }}>
       <input
         id={id}
         value={value}
-        aria-label={ariaLabel}
+        aria-label={ariaLabel ?? rowLabel ?? undefined}
         aria-invalid={invalid || undefined}
         inputMode={inputMode}
         placeholder={placeholder}

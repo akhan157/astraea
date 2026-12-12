@@ -38,11 +38,13 @@ jobs:
       - run: pnpm build:engine
       - run: pnpm exec tsc --noEmit
       - run: node scripts/flight-inventory.mjs
+      - run: node --test scripts/desktop-release-checks.mjs
       - run: node --test scripts/validation-custody.selftest.mjs scripts/validation-report.selftest.mjs
       - run: pnpm test
       - name: Startup trace page-script checks
         run: node scripts/startup-trace.node.mjs
       - run: pnpm build
+      - run: node scripts/perf/check-landing-budget.mjs
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       # Reuse this build without consuming GitHub artifact-storage quota.
       - name: Chromium acceptance

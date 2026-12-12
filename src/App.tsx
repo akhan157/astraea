@@ -12,6 +12,7 @@
  */
 import React from 'react';
 import Workstation from './console/Workstation';
+import { WorkstationRecovery } from './WorkstationRecovery';
 import { BrowserPreviewBanner, ImportReportBanner } from './console/shell/ProjectChrome';
 import { UpdateBanner } from './desktop/UpdateBanner';
 import { discardPreservedWorkingSession, downloadPreservedWorkingSession, restorePreservedWorkingSession, useRecoveryNote } from './state/workingSession';
@@ -27,14 +28,14 @@ export function WorkingSessionNote() {
     <div
       role={isError ? 'alert' : 'status'}
       data-recovery-tone={tone}
-      className="flex shrink-0 items-center gap-3 px-3 py-1.5 text-[11px]"
+      className="flex flex-wrap shrink-0 items-center gap-3 px-3 py-1.5 text-[11px]"
       style={isError
         ? { color: C.fg, background: `color-mix(in srgb, ${C.bad} 14%, ${C.panel})`, borderBottom: `1px solid color-mix(in srgb, ${C.bad} 40%, transparent)` }
         : { color: C.muted, background: C.panel, borderBottom: `1px solid ${C.line}` }}
     >
       <span className="flex-1">{message}</span>
       {preserved !== null && (
-        <span className="flex shrink-0 gap-1.5" data-recovery-preserved={preserved.durable ? 'stored' : 'memory'}>
+        <span className="flex flex-wrap gap-1.5" data-recovery-preserved={preserved.durable ? 'stored' : 'memory'}>
           {preserved.restorable && (
             <button type="button" className={action} style={actionStyle} onClick={() => void restorePreservedWorkingSession()}>
               Restore earlier work
@@ -64,9 +65,11 @@ export function WorkingSessionNote() {
 export const App: React.FC = () => (
   <div className="flex flex-col h-screen w-screen overflow-hidden relative" style={{ background: C.bg, color: C.fg }}>
     <UpdateBanner />
-    <BrowserPreviewBanner />
-    <ImportReportBanner />
     <WorkingSessionNote />
-    <Workstation />
+    <WorkstationRecovery>
+      <BrowserPreviewBanner />
+      <ImportReportBanner />
+      <Workstation />
+    </WorkstationRecovery>
   </div>
 );

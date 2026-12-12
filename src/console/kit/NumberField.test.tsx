@@ -29,6 +29,7 @@ describe('NumberField edits', () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(input.value).toBe('550');
     expect(screen.getByRole('status').textContent).toContain('Not a number');
+    expect(input.getAttribute('aria-describedby')).toBe(screen.getByRole('status').id);
   });
   it('does not clamp an untouched value outside a changed cap', () => {
     const onChange = vi.fn();

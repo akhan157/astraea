@@ -93,12 +93,27 @@ export async function firstVisitJourney(browser, origin) {
     // Practice with a real library entry present. A lesson must not replace it.
     await button(/^Help menu$/).click();
     await button(/^Learning center & glossary/).click();
-    await page.getByRole('tab', { name: /Lessons/ }).click();
+    const search = page.getByRole('searchbox', { name: 'Search help and glossary' });
+    await search.waitFor();
+    assert.ok(await search.evaluate(el => el === document.activeElement), 'Help starts in search');
+    await search.press('Control+k');
+    assert.ok(await search.evaluate(el => el === document.activeElement), 'Help keeps focus when palette shortcut is pressed');
+    await search.fill('lost work');
+    await search.press('ArrowDown');
+    const recovery = page.getByRole('option', { name: /Recover missing work/ });
+    assert.ok(await recovery.evaluate(el => el === document.activeElement), 'Down focuses the search result');
+    await page.keyboard.press('Tab');
+    assert.ok(await page.getByRole('region', { name: 'Topic details' }).evaluate(el => el === document.activeElement));
+    await search.fill('');
+    await search.press('Tab');
+    await page.keyboard.press('ArrowRight');
+    await page.getByRole('tab', { name: /Lessons/, selected: true }).waitFor({ timeout: 4000 });
     await page.getByRole('option', { name: /Organize saved projects/ }).click();
     await button(/^Save to library as Atlas · Trial$/).click();
     await button(/^Search for Trial$/).click();
     await page.getByText('Lesson complete', { exact: true }).waitFor();
     await page.keyboard.press('Escape');
+    await page.waitForSelector('[data-help-trigger]:focus', { timeout: 4000 });
     await button(/^Project menu$/).click();
     await page.getByText('Project dashboard', { exact: true }).click();
     const dashboard = page.getByRole('dialog', { name: 'Project dashboard' });

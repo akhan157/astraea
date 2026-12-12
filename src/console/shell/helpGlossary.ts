@@ -31,6 +31,32 @@ const sec = (heading: string, ...paragraphs: string[]): ExplainerSection => ({
 
 export const GLOSSARY_ENTRIES: readonly HelpEntry[] = [
   {
+    id: 'first-session',
+    category: 'workflow',
+    title: 'Your first project',
+    summary: 'Practice one edit, check the result and reopen a saved copy.',
+    keywords: ['beginner', 'start here', 'getting started', 'new user', 'first session', 'quick start'],
+    sections: [
+      sec('1. Start with a copy', 'Choose Essentials above. Select Try guided example or resume the guide. If you have unsaved work, save it before replacing the current project.'),
+      sec('2. Make one change', 'In Design, select a part. Change one value, press Enter and choose Undo. Use More tools to reveal additional controls.'),
+      sec('3. Check what changed', 'In Flight, choose Run simulation. Current means the result matches this design. After an edit, an earlier result may stay visible until the next run finishes. In Verify, read the explanation for one unresolved check.'),
+      sec('4. Keep your work', 'In the Project menu, give the copy a distinct name and choose Save to library. Find it again in Project dashboard. Download a complete archive before moving devices or clearing browser data.'),
+      sec('Keyboard navigation', 'Press the down arrow in the search field to move to the selected result. Use up and down arrows to browse topics, Tab to reach the article and Escape to close Help.'),
+    ],
+  },
+  {
+    id: 'recover-work',
+    category: 'workflow',
+    title: 'Recover missing work',
+    summary: 'Protect a recovery copy and find saved files after a restart.',
+    keywords: ['crash', 'lost', 'restore', 'missing', 'recovery', 'troubleshoot', 'backup', 'storage full'],
+    sections: [
+      sec('If a recovery notice appears', 'Download a copy first. Save any newer work before you restore. Discard removes the recovery copy. Check the reopened project before deleting anything.'),
+      sec('If the library looks empty', 'Check the original device, browser profile and site address. Clear any search and team filters. Look in Downloads for a project file or complete archive. Avoid clearing site data while looking for a missing copy.'),
+      sec('If saving fails', 'Keep this tab open. Download a project file, or a complete archive for checkpoint history. Verify the file in a separate profile before freeing space.'),
+    ],
+  },
+  {
     id: 'six-dof',
     category: 'glossary',
     title: '6-DOF simulation',
@@ -92,12 +118,12 @@ export const GLOSSARY_ENTRIES: readonly HelpEntry[] = [
     id: 'saving-and-storage',
     category: 'workflow',
     title: 'Saving, browser library, and temporary sessions',
-    summary: 'Browser library saves stay in this browser; project files (.astraea) can be backed up or shared; temporary sessions lose browser saves when closed.',
+    summary: 'Browser library saves stay in this browser; project files (.astraea.json) can be backed up or shared; temporary sessions lose browser saves when closed.',
     sections: [
       sec(
         'Where your work is stored',
         'You can save named copies in your browser library so they appear on the Start screen and in the Project menu. Browser storage is convenient, but clearing browser data or using private browsing can erase it.',
-        'When browser storage is blocked or temporary, Astraea warns you and keeps your project marked unsaved. Use “Save a copy as a file…” to download a permanent .astraea file you can reopen on any device.'
+        'When browser storage is blocked or temporary, Astraea warns you and keeps your project marked unsaved. Use “Save a copy as a file…” to download an .astraea.json file you can reopen on any device.'
       ),
     ],
     keywords: ['save', 'reopen', 'library', 'browser', 'storage', 'temporary', 'private', 'download', 'file', 'backup', 'export'],

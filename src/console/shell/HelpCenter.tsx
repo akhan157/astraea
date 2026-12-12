@@ -6,7 +6,7 @@ import { WorkspaceDetail } from './WorkspaceDetail';
  * reference-frame explainers, keyboard shortcuts, and the optional
  * workspace detail interface mode toggle in one accessible place.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useId, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog } from 'radix-ui';
 import {
   ArrowRight,
@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { C } from '../kit/theme';
-import { useWS } from '../store';
+import { consoleSessionState } from '../store';
 import { LearningLesson, useLessonProgress } from './LearningLesson';
 import { LESSONS } from './learningLessons';
 import { ALL_HELP_ENTRIES, HELP_CATEGORIES, helpEntryById, searchHelpItems, type HelpCategory } from './helpGlossary';
@@ -31,11 +31,25 @@ import { startGuidedExample, resumeGuidedExample } from './Onboarding';
 
 export { closeHelpCenter, openHelpCenter, useHelpCenter };
 
+function navigate(event: KeyboardEvent<HTMLButtonElement>, vertical: boolean) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const buttons = Array.from(event.currentTarget.parentElement!.querySelectorAll('button'));
+  const index = buttons.indexOf(event.currentTarget);
+  const destination = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+    : event.key === (vertical ? 'ArrowDown' : 'ArrowRight') ? (index + 1) % buttons.length
+    : event.key === (vertical ? 'ArrowUp' : 'ArrowLeft') ? (index + buttons.length - 1) % buttons.length : -1;
+  if (destination < 0) return;
+  event.preventDefault();
+  event.stopPropagation();
+  buttons[destination].focus();
+  buttons[destination].click();
+}
+
 export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void }) {
   const open = useHelpCenter((s) => s.open);
   const requestedId = useHelpCenter((s) => s.selectedId);
   const initialQuery = useHelpCenter((s) => s.initialQuery);
-  const setStage = useWS((s) => s.set);
+
 
   const tourStatus = useOnboardingStore((s) => s.tourStatus);
   const tourStep = useOnboardingStore((s) => s.tourStep);
@@ -44,6 +58,8 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<'all' | HelpCategory>('all');
   const [activeId, setActiveId] = useState<string>(ALL_HELP_ENTRIES[0].id);
+  const panel = useId();
+  const launcher = useRef<HTMLElement | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -75,6 +91,18 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
         <Dialog.Content
           aria-label="Help & Learning Center"
+          onOpenAutoFocus={event => {
+            event.preventDefault();
+            launcher.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            searchRef.current?.focus();
+          }}
+          onCloseAutoFocus={event => {
+            event.preventDefault();
+            if (document.activeElement && document.activeElement !== document.body && !(event.target instanceof HTMLElement && event.target.contains(document.activeElement))) return;
+            const previous = launcher.current;
+            if (previous?.isConnected && previous !== document.body) previous.focus();
+            if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-help-trigger]')?.focus();
+          }}
           className="ws-pop fixed top-1/2 left-1/2 z-50 flex max-h-[min(86vh,700px)] w-[min(780px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-xl shadow-2xl"
           style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}
         >
@@ -176,7 +204,7 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
           {/* Search & Category filter */}
           <div className="flex flex-wrap items-center gap-2 px-5 py-2.5" style={{ borderBottom: `1px solid ${C.line}` }}>
             <div
-              className="flex min-w-[200px] flex-1 items-center gap-2 rounded-md px-2.5 py-1.5"
+              className="flex min-w-[150px] flex-1 focus-within:ring-2 focus-within:ring-con-accent items-center gap-2 rounded-md px-2.5 py-1.5"
               style={{ background: C.sunken, border: `1px solid ${C.line}` }}
             >
               <Search size={13} color={C.dim} className="shrink-0" aria-hidden="true" />
@@ -186,8 +214,14 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 aria-label="Search help and glossary"
+                aria-controls={panel + '-list'}
+                onKeyDown={event => {
+                  if (event.key !== 'ArrowDown' || !selectedEntry) return;
+                  event.preventDefault();
+                  document.getElementById(panel + '-list')?.querySelector<HTMLElement>('[aria-selected=true]')?.focus();
+                }}
                 placeholder="Search terms: 6-DOF, calibers, stale, CG datum, save…"
-                className="w-full bg-transparent text-[12.5px] outline-none placeholder:text-con-dim"
+                className="min-w-0 w-full bg-transparent text-[12.5px] outline-none placeholder:text-con-dim"
               />
             </div>
             <div role="tablist" aria-label="Help categories" className="flex flex-wrap items-center gap-1">
@@ -198,6 +232,10 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
                     key={cat.id}
                     type="button"
                     role="tab"
+                    id={panel + '-' + cat.id}
+                    aria-controls={panel}
+                    tabIndex={selected ? 0 : -1}
+                    onKeyDown={event => navigate(event, false)}
                     aria-selected={selected}
                     onClick={() => setCategory(cat.id)}
                     className="rounded-md px-2.5 py-1 text-[11.5px] transition-colors hover:bg-[var(--c-hover)]"
@@ -215,12 +253,15 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
             </div>
           </div>
 
+          <span role="status" className="sr-only">{results.length} {results.length === 1 ? 'topic' : 'topics'} found</span>
           {/* Two-column body (stacks cleanly on narrow screens) */}
-          <div className="grid shrink-0 grid-cols-1 sm:min-h-[220px] sm:flex-1 sm:grid-cols-[240px_1fr] sm:overflow-hidden">
+          <div role="tabpanel" id={panel} aria-labelledby={panel + '-' + category}
+            className="grid shrink-0 grid-cols-1 sm:min-h-[220px] sm:flex-1 sm:grid-cols-[240px_1fr] sm:overflow-hidden">
             {/* Topic list */}
             <div
               className="thin-scroll max-h-[190px] overflow-y-auto p-2 sm:max-h-none"
               style={{ borderBottom: `1px solid ${C.line}`, borderRight: `1px solid ${C.line}` }}
+              id={panel + '-list'}
               role="listbox"
               aria-label="Help topics"
             >
@@ -237,6 +278,8 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
                       key={entry.id}
                       type="button"
                       role="option"
+                      tabIndex={isActive ? 0 : -1}
+                      onKeyDown={event => navigate(event, true)}
                       aria-selected={isActive}
                       onClick={() => setActiveId(entry.id)}
                       className="mb-1 block w-full rounded-md px-2.5 py-2 text-left transition-colors hover:bg-[var(--c-hover)]"
@@ -261,7 +304,8 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
             </div>
 
             {/* Topic detail */}
-            <div key={selectedEntry?.id} className="thin-scroll min-h-0 overflow-y-auto p-5">
+            <div key={selectedEntry?.id} role="region" aria-label="Topic details" tabIndex={selectedEntry ? 0 : -1}
+              className="thin-scroll min-h-0 min-w-0 overflow-y-auto p-5">
               {selectedEntry ? (
                 <article className="space-y-4">
                   <div>
@@ -299,7 +343,7 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
                       <button
                         type="button"
                         onClick={() => {
-                          setStage({ stage: selectedEntry.stageLink!.stage });
+                          consoleSessionState().set({ stage: selectedEntry.stageLink!.stage });
                           closeHelpCenter();
                         }}
                         className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium hover:bg-[var(--c-hover)]"
@@ -313,7 +357,7 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
                 </article>
               ) : (
                 <div className="py-8 text-center text-[12.5px]" style={{ color: C.muted }}>
-                  Select a topic on the left to read its explanation.
+                  Try a shorter search or choose All topics.
                 </div>
               )}
             </div>

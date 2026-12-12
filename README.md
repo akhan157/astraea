@@ -105,6 +105,8 @@ its threshold, status, and reason in the exported trace.
 
 ## Quick start
 
+New to Astraea? The [workstation guide](docs/workstation-guide.md) covers your first session, backups, team review, keyboard navigation and recovery.
+
 **Browser app**
 
 ```sh

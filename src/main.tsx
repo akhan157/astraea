@@ -25,7 +25,10 @@ registerServiceWorker();
 // the recovery note offers to restore, download or discard.
 const RECOVERY_RENDER_TIMEOUT_MS = 3000;
 void startWorkingSessionBeforeMount(() => {
-  ReactDOM.createRoot(document.getElementById('root')!).render(
+  ReactDOM.createRoot(document.getElementById('root')!, {
+    // React otherwise logs caught errors and component stacks verbatim.
+    onCaughtError: import.meta.env.DEV ? undefined : () => console.error('Astraea caught a UI error.'),
+  }).render(
     <React.StrictMode>
       <App />
     </React.StrictMode>

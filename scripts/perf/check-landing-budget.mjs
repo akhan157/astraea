@@ -19,13 +19,14 @@
 // is proven by source diff + engine tests, not by a byte hash. This check
 // asserts the wasm is present, ~2 MB, and validates.
 import { readFile, readdir, stat } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
   return i === -1 ? fallback : process.argv[i + 1];
 }
-const root = new URL('../..', import.meta.url).pathname;
+const root = fileURLToPath(new URL('../..', import.meta.url));
 const dist = arg('dist', join(root, 'dist'));
 const manifestPath = join(dist, '.vite/manifest.json');
 const LANDING_JS_BUDGET = 10 * 1024;
@@ -48,11 +49,13 @@ assert(appEntry?.isEntry === true, 'manifest has no app/index.html entry');
 
 /** Follow a manifest entry's static imports to the set of JS files it loads. */
 function jsGraph(key) {
+  const visited = new Set();
   const seen = new Set();
   const visit = (k) => {
-    if (seen.has(k)) return;
+    if (visited.has(k)) return;
+    visited.add(k);
     const record = manifest[k];
-    if (!record) return;
+    if (!record) return fail(`Manifest is missing static import ${k}`);
     if (record.file) seen.add(record.file);
     for (const imported of record.imports ?? []) visit(imported);
   };
@@ -85,6 +88,18 @@ assert(appJs.some((file) => /three/.test(file)), 'app entry no longer imports a 
 assert(appJs.some((file) => /react/.test(file)), 'app entry no longer imports a React chunk');
 assert(appJs.some((file) => /vendor/.test(file)), 'app entry no longer imports a vendor chunk');
 assert(appJs.length > 3, 'app entry JS graph looks empty');
+
+// Decoded assets on 1.4 totaled 1,882,970 bytes. Bound the full graph, not
+// individual chunks, so reshuffling code cannot hide a startup regression.
+const appBytes = (await Promise.all(appJs.map(async file => (await stat(join(dist, file))).size)))
+  .reduce((sum, bytes) => sum + bytes, 0);
+assert(appBytes <= 2 * 1024 * 1024, `Workstation initial JS exceeds 2 MiB (${appBytes} bytes)`);
+for (const module of ['viewport/ViewportScene', 'stages/Aero', 'stages/Flight', 'stages/Build']) {
+  const record = manifest[`src/console/${module}.tsx`];
+  assert(record?.isDynamicEntry && !appJs.includes(record.file),
+    `${module} should be loaded on demand`);
+}
+console.log(`Workstation static graph: ${appJs.length} JS assets, ${appBytes} bytes`);
 
 const wasm = (await readdir(join(dist, 'assets'))).find((file) => /^astraea_engine-.*\.wasm$/.test(file));
 assert(wasm !== undefined, 'shipped engine wasm is missing');

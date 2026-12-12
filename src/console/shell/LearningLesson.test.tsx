@@ -77,3 +77,26 @@ it('keeps progress in memory when storage is blocked', () => {
   fireEvent.click(screen.getByRole('option', { name: /Organize saved projects/ }));
   expect(screen.getByText('Task 2 of 2')).toBeTruthy();
 });
+
+it('moves one tab stop per group and supports keyboard search, wrapping and empty results', () => {
+  openHelpCenter();
+  render(<HelpCenter onOpenShortcuts={() => undefined} />);
+  const search = screen.getByRole('searchbox');
+  expect(document.activeElement).toBe(search);
+  const tabs = screen.getAllByRole('tab');
+  expect(tabs.filter(el => el.tabIndex === 0)).toEqual([tabs[0]]);
+  fireEvent.keyDown(tabs[0], { key: 'ArrowLeft' });
+  expect(document.activeElement).toBe(tabs.at(-1));
+  fireEvent.keyDown(tabs.at(-1)!, { key: 'Home' });
+  expect(document.activeElement).toBe(tabs[0]);
+  const topics = screen.getAllByRole('option');
+  fireEvent.keyDown(search, { key: 'ArrowDown' });
+  expect(document.activeElement).toBe(topics[0]);
+  fireEvent.keyDown(topics[0], { key: 'ArrowUp' });
+  expect(document.activeElement).toBe(topics.at(-1));
+  expect(topics.filter(el => el.tabIndex === 0)).toEqual([topics.at(-1)]);
+  fireEvent.change(search, { target: { value: 'nothingshouldmatch' } });
+  expect(screen.getByRole('status').textContent).toContain('0 topics');
+  fireEvent.change(search, { target: { value: 'lost work' } });
+  expect(screen.getByRole('heading', { name: 'Recover missing work' })).toBeTruthy();
+});

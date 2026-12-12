@@ -24,7 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { resumeGuidedExample } from './Onboarding';
-import { PRESETS, consoleActions, consoleSessionState, useWS } from '../store';
+import { PRESETS, consoleActions, consoleSessionState, useMotors } from '../store';
 import { useProjectStore } from '../../state/project';
 import { addComponentOp } from '../../state/componentOps';
 import type { ComponentType, RocketComponent, RocketVehicle } from '../../core/types';
@@ -100,11 +100,17 @@ const PRESET_PLAIN_HINT: Record<string, string> = {
   spaceportAmerica: 'High-power supersonic rocket',
 };
 
+// Only build the catalog while the example cards are visible.
+function PresetCatalog({ children }: { children: (motors: ReturnType<typeof useMotors>) => React.ReactNode }) {
+  return <>{children(useMotors())}</>;
+}
+
 export function StartChooser({ canResume, onResume }: { canResume: boolean; onResume?: () => void }) {
   const open = useStartChooser((s) => s.open);
   const dashboard = useStartChooser((s) => s.dashboard);
   const pending = useStartChooser((s) => s.pending);
-  const s = useWS();
+  const vehicleName = useProjectStore(s => open ? s.project.vehicle.name : '');
+  const vehicleId = useProjectStore(s => open ? s.project.vehicle.id : '');
   const libraryVersion = useProjectLibraryVersion((state) => state.version);
   const tourStatus = useOnboardingStore((st) => st.tourStatus);
   const tourStep = useOnboardingStore((st) => st.tourStep);
@@ -165,7 +171,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
       useOnboardingStore.getState().setTourProgress(0);
       consoleSessionState().set({ onboarding: 0, stage: 'design', selectedId: null });
     };
-    const alreadyPractice = s.design.vehicle.id === 'preset-nasa-sl';
+    const alreadyPractice = vehicleId === 'preset-nasa-sl';
     if (alreadyPractice && !hasUnsavedEdits()) {
       startTourAtZero();
       close();
@@ -249,7 +255,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
           {importError && <p role="alert" className="mb-2 text-[13px]" style={{ color: C.bad }}>{importError}</p>}
           {confirming ? (
             <div role="alertdialog" aria-label="Replace the current design?" className="space-y-3">
-              <p className="text-[13px]">Replace <strong>{s.design.vehicle.name}</strong> with {confirming.label}?</p>
+              <p className="text-[13px]">Replace <strong>{vehicleName}</strong> with {confirming.label}?</p>
               <p className="text-[13px]" style={{ color: C.muted }}>
                 Your current design has edits that aren&apos;t saved to a file. Choose Keep my design to save your work first.
               </p>
@@ -368,7 +374,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                 >
                   <History size={16} color={C.accent} className="mt-0.5 shrink-0" aria-hidden="true" />
                   <span>
-                    <span className="block text-[13px] font-medium">Resume {s.design.vehicle.name}</span>
+                    <span className="block text-[13px] font-medium">Resume {vehicleName}</span>
                     <span className="block text-[13px]" style={{ color: C.muted }}>Carry on where you left off.</span>
                   </span>
                 </button>
@@ -395,7 +401,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                 type="button"
                 className={tile}
                 style={{ border: `1px solid ${C.line}` }}
-                onClick={() => replace('a blank design', () => { useProjectStore.getState().loadBlank(blankVehicle(), 'estes_c6'); s.set({ stage: 'airframe', selectedId: null }); })}
+                onClick={() => replace('a blank design', () => { useProjectStore.getState().loadBlank(blankVehicle(), 'estes_c6'); consoleSessionState().set({ stage: 'airframe', selectedId: null }); })}
               >
                 <FilePlus2 size={16} color={C.muted} className="mt-0.5 shrink-0" aria-hidden="true" />
                 <span>
@@ -413,24 +419,24 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                   <span className="text-[13px]" style={{ color: C.muted }}>you edit a copy</span>
                 </div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  {PRESETS.map((p) => (
+                  <PresetCatalog>{motors => PRESETS.map((p) => (
                     <button
                       type="button"
                       key={p.id}
                       className="rounded p-2 text-left text-[13px] transition-colors hover:bg-[var(--c-hover)]"
                       style={{ border: `1px solid ${C.line}` }}
-                      onClick={() => replace(`the ${p.label} example`, () => { consoleActions.loadPreset(p.id); s.set({ stage: 'mission' }); })}
+                      onClick={() => replace(`the ${p.label} example`, () => { consoleActions.loadPreset(p.id); consoleSessionState().set({ stage: 'mission' }); })}
                     >
                       <span className="block font-medium">{p.label}</span>
                       {PRESET_PLAIN_HINT[p.id] && (
                         <span className="mt-0.5 block text-[11px]" style={{ color: C.muted }}>{PRESET_PLAIN_HINT[p.id]}</span>
                       )}
                       <span className="mt-0.5 block text-[10.5px]" style={{ color: C.dim }}>
-                        {s.motors[p.motorId]?.designation} · {p.mission.site}
+                        {motors[p.motorId]?.designation} · {p.mission.site}
                       </span>
                       {p.practice && <span className="mt-0.5 block text-[10.5px]" style={{ color: C.dim }}>{p.practice.tag}</span>}
                     </button>
-                  ))}
+                  ))}</PresetCatalog>
                 </div>
               </div>
 
