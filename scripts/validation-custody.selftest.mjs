@@ -45,13 +45,13 @@ function fixture(t) {
   ];
   function verify() {
     const paths = [plan, receipt, observations, files].map((data, i) => {
-      const name = i + '.json';
+      const name = ['plan.json', 'receipt.json', 'observations.json', 'files.json'][i];
       write(name, JSON.stringify(data));
       return join(dir, name);
     });
     return run('verify', ...paths);
   }
-  return { plan, receipt, observations, files, write, verify };
+  return { dir, plan, receipt, observations, files, write, verify };
 }
 
 test('binds the seal, scorer, receipt and original observations without exposing evidence', t => {
@@ -107,4 +107,24 @@ test('reports unsupported timestamp precision during the seal check', t => {
   f.plan.sealedAt = '2026-01-01T00:00:00.0001Z';
   f.receipt.planDigest = seal(f.plan);
   assert.match(f.verify().stderr, /failed at plan seal/);
+});
+
+test('custody digests anchor the original audit and Markdown replay', t => {
+  const f = fixture(t);
+  const verified = f.verify();
+  assert.equal(verified.status, 0, verified.stderr);
+  const { planDigest, originalDigest } = JSON.parse(verified.stdout);
+  const command = (script, ...args) => {
+    const file = fileURLToPath(new URL(script, import.meta.url));
+    const result = spawnSync(process.execPath, [file, ...args], { encoding: 'utf8' });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  const score = command('./validation-audit.mjs', 'score', join(f.dir, 'plan.json'), planDigest, join(f.dir, 'observations.json'));
+  assert.equal(JSON.parse(score).originalDigest, originalDigest);
+  f.write('score.json', score);
+  const markdown = command('./validation-report.mjs', join(f.dir, 'score.json'), planDigest, originalDigest);
+  assert.match(markdown, /synthetic/);
+  assert.equal(markdown.split('checked against supplied value').length - 1, 2);
 });
