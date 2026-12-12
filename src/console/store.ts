@@ -785,7 +785,7 @@ interface ConsoleJobs {
 interface ConsoleJobState {
   jobs: ConsoleJobs;
   mcAbort: AbortController | null;
-  candidateAbort: AbortController | null;
+  runAbort: AbortController | null;
   runToken: number | null;
   run: () => Promise<void>;
   runMonteCarlo: (n: number) => void;
@@ -814,7 +814,7 @@ function aeroModelFlightRefusal(vehicle: Design['vehicle'], selection: Design['a
 export const useConsoleJobs = create<ConsoleJobState>((set, get) => ({
   jobs: { running: false, runError: null, mc: null },
   mcAbort: null,
-  candidateAbort: null,
+  runAbort: null,
   runToken: null,
 
   run: async () => {
@@ -839,9 +839,9 @@ export const useConsoleJobs = create<ConsoleJobState>((set, get) => ({
     const superseded = (): boolean => get().runToken !== admission || useProjectStore.getState().projectEpoch !== epoch;
     const finish = (runError: string | null = null): void => {
       if (get().runToken !== admission) return;
-      set({ jobs: { ...get().jobs, running: false, runError }, candidateAbort: null, runToken: null });
+      set({ jobs: { ...get().jobs, running: false, runError }, runAbort: null, runToken: null });
     };
-    set({ jobs: { ...get().jobs, running: true, runError: null }, candidateAbort: isCandidateFlightModel(selection) ? abort : null, runToken: admission });
+    set({ jobs: { ...get().jobs, running: true, runError: null }, runAbort: abort, runToken: admission });
     if (isCandidateFlightModel(selection)) {
       const design = designOf(store.project, store.mission, store.shearPa, undefined, store.motors);
       const fail = (message: string, key = 'candidate-invalid'): void => {
@@ -931,7 +931,7 @@ export const useConsoleJobs = create<ConsoleJobState>((set, get) => ({
     const design = designOf(store.project, store.mission, store.shearPa, undefined, store.motors);
     const refusal = aeroModelFlightRefusal(design.vehicle, design.aeroModel);
     if (refusal !== null) {
-      set({ jobs: { ...get().jobs, running: false, runError: refusal } });
+      finish(refusal);
       return;
     }
     const motor = motorOfId(design.motorId);
@@ -941,13 +941,7 @@ export const useConsoleJobs = create<ConsoleJobState>((set, get) => ({
       const message = issues.length > 0 ? issues.map((issue) => issue.message).join('; ') : `motor '${design.motorId}' is not in the project catalog`;
       const token = useAnalysisStore.getState().start('flight', 'unkeyable-invalid-inputs', { design });
       useAnalysisStore.getState().reject('flight', token, message);
-      set({
-        jobs: {
-          ...get().jobs,
-          running: false,
-          runError: message,
-        },
-      });
+      finish(message);
       return;
     }
     const analysis = useAnalysisStore.getState();
@@ -958,6 +952,8 @@ export const useConsoleJobs = create<ConsoleJobState>((set, get) => ({
     const runInputs = captureRunInputs({ ...store.project, mission: store.mission }, record, resolution.inputKey, design.dragCalibration, design.shearPa, undefined, sixDofOptions(design.options), reportMomentArmHistory);
     if (superseded()) return;
     const token = analysis.start('flight', resolution.inputKey, { design }, runInputs);
+    const cancelled = () => analysis.reject('flight', token, 'Cancelled — no result recorded.');
+    abort.signal.addEventListener('abort', cancelled, { once: true });
     try {
       const run = await runFlight(
         runInputs.vehicle,
@@ -970,6 +966,7 @@ export const useConsoleJobs = create<ConsoleJobState>((set, get) => ({
         runInputs.dragCalibration,
         runInputs.reportMomentArmHistory,
         design.aeroModel,
+        abort.signal,
       );
       if (superseded()) return;
       // The run this one replaces becomes its "previous", so the results
@@ -986,13 +983,15 @@ export const useConsoleJobs = create<ConsoleJobState>((set, get) => ({
       const message = err instanceof Error ? err.message : String(err);
       useAnalysisStore.getState().reject('flight', token, message);
       finish(message);
+    } finally {
+      abort.signal.removeEventListener('abort', cancelled);
     }
   },
 
   cancelRun: () => {
-    const abort = get().candidateAbort;
+    const abort = get().runAbort;
     if (abort === null) return;
-    set({ candidateAbort: null, runToken: null, jobs: { ...get().jobs, running: false, runError: 'Cancelled — no result recorded.' } });
+    set({ runAbort: null, runToken: null, jobs: { ...get().jobs, running: false, runError: 'Cancelled — no result recorded.' } });
     abort.abort();
   },
 
@@ -1051,6 +1050,7 @@ export const useConsoleJobs = create<ConsoleJobState>((set, get) => ({
       { vehicle: runInputs!.vehicle, motor: runInputs!.motorRecord.motor, options: { ...design.options }, nRuns: total, seed: runInputs!.ensemble!.seed, sigmas: { windAzimuthDegSigma: config.windAzimuthDegSigma, railAngleDegSigma: config.railAngleDegSigma, impulsePctSigma: config.impulsePctSigma, ...Object.fromEntries(ENGINEERING_SIGMA_KEYS.filter((k) => (config[k] ?? 0) > 0).map((k) => [k, config[k]])) }, dragCalibration: runInputs!.dragCalibration, aeroModel: design.aeroModel },
       abort.signal,
       {
+        progressIntervalMs: 50,
         onProgress: (done, landings, failed, runs) => withJob({ done, progress: done / total, partial: partialDispersion(landings, failed, design.dragCalibration, runs, total) }),
         onCancelled: (done) => {
           withJob({ state: 'cancelled', done, partial: undefined });
@@ -1085,10 +1085,10 @@ useProjectStore.subscribe((state, previous) => {
   if (state.projectEpoch === previous.projectEpoch) return;
   if (useAnalysisStore.getState().completed.flight === null) runSequence = 0;
   const abort = useConsoleJobs.getState().mcAbort;
-  const candidate = useConsoleJobs.getState().candidateAbort;
-  useConsoleJobs.setState({ jobs: { running: false, runError: null, mc: null }, mcAbort: null, candidateAbort: null, runToken: null });
+  const run = useConsoleJobs.getState().runAbort;
+  useConsoleJobs.setState({ jobs: { running: false, runError: null, mc: null }, mcAbort: null, runAbort: null, runToken: null });
   abort?.abort();
-  candidate?.abort();
+  run?.abort();
 });
 
 /* ───────────── the single hook the shell reads ───────────── */

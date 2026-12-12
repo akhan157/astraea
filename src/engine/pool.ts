@@ -9,6 +9,8 @@
  *   its worker and starts a fresh one, so stale work never keeps a core busy.
  */
 
+import { EngineError, parseReply } from './core';
+
 export type Lane = 'interactive' | 'batch';
 
 export interface CallOptions {
@@ -41,7 +43,7 @@ export class CancelledError extends Error {
 
 export class EnginePool {
   private slots: Slot[] = [];
-  private queue: Job[] = [];
+  private queues: Record<Lane, Set<Job>> = { interactive: new Set(), batch: new Set() };
   private nextId = 1;
 
   constructor(
@@ -59,18 +61,26 @@ export class EnginePool {
         job.onAbort = () => this.cancel(job);
         signal.addEventListener('abort', job.onAbort, { once: true });
       }
-      if (lane === 'interactive') this.queue.unshift(job);
-      else this.queue.push(job);
+      this.queues[lane].add(job);
       this.pump();
     });
   }
 
   /** Stop every worker (page unload, tests). */
   dispose(): void {
-    for (const slot of this.slots) slot.worker.terminate();
+    for (const slot of this.slots) {
+      slot.worker.terminate();
+      const job = this.finish(slot);
+      if (job) job.reject(new CancelledError(job.cmd));
+    }
     this.slots = [];
-    for (const job of this.queue) job.reject(new CancelledError(job.cmd));
-    this.queue = [];
+    for (const queue of Object.values(this.queues)) {
+      for (const job of queue) {
+        if (job.onAbort) job.signal?.removeEventListener('abort', job.onAbort);
+        job.reject(new CancelledError(job.cmd));
+      }
+      queue.clear();
+    }
   }
 
   private spawn(): Slot {
@@ -88,21 +98,34 @@ export class EnginePool {
     return slot;
   }
 
+  private next(lane: Lane): Job | undefined {
+    // Set keeps FIFO order and permits constant-time removal on cancellation.
+    // Sibling abort listeners may still be waiting for the same abort event.
+    for (const job of this.queues[lane]) if (!job.signal?.aborted) return job;
+  }
+
   private pump(): void {
-    while (this.queue.length > 0) {
-      const batchBusy = this.slots.filter((s) => s.job?.lane === 'batch').length;
-      const batchLimit = Math.max(1, this.size - 1);
-      const index = this.queue.findIndex((j) => j.lane === 'interactive' || batchBusy < batchLimit);
-      if (index === -1) return;
+    while (this.queues.interactive.size || this.queues.batch.size) {
+      let job = this.next('interactive');
+      if (!job) {
+        const busy = this.slots.filter(s => s.job?.lane === 'batch').length;
+        if (busy >= Math.max(1, this.size - 1)) return;
+        job = this.next('batch');
+        if (!job) return;
+      }
       let slot = this.slots.find((s) => s.job === null);
       if (!slot) {
         if (this.slots.length >= this.size) return;
         slot = this.spawn();
       }
-      const [job] = this.queue.splice(index, 1);
-      if (!job) return;
+      this.queues[job.lane].delete(job);
       slot.job = job;
-      slot.worker.postMessage({ type: 'call', id: job.id, cmd: job.cmd, args: job.args });
+      try {
+        slot.worker.postMessage({ type: 'call', id: job.id, cmd: job.cmd, args: job.args });
+      } catch (error) {
+        this.finish(slot);
+        job.reject(error instanceof Error ? error : new Error(String(error)));
+      }
     }
   }
 
@@ -113,12 +136,21 @@ export class EnginePool {
     return job;
   }
 
-  private settle(slot: Slot, msg: { id: number; ok?: unknown; error?: string }): void {
+  private settle(slot: Slot, msg: { id: number; json?: string; samples?: Float64Array; error?: string }): void {
     if (slot.job?.id !== msg.id) return;
     const job = this.finish(slot);
     if (job) {
       if (msg.error !== undefined) job.reject(new Error(msg.error));
-      else job.resolve(msg.ok);
+      else {
+        try {
+          job.resolve(parseReply(msg.json ?? '', msg.samples));
+        } catch (err) {
+          // A normal command error leaves the worker reusable. A corrupt
+          // envelope invalidates the instance just like a trap.
+          if (!(err instanceof EngineError)) this.replace(slot);
+          job.reject(err instanceof Error ? err : new Error(String(err)));
+        }
+      }
     }
     this.pump();
   }
@@ -136,16 +168,14 @@ export class EnginePool {
   }
 
   private cancel(job: Job): void {
-    const queued = this.queue.indexOf(job);
-    if (queued !== -1) {
-      this.queue.splice(queued, 1);
-    } else {
+    const queued = this.queues[job.lane].delete(job);
+    if (!queued) {
       const slot = this.slots.find((s) => s.job === job);
       if (!slot) return;
       this.finish(slot);
       this.replace(slot);
     }
     job.reject(new CancelledError(job.cmd));
-    this.pump();
+    if (!queued) this.pump();
   }
 }

@@ -20,6 +20,7 @@ vi.mock('@react-three/drei', () => ({
   GizmoViewcube: () => null,
 }));
 
+import { useOnboardingStore } from '../shell/onboardingState';
 import { BuildInspector, BuildStage } from './Build';
 import { exportBlueprintSvg } from '../../formats/blueprint';
 import { parseRaspEng } from '../../formats/engParser';
@@ -105,7 +106,7 @@ describe('Build stage export', () => {
   let downloads: Download[];
 
   beforeEach(() => {
-    localStorage.setItem('astraea.workstation.toured', '1');
+    useOnboardingStore.setState({ interfaceMode: 'advanced' });
     const stub = stubEngine();
     teardown = stub.teardown;
     useProjectStore.getState().loadPreset('estesAlpha');

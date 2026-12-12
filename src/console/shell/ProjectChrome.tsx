@@ -1,3 +1,6 @@
+import { fileStateLabel } from './projectFileStatus';
+import { downloadProjectArchive, reviewProjectArchive } from '../../state/projectArchive';
+import { ProjectList } from './ProjectList';
 /**
  * Project chrome: the TopBar project menu, the editable vehicle name, the
  * inline import disclosure, the browser-preview notice, and the window-wide
@@ -14,13 +17,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Popover } from 'radix-ui';
-import { Upload, FolderOpen, LayoutTemplate, Save, FileDown, FileUp, X, Bug, CheckCircle2, AlertTriangle, Undo2, Bookmark, Trash2, FlaskConical, ChevronDown } from 'lucide-react';
+import { Upload, FolderOpen, LayoutTemplate, Save, FileDown, FileUp, X, Bug, CheckCircle2, AlertTriangle, Undo2, Bookmark, FlaskConical, ChevronDown } from 'lucide-react';
 import { useSessionStore } from '../../state/session';
 import { reportProblemUrl } from '../../lib/links';
 import { isDesktop, openExternal } from '../../desktop/external';
 import { isEngineAvailable } from '../../io/backend';
 import { OPEN_FILE_ACCEPT } from '../../io/files';
-import { useProjectStore, type FileStatus } from '../../state/project';
+import { useProjectStore } from '../../state/project';
 import {
   deleteProjectSlot,
   librarySlotNameKey,
@@ -50,7 +53,7 @@ import {
   type ProjectStatus,
 } from '../../state/projectIo';
 import { consoleActions, useWS } from '../store';
-import { hasUnsavedEdits, openStartChooser, replaceDesign } from './StartChooser';
+import { hasUnsavedEdits, openProjectDashboard, openStartChooser, replaceDesign, useStartChooser } from './StartChooser';
 import { C } from '../kit/theme';
 
 /** Desktop bundles for Linux, Windows and macOS are attached to each release. */
@@ -247,21 +250,7 @@ export function VehicleNameField() {
   );
 }
 
-function fileStateLabel(file: FileStatus): string {
-  if (file.kind === 'saved') return `saved (revision ${file.revision})`;
-  if (file.kind === 'dirty-unsaved') return 'changes not saved here yet';
-  if (file.kind === 'saving') return 'saving…';
-  if (file.kind === 'error') return file.message;
-  return 'nothing saved here this session';
-}
-
 const STATUS_COLOR: Record<ProjectStatus['kind'], string> = { ok: C.ok, info: C.muted, cancelled: C.muted, error: C.bad };
-
-function formatLibraryDate(iso: string): string {
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return '';
-  return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-}
 
 /**
  * Project menu: open or import, the browser's own copy, a multi-project browser
@@ -276,6 +265,7 @@ export function ProjectMenu() {
   const vehicleName = useWS((s) => s.design.vehicle.name);
   const libraryVersion = useProjectLibraryVersion((s) => s.version);
   const inputRef = useRef<HTMLInputElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [slotName, setSlotName] = useState(vehicleName);
   const [savedProjects, setSavedProjects] = useState<SavedProjectSummary[]>([]);
@@ -373,6 +363,7 @@ export function ProjectMenu() {
     <Popover.Root open={menuOpen} onOpenChange={setMenuOpen}>
       <Popover.Trigger asChild>
         <button
+          ref={trigger}
           aria-label="Project menu"
           className="ws-ghost inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[12px]"
           style={{ color: C.fg }}
@@ -401,11 +392,18 @@ export function ProjectMenu() {
             Open
           </div>
           <MenuItem
+            icon={<FolderOpen size={13} />}
+            label="Project dashboard"
+            hint="Current project, recovery, pinned and recent projects"
+            hook="dashboard"
+            onClick={() => { useStartChooser.setState({ returnFocus: trigger.current }); setMenuOpen(false); openProjectDashboard(); }}
+          />
+          <MenuItem
             icon={<LayoutTemplate size={13} />}
             label="New rocket or example…"
             hint="Blank rocket, NASA Student Launch, Spaceport America, Estes Alpha III"
             hook="start"
-            onClick={() => { setMenuOpen(false); openStartChooser(); }}
+            onClick={() => { useStartChooser.setState({ returnFocus: trigger.current }); setMenuOpen(false); openStartChooser(); }}
           />
           <MenuItem
             icon={<Upload size={13} />}
@@ -509,43 +507,9 @@ export function ProjectMenu() {
                 Save named copies (Subscale, Rev A, Rev B) to switch without files.
               </p>
             ) : (
-              <div className="mt-1.5 max-h-[148px] space-y-0.5 overflow-y-auto thin-scroll" data-project-library-list="true">
-                {savedProjects.map((entry) => (
-                  <div
-                    key={entry.id}
-                    className="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-[var(--c-hover)]"
-                    style={{ border: `1px solid ${C.line}` }}
-                  >
-                    <button
-                      type="button"
-                      disabled={libraryBusy}
-                      data-project="library-open"
-                      data-library-id={entry.id}
-                      onClick={() => askReplace(`“${entry.name}” from the browser library`, () => void handleOpenFromLibrary(entry))}
-                      className="min-w-0 flex-1 text-left"
-                      title={`Open ${entry.name} (${entry.vehicleName})`}
-                    >
-                      <span className="block truncate text-[12px] font-medium">{entry.name}</span>
-                      <span className="block truncate text-[10px]" style={{ color: C.dim }}>
-                        {entry.vehicleName !== entry.name ? `${entry.vehicleName} · ` : ''}{entry.componentCount} parts · {formatLibraryDate(entry.updatedAt)}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={libraryBusy}
-                      data-project="library-delete"
-                      data-library-id={entry.id}
-                      aria-label={`Delete ${entry.name} from browser library`}
-                      title={`Delete ${entry.name} from browser library`}
-                      onClick={() => void handleDeleteFromLibrary(entry)}
-                      className="shrink-0 rounded p-1 hover:bg-[var(--c-hover)] disabled:opacity-50"
-                      style={{ color: C.dim }}
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  </div>
-                ))}
-              </div>
+              <ProjectList projects={savedProjects} busy={libraryBusy}
+                onOpen={entry => askReplace(`“${entry.name}” from the browser library`, () => void handleOpenFromLibrary(entry))}
+                onDelete={handleDeleteFromLibrary} />
             )}
           </div>
           <div className="my-1 h-px" style={{ background: C.line }} />
@@ -559,6 +523,8 @@ export function ProjectMenu() {
             hook="save-file"
             onClick={() => void saveProjectToFile()}
           />
+          <div className="my-1 h-px" style={{ background: C.line }} />
+          <ArchiveActions onReview={() => setPendingReplace(null)} />
           <div className="my-1 h-px" style={{ background: C.line }} />
           <LabsToggle />
           <div className="my-1 h-px" style={{ background: C.line }} />
@@ -656,5 +622,68 @@ function LabsToggle() {
         <span className="absolute h-3 w-3 rounded-full transition-[left]" style={{ left: labsMode ? 13 : 1, background: labsMode ? C.accentFg : C.muted }} />
       </span>
     </button>
+  );
+}
+
+function ArchiveActions({ onReview }: { onReview: () => void }) {
+  const [review, setReview] = useState<Awaited<ReturnType<typeof reviewProjectArchive>>>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<ProjectStatus | null>(null);
+
+  async function run(action: 'download' | 'review' | 'confirm') {
+    if (busy) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      if (action === 'review') {
+        onReview();
+        setReview(await reviewProjectArchive());
+      } else if (action === 'download') {
+        setMessage({ kind: 'info', message: await downloadProjectArchive() });
+      } else if (review) {
+        review.confirm();
+        setMessage({ kind: 'ok', message: 'Opened with separate revision history. Save the project in this browser to reopen it later.' });
+      }
+    } catch (err) {
+      setMessage({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      if (action === 'confirm') setReview(null);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-label="Complete project archive" className="text-[11.5px]">
+      <p className="px-2 py-1" style={{ color: C.warn }}>
+        Complete archives are unencrypted. The current project and past revisions may contain private notes,
+        raw flight logs and GPS coordinates, even after removal from the current design.
+      </p>
+      {busy ? <p role="status" className="px-2">Processing archive…</p> : review ? (
+        <div role="alertdialog" aria-label="Review project archive" className="space-y-2 break-words p-2">
+          <p>“{review.name}” includes {review.variants} variants and {review.revisions} revisions.
+            The archived project has {review.cases} saved cases, {review.logs} linked logs,
+            {' '}{review.evidence} evidence references and {review.notes} experiment {review.notes === 1 ? 'note' : 'notes'}.</p>
+          <p style={{ color: C.warn }}>
+            {review.unsaved && 'You have unsaved changes. '}
+            Replacing “{review.currentName}” discards unsaved work and clears undo history. Save a copy first to keep your work.
+          </p>
+          <div className="flex gap-2">
+            <button autoFocus type="button" className="rounded px-2 py-1" style={{ border: `1px solid ${C.line}` }}
+              onClick={() => setReview(null)}>Keep my project</button>
+            <button type="button" className="rounded px-2 py-1" style={{ background: C.accent, color: C.accentFg }}
+              onClick={() => void run('confirm')}>Replace project</button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <MenuItem icon={<FileDown size={13} />} label="Download complete archive…" hook="archive-download"
+            hint="Project, notes, evidence and history · 64 MiB file limit. Browser storage may allow less." onClick={() => void run('download')} />
+          <MenuItem icon={<FileUp size={13} />} label="Import complete archive…" hook="archive-import"
+            hint="Review an .astraea-archive.json file before opening a separate copy" onClick={() => void run('review')} />
+        </>
+      )}
+      {message && <p className="break-words px-2" role={message.kind === 'error' ? 'alert' : 'status'}
+        style={{ color: STATUS_COLOR[message.kind] }}>{message.message}</p>}
+    </section>
   );
 }

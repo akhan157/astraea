@@ -1,20 +1,12 @@
+import { useState } from 'react';
+import { saveProjectTo } from '../../io/files';
+import { Button } from '../kit/Fields';
+import { formatMetric, formatDelta } from './comparisonFormat';
+import { comparisonReport } from './comparisonReport';
 import type { SnapshotComparison, VerificationCheckDeltaRow } from '../../application/revisions';
 import type { VerdictStatus } from '../../application/verificationVerdict';
 import { describeEngineIdentity } from '../../engine/identity';
 import { C } from '../kit/theme';
-
-function formatMetric(value: number | null, unit: string): string {
-  if (value === null) return '—';
-  const formatted = Number.isInteger(value) ? String(value) : value.toFixed(2);
-  return unit ? `${formatted} ${unit}` : formatted;
-}
-
-function formatDelta(value: number | null, unit: string): string {
-  if (value === null) return 'N/A';
-  const sign = value > 0 ? '+' : '';
-  const formatted = Number.isInteger(value) ? String(value) : value.toFixed(2);
-  return unit ? `${sign}${formatted} ${unit}` : `${sign}${formatted}`;
-}
 
 function showValue(value: unknown): string {
   return value === undefined ? 'unset' : JSON.stringify(value);
@@ -52,6 +44,22 @@ function formatCheckChange(change: VerificationCheckDeltaRow['change']): { label
 }
 
 export function ComparisonView({ comparison }: { comparison: SnapshotComparison }) {
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+  async function download(format: 'html' | 'md') {
+    setSaving(true);
+    setMessage('');
+    try {
+      const report = comparisonReport(comparison, format);
+      const result = await saveProjectTo(report.filename, report.content, report.mime, { enforceExt: format });
+      setMessage(result.via === 'cancelled' ? 'Save cancelled.' : `Exported ${result.name}`);
+    } catch {
+      setMessage('Could not save the comparison report. Try another location.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const { verification } = comparison;
   const verificationComparable =
     verification.baselineRecorded
@@ -188,6 +196,18 @@ export function ComparisonView({ comparison }: { comparison: SnapshotComparison 
         <div>
           Target evidence: {comparison.variantEvidence.evidenceRefs.length} refs · {comparison.variantEvidence.ledgerCount} ledger · {comparison.variantEvidence.savedCaseCount} runs
         </div>
+      </div>
+      <div role="group" aria-label="Share comparison" className="space-y-1 pt-2" style={{ borderTop: `1px solid ${C.line}` }}>
+        <p style={{ color: C.muted }}>
+          Reports include names, dates, changed inputs, results, verification and evidence counts.
+          Review names before sharing. Raw logs, GPS fields and project files are excluded.
+          Open HTML in a browser to print.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button small disabled={saving} onClick={() => void download('html')}>Download HTML</Button>
+          <Button small disabled={saving} onClick={() => void download('md')}>Download Markdown</Button>
+        </div>
+        <div role="status">{message}</div>
       </div>
     </div>
   );

@@ -117,7 +117,7 @@ export interface ProjectLibraryOptions {
 }
 
 /** Builds the record to write from the current same-name match (inside the write). */
-type RecordBuilder = (match: LibrarySlotRecord | null) => LibrarySlotRecord;
+type RecordBuilder = (match: LibrarySlotRecord | null, occupied: (id: string) => boolean) => LibrarySlotRecord;
 
 interface LibraryBackend {
   readonly persistence: LibraryPersistence;
@@ -299,7 +299,7 @@ function createIndexedDbLibraryBackend(factory: IDBFactory, dbName: string): Lib
         try {
           const rows: unknown[] = Array.isArray(allReq.result) ? allReq.result : [];
           const match = findByNameKey(rows, nameKey);
-          const record = build(match);
+          const record = build(match, id => rows.some(row => (row as { id?: unknown })?.id === id));
           const exists = rows.some((row) => (row as { id?: unknown })?.id === record.id);
           if (!exists && rows.length >= maxSlots) throw fullError(maxSlots);
           store.put(record);
@@ -354,7 +354,7 @@ function createMemoryLibraryBackend(): LibraryBackend {
     async upsertByName(nameKey, build, maxSlots) {
       // Synchronous from lookup to write: no other save can interleave.
       const match = findByNameKey(map.values(), nameKey);
-      const record = build(match);
+      const record = build(match, id => map.has(id));
       if (!map.has(record.id) && map.size >= maxSlots) throw fullError(maxSlots);
       map.set(record.id, record);
       return { record, replaced: match !== null };
@@ -429,7 +429,7 @@ function createStorageLibraryBackend(storage: StorageLike, storageKey: string): 
       const entries = writable();
       const valid = validRecords(entries);
       const match = findByNameKey(valid, nameKey);
-      const record = build(match);
+      const record = build(match, id => Object.hasOwn(entries, id));
       if (!Object.prototype.hasOwnProperty.call(entries, record.id) && valid.length >= maxSlots) throw fullError(maxSlots);
       entries[record.id] = record;
       writeMap(entries);
@@ -549,7 +549,7 @@ export function createProjectLibrary(options?: ProjectLibraryOptions): ProjectLi
         throw new Error(`Project is ${mb} MiB, which exceeds the 16 MiB browser library slot limit.`);
       }
       const expectation = saveOptions && 'expect' in saveOptions ? saveOptions.expect : undefined;
-      const build: RecordBuilder = (match) => {
+      const build: RecordBuilder = (match, occupied) => {
         if (expectation !== undefined && match !== null
           && (expectation === null || expectation.id !== match.id || expectation.updatedAt !== match.updatedAt)) {
           throw new LibraryNameConflictError(toSummary(match));
@@ -557,9 +557,13 @@ export function createProjectLibrary(options?: ProjectLibraryOptions): ProjectLi
         let now = new Date().toISOString();
         // updatedAt doubles as the slot's revision token: never reuse one.
         if (match && now <= match.updatedAt) now = new Date(Date.parse(match.updatedAt) + 1).toISOString();
+        // Imports already own an isolated history. Claim that ID once, inside
+        // the backend write, so a subsequent Save As cannot overwrite its owner.
+        const imported = project.historySlotId;
+        const available = imported && /^(archive|import)-[a-z0-9-]+$/i.test(imported) && !occupied(imported);
         return {
           version: 1,
-          id: match ? match.id : makeSlotId(name),
+          id: match?.id ?? (available ? imported : makeSlotId(name)),
           name,
           vehicleName: project.vehicle.name || name,
           savedAt: match ? match.savedAt : now,

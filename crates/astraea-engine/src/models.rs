@@ -338,7 +338,7 @@ pub struct FrontendMotorMassPoint {
     pub cg_from_aft_m: f64,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FlightOptionsDto {
     pub rail_length: Option<f64>,
