@@ -14,6 +14,7 @@ const counts = rows => [rows.length, ...metrics.map(k => rows.filter(r => Number
   .join(' | ');
 const format = n => n == null ? '—' : (n > 0 ? '+' : '') + n.toFixed(2);
 const summary = [];
+const builds = [];
 const detail = [];
 const all = [];
 for (const cohort of cohorts) {
@@ -26,6 +27,7 @@ for (const cohort of cohorts) {
   assert.equal(scores.predictionsCommitEngine ?? scores.publishedEngineSha256 ?? scores.engineSha256, hash);
   assert.deepEqual(rows.map(r => r.id).sort(), predictions.cases.map(r => r.id).sort());
   const build = record.engines[audits.get(rows[0].id)?.engine]?.label ?? 'frozen WASM';
+  builds.push({ cohort, hash, rows, base });
   summary.push(`| [${cohort}](../../${base}-SCORES.json) | [${build} · ${hash.slice(0, 8)}](../../${base}-PREDICTIONS.json) | ${vehicles(rows).size} | ${counts(rows)} |`);
   for (const row of rows) {
     const id = row.id;
@@ -70,3 +72,34 @@ ${detail.join('\n')}
 const target = path('docs/flight-validation/score-inventory.md');
 if (process.argv[2] === '--write') writeFileSync(target, output);
 else assert.equal(readFileSync(target, 'utf8'), output, 'Inventory differs. Review inputs and regenerate with --write.');
+
+// Keep the public summary usable offline without loading flight records or extra JS.
+const labels = ['Peak altitude', 'Time to peak', 'Main descent', 'Drift'];
+const source = 'https://github.com/akhan157/astraea/blob/main/';
+const bars = rows => metrics.map((metric, i) => {
+  const available = rows.filter(row => Number.isFinite(row[metric])).length;
+  return `<div class="coverage-row"><span>${labels[i]}</span><progress aria-hidden="true" value="${available}" max="${rows.length}"></progress><span class="mono">${available} of ${rows.length}</span></div>`;
+}).join('\n                ');
+const groups = builds.map(({cohort, hash, rows, base}) => `<details>
+                <summary>${cohort} · ${rows.length} ${rows.length === 1 ? 'attempt' : 'attempts'} · <code>${hash.slice(0,8)}</code></summary>
+                ${bars(rows)}
+                <a class="text-link" href="${source}${base}-PREDICTIONS.json">Frozen predictions for ${cohort}</a>
+                <a class="text-link" href="${source}${base}-SCORES.json">Original scores for ${cohort}</a>
+              </details>`).join('\n              ');
+const dashboard = `<!-- inventory:start -->
+              <h4>${all.length} attempts · ${vehicles(all).size} vehicles · ${new Set(builds.map(b => b.hash)).size} engine builds</h4>
+              <div class="coverage-total">
+                ${bars(all)}
+              </div>
+              <details class="coverage-builds">
+                <summary>Explore cohorts by engine hash</summary>
+              ${groups}
+              </details>
+              <!-- inventory:end -->`;
+const landing = path('index.html');
+const page = readFileSync(landing, 'utf8');
+const marker = /<!-- inventory:start -->[\s\S]*?<!-- inventory:end -->/g;
+const blocks = page.match(marker);
+assert.equal(blocks?.length, 1, 'Expected one flight inventory on the landing page');
+if (process.argv[2] === '--write') writeFileSync(landing, page.replace(marker, () => dashboard));
+else assert.equal(blocks[0], dashboard, 'Public coverage differs. Review inputs and regenerate with --write.');

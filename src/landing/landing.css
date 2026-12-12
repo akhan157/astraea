@@ -2045,3 +2045,30 @@ h3 {
     transform: none;
   }
 }
+
+.coverage {
+  margin-top: 28px;
+  padding-block: 24px;
+  border-block: 1px solid var(--line-strong);
+}
+.coverage h3 { font-size: clamp(21px, 3vw, 28px); margin: 6px 0; }
+.coverage p:not(.kicker) { color: var(--muted); max-width: 80ch; margin: 12px 0; }
+.coverage h4 { margin: 20px 0 10px; }
+.coverage-row {
+  display: grid;
+  grid-template-columns: 9em minmax(0, 1fr) 6em;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  padding: 4px 0;
+}
+.coverage-row progress { width: 100%; height: 12px; accent-color: var(--accent); }
+.coverage-row .mono { text-align: right; font-size: 13px; }
+.coverage summary { color: var(--accent); cursor: pointer; padding-block: 10px; }
+.coverage-builds { margin-block: 12px; }
+.coverage-builds details { border-top: 1px solid var(--line); }
+.coverage a { display: inline-block; margin: 4px 18px 6px 0; }
+@media (max-width: 520px) {
+  .coverage-row { grid-template-columns: 1fr auto; gap: 0; }
+  .coverage-row progress { grid-area: 2 / 1 / 3 / 3; }
+}

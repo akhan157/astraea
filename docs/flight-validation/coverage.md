@@ -41,3 +41,14 @@ The [RocketPy example index](https://docs.rocketpy.org/en/latest/examples/index.
 | Two stages and three or more stages | No verified paired dataset in either group | Require stage identity, synchronized event observations and separate trajectories for each claimed outcome. Keep stage counts separate. |
 
 A fresh blind record may come from an existing public archive if its outcome remains unseen. Check prior exposure and duplicates, register eligibility and measurement rules, then freeze the build and predictions under independent custody. Publish failures and missing observations alongside successes. Use exposed records for retrospective checks only.
+
+## Catalog follow-up · 2026-12-12
+
+The [RocketPy example index](https://docs.rocketpy.org/en/latest/examples/index.html) currently lists Berkeley 2023, Hedy 2025, Halcyon, Defiance Mk. IV, Camões and Notre Dame 2020. Berkeley appears in this index even though it was absent from the earlier pinned snapshot. The [DOFPro index](https://dofpro.org/RCK/fltdata/FlightData.html) lists two dual-deploy Vulcanite CSV links and a project file. Only catalog listings were checked. No new flight has been admitted or scored.
+
+| Retrieved index | SHA-256 of HTML |
+| --- | --- |
+| RocketPy | `552e3ddd98a36e6491b8b903763da8c8172685397881c9801dd79e26feebc51c` |
+| DOFPro | `b73f6352d6356763ac101a71d1c9574facd22b047d81502223e5e537e04929a3` |
+
+These hashes identify the retrieved pages only. Before admitting a record, an independent reviewer should check reuse rights, duplicate flights, prior exposure and the availability of an actual measurement. Record the disposition even if the candidate is excluded. Keep outcome files with the custodian until the prediction plan is sealed.
