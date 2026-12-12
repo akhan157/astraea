@@ -98,7 +98,7 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
         <span className="flex items-center gap-2 pr-1.5 pl-1 text-[13.5px] font-semibold tracking-[-0.01em]" style={{ color: C.fg }}>
           <BrandMark /><span className="hidden lg:inline">Astraea</span>
         </span>
-        <button onClick={toggleLeft} aria-expanded={s.leftOpen} aria-label="Toggle parts panel" className={iconBtn} title="Parts panel  [">
+        <button data-panel-toggle="left" onClick={toggleLeft} aria-expanded={s.leftOpen} aria-label="Toggle parts panel" className={iconBtn} title="Parts panel  [">
           <PanelLeft size={16} strokeWidth={1.6} />
         </button>
       </span>
@@ -140,7 +140,7 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
 
       {/* 5 · Primary: run */}
       <span className="relative inline-flex shrink-0 flex-col items-end">
-        <button onClick={() => { s.set({ stage: 'flight' }); void s.run(); }} disabled={s.running || !ready || !s.native} aria-describedby={blocker ? 'run-blocker' : undefined}
+        <button onClick={() => { s.set({ stage: 'flight' }); void s.run(); }} disabled={s.running || !ready || !s.native} aria-describedby={blocker && !s.running ? 'run-blocker' : undefined}
           className="ws-primary inline-flex h-8 shrink-0 items-center gap-2 rounded-md px-3.5 text-[12.5px] font-semibold whitespace-nowrap disabled:opacity-40" title={runTitle}>
           {s.running ? <Loader2 size={13} className="animate-spin" /> : <Play size={11} fill="currentColor" />}<span className="sr-only sm:not-sr-only">{runLabel}</span><span aria-hidden className="sm:hidden">Run</span>
           <span className="sr-only rounded px-1 font-geist-mono text-[10px] opacity-70 2xl:not-sr-only" style={{ border: '1px solid color-mix(in srgb, currentColor 30%, transparent)' }}>{shortcutLabel('run')}</span>
@@ -151,7 +151,7 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
 
       {/* 6 · Help menu & Inspector toggle */}
       <HelpMenu />
-      <button onClick={toggleRight} aria-expanded={s.rightOpen} aria-label="Toggle inspector" className={iconBtn} title="Inspector  ]"><PanelRight size={16} strokeWidth={1.6} /></button>
+      <button data-panel-toggle="right" onClick={toggleRight} aria-expanded={s.rightOpen} aria-label="Toggle inspector" className={iconBtn} title="Inspector  ]"><PanelRight size={16} strokeWidth={1.6} /></button>
     </header>
   );
 }
@@ -404,12 +404,12 @@ export function WhyStale({ trigger }: { trigger: ReactNode }) {
 
 /* ───────────── workspace rail ───────────── */
 
-export function StageRail() {
+export function StageRail({ inert }: { inert?: boolean }) {
   const { failing } = useVerificationVerdict();
   const stage = useWS((s) => s.stage);
   const set = useWS((s) => s.set);
   return (
-    <nav aria-label="Workspaces" data-stage-rail className="thin-scroll flex min-h-0 w-[60px] shrink-0 flex-col items-stretch gap-0.5 overflow-x-hidden overflow-y-auto py-2" style={{ borderRight: `1px solid ${C.line}`, background: 'var(--c-chrome)' }}>
+    <nav inert={inert} aria-label="Workspaces" data-stage-rail className="thin-scroll flex min-h-0 w-[60px] shrink-0 flex-col items-stretch gap-0.5 overflow-x-hidden overflow-y-auto py-2" style={{ borderRight: `1px solid ${C.line}`, background: 'var(--c-chrome)' }}>
       {STAGES.map((st) => <RailItem failing={st.id === 'verify' && failing} key={st.id} id={st.id} label={st.label} blurb={st.blurb} k={st.key} active={stage === st.id} onClick={() => set({ stage: st.id })} />)}
     </nav>
   );
@@ -422,7 +422,7 @@ function RailItem({ failing, id, label, blurb, k, active, onClick }: { failing: 
   const dotId = useId();
   const dotText = state === 'stale' ? 'out of date' : state === 'failed' ? 'run failed' : failing ? 'a check failed' : state === 'running' ? 'running' : null;
   return (
-    <button onClick={onClick} data-stage={id} aria-current={active ? 'page' : undefined} aria-describedby={dotText ? dotId : undefined} title={`${label} · ${blurb}  ${k}${dotText ? ` · ${dotText}` : ''}`}
+    <button onClick={onClick} data-stage={id} aria-keyshortcuts={k} aria-current={active ? 'page' : undefined} aria-describedby={dotText ? dotId : undefined} title={`${label} · ${blurb}  ${k}${dotText ? ` · ${dotText}` : ''}`}
       className="group relative mx-1.5 flex shrink-0 flex-col items-center gap-[5px] rounded-lg pt-2.5 pb-2 text-[10.5px] transition-colors hover:text-[var(--c-fg)]"
       style={{ background: active ? `color-mix(in srgb, ${C.accent} 11%, transparent)` : undefined, color: active ? C.fg : C.dim, fontWeight: active ? 500 : 400 }}>
       {active && <span className="absolute top-2.5 bottom-2.5 -left-1.5 w-[2.5px] rounded-full" style={{ background: C.accent }} />}
@@ -517,7 +517,7 @@ export function StatusBar() {
           {s.theme === 'light' ? <Moon size={11} aria-hidden="true" /> : <Sun size={11} aria-hidden="true" />}
           <span className="hidden sm:inline">{s.theme === 'light' ? 'Dark' : 'Light'}</span>
         </button>
-        <Segmented size="sm" value={s.units} onChange={(v) => s.set({ units: v })} options={[{ value: 'metric', label: 'mm · m' }, { value: 'imperial', label: 'in · ft' }]} />
+        <Segmented ariaLabel="Display units" size="sm" value={s.units} onChange={(v) => s.set({ units: v })} options={[{ value: 'metric', label: 'mm · m' }, { value: 'imperial', label: 'in · ft' }]} />
         {interfaceMode !== 'essentials' && (
           <span className="hidden min-[1400px]:inline" style={{ color: C.dim }}>{s.native ? 'Astraea engine · 6-DOF' : 'Engine unavailable in this browser'}{run && ` · ${run.durationMs.toFixed(0)} ms`}</span>
         )}
@@ -650,7 +650,7 @@ export function Palette({ open, setOpen, openShortcuts }: { open: boolean; setOp
         <Dialog.Content className="ws-pop fixed top-[14vh] left-1/2 z-50 w-[580px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-xl" style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}>
           <Dialog.Title className="sr-only">Command palette</Dialog.Title>
           <Dialog.Description className="sr-only">Search commands, stages, parts and motors, or type a command such as span 200.</Dialog.Description>
-          <Command shouldFilter={!typed} loop>
+          <Command label="Search commands" shouldFilter={!typed} loop>
             <div className="flex items-center gap-2 px-3" style={{ borderBottom: `1px solid ${C.line}` }}>
               <Search size={14} color={C.dim} />
               <Command.Input value={q} onValueChange={setQ} autoFocus placeholder="Search, or type: span 200 · power 0.7 · K550W" className="h-11 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-con-dim" />

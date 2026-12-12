@@ -154,14 +154,25 @@ function Splitter({ width, setWidth, defaultWidth, storageKey, label, min, max, 
 
 /** A side panel at widths where it would otherwise squeeze the stage. */
 function PanelDrawer({ side, label, width, onClose, children }: { side: 'left' | 'right'; label: string; width: number; onClose: () => void; children: ReactNode }) {
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const button = closeButton.current;
+    const drawer = button?.closest('aside');
+    const toggle = document.querySelector<HTMLElement>(`[data-panel-toggle="${side}"]`);
+    button?.focus();
+    return () => {
+      // Keep any deliberate focus move, e.g. to another dialog.
+      if (drawer?.contains(document.activeElement)) toggle?.focus();
+    };
+  }, [side]);
   return (
     <>
-      <div aria-hidden="true" onClick={onClose} className="absolute inset-0 z-20 bg-black/40" />
+      <div aria-hidden="true" onMouseDown={(event) => event.preventDefault()} onClick={onClose} className="absolute inset-0 z-20 bg-black/40" />
       <aside role="dialog" data-panel-drawer={side} aria-label={label} className={`absolute inset-y-0 z-30 flex flex-col shadow-2xl ${side === 'left' ? 'left-[64px] border-r' : 'right-0 border-l'}`}
         style={{ width, maxWidth: 'calc(100% - 64px)', background: C.panel, borderColor: C.lineStrong }}>
         <div className="flex h-8 shrink-0 items-center justify-between px-2" style={{ borderBottom: `1px solid ${C.line}` }}>
           <span className="text-[10.5px] tracking-[0.12em] uppercase" style={{ color: C.dim }}>{label}</span>
-          <button onClick={onClose} aria-label={`Close ${label.toLowerCase()}`} className="rounded p-1 hover:bg-[var(--c-hover)]"><X size={13} color={C.dim} /></button>
+          <button ref={closeButton} type="button" onClick={onClose} aria-label={`Close ${label.toLowerCase()}`} className="rounded p-1 hover:bg-[var(--c-hover)]"><X size={13} color={C.dim} /></button>
         </div>
         <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
       </aside>
@@ -172,6 +183,7 @@ function PanelDrawer({ side, label, width, onClose, children }: { side: 'left' |
 export default function Workstation() {
   const s = useWS();
   const restoredWork = useRecoveryNote((state) => state.message?.startsWith('Restored') ?? false);
+  const workspace = useRef<HTMLElement>(null);
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   const [left, setLeft] = useState(() => storedPaneWidth('ws.pane.left', 250, 200, 420));
@@ -555,13 +567,19 @@ export default function Workstation() {
 
   return (
     <Tooltip.Provider delayDuration={250}>
-      <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden font-geist text-[13px]" style={{ background: C.bg, color: C.fg }}>
+      <div data-workstation className="flex h-full min-h-0 flex-1 flex-col overflow-hidden font-geist text-[13px]" style={{ background: C.bg, color: C.fg }}>
         {dragging && <DropOverlay />}
+        {!leftDrawer && !rightDrawer && (
+          <button type="button" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-30 focus:rounded focus:px-3 focus:py-2"
+            style={{ background: C.panel }} onClick={() => workspace.current?.focus()}>
+            Skip to workspace
+          </button>
+        )}
         <TopBar onPalette={() => setPalette(true)} onToggleLeft={toggleLeft} onToggleRight={toggleRight} />
         <div className="relative flex min-h-0 flex-1">
-          <StageRail />
-          {leftInline && <><div style={{ width: left }} className="shrink-0"><PartsTree /></div><Splitter width={left} setWidth={setLeft} defaultWidth={250} storageKey="ws.pane.left" label="Resize parts panel" min={200} max={420} /></>}
-          <main className="relative flex min-w-0 flex-1 flex-col">
+          <StageRail inert={leftDrawer || rightDrawer} />
+          {leftInline && <><div inert={rightDrawer} style={{ width: left }} className="shrink-0"><PartsTree /></div>{!rightDrawer && <Splitter width={left} setWidth={setLeft} defaultWidth={250} storageKey="ws.pane.left" label="Resize parts panel" min={200} max={420} />}</>}
+          <main ref={workspace} tabIndex={-1} inert={leftDrawer || rightDrawer} aria-label={STAGES.find((stage) => stage.id === s.stage)?.label} className="relative flex min-w-0 flex-1 flex-col">
             <WorkspaceContext />
             {/* Render only the active stage: visited stages must unmount so
               their R3F viewports release GL contexts instead of lingering

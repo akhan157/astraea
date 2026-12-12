@@ -67,7 +67,7 @@ export function Checkbox({ checked, onChange, ariaLabel, children, className, di
           aria-hidden="true"
           className="pointer-events-none grid h-3.5 w-3.5 place-items-center rounded-[3px] border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-con-accent peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-con-panel"
           style={checked
-            ? { borderColor: C.accent, background: C.accent, color: C.accentFg }
+            ? { borderColor: invalid ? C.bad : C.accent, background: C.accent, color: C.accentFg }
             : { borderColor: invalid ? C.bad : C.lineStrong, background: C.sunken }}
         >
           {checked && <Check size={10} strokeWidth={3} />}
@@ -76,7 +76,7 @@ export function Checkbox({ checked, onChange, ariaLabel, children, className, di
       {children}
     </>
   );
-  const classes = cn('inline-flex items-start gap-2 text-[11.5px]', className);
+  const classes = cn('inline-flex items-start gap-2 text-[11.5px]', disabled && 'cursor-not-allowed opacity-50', className);
   const styles = { color: C.fg, ...style };
   // With inline text, a real label supplies the accessible name. Without it,
   // the caller owns the label/aria-label and a span avoids nested labels.
@@ -108,7 +108,7 @@ export function Range({ value, min, max, step, onChange, ariaLabel, className, d
   const span = max - min;
   const pct = span > 0 ? Math.min(100, Math.max(0, ((value - min) / span) * 100)) : 0;
   return (
-    <span className={cn('relative flex h-4 w-full items-center', className)}>
+    <span className={cn('relative flex h-4 w-full items-center', disabled && 'opacity-50', className)}>
       <input
         type="range"
         data-kit-range

@@ -165,6 +165,23 @@ describe('inspector auto open and close', () => {
     expect(document.activeElement).toBe(document.querySelector('[data-stage-header]'));
   });
 
+  it('skips to the workspace and restores the inspector toggle after Escape', async () => {
+    stubMatchMedia(true);
+    useSessionStore.setState({ rightOpen: false });
+    render(<Workstation />);
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to workspace' }));
+    const main = screen.getByRole('main');
+    expect(document.activeElement).toBe(main);
+    const toggle = screen.getByRole('button', { name: 'Toggle inspector' });
+    fireEvent.click(toggle);
+    const close = screen.getByRole('button', { name: 'Close inspector' });
+    expect(document.activeElement).toBe(close);
+    expect(main.hasAttribute('inert')).toBe(true);
+    fireEvent.keyDown(close, { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(toggle));
+    expect(main.hasAttribute('inert')).toBe(false);
+  });
+
   it('never auto-opens the drawer at the compact breakpoint but still auto-closes it', async () => {
     stubMatchMedia(true);
     useSessionStore.setState({ selectedId: null, rightOpen: false });
