@@ -9,6 +9,7 @@ import { show } from './kit/units';
 import { TopBar, StageRail, PartsTree, StatusBar, Palette, Shortcuts } from './shell/Shell';
 import { PartInspector } from './shell/Inspector';
 import { Toasts } from './shell/Toasts';
+import { WorkspaceContext } from './shell/WorkspaceContext';
 import { StartChooser, openStartChooser } from './shell/StartChooser';
 import { useRecoveryNote } from '../state/workingSession';
 import { saveProjectToFile } from '../state/projectIo';
@@ -561,6 +562,7 @@ export default function Workstation() {
           <StageRail />
           {leftInline && <><div style={{ width: left }} className="shrink-0"><PartsTree /></div><Splitter width={left} setWidth={setLeft} defaultWidth={250} storageKey="ws.pane.left" label="Resize parts panel" min={200} max={420} /></>}
           <main className="relative flex min-w-0 flex-1 flex-col">
+            <WorkspaceContext />
             {/* Render only the active stage: visited stages must unmount so
               their R3F viewports release GL contexts instead of lingering
               hidden with live contexts that steal probe and event targets. */}

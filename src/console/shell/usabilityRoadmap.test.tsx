@@ -5,7 +5,7 @@
  * - Resumable progress separate from welcome dismissal & unavailable storage
  * - Interactive task-based coaching (edit/undo, freshness, verify, save/reopen)
  * - Visible Help menu & searchable Learning Center / glossary
- * - Optional Essentials / Advanced disclosure
+ * - Optional Essentials / Engineering disclosure
  * - Narrow-screen compact read-only summary & keyboard accessibility
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,6 +36,7 @@ import {
   resetOnboardingState,
   shouldShowWelcomeOnStart,
   TOURED_KEY,
+  ONBOARDING_STATE_KEY,
   useOnboardingStore,
 } from './onboardingState';
 import { searchHelpItems } from './helpGlossary';
@@ -115,10 +116,29 @@ describe('welcome screen and separate dismissal/progress tracking', () => {
     expect(useSessionStore.getState().onboarding).toBeNull();
   });
 
+  it('defaults to Essentials, preserves legacy Engineering and restores a Research preference', () => {
+    resetOnboardingState(true);
+    expect(useOnboardingStore.getState().interfaceMode).toBe('essentials');
+    localStorage.setItem(ONBOARDING_STATE_KEY, '{');
+    resetOnboardingState();
+    expect(useOnboardingStore.getState().interfaceMode).toBe('essentials');
+    localStorage.setItem(TOURED_KEY, '1');
+    resetOnboardingState();
+    expect(useOnboardingStore.getState()).toMatchObject({ interfaceMode: 'advanced', welcomeDismissed: true });
+    localStorage.removeItem(ONBOARDING_STATE_KEY);
+    resetOnboardingState();
+    expect(useOnboardingStore.getState().interfaceMode).toBe('advanced');
+    useOnboardingStore.getState().setInterfaceMode('research');
+    resetOnboardingState();
+    expect(useOnboardingStore.getState().interfaceMode).toBe('research');
+  });
+
   it('still shows welcome on first visit when localStorage is unavailable and warns that storage is temporary', () => {
     const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('Blocked', 'SecurityError');
     });
+    resetOnboardingState();
+    expect(useOnboardingStore.getState().interfaceMode).toBe('essentials');
     expect(shouldShowWelcomeOnStart()).toBe(true);
     expect(useOnboardingStore.getState().storagePersistent).toBe(false);
 
@@ -222,7 +242,7 @@ describe('interactive task-based coaching and resumable progress', () => {
   });
 });
 
-describe('visible Help menu, searchable Learning Center, and Essentials/Advanced disclosure', () => {
+describe('visible Help menu, searchable Learning Center, and Essentials/Engineering disclosure', () => {
   it('searches across plain-language glossary terms and reference-frame explainers', () => {
     expect(searchHelpItems('6-dof').some((e) => e.id === 'six-dof')).toBe(true);
     expect(searchHelpItems('nose tip').some((e) => e.id === 'cg-datum-convention')).toBe(true);
@@ -252,7 +272,7 @@ describe('visible Help menu, searchable Learning Center, and Essentials/Advanced
     expect(within(dialog).getByRole('option', { name: /6-DOF simulation/ })).toBeTruthy();
   });
 
-  it('supports switching between Essentials and Advanced disclosure without removing expert paths', async () => {
+  it('supports switching between Essentials and Engineering disclosure without removing expert paths', async () => {
     await act(async () => { await useConsoleJobs.getState().run(); });
     useOnboardingStore.getState().setInterfaceMode('essentials');
 
@@ -266,7 +286,7 @@ describe('visible Help menu, searchable Learning Center, and Essentials/Advanced
     expect(screen.getByRole('button', { name: 'Essentials' })).toBeTruthy();
     expect(screen.queryByText(/Rail exit/)).toBeNull();
 
-    // Switching back to Advanced restores full telemetry.
+    // Switching back to Engineering restores full telemetry.
     fireEvent.click(screen.getByRole('button', { name: 'Essentials' }));
     expect(useOnboardingStore.getState().interfaceMode).toBe('advanced');
     expect(screen.getByText(/Rail exit/)).toBeTruthy();
@@ -280,7 +300,7 @@ describe('visible Help menu, searchable Learning Center, and Essentials/Advanced
       </Tooltip.Provider>,
     );
     expect(screen.getByText(/Turn on Labs/)).toBeTruthy();
-    expect(screen.getByText(/Switch workspace detail \(Essentials → Advanced\)/)).toBeTruthy();
+    expect(screen.getByText(/Switch workspace detail \(Essentials → Engineering\)/)).toBeTruthy();
   });
 });
 
@@ -309,5 +329,34 @@ describe('narrow screen summary and keyboard Escape preservation', () => {
     fireEvent.keyDown(document.body, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Help & Learning Center' })).toBeNull());
     expect(useSessionStore.getState().selectedId).toBe('nsl-bt1');
+  });
+});
+
+describe('workspace detail and first visit', () => {
+  it('focuses the recommended action and remembers Research without changing the project', async () => {
+    const project = useProjectStore.getState().project;
+    render(<StartChooser canResume={false} />);
+    act(() => openStartChooser());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Try a guided example' })));
+    expect(screen.getByRole('button', { name: 'Essentials' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Research' }));
+    act(() => resetOnboardingState());
+    expect(useOnboardingStore.getState().interfaceMode).toBe('research');
+    expect(useProjectStore.getState().project).toBe(project);
+    expect(searchHelpItems('provenance').some(item => item.id === 'run-provenance')).toBe(true);
+  });
+
+  it('shows provenance for the prior result and flags edits without enabling experimental models', async () => {
+    useOnboardingStore.getState().setInterfaceMode('research');
+    await useConsoleJobs.getState().run();
+    const { WorkspaceContext } = await import('./WorkspaceContext');
+    render(<WorkspaceContext />);
+    expect(screen.getByText(/Run provenance · Current/)).toBeTruthy();
+    expect(screen.getByText(/test engine/)).toBeTruthy();
+    act(() => consoleActions.setOptions({ windSpeedSurface: 7 }, 'Surface wind'));
+    expect(screen.getByText(/Run provenance · Outdated/)).toBeTruthy();
+    expect(useSessionStore.getState().researchMode).toBe(false);
+    act(() => useOnboardingStore.getState().setInterfaceMode('advanced'));
+    expect(screen.queryByText(/Run provenance/)).toBeNull();
   });
 });

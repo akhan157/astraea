@@ -8,7 +8,7 @@
   --line-strong: rgba(255, 255, 255, 0.14);
   --fg: #e7e9ec;
   --muted: #9aa2ae;
-  --dim: #737b87;
+  --dim: #868e9a;
   --accent: #6ee7f7;
   --accent-soft: rgba(110, 231, 247, 0.12);
   --accent-ink: #06222a;
@@ -80,13 +80,13 @@ code {
 
 /* ───────── scroll reveal ───────── */
 
-.reveal {
+.reveal-ready .reveal {
   opacity: 0;
   transform: translateY(18px);
   transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1), transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.reveal.is-visible {
+.reveal-ready .reveal.is-visible {
   opacity: 1;
   transform: none;
 }
@@ -285,7 +285,7 @@ code {
 
 .hero {
   position: relative;
-  padding: 76px 0 36px;
+  padding: clamp(38px, 5vw, 64px) 0 36px;
   overflow: hidden;
 }
 
@@ -344,7 +344,8 @@ h1 {
   letter-spacing: -0.036em;
   font-weight: 600;
   margin: 0 auto;
-  max-width: 16ch;
+  max-width: 22ch;
+  text-wrap: balance;
 }
 
 .text-glow {
@@ -357,8 +358,9 @@ h1 {
 .lede {
   font-size: clamp(16.5px, 1.9vw, 19px);
   color: var(--muted);
-  max-width: 66ch;
-  margin: 22px auto 0;
+  max-width: 60ch;
+  text-wrap: pretty;
+  margin: 18px auto 0;
 }
 
 .cta-row {
@@ -384,7 +386,7 @@ h1 {
 /* hero telemetry strip */
 
 .hero-telemetry {
-  margin: 40px auto 0;
+  margin: 28px auto 0;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1px;
@@ -434,7 +436,7 @@ h1 {
 
 .hero-frame {
   position: relative;
-  margin-top: 44px;
+  margin-top: 30px;
   border-radius: 14px;
   border: 1px solid var(--line-strong);
   background: var(--panel);
@@ -755,8 +757,8 @@ h3 {
 .stage-viewer-media img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  object-position: top left;
+  object-fit: contain;
+  object-position: center;
   display: block;
 }
 
@@ -1939,9 +1941,21 @@ h3 {
     order: 0;
   }
 
+  .nav-inner { flex-wrap: wrap; height: auto; gap: 4px 12px; padding-block: 8px 0; }
   .nav-links {
-    display: none;
+    display: flex;
+    order: 3;
+    flex: 0 0 100%;
+    overflow-x: auto;
+    gap: 20px;
+    margin: 0;
   }
+  .nav-links a { flex-shrink: 0; line-height: 36px; }
+  html { scroll-padding-top: 112px; }
+  .stage-meta > span { display: none; }
+  .stage-tab { align-items: center; padding: 10px; min-height: 44px; gap: 8px; }
+  .stage-n { padding: 0; }
+  .stage-meta strong { font-size: 14px; }
 
   .nav-inner .btn-sm {
     margin-left: auto;
@@ -1957,15 +1971,23 @@ h3 {
   }
 
   .wrap {
-    padding: 0 16px;
+    padding-inline: 16px;
   }
 
   .hero {
-    padding-top: 48px;
+    padding-top: 32px;
   }
 
-  .hero-telemetry,
-  .stage-rail,
+  .eyebrow { font-size: 11px; text-wrap: balance; }
+  .hero-schematic { opacity: .55; }
+  .cta-row { gap: 8px; margin-top: 20px; }
+  .cta-row .btn { width: 100%; }
+  .cta-row .btn-subtle { display: none; }
+  .hero-telemetry { margin-top: 22px; }
+  .telem-cell { padding: 10px; }
+  .telem-cell strong { font-size: 13px; }
+  .telem-cell span { display: none; }
+  .seg-btn, .preset-btn, .nose-tab, .lab-tab, .zoom-chip, .icon-btn { min-height: 44px; }
   .downloads {
     grid-template-columns: 1fr;
   }

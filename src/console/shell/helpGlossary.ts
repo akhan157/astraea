@@ -6,9 +6,10 @@
  * terms needed by first-time and returning users.
  */
 import { EXPLAINER_TOPICS, type ExplainerSection, type ExplainerTopic } from '../../onboarding/explainers';
+import { LESSONS } from './learningLessons';
 import type { StageId } from '../store';
 
-export type HelpCategory = 'glossary' | 'concepts' | 'workflow';
+export type HelpCategory = 'glossary' | 'concepts' | 'workflow' | 'lessons';
 
 export interface HelpEntry {
   id: string;
@@ -43,6 +44,19 @@ export const GLOSSARY_ENTRIES: readonly HelpEntry[] = [
     ],
     keywords: ['6-dof', '6dof', 'six degrees of freedom', 'simulation', 'flight', 'trajectory', 'pitch', 'yaw', 'roll'],
     stageLink: { stage: 'flight', label: 'Open Flight' },
+  },
+  {
+    id: 'run-provenance',
+    category: 'workflow',
+    title: 'Compare runs in Research mode',
+    summary: 'Run provenance identifies the completed simulation and the engine that produced it.',
+    sections: [
+      sec('Check the inputs', 'Choose Research in Help and expand Run provenance. An outdated result belongs to earlier inputs. Run again before exporting a current report.'),
+      sec('Check the engine', 'Matching SHA-256 values identify identical engine files. Different files may still produce the same result. A missing digest leaves the engine identity unknown.'),
+      sec('Check the evidence', 'A repeatable simulation is still a prediction. Use measured flight logs for comparisons and keep the original files with your project.'),
+    ],
+    keywords: ['research', 'reproduce', 'hash', 'engine', 'sha256', 'provenance'],
+    stageLink: { stage: 'build', label: 'Open Build' },
   },
   {
     id: 'result-freshness',
@@ -197,10 +211,12 @@ function explainerToHelpEntry(t: ExplainerTopic): HelpEntry {
 export const ALL_HELP_ENTRIES: readonly HelpEntry[] = [
   ...GLOSSARY_ENTRIES,
   ...EXPLAINER_TOPICS.map(explainerToHelpEntry),
+  ...LESSONS,
 ];
 
 export const HELP_CATEGORIES: { id: 'all' | HelpCategory; label: string }[] = [
   { id: 'all', label: 'All topics' },
+  { id: 'lessons', label: 'Lessons' },
   { id: 'workflow', label: 'Workflow' },
   { id: 'glossary', label: 'Glossary' },
   { id: 'concepts', label: 'Frames & units' },
@@ -217,6 +233,7 @@ export function searchHelpItems(query: string, category: 'all' | HelpCategory = 
   if (terms.length === 0) return [...pool];
   return pool.filter((entry) => {
     const haystack = [
+      entry.category,
       entry.title,
       entry.summary,
       ...entry.keywords,

@@ -1,3 +1,4 @@
+import { landingJourney } from './landing-journey.mjs';
 import { firstVisitJourney } from './first-visit-journey.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -70,6 +71,7 @@ try {
   // Evidence runs may scope the journeys (the server, CSP, browser and the
   // baseline smoke assertion above are always the same ones).
   const only = process.env.ASTRAEA_ONLY_JOURNEYS;
+  if (only === undefined || only === 'responsive') await landingJourney(browser, origin);
   if (only === undefined || only === 'responsive') await firstVisitJourney(browser, origin);
   if (only === undefined || only === 'collegiate') await collegiateJourneys(browser, origin);
   if (only === undefined || only === 'v013') await v013Journeys(browser, origin);
