@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { resetProjectLibrary } from '../../state/projectLibrary';
+import { PROJECT_LIBRARY_FALLBACK_KEY, resetProjectLibrary } from '../../state/projectLibrary';
 import { saveProjectToLibrary } from '../../state/projectIo';
 import { useProjectStore } from '../../state/project';
 import { useRecoveryNote } from '../../state/workingSession';
@@ -143,4 +143,49 @@ it('inspects the timeline from the dashboard without changing unsaved edits', as
   expect(screen.getByText('Browser library')).toBeTruthy();
   expect(screen.getByText('Unsaved edits')).toBeTruthy();
   expect(useProjectStore.getState().project).toBe(project);
+});
+
+it('discovers team projects alongside legacy copies without rewriting the library', async () => {
+  const fixture = (name: string, teamName?: string, owner?: string) => {
+    const projectJson = JSON.stringify(teamName
+      ? { schemaVersion: '1.15.0', team: { name: teamName, owner, contributors: [], history: [], reviews: [] } }
+      : { schemaVersion: '1.14.0' });
+    return {
+      version: 1, id: name, name, vehicleName: 'Orion', savedAt: '2026-12-01', updatedAt: '2026-12-01',
+      componentCount: 1, sizeBytes: projectJson.length, projectJson,
+    };
+  };
+  const stored = JSON.stringify({
+    Alpha: fixture('Alpha', 'North', 'Ada'),
+    Beta: fixture('Beta', 'South', 'Ada'),
+    Gamma: fixture('Gamma', 'North', 'Sam'),
+    Legacy: fixture('Legacy'),
+  });
+  localStorage.setItem(PROJECT_LIBRARY_FALLBACK_KEY, stored);
+  render(<StartChooser canResume={false} />);
+  act(openProjectDashboard);
+  expect(await screen.findByRole('button', { name: /Alpha.*Team: North.*Owner: Ada/ })).toBeTruthy();
+  const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const visible = () => Array.from(document.querySelectorAll('[data-project="library-open"]'), el => el.getAttribute('data-library-id'));
+  change('Search saved projects', ' nORTH ');
+  expect(visible()).toEqual(['Alpha', 'Gamma']);
+  change('Search saved projects', 'ADA');
+  expect(visible()).toEqual(['Alpha', 'Beta']);
+  change('Search saved projects', '');
+  change('Filter by team', 'north');
+  change('Filter by owner', 'sam');
+  expect(visible()).toEqual(['Gamma']);
+  change('Filter by team', 'south');
+  expect(screen.getByText(/No matches/)).toBeTruthy();
+  change('Filter by team', '');
+  change('Filter by owner', '');
+  change('Group saved projects', 'teamName');
+  expect(visible()).toEqual(['Alpha', 'Gamma', 'Beta', 'Legacy']);
+  expect(screen.getByRole('heading', { name: 'No team' })).toBeTruthy();
+  fireEvent.click(screen.getByLabelText('Pin Gamma'));
+  change('Group saved projects', 'owner');
+  expect(visible()).toEqual(['Gamma', 'Alpha', 'Beta', 'Legacy']);
+  expect(screen.getByRole('heading', { name: 'Owner · Ada' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'No owner' })).toBeTruthy();
+  expect(localStorage.getItem(PROJECT_LIBRARY_FALLBACK_KEY)).toBe(stored);
 });

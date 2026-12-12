@@ -226,7 +226,7 @@ export function ShareFlightCard(): JSX.Element {
           <PackageOpen className="h-3.5 w-3.5" />
           Export flight bundle
         </Button>
-        <Note>Nothing is uploaded. The file is saved on your computer; README.txt inside explains how to send it. The project file includes your vehicle name and launch-site coordinates if you set them.</Note>
+        <Note>Nothing is uploaded. The file is saved on your computer; README.txt inside explains how to send it. This bundle omits the team record and experiment notes. The project file includes your vehicle name and launch-site coordinates if you set them.</Note>
       </div>
       {result !== null && <Notice tone={result.tone === 'ok' ? 'accent' : 'bad'} role={result.tone === 'ok' ? 'status' : 'alert'}>{result.text}</Notice>}
       {tried && loaded === null && <Notice tone="bad" role="alert">Import a flight log first: there is nothing to share without it.</Notice>}

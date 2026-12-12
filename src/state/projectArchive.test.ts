@@ -52,6 +52,10 @@ it('round trips working changes, cases, evidence, links and independent variant 
   });
   current().editProject({ label: 'Working', key: 'work', project: {
     ...project, vehicle: { ...project.vehicle, name: 'Uncommitted name' },
+    team: { name: 'Team Blue', owner: 'Kay', contributors: [], history: [], reviews: [
+      { id: 'comment-1', revisionId: revision.id, contentHash: revision.contentHash, at: createdAt,
+        kind: 'comment', author: 'Kay', body: 'Check the previous note.' },
+    ] },
     experimentNotes: [{ id: 'decision', title: 'Decision', body: 'Private text', createdAt, updatedAt: createdAt, revisionId: revision.id }],
     cases: [{ id: 'case', kind: 'flight', createdAt, motorRecordId: project.motorRecords[0].id, summary: { apogeeM: 1 } }],
     linkedFlights: [{ id: 'flight-1', samples, link }], ledger: [evidence],
@@ -60,11 +64,12 @@ it('round trips working changes, cases, evidence, links and independent variant 
   const text = await archive();
   const before = current();
   const pending = await review(text);
-  expect(pending).toMatchObject({ unsaved: true, notes: 1, cases: 1, logs: 1, evidence: 1, variants: 2, revisions: 2 });
+  expect(pending).toMatchObject({ teamName: 'Team Blue', reviewCount: 1, unsaved: true, notes: 1, cases: 1, logs: 1, evidence: 1, variants: 2, revisions: 2 });
   expect(current()).toBe(before);
   pending!.confirm();
   const copy = current().project;
   expect(copy.vehicle.name).toBe('Uncommitted name');
+  expect(copy.team).toEqual(before.project.team);
   expect(copy.experimentNotes?.[0]).toMatchObject({ revisionId: revision.id, body: 'Private text' });
   expect(copy.linkedFlights?.[0].link).toEqual(link);
   expect(copy.ledger).toEqual([evidence]);

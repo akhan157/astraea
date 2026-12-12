@@ -573,7 +573,7 @@ export function createRevisionSnapshot(params: {
 }): RevisionSnapshot {
   // Experiment notes belong to the project and survive restores. Keeping a
   // hidden copy here would also export deleted notes with revision history.
-  const projectJson = writeProject({ ...params.project, experimentNotes: undefined });
+  const projectJson = writeProject({ ...params.project, experimentNotes: undefined, team: undefined });
   const { metrics, evidence, verification } = captureMetricsAndEvidence(params.project, params.liveRun);
   const note = (params.note ?? '').trim().slice(0, MAX_SNAPSHOT_NOTE_LENGTH);
   return {

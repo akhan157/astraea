@@ -25,6 +25,9 @@ import { describeEngineIdentity } from '../../engine/identity';
 import { formatLocalTimestamp } from '../../formats/localTime';
 import { useRevisionRun } from './useRevisionRun';
 import { ExperimentNotes } from './ExperimentNotes';
+import { TeamReport } from './TeamReport';
+import { RevisionDiscussion } from './RevisionDiscussion';
+import { TeamPanel } from './TeamPanel';
 import { ComparisonView } from './ComparisonView';
 import { exportableProject, useProjectStore } from '../../state/project';
 import {
@@ -683,6 +686,12 @@ export function RevisionPanel({ onCompareSnapshot }: { onCompareSnapshot?: (revi
       )}
 
       <ExperimentNotes key={projectEpoch} />
+      <TeamPanel key={`team-${projectEpoch}`}>
+        {(team, author, add) => <>
+          <RevisionDiscussion reviews={team.reviews} revisions={ledger.revisions} author={author} onAdd={add} />
+          <TeamReport team={team} projectName={project.vehicle.name} revisions={ledger.revisions} />
+        </>}
+      </TeamPanel>
 
       {/* Session Edit Checkpoints (existing undo history, promotable to persistent revisions) */}
       <Disclosure summary={`Session edit checkpoints (${history.past.length} undo · ${history.future.length} redo)`}>

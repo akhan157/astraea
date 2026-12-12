@@ -79,6 +79,19 @@ describe('buildFlightBundle', () => {
     expect(recorded.altitudeUnit).toMatch(/meters/);
   });
 
+  it('omits private collaboration fields without changing the working project', async () => {
+    const at = '2026-01-01T00:00:00.000Z';
+    const annotated = { ...project,
+      team: { name: 'Private group', owner: 'Private owner', contributors: [], reviews: [], history: [] },
+      experimentNotes: [{ id: 'memo', title: 'Private note', body: 'Private text', createdAt: at, updatedAt: at }],
+    };
+    const zip = await JSZip.loadAsync((await build({ project: annotated })).bytes);
+    const reopened = readProject(await zip.file(/\.astraea\.json$/)[0].async('string'));
+    expect(reopened.team).toBeUndefined();
+    expect(reopened.experimentNotes).toBeUndefined();
+    expect(annotated.team.name).toBe('Private group');
+  });
+
   it('carries a project that opens and a motor curve that parses', async () => {
     const bundle = await build();
     const zip = await JSZip.loadAsync(bundle.bytes);

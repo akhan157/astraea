@@ -39,6 +39,8 @@ export interface SavedProjectSummary {
   updatedAt: string;
   sizeBytes: number;
   componentCount: number;
+  teamName?: string;
+  owner?: string;
 }
 
 /** Where library slots actually live. Only `memory` is lost when the tab closes. */
@@ -195,7 +197,25 @@ function toSummary(record: LibrarySlotRecord): SavedProjectSummary {
     updatedAt: record.updatedAt,
     sizeBytes: record.sizeBytes,
     componentCount: record.componentCount,
+    ...(typeof record.teamName === 'string' && typeof record.owner === 'string'
+      ? { teamName: record.teamName, owner: record.owner }
+      : listingMetadata(record.projectJson)),
   };
+}
+
+// Listing must tolerate unreadable slots and newer envelopes without loading
+// them into the editor. Never copy the team history or reviews into summaries.
+function listingMetadata(json: string): Pick<SavedProjectSummary, 'teamName' | 'owner'> {
+  if (json.length > MAX_LIBRARY_SLOT_BYTES || !json.includes('"team"') || utf8Bytes(json) > MAX_LIBRARY_SLOT_BYTES) return {};
+  try {
+    const team = JSON.parse(json)?.team;
+    const label = (value: unknown) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, MAX_SLOT_NAME_LENGTH) : '';
+    const teamName = label(team?.name);
+    const owner = label(team?.owner);
+    return { ...(teamName && { teamName }), ...(owner && { owner }) };
+  } catch {
+    return {};
+  }
 }
 
 function sortSummaries(records: LibrarySlotRecord[]): SavedProjectSummary[] {
@@ -570,6 +590,7 @@ export function createProjectLibrary(options?: ProjectLibraryOptions): ProjectLi
           updatedAt: now,
           sizeBytes,
           componentCount: project.vehicle.components.length,
+          ...(project.team ? listingMetadata(projectJson) : {}),
           projectJson,
         };
       };

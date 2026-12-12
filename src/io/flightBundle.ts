@@ -223,6 +223,7 @@ function readme(input: FlightBundleInput, members: { log: string; project: strin
     '  your computer until you choose to send it.',
     '',
     'WHAT IS PRIVATE',
+    '  This bundle omits the team record and experiment notes.',
     '  The project file holds your vehicle name and, if you set one, your launch site coordinates.',
     '  Saved runs also retain earlier vehicle/site settings, weather context and motor source metadata.',
     '  Saving run inputs does not add raw flight logs; the imported log in this bundle is included separately.',
@@ -262,7 +263,7 @@ export async function buildFlightBundle(input: FlightBundleInput): Promise<Fligh
   }
 
   // The project must read back: a bundle whose project cannot be opened is worthless.
-  const projectJson = writeProject(input.project);
+  const projectJson = writeProject({ ...input.project, team: undefined, experimentNotes: undefined });
   readProject(projectJson);
 
   const vehicleSlug = slugify(input.project.vehicle.name) || 'rocket';
