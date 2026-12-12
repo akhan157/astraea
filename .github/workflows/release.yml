@@ -111,6 +111,7 @@ jobs:
           releaseName: 'Astraea v__VERSION__'
           releaseBody: ${{ needs.preflight.outputs.notes }}
           releaseDraft: true
+          includeUpdaterJson: false
           prerelease: ${{ startsWith(needs.preflight.outputs.version, '0.') }}
           args: ${{ matrix.args }}
 
@@ -135,26 +136,22 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6, Node 24
         with:
           node-version: 24
-      - name: Download all 7 signed updater .sig assets
+      - name: Download draft installers and detached signatures
         run: |
-          mkdir -p "$RUNNER_TEMP/sigs"
-          gh release download "v${VERSION}" \
-            --dir "$RUNNER_TEMP/sigs" \
-            --pattern "Astraea.Workstation_aarch64.app.tar.gz.sig" \
-            --pattern "Astraea.Workstation_x64.app.tar.gz.sig" \
-            --pattern "Astraea.Workstation_${VERSION}_amd64.AppImage.sig" \
-            --pattern "Astraea.Workstation_${VERSION}_amd64.deb.sig" \
-            --pattern "Astraea.Workstation-${VERSION}-1.x86_64.rpm.sig" \
-            --pattern "Astraea.Workstation_${VERSION}_x64_en-US.msi.sig" \
-            --pattern "Astraea.Workstation_${VERSION}_x64-setup.exe.sig"
+          TAG="v${VERSION}"
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+          gh release download "$TAG" --dir "$RUNNER_TEMP/update" \
+            --pattern '*.sig' --pattern '*.app.tar.gz' --pattern '*.AppImage' \
+            --pattern '*.deb' --pattern '*.rpm' --pattern '*.msi' --pattern '*-setup.exe'
       - name: Assemble and verify deterministic latest.json
         run: |
           printf '%s' "$NOTES" > "$RUNNER_TEMP/notes.md"
           node scripts/assemble-latest-json.mjs \
             --version "$VERSION" \
             --repo "$GH_REPO" \
-            --sig-dir "$RUNNER_TEMP/sigs" \
+            --sig-dir "$RUNNER_TEMP/update" \
             --notes-file "$RUNNER_TEMP/notes.md" \
-            --out "$RUNNER_TEMP/latest.json"
+            --out "$RUNNER_TEMP/update/latest.json"
+          node scripts/verify-desktop-release.mjs "$RUNNER_TEMP/update" "v${VERSION}" draft
       - name: Upload deterministic latest.json to draft release
-        run: gh release upload "v${VERSION}" "$RUNNER_TEMP/latest.json" --clobber
+        run: gh release upload "v${VERSION}" "$RUNNER_TEMP/update/latest.json" --clobber
