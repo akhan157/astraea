@@ -326,7 +326,12 @@ function applyEnvelopeUndoably(envelope: ProjectEnvelope, label: string): void {
   store.editProject({
     label,
     key: `restore-revision:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`,
-    project: { ...structuredClone(envelope), linkedFlights: store.project.linkedFlights ?? envelope.linkedFlights, historySlotId: store.project.historySlotId },
+    project: {
+      ...structuredClone(envelope),
+      linkedFlights: store.project.linkedFlights ?? envelope.linkedFlights,
+      experimentNotes: store.project.experimentNotes,
+      historySlotId: store.project.historySlotId,
+    },
     mission: { ...envelope.mission },
     shearPa: envelope.finShearModulusPa,
   });

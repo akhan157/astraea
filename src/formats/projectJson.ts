@@ -208,6 +208,18 @@ export interface ProjectSnapshot {
 
 export type EvidenceKind = 'altimetry' | 'calibration' | 'gpsTrack';
 
+export interface ExperimentNote {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  title: string;
+  body: string;
+  revisionId?: string;
+  linkedFlightId?: string;
+  evidenceId?: string;
+  caseId?: string;
+}
+
 /** Reference to an ingested physical-evidence record (raw bytes preserved). */
 export interface EvidenceRef {
   id: string;
@@ -229,6 +241,7 @@ export interface ProjectEnvelope {
   /** Local history namespace, independent of the simulation inputs. */
   historySlotId?: string;
   linkedFlights?: LinkedFlight[];
+  experimentNotes?: ExperimentNote[];
   schemaVersion: string;
   /** Absent in old documents means the preserved legacy model, never candidate. */
   flightModel?: FlightModelSelection;
@@ -1771,6 +1784,29 @@ function validateSnapshots(value: unknown): ProjectSnapshot[] {
 
 const EVIDENCE_KINDS: ReadonlyArray<EvidenceKind> = ['altimetry', 'calibration', 'gpsTrack'];
 
+// References may outlive their targets, including locally stored revisions.
+function validateExperimentNotes(value: unknown): ExperimentNote[] {
+  if (!Array.isArray(value)) throw new InvalidProjectError('experimentNotes must be an array');
+  const notes = Array.from(value, (raw, i) => {
+    const path = `experimentNotes[${i}]`;
+    if (!isRecord(raw)) throw new InvalidProjectError(`${path} must be an object`);
+    if (typeof raw.body !== 'string') throw new InvalidProjectError(`${path}.body must be a string`);
+    const note: ExperimentNote = {
+      id: requireString(raw.id, `${path}.id`),
+      createdAt: requireIso(raw.createdAt, `${path}.createdAt`),
+      updatedAt: requireIso(raw.updatedAt, `${path}.updatedAt`),
+      title: requireString(raw.title, `${path}.title`),
+      body: raw.body,
+    };
+    for (const key of ['revisionId', 'linkedFlightId', 'evidenceId', 'caseId'] as const) {
+      if (raw[key] !== undefined) note[key] = requireString(raw[key], `${path}.${key}`);
+    }
+    return note;
+  });
+  verifyUniqueIds(notes, 'experiment note');
+  return notes;
+}
+
 function validateEvidenceRefs(value: unknown): EvidenceRef[] {
   if (!Array.isArray(value)) throw new InvalidProjectError('evidenceRefs must be an array');
   return value.map((raw, i) => {
@@ -1870,6 +1906,7 @@ function validateProject(value: unknown): ProjectEnvelope {
     catch { throw new InvalidProjectError('Invalid linked flight history'); }
   }
   return {
+    ...(value.experimentNotes === undefined ? {} : { experimentNotes: validateExperimentNotes(value.experimentNotes) }),
     ...(linkedFlights?.length ? { linkedFlights } : {}),
     schemaVersion,
     ...(value.historySlotId === undefined ? {} : { historySlotId: requireString(value.historySlotId, 'historySlotId') }),
