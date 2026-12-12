@@ -18,9 +18,12 @@ class FakeWorker {
     this.terminated = true;
   }
   reply(ok: unknown = 'done'): void {
+    this.replyJson(JSON.stringify({ ok }));
+  }
+  replyJson(json: string): void {
     const call = this.calls.shift();
     if (!call) throw new Error('no call to answer');
-    this.onmessage?.({ data: { type: 'reply', id: call.id, ok } } as MessageEvent);
+    this.onmessage?.({ data: { type: 'reply', id: call.id, json } } as MessageEvent);
   }
   crash(): void {
     this.onerror?.({ message: 'boom' } as ErrorEvent);
@@ -89,6 +92,42 @@ describe('engine pool', () => {
     await expect(c).resolves.toBe('fresh');
   });
 
+  it('never spawns replacement workers for queued jobs sharing an aborted signal', async () => {
+    const pool = makePool(3);
+    const controller = new AbortController();
+    const jobs = Array.from({ length: 40 }, () =>
+      pool.call('batch', {}, { lane: 'batch', signal: controller.signal }));
+    expect(FakeWorker.all).toHaveLength(2);
+    controller.abort();
+    const results = await Promise.allSettled(jobs);
+    expect(results.every(r => r.status === 'rejected' && r.reason instanceof CancelledError)).toBe(true);
+    expect(FakeWorker.all).toHaveLength(2);
+    expect(FakeWorker.all.every(worker => worker.terminated)).toBe(true);
+  });
+
+  it('keeps a worker after a command error and accepts null results', async () => {
+    const pool = makePool(1);
+    const bad = pool.call('bad');
+    const next = pool.call('next');
+    const worker = FakeWorker.all[0];
+    worker.replyJson(JSON.stringify({ error: 'bad input' }));
+    await expect(bad).rejects.toThrow('bad input');
+    expect(worker.terminated).toBe(false);
+    worker.reply(null);
+    await expect(next).resolves.toBeNull();
+  });
+
+  it.each(['{', '{}'])('replaces a worker after a malformed reply %s and drains the queue', async (json) => {
+    const pool = makePool(1);
+    const bad = pool.call('bad');
+    const next = pool.call('next');
+    FakeWorker.all[0].replyJson(json);
+    await expect(bad).rejects.toThrow();
+    expect(FakeWorker.all[0].terminated).toBe(true);
+    FakeWorker.all[1].reply({ nested: ['✓', 0, false] });
+    await expect(next).resolves.toEqual({ nested: ['✓', 0, false] });
+  });
+
   it('rejects an already-aborted call without starting work', async () => {
     const pool = makePool(1);
     const controller = new AbortController();
@@ -108,4 +147,22 @@ describe('engine pool', () => {
     FakeWorker.all[1].reply('ok');
     await expect(next).resolves.toBe('ok');
   });
+});
+
+it('serves interactive jobs in FIFO order ahead of waiting batch jobs', async () => {
+  const pool = makePool(1);
+  const calls = [pool.call('start'), pool.call('batch', {}, { lane: 'batch' }), pool.call('first'), pool.call('second')];
+  const worker = FakeWorker.all[0];
+  for (const name of ['start', 'first', 'second', 'batch']) {
+    expect(worker.calls[0].cmd).toBe(name);
+    worker.reply(name);
+  }
+  await expect(Promise.all(calls)).resolves.toEqual(['start', 'batch', 'first', 'second']);
+});
+
+it('settles active and queued jobs on disposal', async () => {
+  const pool = makePool(1);
+  const jobs = [pool.call('active'), pool.call('queued')];
+  pool.dispose();
+  expect((await Promise.allSettled(jobs)).every(r => r.status === 'rejected' && r.reason instanceof CancelledError)).toBe(true);
 });

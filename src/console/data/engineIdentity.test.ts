@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runEnsembleChunkRecorded, simulateFlightRecorded } from '../../tauri/bridge';
-import { runFlight, runMonteCarlo, toFlightRun, MC_CHUNK_RUNS, type LaunchConfig } from './adapter';
+import { chunkSize, runFlight, runMonteCarlo, toFlightRun, MC_CHUNK_RUNS, type LaunchConfig } from './adapter';
 import { chunkLandings, flightResult } from '../testFixtures';
 import { PRESET_ESTES_ALPHA } from '../../state/presets';
 import { CERTIFIED_MOTORS } from '../../propulsion/motorDatabase';
@@ -53,4 +53,34 @@ describe('result-bound engine metadata', () => {
     chunks([a, { kind: 'production-rust-wasm', sha256: null }]);
     expect((await ensemble()).engineIdentity).toEqual({ kind: 'production-rust-wasm', sha256: null });
   });
+});
+
+it('keeps batch ranges bounded and balances a wave across available workers', () => {
+  expect(chunkSize(50, 1)).toBe(25);
+  expect(chunkSize(50, 7)).toBe(8);
+  expect(chunkSize(50, 15)).toBe(4);
+  expect(chunkSize(1000, 7)).toBe(24);
+});
+
+it('coalesces snapshots while retaining all runs and resolving unknown identities safely', async () => {
+  const nRuns = MC_CHUNK_RUNS * 3;
+  const input = { vehicle, motor, options, nRuns };
+  const progress: number[] = [];
+  const unknown: EngineIdentity = { kind: 'production-rust-wasm', sha256: null };
+  let identities = [unknown, a, a];
+  vi.mocked(runEnsembleChunkRecorded).mockImplementation(async (_base, _sigmas, _n, _seed, start, end) => ({
+    value: chunkLandings(start, end), engineIdentity: identities.shift()!,
+  }));
+  const result = await runMonteCarlo(input, new AbortController().signal, {
+    progressIntervalMs: Infinity,
+    onProgress: (done, landings, _failed, runs) => {
+      expect(landings).toHaveLength(done);
+      expect(runs).toHaveLength(done);
+      progress.push(done);
+    },
+  });
+  expect(progress).toEqual([MC_CHUNK_RUNS, nRuns]);
+  expect(result.engineIdentity).toEqual(unknown);
+  identities = [unknown, a, b];
+  await expect(runMonteCarlo(input, new AbortController().signal)).rejects.toThrow(/different engines/);
 });

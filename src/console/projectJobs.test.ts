@@ -138,3 +138,25 @@ it('restarting an ensemble aborts the old one; its late chunks cannot alter the 
   expect(useAnalysisStore.getState().completed.ensemble!.token).toBe(token);
   expect(exportableProject().cases).toHaveLength(1);
 });
+
+it('aborts a running flight and ignores a late successful response', async () => {
+  const result = deferred<ReturnType<typeof flightResult>>();
+  const dispatched = deferred<AbortSignal>();
+  const base = activeTestEngine().invoke;
+  let request: Record<string, unknown> | undefined;
+  activeTestEngine().invoke = (cmd, args, options) => {
+    if (cmd !== 'simulate_flight') return base(cmd, args, options);
+    request = args;
+    dispatched.resolve(options!.signal!);
+    return result.promise;
+  };
+  const running = useConsoleJobs.getState().run();
+  const signal = await dispatched.promise;
+  useConsoleJobs.getState().cancelRun();
+  expect(signal.aborted).toBe(true);
+  expect(useAnalysisStore.getState().records.flight?.status).toBe('failed');
+  result.resolve(flightResultForRequest(request));
+  await running;
+  expect(useConsoleJobs.getState().jobs.running).toBe(false);
+  expect(exportableProject().cases).toEqual([]);
+});

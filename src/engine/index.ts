@@ -45,10 +45,21 @@ export function engineBackend(): { kind: 'test-engine' | 'wasm-worker' | 'unavai
   return { kind, poolStarted: pool !== null };
 }
 
-/** Worker count: the cores minus one for the UI thread, at least two, at most eight. */
+/** Reserve a core for the UI. Above 16 logical cores scale conservatively,
+ * allowing at most 16 lazy WASM instances on a workstation. */
 export function poolSize(cores: number | undefined): number {
   const n = Number.isFinite(cores) && cores ? cores : 4;
-  return Math.min(8, Math.max(2, n - 1));
+  const limit = Math.min(16, Math.max(8, Math.floor(n / 2)));
+  return Math.min(limit, Math.max(2, Math.floor(n) - 1));
+}
+
+function runtimePoolSize(): number {
+  return poolSize(typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined);
+}
+
+/** Sequential backends do not benefit from subdividing work. */
+export function batchCapacity(): number {
+  return testEngine || !supported() ? 1 : runtimePoolSize() - 1;
 }
 
 function getPool(): EnginePool {
@@ -60,7 +71,7 @@ function getPool(): EnginePool {
   // A normal (unrecorded) call need not await identity separately.
   void poolIdentity.catch(() => undefined);
   pool = new EnginePool(
-    poolSize(typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined),
+    runtimePoolSize(),
     () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }),
     module,
   );

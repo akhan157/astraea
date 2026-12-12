@@ -145,6 +145,8 @@ describe('engine boundary', () => {
   });
 
   it('sizes the worker pool from the core count', () => {
+    expect(poolSize(64)).toBe(16);
+    expect(poolSize(24)).toBe(12);
     expect(poolSize(16)).toBe(8);
     expect(poolSize(4)).toBe(3);
     expect(poolSize(2)).toBe(2);

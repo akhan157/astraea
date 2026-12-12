@@ -5,7 +5,7 @@
  * good sweep stays on screen, marked stale, while the next one computes.
  */
 import { useEffect, useState } from 'react';
-import { aeroCurvesOf } from '../../tauri/bridge';
+import { aeroCurvePairOf, aeroCurvesOf } from '../../tauri/bridge';
 import type { RocketVehicle } from '../../core/types';
 import { AERO_MODEL_VERSION_METHOD_ONLY, type AeroModelSelection } from '../../application/aeroModel';
 import { aeroModelDefect } from '../../application/aeroModel';
@@ -30,22 +30,13 @@ export async function fetchEffectiveAeroCurves(
   vehicle: RocketVehicle,
   aeroModel: AeroModelSelection | undefined,
 ) {
-  if (aeroModel !== undefined || vehicle.flightDragSource === 'legacy') {
-    return Promise.all([
-      aeroCurvesOf(vehicle, false, aeroModel),
-      aeroCurvesOf(vehicle, true, aeroModel),
-    ]);
-  }
+  if (aeroModel !== undefined) return aeroCurvePairOf(vehicle, aeroModel);
+  const legacy = () => Promise.all([aeroCurvesOf(vehicle, false), aeroCurvesOf(vehicle, true)]);
+  if (vehicle.flightDragSource === 'legacy') return legacy();
   try {
-    return await Promise.all([
-      aeroCurvesOf(vehicle, false, CALIBRATED_SWEEP_MODEL),
-      aeroCurvesOf(vehicle, true, CALIBRATED_SWEEP_MODEL),
-    ]);
+    return await aeroCurvePairOf(vehicle, CALIBRATED_SWEEP_MODEL);
   } catch {
-    return Promise.all([
-      aeroCurvesOf(vehicle, false, undefined),
-      aeroCurvesOf(vehicle, true, undefined),
-    ]);
+    return legacy();
   }
 }
 

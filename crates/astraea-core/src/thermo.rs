@@ -16,39 +16,19 @@
 
 use std::sync::OnceLock;
 
-const RAW: &str = include_str!("../data/thermo-propellant.inp");
+const PACKED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/thermo.bin"));
 
 /// Universal gas constant, J/(kmol·K) (CEA value).
 pub const R: f64 = 8_314.51;
 /// Standard-state pressure of the database, Pa (1 bar).
 pub const P_STANDARD: f64 = 100_000.0;
 
-#[derive(Debug, Clone)]
-pub struct Interval {
-    pub t_min: f64,
-    pub t_max: f64,
-    pub a: [f64; 7],
-    pub b1: f64,
-    pub b2: f64,
-}
-
-#[derive(Debug, Clone)]
-pub struct Species {
-    pub name: String,
-    /// Element symbols (upper case, e.g. "AL", "CL") with atom counts.
-    pub elements: Vec<(String, f64)>,
-    /// True for condensed (solid or liquid) phases.
-    pub condensed: bool,
-    /// Molecular weight, kg/kmol.
-    pub mol_weight: f64,
-    /// Heat of formation at 298.15 K, J/mol.
-    pub hf298: f64,
-    /// Polynomial intervals, sorted by temperature. Empty for reactant-only
-    /// records that carry an assigned enthalpy but no fit.
-    pub intervals: Vec<Interval>,
-    /// True for records from the REACTANTS section (never a product).
-    pub reactant_only: bool,
-}
+#[path = "thermo_data.rs"]
+mod data;
+#[cfg(test)]
+#[path = "thermo_parser.rs"]
+mod parser;
+pub use data::{Interval, Species};
 
 impl Species {
     fn interval(&self, t: f64) -> &Interval {
@@ -128,106 +108,56 @@ pub fn atomic_weight(element: &str) -> Option<f64> {
     })
 }
 
-fn field(line: &str, from: usize, to: usize) -> &str {
-    let end = to.min(line.len());
-    if from >= end {
-        ""
-    } else {
-        line[from..end].trim()
+// The build script writes these records from the checked-in source. No
+// external bytes are accepted. Preserve all float bits and original order.
+fn unpack(mut bytes: &[u8]) -> Vec<Species> {
+    fn take<const N: usize>(bytes: &mut &[u8]) -> [u8; N] {
+        let (head, rest) = bytes.split_at(N);
+        *bytes = rest;
+        head.try_into().unwrap()
     }
-}
-
-fn num(s: &str) -> Result<f64, String> {
-    if s.is_empty() {
-        return Ok(0.0);
+    fn number(bytes: &mut &[u8]) -> f64 {
+        f64::from_le_bytes(take(bytes))
     }
-    s.replace(['D', 'd'], "E")
-        .parse::<f64>()
-        .map_err(|e| format!("thermo: bad number '{}': {}", s, e))
-}
-
-fn parse(raw: &str) -> Result<Vec<Species>, String> {
-    let lines: Vec<&str> = raw.lines().collect();
-    let start = lines
-        .iter()
-        .position(|l| l.starts_with("thermo"))
-        .ok_or("thermo: missing 'thermo' header")?
-        + 2;
-    let mut out = Vec::new();
-    let mut reactants = false;
-    let mut i = start;
-    while i < lines.len() {
-        let line = lines[i];
-        if line.starts_with("END PRODUCTS") {
-            reactants = true;
-            i += 1;
-            continue;
-        }
-        if line.starts_with("END REACTANTS") {
-            break;
-        }
-        if line.starts_with('!') || line.trim().is_empty() {
-            i += 1;
-            continue;
-        }
-        let name = line.split_whitespace().next().unwrap_or("").to_string();
-        let head = lines.get(i + 1).ok_or("thermo: truncated record")?;
-        let n_int = num(field(head, 0, 2))? as usize;
-        let mut elements = Vec::new();
-        for k in 0..5 {
-            let sym = field(head, 10 + 8 * k, 12 + 8 * k).to_uppercase();
-            let cnt = num(field(head, 12 + 8 * k, 18 + 8 * k))?;
-            if !sym.is_empty() && cnt != 0.0 {
-                elements.push((sym, cnt));
-            }
-        }
-        let condensed = num(field(head, 50, 52))? != 0.0;
-        let mol_weight = num(field(head, 52, 65))?;
-        let hf298 = num(field(head, 65, 80))?;
-        let mut intervals = Vec::with_capacity(n_int);
-        for k in 0..n_int {
-            let base = i + 2 + 3 * k;
-            let (tl, c1, c2) = (
-                lines.get(base).ok_or("thermo: truncated interval")?,
-                lines.get(base + 1).ok_or("thermo: truncated interval")?,
-                lines.get(base + 2).ok_or("thermo: truncated interval")?,
-            );
-            let exps = field(tl, 23, 63);
-            if !exps.starts_with("-2.0 -1.0  0.0  1.0  2.0  3.0  4.0") {
-                return Err(format!("thermo: {} has non-standard exponents", name));
-            }
-            let mut a = [0.0; 7];
-            for (j, slot) in a.iter_mut().enumerate().take(5) {
-                *slot = num(field(c1, 16 * j, 16 * j + 16))?;
-            }
-            a[5] = num(field(c2, 0, 16))?;
-            a[6] = num(field(c2, 16, 32))?;
-            intervals.push(Interval {
-                t_min: num(field(tl, 0, 11))?,
-                t_max: num(field(tl, 11, 22))?,
-                a,
-                b1: num(field(c2, 48, 64))?,
-                b2: num(field(c2, 64, 80))?,
-            });
-        }
-        i += 2 + if n_int > 0 { 3 * n_int } else { 1 };
-        out.push(Species {
-            name,
-            elements,
-            condensed,
-            mol_weight,
-            hf298,
-            intervals,
-            reactant_only: reactants,
+    fn count(bytes: &mut &[u8]) -> usize {
+        u16::from_le_bytes(take(bytes)) as usize
+    }
+    fn text(bytes: &mut &[u8]) -> String {
+        let n = count(bytes);
+        let (head, rest) = bytes.split_at(n);
+        *bytes = rest;
+        std::str::from_utf8(head).unwrap().to_owned()
+    }
+    let mut db = Vec::with_capacity(count(&mut bytes));
+    while !bytes.is_empty() {
+        let name = text(&mut bytes);
+        let [condensed, reactant_only] = take(&mut bytes);
+        let mol_weight = number(&mut bytes);
+        let hf298 = number(&mut bytes);
+        let elements = (0..count(&mut bytes))
+            .map(|_| (text(&mut bytes), number(&mut bytes)))
+            .collect();
+        let intervals = (0..count(&mut bytes))
+            .map(|_| Interval {
+                t_min: number(&mut bytes),
+                t_max: number(&mut bytes),
+                a: std::array::from_fn(|_| number(&mut bytes)),
+                b1: number(&mut bytes),
+                b2: number(&mut bytes),
+            })
+            .collect();
+        db.push(Species {
+            name, elements, intervals, mol_weight, hf298,
+            condensed: condensed != 0, reactant_only: reactant_only != 0,
         });
     }
-    Ok(out)
+    db
 }
 
-/// The parsed database (parsed once on first use).
+/// The database is materialized once per engine instance.
 pub fn database() -> &'static [Species] {
     static DB: OnceLock<Vec<Species>> = OnceLock::new();
-    DB.get_or_init(|| parse(RAW).expect("embedded thermo database parses"))
+    DB.get_or_init(|| unpack(PACKED))
 }
 
 /// Product species (gas and condensed with fits) built only from `elements`.
@@ -255,6 +185,8 @@ mod tests {
     #[test]
     fn parses_whole_subset() {
         let db = database();
+        let source = include_str!("../data/thermo-propellant.inp");
+        assert_eq!(db, parser::parse(source).unwrap());
         assert!(db.len() > 900, "species parsed: {}", db.len());
         assert!(db.iter().any(|s| s.reactant_only));
         for s in db {

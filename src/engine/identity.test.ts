@@ -75,7 +75,8 @@ class FakeWorker {
   terminate(): void { this.terminated = true; }
   async reply(): Promise<void> {
     const instance = await WebAssembly.instantiate(this.module!);
-    this.onmessage?.({ data: { id: this.call!.id, ok: (instance.exports.value as () => number)() } } as MessageEvent);
+    const json = JSON.stringify({ ok: (instance.exports.value as () => number)() });
+    this.onmessage?.({ data: { id: this.call!.id, json } } as MessageEvent);
     this.call = undefined;
   }
 }

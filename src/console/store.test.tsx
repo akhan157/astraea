@@ -309,9 +309,10 @@ describe('console store mapping', () => {
     vi.useRealTimers();
     let supported = false;
     useProjectStore.setState((s) => ({ project: { ...s.project, vehicle: { ...s.project.vehicle, id: 'coefficient-cp-unsupported' } } }));
+    const curve = { dragCurves: [{ mach: 0.5, totalCd: 0.42, cp: 0.357 }] };
     activeTestEngine().invoke = async (cmd) => cmd === 'stability'
       ? stabilityAnalysis(supported ? {} : { totalCNa: 5e-7 })
-      : { dragCurves: [{ mach: 0.5, totalCd: 0.42, cp: 0.357 }] };
+      : cmd === 'aero_curves_pair' ? [curve, curve] : curve;
     render(<AeroControls />);
     const table = await screen.findByRole('table', { name: 'Aerodynamic coefficient preview' });
     await waitFor(() => expect(table.textContent).toContain('N/A'));
@@ -326,7 +327,7 @@ describe('console store mapping', () => {
   it('surfaces a rejected native aero preview as an alert', async () => {
     vi.useRealTimers();
     activeTestEngine().invoke = async (cmd: string) => {
-      if (cmd === 'aero_curves') throw new Error('aero core offline');
+      if (cmd === 'aero_curves' || cmd === 'aero_curves_pair') throw new Error('aero core offline');
       return {};
     };
     render(<AeroControls />);

@@ -31,9 +31,9 @@ describe('aero coefficient preview during a live edit', () => {
     let held = false;
     teardown = installTestEngine(async (cmd: string) => {
       if (cmd === 'stability') return stabilityAnalysis();
-      if (cmd === 'aero_curves') {
+      if (cmd === 'aero_curves' || cmd === 'aero_curves_pair') {
         if (held) await gate.promise;
-        return CURVES;
+        return cmd === 'aero_curves_pair' ? [CURVES, CURVES] : CURVES;
       }
       return {};
     }).teardown;

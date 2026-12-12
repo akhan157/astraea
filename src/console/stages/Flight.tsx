@@ -186,7 +186,7 @@ export function FlightStage() {
           icon={<Activity size={22} />}
           title={s.running ? 'Running the 6-DOF simulation…' : 'No flight yet'}
           body={s.native ? 'Run the simulation to see the events, the result summary and every check.' : 'The flight run needs the Astraea engine, and this browser cannot run it (it needs WebAssembly and Web Workers). There is no substitute engine.'}
-          action={<Button primary disabled={!s.native || !runPreflight().runnable || s.running} onClick={() => void s.run()}>Run simulation</Button>}
+          action={s.running ? <Button onClick={s.cancelRun}>Cancel run</Button> : <Button primary disabled={!s.native || !runPreflight().runnable} onClick={() => void s.run()}>Run simulation</Button>}
         />
         } tabs={[{ id: 'mission', label: 'Mission & Weather', body: <MissionWeather /> }, { id: 'mc', label: 'Monte Carlo', body: <MonteCarlo /> }, { id: 'trade', label: 'Trade study', body: <TradeStudyPanel /> }]} />
       </div>
@@ -200,7 +200,7 @@ export function FlightStage() {
     <div className="flex min-h-0 flex-1 flex-col">
       <StageHeader stage="flight" title="Flight" inlineSub sub={fresh.state === 'current' ? <ValidityBadge v={run.summary.validity} enveloped={run.summary.enveloped} /> : <span style={{ color: C.changed }}>Stored validity: {run.summary.validity} · not current</span>}
         fill={<RunSummaryStrip run={run} stale={fresh.state === 'stale'} />}
-        right={<ConfidenceSummary results={allResults} labels={resultLabels} />} />
+        right={s.running ? <Button small onClick={s.cancelRun}>Cancel run</Button> : <ConfidenceSummary results={allResults} labels={resultLabels} />} />
       <FlightChrome compact={compactChrome} findings={false} />
       {s.runError && (
         <div role="alert" data-flight-run-error="true" className="shrink-0 px-3 py-2 text-[12px]"

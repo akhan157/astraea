@@ -485,8 +485,28 @@ fn integrate_rigid_adaptive(
     dt_init: f64,
     cut_knots: &[f64],
     split: bool,
-    mut diagnostics: Option<&mut AdaptiveDiagnostics>,
+    diagnostics: Option<&mut AdaptiveDiagnostics>,
 ) -> Result<AdaptiveResult, String> {
+    let mut path = AdaptiveResult { state: *s0, dense: Vec::new(), committed_validity: Vec::new() };
+    integrate_into(s0, loads_at, t0, t_end, tol, max_step, dt_init, cut_knots, split, diagnostics, &mut path)?;
+    Ok(path)
+}
+
+// Each probe overwrites the previous path. Nested event refinement still
+// owns a separate path because the caller needs both until it commits.
+fn integrate_into(
+    s0: &RigidState,
+    loads_at: &dyn Fn(f64, &RigidState) -> Result<Loads, String>,
+    t0: f64,
+    t_end: f64,
+    tol: &AdaptiveTolerances,
+    max_step: f64,
+    dt_init: f64,
+    cut_knots: &[f64],
+    split: bool,
+    mut diagnostics: Option<&mut AdaptiveDiagnostics>,
+    path: &mut AdaptiveResult,
+) -> Result<(), String> {
     if !t0.is_finite() {
         panic!("adaptive integrator: t0 must be finite");
     }
@@ -517,8 +537,8 @@ fn integrate_rigid_adaptive(
     let mut steps: u32 = 0;
     let mut rejected: u32 = 0;
     let mut reject_streak: u32 = 0;
-    let mut committed_validity: Vec<StageValidity> = Vec::new();
-    let mut dense: Vec<AdaptiveDenseStep> = Vec::new();
+    path.committed_validity.clear();
+    path.dense.clear();
 
     let deriv = |st: &RigidState, l: &Loads| -> StateDerivative {
         StateDerivative {
@@ -579,8 +599,11 @@ fn integrate_rigid_adaptive(
             return Err("adaptive integrator: trial cannot make representable progress".to_string());
         }
 
-        let mut trial_validity: Vec<StageValidity> = Vec::with_capacity(7);
-        let mut ks: Vec<StateDerivative> = Vec::with_capacity(7);
+        let mut trial_validity = [StageValidity::Valid; 7];
+        let mut ks = [StateDerivative {
+            dr: Vec3::zero(), dv: Vec3::zero(), dw: Vec3::zero(),
+            dq: Quat { w: 0.0, x: 0.0, y: 0.0, z: 0.0 },
+        }; 7];
 
         for i in 0..7 {
             let ti = if i == 0 { t } else if A_DP[i] == 1.0 { next_time } else { t + A_DP[i] * h };
@@ -614,8 +637,8 @@ fn integrate_rigid_adaptive(
             validate_accepted_state(&sti)?;
             let l = loads_at(ti, &sti)?;
             validate_loads(&l)?;
-            trial_validity.push(l.validity);
-            ks.push(deriv(&sti, &l));
+            trial_validity[i] = l.validity;
+            ks[i] = deriv(&sti, &l);
         }
 
         let mut r5 = Vec3::zero();
@@ -687,8 +710,8 @@ fn integrate_rigid_adaptive(
                 q: q5cand,
                 w: Vec3 { x: s.w.x + w5.x, y: s.w.y + w5.y, z: s.w.z + w5.z },
             };
-            dense.push(AdaptiveDenseStep { t0: t, t1: next_time, y0: y_prev, f0: ks[0], y1, f1: ks[6] });
-            committed_validity.push(worst_validity(&trial_validity));
+            path.dense.push(AdaptiveDenseStep { t0: t, t1: next_time, y0: y_prev, f0: ks[0], y1, f1: ks[6] });
+            path.committed_validity.push(worst_validity(&trial_validity));
             s = y1;
             t = next_time;
             steps += 1;
@@ -713,7 +736,8 @@ fn integrate_rigid_adaptive(
         diag.mechanism.accepted_steps += steps as u64;
         diag.mechanism.rejected_steps += rejected as u64;
     }
-    Ok(AdaptiveResult { state: s, dense, committed_validity })
+    path.state = s;
+    Ok(())
 }
 
 fn rel_quat_angle(qa: &Quat, qb: &Quat) -> f64 {
@@ -4121,7 +4145,11 @@ fn simulate_driver(
     let mut saw_extrapolated = false;
     let mut touchdown_tau: Option<f64> = None;
     let mut touchdown_nominal = false;
-    let mut last_probe_validity: Vec<StageValidity> = Vec::new();
+    let mut probe = AdaptiveResult {
+        state: RigidState { r: pos, v: vel, q, w: sim_omega_to_kernel(omega_p, omega_q, omega_r) },
+        dense: Vec::new(),
+        committed_validity: Vec::new(),
+    };
     let mut macro_iterations: u64 = 0;
     const MAX_MACRO_ITERATIONS: u64 = 5_000_000;
 
@@ -4150,8 +4178,6 @@ fn simulate_driver(
         let mut e_state = b_state;
         let mut early_terminated = false;
         let mut transitions_in_bracket: u32 = 0;
-        // Track the endpoint probe validity for the timeout path.
-        let mut bracket_probe_validity: Vec<StageValidity> = Vec::new();
 
         while b_t < t {
             if let Some((target_t, peak_alt, peak_time)) = drogue_deploy_target {
@@ -4186,7 +4212,7 @@ fn simulate_driver(
             let snap_has_rail = b_event.has_left_rail;
             let snap_drogue = is_drogue_deployed;
             let snap_main = is_main_deployed;
-            let probe = {
+            {
                 let loads = |ts: f64, st: &RigidState| -> Result<Loads, String> {
                     let fl = evaluator(LoadContext {
                         phase: LoadPhase::EndpointProbe, time: ts,
@@ -4223,11 +4249,9 @@ fn simulate_driver(
                     }
                     Ok(fl.loads)
                 };
-                integrate_rigid_adaptive(&b_state, &loads, b_t, step_t, &tol, MAX_ADAPTIVE_STEP_CAP_S.min(step_t - b_t), INITIAL_ADAPTIVE_STEP_CAP_S.min(step_t - b_t), &cut_knots, apply_split, diagnostics.as_deref_mut())?
-            };
+                integrate_into(&b_state, &loads, b_t, step_t, &tol, MAX_ADAPTIVE_STEP_CAP_S.min(step_t - b_t), INITIAL_ADAPTIVE_STEP_CAP_S.min(step_t - b_t), &cut_knots, apply_split, diagnostics.as_deref_mut(), &mut probe)?;
+            }
             e_state = probe.state;
-            bracket_probe_validity = probe.committed_validity.clone();
-            last_probe_validity = probe.committed_validity.clone();
             let det = detect_events(
                 &b_event,
                 &b_sample,
@@ -4579,10 +4603,6 @@ fn simulate_driver(
         if early_terminated {
             break;
         }
-        // Timeout-path fold uses the last probe; track empties (first iter).
-        if b_t >= prev_sample.t && t > prev_sample.t {
-            let _ = &bracket_probe_validity;
-        }
 
         if !event_state.has_left_rail {
             clamp_rail_base_contact(&mut pos, &mut vel, &rail_vector);
@@ -4723,8 +4743,8 @@ fn simulate_driver(
         }
     }
 
-    if touchdown_tau.is_none() && !last_probe_validity.is_empty() {
-        for v in &last_probe_validity {
+    if touchdown_tau.is_none() && !probe.committed_validity.is_empty() {
+        for v in &probe.committed_validity {
             match v {
                 StageValidity::Unsupported => saw_unsupported = true,
                 StageValidity::Extrapolated => saw_extrapolated = true,
