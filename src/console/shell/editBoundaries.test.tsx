@@ -17,6 +17,7 @@ vi.mock('@react-three/drei', () => ({
 }));
 
 import { PartInspector } from './Inspector';
+import { useOnboardingStore } from './onboardingState';
 import Workstation from '../Workstation';
 import { AirframeStage } from '../stages/Airframe';
 import { RunReadiness } from './RunReadiness';
@@ -30,6 +31,7 @@ import { resetConsoleState, stubEngine } from '../testFixtures';
 vi.mock('../viewport/Viewport', () => ({ Viewport: () => null }));
 beforeEach(() => {
   localStorage.setItem('astraea.workstation.toured', '1');
+  useOnboardingStore.getState().syncFromStorage();
   resetConsoleState();
   useSessionStore.getState().setSelectedId('nsl-bt1');
 });

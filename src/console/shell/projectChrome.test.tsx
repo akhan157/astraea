@@ -429,6 +429,7 @@ describe('browser project library', () => {
 
     // Delete "Subscale Rev A" from the menu library list.
     fireEvent.click(screen.getByLabelText('Delete Subscale Rev A from browser library'));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }));
     await waitFor(() => expect(statusText()).toMatch(/Removed “Subscale Rev A” from browser library/));
 
     // StartChooser lists remaining saved browser projects and opens them.

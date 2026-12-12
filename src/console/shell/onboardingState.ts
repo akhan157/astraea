@@ -49,7 +49,7 @@ export const START_SEEN_KEY = TOURED_KEY;
 export const ONBOARDING_STATE_KEY = 'astraea.onboarding.v1';
 
 export type TourStatus = 'not_started' | 'in_progress' | 'completed' | 'dismissed';
-export type InterfaceMode = 'essentials' | 'advanced';
+export type InterfaceMode = 'essentials' | 'advanced' | 'research';
 
 export interface PersistedOnboardingData {
   version: 1;
@@ -95,6 +95,7 @@ function safeReadPersisted(): { data: PersistedOnboardingData; persistent: boole
         data: {
           ...DEFAULT_PERSISTED,
           welcomeDismissed: legacySeen,
+          interfaceMode: legacySeen ? 'advanced' : 'essentials',
           completedTasks: {},
         },
         persistent: true,
@@ -114,7 +115,7 @@ function safeReadPersisted(): { data: PersistedOnboardingData; persistent: boole
         if (v === true) completedTasks[k] = true;
       }
     }
-    const interfaceMode: InterfaceMode = parsed.interfaceMode === 'essentials' ? 'essentials' : 'advanced';
+    const interfaceMode: InterfaceMode = parsed.interfaceMode === 'essentials' || parsed.interfaceMode === 'research' ? parsed.interfaceMode : 'advanced';
     return {
       data: {
         version: 1,
@@ -166,7 +167,7 @@ export interface OnboardingStoreState {
   markTaskDone: (taskId: string) => void;
   /** Reset tour progress and completed tasks for a fresh run. */
   resetTourProgress: () => void;
-  /** Switch between Essentials and Advanced UI disclosure. */
+  /** Choose how much detail the workspace presents. */
   setInterfaceMode: (mode: InterfaceMode) => void;
 }
 

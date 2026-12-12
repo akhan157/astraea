@@ -14,7 +14,10 @@ export async function firstVisitJourney(browser, origin) {
     await start.waitFor();
     const rect = await start.boundingBox();
     assert.ok(rect && rect.y >= 0 && rect.y + rect.height <= 800, 'Starter action visible without scrolling');
-    await button(/^Essentials$/).click();
+    if (process.env.ASTRAEA_REVIEW_DIR) {
+      await page.screenshot({ path: `${process.env.ASTRAEA_REVIEW_DIR}/welcome.png`, animations: 'disabled' });
+    }
+    assert.equal(await button(/^Essentials$/).getAttribute('aria-pressed'), 'true');
     await start.click();
     await button(/^Minimize$/).click();
     await button(/^More tools$/).click();
@@ -59,6 +62,33 @@ export async function firstVisitJourney(browser, origin) {
     await page.reload();
     await page.getByRole('banner').waitFor();
     assert.equal(await start.count(), 0);
+    // The responsive suite uses a returning Engineering profile. Check the
+    // first-time Essentials controls here before switching to Research.
+    const stages = page.getByRole('navigation', { name: 'Workspaces' });
+    for (const [stage, label] of [
+      ['Aero', 'aero tools'],
+      ['Flight', 'studies'],
+      ['Verify', 'report exports'],
+      ['Build', 'CAD, simulator, motor and flight track exports'],
+    ]) {
+      await stages.getByRole('button', { name: stage, exact: true }).click();
+      const show = page.getByRole('button', { name: 'Show ' + label, exact: true });
+      const hide = page.getByRole('button', { name: 'Hide ' + label, exact: true });
+      await show.click();
+      assert.equal(await hide.getAttribute('aria-expanded'), 'true', stage);
+      await hide.press('Enter');
+      assert.equal(await show.getAttribute('aria-expanded'), 'false', stage);
+    }
+    await stages.getByRole('button', { name: 'Design', exact: true }).click();
+    await button(/^Help menu$/).click();
+    await button(/^Research$/).click();
+    await page.keyboard.press('Escape');
+    await page.locator('summary').filter({ hasText: 'Run provenance' }).click();
+    await button(/^How to compare runs$/).click();
+    await page.getByRole('dialog', { name: 'Help & Learning Center' }).waitFor();
+    await button(/^Engineering$/).click();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.getByText(/Run provenance ·/).count(), 0);
     assert.deepEqual(errors, []);
     console.log('First visit passed with guided save, reopen and reload');
   } finally {

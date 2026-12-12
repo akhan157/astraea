@@ -1,0 +1,79 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useProjectStore } from '../../state/project';
+import { useSessionStore } from '../../state/session';
+import { HelpCenter, closeHelpCenter, openHelpCenter } from './HelpCenter';
+import { useOnboardingStore } from './onboardingState';
+
+afterEach(() => {
+  cleanup();
+  closeHelpCenter();
+  vi.restoreAllMocks();
+  localStorage.clear();
+});
+
+function openLessons() {
+  openHelpCenter();
+  const view = render(<HelpCenter onOpenShortcuts={() => undefined} />);
+  fireEvent.click(screen.getByRole('tab', { name: /Lessons/ }));
+  return view;
+}
+
+function choose(name: string) {
+  fireEvent.click(screen.getByRole('button', { name }));
+}
+
+it('coaches retries, resumes after remount and lets learners repeat one lesson independently', () => {
+  const view = openLessons();
+  expect(screen.getAllByRole('option')).toHaveLength(3);
+  choose('Overwrite Atlas · Original');
+  expect(screen.getByText(/Try again.*replaces/)).toBeTruthy();
+  expect(screen.getByText('Task 1 of 2')).toBeTruthy();
+  choose('Save to library as Atlas · Trial');
+  view.unmount();
+  openLessons();
+  expect(screen.getByText('Task 2 of 2')).toBeTruthy();
+  choose('Search for Trial');
+  expect(screen.getByText('Lesson complete')).toBeTruthy();
+  fireEvent.click(screen.getByRole('option', { name: /Compare revisions/ }));
+  choose('Prior edit checkpoint');
+  expect(screen.getByText(/Try again.*previous edit/)).toBeTruthy();
+  choose('Saved revision · Review A');
+  choose('1 new item');
+  expect(screen.getByRole('tab', { name: /Lessons · 2\/3/ })).toBeTruthy();
+  choose('Practice again');
+  expect(screen.getByRole('option', { name: /Organize saved projects/ }).textContent).toContain('Completed');
+  expect(screen.getByText('Task 1 of 2')).toBeTruthy();
+});
+
+it('finds lessons by search and keeps practice isolated from project, session and onboarding', () => {
+  const project = useProjectStore.getState();
+  const session = useSessionStore.getState();
+  const onboarding = useOnboardingStore.getState();
+  openHelpCenter();
+  render(<HelpCenter onOpenShortcuts={() => undefined} />);
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'stale lesson' } });
+  expect(screen.getByRole('option', { name: /Recognize stale results/ })).toBeTruthy();
+  choose('The inputs before the edit');
+  choose('Save to library');
+  expect(screen.getByText(/does not recalculate/)).toBeTruthy();
+  choose('Run simulation');
+  expect(screen.getByText(/remain stale while it runs/)).toBeTruthy();
+  choose('Run 5 · current');
+  expect(screen.getByText('Lesson complete')).toBeTruthy();
+  expect(useProjectStore.getState()).toBe(project);
+  expect(useSessionStore.getState()).toBe(session);
+  expect(useOnboardingStore.getState()).toBe(onboarding);
+});
+
+it('keeps progress in memory when storage is blocked', () => {
+  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
+  openLessons();
+  choose('Save to library as Atlas · Trial');
+  expect(screen.getByText(/Lesson progress is temporary/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('option', { name: /Compare revisions/ }));
+  fireEvent.click(screen.getByRole('option', { name: /Organize saved projects/ }));
+  expect(screen.getByText('Task 2 of 2')).toBeTruthy();
+});

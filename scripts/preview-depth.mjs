@@ -201,7 +201,10 @@ export async function previewDepth(page, origin) {
  * outside the repository).
  */
 // Session restore since af43d61 carries the previous journey across reloads.
-async function resetAccuracyProject(page) {
+async function resetAccuracyProject(page, origin) {
+  // Leave the previous session before clearing its storage. Starting the app
+  // just to reload it aborts in-flight service-worker asset requests in Firefox.
+  await page.goto(origin);
   await page.evaluate(async () => {
     const keys = ['astraea.working-session.v1', 'astraea.project.v1'];
     for (const key of keys) localStorage.removeItem(key);
@@ -221,7 +224,7 @@ async function resetAccuracyProject(page) {
       });
     } finally { db.close(); }
   });
-  await page.reload();
+  await page.goto(new URL('app/', origin).href);
   // Wait for the app to mount (restore runs at startup) before asserting no restore.
   await expect(page.getByRole('banner')).toBeVisible();
   await page.waitForTimeout(1000);
@@ -269,8 +272,7 @@ export async function accuracyBundleJourneys(page, origin) {
     await expect(page.getByText('Built-up drag was requested but not used for this rocket.')).toHaveCount(0);
   };
 
-  await page.goto(new URL('app/', origin).href);
-  await resetAccuracyProject(page);
+  await resetAccuracyProject(page, origin);
   await expect(page.getByRole('banner')).toBeVisible();
 
   // The baseline of this journey is the legacy flight, chosen with the checkbox (on by default for a new project).
