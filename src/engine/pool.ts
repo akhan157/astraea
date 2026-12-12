@@ -9,6 +9,8 @@
  *   its worker and starts a fresh one, so stale work never keeps a core busy.
  */
 
+import { EngineError, parseReply } from './core';
+
 export type Lane = 'interactive' | 'batch';
 
 export interface CallOptions {
@@ -92,7 +94,10 @@ export class EnginePool {
     while (this.queue.length > 0) {
       const batchBusy = this.slots.filter((s) => s.job?.lane === 'batch').length;
       const batchLimit = Math.max(1, this.size - 1);
-      const index = this.queue.findIndex((j) => j.lane === 'interactive' || batchBusy < batchLimit);
+      // Abort listeners run one at a time. The first cancelled worker can
+      // free a slot before the remaining jobs receive the same abort event.
+      const index = this.queue.findIndex((j) =>
+        !j.signal?.aborted && (j.lane === 'interactive' || batchBusy < batchLimit));
       if (index === -1) return;
       let slot = this.slots.find((s) => s.job === null);
       if (!slot) {
@@ -113,12 +118,21 @@ export class EnginePool {
     return job;
   }
 
-  private settle(slot: Slot, msg: { id: number; ok?: unknown; error?: string }): void {
+  private settle(slot: Slot, msg: { id: number; json?: string; error?: string }): void {
     if (slot.job?.id !== msg.id) return;
     const job = this.finish(slot);
     if (job) {
       if (msg.error !== undefined) job.reject(new Error(msg.error));
-      else job.resolve(msg.ok);
+      else {
+        try {
+          job.resolve(parseReply(msg.json ?? ''));
+        } catch (err) {
+          // A normal command error leaves the worker reusable. A corrupt
+          // envelope invalidates the instance just like a trap.
+          if (!(err instanceof EngineError)) this.replace(slot);
+          job.reject(err instanceof Error ? err : new Error(String(err)));
+        }
+      }
     }
     this.pump();
   }
@@ -146,6 +160,6 @@ export class EnginePool {
       this.replace(slot);
     }
     job.reject(new CancelledError(job.cmd));
-    this.pump();
+    if (queued === -1) this.pump();
   }
 }

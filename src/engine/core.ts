@@ -30,6 +30,8 @@ export class EngineError extends Error {
 
 export interface EngineInstance {
   call<T>(cmd: string, args?: Record<string, unknown>): T;
+  /** Decoded wire envelope for forwarding across a worker boundary. */
+  callJson(cmd: string, args?: Record<string, unknown>): string;
   /** True after a trap: the instance's memory may be inconsistent. */
   readonly poisoned: boolean;
 }
@@ -46,31 +48,45 @@ function write(e: EngineExports, bytes: Uint8Array): number {
 export function engineFromInstance(instance: WebAssembly.Instance): EngineInstance {
   const e = instance.exports as unknown as EngineExports;
   let poisoned = false;
+  function callJson(cmd: string, args: Record<string, unknown> = {}): string {
+    if (poisoned) throw new EngineError('engine: instance is unusable after an internal failure');
+    const cmdBytes = encoder.encode(cmd);
+    const argBytes = encoder.encode(JSON.stringify(args));
+    try {
+      const cmdPtr = write(e, cmdBytes);
+      const argPtr = write(e, argBytes);
+      e.engine_call(cmdPtr, cmdBytes.length, argPtr, argBytes.length);
+      e.engine_free(cmdPtr, cmdBytes.length);
+      e.engine_free(argPtr, argBytes.length);
+      return decoder.decode(new Uint8Array(e.memory.buffer, e.engine_reply_ptr(), e.engine_reply_len()));
+    } catch (err) {
+      poisoned = true;
+      throw new EngineError(`engine: internal failure in ${cmd}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
   return {
     get poisoned() {
       return poisoned;
     },
-    call<T>(cmd: string, args: Record<string, unknown> = {}): T {
-      if (poisoned) throw new EngineError('engine: instance is unusable after an internal failure');
-      const cmdBytes = encoder.encode(cmd);
-      const argBytes = encoder.encode(JSON.stringify(args));
-      let reply: { ok?: T; error?: string };
+    callJson,
+    call<T>(cmd: string, args?: Record<string, unknown>): T {
+      const text = callJson(cmd, args);
       try {
-        const cmdPtr = write(e, cmdBytes);
-        const argPtr = write(e, argBytes);
-        e.engine_call(cmdPtr, cmdBytes.length, argPtr, argBytes.length);
-        e.engine_free(cmdPtr, cmdBytes.length);
-        e.engine_free(argPtr, argBytes.length);
-        const text = decoder.decode(new Uint8Array(e.memory.buffer, e.engine_reply_ptr(), e.engine_reply_len()));
-        reply = JSON.parse(text);
+        return parseReply<T>(text);
       } catch (err) {
+        if (err instanceof EngineError) throw err;
         poisoned = true;
-        throw new EngineError(`engine: internal failure in ${cmd}: ${err instanceof Error ? err.message : String(err)}`);
+        throw new EngineError(`engine: internal failure in ${cmd}: invalid reply`);
       }
-      if (typeof reply.error === 'string') throw new EngineError(reply.error);
-      return reply.ok as T;
     },
   };
+}
+
+export function parseReply<T>(text: string): T {
+  const reply = JSON.parse(text);
+  if (typeof reply?.error === 'string') throw new EngineError(reply.error);
+  if (!Object.hasOwn(reply, 'ok')) throw new Error('invalid engine reply');
+  return reply.ok as T;
 }
 
 export async function instantiateEngine(source: BufferSource | WebAssembly.Module): Promise<EngineInstance> {
