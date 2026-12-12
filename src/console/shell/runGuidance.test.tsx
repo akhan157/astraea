@@ -26,7 +26,7 @@ afterEach(() => {
 describe('workspace run guidance', () => {
   it('routes a first visit to Flight without starting a run, then links current results to Verify', async () => {
     render(<WorkspaceContext />);
-    expect(screen.getByText('No saved result')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('No saved result');
     fireEvent.click(screen.getByRole('button', { name: 'Open Flight' }));
     expect(useSessionStore.getState().stage).toBe('flight');
     expect(useConsoleJobs.getState().jobs.running).toBe(false);

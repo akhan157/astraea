@@ -66,7 +66,7 @@ const DEFAULT_PERSISTED: PersistedOnboardingData = {
   tourStatus: 'not_started',
   tourStep: 0,
   completedTasks: {},
-  interfaceMode: 'advanced',
+  interfaceMode: 'essentials',
 };
 
 /** Probe whether window.localStorage can actually read and write. */
@@ -87,8 +87,9 @@ function safeReadPersisted(): { data: PersistedOnboardingData; persistent: boole
   if (!persistent) {
     return { data: { ...DEFAULT_PERSISTED, completedTasks: {} }, persistent: false };
   }
+  let legacySeen = false;
   try {
-    const legacySeen = window.localStorage.getItem(TOURED_KEY) !== null;
+    legacySeen = window.localStorage.getItem(TOURED_KEY) !== null;
     const raw = window.localStorage.getItem(ONBOARDING_STATE_KEY);
     if (!raw) {
       return {
@@ -128,7 +129,10 @@ function safeReadPersisted(): { data: PersistedOnboardingData; persistent: boole
       persistent: true,
     };
   } catch {
-    return { data: { ...DEFAULT_PERSISTED, completedTasks: {} }, persistent };
+    return {
+      data: { ...DEFAULT_PERSISTED, welcomeDismissed: legacySeen, interfaceMode: legacySeen ? 'advanced' : 'essentials', completedTasks: {} },
+      persistent,
+    };
   }
 }
 

@@ -52,7 +52,7 @@ import {
   type ProjectStatus,
 } from '../../state/projectIo';
 import { consoleActions, useWS } from '../store';
-import { hasUnsavedEdits, openProjectDashboard, openStartChooser, replaceDesign } from './StartChooser';
+import { hasUnsavedEdits, openProjectDashboard, openStartChooser, replaceDesign, useStartChooser } from './StartChooser';
 import { C } from '../kit/theme';
 
 /** Desktop bundles for Linux, Windows and macOS are attached to each release. */
@@ -264,6 +264,7 @@ export function ProjectMenu() {
   const vehicleName = useWS((s) => s.design.vehicle.name);
   const libraryVersion = useProjectLibraryVersion((s) => s.version);
   const inputRef = useRef<HTMLInputElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [slotName, setSlotName] = useState(vehicleName);
   const [savedProjects, setSavedProjects] = useState<SavedProjectSummary[]>([]);
@@ -361,6 +362,7 @@ export function ProjectMenu() {
     <Popover.Root open={menuOpen} onOpenChange={setMenuOpen}>
       <Popover.Trigger asChild>
         <button
+          ref={trigger}
           aria-label="Project menu"
           className="ws-ghost inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[12px]"
           style={{ color: C.fg }}
@@ -393,14 +395,14 @@ export function ProjectMenu() {
             label="Project dashboard"
             hint="Current project, recovery, pinned and recent projects"
             hook="dashboard"
-            onClick={() => { setMenuOpen(false); openProjectDashboard(); }}
+            onClick={() => { useStartChooser.setState({ returnFocus: trigger.current }); setMenuOpen(false); openProjectDashboard(); }}
           />
           <MenuItem
             icon={<LayoutTemplate size={13} />}
             label="New rocket or example…"
             hint="Blank rocket, NASA Student Launch, Spaceport America, Estes Alpha III"
             hook="start"
-            onClick={() => { setMenuOpen(false); openStartChooser(); }}
+            onClick={() => { useStartChooser.setState({ returnFocus: trigger.current }); setMenuOpen(false); openStartChooser(); }}
           />
           <MenuItem
             icon={<Upload size={13} />}

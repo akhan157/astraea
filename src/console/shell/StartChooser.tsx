@@ -49,7 +49,7 @@ import {
 export { START_SEEN_KEY };
 
 interface PendingReplace { label: string; run: () => void }
-export const useStartChooser = create<{ dashboard: boolean; open: boolean; pending: PendingReplace | null }>(() => ({ dashboard: false, open: false, pending: null }));
+export const useStartChooser = create<{ returnFocus?: HTMLElement | null; dashboard: boolean; open: boolean; pending: PendingReplace | null }>(() => ({ dashboard: false, open: false, pending: null }));
 export const openStartChooser = (): void => useStartChooser.setState({ dashboard: false, open: true, pending: null });
 export const openProjectDashboard = (): void => useStartChooser.setState({ dashboard: true, open: true, pending: null });
 
@@ -116,11 +116,14 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
   const [importError, setImportError] = useState<string | null>(null);
   const [temporary, setTemporary] = useState<boolean | null>(null);
   const [unreadable, setUnreadable] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
   const [libraryError, setLibraryError] = useState('');
   const [savedProjects, setSavedProjects] = useState<SavedProjectSummary[]>([]);
 
   useEffect(() => {
     if (!open) {
+      setDeleteError('');
       setTemporary(null);
       setSavedProjects([]);
       return;
@@ -180,6 +183,9 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
   };
 
   const openSavedProject = async (entry: SavedProjectSummary): Promise<void> => {
+    if (opening) return;
+    setOpening(true);
+    setImportError(null);
     try {
       const status = await openProjectFromLibrary(entry);
       if (status.kind !== 'ok') {
@@ -189,6 +195,8 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
       close();
     } catch (err) {
       setImportError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setOpening(false);
     }
   };
 
@@ -198,7 +206,8 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
     else run();
   };
   const remove = (entry: SavedProjectSummary) => {
-    void deleteProjectSlot(entry.id).catch(() => setLibraryError('Could not delete this project. Try again from Project.'));
+    setDeleteError('');
+    void deleteProjectSlot(entry.id).catch(() => setDeleteError('Could not delete this project. Try again from Project.'));
   };
 
   const hasResumableLesson = tourStatus === 'in_progress' || (tourStatus === 'dismissed' && tourStep > 0);
@@ -209,6 +218,15 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
         <Dialog.Content
+          onCloseAutoFocus={(event) => {
+            const { returnFocus } = useStartChooser.getState();
+            if (!returnFocus) return;
+            useStartChooser.setState({ returnFocus: null });
+            if (returnFocus.isConnected) {
+              event.preventDefault();
+              returnFocus.focus();
+            }
+          }}
           onOpenAutoFocus={(event) => {
             if (!guidedAction.current) return;
             event.preventDefault();
@@ -227,6 +245,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
             {dashboard ? 'Continue your work or open a saved project. Pin favorites to keep them at the top.' : 'Start with a practice project, open a saved copy or import a file.'}
           </Dialog.Description>
 
+          {deleteError && <p role="alert" className="mb-2 text-[13px]" style={{ color: C.bad }}>{deleteError}</p>}
           {importError && <p role="alert" className="mb-2 text-[13px]" style={{ color: C.bad }}>{importError}</p>}
           {confirming ? (
             <div role="alertdialog" aria-label="Replace the current design?" className="space-y-3">
@@ -254,7 +273,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
               </div>
             </div>
           ) : dashboard ? (
-            <ProjectDashboard projects={savedProjects} temporary={temporary} libraryError={libraryError}
+            <ProjectDashboard busy={opening} projects={savedProjects} temporary={temporary} libraryError={libraryError}
               unreadable={unreadable} unsaved={hasUnsavedEdits()} onContinue={() => { onResume?.(); close(); }}
               onStart={openStartChooser} onOpen={requestOpen} onDelete={remove} />
           ) : (
@@ -367,7 +386,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                     <span className="text-[13px] font-medium">Browser library</span>
                     <span className="text-[13px]" style={{ color: C.muted }}>{temporary ? 'Temporary · download a copy before closing' : 'Saved in this browser'}</span>
                   </div>
-                  <ProjectList projects={savedProjects}
+                  <ProjectList busy={opening} projects={savedProjects}
                     onOpen={requestOpen} onDelete={remove} />
                 </div>
               )}

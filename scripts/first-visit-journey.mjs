@@ -12,6 +12,7 @@ export async function firstVisitJourney(browser, origin) {
     const button = name => page.getByRole('button', { name });
     const start = button(/^Try a guided example$/);
     await start.waitFor();
+    assert.ok(await start.evaluate(el => el === document.activeElement), 'Keyboard starts on the guided example');
     const rect = await start.boundingBox();
     assert.ok(rect && rect.y >= 0 && rect.y + rect.height <= 800, 'Starter action visible without scrolling');
     if (process.env.ASTRAEA_REVIEW_DIR) {
@@ -89,6 +90,29 @@ export async function firstVisitJourney(browser, origin) {
     await button(/^Engineering$/).click();
     await page.keyboard.press('Escape');
     assert.equal(await page.getByText(/Run provenance ·/).count(), 0);
+    // Practice with a real library entry present. A lesson must not replace it.
+    await button(/^Help menu$/).click();
+    await button(/^Learning center & glossary/).click();
+    await page.getByRole('tab', { name: /Lessons/ }).click();
+    await page.getByRole('option', { name: /Organize saved projects/ }).click();
+    await button(/^Save to library as Atlas · Trial$/).click();
+    await button(/^Search for Trial$/).click();
+    await page.getByText('Lesson complete', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await button(/^Project menu$/).click();
+    await page.getByText('Project dashboard', { exact: true }).click();
+    const dashboard = page.getByRole('dialog', { name: 'Project dashboard' });
+    await dashboard.getByRole('searchbox').fill('Practice copy');
+    const remove = dashboard.getByRole('button', { name: 'Delete Practice copy from browser library' });
+    await remove.press('Enter');
+    const cancel = dashboard.getByRole('button', { name: 'Cancel', exact: true });
+    assert.ok(await cancel.evaluate(el => el === document.activeElement), 'Cancel receives focus');
+    await cancel.press('Enter');
+    assert.ok(await remove.evaluate(el => el === document.activeElement), 'Focus returns to the original row');
+    await dashboard.getByRole('button', { name: 'Pin Practice copy' }).click();
+    await dashboard.getByRole('button', { name: 'Unpin Practice copy' }).waitFor();
+    await dashboard.getByRole('button', { name: 'Continue editing' }).click();
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Project menu', null, { timeout: 3000 });
     assert.deepEqual(errors, []);
     console.log('First visit passed with guided save, reopen and reload');
   } finally {

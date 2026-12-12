@@ -21,6 +21,7 @@ function readPins(): string[] {
 }
 
 interface Props {
+  busy: boolean;
   projects: SavedProjectSummary[];
   temporary: boolean | null;
   libraryError: string;
@@ -34,7 +35,7 @@ interface Props {
 
 const button = 'min-h-9 rounded-md px-3 font-medium hover:bg-[var(--c-hover)]';
 
-export function ProjectDashboard({ projects, temporary, libraryError, unreadable, unsaved, onContinue, onStart, onOpen, onDelete }: Props) {
+export function ProjectDashboard({ busy, projects, temporary, libraryError, unreadable, unsaved, onContinue, onStart, onOpen, onDelete }: Props) {
   const name = useProjectStore(s => s.project.vehicle.name);
   const file = useProjectStore(s => s.file);
   const recovery = useRecoveryNote();
@@ -88,7 +89,7 @@ export function ProjectDashboard({ projects, temporary, libraryError, unreadable
         {libraryError && <p role="alert" style={{ color: C.bad }}>{libraryError}</p>}
         {unreadable && <button type="button" className="underline" onClick={() => void downloadUnreadableLibraryData().then(setStatus)}>Download unreadable library data</button>}
         {projects.length > 0
-          ? <ProjectList projects={projects} pins={{ ids, toggle }} onOpen={onOpen} onDelete={onDelete} />
+          ? <ProjectList busy={busy} projects={projects} pins={{ ids, toggle }} onOpen={onOpen} onDelete={onDelete} />
           : !libraryError && <p>{temporary === null ? 'Loading projects…' : 'No saved projects yet. Choose Project → Save to library to add a named copy.'}</p>}
       </section>
     </div>

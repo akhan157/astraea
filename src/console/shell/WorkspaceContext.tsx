@@ -1,3 +1,5 @@
+import { useMemo } from 'react';
+import { useSessionStore } from '../../state/session';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { useProjectStore } from '../../state/project';
 import { describeEngineIdentity } from '../../engine/identity';
@@ -8,7 +10,7 @@ import { openHelpCenter, useOnboardingStore } from './onboardingState';
 
 const tips: Record<StageId, [string, string]> = {
   design: ['Select a part to edit it. Undo brings back the previous design.', 'undo-and-safe-edits'],
-  aero: ['Select a point on the chart to explore how drag changes with speed.', 'aero-coefficients'],
+  aero: ['The chart shows how drag changes with speed. Hover over the curve to read individual values.', 'aero-coefficients'],
   flight: ['Move along the timeline to inspect the simulated flight.', 'result-freshness'],
   verify: ['Review each failed or unknown check before sharing results.', 'check-statuses'],
   build: ['Save a project file to keep a copy outside this browser.', 'saving-and-storage'],
@@ -38,9 +40,20 @@ const actionLabels = {
 function useRunGuidance(s: WSView): Guidance {
   const { committed, running, stage, runError, native, design } = s;
   const freshness = useAnalysisFreshness();
-  useProjectStore(s => s.drafts.airframe);
+  const draft = useProjectStore(s => s.drafts.airframe);
+  const project = useProjectStore(s => s.project);
+  const motors = useProjectStore(s => s.motors);
+  const mission = useProjectStore(s => s.mission);
+  const shear = useProjectStore(s => s.shearPa);
+  const profile = useSessionStore(s => s.environmentProfile);
   const candidate = isCandidateFlightModel(resolveFlightModel(design.flightModel));
   const command = candidate ? 'Run candidate' : 'Run simulation';
+  // Readiness helpers read the stores directly. Keep hover and scrub updates
+  // out of the dependencies while tracking both committed and staged inputs.
+  const blocked = useMemo(() => {
+    if (running || !native) return false;
+    return candidate ? currentCandidateReadiness()?.issues.length !== 0 : !runPreflight().runnable;
+  }, [running, native, candidate, project, motors, mission, shear, draft, profile]);
   if (running) return {
     label: 'Simulation in progress',
     tip: committed ? 'Any results shown are from the previous run. Wait for the new result before comparing.' : 'Wait for the result to appear in Flight.',
@@ -51,7 +64,6 @@ function useRunGuidance(s: WSView): Guidance {
     tip: 'Save a project file in Build, then reopen it in a browser with WebAssembly and Web Workers.',
     destination: 'build',
   };
-  const blocked = candidate ? currentCandidateReadiness()?.issues.length !== 0 : !runPreflight().runnable;
   if (blocked) return {
     label: 'Inputs incomplete',
     tip: 'Review the flagged inputs in Flight before starting a run.',
@@ -88,7 +100,7 @@ function ContextContent({ research }: { research: boolean }) {
   const workspace = useWS();
   const { committed, stage, set } = workspace;
   const { label, tip, topic = 'result-freshness', destination } = useRunGuidance(workspace);
-  const guidance = <span role="status">{tip}{' '}
+  const guidance = <span>{tip}{' '}
     {destination && destination !== stage && <button type="button" className="underline" style={{ color: C.accent }}
       onClick={() => set(destination === 'airframe' ? { stage: destination, rightOpen: true } : { stage: destination })}>
       {actionLabels[destination]}
@@ -115,7 +127,7 @@ function ContextContent({ research }: { research: boolean }) {
   }
   return (
     <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 text-xs" style={{ borderColor: C.line, color: C.muted }}>
-      <div><strong>{label}</strong> · {guidance}</div>
+      <div><strong role="status">{label}</strong> · {guidance}</div>
       <button type="button" className="shrink-0 underline" style={{ color: C.accent }} onClick={() => openHelpCenter({ topicId: topic })}>Learn more</button>
     </div>
   );

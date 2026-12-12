@@ -6,7 +6,7 @@ import { useOnboardingStore, type InterfaceMode } from './onboardingState';
 export const workspaceModes = {
   essentials: { label: 'Essentials', hint: 'Start with fewer controls and a tip for each workspace.' },
   advanced: { label: 'Engineering', hint: 'Show the full toolset and detailed flight metrics.' },
-  research: { label: 'Research', hint: 'Add run provenance and model details for reproducible comparisons.' },
+  research: { label: 'Research', hint: 'See which model and engine produced a result.' },
 } satisfies Record<InterfaceMode, { label: string; hint: string }>;
 export const modeIds = Object.keys(workspaceModes) as InterfaceMode[];
 

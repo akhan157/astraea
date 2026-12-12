@@ -36,6 +36,7 @@ import {
   resetOnboardingState,
   shouldShowWelcomeOnStart,
   TOURED_KEY,
+  ONBOARDING_STATE_KEY,
   useOnboardingStore,
 } from './onboardingState';
 import { searchHelpItems } from './helpGlossary';
@@ -115,10 +116,29 @@ describe('welcome screen and separate dismissal/progress tracking', () => {
     expect(useSessionStore.getState().onboarding).toBeNull();
   });
 
+  it('defaults to Essentials, preserves legacy Engineering and restores a Research preference', () => {
+    resetOnboardingState(true);
+    expect(useOnboardingStore.getState().interfaceMode).toBe('essentials');
+    localStorage.setItem(ONBOARDING_STATE_KEY, '{');
+    resetOnboardingState();
+    expect(useOnboardingStore.getState().interfaceMode).toBe('essentials');
+    localStorage.setItem(TOURED_KEY, '1');
+    resetOnboardingState();
+    expect(useOnboardingStore.getState()).toMatchObject({ interfaceMode: 'advanced', welcomeDismissed: true });
+    localStorage.removeItem(ONBOARDING_STATE_KEY);
+    resetOnboardingState();
+    expect(useOnboardingStore.getState().interfaceMode).toBe('advanced');
+    useOnboardingStore.getState().setInterfaceMode('research');
+    resetOnboardingState();
+    expect(useOnboardingStore.getState().interfaceMode).toBe('research');
+  });
+
   it('still shows welcome on first visit when localStorage is unavailable and warns that storage is temporary', () => {
     const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('Blocked', 'SecurityError');
     });
+    resetOnboardingState();
+    expect(useOnboardingStore.getState().interfaceMode).toBe('essentials');
     expect(shouldShowWelcomeOnStart()).toBe(true);
     expect(useOnboardingStore.getState().storagePersistent).toBe(false);
 
