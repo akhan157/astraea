@@ -22,7 +22,8 @@ use crate::models::{
 use astraea_core::monte_carlo::{
     LandingPoint, PerturbationSigmas, PerturbedParams, RunObservation, SamplingVersion,
 };
-use astraea_core::six_dof::Vehicle;
+use astraea_core::six_dof::{MotorSpec, Vehicle};
+use std::borrow::Cow;
 
 fn opts(o: &FlightOptionsDto) -> astraea_core::six_dof::SixDofOptions {
     astraea_core::six_dof::SixDofOptions {
@@ -48,23 +49,21 @@ fn opts(o: &FlightOptionsDto) -> astraea_core::six_dof::SixDofOptions {
     }
 }
 
-fn scaled_motor(
-    fm: &FrontendMotor,
-    impulse_scale: f64,
-) -> Result<astraea_core::six_dof::MotorSpec, String> {
-    let mut motor = models::to_motor(fm)?;
-    if impulse_scale != 1.0 {
-        if !(impulse_scale > 0.0) || !impulse_scale.is_finite() {
-            return Err(format!(
-                "runMonteCarlo: impulse scale must be finite and positive (got {impulse_scale})"
-            ));
-        }
-        for p in &mut motor.thrust_curve {
-            p.thrust *= impulse_scale;
-        }
-        motor.max_thrust *= impulse_scale;
+fn scaled_motor(base: &MotorSpec, impulse_scale: f64) -> Result<Cow<'_, MotorSpec>, String> {
+    if impulse_scale == 1.0 {
+        return Ok(Cow::Borrowed(base));
     }
-    Ok(motor)
+    if !(impulse_scale > 0.0) || !impulse_scale.is_finite() {
+        return Err(format!(
+            "runMonteCarlo: impulse scale must be finite and positive (got {impulse_scale})"
+        ));
+    }
+    let mut motor = base.clone();
+    for p in &mut motor.thrust_curve {
+        p.thrust *= impulse_scale;
+    }
+    motor.max_thrust *= impulse_scale;
+    Ok(Cow::Owned(motor))
 }
 
 /// R44: fill the two 25-station drag tables from the calibrated method, using
@@ -99,6 +98,57 @@ fn calibrated_tables(
         for cd in powered.iter_mut().chain(coasting.iter_mut()) { *cd *= factor; }
         Ok(Some((powered, coasting)))
     } else { Ok(None) }
+}
+
+// A worker owns one WASM instance. Keep one successful preparation, never
+// a result or a seed. All validation and drag resolution still run on every
+// request. The baseline fixes both recording flags, so a preview, a full
+// report and different chunk ranges can reuse the same preparation.
+type Tables = Option<(Vec<f64>, Vec<f64>)>;
+
+fn apply_tables(
+    input: (&FrontendVehicle, &FrontendMotor, &FlightOptionsDto),
+    drag: &models::ResolvedFlightDrag,
+    vehicle: &mut Vehicle,
+    motor: &MotorSpec,
+    options: &astraea_core::six_dof::SixDofOptions,
+) -> Result<(), String> {
+    let models::ResolvedFlightDrag::Calibrated { ladder_state, .. } = drag else {
+        return Ok(());
+    };
+    let build = || calibrated_tables(drag, vehicle, motor, options);
+    #[cfg(target_arch = "wasm32")]
+    let tables = {
+        // Compare complete serialized inputs, including signed zeros. Avoid
+        // holding large input documents or a partial key on encoding errors.
+        thread_local! {
+            static LAST: std::cell::RefCell<Option<(Vec<u8>, Tables, u8)>> =
+                const { std::cell::RefCell::new(None) };
+        }
+        let key = serde_json::to_vec(&input).ok().filter(|bytes| bytes.len() <= 256 * 1024);
+        LAST.with(|slot| -> Result<Tables, String> {
+            let Some(key) = key else { return build() };
+            if let Some((previous, tables, state)) = slot.borrow().as_ref() {
+                if *previous == key {
+                    ladder_state.set(*state);
+                    return Ok(tables.clone());
+                }
+            }
+            let tables = build()?;
+            slot.replace(Some((key, tables.clone(), ladder_state.get())));
+            Ok(tables)
+        })?
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let tables: Tables = {
+        let _ = (input, ladder_state);
+        build()?
+    };
+    if let Some((powered, coasting)) = tables {
+        vehicle.aero_powered_cd = powered;
+        vehicle.aero_coasting_cd = coasting;
+    }
+    Ok(())
 }
 
 /// R44 evidence seam (non-product): the two tables this command would fly for
@@ -297,12 +347,7 @@ pub fn simulate_flight_with_history(
     // manifest and the flight cannot disagree.
     let physics = astraea_core::six_dof::flight_physics_inputs(&core_options)?;
     let drag = models::resolve_flight_drag(&vehicle, &options, &physics)?;
-    if let Some((powered, coasting)) =
-        calibrated_tables(&drag, &flight_vehicle, &core_motor, &core_options)?
-    {
-        flight_vehicle.aero_powered_cd = powered;
-        flight_vehicle.aero_coasting_cd = coasting;
-    }
+    apply_tables((&vehicle, &motor, &options), &drag, &mut flight_vehicle, &core_motor, &core_options)?;
     let result = astraea_core::six_dof::simulate_flight(&flight_vehicle, &core_motor, &core_options)?;
     let mut dto = models::to_flight_dto(&result);
     // R42: same resolved inputs the flight used, so the manifest cannot drift.
@@ -350,12 +395,7 @@ pub fn flight_summary(
     let core_options = opts(&options);
     let physics = astraea_core::six_dof::flight_physics_inputs(&core_options)?;
     let drag = models::resolve_flight_drag(&vehicle, &options, &physics)?;
-    if let Some((powered, coasting)) =
-        calibrated_tables(&drag, &flight_vehicle, &core_motor, &core_options)?
-    {
-        flight_vehicle.aero_powered_cd = powered;
-        flight_vehicle.aero_coasting_cd = coasting;
-    }
+    apply_tables((&vehicle, &motor, &options), &drag, &mut flight_vehicle, &core_motor, &core_options)?;
     let result = astraea_core::six_dof::simulate_flight(&flight_vehicle, &core_motor, &core_options)?;
     let mut dto = models::to_flight_dto(&result);
     models::apply_flight_physics(&mut dto, &physics);
@@ -486,7 +526,7 @@ struct EnsembleParts {
     sigmas: PerturbationSigmas,
     vehicle: Vehicle,
     options: astraea_core::six_dof::SixDofOptions,
-    motor: FrontendMotor,
+    motor: MotorSpec,
     version: SamplingVersion,
     /// R44: the resolved axial-drag identity these runs flew (always present).
     axial_drag: String,
@@ -496,7 +536,7 @@ impl EnsembleParts {
     /// Applies one member's perturbations to the shared vehicle and options.
     /// Unperturbed fields (scale 1, offset 0) leave the inputs untouched, so
     /// an ensemble with only the original three sigmas flies exactly as before.
-    fn member(&self, p: &PerturbedParams) -> Result<(std::borrow::Cow<'_, Vehicle>, astraea_core::six_dof::SixDofOptions, astraea_core::six_dof::MotorSpec), String> {
+    fn member(&self, p: &PerturbedParams) -> Result<(std::borrow::Cow<'_, Vehicle>, astraea_core::six_dof::SixDofOptions, Cow<'_, MotorSpec>), String> {
         let mut o = self.options.clone();
         // A layered profile carries its own directions: the wind-direction
         // draw rotates every layer by the same offset from the nominal.
@@ -599,12 +639,7 @@ fn ensemble_parts(
     // because `EnsembleParts` shares one prepared vehicle; the manifest says so.
     let physics = astraea_core::six_dof::flight_physics_inputs(&core_options)?;
     let drag = models::resolve_flight_drag(vehicle, options, &physics)?;
-    if let Some((powered, coasting)) =
-        calibrated_tables(&drag, &flight_vehicle, &expanded_motor, &core_options)?
-    {
-        flight_vehicle.aero_powered_cd = powered;
-        flight_vehicle.aero_coasting_cd = coasting;
-    }
+    apply_tables((vehicle, motor, options), &drag, &mut flight_vehicle, &expanded_motor, &core_options)?;
     Ok(EnsembleParts {
         base: PerturbedParams {
             wind_azimuth_deg: options.wind_azimuth_deg,
@@ -624,7 +659,7 @@ fn ensemble_parts(
         },
         vehicle: flight_vehicle,
         options: core_options,
-        motor: motor.clone(),
+        motor: expanded_motor,
         version: astraea_core::monte_carlo::parse_sampling_version(version)?,
         axial_drag: drag.manifest_text(models::FlightDragScope::Ensemble),
     })
