@@ -148,8 +148,13 @@ describe('engine boundary', () => {
     expect(poolSize(64)).toBe(16);
     expect(poolSize(24)).toBe(12);
     expect(poolSize(16)).toBe(8);
-    expect(poolSize(4)).toBe(3);
+    expect(poolSize(5)).toBe(4);
+    expect(poolSize(4)).toBe(4);
+    expect(poolSize(3)).toBe(3);
     expect(poolSize(2)).toBe(2);
+    expect(poolSize(1)).toBe(2);
+    expect(poolSize(0)).toBe(3);
+    expect(poolSize(NaN)).toBe(3);
     expect(poolSize(undefined)).toBe(3);
   });
 });

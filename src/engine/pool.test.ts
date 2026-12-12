@@ -52,16 +52,16 @@ describe('engine pool', () => {
     await expect(Promise.all(results)).resolves.toEqual(['a', 'b', 'c']);
   });
 
-  it('keeps one worker for interactive calls while batch work saturates the rest', async () => {
-    const pool = makePool(3);
+  it.each([3, 4])('reserves one interactive slot in a saturated pool of %i', async (size) => {
+    const pool = makePool(size);
     const batch = Array.from({ length: 6 }, (_, i) => pool.call('run_ensemble_chunk', { i }, { lane: 'batch' }));
     await flush();
     const busy = () => FakeWorker.all.filter((w) => w.calls.length > 0).length;
-    expect(busy()).toBe(2);
+    expect(busy()).toBe(size - 1);
     const live = pool.call('stability', {}, { lane: 'interactive' });
     await flush();
-    expect(FakeWorker.all).toHaveLength(3);
-    FakeWorker.all[2].reply('live');
+    expect(FakeWorker.all).toHaveLength(size);
+    FakeWorker.all[size - 1].reply('live');
     await expect(live).resolves.toBe('live');
     for (let i = 0; i < 6; i += 1) {
       const worker = FakeWorker.all.find((w) => w.calls.length > 0)!;

@@ -45,12 +45,15 @@ export function engineBackend(): { kind: 'test-engine' | 'wasm-worker' | 'unavai
   return { kind, poolStarted: pool !== null };
 }
 
-/** Reserve a core for the UI. Above 16 logical cores scale conservatively,
- * allowing at most 16 lazy WASM instances on a workstation. */
+/** EnginePool already keeps one slot out of batch work. On small machines
+ * that leaves one logical core free during batches without a second reserve.
+ * Keep the conservative fallback when the browser hides the core count. */
 export function poolSize(cores: number | undefined): number {
-  const n = Number.isFinite(cores) && cores ? cores : 4;
+  if (cores === undefined || !Number.isFinite(cores) || cores < 1) return 3;
+  const n = Math.floor(cores);
+  if (n <= 4) return Math.max(2, n);
   const limit = Math.min(16, Math.max(8, Math.floor(n / 2)));
-  return Math.min(limit, Math.max(2, Math.floor(n) - 1));
+  return Math.min(limit, n - 1);
 }
 
 function runtimePoolSize(): number {
