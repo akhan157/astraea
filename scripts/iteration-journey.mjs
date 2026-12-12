@@ -128,6 +128,10 @@ export async function iterationJourney(browser, origin) {
       await upload(archive);
       await review.getByText('Replace project').click();
       await expect(vehicle).toHaveValue('Unfinished review');
+      await clean.getByLabel('Library project name').fill('Archive copy');
+      await clean.locator('[data-project="library-save"]').click();
+      await clean.getByTitle('Open Archive copy (Unfinished review)').click();
+      await expect(clean.getByText(/Opened “Archive copy” from browser library/).first()).toBeVisible();
       await clean.keyboard.press('Escape');
       await clean.getByRole('tab', { name: /^Revisions/ }).click();
       await expect(clean.getByRole('article', { name: 'Decision memo' })).toContainText('Review B');
