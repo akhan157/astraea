@@ -20,6 +20,8 @@ import type { StorageLike } from '../formats/projectStorage';
 /** Dedicated IndexedDB database name (isolated from the `astraea` v1 DB). */
 export const PROJECT_LIBRARY_DB_NAME = 'astraea.library.v1';
 const PROJECT_LIBRARY_STORE = 'slots';
+// Library instances in one tab share the same localStorage and Web Lock.
+const localWriters = new Map<string, Promise<void>>();
 /** localStorage fallback key when IndexedDB is unavailable. */
 export const PROJECT_LIBRARY_FALLBACK_KEY = 'astraea.project-library.v1';
 /** Maximum number of named projects stored in the browser library. */
@@ -495,7 +497,8 @@ export function createProjectLibrary(options?: ProjectLibraryOptions): ProjectLi
     const locks = globalThis.navigator?.locks;
     if (!writing || !locks || fallback.persistence === 'memory') return run(fallback);
     const key = 'astraea-library:' + (options?.storageKey ?? PROJECT_LIBRARY_FALLBACK_KEY);
-    return locks.request(key, { ifAvailable: true }, async lock => {
+    const previous = localWriters.get(key) ?? Promise.resolve();
+    const write = previous.then(() => locks.request(key, { ifAvailable: true }, async lock => {
       if (!lock) {
         const busy = new Error('The browser library is busy in another tab. Reopen the library and try again.');
         busy.name = 'LibraryBusyError';
@@ -505,6 +508,12 @@ export function createProjectLibrary(options?: ProjectLibraryOptions): ProjectLi
       // Let the browser publish the storage change before releasing the lock.
       await new Promise(resolve => setTimeout(resolve, 0));
       return result;
+    }));
+    // A failed save must not prevent the next caller from taking the lock.
+    const settled = write.then(() => {}, () => {});
+    localWriters.set(key, settled);
+    return write.finally(() => {
+      if (localWriters.get(key) === settled) localWriters.delete(key);
     });
   }
 

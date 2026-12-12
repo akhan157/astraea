@@ -37,6 +37,14 @@ try {
     assert.deepEqual((await save(rows[0])).sort(), ['conflict', 'saved']);
     console.log(index ? 'localStorage' : 'IndexedDB', 'passed concurrent create and update');
   }
+  const ids = await pages[0].evaluate(async () => {
+    const { createProjectLibrary } = await import('/src/state/projectLibrary.ts');
+    const other = createProjectLibrary({ indexedDB: null });
+    const saves = await Promise.all([window.backends[1], other].map(library =>
+      library.saveProjectSlot('Same tab', window.doc)));
+    return saves.map(save => save.id);
+  });
+  assert.equal(ids[0], ids[1], 'Same-tab saves should serialize into one slot');
   const key = await pages[0].evaluate(async () => {
     const { useRevisionStore } = await import('/src/state/revisionStore.ts');
     const { readHistoryBackup } = await import('/src/state/revisionBackup.ts');
