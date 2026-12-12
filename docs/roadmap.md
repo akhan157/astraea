@@ -66,7 +66,21 @@ Use the start screen or Project menu to search the browser library by project or
 
 Before release, run the [beginner study](reviews/integrated-draft/beginner-study.md) and check desktop packages. Browser walkthroughs cover navigation and save behavior but cannot measure what first-time users understand.
 
-### Available for review
+### 1.2 · Project history and iteration
+
+The goal is to let a teammate reopen a project, trace a decision back to the evidence available at the time and compare revisions without losing the original record. These are acceptance criteria for the development branch.
+
+| Workstream | Acceptance check |
+| --- | --- |
+| Project timeline | Find a checkpoint, a saved case and a linked log by name or variant. Navigate to the selected record without replacing the active design. |
+| Experiment notes | Record what changed and why. Reopen the note with its project and identify missing references. |
+| Portable archive | Move a project with its variants, checkpoints, notes and linked evidence into a clean browser profile. Reject a damaged archive without changing existing work. |
+| Comparison reports | Export a readable comparison with the same inputs, check changes, provenance and stale or missing result warnings shown on screen. |
+| Integrated review | Exercise the full workflow across workspace modes and browsers, including keyboard access, older projects, failed imports and unsaved edits. |
+
+Keep raw logs and location data private unless sharing is intentional. A complete archive can contain sensitive material in older revisions as well as the current project.
+
+### Existing tools
 
 - Open **Design → Revisions** to save a checkpoint, branch a variant and compare inputs, recorded results and checks. Older checkpoints may lack check details.
 - In **Verify → Flight history** in the flight overlay, link an imported log to a revision and a completed prediction. Save the project to retain the comparison. The evidence ledger can contain raw GPS data. Review it before sharing.
@@ -76,9 +90,9 @@ Before release, run the [beginner study](reviews/integrated-draft/beginner-study
 
 | Status | Work | How to verify progress |
 | --- | --- | --- |
-| Next | **Named design variants** | Branch from a checkpoint and reopen both versions with their inputs and results intact. |
-| Next | **Side-by-side revision comparisons** | Show changed inputs beside changes in apogee, stability, descent and rule checks. Flag results that need a fresh run. |
-| Next | **Flight history by revision** | Link each log to the design that flew and preserve its original prediction after later edits. |
+| Merged | **Named design variants** | Branch from a checkpoint and reopen both versions with their inputs and results intact. |
+| Merged | **Side-by-side revision comparisons** | Show changed inputs beside changes in apogee, stability, descent and rule checks. Flag results that need a fresh run. |
+| Merged | **Flight history by revision** | Link each log to the design that flew and preserve its original prediction after later edits. |
 | Planned | **Sensitivity analysis** | Rank the inputs that most affect a selected result and show the range tested for each input. |
 | Research | **Multi-variable optimization** | Compare feasible designs with a saved baseline and explain which constraints rule out other options. |
 
@@ -106,7 +120,7 @@ Before release, run the [beginner study](reviews/integrated-draft/beginner-study
 
 | Status | Work | How to verify progress |
 | --- | --- | --- |
-| Next | **Prediction vs. flight summaries** | Extend the existing overlay with a phase-by-phase summary of errors and gaps in the log. |
+| Merged | **Prediction vs. flight summaries** | Extend the existing overlay with a phase-by-phase summary of errors and gaps in the log. |
 | Planned | **Automated design feedback** | Preview how a suggested change affects every check. Keep the original variant and make the change undoable. |
 | Planned | **Prediction interval refinement** | Report how often held-out flights fall inside the interval by flight type, alongside sample size, bias and interval width. |
 | Research | **Multi-flight calibration** | Compare single-flight and pooled calibration on an unseen flight of the same airframe. |
