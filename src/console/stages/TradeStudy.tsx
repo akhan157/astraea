@@ -29,7 +29,10 @@ import type { MotorSpec } from '../../propulsion/motorDatabase';
 import type { SixDofOptions } from '../../sim/sixDofSimulator';
 import type { Units } from '../../state/session';
 
-const ENGINE: TradeEngine = { preview: (v, m, o) => previewFlight(v, m, o), stability: (v) => stabilityOfVehicle(v) };
+const BATCH: TradeEngine = {
+  preview: (v, m, o) => previewFlight(v, m, o, undefined, 'batch'),
+  stability: v => stabilityOfVehicle(v, undefined, 'batch'),
+};
 const n1 = (v: number, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '—');
 
 const PARAM_KIND: Record<SweepParam, Kind> = {
@@ -159,7 +162,7 @@ function SweepCard() {
         <label className="flex w-20 flex-col gap-0.5">To ({pUnit})
           <input aria-label="Sweep to" type="number" step="any" value={fmtNum(fromSI(hi, pKind, units), 3)} onChange={(e) => { if (Number.isFinite(e.target.valueAsNumber)) setTS({ hi: toSI(e.target.valueAsNumber, pKind, units) }); }} className="rounded p-1" style={{ background: C.sunken, border: `1px solid ${C.lineStrong}`, color: C.fg }} />
         </label>
-        <Button small disabled={busy || !motor || !s.native} onClick={() => void run(async () => setTS({ points: await sweep(ENGINE, vehicle, motor!, options, param, linspace(lo, hi, 7), project.finShearModulusPa, ballastTarget) }))}>Sweep 7 points</Button>
+        <Button small disabled={busy || !motor || !s.native} onClick={() => void run(async () => setTS({ points: await sweep(BATCH, vehicle, motor!, options, param, linspace(lo, hi, 7), project.finShearModulusPa, ballastTarget) }))}>Sweep 7 points</Button>
       </div>
       <p style={{ color: C.dim }}>Current value: {show(current, pKind, units).text} {pUnit}.</p>
       {points && <SweepChart points={points} param={param} units={units} />}
@@ -198,7 +201,7 @@ function SweepCard() {
           <label className="flex w-28 flex-col gap-0.5">Target apogee ({distUnit})
             <input aria-label="Target apogee" type="number" value={fmtNum(fromSI(targetM, 'dist', units), 0)} onChange={(e) => { if (Number.isFinite(e.target.valueAsNumber)) setTS({ targetApogeeM: toSI(e.target.valueAsNumber, 'dist', units) }); }} className="rounded p-1" style={{ background: C.sunken, border: `1px solid ${C.lineStrong}`, color: C.fg }} />
           </label>
-          <Button small primary disabled={busy || !motor || !s.native || !Number.isFinite(targetM)} onClick={() => void run(async () => setTS({ solved: await solveForApogee(ENGINE, vehicle, motor!, options, param, targetM, lo, hi, 1, 30, project.finShearModulusPa, ballastTarget) }))}>Solve {SWEEP_LABELS[param].label.toLowerCase()} for target</Button>
+          <Button small primary disabled={busy || !motor || !s.native || !Number.isFinite(targetM)} onClick={() => void run(async () => setTS({ solved: await solveForApogee(BATCH, vehicle, motor!, options, param, targetM, lo, hi, 1, 30, project.finShearModulusPa, ballastTarget) }))}>Solve {SWEEP_LABELS[param].label.toLowerCase()} for target</Button>
         </div>
       )}
       {solved && (
@@ -303,7 +306,7 @@ function MotorFinderCard() {
         <label className="flex w-24 flex-col gap-0.5">Margin ≥ cal
           <input aria-label="Finder margin" type="number" step="0.1" value={margin} onChange={(e) => setMargin(e.target.valueAsNumber)} className="rounded p-1" style={{ background: C.sunken, border: `1px solid ${C.lineStrong}`, color: C.fg }} />
         </label>
-        <Button small primary disabled={busy || !s.native} onClick={() => { setBusy(true); void rankMotors(ENGINE, vehicle, options, motors, { apogeeM: targetM, railExitMinMps: railMps, marginMinCal: margin }, project.finShearModulusPa).then((r) => setTS({ motorRows: r })).finally(() => setBusy(false)); }}>Rank motors</Button>
+        <Button small primary disabled={busy || !s.native} onClick={() => { setBusy(true); void rankMotors(BATCH, vehicle, options, motors, { apogeeM: targetM, railExitMinMps: railMps, marginMinCal: margin }, project.finShearModulusPa).then((r) => setTS({ motorRows: r })).finally(() => setBusy(false)); }}>Rank motors</Button>
       </div>
       {busy && <p role="status" style={{ color: C.muted }}>Flying each motor…</p>}
       {rows && (
@@ -340,7 +343,7 @@ function MotorFinderCard() {
 }
 
 async function variantOf(name: string, vehicle: RocketVehicle, motor: MotorSpec, options: SixDofOptions, shearPa?: number): Promise<TradeVariant> {
-  const [flight, stability] = await Promise.all([simulateFlight(vehicle, motor, options), ENGINE.stability(vehicle)]);
+  const [flight, stability] = await Promise.all([simulateFlight(vehicle, motor, options), stabilityOfVehicle(vehicle)]);
   const metrics = designMetrics(flight, stability, vehicle, motor, shearPa);
   const altitude = flight.telemetry.map((p): [number, number] => [p.time, p.position.z]);
   const velocity = flight.telemetry.map((p): [number, number] => [p.time, Math.hypot(p.velocity.x, p.velocity.y, p.velocity.z)]);

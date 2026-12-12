@@ -215,9 +215,10 @@ export function solveWarnings(metrics: DesignMetrics, ruleset?: Ruleset): string
  * and fin size over a sensible range); otherwise it says which end falls short.
  */
 export async function solveForApogee(engine: TradeEngine, vehicle: RocketVehicle, motor: MotorSpec, options: SixDofOptions, param: SweepParam, targetM: number, lo: number, hi: number, tolM = 1, maxIter = 30, shearPa?: number, ballastTarget: BallastTarget = 'nose'): Promise<SolveResult> {
-  const at = async (x: number) => { const d = applyParam(vehicle, options, param, x, ballastTarget); return evaluateDesign(engine, d.vehicle, motor, d.options, shearPa); };
+  const batch = shareStability(engine, vehicle);
+  const at = async (x: number) => { const d = applyParam(vehicle, options, param, x, ballastTarget); return evaluateDesign(batch, d.vehicle, motor, d.options, shearPa); };
   let a = lo, b = hi;
-  let fa = await at(a), fb = await at(b);
+  let [fa, fb] = await Promise.all([at(a), at(b)]);
   const ga = fa.apogeeM - targetM, gb = fb.apogeeM - targetM;
   if (Math.abs(ga) <= tolM) return { ok: true, value: a, metrics: fa, iterations: 0, message: 'Target met at the lower bound.' };
   if (Math.abs(gb) <= tolM) return { ok: true, value: b, metrics: fb, iterations: 0, message: 'Target met at the upper bound.' };

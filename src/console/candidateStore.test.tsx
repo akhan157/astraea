@@ -22,7 +22,7 @@ beforeEach(() => {
   resetConsoleState();
   useSessionStore.getState().setEnvironmentProfile(null);
   useAnalysisStore.getState().reset();
-  useConsoleJobs.setState({ jobs: { running: false, runError: null, mc: null }, mcAbort: null, candidateAbort: null });
+  useConsoleJobs.setState({ jobs: { running: false, runError: null, mc: null }, mcAbort: null, runAbort: null });
 });
 afterEach(() => { teardown?.(); teardown = null; });
 
@@ -143,12 +143,12 @@ describe('explicit candidate Console journey', () => {
     await rollupStarted;
     const before = useConsoleJobs.getState();
     expect(before.jobs.running).toBe(true);
-    expect(before.candidateAbort).not.toBeNull();
+    expect(before.runAbort).not.toBeNull();
     expect(before.runToken).not.toBeNull();
     useConsoleJobs.getState().runMonteCarlo(3);
     const after = useConsoleJobs.getState();
     expect(after.jobs.running).toBe(true);
-    expect(after.candidateAbort).toBe(before.candidateAbort);
+    expect(after.runAbort).toBe(before.runAbort);
     expect(after.runToken).toBe(before.runToken);
     expect(after.jobs.runError).toContain('unsupported by the selected experimental candidate contract');
     await useConsoleJobs.getState().run();

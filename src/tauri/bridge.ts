@@ -30,7 +30,7 @@ import type { AeroCurveResult } from '../aero/transonicAero';
 import type { VehicleMassRollup } from '../core/mass';
 import { assertVehicleRunOptions, dispatchVehicle, flightRunOptions } from '../application/caseResolver';
 import { flightAdmissionRefusal } from '../application/flightAdmission';
-import { engineInvoke, engineInvokeRecorded, type EngineInvoke, type RecordedEngineResult } from '../engine';
+import { engineInvoke, engineInvokeRecorded, type EngineInvoke, type Lane, type RecordedEngineResult } from '../engine';
 import { parseMomentArmHistory } from '../application/momentArmHistory';
 import { qualifyGeometryStability } from '../aero/geometryCpSupport';
 import type { CandidateInvocation } from '../application/candidate';
@@ -101,6 +101,7 @@ export async function simulateFlightRecorded(
   vehicle: RocketVehicle, motor: MotorSpec, options: SixDofOptions = {},
   reportMomentArmHistory?: boolean,
   aeroModel?: AeroModelSelection,
+  signal?: AbortSignal,
 ): Promise<RecordedEngineResult<SixDofSimulationResult>> {
   if (reportMomentArmHistory !== undefined && typeof reportMomentArmHistory !== 'boolean') {
     throw new Error('simulateFlight: reportMomentArmHistory must be boolean when present');
@@ -114,7 +115,7 @@ export async function simulateFlightRecorded(
     motor: motorDto(motor),
     options: deriveRunOptions('simulateFlight', flown, options),
     ...(reportMomentArmHistory === undefined ? {} : { reportMomentArmHistory }),
-  });
+  }, { signal });
   const hasHistory = Object.hasOwn(recorded.value, 'momentArmHistory');
   if (hasHistory !== (reportMomentArmHistory === true)) {
     throw new Error('simulateFlight: requested momentArmHistory missing or unrequested history returned');
@@ -160,7 +161,7 @@ export async function simulateStagedFlight(
 
 /** The staged flight plus the identity captured by its actual invocation. */
 export async function simulateStagedFlightRecorded(
-  stages: readonly StagedFlightStage[], options: SixDofOptions = {},
+  stages: readonly StagedFlightStage[], options: SixDofOptions = {}, signal?: AbortSignal,
 ): Promise<RecordedEngineResult<SixDofSimulationResult>> {
   if (stages.length === 0) throw new Error('simulateStagedFlight: at least one stage is required');
   const first = dispatchVehicle(stages[0].vehicle, options);
@@ -174,7 +175,7 @@ export async function simulateStagedFlightRecorded(
       ...(st.boosterRecovery === undefined ? {} : { boosterRecovery: st.boosterRecovery }),
     })),
     options: deriveRunOptions('simulateStagedFlight', first, options),
-  });
+  }, { signal });
   return recorded;
 }
 
@@ -201,6 +202,7 @@ export async function previewFlight(
   motor: MotorSpec,
   options: SixDofOptions = {},
   signal?: AbortSignal,
+  lane: Lane = 'interactive',
 ): Promise<SixDofSimulationResult> {
   const flown = dispatchVehicle(vehicle, options);
   return getInvoke()<SixDofSimulationResult>(
@@ -210,7 +212,7 @@ export async function previewFlight(
       motor: motorDto(motor),
       options: deriveRunOptions('previewFlight', flown, options),
     },
-    { lane: 'interactive', signal },
+    { lane, signal },
   );
 }
 
@@ -421,19 +423,22 @@ export async function propellantPerformance(request: PropellantRequest): Promise
 export async function stabilityOf(
   vehicle: RocketVehicle,
   aeroModel?: AeroModelSelection,
+  lane: Lane = 'interactive',
 ): Promise<StabilityAnalysis> {
-  return (await stabilityOfRecorded(vehicle, aeroModel)).value;
+  return (await stabilityOfRecorded(vehicle, aeroModel, lane)).value;
 }
 
 export async function stabilityOfRecorded(
   vehicle: RocketVehicle,
   aeroModel?: AeroModelSelection,
+  lane: Lane = 'interactive',
 ): Promise<RecordedEngineResult<StabilityAnalysis>> {
   const recorded = await engineInvokeRecorded<StabilityAnalysis>(
     'stability',
     aeroModel === undefined
       ? { vehicle: vehicleDto(vehicle) }
       : { vehicle: vehicleDto(vehicle), aeroModel },
+    { lane },
   );
   return { ...recorded, value: qualifyGeometryStability(recorded.value) };
 }

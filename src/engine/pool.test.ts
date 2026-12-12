@@ -148,3 +148,21 @@ describe('engine pool', () => {
     await expect(next).resolves.toBe('ok');
   });
 });
+
+it('serves interactive jobs in FIFO order ahead of waiting batch jobs', async () => {
+  const pool = makePool(1);
+  const calls = [pool.call('start'), pool.call('batch', {}, { lane: 'batch' }), pool.call('first'), pool.call('second')];
+  const worker = FakeWorker.all[0];
+  for (const name of ['start', 'first', 'second', 'batch']) {
+    expect(worker.calls[0].cmd).toBe(name);
+    worker.reply(name);
+  }
+  await expect(Promise.all(calls)).resolves.toEqual(['start', 'batch', 'first', 'second']);
+});
+
+it('settles active and queued jobs on disposal', async () => {
+  const pool = makePool(1);
+  const jobs = [pool.call('active'), pool.call('queued')];
+  pool.dispose();
+  expect((await Promise.allSettled(jobs)).every(r => r.status === 'rejected' && r.reason instanceof CancelledError)).toBe(true);
+});

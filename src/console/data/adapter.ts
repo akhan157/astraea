@@ -41,7 +41,7 @@ import { EVENT_LABEL } from '../../application/flightEvents';
 import { describeDragCalibration, type DragCalibration } from '../../application/dragCalibration';
 import { aeroModelDefect, isUsableAeroModel, type AeroModelSelection } from '../../application/aeroModel';
 import { calibrationEngineStatus, flightModelBindingStatus } from '../../application/calibrationApplicability';
-import { getEngineIdentity } from '../../engine';
+import { getEngineIdentity, type Lane } from '../../engine';
 import { runEnsembleChunkRecorded, simulateFlightRecorded, simulateStagedFlightRecorded, stabilityOf } from '../../tauri/bridge';
 import { flightStagesOf } from '../../application/staging';
 import { compareEngineIdentity, describeEngineIdentity, type EngineIdentity } from '../../engine/identity';
@@ -295,8 +295,8 @@ export function stabilityBreakdown(analysis: StabilityAnalysis, vehicle: RocketV
 }
 
 /** Live stability for a vehicle, over the native `stability` command. */
-export async function stabilityOfVehicle(vehicle: RocketVehicle, aeroModel?: import('../../application/aeroModel').AeroModelSelection): Promise<StabilityBreakdown> {
-  const analysis = await stabilityOf(vehicle, aeroModel);
+export async function stabilityOfVehicle(vehicle: RocketVehicle, aeroModel?: import('../../application/aeroModel').AeroModelSelection, lane: Lane = 'interactive'): Promise<StabilityBreakdown> {
+  const analysis = await stabilityOf(vehicle, aeroModel, lane);
   return stabilityBreakdown(analysis, vehicle);
 }
 
@@ -448,6 +448,7 @@ export async function runFlight(
   calibration?: DragCalibration,
   reportMomentArmHistory?: boolean,
   aeroModel?: AeroModelSelection,
+  signal?: AbortSignal,
 ): Promise<FlightRun> {
   const t0 = performance.now();
   assertScaleMatchesCalibration('runFlight', options, calibration);
@@ -458,8 +459,8 @@ export async function runFlight(
   // A staged vehicle (coverage-10pct R8) flies the staged engine command; the
   // selected motor flies its bottom stage. Result conversion is shared.
   const { value: res, engineIdentity } = flown.staging && flown.staging.stages.length > 1
-    ? await simulateStagedFlightRecorded(flightStagesOf(flown, motor), sixDofOptions(options))
-    : await simulateFlightRecorded(flown, motor, sixDofOptions(options), reportMomentArmHistory, aeroModel);
+    ? await simulateStagedFlightRecorded(flightStagesOf(flown, motor), sixDofOptions(options), signal)
+    : await simulateFlightRecorded(flown, motor, sixDofOptions(options), reportMomentArmHistory, aeroModel, signal);
   const durationMs = performance.now() - t0;
   return toFlightRun(res, flown, motorProvenance, inputKey, rev, durationMs, shearOverridePa, calibration, options, engineIdentity, aeroModel);
 }
