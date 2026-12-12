@@ -1,9 +1,10 @@
+import { WorkspaceDetail } from './WorkspaceDetail';
 /**
  * Searchable Help & Learning Center dialog.
  *
  * Keeps guided-example launch/resume, searchable plain-language glossary,
  * reference-frame explainers, keyboard shortcuts, and the optional
- * Essentials/Advanced interface mode toggle in one accessible place.
+ * workspace detail interface mode toggle in one accessible place.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog } from 'radix-ui';
@@ -36,8 +37,6 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
 
   const tourStatus = useOnboardingStore((s) => s.tourStatus);
   const tourStep = useOnboardingStore((s) => s.tourStep);
-  const interfaceMode = useOnboardingStore((s) => s.interfaceMode);
-  const setInterfaceMode = useOnboardingStore((s) => s.setInterfaceMode);
   const storagePersistent = useOnboardingStore((s) => s.storagePersistent);
 
   const [query, setQuery] = useState('');
@@ -154,39 +153,7 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
                 <SlidersHorizontal size={12} aria-hidden="true" />
                 Controls:
               </span>
-              <div
-                role="group"
-                aria-label="Workspace detail level"
-                className="inline-flex rounded-md p-0.5 text-[11.5px]"
-                style={{ background: C.panel, border: `1px solid ${C.line}` }}
-              >
-                <button
-                  type="button"
-                  aria-pressed={interfaceMode === 'essentials'}
-                  onClick={() => setInterfaceMode('essentials')}
-                  className="rounded px-2 py-0.5 transition-colors"
-                  style={{
-                    background: interfaceMode === 'essentials' ? C.accent : 'transparent',
-                    color: interfaceMode === 'essentials' ? C.accentFg : C.muted,
-                    fontWeight: interfaceMode === 'essentials' ? 600 : 400,
-                  }}
-                >
-                  Essentials
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={interfaceMode === 'advanced'}
-                  onClick={() => setInterfaceMode('advanced')}
-                  className="rounded px-2 py-0.5 transition-colors"
-                  style={{
-                    background: interfaceMode === 'advanced' ? C.accent : 'transparent',
-                    color: interfaceMode === 'advanced' ? C.accentFg : C.muted,
-                    fontWeight: interfaceMode === 'advanced' ? 600 : 400,
-                  }}
-                >
-                  Advanced
-                </button>
-              </div>
+              <WorkspaceDetail />
             </div>
           </div>
 

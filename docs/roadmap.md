@@ -52,6 +52,20 @@ Eight of the nine successful predictions used an earlier engine. **Only B27 was 
 
 **Shipped** features appear in the release history. **Next** marks the first priorities. **Planned** items have a defined outcome and follow those priorities. **Research** items still need evidence that the approach works. These labels describe intent without assigning release dates.
 
+### 1.1 · Learning and workspace navigation
+
+New projects and existing files use the same format in all three views. Choose a view on the start screen, in Help, or from the command palette. Switching views keeps the project and run history intact.
+
+| View | What it shows |
+| --- | --- |
+| Essentials | The default for new users. A tip for the current workspace, contextual help and fewer Design controls. Choose More tools to reveal secondary actions. |
+| Engineering | The full workspace and detailed status bar. Existing Advanced preferences open here. |
+| Research | Engineering plus an expandable run record with the engine identity, result status and recording time when available. Experimental models remain a separate opt-in. |
+
+Use the start screen or Project menu to search the browser library by project or vehicle and sort by name or recent activity. Deleting a saved copy requires confirmation. File downloads remain the portable backup.
+
+Before release, run the [beginner study](reviews/integrated-draft/beginner-study.md) and check desktop packages. Browser walkthroughs cover navigation and save behavior but cannot measure what first-time users understand.
+
 ### Available for review
 
 - Open **Design → Revisions** to save a checkpoint, branch a variant and compare inputs, recorded results and checks. Older checkpoints may lack check details.

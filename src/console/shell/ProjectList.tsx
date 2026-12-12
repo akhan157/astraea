@@ -1,0 +1,59 @@
+import { useState } from 'react';
+import { Trash2 } from 'lucide-react';
+import type { SavedProjectSummary } from '../../state/projectLibrary';
+import { C } from '../kit/theme';
+
+interface Props {
+  projects: SavedProjectSummary[];
+  busy?: boolean;
+  onOpen: (entry: SavedProjectSummary) => void;
+  onDelete: (entry: SavedProjectSummary) => void;
+}
+
+export function ProjectList({ projects, busy, onOpen, onDelete }: Props) {
+  const [query, setQuery] = useState('');
+  const [alphabetical, setAlphabetical] = useState(false);
+  const [pending, setPending] = useState<SavedProjectSummary | null>(null);
+  const needle = query.trim().toLowerCase();
+  const results = projects.filter(p => [p.name, p.vehicleName].some(v => v.toLowerCase().includes(needle)));
+  if (alphabetical) results.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  return (
+    <div data-project-library-list="true" className="mt-1.5 space-y-1 text-xs">
+      <div className="flex items-center gap-1">
+        <input type="search" aria-label="Search saved projects" placeholder="Find a project or vehicle"
+          className="min-w-0 flex-1 rounded px-2 py-2" style={{ background: C.sunken, border: `1px solid ${C.line}` }}
+          value={query} onChange={e => { setQuery(e.target.value); setPending(null); }} />
+        <select aria-label="Sort saved projects" className="rounded px-1 py-2" style={{ background: C.sunken, color: C.fg }}
+          value={alphabetical ? 'name' : 'recent'} onChange={e => setAlphabetical(e.target.value === 'name')}>
+          <option value="recent">Recent</option><option value="name">Name</option>
+        </select>
+      </div>
+      <div className="max-h-[156px] space-y-1 overflow-y-auto thin-scroll">
+        {!results.length && <p role="status" className="p-2">No matches. Try a different project or vehicle name.</p>}
+        {results.map(entry => (
+          <div key={entry.id} className="flex items-center gap-1 rounded px-2 py-1" style={{ border: `1px solid ${C.line}` }}>
+            {pending?.id === entry.id && pending.updatedAt === entry.updatedAt ? (
+              <div role="group" aria-label="Confirm deletion" className="flex flex-wrap items-center gap-2">
+                <span className="break-all">Delete “{entry.name}” from this browser?</span>
+                <button type="button" className="p-2" onClick={() => setPending(null)}>Cancel</button>
+                <button type="button" className="p-2" style={{ color: C.bad }} disabled={busy}
+                  onClick={() => { setPending(null); onDelete(entry); }}>Confirm delete</button>
+              </div>
+            ) : <>
+              <button type="button" disabled={busy} data-project="library-open" data-library-id={entry.id}
+                className="min-w-0 flex-1 text-left" title={`Open ${entry.name} (${entry.vehicleName})`} onClick={() => onOpen(entry)}>
+                <span className="block truncate font-medium">{entry.name}</span>
+                <span className="block truncate text-[11px]" style={{ color: C.muted }}>
+                  {entry.vehicleName !== entry.name ? `${entry.vehicleName} · ` : ''}{entry.componentCount} parts · {new Date(entry.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                </span>
+              </button>
+              <button type="button" disabled={busy} data-project="library-delete" data-library-id={entry.id}
+                aria-label={`Delete ${entry.name} from browser library`} className="shrink-0 rounded p-2.5 hover:bg-[var(--c-hover)]"
+                onClick={() => setPending(entry)}><Trash2 size={14} /></button>
+            </>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

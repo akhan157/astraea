@@ -1,3 +1,4 @@
+import { WorkspaceDetail, modeIds, workspaceModes } from './WorkspaceDetail';
 import { useId, useState, type ReactNode } from 'react';
 import { Popover, Dialog } from 'radix-ui';
 import { Command } from 'cmdk';
@@ -155,13 +156,12 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
   );
 }
 
-/** Visible Help menu in the top bar: Guided example, Learning Center, Start screen, Shortcuts, and Essentials/Advanced disclosure. */
+/** Visible Help menu in the top bar: Guided example, Learning Center, Start screen, Shortcuts, and workspace detail disclosure. */
 export function HelpMenu() {
   const [open, setOpen] = useState(false);
   const tourStatus = useOnboardingStore((st) => st.tourStatus);
   const tourStep = useOnboardingStore((st) => st.tourStep);
   const interfaceMode = useOnboardingStore((st) => st.interfaceMode);
-  const setInterfaceMode = useOnboardingStore((st) => st.setInterfaceMode);
   const canResumeLesson = tourStatus === 'in_progress' || (tourStatus === 'dismissed' && tourStep > 0);
   const menuBtn = 'flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[12.5px] transition-colors hover:bg-[var(--c-hover)]';
 
@@ -193,7 +193,7 @@ export function HelpMenu() {
           sideOffset={8}
           align="end"
           collisionPadding={8}
-          className="ws-pop z-50 w-[280px] max-w-[calc(100vw-16px)] rounded-xl p-1.5 shadow-2xl"
+          className="ws-pop z-50 w-[316px] max-w-[calc(100vw-16px)] rounded-xl p-1.5 shadow-2xl"
           style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}
         >
           <div className="px-2.5 pt-1.5 pb-1 text-[10.5px] font-medium tracking-wide uppercase" style={{ color: C.dim }}>
@@ -259,41 +259,9 @@ export function HelpMenu() {
           <div className="mt-1.5 pt-2 px-2.5 pb-1.5" style={{ borderTop: `1px solid ${C.line}` }}>
             <div className="mb-1.5 flex items-center justify-between text-[11px]" style={{ color: C.muted }}>
               <span>Workspace detail</span>
-              <span className="font-medium" style={{ color: C.fg }}>{interfaceMode === 'essentials' ? 'Essentials' : 'Advanced'}</span>
+              <span className="font-medium" style={{ color: C.fg }}>{workspaceModes[interfaceMode].label}</span>
             </div>
-            <div
-              role="group"
-              aria-label="Workspace detail"
-              className="grid grid-cols-2 gap-1 rounded-md p-0.5 text-[11.5px]"
-              style={{ background: C.sunken, border: `1px solid ${C.line}` }}
-            >
-              <button
-                type="button"
-                aria-pressed={interfaceMode === 'essentials'}
-                onClick={() => setInterfaceMode('essentials')}
-                className="rounded py-1 transition-colors"
-                style={{
-                  background: interfaceMode === 'essentials' ? C.accent : 'transparent',
-                  color: interfaceMode === 'essentials' ? C.accentFg : C.muted,
-                  fontWeight: interfaceMode === 'essentials' ? 600 : 400,
-                }}
-              >
-                Essentials
-              </button>
-              <button
-                type="button"
-                aria-pressed={interfaceMode === 'advanced'}
-                onClick={() => setInterfaceMode('advanced')}
-                className="rounded py-1 transition-colors"
-                style={{
-                  background: interfaceMode === 'advanced' ? C.accent : 'transparent',
-                  color: interfaceMode === 'advanced' ? C.accentFg : C.muted,
-                  fontWeight: interfaceMode === 'advanced' ? 600 : 400,
-                }}
-              >
-                Advanced
-              </button>
-            </div>
+            <WorkspaceDetail />
           </div>
           <Popover.Arrow style={{ fill: C.panel }} />
         </Popover.Content>
@@ -531,7 +499,7 @@ export function StatusBar() {
             onClick={() => useOnboardingStore.getState().setInterfaceMode('advanced')}
             className="hidden h-5 items-center rounded px-1.5 text-[10.5px] hover:bg-[var(--c-hover)] md:inline-flex"
             style={{ border: `1px solid ${C.line}`, color: C.accent }}
-            title="Essentials mode is active — click to switch to Advanced mode"
+            title="Essentials mode is active — click to switch to Engineering mode"
           >
             Essentials
           </button>
@@ -733,9 +701,11 @@ export function Palette({ open, setOpen, openShortcuts }: { open: boolean; setOp
                   <Command.Item className={item} onSelect={() => { s.set({ stage: 'motor' }); close(); }}><Flame size={13} color={C.dim} />Open Motor</Command.Item>
                   <Command.Item className={item} onSelect={() => { close(); openHelpCenter(); }}><BookOpen size={13} color={C.accent} />Help &amp; Learning Center (glossary)</Command.Item>
                   <Command.Item className={item} onSelect={() => { close(); if (canResumeLesson) resumeGuidedExample(); else startGuidedExample(); }}><Target size={13} color={C.accent} />{canResumeLesson ? 'Resume the guided tour / example' : 'Start the guided tour / example'}</Command.Item>
-                  <Command.Item className={item} onSelect={() => { useOnboardingStore.getState().setInterfaceMode(interfaceMode === 'essentials' ? 'advanced' : 'essentials'); close(); }}>
-                    <SlidersHorizontal size={13} color={C.dim} />Switch workspace detail ({interfaceMode === 'essentials' ? 'Essentials → Advanced' : 'Advanced → Essentials'})
-                  </Command.Item>
+                  {modeIds.filter(mode => mode !== interfaceMode).map(mode => (
+                    <Command.Item key={mode} className={item} onSelect={() => { useOnboardingStore.getState().setInterfaceMode(mode); close(); }}>
+                      <SlidersHorizontal size={13} color={C.dim} />Switch workspace detail ({workspaceModes[interfaceMode].label} → {workspaceModes[mode].label})
+                    </Command.Item>
+                  ))}
                   <Command.Item className={item} onSelect={() => { close(); openShortcuts(); }}><Keyboard size={13} color={C.dim} />Keyboard shortcuts<span className="ml-auto"><Kbd>?</Kbd></span></Command.Item>
                   {interfaceMode !== 'essentials' && (
                     <>

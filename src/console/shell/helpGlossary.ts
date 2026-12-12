@@ -45,6 +45,19 @@ export const GLOSSARY_ENTRIES: readonly HelpEntry[] = [
     stageLink: { stage: 'flight', label: 'Open Flight' },
   },
   {
+    id: 'run-provenance',
+    category: 'workflow',
+    title: 'Compare runs in Research mode',
+    summary: 'Run provenance identifies the completed simulation and the engine that produced it.',
+    sections: [
+      sec('Check the inputs', 'Choose Research in Help and expand Run provenance. An outdated result belongs to earlier inputs. Run again before exporting a current report.'),
+      sec('Check the engine', 'Matching SHA-256 values identify identical engine files. Different files may still produce the same result. A missing digest leaves the engine identity unknown.'),
+      sec('Check the evidence', 'A repeatable simulation is still a prediction. Use measured flight logs for comparisons and keep the original files with your project.'),
+    ],
+    keywords: ['research', 'reproduce', 'hash', 'engine', 'sha256', 'provenance'],
+    stageLink: { stage: 'build', label: 'Open Build' },
+  },
+  {
     id: 'result-freshness',
     category: 'workflow',
     title: 'Result freshness: Current, Updating, and Outdated',

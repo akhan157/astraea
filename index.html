@@ -4,9 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Astraea — Design, simulate and verify your rocket</title>
-    <meta name="description" content="Astraea is a free, open-source rocket engineering workstation: parametric supersonic airframes, RANS-calibrated transonic drag, 6-DOF flight simulation up to Mach 6.0, native two-stage staging, Monte Carlo dispersion and flight-log verification." />
+    <meta name="description" content="Design a rocket, simulate its flight and compare predictions with recorded flights. Free and open source, in your browser or on desktop." />
     <meta property="og:title" content="Astraea — Design, simulate and verify your rocket" />
-    <meta property="og:description" content="Free, open-source rocket engineering: parametric airframes, RANS-calibrated drag, Mach 6.0 6-DOF simulation, native two-stage staging, Monte Carlo dispersion and flight-log verification." />
+    <meta property="og:description" content="Design a rocket, simulate its flight and compare predictions with recorded flights. Free and open source, in your browser or on desktop." />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="/landing/hero.webp" />
     <meta name="theme-color" content="#0B0C0E" />
@@ -25,8 +25,8 @@
           <span class="ver-dot" aria-hidden="true"></span>v%APP_VERSION%
         </a>
         <nav class="nav-links" aria-label="Page sections">
-          <a href="#workflow" data-nav="workflow">Pipeline</a>
-          <a href="#physics" data-nav="physics">1.0 Physics</a>
+          <a href="#workflow" data-nav="workflow">Workflow</a>
+          <a href="#physics" data-nav="physics">Physics</a>
           <a href="#features" data-nav="features">Capabilities</a>
           <a href="#honest" data-nav="honest">Validation</a>
           <a href="#roadmap" data-nav="roadmap">Roadmap</a>
@@ -68,36 +68,35 @@
         </div>
 
         <div class="wrap hero-inner">
-          <p class="eyebrow">Free · v%APP_VERSION% · Browser, macOS, Windows and Linux</p>
+          <p class="eyebrow">Free · Open source · v%APP_VERSION% · Browser, macOS, Windows and Linux</p>
           <h1>Design, simulate and verify your rocket in <span class="text-glow">one workstation.</span></h1>
           <p class="lede">
-            Parametric supersonic airframes, RANS-calibrated transonic and boattail drag, quaternion 6-DOF simulation
-            up to Mach&nbsp;6.0, native two-stage staging, Monte Carlo dispersion and flight-log verification — running
-            the same Rust/WebAssembly engine in your browser and on your desktop.
+            Start with a guided example or import your own design. Simulate the flight, compare revisions
+            and see how your predictions match recorded flight data.
           </p>
           <div class="cta-row">
             <a class="btn btn-primary" href="./app/">Open in browser <span aria-hidden="true">→</span></a>
             <a class="btn btn-ghost" href="#download" data-download-label>Download desktop app</a>
-            <a class="btn btn-subtle" href="#physics">What's new in %APP_VERSION% <span aria-hidden="true">↓</span></a>
+            <a class="btn btn-subtle" href="#workflow">Explore the workflow <span aria-hidden="true">↓</span></a>
           </div>
-          <p class="fineprint">No account. Nothing to install to try it. Apache-2.0 licensed.</p>
+          <p class="fineprint">No account needed. Best on a laptop or desktop.</p>
 
           <dl class="hero-telemetry" aria-label="Core engineering capabilities">
             <div class="telem-cell">
-              <dt>Flight envelope</dt>
-              <dd><strong>Mach 0 – 6.0</strong><span>86&nbsp;km 7-layer US76 atmosphere</span></dd>
+              <dt>Model range</dt>
+              <dd><strong>Mach 0 – 6.0</strong><span>US76 atmosphere to 86 km</span></dd>
             </div>
             <div class="telem-cell">
-              <dt>1.0 Aerodynamics</dt>
-              <dd><strong>SU2 8.5.0 RANS</strong><span>−62.7% forebody · −75.6% boattail RMSE</span></dd>
+              <dt>Aerodynamics</dt>
+              <dd><strong>SU2 8.5.0 RANS</strong><span>Calibrated drag model</span></dd>
             </div>
             <div class="telem-cell">
               <dt>Dynamics solver</dt>
-              <dd><strong>6-DOF RK45</strong><span>Quaternion body · root-found events</span></dd>
+              <dd><strong>6-DOF RK45</strong><span>Position and orientation</span></dd>
             </div>
             <div class="telem-cell">
               <dt>Multi-stage</dt>
-              <dd><strong>2-Stage &amp; Canards</strong><span>Tilt lockout · booster trajectory</span></dd>
+              <dd><strong>2-Stage &amp; Canards</strong><span>Separate booster trajectory</span></dd>
             </div>
           </dl>
         </div>
@@ -142,14 +141,14 @@
           <div class="section-head">
             <div>
               <p class="kicker">One connected workstation</p>
-              <h2>Five workspaces, one live engineering model.</h2>
-              <p class="section-lede">Design, Aero, Flight, Verify and Build share a single live model — change a fin, nosecone, or sustainer motor and stability, built-up drag, 6-DOF trajectory, recovery energy and verification gates follow immediately.</p>
+              <h2>Five workspaces share one design.</h2>
+              <p class="section-lede">Explore eight tasks across Design, Aero, Flight, Verify and Build. Select a task to see its tools and an example project.</p>
             </div>
             <a class="btn btn-ghost btn-sm" href="./app/">Launch workstation <span aria-hidden="true">→</span></a>
           </div>
 
           <div class="workbench" data-workbench>
-            <div class="stage-rail" role="tablist" aria-label="Astraea eight-stage engineering pipeline">
+            <div class="stage-rail" role="tablist" aria-label="Eight project tasks">
               <button type="button" class="stage-tab" role="tab" id="tab-mission" aria-selected="false" aria-controls="panel-mission" data-stage-tab="mission">
                 <span class="stage-n">01</span>
                 <span class="stage-meta"><strong>Mission</strong><span>Target altitude, launch site &amp; wind profile</span></span>
@@ -252,7 +251,7 @@
                   <button type="button" class="zoom-chip" data-lightbox-img="./landing/aero.webp" data-lightbox-caption="04 Aero — Live Mach 0–6 CD, CP, Static Margin & RANS-calibrated drag" aria-label="Zoom Aero screenshot">Inspect</button>
                 </div>
                 <div class="stage-viewer-foot">
-                  <p>Inspect per-component Barrowman stability, NACA Report 1307 canard downwash, fin flutter margins, and 61-station drag curves up to Mach 6.0 — switching cleanly between Astraea 1.1 RANS-calibrated and Classic parity.</p>
+                  <p>Inspect per-component Barrowman stability, NACA Report 1307 canard downwash, fin flutter margins, and 61-station drag curves up to Mach 6.0 — switching cleanly between RANS-calibrated and Classic parity.</p>
                   <ul class="stage-specs">
                     <li>Component-decomposed C¹ transonic S-curve &amp; Ackeret boattail drag</li>
                     <li>Toggling drag model marks committed results stale automatically</li>
@@ -341,12 +340,12 @@
         </div>
       </section>
 
-      <!-- ───────── Interactive 1.0 Aerodynamics & Physics Lab ───────── -->
+      <!-- ───────── Interactive Aerodynamics & Physics Lab ───────── -->
       <section id="physics" class="section reveal">
         <div class="wrap">
           <div class="section-head">
             <div>
-              <p class="kicker">Astraea 1.0 Aerodynamics</p>
+              <p class="kicker">Aerodynamics</p>
               <h2>RANS-calibrated transonic and boattail physics.</h2>
               <p class="section-lede">
                 The default drag engine now blends a component-decomposed C¹ transonic S-curve and a juncture-aware
@@ -363,16 +362,16 @@
 
           <div class="drag-lab" data-drag-lab>
             <div class="lab-toolbar">
-              <div class="lab-geom-tabs" role="tablist" aria-label="Benchmark geometry">
-                <button type="button" class="lab-tab is-active" role="tab" aria-selected="true" data-lab-geom="bt8" data-rmse="Matrix A RMSE: 0.0569 → 0.0138 (−75.7%)" data-note="Sharp conical 8° boattail (L/D=10, Re=8×10⁶). Model B cuts boattail wave-drag error 4.1×." data-body="M22 42Q68 25 112 24H194L222 29V55L194 60H112Q68 59 22 42Z">
+              <div class="lab-geom-tabs" role="group" aria-label="Benchmark geometry">
+                <button type="button" class="lab-tab is-active" aria-pressed="true" data-lab-geom="bt8" data-rmse="Matrix A RMSE: 0.0569 → 0.0138 (−75.7%)" data-note="Sharp conical 8° boattail (L/D=10, Re=8×10⁶). Model B cuts boattail wave-drag error 4.1×." data-body="M22 42Q68 25 112 24H194L222 29V55L194 60H112Q68 59 22 42Z">
                   Conical 8° Boattail
                   <span class="lab-delta">−75.7% RMSE</span>
                 </button>
-                <button type="button" class="lab-tab" role="tab" aria-selected="false" data-lab-geom="rma57i09" data-rmse="Matrix A RMSE: 0.0299 → 0.0152 (−49.3% · −62.7% tunnel)" data-note="NACA RM A57I09 curved boattail (D_B/D=0.575). Smooth tangent juncture diffuses sonic peak." data-body="M22 42Q68 25 112 24H174Q204 24 224 32V52Q204 60 174 60H112Q68 59 22 42Z">
+                <button type="button" class="lab-tab" aria-pressed="false" data-lab-geom="rma57i09" data-rmse="Matrix A RMSE: 0.0299 → 0.0152 (−49.3% · −62.7% tunnel)" data-note="NACA RM A57I09 curved boattail (D_B/D=0.575). Smooth tangent juncture diffuses sonic peak." data-body="M22 42Q68 25 112 24H174Q204 24 224 32V52Q204 60 174 60H112Q68 59 22 42Z">
                   NACA RM A57I09 Boattail
                   <span class="lab-delta">−49.3% RMSE</span>
                 </button>
-                <button type="button" class="lab-tab" role="tab" aria-selected="false" data-lab-geom="cone" data-rmse="Matrix A RMSE: 0.0315 → 0.0107 (−66.1%)" data-note="Conical nose (f=3, Δθ=9.46°). Shoulder shift captures early transonic drag rise cleanly." data-body="M30 42L106 24H222V60H106Z">
+                <button type="button" class="lab-tab" aria-pressed="false" data-lab-geom="cone" data-rmse="Matrix A RMSE: 0.0315 → 0.0107 (−66.1%)" data-note="Conical nose (f=3, Δθ=9.46°). Shoulder shift captures early transonic drag rise cleanly." data-body="M30 42L106 24H222V60H106Z">
                   Conical f/D=3 Cylinder
                   <span class="lab-delta">−66.1% RMSE</span>
                 </button>
@@ -446,13 +445,13 @@
                 </div>
               </div>
 
-              <aside class="lab-hud" aria-live="polite">
+              <aside class="lab-hud">
                 <div class="hud-top">
                   <div>
                     <span class="hud-kicker mono">FREESTREAM</span>
                     <div class="hud-mach mono" data-hud-mach>M 1.00</div>
                   </div>
-                  <span class="hud-regime mono" data-hud-regime>Transonic C¹ S-Curve</span>
+                  <span class="hud-regime mono" aria-live="polite" data-hud-regime>Transonic C¹ S-Curve</span>
                 </div>
 
                 <!-- Live geometry + Mach cone visualizer -->
@@ -497,11 +496,11 @@
               </div>
               <h3>Full supersonic nosecone family.</h3>
               <p>Analytical Barrowman CP, wetted area, 3D mesh and CAD export for every profile — click to inspect the exact contour.</p>
-              <div class="nose-tabs" role="tablist" aria-label="Nosecone profile comparison">
-                <button type="button" class="nose-tab is-active" role="tab" aria-selected="true" data-nose-type="vonkarman" data-eq="Haack C = 0 · R(θ) = r·√((θ − ½sin 2θ)/π)" data-note="Min wave drag for L &amp; D · tangent shoulder">Von Kármán</button>
-                <button type="button" class="nose-tab" role="tab" aria-selected="false" data-nose-type="lvhaack" data-eq="Haack C = ⅓ · R(θ) = r·√((θ − ½sin 2θ + ⅓sin³θ)/π)" data-note="Min wave drag for L &amp; internal volume">LV-Haack</button>
-                <button type="button" class="nose-tab" role="tab" aria-selected="false" data-nose-type="secant" data-eq="Secant Ogive (k = 1.6) · ρ = k·ρ_tan" data-note="Lower supersonic wave drag than tangent ogive">Secant Ogive</button>
-                <button type="button" class="nose-tab" role="tab" aria-selected="false" data-nose-type="power" data-eq="Power Law (n = 0.55) · y(x) = R·(x/L)ⁿ" data-note="Tunable bluntness n ∈ [0, 1] · exact cone at n = 1">Power Law</button>
+              <div class="nose-tabs" role="group" aria-label="Nosecone profile comparison">
+                <button type="button" class="nose-tab is-active" aria-pressed="true" data-nose-type="vonkarman" data-eq="Haack C = 0 · R(θ) = r·√((θ − ½sin 2θ)/π)" data-note="Min wave drag for L &amp; D · tangent shoulder">Von Kármán</button>
+                <button type="button" class="nose-tab" aria-pressed="false" data-nose-type="lvhaack" data-eq="Haack C = ⅓ · R(θ) = r·√((θ − ½sin 2θ + ⅓sin³θ)/π)" data-note="Min wave drag for L &amp; internal volume">LV-Haack</button>
+                <button type="button" class="nose-tab" aria-pressed="false" data-nose-type="secant" data-eq="Secant Ogive (k = 1.6) · ρ = k·ρ_tan" data-note="Lower supersonic wave drag than tangent ogive">Secant Ogive</button>
+                <button type="button" class="nose-tab" aria-pressed="false" data-nose-type="power" data-eq="Power Law (n = 0.55) · y(x) = R·(x/L)ⁿ" data-note="Tunable bluntness n ∈ [0, 1] · exact cone at n = 1">Power Law</button>
               </div>
               <div class="nose-preview">
                 <svg viewBox="0 0 280 90" fill="none" aria-hidden="true">
@@ -707,8 +706,8 @@
         <div class="wrap">
           <div class="honest-dossier">
             <div class="honest-intro">
-              <p class="kicker">Built honestly</p>
-              <h2>A design tool, not a flight certificate.</h2>
+              <p class="kicker">Flight evidence</p>
+              <h2>How closely do predictions match flights?</h2>
               <p data-accuracy-notice>
                 <!-- evidence:claim:start (generated; pnpm evidence:sync) --><strong>Astraea 1.0.</strong> Default model: apogee error averaged 5.6% across 20 published rockets (18 of 20 within 10%) with site temperature set and the nozzle exit set where the design has one, 5.9% (16 of 20) with them blank (development data). Blind cohorts B15–B27 (13 vehicles, subset chosen after post-unseal audits): 9 selected composite-motor collegiate/HPR vehicles were within ±10% on audited readings (mean error +2.41% to +2.51% depending on the B20 and B22 reading; 9 of 9 inside the 90% interval), including 6 of 6 at Mach 0.93–1.79 within ±7.6%. Counting the B25 DM3 miss (+27.7% blind, +19.0% after the 1.0 fix), 9 of 10 were within ±10%. B17 and B21 have disputed comparability and B26 (low-power, −17.3%) is out of scope. The original frozen scorers failed B15–B22 and B23–B26 and passed B27; predictions used three engine builds, none the 1.0.0 release binary. Not a prospective pass rate. Shapes it cannot model use legacy drag, which has no blind test on those shapes. Engineering design tool — not flight approval.<!-- evidence:claim:end -->
                 <a class="text-link" href="https://github.com/akhan157/astraea/blob/main/docs/accuracy.md">How accurate is it?</a>

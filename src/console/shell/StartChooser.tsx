@@ -1,3 +1,5 @@
+import { ProjectList } from './ProjectList';
+import { WorkspaceDetail } from './WorkspaceDetail';
 /**
  * The start screen: Recommended guided example / Resume / Browser library /
  * Blank rocket / Examples / Import a file. Opens on a first visit and any time
@@ -5,7 +7,7 @@
  * current design says so and is undoable; when the current design has unsaved
  * edits, the replacement asks first.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { Dialog } from 'radix-ui';
 import {
@@ -18,7 +20,6 @@ import {
   History,
   LayoutTemplate,
   Play,
-  Trash2,
   X,
 } from 'lucide-react';
 import { resumeGuidedExample } from './Onboarding';
@@ -31,6 +32,7 @@ import { importProjectFile, openProjectFromLibrary } from '../../state/projectIo
 import {
   deleteProjectSlot,
   listSavedProjects,
+  projectLibraryPersistence,
   useProjectLibraryVersion,
   type SavedProjectSummary,
 } from '../../state/projectLibrary';
@@ -103,20 +105,30 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
   const tourStatus = useOnboardingStore((st) => st.tourStatus);
   const tourStep = useOnboardingStore((st) => st.tourStep);
   const storagePersistent = useOnboardingStore((st) => st.storagePersistent);
-  const interfaceMode = useOnboardingStore((st) => st.interfaceMode);
-  const setInterfaceMode = useOnboardingStore((st) => st.setInterfaceMode);
 
+  const guidedAction = useRef<HTMLButtonElement>(null);
   const [localConfirm, setConfirming] = useState<PendingReplace | null>(null);
   const confirming = localConfirm ?? pending;
   const [importError, setImportError] = useState<string | null>(null);
+  const [temporary, setTemporary] = useState<boolean | null>(null);
+  const [libraryError, setLibraryError] = useState('');
   const [savedProjects, setSavedProjects] = useState<SavedProjectSummary[]>([]);
 
   useEffect(() => {
     if (!open) return;
     let active = true;
-    void listSavedProjects()
-      .then((list) => { if (active) setSavedProjects(list); })
-      .catch(() => { if (active) setSavedProjects([]); });
+    setLibraryError('');
+    void Promise.all([listSavedProjects(), projectLibraryPersistence()])
+      .then(([list, persistence]) => {
+        if (!active) return;
+        setSavedProjects(list);
+        setTemporary(persistence === 'memory');
+      })
+      .catch(() => {
+        if (!active) return;
+        setSavedProjects([]);
+        setLibraryError('Could not read the browser library. Open a project file or try again from Project.');
+      });
     return () => { active = false; };
   }, [open, libraryVersion]);
 
@@ -177,29 +189,34 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
         <Dialog.Content
+          onOpenAutoFocus={(event) => {
+            if (!guidedAction.current) return;
+            event.preventDefault();
+            guidedAction.current.focus({ preventScroll: true });
+          }}
           className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100vh-32px)] w-[600px] max-w-[calc(100vw-24px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl p-5 shadow-2xl thin-scroll"
           style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}
         >
           <div className="mb-1 flex items-center">
             <Dialog.Title className="text-[16px] font-semibold">Start a rocket</Dialog.Title>
-            <Dialog.Close className="ml-auto rounded p-1 hover:bg-[var(--c-hover)]" aria-label="Close">
+            <Dialog.Close className="ml-auto rounded p-2 hover:bg-[var(--c-hover)]" aria-label="Close">
               <X size={14} />
             </Dialog.Close>
           </div>
           <Dialog.Description className="mb-4 text-[12.5px]" style={{ color: C.muted }}>
-            Pick a starting point. Everything is editable, and replacing the current design can be undone.
+            Start with a practice project, open a saved copy or import a file.
           </Dialog.Description>
 
           {confirming ? (
             <div role="alertdialog" aria-label="Replace the current design?" className="space-y-3">
               <p className="text-[13px]">Replace <strong>{s.design.vehicle.name}</strong> with {confirming.label}?</p>
-              <p className="text-[12px]" style={{ color: C.muted }}>
-                Your current design has edits that aren&apos;t saved to a file. You can undo the replacement afterwards (Undo in the top bar).
+              <p className="text-[13px]" style={{ color: C.muted }}>
+                Your current design has edits that aren&apos;t saved to a file. Choose Keep my design to save your work first.
               </p>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  className="rounded-md px-3 py-1.5 text-[12.5px] font-medium"
+                  className="min-h-9 rounded-md px-3 py-1.5 text-[12.5px] font-medium"
                   style={{ background: C.accent, color: C.accentFg }}
                   onClick={() => { confirming.run(); close(); }}
                 >
@@ -207,7 +224,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                 </button>
                 <button
                   type="button"
-                  className="rounded-md px-3 py-1.5 text-[12.5px] hover:bg-[var(--c-hover)]"
+                  className="min-h-9 rounded-md px-3 py-1.5 text-[12.5px] hover:bg-[var(--c-hover)]"
                   style={{ border: `1px solid ${C.line}` }}
                   onClick={() => { if (pending) close(); else setConfirming(null); }}
                 >
@@ -247,7 +264,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-[13.5px] font-semibold" style={{ color: C.fg }}>
-                        {hasResumableLesson ? 'Continue guided example' : 'Try a guided example'}
+                        {hasResumableLesson ? 'Continue guided example' : 'Learn Astraea in six steps'}
                       </span>
                       <span
                         className="rounded-full px-2 py-0.5 text-[10px] font-medium tracking-wide uppercase"
@@ -256,7 +273,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                         Recommended
                       </span>
                     </div>
-                    <p className="mt-1 text-[12px] leading-relaxed" style={{ color: C.muted }}>
+                    <p className="mt-1 text-[13px] leading-relaxed" style={{ color: C.muted }}>
                       Explore a practice project, make one change, and save a copy. Pause or skip any step.
                     </p>
                     <div className="mt-2.5 flex flex-wrap items-center gap-2">
@@ -264,8 +281,9 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                         <>
                           <button
                             type="button"
+                            ref={guidedAction}
                             onClick={resumeGuided}
-                            className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium"
+                            className="inline-flex items-center gap-1.5 min-h-9 rounded-md px-3 py-1.5 text-[13px] font-medium"
                             style={{ background: C.accent, color: C.accentFg }}
                           >
                             <Play size={11} fill="currentColor" aria-hidden="true" />
@@ -274,7 +292,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                           <button
                             type="button"
                             onClick={() => launchGuidedExample(true)}
-                            className="rounded-md px-2.5 py-1.5 text-[12px] hover:bg-[var(--c-hover)]"
+                            className="rounded-md px-2.5 py-1.5 text-[13px] hover:bg-[var(--c-hover)]"
                             style={{ border: `1px solid ${C.lineStrong}`, color: C.fg }}
                           >
                             Start over
@@ -283,8 +301,9 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                       ) : (
                         <button
                           type="button"
+                          ref={guidedAction}
                           onClick={() => launchGuidedExample(tourStatus === 'completed')}
-                          className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium"
+                          className="inline-flex items-center gap-1.5 min-h-9 rounded-md px-3 py-1.5 text-[13px] font-medium"
                           style={{ background: C.accent, color: C.accentFg }}
                         >
                           <Play size={11} fill="currentColor" aria-hidden="true" />
@@ -306,50 +325,28 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                   <History size={16} color={C.accent} className="mt-0.5 shrink-0" aria-hidden="true" />
                   <span>
                     <span className="block text-[13px] font-medium">Resume {s.design.vehicle.name}</span>
-                    <span className="block text-[12px]" style={{ color: C.muted }}>Carry on where you left off.</span>
+                    <span className="block text-[13px]" style={{ color: C.muted }}>Carry on where you left off.</span>
                   </span>
                 </button>
               )}
 
+              {libraryError && <p role="alert" style={{ color: C.bad }}>{libraryError}</p>}
               {savedProjects.length > 0 && (
                 <div className="rounded-md p-3" style={{ border: `1px solid ${C.line}` }} data-start-library="true">
                   <div className="mb-2 flex items-center gap-2.5">
                     <Bookmark size={15} color={C.accent} className="shrink-0" aria-hidden="true" />
                     <span className="text-[13px] font-medium">Browser library</span>
-                    <span className="text-[12px]" style={{ color: C.muted }}>saved in this browser</span>
+                    <span className="text-[13px]" style={{ color: C.muted }}>{temporary ? 'Temporary · download a copy before closing' : 'Saved in this browser'}</span>
                   </div>
-                  <div className="max-h-[156px] space-y-1 overflow-y-auto thin-scroll">
-                    {savedProjects.map((entry) => (
-                      <div key={entry.id} className="flex items-center gap-1.5 rounded px-2 py-1.5 hover:bg-[var(--c-hover)]" style={{ border: `1px solid ${C.line}` }}>
-                        <button
-                          type="button"
-                          className="min-w-0 flex-1 text-left"
-                          onClick={() => {
-                            if (hasUnsavedEdits()) {
-                              setConfirming({ label: `“${entry.name}” from your browser library`, run: () => { void openSavedProject(entry); } });
-                              return;
-                            }
-                            void openSavedProject(entry);
-                          }}
-                        >
-                          <span className="block truncate text-[12.5px] font-medium">{entry.name}</span>
-                          <span className="block truncate text-[11px]" style={{ color: C.dim }}>
-                            {entry.vehicleName !== entry.name ? `${entry.vehicleName} · ` : ''}{entry.componentCount} parts · {new Date(entry.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Delete ${entry.name} from browser library`}
-                          title={`Delete ${entry.name} from browser library`}
-                          onClick={() => void deleteProjectSlot(entry.id)}
-                          className="shrink-0 rounded p-1 hover:bg-[var(--c-hover)]"
-                          style={{ color: C.dim }}
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
+                  <ProjectList projects={savedProjects}
+                    onOpen={entry => {
+                      if (hasUnsavedEdits()) {
+                        setConfirming({ label: `“${entry.name}” from your browser library`, run: () => { void openSavedProject(entry); } });
+                      } else void openSavedProject(entry);
+                    }}
+                    onDelete={entry => {
+                      void deleteProjectSlot(entry.id).catch(() => setLibraryError('Could not delete this project. Try again from Project.'));
+                    }} />
                 </div>
               )}
 
@@ -362,7 +359,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                 <FilePlus2 size={16} color={C.muted} className="mt-0.5 shrink-0" aria-hidden="true" />
                 <span>
                   <span className="block text-[13px] font-medium">Blank rocket</span>
-                  <span className="block text-[12px]" style={{ color: C.muted }}>
+                  <span className="block text-[13px]" style={{ color: C.muted }}>
                     Minimal starter with a nose cone, body tube, fins, and parachute ready to resize.
                   </span>
                 </span>
@@ -372,14 +369,14 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                 <div className="mb-2 flex items-center gap-2.5">
                   <LayoutTemplate size={15} color={C.muted} className="shrink-0" aria-hidden="true" />
                   <span className="text-[13px] font-medium">Use an example</span>
-                  <span className="text-[12px]" style={{ color: C.muted }}>you edit a copy</span>
+                  <span className="text-[13px]" style={{ color: C.muted }}>you edit a copy</span>
                 </div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   {PRESETS.map((p) => (
                     <button
                       type="button"
                       key={p.id}
-                      className="rounded p-2 text-left text-[12px] transition-colors hover:bg-[var(--c-hover)]"
+                      className="rounded p-2 text-left text-[13px] transition-colors hover:bg-[var(--c-hover)]"
                       style={{ border: `1px solid ${C.line}` }}
                       onClick={() => replace(`the ${p.label} example`, () => { consoleActions.loadPreset(p.id); s.set({ stage: 'mission' }); })}
                     >
@@ -400,7 +397,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                 <FolderOpen size={16} color={C.muted} className="mt-0.5 shrink-0" aria-hidden="true" />
                 <span>
                   <span className="block text-[13px] font-medium">Import a file</span>
-                  <span className="block text-[12px]" style={{ color: C.muted }}>OpenRocket (.ork), RockSim (.rkt) or an Astraea project file.</span>
+                  <span className="block text-[13px]" style={{ color: C.muted }}>OpenRocket (.ork), RockSim (.rkt) or an Astraea project file.</span>
                 </span>
                 <input
                   type="file"
@@ -416,48 +413,16 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                 />
               </label>
 
-              {importError && <p role="alert" className="text-[12px]" style={{ color: C.bad }}>{importError}</p>}
+              {importError && <p role="alert" className="text-[13px]" style={{ color: C.bad }}>{importError}</p>}
 
-              {/* Footer: Optional Essentials/Advanced disclosure & Help Center */}
+              {/* Footer: Optional workspace detail disclosure & Help Center */}
               <div
                 className="mt-2 flex flex-wrap items-center justify-between gap-2 pt-3 text-[11.5px]"
                 style={{ borderTop: `1px solid ${C.line}`, color: C.muted }}
               >
-                <div className="flex items-center gap-2">
-                  <span>Workspace detail:</span>
-                  <div
-                    role="group"
-                    aria-label="Workspace detail"
-                    className="inline-flex rounded-md p-0.5 text-[11px]"
-                    style={{ background: C.sunken, border: `1px solid ${C.line}` }}
-                  >
-                    <button
-                      type="button"
-                      aria-pressed={interfaceMode === 'essentials'}
-                      onClick={() => setInterfaceMode('essentials')}
-                      className="rounded px-2 py-0.5"
-                      style={{
-                        background: interfaceMode === 'essentials' ? C.accent : 'transparent',
-                        color: interfaceMode === 'essentials' ? C.accentFg : C.muted,
-                        fontWeight: interfaceMode === 'essentials' ? 600 : 400,
-                      }}
-                    >
-                      Essentials
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={interfaceMode === 'advanced'}
-                      onClick={() => setInterfaceMode('advanced')}
-                      className="rounded px-2 py-0.5"
-                      style={{
-                        background: interfaceMode === 'advanced' ? C.accent : 'transparent',
-                        color: interfaceMode === 'advanced' ? C.accentFg : C.muted,
-                        fontWeight: interfaceMode === 'advanced' ? 600 : 400,
-                      }}
-                    >
-                      Advanced
-                    </button>
-                  </div>
+                <div className="min-w-0">
+                  <span className="sr-only">Workspace detail</span>
+                  <WorkspaceDetail />
                 </div>
                 <button
                   type="button"

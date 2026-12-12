@@ -1,3 +1,4 @@
+import { ProjectList } from './ProjectList';
 /**
  * Project chrome: the TopBar project menu, the editable vehicle name, the
  * inline import disclosure, the browser-preview notice, and the window-wide
@@ -14,7 +15,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Popover } from 'radix-ui';
-import { Upload, FolderOpen, LayoutTemplate, Save, FileDown, FileUp, X, Bug, CheckCircle2, AlertTriangle, Undo2, Bookmark, Trash2, FlaskConical, ChevronDown } from 'lucide-react';
+import { Upload, FolderOpen, LayoutTemplate, Save, FileDown, FileUp, X, Bug, CheckCircle2, AlertTriangle, Undo2, Bookmark, FlaskConical, ChevronDown } from 'lucide-react';
 import { useSessionStore } from '../../state/session';
 import { reportProblemUrl } from '../../lib/links';
 import { isDesktop, openExternal } from '../../desktop/external';
@@ -256,12 +257,6 @@ function fileStateLabel(file: FileStatus): string {
 }
 
 const STATUS_COLOR: Record<ProjectStatus['kind'], string> = { ok: C.ok, info: C.muted, cancelled: C.muted, error: C.bad };
-
-function formatLibraryDate(iso: string): string {
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return '';
-  return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-}
 
 /**
  * Project menu: open or import, the browser's own copy, a multi-project browser
@@ -509,43 +504,9 @@ export function ProjectMenu() {
                 Save named copies (Subscale, Rev A, Rev B) to switch without files.
               </p>
             ) : (
-              <div className="mt-1.5 max-h-[148px] space-y-0.5 overflow-y-auto thin-scroll" data-project-library-list="true">
-                {savedProjects.map((entry) => (
-                  <div
-                    key={entry.id}
-                    className="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-[var(--c-hover)]"
-                    style={{ border: `1px solid ${C.line}` }}
-                  >
-                    <button
-                      type="button"
-                      disabled={libraryBusy}
-                      data-project="library-open"
-                      data-library-id={entry.id}
-                      onClick={() => askReplace(`“${entry.name}” from the browser library`, () => void handleOpenFromLibrary(entry))}
-                      className="min-w-0 flex-1 text-left"
-                      title={`Open ${entry.name} (${entry.vehicleName})`}
-                    >
-                      <span className="block truncate text-[12px] font-medium">{entry.name}</span>
-                      <span className="block truncate text-[10px]" style={{ color: C.dim }}>
-                        {entry.vehicleName !== entry.name ? `${entry.vehicleName} · ` : ''}{entry.componentCount} parts · {formatLibraryDate(entry.updatedAt)}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={libraryBusy}
-                      data-project="library-delete"
-                      data-library-id={entry.id}
-                      aria-label={`Delete ${entry.name} from browser library`}
-                      title={`Delete ${entry.name} from browser library`}
-                      onClick={() => void handleDeleteFromLibrary(entry)}
-                      className="shrink-0 rounded p-1 hover:bg-[var(--c-hover)] disabled:opacity-50"
-                      style={{ color: C.dim }}
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  </div>
-                ))}
-              </div>
+              <ProjectList projects={savedProjects} busy={libraryBusy}
+                onOpen={entry => askReplace(`“${entry.name}” from the browser library`, () => void handleOpenFromLibrary(entry))}
+                onDelete={handleDeleteFromLibrary} />
             )}
           </div>
           <div className="my-1 h-px" style={{ background: C.line }} />
