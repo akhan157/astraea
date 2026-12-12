@@ -1,3 +1,4 @@
+import { ProjectDashboard } from './ProjectDashboard';
 import { ProjectList } from './ProjectList';
 import { WorkspaceDetail } from './WorkspaceDetail';
 /**
@@ -31,6 +32,7 @@ import { OPEN_FILE_ACCEPT } from '../../io/files';
 import { importProjectFile, openProjectFromLibrary } from '../../state/projectIo';
 import {
   deleteProjectSlot,
+  LibraryStorageCorruptError,
   listSavedProjects,
   projectLibraryPersistence,
   useProjectLibraryVersion,
@@ -47,8 +49,9 @@ import {
 export { START_SEEN_KEY };
 
 interface PendingReplace { label: string; run: () => void }
-export const useStartChooser = create<{ open: boolean; pending: PendingReplace | null }>(() => ({ open: false, pending: null }));
-export const openStartChooser = (): void => useStartChooser.setState({ open: true, pending: null });
+export const useStartChooser = create<{ dashboard: boolean; open: boolean; pending: PendingReplace | null }>(() => ({ dashboard: false, open: false, pending: null }));
+export const openStartChooser = (): void => useStartChooser.setState({ dashboard: false, open: true, pending: null });
+export const openProjectDashboard = (): void => useStartChooser.setState({ dashboard: true, open: true, pending: null });
 
 /**
  * Replace the current design (load an example, start blank, …). Runs at once
@@ -99,6 +102,7 @@ const PRESET_PLAIN_HINT: Record<string, string> = {
 
 export function StartChooser({ canResume, onResume }: { canResume: boolean; onResume?: () => void }) {
   const open = useStartChooser((s) => s.open);
+  const dashboard = useStartChooser((s) => s.dashboard);
   const pending = useStartChooser((s) => s.pending);
   const s = useWS();
   const libraryVersion = useProjectLibraryVersion((state) => state.version);
@@ -111,11 +115,17 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
   const confirming = localConfirm ?? pending;
   const [importError, setImportError] = useState<string | null>(null);
   const [temporary, setTemporary] = useState<boolean | null>(null);
+  const [unreadable, setUnreadable] = useState(false);
   const [libraryError, setLibraryError] = useState('');
   const [savedProjects, setSavedProjects] = useState<SavedProjectSummary[]>([]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setTemporary(null);
+      setSavedProjects([]);
+      return;
+    }
+    setUnreadable(false);
     let active = true;
     setLibraryError('');
     void Promise.all([listSavedProjects(), projectLibraryPersistence()])
@@ -124,9 +134,10 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
         setSavedProjects(list);
         setTemporary(persistence === 'memory');
       })
-      .catch(() => {
+      .catch((err) => {
         if (!active) return;
         setSavedProjects([]);
+        setUnreadable(err instanceof LibraryStorageCorruptError);
         setLibraryError('Could not read the browser library. Open a project file or try again from Project.');
       });
     return () => { active = false; };
@@ -136,11 +147,11 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
     useOnboardingStore.getState().dismissWelcome();
     setConfirming(null);
     setImportError(null);
-    useStartChooser.setState({ open: false, pending: null });
+    useStartChooser.setState({ dashboard: false, open: false, pending: null });
   };
 
   const replace = (label: string, run: () => void): void => {
-    if (hasUnsavedEdits()) { setConfirming({ label, run }); return; }
+    if (hasUnsavedEdits()) { setConfirming({ label, run: () => { run(); close(); } }); return; }
     run();
     close();
   };
@@ -181,6 +192,15 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
     }
   };
 
+  const requestOpen = (entry: SavedProjectSummary) => {
+    const run = () => void openSavedProject(entry);
+    if (hasUnsavedEdits()) setConfirming({ label: `“${entry.name}” from your browser library`, run });
+    else run();
+  };
+  const remove = (entry: SavedProjectSummary) => {
+    void deleteProjectSlot(entry.id).catch(() => setLibraryError('Could not delete this project. Try again from Project.'));
+  };
+
   const hasResumableLesson = tourStatus === 'in_progress' || (tourStatus === 'dismissed' && tourStep > 0);
   const tile = 'flex w-full items-start gap-3 rounded-md p-3 text-left transition-colors hover:bg-[var(--c-hover)]';
 
@@ -198,15 +218,16 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
           style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}
         >
           <div className="mb-1 flex items-center">
-            <Dialog.Title className="text-[16px] font-semibold">Start a rocket</Dialog.Title>
+            <Dialog.Title className="text-[16px] font-semibold">{dashboard ? 'Project dashboard' : 'Start a rocket'}</Dialog.Title>
             <Dialog.Close className="ml-auto rounded p-2 hover:bg-[var(--c-hover)]" aria-label="Close">
               <X size={14} />
             </Dialog.Close>
           </div>
           <Dialog.Description className="mb-4 text-[12.5px]" style={{ color: C.muted }}>
-            Start with a practice project, open a saved copy or import a file.
+            {dashboard ? 'Continue your work or open a saved project. Pin favorites to keep them at the top.' : 'Start with a practice project, open a saved copy or import a file.'}
           </Dialog.Description>
 
+          {importError && <p role="alert" className="mb-2 text-[13px]" style={{ color: C.bad }}>{importError}</p>}
           {confirming ? (
             <div role="alertdialog" aria-label="Replace the current design?" className="space-y-3">
               <p className="text-[13px]">Replace <strong>{s.design.vehicle.name}</strong> with {confirming.label}?</p>
@@ -218,7 +239,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                   type="button"
                   className="min-h-9 rounded-md px-3 py-1.5 text-[12.5px] font-medium"
                   style={{ background: C.accent, color: C.accentFg }}
-                  onClick={() => { confirming.run(); close(); }}
+                  onClick={() => { setConfirming(null); confirming.run(); if (pending) close(); }}
                 >
                   Replace
                 </button>
@@ -232,6 +253,10 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                 </button>
               </div>
             </div>
+          ) : dashboard ? (
+            <ProjectDashboard projects={savedProjects} temporary={temporary} libraryError={libraryError}
+              unreadable={unreadable} unsaved={hasUnsavedEdits()} onContinue={() => { onResume?.(); close(); }}
+              onStart={openStartChooser} onOpen={requestOpen} onDelete={remove} />
           ) : (
             <div className="space-y-2">
               {!storagePersistent && (
@@ -330,6 +355,10 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                 </button>
               )}
 
+              <button type="button" className={tile} onClick={openProjectDashboard} style={{ border: `1px solid ${C.line}` }}>
+                <FolderOpen size={16} color={C.accent} aria-hidden="true" />
+                <span className="text-[13px] font-medium">Project dashboard</span>
+              </button>
               {libraryError && <p role="alert" style={{ color: C.bad }}>{libraryError}</p>}
               {savedProjects.length > 0 && (
                 <div className="rounded-md p-3" style={{ border: `1px solid ${C.line}` }} data-start-library="true">
@@ -339,14 +368,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                     <span className="text-[13px]" style={{ color: C.muted }}>{temporary ? 'Temporary · download a copy before closing' : 'Saved in this browser'}</span>
                   </div>
                   <ProjectList projects={savedProjects}
-                    onOpen={entry => {
-                      if (hasUnsavedEdits()) {
-                        setConfirming({ label: `“${entry.name}” from your browser library`, run: () => { void openSavedProject(entry); } });
-                      } else void openSavedProject(entry);
-                    }}
-                    onDelete={entry => {
-                      void deleteProjectSlot(entry.id).catch(() => setLibraryError('Could not delete this project. Try again from Project.'));
-                    }} />
+                    onOpen={requestOpen} onDelete={remove} />
                 </div>
               )}
 
@@ -408,12 +430,15 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                     const file = e.target.files?.[0];
                     e.target.value = '';
                     if (!file) return;
-                    try { await importProjectFile(file); close(); } catch (err) { setImportError(err instanceof Error ? err.message : String(err)); }
+                    const run = async () => {
+                      try { await importProjectFile(file); close(); } catch (err) { setImportError(err instanceof Error ? err.message : String(err)); }
+                    };
+                    if (hasUnsavedEdits() && !/\.(eng|rse)$/i.test(file.name)) {
+                      setConfirming({ label: file.name, run });
+                    } else await run();
                   }}
                 />
               </label>
-
-              {importError && <p role="alert" className="text-[13px]" style={{ color: C.bad }}>{importError}</p>}
 
               {/* Footer: Optional workspace detail disclosure & Help Center */}
               <div

@@ -1,3 +1,4 @@
+import { fileStateLabel } from './projectFileStatus';
 import { ProjectList } from './ProjectList';
 /**
  * Project chrome: the TopBar project menu, the editable vehicle name, the
@@ -21,7 +22,7 @@ import { reportProblemUrl } from '../../lib/links';
 import { isDesktop, openExternal } from '../../desktop/external';
 import { isEngineAvailable } from '../../io/backend';
 import { OPEN_FILE_ACCEPT } from '../../io/files';
-import { useProjectStore, type FileStatus } from '../../state/project';
+import { useProjectStore } from '../../state/project';
 import {
   deleteProjectSlot,
   librarySlotNameKey,
@@ -51,7 +52,7 @@ import {
   type ProjectStatus,
 } from '../../state/projectIo';
 import { consoleActions, useWS } from '../store';
-import { hasUnsavedEdits, openStartChooser, replaceDesign } from './StartChooser';
+import { hasUnsavedEdits, openProjectDashboard, openStartChooser, replaceDesign } from './StartChooser';
 import { C } from '../kit/theme';
 
 /** Desktop bundles for Linux, Windows and macOS are attached to each release. */
@@ -248,14 +249,6 @@ export function VehicleNameField() {
   );
 }
 
-function fileStateLabel(file: FileStatus): string {
-  if (file.kind === 'saved') return `saved (revision ${file.revision})`;
-  if (file.kind === 'dirty-unsaved') return 'changes not saved here yet';
-  if (file.kind === 'saving') return 'saving…';
-  if (file.kind === 'error') return file.message;
-  return 'nothing saved here this session';
-}
-
 const STATUS_COLOR: Record<ProjectStatus['kind'], string> = { ok: C.ok, info: C.muted, cancelled: C.muted, error: C.bad };
 
 /**
@@ -395,6 +388,13 @@ export function ProjectMenu() {
           <div className="px-2 pb-1 pt-1.5 text-[10.5px] uppercase tracking-wide" style={{ color: C.dim }}>
             Open
           </div>
+          <MenuItem
+            icon={<FolderOpen size={13} />}
+            label="Project dashboard"
+            hint="Current project, recovery, pinned and recent projects"
+            hook="dashboard"
+            onClick={() => { setMenuOpen(false); openProjectDashboard(); }}
+          />
           <MenuItem
             icon={<LayoutTemplate size={13} />}
             label="New rocket or example…"
