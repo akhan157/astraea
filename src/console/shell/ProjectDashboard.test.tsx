@@ -1,0 +1,111 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { resetProjectLibrary } from '../../state/projectLibrary';
+import { saveProjectToLibrary } from '../../state/projectIo';
+import { useProjectStore } from '../../state/project';
+import { useRecoveryNote } from '../../state/workingSession';
+import { consoleActions } from '../store';
+import { resetConsoleState } from '../testFixtures';
+import { ProjectMenu } from './ProjectChrome';
+import { openProjectDashboard, openStartChooser, StartChooser, useStartChooser } from './StartChooser';
+
+beforeEach(() => {
+  localStorage.clear();
+  resetProjectLibrary({ indexedDB: null, storage: localStorage });
+  resetConsoleState();
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+});
+
+afterEach(() => {
+  cleanup();
+  useStartChooser.setState({ open: false, dashboard: false, pending: null });
+  useRecoveryNote.setState({ message: null, tone: 'info', preserved: null });
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+it('opens from Project and keeps pins above recent saves across visits and searches', async () => {
+  await saveProjectToLibrary('Alpha');
+  await saveProjectToLibrary('Beta');
+  render(<><ProjectMenu /><StartChooser canResume={false} /></>);
+  fireEvent.click(screen.getByLabelText('Project menu'));
+  fireEvent.click(await screen.findByText('Project dashboard'));
+  fireEvent.click(await screen.findByLabelText('Pin Alpha'));
+  fireEvent.click(screen.getByLabelText('Close'));
+  act(openProjectDashboard);
+  expect(await screen.findByLabelText('Unpin Alpha')).toBeTruthy();
+  expect(screen.getAllByRole('heading').map(h => h.textContent)).toEqual(expect.arrayContaining(['Pinned', 'Recent projects']));
+  expect(document.querySelector('[data-project="library-open"]')?.textContent).toContain('Alpha');
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'beta' } });
+  expect(screen.queryByText('Alpha')).toBeNull();
+  expect(screen.getByText('Beta')).toBeTruthy();
+});
+
+it('distinguishes an empty temporary library and a temporary recovery copy', async () => {
+  resetProjectLibrary({ indexedDB: null, storage: null });
+  useRecoveryNote.setState({
+    message: 'Recovery storage failed', tone: 'error',
+    preserved: { at: null, reason: 'late', restorable: true, durable: false, count: 1 },
+  });
+  render(<StartChooser canResume={false} />);
+  act(openStartChooser);
+  fireEvent.click(screen.getByText('Project dashboard'));
+  expect(await screen.findByText(/Temporary library/)).toBeTruthy();
+  expect(screen.getByText(/No saved projects/)).toBeTruthy();
+  expect(screen.getByText('Recovery storage failed')).toBeTruthy();
+  expect(screen.getByText(/Temporary recovery copy/)).toBeTruthy();
+  expect(screen.getByText('Download kept copy')).toBeTruthy();
+});
+
+it('keeps edits on cancellation and replaces them only after confirmation', async () => {
+  await saveProjectToLibrary('Earlier');
+  const original = useProjectStore.getState().project.vehicle.name;
+  consoleActions.setVehicle({ name: 'Working copy' }, 'Rename');
+  render(<StartChooser canResume={false} />);
+  act(openProjectDashboard);
+  expect(screen.getByText('Unsaved edits')).toBeTruthy();
+  fireEvent.click(await screen.findByText('Earlier'));
+  fireEvent.click(screen.getByText('Keep my design'));
+  expect(useProjectStore.getState().project.vehicle.name).toBe('Working copy');
+  fireEvent.click(screen.getByText('Earlier'));
+  fireEvent.click(screen.getByText('Replace'));
+  await waitFor(() => expect(useProjectStore.getState().project.vehicle.name).toBe(original));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('protects edits when choosing a file from the dashboard start action', async () => {
+  consoleActions.setVehicle({ name: 'Working copy' }, 'Rename');
+  render(<StartChooser canResume={false} />);
+  act(openProjectDashboard);
+  fireEvent.click(await screen.findByText(/New project or import/));
+  fireEvent.change(screen.getByLabelText('Import a rocket file'), { target: { files: [new File([], 'copy.json')] } });
+  expect(screen.getByRole('alertdialog').textContent).toContain('copy.json');
+  fireEvent.click(screen.getByText('Keep my design'));
+  expect(useProjectStore.getState().project.vehicle.name).toBe('Working copy');
+});
+
+it('offers recovery without overwriting unreadable library data', async () => {
+  localStorage.setItem('broken-library', '{');
+  resetProjectLibrary({ indexedDB: null, storage: localStorage, storageKey: 'broken-library' });
+  render(<StartChooser canResume={false} />);
+  act(openProjectDashboard);
+  expect(await screen.findByText('Download unreadable library data')).toBeTruthy();
+  expect(screen.queryByText(/No saved projects/)).toBeNull();
+  expect(localStorage.getItem('broken-library')).toBe('{');
+});
+
+it('keeps pins for the tab and warns when preferences cannot be saved', async () => {
+  await saveProjectToLibrary('Local');
+  render(<StartChooser canResume={false} />);
+  act(openProjectDashboard);
+  const pin = await screen.findByLabelText('Pin Local');
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
+  fireEvent.click(pin);
+  expect(screen.getByText(/Pins are temporary/)).toBeTruthy();
+  fireEvent.click(screen.getByLabelText('Close'));
+  act(openProjectDashboard);
+  vi.restoreAllMocks();
+  fireEvent.click(await screen.findByLabelText('Unpin Local'));
+  expect(screen.queryByText(/Pins are temporary/)).toBeNull();
+});
