@@ -62,6 +62,24 @@ export async function firstVisitJourney(browser, origin) {
     await page.reload();
     await page.getByRole('banner').waitFor();
     assert.equal(await start.count(), 0);
+    // The responsive suite uses a returning Engineering profile. Check the
+    // first-time Essentials controls here before switching to Research.
+    const stages = page.getByRole('navigation', { name: 'Workspaces' });
+    for (const [stage, label] of [
+      ['Aero', 'aero tools'],
+      ['Flight', 'studies'],
+      ['Verify', 'report exports'],
+      ['Build', 'CAD, simulator, motor and flight track exports'],
+    ]) {
+      await stages.getByRole('button', { name: stage, exact: true }).click();
+      const show = page.getByRole('button', { name: 'Show ' + label, exact: true });
+      const hide = page.getByRole('button', { name: 'Hide ' + label, exact: true });
+      await show.click();
+      assert.equal(await hide.getAttribute('aria-expanded'), 'true', stage);
+      await hide.press('Enter');
+      assert.equal(await show.getAttribute('aria-expanded'), 'false', stage);
+    }
+    await stages.getByRole('button', { name: 'Design', exact: true }).click();
     await button(/^Help menu$/).click();
     await button(/^Research$/).click();
     await page.keyboard.press('Escape');

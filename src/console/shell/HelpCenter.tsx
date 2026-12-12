@@ -22,6 +22,8 @@ import {
 } from 'lucide-react';
 import { C } from '../kit/theme';
 import { useWS } from '../store';
+import { LearningLesson, useLessonProgress } from './LearningLesson';
+import { LESSONS } from './learningLessons';
 import { ALL_HELP_ENTRIES, HELP_CATEGORIES, helpEntryById, searchHelpItems, type HelpCategory } from './helpGlossary';
 import { closeHelpCenter, openHelpCenter, TOTAL_GUIDED_STEPS, useHelpCenter, useOnboardingStore } from './onboardingState';
 import { openStartChooser } from './StartChooser';
@@ -61,6 +63,10 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
     [results, activeId],
   );
 
+  const progress = useLessonProgress();
+  const selectedLesson = LESSONS.find(lesson => lesson.id === selectedEntry?.id);
+  const completed = LESSONS.filter(lesson => progress.counts[lesson.id] === lesson.tasks.length).length;
+
   const canResumeLesson = tourStatus === 'in_progress' || (tourStatus === 'dismissed' && tourStep > 0);
 
   return (
@@ -69,7 +75,7 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
         <Dialog.Content
           aria-label="Help & Learning Center"
-          className="ws-pop fixed top-1/2 left-1/2 z-50 flex max-h-[min(86vh,700px)] w-[min(780px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl shadow-2xl"
+          className="ws-pop fixed top-1/2 left-1/2 z-50 flex max-h-[min(86vh,700px)] w-[min(780px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-xl shadow-2xl"
           style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}
         >
           {/* Header */}
@@ -78,7 +84,7 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
             <div className="min-w-0">
               <Dialog.Title className="text-[15px] font-medium">Help &amp; Learning Center</Dialog.Title>
               <Dialog.Description className="text-[12px]" style={{ color: C.muted }}>
-                Guided walkthrough, plain-language glossary, and reference conventions.
+                Guided example, practice lessons, glossary and reference conventions.
               </Dialog.Description>
             </div>
             <Dialog.Close
@@ -202,7 +208,7 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
                       fontWeight: selected ? 500 : 400,
                     }}
                   >
-                    {cat.label}
+                    {cat.label}{cat.id === 'lessons' && ` · ${completed}/${LESSONS.length}`}
                   </button>
                 );
               })}
@@ -210,7 +216,7 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
           </div>
 
           {/* Two-column body (stacks cleanly on narrow screens) */}
-          <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden sm:grid-cols-[240px_1fr]">
+          <div className="grid shrink-0 grid-cols-1 sm:min-h-[220px] sm:flex-1 sm:grid-cols-[240px_1fr] sm:overflow-hidden">
             {/* Topic list */}
             <div
               className="thin-scroll max-h-[190px] overflow-y-auto p-2 sm:max-h-none"
@@ -225,6 +231,7 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
               ) : (
                 results.map((entry) => {
                   const isActive = selectedEntry?.id === entry.id;
+                  const lesson = LESSONS.find(item => item.id === entry.id);
                   return (
                     <button
                       key={entry.id}
@@ -239,6 +246,13 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
                       }}
                     >
                       <span className="block text-[12.5px] font-medium" style={{ color: C.fg }}>{entry.title}</span>
+                      {lesson && (
+                        <span className="block text-[11px]" style={{ color: C.accent }}>
+                          {progress.counts[lesson.id] === lesson.tasks.length
+                            ? 'Completed'
+                            : `Practice · ${progress.counts[lesson.id]}/${lesson.tasks.length} tasks done`}
+                        </span>
+                      )}
                       <span className="mt-0.5 block line-clamp-2 text-[11px]" style={{ color: C.muted }}>{entry.summary}</span>
                     </button>
                   );
@@ -247,7 +261,7 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
             </div>
 
             {/* Topic detail */}
-            <div className="thin-scroll min-h-0 overflow-y-auto p-5">
+            <div key={selectedEntry?.id} className="thin-scroll min-h-0 overflow-y-auto p-5">
               {selectedEntry ? (
                 <article className="space-y-4">
                   <div>
@@ -260,6 +274,16 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
                     <h2 className="mt-1.5 text-[16px] font-semibold" style={{ color: C.fg }}>{selectedEntry.title}</h2>
                     <p className="mt-1.5 text-[13px] leading-relaxed" style={{ color: C.fg }}>{selectedEntry.summary}</p>
                   </div>
+
+                  {selectedLesson && (
+                    <>
+                      {progress.temporary && <p role="status" className="text-xs" style={{ color: C.changed }}>
+                        Lesson progress is temporary because browser storage is unavailable.
+                      </p>}
+                      <LearningLesson lesson={selectedLesson} count={progress.counts[selectedLesson.id]}
+                        onChange={count => progress.update(selectedLesson, count)} />
+                    </>
+                  )}
 
                   {selectedEntry.sections.map((section) => (
                     <section key={section.heading} className="space-y-1.5">

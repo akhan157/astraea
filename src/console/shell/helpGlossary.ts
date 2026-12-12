@@ -6,9 +6,10 @@
  * terms needed by first-time and returning users.
  */
 import { EXPLAINER_TOPICS, type ExplainerSection, type ExplainerTopic } from '../../onboarding/explainers';
+import { LESSONS } from './learningLessons';
 import type { StageId } from '../store';
 
-export type HelpCategory = 'glossary' | 'concepts' | 'workflow';
+export type HelpCategory = 'glossary' | 'concepts' | 'workflow' | 'lessons';
 
 export interface HelpEntry {
   id: string;
@@ -210,10 +211,12 @@ function explainerToHelpEntry(t: ExplainerTopic): HelpEntry {
 export const ALL_HELP_ENTRIES: readonly HelpEntry[] = [
   ...GLOSSARY_ENTRIES,
   ...EXPLAINER_TOPICS.map(explainerToHelpEntry),
+  ...LESSONS,
 ];
 
 export const HELP_CATEGORIES: { id: 'all' | HelpCategory; label: string }[] = [
   { id: 'all', label: 'All topics' },
+  { id: 'lessons', label: 'Lessons' },
   { id: 'workflow', label: 'Workflow' },
   { id: 'glossary', label: 'Glossary' },
   { id: 'concepts', label: 'Frames & units' },
@@ -230,6 +233,7 @@ export function searchHelpItems(query: string, category: 'all' | HelpCategory = 
   if (terms.length === 0) return [...pool];
   return pool.filter((entry) => {
     const haystack = [
+      entry.category,
       entry.title,
       entry.summary,
       ...entry.keywords,

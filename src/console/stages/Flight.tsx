@@ -181,14 +181,14 @@ export function FlightStage() {
             <strong className="font-semibold">Run failed:</strong> {s.runError}
           </div>
         )}
-        <WithDock storageKey="flight" initial={flightDockDefault} main={
+        <WithDock storageKey="flight" secondaryLabel="studies" initial={flightDockDefault} main={
         <EmptyState
           icon={<Activity size={22} />}
           title={s.running ? 'Running the 6-DOF simulation…' : 'No flight yet'}
           body={s.native ? 'Run the simulation to see the events, the result summary and every check.' : 'The flight run needs the Astraea engine, and this browser cannot run it (it needs WebAssembly and Web Workers). There is no substitute engine.'}
           action={<Button primary disabled={!s.native || !runPreflight().runnable || s.running} onClick={() => void s.run()}>Run simulation</Button>}
         />
-        } tabs={[{ id: 'mission', label: 'Mission & Weather', body: <MissionWeather /> }, { id: 'mc', label: 'Monte Carlo', body: <MonteCarlo /> }, { id: 'trade', label: 'Trade study', body: <TradeStudyPanel /> }]} />
+        } tabs={[{ id: 'mission', label: 'Mission & Weather', body: <MissionWeather /> }, { id: 'mc', secondary: !s.mc, label: 'Monte Carlo', body: <MonteCarlo /> }, { id: 'trade', secondary: true, label: 'Trade study', body: <TradeStudyPanel /> }]} />
       </div>
     );
   }
@@ -242,7 +242,7 @@ export function FlightStage() {
           </span>
         </div>
       )}
-      <WithDock storageKey="flight" initial={flightDockDefault}
+      <WithDock storageKey="flight" secondaryLabel="studies" initial={flightDockDefault}
         hideMain={!showPose}
         tabBarRight={
           <button
@@ -267,8 +267,8 @@ export function FlightStage() {
           { id: 'timeline', label: 'Timeline', body: <FlightTimeline run={run} /> },
           { id: 'events', label: 'Events', body: <Events run={run} /> },
           { id: 'mission', label: 'Mission & Weather', body: <MissionWeather /> },
-          { id: 'mc', label: 'Monte Carlo', body: <MonteCarlo /> },
-          { id: 'trade', label: 'Trade study', body: <TradeStudyPanel /> },
+          { id: 'mc', secondary: !s.mc, label: 'Monte Carlo', body: <MonteCarlo /> },
+          { id: 'trade', secondary: true, label: 'Trade study', body: <TradeStudyPanel /> },
           { id: 'summary', label: 'Results', body: <ResultsTable run={run} /> },
         ]} />
     </div>

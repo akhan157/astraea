@@ -15,6 +15,7 @@ import { downloadText, projectFileName } from '../../io/files';
 import { CopilotAdvisories } from './CopilotAdvisories';
 import { GateStatusText } from '../kit/Status';
 import { verdictCountsText } from '../../application/verificationVerdict';
+import { DetailsToggle, useEssentialsDetails } from './Essentials';
 import { StageHeader, Card } from './common';
 import { EvidenceStudio } from '../evidence/EvidenceStudio';
 import { shortcutLabel } from '../../lib/platform';
@@ -112,6 +113,7 @@ export function VerifyStage() {
   const s = useWS();
   const units = useUnits();
   const verification = useVerificationData();
+  const { essentials, detailed, setOpen } = useEssentialsDetails();
   const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
   const sel = s.selectedGate;
   const validationOpen = useSessionStore((state) => state.validationOpen);
@@ -167,6 +169,10 @@ export function VerifyStage() {
     if (kind === 'html') downloadText(`${base}-verification.html`, verificationReportHtml(inputs), 'text/html');
     else downloadText(`${base}-verification.md`, verificationReportMarkdown(inputs), 'text/markdown');
   };
+  const reports = (<>
+    <button type="button" className="ws-ghost inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] whitespace-nowrap" onClick={() => exportReport('html')}><Download size={12} aria-hidden="true" />PDR/FRR report</button>
+    <button type="button" className="ws-ghost inline-flex h-7 items-center rounded-md px-2 text-[11.5px]" onClick={() => exportReport('md')} title="Export the verification summary as Markdown">.md</button>
+  </>);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <StageHeader stage="verify" title="Verify" sub="Competition scorecard"
@@ -175,8 +181,7 @@ export function VerifyStage() {
           <RulesetSummaryPill ruleset={ruleset} checks={qualifiedChecks} />
           <SelectField ariaLabel="Ruleset" width={230} value={workspace.ruleset ?? 'generic'} onChange={(v) => setRuleset(v as RulesetId)}
             options={[...Object.values(RULESETS).map((r) => ({ value: r.id, label: r.label })), { value: 'custom', label: 'Custom' }]} />
-          <button type="button" className="ws-ghost inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] whitespace-nowrap" onClick={() => exportReport('html')}><Download size={12} aria-hidden="true" />PDR/FRR report</button>
-          <button type="button" className="ws-ghost inline-flex h-7 items-center rounded-md px-2 text-[11.5px]" onClick={() => exportReport('md')} title="Export the verification summary as Markdown">.md</button>
+          {!essentials && reports}
         </> : undefined} />
       <div className="thin-scroll min-h-0 flex-1 overflow-auto" style={{ background: C.bg }}>
         <div className="mx-auto max-w-[1240px] space-y-3 p-4">
@@ -201,6 +206,10 @@ export function VerifyStage() {
                 ))}
               </div>
               {!hasRun && <Button primary small onClick={() => { void s.run(); }} disabled={s.running || !s.native}><Play size={11} /> {s.running ? 'Running…' : 'Run simulation'}</Button>}
+              {essentials && <div className="flex flex-wrap items-center gap-2">
+                <DetailsToggle open={detailed} label="report exports" onToggle={() => setOpen(!detailed)} />
+                {detailed && reports}
+              </div>}
               <div data-run-provenance className="flex basis-full flex-wrap items-center gap-x-2.5 gap-y-1 pt-1 text-[11px]" style={{ color: C.dim, borderTop: `1px solid ${C.line}` }}>
                 <span className="pt-2">Transonic / boattail <strong className="font-medium" style={{ color: C.muted }}>{transonicModelLabel(s.design.vehicle)}</strong></span>
                 <span className="pt-2" aria-hidden="true">·</span>

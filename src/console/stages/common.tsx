@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import { Tabs } from 'radix-ui';
+import { DetailsToggle, useEssentialsDetails } from './Essentials';
 import { C } from '../kit/theme';
 import { useFreshness } from '../hooks';
 import { FreshnessBadge } from '../kit/Status';
@@ -44,9 +45,10 @@ export { requestDockTab } from '../../state/session';
  * except the main area's 160 px minimum, for reading a Trade study or a Monte
  * Carlo setup whole. Expand is a view state: it never changes the stored height.
  */
-export function WithDock({ main, tabs, initial = 260, storageKey, hideMain = false, tabBarRight, tabBarLeft, onTabChange }: {
+export function WithDock({ main, tabs, secondaryLabel, initial = 260, storageKey, hideMain = false, tabBarRight, tabBarLeft, onTabChange }: {
   main: ReactNode;
-  tabs: { id: string; label: ReactNode; body: ReactNode }[];
+  tabs: { id: string; label: ReactNode; body: ReactNode; secondary?: boolean }[];
+  secondaryLabel?: string;
   initial?: DockDefault;
   storageKey: string;
   hideMain?: boolean;
@@ -76,7 +78,19 @@ export function WithDock({ main, tabs, initial = 260, storageKey, hideMain = fal
     return () => observer.disconnect();
   }, [initial, stored]);
   const [tab, setTabState] = useState(() => takePendingDockTab(storageKey, tabs.map((t) => t.id)) ?? tabs[0]?.id);
+  // Keep the complete registry for pending navigation and command-palette requests.
+  const { essentials, detailed, setOpen } = useEssentialsDetails();
+  const secondary = tabs.filter((t) => t.secondary);
+  const selectedSecondary = secondary.some((t) => t.id === tab);
+  const showAll = detailed || selectedSecondary;
+  const revealSecondary = useRef(false);
+  const visibleTabs = showAll ? tabs : tabs.filter((t) => !t.secondary);
   const setTab = (id: string) => { setTabState(id); onTabChange?.(id); };
+  const toggleTabs = () => {
+    revealSecondary.current = !showAll;
+    if (selectedSecondary) setTab(tabs[0].id);
+    setOpen(!showAll);
+  };
   useEffect(() => { if (tab !== undefined) onTabChange?.(tab); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const onTabRequest = (event: Event) => {
@@ -92,9 +106,11 @@ export function WithDock({ main, tabs, initial = 260, storageKey, hideMain = fal
   const [expanded, setExpanded] = useState(false);
   const list = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    const active = list.current?.querySelector<HTMLElement>('[role="tab"][data-state="active"]');
+    const selector = revealSecondary.current ? '[data-secondary-tab]' : '[role="tab"][data-state="active"]';
+    revealSecondary.current = false;
+    const active = list.current?.querySelector<HTMLElement>(selector);
     if (active && typeof active.scrollIntoView === 'function') active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [tab]);
+  }, [tab, showAll]);
   const start = useRef<{ y: number; h: number } | null>(null);
   const maxHeight = () => {
     const avail = root.current?.clientHeight;
@@ -168,12 +184,16 @@ export function WithDock({ main, tabs, initial = 260, storageKey, hideMain = fal
         <div className="flex h-9 shrink-0 items-center" style={{ borderBottom: `1px solid ${C.line}` }}>
           {tabBarLeft}
           <Tabs.List ref={list} className="thin-scroll flex h-full min-w-0 flex-1 items-stretch gap-0.5 overflow-x-auto overflow-y-hidden px-2">
-            {tabs.map((t) => (
-              <Tabs.Trigger key={t.id} value={t.id} data-dock-tab={t.id} className="relative shrink-0 rounded-t px-3 text-[12px] whitespace-nowrap transition-colors hover:text-[var(--c-fg)]" style={{ color: tab === t.id ? C.fg : C.dim, fontWeight: tab === t.id ? 500 : 400 }}>
+            {visibleTabs.map((t) => (
+              <Tabs.Trigger key={t.id} value={t.id} data-dock-tab={t.id} data-secondary-tab={t.secondary || undefined} className="relative shrink-0 rounded-t px-3 text-[12px] whitespace-nowrap transition-colors hover:text-[var(--c-fg)]" style={{ color: tab === t.id ? C.fg : C.dim, fontWeight: tab === t.id ? 500 : 400 }}>
                 {t.label}{tab === t.id && <span className="absolute right-2.5 bottom-0 left-2.5 h-[2px] rounded-full" style={{ background: C.accent }} />}
               </Tabs.Trigger>
             ))}
           </Tabs.List>
+          {essentials && secondary.length > 0 && (
+            <DetailsToggle open={showAll} label={secondaryLabel ?? 'more tabs'} onToggle={toggleTabs}
+              hint={secondary.map((t) => t.label).join(' · ')} />
+          )}
           {tabBarRight}
           {!hideMain && (
             <button type="button" onClick={() => setExpanded((v) => !v)} aria-pressed={expanded} aria-label={expanded ? 'Restore panel size' : 'Expand panel'} title={expanded ? 'Restore panel size' : 'Expand panel to the full stage height'}
@@ -182,7 +202,7 @@ export function WithDock({ main, tabs, initial = 260, storageKey, hideMain = fal
             </button>
           )}
         </div>
-        {tabs.map((t) => <Tabs.Content key={t.id} value={t.id} className="min-h-0 flex-1 overflow-auto thin-scroll">{t.body}</Tabs.Content>)}
+        {visibleTabs.map((t) => <Tabs.Content key={t.id} value={t.id} className="min-h-0 flex-1 overflow-auto thin-scroll">{t.body}</Tabs.Content>)}
       </Tabs.Root>
     </div>
   );
