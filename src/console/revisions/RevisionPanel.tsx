@@ -24,6 +24,7 @@ import { verdictCountsText } from '../../application/verificationVerdict';
 import { describeEngineIdentity } from '../../engine/identity';
 import { formatLocalTimestamp } from '../../formats/localTime';
 import { useRevisionRun } from './useRevisionRun';
+import { ExperimentNotes } from './ExperimentNotes';
 import { ComparisonView } from './ComparisonView';
 import { exportableProject, useProjectStore } from '../../state/project';
 import {
@@ -680,6 +681,8 @@ export function RevisionPanel({ onCompareSnapshot }: { onCompareSnapshot?: (revi
           {comparison && <ComparisonView comparison={comparison} />}
         </div>
       )}
+
+      <ExperimentNotes key={projectEpoch} />
 
       {/* Session Edit Checkpoints (existing undo history, promotable to persistent revisions) */}
       <Disclosure summary={`Session edit checkpoints (${history.past.length} undo · ${history.future.length} redo)`}>
