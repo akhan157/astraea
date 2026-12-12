@@ -49,3 +49,5 @@ node scripts/validation-custody.mjs verify plan.json receipt.json observations.j
 Exit code zero returns a JSON summary containing the cohort kind, counts and digests. Compare originalDigest with the archived first score to detect subsequent observation edits. The check binds the log bytes to both the receipt and observations. It does not bind the measured values to the receipt. On failure the command exits nonzero with a diagnostic on stderr and no summary. Never treat a missing summary as a match.
 
 Run the synthetic tests with `node --test scripts/validation-custody.selftest.mjs`. They generate temporary files and require no external evidence.
+
+For a historical receipt, check out the recorded scorer revision in a clean workspace before verifying. Preserve the exact source bytes. New checkouts use LF for the four hashed files. Review the local inventory yourself before running the command because paths can refer to files outside its directory, including through symbolic links.

@@ -101,3 +101,10 @@ for (const [name, mutate] of Object.entries(cases)) {
     assert.doesNotMatch(result.stderr, /private|12345678/);
   });
 }
+
+test('reports unsupported timestamp precision during the seal check', t => {
+  const f = fixture(t);
+  f.plan.sealedAt = '2026-01-01T00:00:00.0001Z';
+  f.receipt.planDigest = seal(f.plan);
+  assert.match(f.verify().stderr, /failed at plan seal/);
+});

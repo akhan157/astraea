@@ -38,9 +38,10 @@ function verify(planPath, receiptPath, observationsPath, filesPath) {
   const plan = read(planPath);
   const receipt = read(receiptPath);
   check(seal(plan) === receipt.planDigest);
+  const sealedAt = time(plan.sealedAt);
   stage = 'custodian declaration';
   check(named(receipt.custodian) && receipt.independent === true);
-  stage = 'scorer identity';
+  stage = 'scorer identity. Check the recorded scorer revision and LF line endings';
   check(receipt.scorer === plan.scorer && receipt.scorerSha256 === scorerDigest());
 
   stage = 'original observations';
@@ -51,7 +52,7 @@ function verify(planPath, receiptPath, observationsPath, filesPath) {
   stage = 'disclosure records';
   const releases = index(receipt.disclosures, eligible);
   const received = time(receipt.receivedAt);
-  check(time(plan.sealedAt) <= received);
+  check(sealedAt <= received);
   for (const { flightId } of eligible) {
     const release = releases.get(flightId);
     const original = originals.get(flightId);
