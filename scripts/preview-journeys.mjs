@@ -131,11 +131,11 @@ export async function previewJourneys(page, origin) {
   assert.equal((await page.goto(origin)).status(), 200);
   await page.getByText('Read the validation record', { exact: true }).click();
   await expect(page.getByText(/The Estes Cosmic Cargo comparison uses estimated fin geometry/)).toBeVisible();
-  assert.equal(await page.locator('.eyebrow').textContent(), `Free · Beta ${appVersion} · Browser, Windows and Linux · macOS pending`, 'Landing version must come from package.json');
-  const landingNotice = page.locator('[data-beta-notice]');
-  assert.match(await landingNotice.innerText(), /^Beta\b[\s\S]*5\.6%[\s\S]*not flight approval/i, 'The landing page labels itself Beta and states its accuracy');
+  assert.equal(await page.locator('.eyebrow').textContent(), `Free · v${appVersion} · Browser, macOS, Windows and Linux`, 'Landing version must come from package.json');
+  const landingNotice = page.locator('[data-accuracy-notice]');
+  assert.match(await landingNotice.innerText(), /^Astraea 1\.0\b[\s\S]*5\.6%[\s\S]*not flight approval/i, 'The landing page states Astraea 1.0 accuracy and scope');
   assert.match(await landingNotice.locator('a').getAttribute('href'), /docs\/accuracy\.md$/);
-  // The desktop beta is a published pre-release: the three OS cards, and nothing else, link to the
+  // The desktop release is published on GitHub: the three OS cards, and nothing else, link to the
   // release that matches package.json, so a version bump cannot leave stale download links.
   const releaseLinks = await page.locator('a[href*="astraea/releases"]').evaluateAll((links) => links.map((link) => [link.dataset.os, link.getAttribute('href')]));
   assert.deepEqual(releaseLinks, ['windows', 'mac', 'linux'].map((os) => [os, `https://github.com/akhan157/astraea/releases/tag/v${appVersion}`]), 'Desktop downloads must point at the published release for this version');
@@ -145,10 +145,7 @@ export async function previewJourneys(page, origin) {
   pass('landing disclosure, accessible validation record, mobile width');
 
   await page.goto(new URL('app/', origin).href);
-  const betaNotice = page.locator('[data-beta-notice]');
-  await expect(betaNotice).toBeVisible();
-  assert.match(await betaNotice.innerText(), /^Beta\b[\s\S]*not flight approval[\s\S]*5\.6–5\.9%[\s\S]*development data/i, 'The app labels itself Beta and states its accuracy');
-  assert.match(await betaNotice.locator('a').getAttribute('href'), /docs\/accuracy\.md$/);
+  assert.equal(await page.locator('[data-beta-notice]').count(), 0, 'Astraea 1.0 removes the beta banner from the workstation');
   const isMac = await page.evaluate(() => /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || ''));
   const runButton = page.getByRole('banner').getByRole('button', { name: /Run simulation/ });
   // The palette trigger keeps an explicit accessible name; its label text is

@@ -150,6 +150,25 @@ function mapOrkFinish(orkFinish: string | undefined): string | undefined {
   return undefined;
 }
 
+/** Nominal OpenRocket surface roughness (µm) for each mapped Astraea finish. */
+const FINISH_ROUGHNESS_UM: Record<string, number> = {
+  'Smooth (Zero Roughness)': 0,
+  'Polished': 2,
+  'Camouflage Paint': 20,
+  'Rough Camouflage Paint': 60,
+  'Galvanized Metal': 150,
+  'Cast Iron (Very Rough)': 500,
+};
+
+function finishForRoughnessUm(um: number): string {
+  if (um <= 0.5) return 'Smooth (Zero Roughness)';
+  if (um <= 6) return 'Polished';
+  if (um <= 35) return 'Camouflage Paint';
+  if (um <= 105) return 'Rough Camouflage Paint';
+  if (um <= 300) return 'Galvanized Metal';
+  return 'Cast Iron (Very Rough)';
+}
+
 /**
  * Maps OpenRocket fin cross section
  */
@@ -598,24 +617,40 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
   const losses = emptyImportLosses();
   let currentStage = -1;
   const stageOf: Record<string, number> = {};
-  let zip: JSZip;
-  try {
-    zip = await JSZip.loadAsync(data);
-  } catch (err) {
-    const raw = (err as Error).message;
-    const friendly = /end of central directory|jszip|corrupted zip/i.test(raw)
-      ? 'Not a valid .ork archive (expected zipped OpenRocket file)'
-      : `Archive extraction failed: ${raw}`;
-    throw new InvalidOrkFileError(friendly);
-  }
+  let xmlText: string;
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+  const isZip = bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b;
+  if (!isZip) {
+    if (bytes.byteLength > MAX_ORK_XML_BYTES) {
+      throw new InvalidOrkFileError(`XML exceeds ${MAX_ORK_XML_BYTES} bytes`);
+    }
+    const decoded = new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/, '');
+    const trimmed = decoded.trimStart();
+    if (/^(<\?xml\b|<openrocket\b|<rocket\b)/i.test(trimmed)) {
+      xmlText = decoded;
+    } else {
+      throw new InvalidOrkFileError('Not a valid .ork archive (expected zipped OpenRocket file)');
+    }
+  } else {
+    let zip: JSZip;
+    try {
+      zip = await JSZip.loadAsync(data);
+    } catch (err) {
+      const raw = (err as Error).message;
+      const friendly = /end of central directory|jszip|corrupted zip/i.test(raw)
+        ? 'Not a valid .ork archive (expected zipped OpenRocket file)'
+        : `Archive extraction failed: ${raw}`;
+      throw new InvalidOrkFileError(friendly);
+    }
 
-  // Find rocket.ork XML entry
-  const xmlEntry = zip.file('rocket.ork') || Object.values(zip.files).find((f) => f.name.endsWith('.ork') || f.name.endsWith('.xml'));
-  if (!xmlEntry) {
-    throw new InvalidOrkFileError('No rocket.ork XML file found inside archive');
-  }
+    // Find rocket.ork XML entry
+    const xmlEntry = zip.file('rocket.ork') || Object.values(zip.files).find((f) => f.name.endsWith('.ork') || f.name.endsWith('.xml'));
+    if (!xmlEntry) {
+      throw new InvalidOrkFileError('No rocket.ork XML file found inside archive');
+    }
 
-  const xmlText = await readBoundedText(xmlEntry, MAX_ORK_XML_BYTES);
+    xmlText = await readBoundedText(xmlEntry, MAX_ORK_XML_BYTES);
+  }
   const named = orkMotorsAndSimulations(xmlText);
   losses.fileMotors.push(...named.motors);
   losses.simulations.push(...named.simulations);
@@ -674,12 +709,13 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
   const rocketMass = rocketNode.overridemass !== undefined ? parseNum(rocketNode.overridemass) : undefined;
   const rocketCg = rocketNode.overridecg !== undefined ? parseNum(rocketNode.overridecg) : undefined;
   const components: RocketComponent[] = [];
-  const finishCounts = new Map<string, number>();
+  const finishAreas = new Map<string, number>();
   let inParallelStage = false;
-  const recordFinish = (sub: Record<string, unknown>): void => {
+  const recordFinish = (sub: Record<string, unknown>, wettedAreaM2 = 0.01): void => {
     if (inParallelStage) return;
     const mapped = mapOrkFinish(typeof sub.finish === 'string' ? sub.finish : undefined);
-    if (mapped) finishCounts.set(mapped, (finishCounts.get(mapped) ?? 0) + 1);
+    const weight = Number.isFinite(wettedAreaM2) && wettedAreaM2 > 0 ? wettedAreaM2 : 0.01;
+    if (mapped) finishAreas.set(mapped, (finishAreas.get(mapped) ?? 0) + weight);
   };
   const parsedChutes: Array<{ chute: ParachuteComponent; deployEvent: string; deployAltitude: number }> = [];
   const pushFinTabMass = (
@@ -805,9 +841,9 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
       let childrenDone = false;
 
       if (key === 'nosecone') {
-        recordFinish(sub);
         const length = parseNum(sub.length, 0.15);
         const aftRadius = nextRadius().aft;
+        recordFinish(sub, Math.PI * aftRadius * Math.hypot(aftRadius, length));
         const thickness = parseNum(sub.thickness, 0.002);
         const mapped = mapNoseconeShape(sub.shape as string, sub.shapeparameter);
 
@@ -842,7 +878,8 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         if (shoulderLen > 0 && shoulderR > 0 && sub.overridemass !== undefined) {
           losses.defaulted.push(`Nose shoulder on “${nose.name}” is counted in the nose's mass override (OpenRocket includes it), so it is not added again.`);
         } else if (shoulderLen > 0 && shoulderR > 0) {
-          const t = parseNum(sub.aftshoulderthickness, thickness);
+          const rawShoulderT = parseNum(sub.aftshoulderthickness, thickness);
+          const t = rawShoulderT > 0 ? rawShoulderT : (thickness > 0 ? thickness : Math.min(0.002, shoulderR * 0.5));
           pendingShoulder = {
             id: `${id}-shoulder`, name: `${nose.name} shoulder`, type: 'internal', part: 'tubecoupler',
             length: shoulderLen, outerDiameter: 2 * shoulderR, innerDiameter: Math.max(0, 2 * (shoulderR - t)),
@@ -853,10 +890,14 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           }
         }
       } else if (key === 'bodytube') {
-        recordFinish(sub);
         const length = parseNum(sub.length, 0.4);
         const radius = nextRadius().aft;
-        const thickness = parseNum(sub.thickness, 0.0015);
+        recordFinish(sub, 2 * Math.PI * radius * length);
+        const rawThick = parseNum(sub.thickness, 0.0015);
+        const thickness = rawThick > 0 ? rawThick : Math.min(0.002, radius * 0.5);
+        if (!(rawThick > 0)) {
+          losses.defaulted.push(`Body tube “${name || 'Body Tube'}” had zero wall thickness; defaulted to ${(thickness * 1000).toFixed(1)} mm (outer diameter preserved).`);
+        }
 
         const tube: BodyTubeComponent = {
           id,
@@ -884,11 +925,11 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         }
         childrenDone = true; // Already traversed children
       } else if (key === 'transition') {
-        recordFinish(sub);
         const length = parseNum(sub.length, 0.05);
         const r = nextRadius();
         const foreRadius = r.fore;
         const aftRadius = r.aft;
+        recordFinish(sub, Math.PI * (foreRadius + aftRadius) * Math.hypot(foreRadius - aftRadius, length));
         const thickness = parseNum(sub.thickness, 0.0015);
         const rawShape = typeof sub.shape === 'string' ? sub.shape.trim().toLowerCase() : '';
         const transitionShape: TransitionShape | undefined =
@@ -926,13 +967,13 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           childrenDone = true;
         }
       } else if (key === 'trapezoidfinset') {
-        recordFinish(sub);
         const finName = name || 'Trapezoidal Fins';
         checkFinCantAndFillets(sub, finName);
         const finCount = Math.max(1, Math.min(24, Math.round(parseNum(sub.fincount, 3))));
         const rootChord = parseNum(sub.rootchord, 0.08);
         const tipChord = parseNum(sub.tipchord, 0.03);
         const span = parseNum(sub.height, 0.06);
+        recordFinish(sub, finCount * (rootChord + tipChord) * span);
         const sweepLength = parseNum(sub.sweeplength, 0.02);
         const thickness = parseNum(sub.thickness, 0.002);
         const crossSection = mapFinCrossSection(sub.crosssection as string);
@@ -961,12 +1002,12 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         components.push(fins); stageOf[fins.id] = Math.max(0, currentStage);
         pushFinTabMass(sub, fins, rootChord);
       } else if (key === 'ellipticalfinset') {
-        recordFinish(sub);
         const finName = name || 'Elliptical Fins';
         checkFinCantAndFillets(sub, finName);
         const finCount = Math.max(1, Math.min(24, Math.round(parseNum(sub.fincount, 3))));
         const rootChord = parseNum(sub.rootchord, 0.08);
         const span = parseNum(sub.height, 0.06);
+        recordFinish(sub, finCount * 0.5 * Math.PI * rootChord * span);
         const thickness = parseNum(sub.thickness, 0.002);
 
         const axialOffset = finSeatOffset(sub, parentBodyTube, rootChord, name);
@@ -986,7 +1027,6 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         components.push(fins); stageOf[fins.id] = Math.max(0, currentStage);
         pushFinTabMass(sub, fins, rootChord);
       } else if (key === 'freeformfinset') {
-        recordFinish(sub);
         const finName = name || 'Freeform Fins';
         checkFinCantAndFillets(sub, finName);
         const points = parseFinPoints(sub.finpoints, name);
@@ -1003,16 +1043,21 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           }
         }
         let rootChord: number;
+        let planformArea: number;
         try {
-          rootChord = analyzeFreeformPlanform(points).rootChord;
+          const analyzed = analyzeFreeformPlanform(points);
+          rootChord = analyzed.rootChord;
+          planformArea = analyzed.area;
         } catch (err) {
           throw new InvalidOrkFileError(`Freeform fin set '${name}' cannot be imported: ${(err as Error).message.replace(/^vehicle geometry: freeform fin /, '')}`);
         }
+        const finCount = Math.max(1, Math.min(24, Math.round(parseNum(sub.fincount, 3))));
+        recordFinish(sub, 2 * finCount * planformArea);
         const fins: FreeformFinSetComponent = {
           id,
           name: finName,
           type: 'freeformfinset',
-          finCount: Math.max(1, Math.min(24, Math.round(parseNum(sub.fincount, 3)))),
+          finCount,
           points,
           thickness: parseNum(sub.thickness, 0.002),
           crossSection: mapFinCrossSection(sub.crosssection as string),
@@ -1528,14 +1573,18 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
   }
 
   let surfaceFinish: string | undefined;
-  if (finishCounts.size > 0) {
-    let bestCount = -1;
-    for (const [finish, count] of finishCounts.entries()) {
-      if (count > bestCount) { bestCount = count; surfaceFinish = finish; }
+  if (finishAreas.size === 1) {
+    surfaceFinish = [...finishAreas.keys()][0];
+  } else if (finishAreas.size > 1) {
+    let totalArea = 0;
+    let weightedRoughness = 0;
+    for (const [finish, area] of finishAreas.entries()) {
+      totalArea += area;
+      weightedRoughness += area * (FINISH_ROUGHNESS_UM[finish] ?? 60);
     }
-    if (finishCounts.size > 1) {
-      losses.defaulted.push(`Mixed OpenRocket surface finishes imported as “${surfaceFinish}” (most common external finish).`);
-    }
+    const meanUm = totalArea > 0 ? weightedRoughness / totalArea : 60;
+    surfaceFinish = finishForRoughnessUm(meanUm);
+    losses.defaulted.push(`Mixed OpenRocket surface finishes imported as “${surfaceFinish}” (wetted-area-weighted roughness ${meanUm.toFixed(0)} µm).`);
   }
 
   return {

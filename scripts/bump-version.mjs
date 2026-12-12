@@ -39,7 +39,8 @@ edit('src-tauri/Cargo.lock', (t) => must(t, /name = "astraea-workstation"\nversi
 edit('README.md', (t) => t
   .replaceAll(/releases\/tag\/v\d+\.\d+\.\d+/g, `releases/tag/v${next}`)
   .replaceAll(/\[v\d+\.\d+\.\d+ release\]/g, `[v${next} release]`)
-  // "0.11 beta" labels and the shields.io badge track major.minor.
+  .replaceAll(/status-v?\d+\.\d+\.\d+-/g, `status-v${next}-`)
+  // "0.11 beta" labels and the shields.io badge track major.minor on 0.x.
   .replaceAll(/\b\d+\.\d+ beta\b/g, `${next.split('.').slice(0, 2).join('.')} beta`)
   .replaceAll(/status-\d+\.\d+%20beta/g, `status-${next.split('.').slice(0, 2).join('.')}%20beta`));
 edit('CHANGELOG.md', (t) => {

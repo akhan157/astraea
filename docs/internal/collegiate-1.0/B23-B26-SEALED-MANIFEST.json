@@ -1,0 +1,171 @@
+{
+  "cohort": "B23-B26",
+  "harvestedAt": "2026-12-11T21:13:11.683Z",
+  "inputsRoot": "/tmp/astraea-b23-b26-inputs",
+  "sealedRoot": "/tmp/astraea-b23-b26-sealed",
+  "publishedEngineUrl": "https://astraea-5e2.pages.dev/assets/astraea_engine-P2IuejSI.wasm",
+  "publishedEngineSha256": "9172986156e716e250fb4d6261e1f7fa24576d5ef5c1b53910546e95b23ebce8",
+  "note": "Raw flight telemetry harvested directly into mode-0400 files without reading or printing any outcome values.",
+  "vehicles": [
+    {
+      "id": "B23-ITBA-Aconcagua",
+      "source": "vnemegabriel/CFD-ITBA-ROCKETRY",
+      "commit": "e49dbd73f63d410135bc34c3ce358f06b0eccd26",
+      "inputs": [
+        {
+          "repo": "vnemegabriel/CFD-ITBA-ROCKETRY",
+          "commit": "e49dbd73f63d410135bc34c3ce358f06b0eccd26",
+          "path": "flightModel/flightData/Aconcagua.ork",
+          "file": "Aconcagua.ork",
+          "bytes": 117794,
+          "sha256": "59cd2dd16b46a03170bb33386066ab22f1cf00aedbf530eeaed385460cb3613e"
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "vnemegabriel/CFD-ITBA-ROCKETRY",
+          "commit": "e49dbd73f63d410135bc34c3ce358f06b0eccd26",
+          "path": "flightModel/flightData/AconcaguaIREC_TeleMega.csv",
+          "file": "AconcaguaIREC_TeleMega.csv",
+          "bytes": 3408676,
+          "sha256": "b4649cfc7ba1ac03abbf0169d6f2eb66ea2d0844059b57c7a3fc6af86af12f14"
+        }
+      ]
+    },
+    {
+      "id": "B24-UTRGV-Itzamina",
+      "source": "Lmx154/RL-RocketPy-Notebook",
+      "commit": "80c9cd6a9cd338ec12d13171cb564b2764493bed",
+      "inputs": [
+        {
+          "repo": "Lmx154/RL-RocketPy-Notebook",
+          "commit": "80c9cd6a9cd338ec12d13171cb564b2764493bed",
+          "path": "data/Lonestar_2026_Itzamina/Lonestar_2026_Itzamina.ork",
+          "file": "Lonestar_2026_Itzamina.ork",
+          "bytes": 6586146,
+          "sha256": "d0e542e9f507ba9fd7fc6f856e953d2b1357045f4684a4109ee9b9f361f11fdc"
+        },
+        {
+          "repo": "Lmx154/RL-RocketPy-Notebook",
+          "commit": "80c9cd6a9cd338ec12d13171cb564b2764493bed",
+          "path": "data/AeroTech_M2500T.eng",
+          "file": "AeroTech_M2500T.eng",
+          "bytes": 9531,
+          "sha256": "9358a4763ed4ee3e415c576ef066f1882dade5dade1e9be91c9fe23a6ef7e4f6"
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "Lmx154/RL-RocketPy-Notebook",
+          "commit": "80c9cd6a9cd338ec12d13171cb564b2764493bed",
+          "path": "data/Lonestar_2026_Itzamina/BlRv_SN2487 LR_03-29-2026_08_47_13.csv",
+          "file": "BlRv_SN2487_LR_03-29-2026_08_47_13.csv",
+          "bytes": 974102,
+          "sha256": "12d8f8ca26d5d891ac44a962c2521030c2b67afdfcb55cde290c71019197510e"
+        },
+        {
+          "repo": "Lmx154/RL-RocketPy-Notebook",
+          "commit": "80c9cd6a9cd338ec12d13171cb564b2764493bed",
+          "path": "data/Lonestar_2026_Itzamina/UTRGV GPS _03-29-2026_08_47_14.csv",
+          "file": "UTRGV_GPS__03-29-2026_08_47_14.csv",
+          "bytes": 55639,
+          "sha256": "69d9577560571071d1d13783360a0a1dd157a934c2933c086735776ed3dff1a2"
+        }
+      ]
+    },
+    {
+      "id": "B25-PSP-DarkMatter2",
+      "source": "PSP-High-Altitude/OpenRocket-Files",
+      "commit": "3deb9c3adf4af5f10e6bd4bddb157806b1c05d9e",
+      "inputs": [
+        {
+          "repo": "PSP-High-Altitude/OpenRocket-Files",
+          "commit": "3deb9c3adf4af5f10e6bd4bddb157806b1c05d9e",
+          "path": "DM2/DarkMatter2.ork",
+          "file": "DarkMatter2.ork",
+          "bytes": 2990,
+          "sha256": "9af032b4e3986d0fc4f3feb41052af99465aeb44e4146f2e4b4273980d191653"
+        },
+        {
+          "repo": "PSP-High-Altitude/OpenRocket-Files",
+          "commit": "3deb9c3adf4af5f10e6bd4bddb157806b1c05d9e",
+          "path": "DM3/DarkMatter3.ork",
+          "file": "DarkMatter3.ork",
+          "bytes": 2907,
+          "sha256": "2b2b220cdce6f1ee668b5efc2594f0a9d7b876c8e955e3062dfe49ee313900dc"
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "PSP-High-Altitude/PSP-HA-Flight-Analysis",
+          "commit": "d78e8e5414e516cb49506f1a624d2b7625085f26",
+          "path": "Real Time State Estimation (MATLAB)/DM2-2023-04-15-serial-8183-flight-0001-via-5324.csv",
+          "file": "DM2-2023-04-15-serial-8183-flight-0001-via-5324.csv",
+          "bytes": 290167,
+          "sha256": "e4f4b5c8a5c756757c47b25432002d48f7918b59abee999fa12b565058d4f282"
+        },
+        {
+          "repo": "PSP-High-Altitude/PSP-HA-Flight-Analysis",
+          "commit": "d78e8e5414e516cb49506f1a624d2b7625085f26",
+          "path": "Real Time State Estimation (MATLAB)/DM3-2023-11-12-serial-8183-flight-0002.csv",
+          "file": "DM3-2023-11-12-serial-8183-flight-0002.csv",
+          "bytes": 1149836,
+          "sha256": "55d119438f3d304cf4ea3f9f40fd11209d209d1f525507eccd670760a3bb2942"
+        }
+      ]
+    },
+    {
+      "id": "B26-GreenEggs",
+      "source": "boulaetans/numericalrocketry",
+      "commit": "136ab67cdce735584cd7a72533d190a8972436e5",
+      "inputs": [
+        {
+          "repo": "boulaetans/numericalrocketry",
+          "commit": "136ab67cdce735584cd7a72533d190a8972436e5",
+          "path": "data/green_eggs_openrocket_design.ork",
+          "file": "green_eggs_openrocket_design.ork",
+          "bytes": 25110,
+          "sha256": "dced9aa022b275fef6e8856f6d0f9263ba01042af8014fdba8fa1b97e7dd1e8d"
+        },
+        {
+          "repo": "boulaetans/numericalrocketry",
+          "commit": "136ab67cdce735584cd7a72533d190a8972436e5",
+          "path": "src/numericalrocketry/motors/estes_c11.eng",
+          "file": "estes_c11.eng",
+          "bytes": 778,
+          "sha256": "76759a5d1d7c32686cbcbcf9eabd86b248d26ce896f88f8e5387308aeb1aff3b"
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "boulaetans/numericalrocketry",
+          "commit": "136ab67cdce735584cd7a72533d190a8972436e5",
+          "path": "data/green_eggs_real_flight_raw.csv",
+          "file": "green_eggs_real_flight_raw.csv",
+          "bytes": 52185,
+          "sha256": "03adc04683e2884fc705b77e00dffdea865803482abe54fbf3e90a7da9b355b5"
+        }
+      ]
+    }
+  ],
+  "motors": [
+    {
+      "file": "AeroTech_O5500X.eng",
+      "motorId": "5f4294d2000231000000046c",
+      "designation": "O5500X-PS",
+      "commonName": "O5500",
+      "format": "RASP",
+      "bytes": 769,
+      "sha256": "cd4b200271a18b9d1bd5ca46e6cf51c5263fde899bd5f334a92d93f7a959a616"
+    },
+    {
+      "file": "AeroTech_M1340W.eng",
+      "motorId": "5f4294d20002310000000454",
+      "designation": "M1340W",
+      "commonName": "M1340",
+      "format": "RASP",
+      "bytes": 541,
+      "sha256": "aeadbcd586c3859534d90977995846496ba8420176a932ff17507e0908cfca23"
+    }
+  ]
+}

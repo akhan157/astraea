@@ -242,6 +242,16 @@ export function parseRaspEng(text: string): MotorSpec {
     throw new InvalidRaspEngError('no data lines (empty file or comments only)');
   }
 
+  // Some community RASP .eng files include a bare column label line (e.g.
+  // "Time Thrust") before the real RASP header without a ';' comment prefix.
+  if (lines.length > 1) {
+    const firstNums = lines[0].split(/\s+/).filter(isNumberToken);
+    const secondNums = lines[1].split(/\s+/).filter(isNumberToken);
+    if (firstNums.length === 0 && secondNums.length >= 4 && /^time\b/i.test(lines[0])) {
+      lines.shift();
+    }
+  }
+
   // Header: leading non-numeric tokens form the designation; numeric tokens
   // are [dia(mm), len(mm), ..., propMass(kg), totalMass(kg)] — intermediate
   // numbers (nameplate impulse/avg/peak) are deliberately ignored.

@@ -149,9 +149,11 @@ pub enum TransonicBoattailModel {
     #[default]
     LegacyOracle,
     /// Astraea 1.1 Matrix A RANS-calibrated model: component-decomposed `C¹`
-    /// monotonic transonic S-curve on `(0.80, 1.05)` + juncture-aware Ackeret
-    /// supersonic boattail pressure-drag law (`M >= 1.05`). Bit-for-bit
-    /// identical to `LegacyOracle` for all subsonic `M <= 0.80`.
+    /// monotonic transonic S-curve on `(0.80, 1.05)`, Barrowman/Niskanen
+    /// separated subsonic boattail pressure drag for steep reducers (`L/ΔD < 3`),
+    /// and juncture-aware Ackeret supersonic boattail pressure-drag law
+    /// (`M >= 1.05`). Bit-for-bit identical to `LegacyOracle` for all subsonic
+    /// `M <= 0.80` without steep boattails (`L/ΔD < 3`).
     RansMatrixA,
 }
 

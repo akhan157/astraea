@@ -1,5 +1,5 @@
 /**
- * "Share this flight": one .zip a beta user can send so the flight can be used
+ * "Share this flight": one .zip a user can send so the flight can be used
  * to validate Astraea.
  *
  *   README.txt                  what is inside and how to submit it
@@ -207,7 +207,7 @@ function readme(input: FlightBundleInput, members: { log: string; project: strin
     '',
     // People read the local time; the UTC instant stays for machines and for
     // anyone comparing across zones.
-    `Made by Astraea ${input.appVersion} (beta) on ${formatLocalTimestamp(input.exportedAt)} (${input.exportedAt.toISOString()} UTC).`,
+    `Made by Astraea ${input.appVersion} on ${formatLocalTimestamp(input.exportedAt)} (${input.exportedAt.toISOString()} UTC).`,
     '',
     'WHAT IS INSIDE',
     `  flight-info.json           What you told us about the flight (as-flown mass, date, weather,`,

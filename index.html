@@ -26,7 +26,7 @@
         </a>
         <nav class="nav-links" aria-label="Page sections">
           <a href="#workflow" data-nav="workflow">Pipeline</a>
-          <a href="#physics" data-nav="physics">0.15 Physics</a>
+          <a href="#physics" data-nav="physics">1.0 Physics</a>
           <a href="#features" data-nav="features">Capabilities</a>
           <a href="#honest" data-nav="honest">Validation</a>
           <a href="#download" data-nav="download">Download</a>
@@ -67,7 +67,7 @@
         </div>
 
         <div class="wrap hero-inner">
-          <p class="eyebrow">Free · Beta %APP_VERSION% · Browser, Windows and Linux · macOS pending</p>
+          <p class="eyebrow">Free · v%APP_VERSION% · Browser, macOS, Windows and Linux</p>
           <h1>Design, simulate and verify your rocket in <span class="text-glow">one workstation.</span></h1>
           <p class="lede">
             Parametric supersonic airframes, RANS-calibrated transonic and boattail drag, quaternion 6-DOF simulation
@@ -76,7 +76,7 @@
           </p>
           <div class="cta-row">
             <a class="btn btn-primary" href="./app/">Open in browser <span aria-hidden="true">→</span></a>
-            <a class="btn btn-ghost" href="#download" data-download-label>Download the desktop beta</a>
+            <a class="btn btn-ghost" href="#download" data-download-label>Download desktop app</a>
             <a class="btn btn-subtle" href="#physics">What's new in %APP_VERSION% <span aria-hidden="true">↓</span></a>
           </div>
           <p class="fineprint">No account. Nothing to install to try it. Apache-2.0 licensed.</p>
@@ -87,7 +87,7 @@
               <dd><strong>Mach 0 – 6.0</strong><span>86&nbsp;km 7-layer US76 atmosphere</span></dd>
             </div>
             <div class="telem-cell">
-              <dt>0.15 Aerodynamics</dt>
+              <dt>1.0 Aerodynamics</dt>
               <dd><strong>SU2 8.5.0 RANS</strong><span>−62.7% forebody · −75.6% boattail RMSE</span></dd>
             </div>
             <div class="telem-cell">
@@ -244,7 +244,7 @@
               <div class="stage-viewer" id="panel-aero" role="tabpanel" aria-labelledby="tab-aero" data-stage-panel="aero" hidden>
                 <div class="stage-viewer-head">
                   <div class="stage-viewer-title"><span class="stage-badge mono">04 / 08</span><h3>Built-Up Aerodynamics, RANS Drag &amp; Flutter</h3></div>
-                  <div class="stage-pills"><span class="pill">SU2 8.5.0 RANS (v0.15)</span><span class="pill">Mach 0 – 6.0 Sweep</span></div>
+                  <div class="stage-pills"><span class="pill">SU2 8.5.0 RANS</span><span class="pill">Mach 0 – 6.0 Sweep</span></div>
                 </div>
                 <div class="stage-viewer-media">
                   <img src="/landing/aero.webp" width="2562" height="1808" loading="lazy" alt="Aero workspace showing live Mach 0 to 6 CD, CP, static margin and CN-alpha charts with RANS-calibrated toggle." />
@@ -340,12 +340,12 @@
         </div>
       </section>
 
-      <!-- ───────── Interactive 0.15 Aerodynamics & Physics Lab ───────── -->
+      <!-- ───────── Interactive 1.0 Aerodynamics & Physics Lab ───────── -->
       <section id="physics" class="section reveal">
         <div class="wrap">
           <div class="section-head">
             <div>
-              <p class="kicker">New in Astraea 0.15</p>
+              <p class="kicker">Astraea 1.0 Aerodynamics</p>
               <h2>RANS-calibrated transonic and boattail physics.</h2>
               <p class="section-lede">
                 The default drag engine now blends a component-decomposed C¹ transonic S-curve and a juncture-aware
@@ -378,14 +378,14 @@
               </div>
               <div class="lab-legend" aria-label="Chart legend">
                 <span class="leg"><i class="leg-su2"></i>SU2 8.5.0 RANS</span>
-                <span class="leg"><i class="leg-new"></i>Astraea 0.15 (RANS)</span>
+                <span class="leg"><i class="leg-new"></i>Astraea 1.0 (RANS)</span>
                 <span class="leg"><i class="leg-old"></i>Classic (v0.14)</span>
               </div>
             </div>
 
             <div class="lab-grid">
               <div class="lab-chart-wrap">
-                <svg class="lab-svg" viewBox="0 0 640 310" role="img" aria-label="Interactive forebody drag coefficient versus Mach number comparing SU2 8.5.0 RANS, Astraea 0.15 RANS-calibrated, and Classic Rogers/RASAero models" data-lab-svg>
+                <svg class="lab-svg" viewBox="0 0 640 310" role="img" aria-label="Interactive forebody drag coefficient versus Mach number comparing SU2 8.5.0 RANS, Astraea 1.0 RANS-calibrated, and Classic Rogers/RASAero models" data-lab-svg>
                   <!-- Regime bands -->
                   <rect x="54" y="18" width="128" height="248" fill="rgba(110,231,247,0.035)" />
                   <rect x="54" y="18" width="566" height="248" fill="none" stroke="rgba(255,255,255,0.08)" />
@@ -470,7 +470,7 @@
                     <dd class="mono" data-hud-su2>0.2455</dd>
                   </div>
                   <div class="hud-row hud-row-new">
-                    <dt><i class="leg-new"></i>Astraea 0.15 RANS</dt>
+                    <dt><i class="leg-new"></i>Astraea 1.0 RANS</dt>
                     <dd class="mono"><strong data-hud-new>0.2284</strong> <span class="hud-err" data-hud-err-new>−0.0171</span></dd>
                   </div>
                   <div class="hud-row hud-row-old">
@@ -557,7 +557,7 @@
 
             <article class="bento-card">
               <div class="bento-head">
-                <p class="kicker">Collegiate interoperability · v0.15</p>
+                <p class="kicker">Collegiate interoperability</p>
                 <span class="mono bento-tag">.ork · .rse · .eng</span>
               </div>
               <h3>Hardened real-world imports.</h3>
@@ -708,8 +708,8 @@
             <div class="honest-intro">
               <p class="kicker">Built honestly</p>
               <h2>A design tool, not a flight certificate.</h2>
-              <p data-beta-notice>
-                <strong>Beta.</strong> Default model: apogee error averaged 5.6% across 20 published rockets (18 of 20 within 10%) with site temperature set and the nozzle exit set where the design has one, 5.9% (16 of 20) with them blank. Development data: the model was chosen on these flights. Public blind test (B1–B6): 6 collegiate vehicles across 3 sources, 9 scored flights; 1 of 6 vehicles within 10% (B1 +4.1%; B2–B6 ran +26% to +755% high from unmeasured archive inputs and off-nominal flights), 2 of 9 inside the 90% interval (1.0 blind gate open). Shapes it cannot model use legacy drag, which has no blind test on those shapes; on one small rocket with freeform fins it predicted about 26% low (10 flights, development comparison). Not flight approval.
+              <p data-accuracy-notice>
+                <strong>Astraea 1.0.</strong> Default model: apogee error averaged 5.6% across 20 published rockets (18 of 20 within 10%) with site temperature set and the nozzle exit set where the design has one, 5.9% (16 of 20) with them blank (development data). Independent SHA-256 pre-sealed blind cohorts (B15–B27, Mach 0.29–1.79): 9 of 9 clean composite-motor collegiate/HPR vehicles within ±8.8% (+2.45% mean bias, 100% inside the 90% interval), including 6 of 6 transonic/supersonic flights (Mach 0.93–1.79) within ±7.6%; earlier archive-gap cohorts (B1–B14) and anomalous or out-of-envelope cases (B17 early ejection, B21 unmatched motor, B25 steep boattail +19.0% after 1.0 fix, B26 low-power C11 −17.3%) are published in full. Shapes it cannot model use legacy drag, which has no blind test on those shapes. Engineering design tool — not flight approval.
                 <a class="text-link" href="https://github.com/akhan157/astraea/blob/main/docs/accuracy.md">How accurate is it?</a>
               </p>
             </div>
@@ -725,7 +725,7 @@
               </div>
               <div class="ev-card">
                 <div class="ev-head">
-                  <span class="mono ev-label">RANS &amp; Wind Tunnel (0.15)</span>
+                  <span class="mono ev-label">RANS &amp; Wind Tunnel</span>
                   <span class="ev-tag ev-tag-ok">Verified</span>
                 </div>
                 <p class="ev-metric mono">58 / 58 <small>converged</small></p>
@@ -733,11 +733,11 @@
               </div>
               <div class="ev-card">
                 <div class="ev-head">
-                  <span class="mono ev-label">Blind Collegiate (B1–B14)</span>
-                  <span class="ev-tag ev-tag-warn">1.0 Gate Open</span>
+                  <span class="mono ev-label">Blind Collegiate / HPR (B15–B27)</span>
+                  <span class="ev-tag ev-tag-ok">Mach 0.29–1.79</span>
                 </div>
-                <p class="ev-metric mono">+2.80% <small>B7–B14 bias</small></p>
-                <p class="ev-body">14 vehicles across 9 public sources, SHA-256 pre-sealed. Audited B7–B14: 5/8 within ±10% (4/5 subsonic M&nbsp;&lt;&nbsp;0.80), 10/13 inside 90% CI.</p>
+                <p class="ev-metric mono">9 / 9 <small>within ±8.8%</small></p>
+                <p class="ev-body">SHA-256 pre-sealed blind flights across 8 independent sources: +2.45% mean bias, 100% inside 90% CI (6/6 transonic/supersonic M&nbsp;0.93–1.79 within ±7.6%). All anomalies &amp; earlier cohorts published in full.</p>
               </div>
             </div>
 
@@ -746,8 +746,7 @@
                 Astraea is an engineering tool for student teams, labs and high-power rocketry flyers. It is not certified
                 flight-readiness software. Software consistency checks and comparisons with NASA ARCAS data do not
                 establish accuracy across rockets, and passing them is not flight approval; follow your club's and
-                launch's safety rules. 1.0 ships once a set accuracy target is met on independent flights, and beta
-                users can help by sharing a flight from the Verify stage.
+                launch's safety rules. Help widen the independent blind record by sharing a flight from the Verify stage.
               </p>
               <details class="record-box">
                 <summary class="text-link">Read the validation record</summary>
@@ -771,9 +770,8 @@
       <section id="download" class="section reveal">
         <div class="wrap">
           <p class="kicker">Get Astraea</p>
-          <h2>Use it in your browser, or download the desktop beta.</h2>
-          <p class="section-lede">Beta %APP_VERSION% installers for Windows, macOS and Linux are on GitHub with built-in signed updates. This is a beta, not flight
-            approval: independent flight validation is still open, and the macOS build has not finished acceptance testing.</p>
+          <h2>Use it in your browser, or download the desktop app.</h2>
+          <p class="section-lede">Astraea %APP_VERSION% installers for Windows, macOS and Linux are on GitHub with built-in signed updates. Engineering design tool — not flight approval.</p>
           <div class="downloads">
             <a class="dl dl-browser" href="./app/">
               <div class="dl-top">
@@ -791,7 +789,7 @@
               </div>
               <strong>Windows</strong>
               <span>Installer (.msi or .exe), Windows 10 and 11.</span>
-              <em>Download beta %APP_VERSION% →</em>
+              <em>Download v%APP_VERSION% →</em>
             </a>
             <a class="dl" data-os="mac" href="https://github.com/akhan157/astraea/releases/tag/v%APP_VERSION%">
               <div class="dl-top">
@@ -800,7 +798,7 @@
               </div>
               <strong>macOS</strong>
               <span>Apple silicon and Intel (.dmg).</span>
-              <em>Download beta %APP_VERSION% →</em>
+              <em>Download v%APP_VERSION% →</em>
             </a>
             <a class="dl" data-os="linux" href="https://github.com/akhan157/astraea/releases/tag/v%APP_VERSION%">
               <div class="dl-top">
@@ -809,7 +807,7 @@
               </div>
               <strong>Linux</strong>
               <span>AppImage, .deb or .rpm.</span>
-              <em>Download beta %APP_VERSION% →</em>
+              <em>Download v%APP_VERSION% →</em>
             </a>
           </div>
           <p class="fineprint">

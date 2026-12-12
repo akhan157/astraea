@@ -60,14 +60,8 @@ describe('Console stages render', () => {
       // The rail, the parts tree and the status bar are always present.
       expect(screen.getByRole('navigation', { name: 'Workspaces' })).toBeTruthy();
       expect(container.textContent ?? '').toContain(STAGE_LABEL[stage]);
-      // Every stage carries the beta label with its accuracy statement and a way to read more.
-      const notice = container.querySelector('[data-beta-notice]');
-      expect(notice?.textContent).toMatch(/^Beta\b/);
-      expect(notice?.textContent).toContain('apogee error averaged 5.6–5.9%');
-      expect(notice?.textContent).toContain('development data');
-      expect(notice?.textContent).toContain('no blind test on those shapes');
-      expect(notice?.textContent).toMatch(/not flight approval/i);
-      expect(notice?.querySelector('a')?.getAttribute('href')).toMatch(/docs\/accuracy\.md$/);
+      // Astraea 1.0 removes the beta banner from the workstation shell.
+      expect(container.querySelector('[data-beta-notice]')).toBeNull();
       cleanup();
     }
   });

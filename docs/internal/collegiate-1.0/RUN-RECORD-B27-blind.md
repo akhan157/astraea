@@ -1,0 +1,11 @@
+# Run record B27: strictly blind BYU Rocketry FAR Test Flight on fixed engine (`7e2bc1a`, frozen 2026-12-11)
+
+**Status: frozen BEFORE unsealing any outcome file.** All three raw flight telemetry CSVs (`Primary_lowrate.csv`, `Secondary_lowrate.csv`, `GPSTrk05406_03-21-2026_11_52_18.csv`) in `/tmp/astraea-b27-sealed/` were harvested directly with [harvest-b27.mjs](../../../scripts/blind-cohort/harvest-b27.mjs), set to mode `0400`, and hashed in [B27-SEALED-MANIFEST.json](B27-SEALED-MANIFEST.json). **Zero outcome files have been opened or read.**
+
+## Engine & Custody
+- **Frozen engine:** Built directly from commit `7e2bc1adeb67e11ff5e11b3620823d80baed7a87` (adding Barrowman/Niskanen subsonic steep-boattail separation drag and hardened `.ork`/`.eng` import fixes), WASM SHA-256 `77c737fc0b13a1aac4aa3eb01c82b95805bd3be78719f28be143ef51ae11fbf5`.
+- **Disjointness:** `legomyleg/BYU_Telemetry_HUD` (`c66c04f4b35c55147796e5856543661826bf361d`) is a brand-new GitHub owner disjoint from the dev corpus and `B1–B26`.
+- **Pre-seal flight-to-motor proof:** `data/FAR Test Flight/FAR.ork` contains **ONLY ONE motor** (`AeroTech O5500X-PS`, official ThrustCurve `cert` RASP `.eng` `21,384 N·s / 16.783 kg`) and sits in the exact `data/FAR Test Flight/` folder alongside the Primary Raven, Secondary Raven, and GPS Tracker logs (`2026-03-21`).
+- **Pre-seal structural check:** 36 weighed component `<overridemass>` overrides (`20.833 kg` dry, `37.616 kg` pad, `27.837 kg` burnout), single structural CF motor mount (`Upper Motor Mount`, no case double-counting), zero airbrakes. Only syntactic adjustment: `6.8 µm` inch-rounding clearance on motor mount bore (`97.9932 → 98.1 mm`, `overridemass` preserved identically).
+- **Frozen prediction:** **`6,633.0 m`** AGL (`90 %` interval `5,765.8 – 7,557.8 m`), **`Mach 1.59`**, `t_apogee = 35.1 s`, calibrated built-up axial drag, ISA atmosphere, `3 m/s` surface wind, FAR Mojave (`609.6 m` ASL, `6.096 m` rail, `85°` elevation).
+- **Frozen scoring rules ([score-b27.mjs](../../../scripts/blind-cohort/score-b27.mjs)):** Verifies all 3 sealed SHA-256s before parsing, uses `Baro_Altitude_ASL_(feet)` minus pad median (avoiding Raven unzeroed AGL offsets), detects ejection blast spikes `> 100 m` in `≤ 0.25 s`, and cross-checks Primary Raven, Secondary Raven, and 3D-fix GPS Tracker.

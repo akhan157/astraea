@@ -11,12 +11,9 @@ import { StartChooser, openStartChooser } from './shell/StartChooser';
 import { useRecoveryNote } from '../state/workingSession';
 import { DesignStage } from './stages/Airframe';
 import { VerifyStage, VerifyInspector } from './stages/Verify';
-import { InfoPopover } from './kit/InfoPopover';
 import { hasToured, Onboarding } from './shell/Onboarding';
 import { AeroModelProvenanceDialog } from './evidence/AeroModelProvenance';
 import { DropOverlay, useProjectDrop } from './shell/ProjectChrome';
-import { ACCURACY_URL } from '../lib/links';
-import { BETA_ACCURACY_CLAIM, BETA_BANNER_SHORT } from './evidenceClaims';
 
 // Code-split heavy non-initial stages so first paint only ships the shell +
 // Airframe. Airframe's 3D Three.js scene is itself lazy-loaded inside Viewport.
@@ -440,17 +437,6 @@ export default function Workstation() {
       <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden font-geist text-[13px]" style={{ background: C.bg, color: C.fg }}>
         {dragging && <DropOverlay />}
         <TopBar onPalette={() => setPalette(true)} onToggleLeft={toggleLeft} onToggleRight={toggleRight} />
-        {/* One hairline line: the qualification and accuracy headline stay in the
-            reading path; the full claim is in the DOM and behind the `?`. */}
-        <div data-beta-notice className="flex h-[26px] shrink-0 items-center gap-2 overflow-hidden px-3 text-[11px] whitespace-nowrap" style={{ borderBottom: `1px solid ${C.line}`, background: `color-mix(in srgb, ${C.warn} 4%, var(--c-chrome))`, color: C.dim }}>
-          <span className="min-w-0 truncate" title={BETA_ACCURACY_CLAIM}>
-            <span className="mr-2 inline-flex h-[16px] items-center rounded px-1.5 text-[9.5px] font-semibold tracking-[0.08em] uppercase" style={{ color: C.warn, border: `1px solid color-mix(in srgb, ${C.warn} 40%, transparent)` }}>Beta</span>{" "}
-            <span style={{ color: C.muted }}>{BETA_BANNER_SHORT.replace(/^Beta · /, '')}</span>
-          </span>
-          <a href={ACCURACY_URL} target="_blank" rel="noreferrer" className="shrink-0 underline decoration-dotted underline-offset-2 hover:text-[var(--c-fg)]" style={{ color: C.muted }}>How accurate is it?</a>
-          <InfoPopover title="Beta accuracy statement" label="Full beta accuracy statement" width={420}>{BETA_ACCURACY_CLAIM}</InfoPopover>
-          <span className="sr-only">{BETA_ACCURACY_CLAIM}</span>
-        </div>
         <div className="relative flex min-h-0 flex-1">
           <StageRail />
           {leftInline && <><div style={{ width: left }} className="shrink-0"><PartsTree /></div><Splitter width={left} setWidth={setLeft} defaultWidth={250} storageKey="ws.pane.left" label="Resize parts panel" min={200} max={420} /></>}
