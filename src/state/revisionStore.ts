@@ -1,0 +1,872 @@
+import { gzipSync, gunzipSync, strFromU8, strToU8 } from 'fflate';
+/**
+ * Persistent revision history & named design variants store.
+ *
+ * Persists per-project variant trees and immutable snapshots in localStorage
+ * (with an honest temporary in-memory fallback when storage is blocked and
+ * fail-closed corruption protection that refuses to overwrite malformed bytes).
+ *
+ * Restoring a revision or switching variants checks for active runs, staged
+ * drafts, and unsaved edits before touching `useProjectStore`, and applies the
+ * restore as a single undoable `editProject` commit so Ctrl+Z always works.
+ */
+
+import { create } from 'zustand';
+import { backUpHistory } from './revisionBackup';
+import {
+  createInitialLedger,
+  createRevisionSnapshot,
+  exportRevisionBundle,
+  makeRevisionId,
+  normalizeSnapshotLabel,
+  normalizeVariantName,
+  parseRevisionBundle,
+  parseRevisionLedger,
+  parseSnapshotEnvelope,
+  projectContentHash,
+  projectKeyOf,
+  type DesignVariant,
+  type LiveRunContext,
+  type ProjectRevisionLedger,
+  type RevisionSnapshot,
+} from '../application/revisions';
+import {
+  exportableProject,
+  totalStagedCount,
+  useProjectStore,
+} from './project';
+import { useAnalysisStore } from './analysis';
+import { designOf } from '../console/design';
+import { resolveRun, type FlightPayload } from '../console/store';
+import { CERTIFIED_MOTORS, normalizeMotorId } from '../propulsion/motorDatabase';
+import type { MotorRecord, ProjectEnvelope } from '../formats/projectJson';
+import type { StorageLike } from '../formats/projectStorage';
+
+export const REVISION_STORAGE_KEY = 'astraea.revisions.v1';
+export const MAX_REVISIONS_PER_PROJECT = 100;
+
+export type RevisionStorageMode = 'localstorage' | 'memory' | 'corrupted';
+
+export interface RestoreSafetyAssessment {
+  safe: boolean;
+  runningAnalysis: boolean;
+  hasStagedDrafts: boolean;
+  hasUnsavedChanges: boolean;
+  reasons: string[];
+}
+
+export type RestoreResult =
+  | { ok: true; restored: RevisionSnapshot; backup?: RevisionSnapshot }
+  | { ok: false; blocked: true; reason: string }
+  | { ok: false; needsConfirmation: true; safety: RestoreSafetyAssessment }
+  | { ok: false; error: string };
+
+export type BranchSource =
+  | { kind: 'current' }
+  | { kind: 'revision'; revisionId: string }
+  | { kind: 'undo-checkpoint'; undoIndex: number };
+
+interface PersistedMapV1 {
+  version: 1;
+  projects: Record<string, ProjectRevisionLedger>;
+}
+
+export interface RevisionStorageLike extends StorageLike {
+  removeItem?: (key: string) => void;
+}
+
+let customStorage: RevisionStorageLike | null | undefined = undefined;
+const memoryFallback = new Map<string, ProjectRevisionLedger>();
+
+/** Configure storage backend (for tests: pass `null` to simulate blocked storage). */
+export function configureRevisionStorage(storage: RevisionStorageLike | null | undefined): void {
+  customStorage = storage;
+}
+
+function getStorage(): RevisionStorageLike | null {
+  if (customStorage !== undefined) return customStorage;
+  try {
+    if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis && globalThis.localStorage) {
+      return globalThis.localStorage;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+interface ReadAllResult {
+  mode: RevisionStorageMode;
+  projects: Record<string, ProjectRevisionLedger>;
+  warning: string | null;
+  corruptedRaw: string | null;
+}
+
+// Keep plain v1 JSON readable. Compress repetitive snapshots only when beneficial.
+const packedPrefix = 'gzip-v1:';
+const maxRawBytes = 64 * 1024 * 1024;
+function encodeHistory(map: PersistedMapV1): string {
+  const json = JSON.stringify(map);
+  if (json.length < 16384) return json;
+  const bytes = strToU8(json);
+  if (bytes.length > maxRawBytes) throw new Error('History too large');
+  const packed = packedPrefix + btoa(strFromU8(gzipSync(bytes, { level: 1 }), true));
+  return packed.length < json.length ? packed : json;
+}
+
+function decodeHistory(raw: string): string {
+  if (!raw.startsWith(packedPrefix)) return raw;
+  const bytes = strToU8(atob(raw.slice(packedPrefix.length)), true);
+  const length = new DataView(bytes.buffer, bytes.byteOffset, bytes.length).getUint32(bytes.length - 4, true);
+  if (length > maxRawBytes) throw new Error('History exceeds size limit');
+  return strFromU8(gunzipSync(bytes, { out: new Uint8Array(length) }));
+}
+
+function readAllLedgers(): ReadAllResult {
+  const storage = getStorage();
+  if (!storage) {
+    return {
+      mode: 'memory',
+      projects: Object.fromEntries(memoryFallback.entries()),
+      warning: 'Browser storage is unavailable. Variants and revision history are temporary for this session only — export a JSON backup to keep them.',
+      corruptedRaw: null,
+    };
+  }
+  let raw: string | null;
+  try {
+    raw = storage.getItem(REVISION_STORAGE_KEY);
+  } catch {
+    return {
+      mode: 'memory',
+      projects: Object.fromEntries(memoryFallback.entries()),
+      warning: 'Browser storage is blocked. Variants and revision history are temporary for this session only — export a JSON backup to keep them.',
+      corruptedRaw: null,
+    };
+  }
+  if (raw === null || raw.trim() === '') {
+    return { mode: 'localstorage', projects: {}, warning: null, corruptedRaw: null };
+  }
+  try {
+    const parsed: unknown = JSON.parse(decodeHistory(raw));
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      throw new Error('Root revision storage record must be an object.');
+    }
+    const obj = parsed as Record<string, unknown>;
+    if (obj.version !== 1 || typeof obj.projects !== 'object' || obj.projects === null || Array.isArray(obj.projects)) {
+      throw new Error('Malformed revision storage envelope.');
+    }
+    const projects: Record<string, ProjectRevisionLedger> = Object.create(null);
+    for (const [key, value] of Object.entries(obj.projects as Record<string, unknown>)) {
+      projects[key] = parseRevisionLedger(value);
+    }
+    return { mode: 'localstorage', projects, warning: null, corruptedRaw: null };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return {
+      mode: 'corrupted',
+      projects: {},
+      warning: `Saved revision storage is corrupted (${msg}). Original bytes were preserved and writes are paused until you reset or recover.`,
+      corruptedRaw: raw,
+    };
+  }
+}
+
+function writeLedger(
+  ledger: ProjectRevisionLedger,
+  currentMode: RevisionStorageMode,
+): { mode: RevisionStorageMode; warning: string | null; persisted: boolean } {
+  if (currentMode === 'corrupted') {
+    return {
+      mode: 'corrupted',
+      warning: 'Writes are paused while corrupted revision storage is preserved. Export or reset corrupted storage first.',
+      persisted: false,
+    };
+  }
+  const storage = getStorage();
+  if (!storage) {
+    memoryFallback.set(ledger.projectKey, ledger);
+    return {
+      mode: 'memory',
+      warning: 'Browser storage is unavailable. Variants and revision history are temporary for this session only — export a JSON backup to keep them.',
+      persisted: false,
+    };
+  }
+  // Re-read before writing to preserve other projects and fail closed on corruption.
+  const existing = readAllLedgers();
+  if (existing.mode === 'corrupted') {
+    return { mode: 'corrupted', warning: existing.warning, persisted: false };
+  }
+  if (existing.mode === 'memory') {
+    memoryFallback.set(ledger.projectKey, ledger);
+    return { mode: 'memory', warning: existing.warning, persisted: false };
+  }
+  const nextMap: PersistedMapV1 = {
+    version: 1,
+    projects: {
+      ...existing.projects,
+      [ledger.projectKey]: ledger,
+    },
+  };
+  try {
+    storage.setItem(REVISION_STORAGE_KEY, encodeHistory(nextMap));
+    memoryFallback.delete(ledger.projectKey);
+    return { mode: 'localstorage', warning: null, persisted: true };
+  } catch {
+    memoryFallback.set(ledger.projectKey, ledger);
+    return {
+      mode: 'memory',
+      warning: 'Browser storage write failed (quota or privacy restriction). Changes are kept in memory for this session — export a JSON backup.',
+      persisted: false,
+    };
+  }
+}
+
+/**
+ * Capture live run freshness and results for the current project.
+ * Strictly refuses to mix stale or in-flight results with current inputs.
+ */
+export function captureCurrentLiveRun(): LiveRunContext {
+  const analysis = useAnalysisStore.getState();
+  const flightRecord = analysis.records.flight;
+  if (flightRecord?.status === 'running') {
+    return { freshness: 'running' };
+  }
+  const completedFlight = analysis.completed.flight;
+  if (!completedFlight || completedFlight.status !== 'completed') {
+    return { freshness: 'none' };
+  }
+  const store = useProjectStore.getState();
+  const design = designOf(store.project, store.mission, store.shearPa, undefined, store.motors);
+  const resolved = resolveRun(store.project, store.motors, design, store.shearPa);
+  if (!resolved || completedFlight.inputKey !== resolved.inputKey) {
+    return { freshness: 'stale' };
+  }
+  const payload = completedFlight.payload as FlightPayload | null;
+  if (!payload || payload.model === 'candidate') {
+    return {
+      freshness: 'current',
+      inputKey: resolved.inputKey,
+      ...(payload && 'engineIdentity' in payload ? { engineIdentity: payload.engineIdentity } : {}),
+    };
+  }
+  return {
+    freshness: 'current',
+    inputKey: resolved.inputKey,
+    run: payload.run,
+    engineIdentity: payload.run.engineIdentity,
+  };
+}
+
+/** Assess whether restoring a snapshot right now could overwrite unsaved work. */
+export function assessRestoreSafety(ledger: ProjectRevisionLedger | null): RestoreSafetyAssessment {
+  const analysis = useAnalysisStore.getState();
+  const runningAnalysis = Object.values(analysis.records).some((r) => r?.status === 'running');
+  const hasStagedDrafts = totalStagedCount() > 0;
+  const projectState = useProjectStore.getState();
+  const dirtyFile = projectState.file.kind === 'dirty-unsaved';
+
+  let differsFromLatestSnapshot = false;
+  try {
+    const currentHash = projectContentHash(exportableProject());
+    if (ledger && ledger.revisions.length > 0) {
+      const matchesAnySaved = ledger.revisions.some((rev) => rev.contentHash === currentHash);
+      differsFromLatestSnapshot = !matchesAnySaved;
+    } else if (projectState.past.length > 0) {
+      differsFromLatestSnapshot = true;
+    }
+  } catch {
+    differsFromLatestSnapshot = dirtyFile;
+  }
+
+  const hasUnsavedChanges = dirtyFile || differsFromLatestSnapshot;
+  const reasons: string[] = [];
+  if (runningAnalysis) reasons.push('A simulation is currently running.');
+  if (hasStagedDrafts) reasons.push('There are uncommitted staged edits.');
+  if (hasUnsavedChanges) reasons.push('The current working design has unsaved changes not captured in a saved snapshot.');
+
+  return {
+    safe: !runningAnalysis && !hasStagedDrafts && !hasUnsavedChanges,
+    runningAnalysis,
+    hasStagedDrafts,
+    hasUnsavedChanges,
+    reasons,
+  };
+}
+
+function applyEnvelopeUndoably(envelope: ProjectEnvelope, label: string): void {
+  const store = useProjectStore.getState();
+  // Ensure any custom/derived motors carried by the restored snapshot are in the store registry.
+  const nextMotors: Record<string, MotorRecord> = { ...store.motors };
+  let motorsChanged = false;
+  for (const rec of envelope.motorRecords) {
+    const key = normalizeMotorId(rec.id);
+    if (rec.provenance.source === 'certified' && CERTIFIED_MOTORS[key] !== undefined) continue;
+    nextMotors[key] = structuredClone(rec);
+    motorsChanged = true;
+  }
+  if (motorsChanged) {
+    useProjectStore.setState({ motors: nextMotors });
+  }
+  store.editProject({
+    label,
+    key: `restore-revision:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`,
+    project: { ...structuredClone(envelope), historySlotId: store.project.historySlotId },
+    mission: { ...envelope.mission },
+    shearPa: envelope.finShearModulusPa,
+  });
+}
+
+export interface RevisionStoreState {
+  projectKey: string;
+  loadedEpoch: number;
+  ledger: ProjectRevisionLedger;
+  storageMode: RevisionStorageMode;
+  storageWarning: string | null;
+  corruptedRaw: string | null;
+  lastError: string | null;
+
+  syncForCurrentProject: () => void;
+  saveCheckpoint: (params: {
+    label: string;
+    note?: string;
+    project?: ProjectEnvelope;
+    liveRun?: LiveRunContext;
+    kind?: RevisionSnapshot['kind'];
+    variantId?: string;
+  }) => RevisionSnapshot | null;
+  promoteUndoCheckpoint: (undoIndex: number, label?: string, note?: string) => RevisionSnapshot | null;
+  createVariant: (params: {
+    name: string;
+    description?: string;
+    source?: BranchSource;
+  }) => { ok: true; variant: DesignVariant; snapshot: RevisionSnapshot } | { ok: false; error: string };
+  renameVariant: (variantId: string, newName: string) => { ok: true } | { ok: false; error: string };
+  deleteVariant: (variantId: string) => { ok: true } | { ok: false; error: string };
+  deleteRevision: (revisionId: string) => boolean;
+  restoreRevision: (
+    revisionId: string,
+    options?: { backupBeforeRestore?: boolean; force?: boolean },
+  ) => RestoreResult;
+  switchVariant: (
+    variantId: string,
+    options?: { backupBeforeRestore?: boolean; force?: boolean },
+  ) => RestoreResult | { ok: true; switchedOnly: true };
+  exportBundleJson: () => string;
+  importBundleJson: (json: string) => { ok: true; importedCount: number } | { ok: false; error: string };
+  clearCorruptedStorage: () => boolean;
+  clearError: () => void;
+}
+
+function loadProjectState(): Pick<
+  RevisionStoreState,
+  'projectKey' | 'loadedEpoch' | 'ledger' | 'storageMode' | 'storageWarning' | 'corruptedRaw'
+> {
+  const projectState = useProjectStore.getState();
+  const key = projectKeyOf(projectState.project);
+  const read = readAllLedgers();
+  const temporary = read.mode !== 'corrupted' ? memoryFallback.get(key) : undefined;
+  const ledger = temporary ?? (Object.hasOwn(read.projects, key) ? read.projects[key] : createInitialLedger(key));
+  return {
+    projectKey: key,
+    loadedEpoch: projectState.projectEpoch,
+    ledger,
+    storageMode: temporary ? 'memory' : read.mode,
+    storageWarning: temporary ? 'Recent history is only in this tab. Export a JSON backup before closing.' : read.warning,
+    corruptedRaw: read.corruptedRaw,
+  };
+}
+
+export const useRevisionStore = create<RevisionStoreState>((set, get) => {
+  const initial = loadProjectState();
+
+  const commitLedger = (nextLedger: ProjectRevisionLedger): boolean => {
+    const res = writeLedger(nextLedger, get().storageMode);
+    if (res.mode === 'corrupted') {
+      set({
+        storageMode: 'corrupted',
+        storageWarning: res.warning,
+        lastError: res.warning,
+      });
+      return false;
+    }
+    if (res.mode === 'memory' && customStorage === undefined) {
+      void backUpHistory(nextLedger).then(() => {
+        if (get().ledger === nextLedger) {
+          set({ storageWarning: 'Local storage is full or blocked. A recovery copy was saved in IndexedDB. You can recover it from Revisions after reopening this project.' });
+        }
+      }).catch(() => { /* Keep the temporary-storage warning if both backends fail. */ });
+    }
+    set({
+      ledger: nextLedger,
+      storageMode: res.mode,
+      storageWarning: res.warning,
+      lastError: null,
+    });
+    return true;
+  };
+
+  return {
+    ...initial,
+    lastError: null,
+
+    syncForCurrentProject: () => {
+      const projectState = useProjectStore.getState();
+      const key = projectKeyOf(projectState.project);
+      if (get().projectKey === key && get().loadedEpoch === projectState.projectEpoch) return;
+      const loaded = loadProjectState();
+      // Guard against stale epoch transitions.
+      if (loaded.loadedEpoch !== useProjectStore.getState().projectEpoch) return;
+      set({ ...loaded, lastError: null });
+    },
+
+    saveCheckpoint: ({ label, note, project, liveRun, kind = 'checkpoint', variantId }) => {
+      get().syncForCurrentProject();
+      const { ledger, storageMode } = get();
+      if (storageMode === 'corrupted') {
+        set({ lastError: 'Cannot save while revision storage is corrupted. Export or reset corrupted storage first.' });
+        return null;
+      }
+      const targetVariantId = variantId ?? ledger.activeVariantId;
+      const targetVariant = ledger.variants.find((v) => v.id === targetVariantId);
+      if (!targetVariant) {
+        set({ lastError: 'Target variant no longer exists.' });
+        return null;
+      }
+      let envelope: ProjectEnvelope;
+      try {
+        envelope = project ?? exportableProject();
+      } catch (err) {
+        set({ lastError: err instanceof Error ? err.message : String(err) });
+        return null;
+      }
+      const effectiveLiveRun = project ? liveRun : (liveRun ?? captureCurrentLiveRun());
+      let snapshot: RevisionSnapshot;
+      try {
+        snapshot = createRevisionSnapshot({
+          project: envelope,
+          variantId: targetVariant.id,
+          parentId: targetVariant.headRevisionId,
+          label,
+          note,
+          kind,
+          liveRun: effectiveLiveRun,
+        });
+      } catch (err) {
+        set({ lastError: err instanceof Error ? err.message : String(err) });
+        return null;
+      }
+
+      const now = snapshot.createdAt;
+      const revisions = [...ledger.revisions, snapshot].slice(-MAX_REVISIONS_PER_PROJECT);
+      const variants = ledger.variants.map((v) =>
+        v.id === targetVariant.id ? { ...v, headRevisionId: snapshot.id, updatedAt: now } : v,
+      );
+      const ok = commitLedger({ ...ledger, variants, revisions });
+      return ok ? snapshot : null;
+    },
+
+    promoteUndoCheckpoint: (undoIndex, label, note) => {
+      const past = useProjectStore.getState().past;
+      const entry = past[undoIndex];
+      if (!entry) {
+        set({ lastError: 'Selected edit checkpoint no longer exists.' });
+        return null;
+      }
+      const envelope: ProjectEnvelope = {
+        ...entry.project,
+        mission: entry.mission ? { ...entry.mission } : entry.project.mission,
+        ...(entry.shearPa !== undefined ? { finShearModulusPa: entry.shearPa } : {}),
+      };
+      // Never attach current live run to an earlier undo checkpoint.
+      return get().saveCheckpoint({
+        label: normalizeSnapshotLabel(label ?? `Checkpoint before "${entry.label}"`),
+        note: note ?? `Promoted from session edit checkpoint (${entry.label})`,
+        project: envelope,
+        liveRun: { freshness: 'none' },
+        kind: 'checkpoint',
+      });
+    },
+
+    createVariant: ({ name, description = '', source = { kind: 'current' } }) => {
+      get().syncForCurrentProject();
+      const { ledger, storageMode } = get();
+      if (storageMode === 'corrupted') {
+        const error = 'Cannot create a variant while revision storage is corrupted.';
+        set({ lastError: error });
+        return { ok: false, error };
+      }
+      let normalized: { name: string; normalizedName: string };
+      try {
+        normalized = normalizeVariantName(name);
+      } catch (err) {
+        const error = err instanceof Error ? err.message : String(err);
+        set({ lastError: error });
+        return { ok: false, error };
+      }
+      if (ledger.variants.some((v) => v.normalizedName === normalized.normalizedName)) {
+        const error = `A variant named "${normalized.name}" already exists. Choose a distinct name.`;
+        set({ lastError: error });
+        return { ok: false, error };
+      }
+
+      let sourceEnvelope: ProjectEnvelope;
+      let sourceLiveRun: LiveRunContext | undefined;
+      let branchedFromRevisionId: string | null = null;
+      let parentVariantId: string | null = ledger.activeVariantId;
+      let branchNote = description.trim();
+
+      if (source.kind === 'current') {
+        try {
+          sourceEnvelope = exportableProject();
+        } catch (err) {
+          const error = err instanceof Error ? err.message : String(err);
+          set({ lastError: error });
+          return { ok: false, error };
+        }
+        sourceLiveRun = captureCurrentLiveRun();
+        const activeVariant = ledger.variants.find((v) => v.id === ledger.activeVariantId);
+        branchedFromRevisionId = activeVariant?.headRevisionId ?? null;
+      } else if (source.kind === 'revision') {
+        const rev = ledger.revisions.find((r) => r.id === source.revisionId);
+        if (!rev) {
+          const error = 'Source revision could not be found.';
+          set({ lastError: error });
+          return { ok: false, error };
+        }
+        try {
+          sourceEnvelope = parseSnapshotEnvelope(rev);
+        } catch (err) {
+          const error = err instanceof Error ? err.message : String(err);
+          set({ lastError: error });
+          return { ok: false, error };
+        }
+        branchedFromRevisionId = rev.id;
+        parentVariantId = rev.variantId;
+        sourceLiveRun = { freshness: 'none' };
+        if (!branchNote) branchNote = `Branched from "${rev.label}"`;
+      } else {
+        const entry = useProjectStore.getState().past[source.undoIndex];
+        if (!entry) {
+          const error = 'Source edit checkpoint could not be found.';
+          set({ lastError: error });
+          return { ok: false, error };
+        }
+        sourceEnvelope = {
+          ...entry.project,
+          mission: entry.mission ? { ...entry.mission } : entry.project.mission,
+          ...(entry.shearPa !== undefined ? { finShearModulusPa: entry.shearPa } : {}),
+        };
+        sourceLiveRun = { freshness: 'none' };
+        if (!branchNote) branchNote = `Branched from edit checkpoint before "${entry.label}"`;
+      }
+
+      const now = new Date().toISOString();
+      const variantId = makeRevisionId('var');
+      let snapshot: RevisionSnapshot;
+      try {
+        snapshot = createRevisionSnapshot({
+          project: sourceEnvelope,
+          variantId,
+          parentId: branchedFromRevisionId,
+          label: `${normalized.name} (branch start)`,
+          note: branchNote,
+          kind: 'variant-branch',
+          liveRun: sourceLiveRun,
+          createdAt: now,
+        });
+      } catch (err) {
+        const error = err instanceof Error ? err.message : String(err);
+        set({ lastError: error });
+        return { ok: false, error };
+      }
+
+      const variant: DesignVariant = {
+        id: variantId,
+        projectKey: ledger.projectKey,
+        name: normalized.name,
+        normalizedName: normalized.normalizedName,
+        description: branchNote,
+        createdAt: now,
+        updatedAt: now,
+        parentVariantId,
+        branchedFromRevisionId,
+        headRevisionId: snapshot.id,
+      };
+
+      const nextLedger: ProjectRevisionLedger = {
+        ...ledger,
+        activeVariantId: variant.id,
+        variants: [...ledger.variants, variant],
+        revisions: [...ledger.revisions, snapshot].slice(-MAX_REVISIONS_PER_PROJECT),
+      };
+      const ok = commitLedger(nextLedger);
+      if (!ok) {
+        return { ok: false, error: get().lastError ?? 'Failed to save variant.' };
+      }
+      return { ok: true, variant, snapshot };
+    },
+
+    renameVariant: (variantId, newName) => {
+      get().syncForCurrentProject();
+      const { ledger } = get();
+      const existing = ledger.variants.find((v) => v.id === variantId);
+      if (!existing) return { ok: false, error: 'Variant not found.' };
+      let normalized: { name: string; normalizedName: string };
+      try {
+        normalized = normalizeVariantName(newName);
+      } catch (err) {
+        const error = err instanceof Error ? err.message : String(err);
+        set({ lastError: error });
+        return { ok: false, error };
+      }
+      if (ledger.variants.some((v) => v.id !== variantId && v.normalizedName === normalized.normalizedName)) {
+        const error = `A variant named "${normalized.name}" already exists.`;
+        set({ lastError: error });
+        return { ok: false, error };
+      }
+      const now = new Date().toISOString();
+      const variants = ledger.variants.map((v) =>
+        v.id === variantId
+          ? { ...v, name: normalized.name, normalizedName: normalized.normalizedName, updatedAt: now }
+          : v,
+      );
+      const ok = commitLedger({ ...ledger, variants });
+      return ok ? { ok: true } : { ok: false, error: get().lastError ?? 'Rename failed.' };
+    },
+
+    deleteVariant: (variantId) => {
+      get().syncForCurrentProject();
+      const { ledger } = get();
+      if (ledger.variants.length <= 1) {
+        const error = 'Cannot delete the only remaining variant.';
+        set({ lastError: error });
+        return { ok: false, error };
+      }
+      if (!ledger.variants.some((v) => v.id === variantId)) {
+        return { ok: false, error: 'Variant not found.' };
+      }
+      const variants = ledger.variants.filter((v) => v.id !== variantId);
+      const revisions = ledger.revisions.filter((r) => r.variantId !== variantId);
+      const activeVariantId = ledger.activeVariantId === variantId ? variants[0].id : ledger.activeVariantId;
+      const ok = commitLedger({ ...ledger, activeVariantId, variants, revisions });
+      return ok ? { ok: true } : { ok: false, error: get().lastError ?? 'Delete failed.' };
+    },
+
+    deleteRevision: (revisionId) => {
+      get().syncForCurrentProject();
+      const { ledger } = get();
+      const target = ledger.revisions.find((r) => r.id === revisionId);
+      if (!target) return false;
+      const revisions = ledger.revisions.filter((r) => r.id !== revisionId);
+      const variants = ledger.variants.map((v) => {
+        if (v.headRevisionId !== revisionId) return v;
+        const latest = [...revisions].reverse().find((r) => r.variantId === v.id);
+        return { ...v, headRevisionId: latest?.id ?? null };
+      });
+      return commitLedger({ ...ledger, variants, revisions });
+    },
+
+    restoreRevision: (revisionId, options = {}) => {
+      get().syncForCurrentProject();
+      const { ledger } = get();
+      const target = ledger.revisions.find((r) => r.id === revisionId);
+      if (!target) {
+        const error = 'Selected revision snapshot was not found.';
+        set({ lastError: error });
+        return { ok: false, error };
+      }
+      const safety = assessRestoreSafety(ledger);
+      if (safety.runningAnalysis) {
+        const reason = 'Finish or cancel the running simulation before restoring a revision.';
+        set({ lastError: reason });
+        return { ok: false, blocked: true, reason };
+      }
+      if (!safety.safe && !options.backupBeforeRestore && !options.force) {
+        return { ok: false, needsConfirmation: true, safety };
+      }
+
+      let backup: RevisionSnapshot | undefined;
+      if (options.backupBeforeRestore) {
+        const saved = get().saveCheckpoint({
+          label: `Auto-backup before restoring "${target.label}"`,
+          note: 'Automatic safety snapshot created before restoring a prior revision.',
+          kind: 'auto-backup',
+        });
+        if (!saved) {
+          return { ok: false, error: get().lastError ?? 'Could not create safety backup before restore.' };
+        }
+        backup = saved;
+      }
+
+      let envelope: ProjectEnvelope;
+      try {
+        envelope = parseSnapshotEnvelope(target);
+      } catch (err) {
+        const error = `Snapshot could not be restored: ${err instanceof Error ? err.message : String(err)}`;
+        set({ lastError: error });
+        return { ok: false, error };
+      }
+
+      const variantName = get().ledger.variants.find((v) => v.id === target.variantId)?.name;
+      const restoreLabel = variantName
+        ? `Restore "${target.label}" (${variantName})`
+        : `Restore "${target.label}"`;
+
+      applyEnvelopeUndoably(envelope, restoreLabel);
+
+      // Update active variant to the restored snapshot's variant.
+      const latestLedger = get().ledger;
+      if (latestLedger.activeVariantId !== target.variantId) {
+        commitLedger({ ...latestLedger, activeVariantId: target.variantId });
+      }
+      set({ lastError: null });
+      return { ok: true, restored: target, ...(backup ? { backup } : {}) };
+    },
+
+    switchVariant: (variantId, options = {}) => {
+      get().syncForCurrentProject();
+      const { ledger } = get();
+      const variant = ledger.variants.find((v) => v.id === variantId);
+      if (!variant) {
+        return { ok: false, error: 'Variant not found.' };
+      }
+      if (variant.id === ledger.activeVariantId) {
+        return { ok: true, switchedOnly: true };
+      }
+      const head = variant.headRevisionId
+        ? ledger.revisions.find((r) => r.id === variant.headRevisionId)
+        : [...ledger.revisions].reverse().find((r) => r.variantId === variant.id);
+      if (!head) {
+        const ok = commitLedger({ ...ledger, activeVariantId: variant.id });
+        return ok ? { ok: true, switchedOnly: true } : { ok: false, error: get().lastError ?? 'Switch failed.' };
+      }
+      // If current project already matches the target head content, just switch active variant.
+      try {
+        if (projectContentHash(exportableProject()) === head.contentHash) {
+          const ok = commitLedger({ ...ledger, activeVariantId: variant.id });
+          return ok ? { ok: true, switchedOnly: true } : { ok: false, error: get().lastError ?? 'Switch failed.' };
+        }
+      } catch {
+        // Fall through to protected restore.
+      }
+      return get().restoreRevision(head.id, options);
+    },
+
+    exportBundleJson: () => {
+      get().syncForCurrentProject();
+      return exportRevisionBundle(get().ledger);
+    },
+
+    importBundleJson: (json) => {
+      get().syncForCurrentProject();
+      if (get().storageMode === 'corrupted') {
+        const error = 'Reset or recover corrupted storage before importing a revision bundle.';
+        set({ lastError: error });
+        return { ok: false, error };
+      }
+      let bundle;
+      try {
+        bundle = parseRevisionBundle(json);
+      } catch (err) {
+        const error = err instanceof Error ? err.message : String(err);
+        set({ lastError: error });
+        return { ok: false, error };
+      }
+      const { ledger } = get();
+      // Merge imported variants & revisions into current project ledger without clobbering existing names/ids.
+      const existingVariantIds = new Set(ledger.variants.map((v) => v.id));
+      const existingNormalized = new Set(ledger.variants.map((v) => v.normalizedName));
+      const existingRevIds = new Set(ledger.revisions.map((r) => r.id));
+
+      const variantIdMap = new Map<string, string>();
+      const addedVariants: DesignVariant[] = [];
+      for (const v of bundle.ledger.variants) {
+        const matchByName = ledger.variants.find((ev) => ev.normalizedName === v.normalizedName);
+        if (matchByName) {
+          variantIdMap.set(v.id, matchByName.id);
+          continue;
+        }
+        let targetId = v.id;
+        if (existingVariantIds.has(targetId)) targetId = makeRevisionId('var');
+        let name = v.name;
+        let normalizedName = v.normalizedName;
+        let suffix = 2;
+        while (existingNormalized.has(normalizedName)) {
+          const next = normalizeVariantName(`${v.name} (${suffix++})`);
+          name = next.name;
+          normalizedName = next.normalizedName;
+        }
+        existingVariantIds.add(targetId);
+        existingNormalized.add(normalizedName);
+        variantIdMap.set(v.id, targetId);
+        addedVariants.push({
+          ...v,
+          id: targetId,
+          projectKey: ledger.projectKey,
+          name,
+          normalizedName,
+        });
+      }
+
+      const addedRevisions: RevisionSnapshot[] = [];
+      for (const r of bundle.ledger.revisions) {
+        if (existingRevIds.has(r.id)) continue;
+        const mappedVariantId = variantIdMap.get(r.variantId) ?? ledger.activeVariantId;
+        existingRevIds.add(r.id);
+        addedRevisions.push({
+          ...r,
+          projectKey: ledger.projectKey,
+          variantId: mappedVariantId,
+        });
+      }
+
+      const nextRevisions = [...ledger.revisions, ...addedRevisions].slice(-MAX_REVISIONS_PER_PROJECT);
+      const nextVariants = [...ledger.variants, ...addedVariants].map((v) => {
+        const latest = [...nextRevisions].reverse().find((r) => r.variantId === v.id);
+        return latest ? { ...v, headRevisionId: latest.id } : v;
+      });
+      const ok = commitLedger({ ...ledger, variants: nextVariants, revisions: nextRevisions });
+      if (!ok) return { ok: false, error: get().lastError ?? 'Import failed.' };
+      return { ok: true, importedCount: addedRevisions.length };
+    },
+
+    clearCorruptedStorage: () => {
+      const storage = getStorage();
+      const original = get().corruptedRaw;
+      if (original === null) return false;
+      try {
+        if (!storage || storage.getItem(REVISION_STORAGE_KEY) !== original) {
+          set({ lastError: 'History is unavailable or has changed. Reload before resetting.' });
+          return false;
+        }
+        if (storage.removeItem) storage.removeItem(REVISION_STORAGE_KEY);
+        else storage.setItem(REVISION_STORAGE_KEY, '');
+      } catch {
+        set({ lastError: 'Reset failed. Browser storage could not be cleared.' });
+        return false;
+      }
+      const key = projectKeyOf(useProjectStore.getState().project);
+      set({
+        projectKey: key,
+        loadedEpoch: useProjectStore.getState().projectEpoch,
+        ledger: createInitialLedger(key),
+        storageMode: storage ? 'localstorage' : 'memory',
+        storageWarning: storage
+          ? null
+          : 'Browser storage is unavailable. Variants and revision history are temporary for this session only.',
+        corruptedRaw: null,
+        lastError: null,
+      });
+      return true;
+    },
+
+    clearError: () => set({ lastError: null }),
+  };
+});
+
+/** Test helper: reset in-memory fallback and reload store for the current project. */
+export function resetRevisionStoreForTests(): void {
+  memoryFallback.clear();
+  const loaded = loadProjectState();
+  useRevisionStore.setState({ ...loaded, lastError: null });
+}

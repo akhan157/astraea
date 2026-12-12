@@ -8,6 +8,8 @@ import { Download } from 'lucide-react';
 import { useWS, consoleActions, currentRunKey, PRESETS, presetKeyOf } from '../store';
 import { stableStringify } from '../../application/caseResolver';
 import { useFreshness, useLiftoffStability, useStability, useUnits } from '../hooks';
+import { useGates } from '../gates';
+import { combineChecks, countVerdict, overallVerdict, qualifyGates, qualifyRuleChecks, type QualifiedRuleCheck } from '../../application/verificationVerdict';
 import { kindOf, show, toSI, type Kind } from '../kit/units';
 import type { Units } from '../../state/session';
 import { useProjectStore } from '../../state/project';
@@ -47,32 +49,40 @@ export interface RulesetCheckSummary {
   fail: number;
   caution: number;
   unknown: number;
+  needsRun: number;
   info: number;
   text: string;
   tone: 'ok' | 'bad' | 'warn' | 'muted';
 }
 
-export function summarizeRulesetChecks(ruleset: Pick<Ruleset, 'id' | 'label'>, checks: readonly RuleCheck[]): RulesetCheckSummary {
-  let pass = 0, fail = 0, caution = 0, unknown = 0, info = 0;
+/**
+ * Counts for the ruleset pill. Pass qualified checks (`qualifyRuleChecks`) so
+ * the pill agrees with the scorecard rows: a pass from an invalid run reads
+ * unknown and a flight rule without a current run reads pending.
+ */
+export function summarizeRulesetChecks(ruleset: Pick<Ruleset, 'id' | 'label'>, checks: readonly Pick<QualifiedRuleCheck, 'status'>[]): RulesetCheckSummary {
+  let pass = 0, fail = 0, caution = 0, unknown = 0, needsRun = 0, info = 0;
   for (const c of checks) {
     if (c.status === 'pass') pass++;
     else if (c.status === 'fail') fail++;
     else if (c.status === 'caution') caution++;
     else if (c.status === 'unknown') unknown++;
+    else if (c.status === 'needs-run') needsRun++;
     else info++;
   }
   const shortLabel = RULESET_SHORT_LABELS[ruleset.id] ?? ruleset.label;
   const parts: string[] = [];
-  if (pass > 0 || (fail === 0 && caution === 0 && unknown === 0)) parts.push(`${pass} pass`);
+  if (pass > 0 || (fail === 0 && caution === 0 && unknown === 0 && needsRun === 0)) parts.push(`${pass} pass`);
   if (fail > 0) parts.push(`${fail} fail`);
   if (caution > 0) parts.push(`${caution} caution`);
-  if (unknown > 0) parts.push(`${unknown} pending`);
+  if (unknown > 0) parts.push(`${unknown} unknown`);
+  if (needsRun > 0) parts.push(`${needsRun} pending`);
   const text = checks.length === 0 ? `${shortLabel}: no rules` : `${shortLabel}: ${parts.join(' · ')}`;
-  const tone: RulesetCheckSummary['tone'] = fail > 0 ? 'bad' : caution > 0 ? 'warn' : pass > 0 && unknown === 0 ? 'ok' : 'muted';
-  return { shortLabel, pass, fail, caution, unknown, info, text, tone };
+  const tone: RulesetCheckSummary['tone'] = fail > 0 ? 'bad' : caution > 0 || unknown > 0 ? 'warn' : pass > 0 && needsRun === 0 ? 'ok' : 'muted';
+  return { shortLabel, pass, fail, caution, unknown, needsRun, info, text, tone };
 }
 
-export function RulesetSummaryPill({ ruleset, checks }: { ruleset: Pick<Ruleset, 'id' | 'label'>; checks: readonly RuleCheck[] }) {
+export function RulesetSummaryPill({ ruleset, checks }: { ruleset: Pick<Ruleset, 'id' | 'label'>; checks: readonly Pick<QualifiedRuleCheck, 'status'>[] }) {
   const sum = summarizeRulesetChecks(ruleset, checks);
   const color = sum.tone === 'bad' ? C.bad : sum.tone === 'warn' ? C.warn : sum.tone === 'ok' ? C.ok : C.muted;
   return (
@@ -92,7 +102,7 @@ export function RulesetSummaryPill({ ruleset, checks }: { ruleset: Pick<Ruleset,
   );
 }
 
-export const STATUS_COLOR: Record<RuleCheck['status'], string> = { pass: C.ok, fail: C.bad, caution: C.warn, unknown: C.unknown, info: C.muted };
+export const STATUS_COLOR: Record<QualifiedRuleCheck['status'], string> = { pass: C.ok, fail: C.bad, caution: C.warn, unknown: C.unknown, info: C.muted, 'needs-run': C.unknown };
 
 export interface StageSectionGroup {
   stageLabel: string;
@@ -107,7 +117,7 @@ export function formatCheckValue(v: number, unit: RuleCheck['unit'], units: Unit
   return `${s.text} ${s.unit}`;
 }
 
-export function formatCheckThreshold(c: RuleCheck, units: Units): string {
+export function formatCheckThreshold(c: Pick<RuleCheck, 'unit' | 'min' | 'max' | 'threshold'>, units: Units): string {
   const k = kindOf(c.unit);
   const digits = c.unit === 'cal' ? 2 : c.unit === 'm' ? 0 : c.unit === 'J' || (c.unit === 'm/s' && units === 'imperial') ? 0 : 1;
   if (c.min !== undefined && c.max !== undefined) {
@@ -133,10 +143,17 @@ export function useVerificationData() {
   const liftoff = useLiftoffStability();
   const stab = useStability();
   const ensemble = useAnalysisStore((st) => st.completed.ensemble);
+  const runPending = useAnalysisStore((st) => st.records.flight?.status === 'running');
   const fresh = useFreshness('verify');
-  // A run or ensemble from an earlier design is never shown or exported as current.
-  const runStale = s.committed?.run !== undefined && fresh.state === 'stale';
-  const run = runStale ? undefined : s.committed?.run;
+  const gates = useGates();
+  // A run or ensemble from an earlier design is never shown or exported as
+  // current. A pending or failed rerun does not make the previous run current:
+  // it is used only when no input changed and its key matches these inputs.
+  const committedRun = s.committed?.run;
+  const liveKey = currentRunKey();
+  const runStale = committedRun !== undefined
+    && (fresh.state === 'stale' || fresh.reasons.length > 0 || liveKey === null || committedRun.inputKey !== liveKey);
+  const run = runStale ? undefined : committedRun;
   const ensembleKey = `${currentRunKey() ?? 'invalid'}|ensemble:${stableStringify(workspace.ensemble)}`;
   const ensembleStale = ensemble !== null && ensemble.inputKey !== ensembleKey;
   const motor = s.motor();
@@ -193,11 +210,33 @@ export function useVerificationData() {
     apogeeM: summary?.apogee.value,
   });
   const dispersion = ensembleStale ? undefined : (ensemble?.payload as { dispersion?: Dispersion } | undefined)?.dispersion;
-  return { s, workspace, snapshots, liftoff, stab, run, motor, ruleset, joins, sections, stageSectionGroups, isStaged, checks, dispersion, runStale, ensembleStale };
+  // Qualify once; every surface (scorecard, pill, status bar, Build, report) uses these.
+  const qualifiedChecks = qualifyRuleChecks(checks, { hasRun: run !== undefined, validity: run?.summary.validity });
+  const qualifiedGates = qualifyGates(gates, { outdated: runStale });
+  const entries = combineChecks(qualifiedGates.map((q) => ({ id: q.gate.id, label: q.gate.label, status: q.status })), qualifiedChecks);
+  const counts = countVerdict(entries);
+  const verdict = overallVerdict(counts, { hasRun: run !== undefined, outdated: runStale });
+  return { s, workspace, snapshots, liftoff, stab, run, motor, ruleset, joins, sections, stageSectionGroups, isStaged, checks, qualifiedChecks, gates, qualifiedGates, entries, counts, verdict, dispersion, runStale, runPending, ensembleStale };
+}
+
+export type VerificationData = ReturnType<typeof useVerificationData>;
+
+/** What a report says about the run it does or does not include. */
+export function reportRunNote(d: Pick<VerificationData, 'run' | 'runStale' | 'runPending' | 's'>): string | undefined {
+  if (d.runStale) {
+    return d.runPending
+      ? 'Flight results omitted: a new run was in progress and the last completed run is from earlier inputs. Export again when the run finishes.'
+      : 'Flight results omitted: the last completed run is from earlier inputs. Run again to include flight checks.';
+  }
+  if (d.run !== undefined && d.runPending) {
+    return `A new run was in progress at export. Flight results are from the completed run of ${new Date(d.run.at).toISOString()}, whose input key matches the inputs in this report.`;
+  }
+  if (d.run === undefined && d.s.committed?.run === undefined) return 'No flight run yet: flight-derived checks need a run.';
+  return undefined;
 }
 
 export function buildReportInputs(d: ReturnType<typeof useVerificationData>): ReportInputs {
-  const { s, workspace, snapshots, liftoff, stab, run, motor, ruleset, sections, isStaged, checks, dispersion } = d;
+  const { s, workspace, snapshots, liftoff, stab, run, motor, ruleset, sections, isStaged, qualifiedChecks, qualifiedGates, counts, verdict, dispersion } = d;
   const table = flightWindTable(workspace, snapshots);
   const eligible = dispersion?.eligibleEndpoints?.map((e) => e.point) ?? [];
   const pad = padContainment(eligible, workspace.waiverRadiusM);
@@ -210,7 +249,17 @@ export function buildReportInputs(d: ReturnType<typeof useVerificationData>): Re
     appVersion: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev',
     generatedAt: new Date().toISOString(),
     motor: motor ? `${motor.designation} (${motor.manufacturer})` : 'none',
-    ruleset, checks, sections,
+    ruleset, checks: qualifiedChecks, sections,
+    verdict: { title: verdict.title, detail: verdict.detail, counts },
+    safetyScreens: qualifiedGates.map((q) => ({
+      label: q.gate.label,
+      value: q.status === 'needs-run' ? '—' : q.gate.display ?? (Number.isFinite(q.gate.value.value) ? `${q.gate.value.value.toFixed(2)}${q.gate.value.unit ? ` ${q.gate.value.unit}` : ''}` : '—'),
+      threshold: q.gate.threshold,
+      status: q.status,
+      note: q.qualifier,
+    })),
+    runNote: reportRunNote(d),
+    ...(d.ensembleStale ? { dispersionNote: 'Monte Carlo dispersion omitted: the last ensemble is from earlier inputs.' } : {}),
     vehicle: {
       lengthM: stab?.length, diameterM: stab?.refDiameter,
       liftoffMassKg: stab ? stab.totalMass.value + (motor?.totalMass ?? 0) : undefined,
@@ -263,7 +312,7 @@ export function buildReportInputs(d: ReturnType<typeof useVerificationData>): Re
 export function RulesetPanel({ details = false }: { details?: boolean } = {}) {
   const d = useVerificationData();
   const units = useUnits();
-  const { workspace, ruleset, checks, sections, run } = d;
+  const { workspace, ruleset, qualifiedChecks: checks, sections } = d;
   const setRuleset = (id: RulesetId) => consoleActions.setWorkspace({ ruleset: id }, `Ruleset: ${id}`);
   const toggleJoin = (id: string, on: boolean) => {
     const next = new Set(workspace.sectionJoins ?? []);
@@ -292,20 +341,21 @@ export function RulesetPanel({ details = false }: { details?: boolean } = {}) {
       </div>}
       {!details && practice && <p role="note" data-practice-example className="text-[11.5px] leading-snug" style={{ color: C.muted }}>{practice.note}</p>}
       {!details && <p className="text-[11px]" style={{ color: C.dim }}>{ruleset.source}. Confirm every threshold against your own year&apos;s handbook: rules change. Margin is the live value at liftoff with the motor loaded.</p>}
-      {!details && d.runStale && <p role="status" data-ruleset-stale style={{ color: C.changed }}>The committed run is from an earlier design, so flight checks show “needs a run” and the summary leaves its results out. Run again to check this design.</p>}
+      {!details && d.runStale && <p role="status" data-ruleset-stale style={{ color: C.changed }}>{d.runPending ? 'A run is in progress and the last completed run is from an earlier design' : 'The committed run is from an earlier design'}, so flight checks show “needs a run” and the summary leaves its results out.{d.runPending ? ' Export again when the run finishes.' : ' Run again to check this design.'}</p>}
       {!details && d.ensembleStale && <p role="status" style={{ color: C.changed }}>The last Monte Carlo is from earlier inputs; the summary leaves its dispersion out until you rerun it.</p>}
       {ruleset.id === 'custom' && <CustomRules />}
       {!details && <table className="w-full text-left text-[12px]" aria-label="Ruleset checks">
         <thead><tr style={{ color: C.dim }}><th className="py-1 pr-2">Check</th><th className="px-2">Value</th><th className="px-2">Threshold</th><th className="pl-2">Status</th></tr></thead>
         <tbody>{checks.map((c) => {
           const statusColor = STATUS_COLOR[c.status];
-          const statusLabel = c.status === 'unknown' && !run && c.id !== 'marginMinCal' && c.id !== 'marginMaxCal' ? 'needs a run' : c.status;
+          const statusLabel = c.status === 'needs-run' ? 'needs a run' : c.status;
           const showCitation = (c.status === 'fail' || c.status === 'caution') && Boolean(c.citation);
           return (
-            <tr key={c.id} title={c.citation} style={{ borderTop: `1px solid ${C.line}` }}>
+            <tr key={c.id} title={c.qualifier ?? c.citation} style={{ borderTop: `1px solid ${C.line}` }}>
               <td className="py-1.5 pr-2">
                 <div>{c.label}</div>
                 {showCitation && <div className="mt-0.5 text-[11px] leading-snug" style={{ color: c.status === 'fail' ? C.muted : C.dim }}>{c.citation}</div>}
+                {c.qualifier && c.status === 'unknown' && <div className="mt-0.5 text-[11px] leading-snug" style={{ color: C.dim }}>{c.qualifier}</div>}
               </td>
               <td className="px-2 font-geist-mono tabular-nums whitespace-nowrap">{c.value === null ? '—' : formatCheckValue(c.value, c.unit, units)}</td>
               <td className="px-2 font-geist-mono tabular-nums whitespace-nowrap">{formatCheckThreshold(c, units)}</td>

@@ -28,19 +28,23 @@ the browser and the desktop. It covers the whole loop: parametric airframe
 design, mass and stability, motor selection, 6-DOF flight, recovery, Monte Carlo
 dispersion, and evidence from real flight logs.
 
+<!-- evidence:claim:start (generated from src/evidence/records/collegiate-b15-b27.v1.json; run pnpm evidence:sync, do not edit by hand) -->
 > **Astraea 1.0.** Default model: apogee error averaged 5.6% across 20 published
 > rockets (18 of 20 within 10%) with site temperature set and the nozzle exit
 > set where the design has one, 5.9% (16 of 20) with them blank (development
-> data). Independent SHA-256 pre-sealed blind cohorts (`B15–B27`, Mach
-> 0.29–1.79): 9 of 9 clean composite-motor collegiate/HPR vehicles within ±8.8%
-> (+2.45% mean bias, 100% inside the 90% interval), including 6 of 6
-> transonic/supersonic flights (Mach 0.93–1.79) within ±7.6%. Earlier
-> archive-gap cohorts (`B1–B14`) and anomalous or out-of-envelope cases (`B17`
-> early ejection, `B21` unmatched motor, `B25` steep boattail +19.0% after 1.0
-> fix, `B26` low-power C11 −17.3%) are published in full. Shapes it cannot model
+> data). Blind cohorts B15–B27 (13 vehicles, subset chosen after post-unseal
+> audits): 9 selected composite-motor collegiate/HPR vehicles were within ±10%
+> on audited readings (mean error +2.41% to +2.51% depending on the B20 and B22
+> reading; 9 of 9 inside the 90% interval), including 6 of 6 at Mach 0.93–1.79
+> within ±7.6%. Counting the B25 DM3 miss (+27.7% blind, +19.0% after the 1.0
+> fix), 9 of 10 were within ±10%. B17 and B21 have disputed comparability and
+> B26 (low-power, −17.3%) is out of scope. The original frozen scorers failed
+> B15–B22 and B23–B26 and passed B27; predictions used three engine builds, none
+> the 1.0.0 release binary. Not a prospective pass rate. Shapes it cannot model
 > use legacy drag, which has no blind test on those shapes. Engineering design
 > tool — not flight approval. See the [accuracy record](docs/accuracy.md) for
 > tested cases and known limits before using any number operationally.
+<!-- evidence:claim:end -->
 
 ## Roadmap
 
@@ -183,13 +187,20 @@ format. A `.astraea.json` project opens in either one.
   example unsupported freeform geometry) flies on slender-body drag tables and
   the run says so. Older research models remain available via the command
   palette (**Show research model options**); normal use never needs them.
+<!-- evidence:blind-summary:start (generated from src/evidence/records/collegiate-b15-b27.v1.json; run pnpm evidence:sync, do not edit by hand) -->
 - **Uncertainty & blind validation.** Each in-range run shows a calibrated 90 %
   apogee interval built from 61 measured flights (split-conformal −12.2 % /
-  +15.0 %). On independent SHA-256 pre-sealed blind cohorts (`B15–B27`, Mach
-  0.29–1.79), 9 of 9 clean composite-motor collegiate/HPR rockets landed within
-  ±8.8 % (+2.45 % mean bias, 100 % inside the 90 % interval), including 6 of 6
-  transonic/supersonic flights (Mach 0.93–1.79) within ±7.6 %. Above Mach 2.5
-  predictions run about 12 % low and are outside the validated range.
+  +15.0 %). Blind cohorts B15–B27 (13 vehicles, subset chosen after post-unseal
+  audits): 9 selected composite-motor collegiate/HPR vehicles were within ±10% on
+  audited readings (mean error +2.41% to +2.51% depending on the B20 and B22
+  reading; 9 of 9 inside the 90% interval), including 6 of 6 at Mach 0.93–1.79
+  within ±7.6%. Counting the B25 DM3 miss (+27.7% blind, +19.0% after the 1.0
+  fix), 9 of 10 were within ±10%. B17 and B21 have disputed comparability and B26
+  (low-power, −17.3%) is out of scope. The original frozen scorers failed B15–B22
+  and B23–B26 and passed B27; predictions used three engine builds, none the 1.0.0
+  release binary. Not a prospective pass rate. Above Mach 2.5 predictions run
+  about 12 % low and are outside the validated range.
+<!-- evidence:blind-summary:end -->
 - **Rulesets** cite their source documents; confirm the thresholds against
   your own year's handbook.
 - **No vendor software, binaries, or sample flight data are shipped.** Development

@@ -2,6 +2,34 @@
 
 User-facing changes. Detailed internal engineering notes live in `docs/internal/`.
 
+## Unreleased (1.0.1)
+
+### Fixed
+
+- **Verify verdict, status counts and exports agree.** A failing competition
+  rule (for example IREC rail exit) is no longer dropped from the overall
+  verdict when a generic safety screen measures the same quantity: equivalent
+  checks are combined at the stricter result. The scorecard, ruleset pill,
+  Build pre-export check, evidence trace and PDR/FRR report share one
+  qualification rule, so a pass from an invalid run reads Unknown everywhere
+  and a flight check without a current run reads Needs run.
+- **No mixed revisions in reports.** While a new run is pending or after a
+  failed rerun, the previous run is used only if its inputs match the design
+  exactly; otherwise its results are omitted and the report says why. The
+  report now includes the overall verdict and the safety screens.
+
+### Corrected
+
+- **Blind-cohort accuracy claim (`B15–B27`).** The 1.0.0 table listed the
+  wrong vehicle for six of nine IDs and its "±8.8%, +2.45% mean bias" figures
+  could not be derived from it. Claims on the website, README, workstation and
+  `docs/accuracy.md` are now generated from one audited record
+  (`src/evidence/records/collegiate-b15-b27.v1.json`): 9 vehicles selected
+  after post-unseal audits were within ±10% (mean error +2.41% to +2.51%);
+  9 of 10 counting the `B25` DM3 miss. The original frozen scorers failed
+  `B15–B22` and `B23–B26`; `B27` was predicted on a frozen test build, not the
+  1.0.0 release binary. Not a prospective pass rate.
+
 ## 1.0.0 — 2026-12-11
 
 > **Astraea 1.0.0 — stable collegiate & high-power rocketry release.** Removes
@@ -13,6 +41,9 @@ User-facing changes. Detailed internal engineering notes live in `docs/internal/
 > interval, including 6/6 transonic/supersonic flights through Mach 1.79 within
 > ±7.6%). Engineering design tool — not flight approval. Read
 > [docs/accuracy.md](docs/accuracy.md) before relying on a prediction.
+>
+> **Correction:** the `B15–B27` figures in this entry were wrong; see
+> Unreleased (1.0.1) above and [docs/accuracy.md](docs/accuracy.md).
 
 ### Added
 

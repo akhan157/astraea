@@ -5,7 +5,8 @@
  * It restates model limits and provenance next to every number. It is a
  * summary of predictions, never a flight approval.
  */
-import type { RuleCheck, Ruleset, RecoverySection } from './rulesets';
+import type { Ruleset, RecoverySection } from './rulesets';
+import type { QualifiedRuleCheck, VerdictCounts, VerdictStatus } from './verificationVerdict';
 
 export interface ReportSection extends RecoverySection {
   stageLabel?: string;
@@ -21,13 +22,36 @@ export interface ReportStagingProvenance {
   boosterHasRecovery?: boolean;
 }
 
+/**
+ * A requirement check as the report shows it. Pass checks already qualified
+ * by `qualifyRuleChecks`, so the report shows the status the Verify scorecard
+ * shows (a pass from an invalid run is UNKNOWN; no run is NEEDS RUN).
+ */
+export type ReportCheck = QualifiedRuleCheck;
+
+export interface ReportSafetyScreen {
+  label: string;
+  value: string;
+  threshold: string;
+  status: VerdictStatus;
+  note?: string;
+}
+
 export interface ReportInputs {
   vehicleName: string;
   appVersion: string;
   generatedAt: string;
   motor: string;
   ruleset: Ruleset;
-  checks: RuleCheck[];
+  checks: ReportCheck[];
+  /** The overall verdict, computed by the same rule as the Verify scorecard. */
+  verdict?: { title: string; detail: string; counts: VerdictCounts };
+  /** Generic safety screens, qualified the same way as on Verify. */
+  safetyScreens?: ReportSafetyScreen[];
+  /** Why flight results are or are not included (outdated run, run in progress). */
+  runNote?: string;
+  /** Why dispersion is omitted. */
+  dispersionNote?: string;
   sections: ReportSection[];
   vehicle: { lengthM?: number; diameterM?: number; liftoffMassKg?: number; cgM?: number; cpM?: number; marginCal?: number };
   flight?: { apogeeM?: number; apogeeTimeS?: number; maxSpeedMps?: number; maxMach?: number; railExitMps?: number; landingSpeedMps?: number; driftM?: number; flightTimeS?: number; validity?: string };
@@ -49,13 +73,23 @@ export interface ReportInputs {
 
 const f = (v: number | undefined | null, d = 1) => (v === undefined || v === null || !Number.isFinite(v) ? '—' : v.toFixed(d));
 const ft = (m: number | undefined) => (m === undefined || !Number.isFinite(m) ? '' : ` (${(m / 0.3048).toFixed(0)} ft)`);
-const STATUS: Record<RuleCheck['status'], string> = { pass: 'PASS', fail: 'FAIL', caution: 'CAUTION', unknown: 'UNKNOWN', info: 'INFO' };
+const STATUS: Record<VerdictStatus, string> = { pass: 'PASS', fail: 'FAIL', caution: 'CAUTION', unknown: 'UNKNOWN', info: 'INFO', 'needs-run': 'NEEDS RUN', invalid: 'RUN INVALID', 'n/a': 'N/A' };
+const STATUS_WORDS = Object.values(STATUS);
+// The HTML renderer splits table rows on `|`, so a cell never carries one.
+const cell = (s: string) => s.replace(/\|/g, '/').replace(/\r?\n/g, ' ');
 
 export function verificationReportMarkdown(r: ReportInputs): string {
   const L: string[] = [];
   L.push(`# Verification summary — ${r.vehicleName}`, '');
   L.push(`Generated ${r.generatedAt} by Astraea ${r.appVersion}. Ruleset: **${r.ruleset.label}** (${r.ruleset.source}).`, '');
   L.push('> Predictions from a simulation model, not a flight approval. Confirm every threshold against your own year\'s handbook; rules change.', '');
+  if (r.verdict) {
+    const c = r.verdict.counts;
+    L.push('## Overall verdict', '');
+    L.push(`**${r.verdict.title}.** ${r.verdict.detail}`, '');
+    L.push(`Pass ${c.pass} · Fail ${c.fail} · Caution ${c.caution} · Unknown ${c.unknown} · Needs run ${c.needsRun}. Equivalent ruleset and safety-screen checks count once at the stricter result.`, '');
+  }
+  if (r.runNote) L.push(`> ${r.runNote}`, '');
   L.push('## Vehicle', '');
   L.push('| Quantity | Value |', '|---|---|');
   L.push(`| Motor | ${r.motor} |`);
@@ -79,8 +113,14 @@ export function verificationReportMarkdown(r: ReportInputs): string {
   }
   L.push('## Requirement checks', '');
   L.push('| Check | Value | Threshold | Status | Source |', '|---|---|---|---|---|');
-  for (const c of r.checks) L.push(`| ${c.label} | ${c.value === null ? '—' : `${c.value.toFixed(c.unit === 'cal' ? 2 : 1)} ${c.unit}`} | ${c.threshold} | ${STATUS[c.status]} | ${c.citation ?? ''} |`);
+  for (const c of r.checks) L.push(`| ${cell(c.label)} | ${c.value === null ? '—' : `${c.value.toFixed(c.unit === 'cal' ? 2 : 1)} ${c.unit}`} | ${cell(c.threshold)} | ${STATUS[c.status]} | ${cell([c.qualifier, c.citation].filter(Boolean).join(' '))} |`);
   L.push('');
+  if (r.safetyScreens && r.safetyScreens.length > 0) {
+    L.push('## Safety screens', '');
+    L.push('| Screen | Value | Criterion | Status | Note |', '|---|---|---|---|---|');
+    for (const g of r.safetyScreens) L.push(`| ${cell(g.label)} | ${cell(g.value)} | ${cell(g.threshold)} | ${STATUS[g.status]} | ${cell(g.note ?? '')} |`);
+    L.push('');
+  }
   if (r.sections.length > 0) {
     const hasStages = r.sections.some((s) => s.stageLabel !== undefined);
     L.push('## Recovery sections (landing kinetic energy)', '');
@@ -94,6 +134,7 @@ export function verificationReportMarkdown(r: ReportInputs): string {
       L.push('', 'All sections share the main-parachute landing speed of the nominal run. The burned-out motor case is counted with its mount section.', '');
     }
   }
+  if (r.dispersionNote) L.push(`> ${r.dispersionNote}`, '');
   if (r.dispersion) {
     const d = r.dispersion;
     L.push('## Dispersion (Monte Carlo)', '');
@@ -157,11 +198,11 @@ export function verificationReportHtml(r: ReportInputs): string {
       while (i < lines.length && lines[i].startsWith('|')) { rows.push(lines[i++].split('|').slice(1, -1).map((c) => c.trim())); }
       i--;
       const [head, , ...body] = rows;
-      out.push(`<table><thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${body.map((row) => `<tr>${row.map((c) => `<td class="${/^(PASS|FAIL|CAUTION|UNKNOWN|INFO)$/.test(c) ? c.toLowerCase() : ''}">${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+      out.push(`<table><thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${body.map((row) => `<tr>${row.map((c) => `<td class="${STATUS_WORDS.includes(c) ? c.toLowerCase().replace(/[^a-z]+/g, '-') : ''}">${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
     } else if (line.trim() !== '') out.push(`<p>${inline(line)}</p>`);
   }
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Verification summary — ${esc(r.vehicleName)}</title>
-<style>body{font:14px/1.5 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;color:#111;background:#fff}table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ccc;padding:4px 8px;text-align:left;vertical-align:top}th{background:#f3f3f3}td.pass{color:#0a7a2f;font-weight:600}td.fail{color:#b00020;font-weight:600}td.caution{color:#a35c00;font-weight:600}td.unknown{color:#8a6d00}blockquote{border-left:4px solid #e0a800;margin:8px 0;padding:4px 12px;background:#fff8e1}code{font-size:12px}@media print{body{margin:0}}</style></head><body>
+<style>body{font:14px/1.5 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;color:#111;background:#fff}table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ccc;padding:4px 8px;text-align:left;vertical-align:top}th{background:#f3f3f3}td.pass{color:#0a7a2f;font-weight:600}td.fail{color:#b00020;font-weight:600}td.caution{color:#a35c00;font-weight:600}td.unknown,td.needs-run{color:#8a6d00}td.run-invalid{color:#b00020;font-weight:600}blockquote{border-left:4px solid #e0a800;margin:8px 0;padding:4px 12px;background:#fff8e1}code{font-size:12px}@media print{body{margin:0}}</style></head><body>
 ${out.join('\n')}
 </body></html>`;
 }

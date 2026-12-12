@@ -1,0 +1,180 @@
+{
+  "schema": "astraea.blind-evidence-record/1",
+  "id": "collegiate-b15-b27",
+  "recordVersion": "1.0.1",
+  "updated": "2026-12-11",
+  "description": "Single audited record for the B15–B27 public collegiate/HPR blind cohorts. Workstation, website, README and docs/accuracy.md claims are generated from this file (src/evidence/blindRecord.ts). Original frozen-scorer outputs are preserved untouched in the score files listed per cohort.",
+  "withinPct": 10,
+  "transonicMachMin": 0.9,
+  "sources": {
+    "review": "docs/reviews/v1.0.0/review.md",
+    "audits": [
+      "docs/internal/collegiate-1.0/RESULTS-B15-B22-blind.md",
+      "docs/internal/collegiate-1.0/RESULTS-B23-B26-blind.md",
+      "docs/internal/collegiate-1.0/RESULTS-B27-blind.md"
+    ]
+  },
+  "engines": {
+    "v0.16.1-local": {
+      "label": "v0.16.1 local build",
+      "sha256": "cf74b6c365f5e5ad2da6589c03df262a3b21a56dd5f16a4287fd59c01e79f2a2",
+      "commit": "0392353",
+      "note": "Published v0.16.1 .deb WASM (9172986…) replayed all B15–B22 predictions bit-for-bit numerically."
+    },
+    "v0.16.1-release": {
+      "label": "published v0.16.1 release WASM",
+      "sha256": "9172986156e716e250fb4d6261e1f7fa24576d5ef5c1b53910546e95b23ebce8",
+      "commit": "0392353",
+      "note": "Pre-1.0 engine: before the steep-boattail separation-drag fix."
+    },
+    "7e2bc1a-test": {
+      "label": "frozen 7e2bc1a test build",
+      "sha256": "77c737fc0b13a1aac4aa3eb01c82b95805bd3be78719f28be143ef51ae11fbf5",
+      "commit": "7e2bc1adeb67e11ff5e11b3620823d80baed7a87",
+      "note": "Not the 1.0.0 release binary. The 1.0.0 Linux, Windows and macOS WASM (digests 67f37806…, e32032855…, f87751ce…) later replayed B27 with identical numerical outputs."
+    }
+  },
+  "cohorts": [
+    {
+      "id": "B15-B22",
+      "frozenCommit": "3669c07ecfbbb34a36dcbc280b9bdb59cdfa391c",
+      "unsealCommit": "0d2fd98",
+      "engine": "v0.16.1-local",
+      "scoresFile": "docs/internal/collegiate-1.0/B15-B22-SCORES.json",
+      "originalGate": "FAIL",
+      "originalGateNote": "Frozen scorer parsed 5 of 8 flights (+16.45% bias, 4 of 5 within ±10%)."
+    },
+    {
+      "id": "B23-B26",
+      "frozenCommit": "deb9d641b107dfd5c38770256c0525684927c4a0",
+      "engine": "v0.16.1-release",
+      "scoresFile": "docs/internal/collegiate-1.0/B23-B26-SCORES.json",
+      "originalGate": "FAIL",
+      "originalGateNote": "Frozen scorer misread AltOS state 5 (coast) as drogue and used the B24 baro channel with a static-port step."
+    },
+    {
+      "id": "B27",
+      "frozenCommit": "a0eaf09ecd7a88a96072855334d003bf9573de20",
+      "engine": "7e2bc1a-test",
+      "scoresFile": "docs/internal/collegiate-1.0/B27-SCORES.json",
+      "originalGate": "PASS",
+      "originalGateNote": "Automated scorer, primary barometer. GPS reference gives −11.33%, outside ±10%."
+    }
+  ],
+  "vehicles": [
+    { "id": "B15", "name": "PSAS Launch 14", "source": "psas/Launch-14", "flights": ["B15-PSAS-Launch14"] },
+    { "id": "B16", "name": "ICL APEX I", "source": "icl-rocketry/art-designs", "flights": ["B16-ICL-APEX-I"] },
+    { "id": "B17", "name": "Project G Madcow DX3", "source": "proj-g/rocket", "flights": ["B17-ProjG-DX3-J415W"] },
+    { "id": "B18", "name": "Space Concordia Arcturus 2.0", "source": "spaceconcordia/rocketry-performance", "flights": ["B18-SpaceConcordia-Arcturus"] },
+    { "id": "B19", "name": "ICL ASTRA Mk 1", "source": "icl-rocketry/art-designs", "flights": ["B19-ICL-ASTRA-Mk1"] },
+    { "id": "B20", "name": "AIAA Northeastern PTR V3.6", "source": "AIAANortheastern/KarmanSims", "flights": ["B20-Northeastern-PTR"] },
+    { "id": "B21", "name": "Hatcher Phoenix 75 mm", "source": "rlhatcher/rocketry-files", "flights": ["B21-Hatcher-Phoenix75"] },
+    { "id": "B22", "name": "Procyon Vega", "source": "prs2026/Procyon", "flights": ["B22-Procyon-Vega"] },
+    { "id": "B23", "name": "ITBA Aconcagua", "source": "vnemegabriel/CFD-ITBA-ROCKETRY", "flights": ["B23-ITBA-Aconcagua"] },
+    { "id": "B24", "name": "UTRGV Itzamina", "source": "Lmx154/RL-RocketPy-Notebook", "flights": ["B24-UTRGV-Itzamina"] },
+    { "id": "B25", "name": "PSP DarkMatter", "source": "PSP-High-Altitude/OpenRocket-Files", "flights": ["B25-PSP-DarkMatter2", "B25-PSP-DarkMatter3"] },
+    { "id": "B26", "name": "Estes Green Eggs", "source": "boulaetans/numericalrocketry", "flights": ["B26-GreenEggs"] },
+    { "id": "B27", "name": "BYU FAR", "source": "legomyleg/BYU_Telemetry_HUD", "flights": ["B27-BYU-FAR"] }
+  ],
+  "flights": [
+    {
+      "id": "B15-PSAS-Launch14", "vehicle": "B15", "cohort": "B15-B22", "engine": "v0.16.1-local",
+      "motor": "composite-hpr", "peakMach": 1.13, "predictedM": 4916.7, "interval90M": [4274, 5602],
+      "original": { "measuredM": 4838.4, "errorPct": 1.62, "insideInterval90": true },
+      "audited": { "measuredM": [4820.4, 4820.4], "errorPct": [2.00, 2.00], "insideInterval90": true, "measurement": "PerfectFlite altimeter.pf2 natural apogee; TeleMetrum 4,823.0 m agrees" },
+      "eligibility": { "decision": "selected", "timing": "post-unseal audit", "reason": "Clean nominal composite-motor flight; audited natural apogee." }
+    },
+    {
+      "id": "B16-ICL-APEX-I", "vehicle": "B16", "cohort": "B15-B22", "engine": "v0.16.1-local",
+      "motor": "composite-hpr", "peakMach": 1.07, "predictedM": 3027.0, "interval90M": [2631, 3449],
+      "original": { "measuredM": 2845.3, "errorPct": 6.39, "insideInterval90": true },
+      "audited": { "measuredM": [2845.3, 2845.3], "errorPct": [6.39, 6.39], "insideInterval90": true, "measurement": "PerfectFlite apexI-jul02.pf2; custom baro ISA 2,845.0 m" },
+      "eligibility": { "decision": "selected", "timing": "post-unseal audit", "reason": "Clean nominal composite-motor flight." }
+    },
+    {
+      "id": "B17-ProjG-DX3-J415W", "vehicle": "B17", "cohort": "B15-B22", "engine": "v0.16.1-local",
+      "motor": "composite-hpr", "peakMach": 1.09, "predictedM": 2694.6, "interval90M": [2342, 3070],
+      "original": { "measuredM": null, "errorPct": null, "insideInterval90": null, "note": "Unscorable in the frozen scorer (fewer than 5 numeric rows)." },
+      "audited": { "measuredM": [2865.4, 3016], "errorPct": [-10.6, -5.96], "insideInterval90": true, "measurement": "Raw post-ejection peak 2,865.4 m; drag-coast fit ≈3,016 m" },
+      "eligibility": { "decision": "disputed", "timing": "post-unseal audit", "reason": "Early ejection at 16.55 s while climbing at 72 m/s; natural apogee not measured." }
+    },
+    {
+      "id": "B18-SpaceConcordia-Arcturus", "vehicle": "B18", "cohort": "B15-B22", "engine": "v0.16.1-local",
+      "motor": "composite-hpr", "peakMach": 0.97, "predictedM": 3710.5, "interval90M": [3225, 4228],
+      "original": { "measuredM": null, "errorPct": null, "insideInterval90": null, "note": "Unscorable in the frozen scorer (fewer than 5 numeric rows)." },
+      "audited": { "measuredM": [3889.7, 3889.7], "errorPct": [-4.61, -4.61], "insideInterval90": true, "measurement": "ISA pressure altitude from RocketFlightCleanedBmp.csv; archived commercial altimeter 3,872.5 m" },
+      "eligibility": { "decision": "selected", "timing": "post-unseal audit", "reason": "Clean nominal flight; manual audited extraction (25 °C-matched run −7.65%)." }
+    },
+    {
+      "id": "B19-ICL-ASTRA-Mk1", "vehicle": "B19", "cohort": "B15-B22", "engine": "v0.16.1-local",
+      "motor": "composite-hpr", "peakMach": 0.29, "predictedM": 546.6, "interval90M": [475, 623],
+      "original": { "measuredM": 546.8, "errorPct": -0.05, "insideInterval90": true },
+      "audited": { "measuredM": [546.8, 546.8], "errorPct": [-0.05, -0.05], "insideInterval90": true, "measurement": "PerfectFlite astra_apr11.pf2" },
+      "eligibility": { "decision": "selected", "timing": "post-unseal audit", "reason": "Clean nominal composite-motor flight." }
+    },
+    {
+      "id": "B20-Northeastern-PTR", "vehicle": "B20", "cohort": "B15-B22", "engine": "v0.16.1-local",
+      "motor": "composite-hpr", "peakMach": 0.29, "predictedM": 458.1, "interval90M": [398, 522],
+      "original": { "measuredM": null, "errorPct": null, "insideInterval90": null, "note": "Unscorable in the frozen scorer (fewer than 5 numeric rows)." },
+      "audited": { "measuredM": [446.8, 448.5], "errorPct": [2.14, 2.51], "insideInterval90": true, "measurement": "TeleMega PTR_F03.telem pressure (ISA vs pad-median baseline)" },
+      "eligibility": { "decision": "selected", "timing": "post-unseal audit", "reason": "Clean nominal flight; manual AltOS packet decode." }
+    },
+    {
+      "id": "B21-Hatcher-Phoenix75", "vehicle": "B21", "cohort": "B15-B22", "engine": "v0.16.1-local",
+      "motor": "composite-hpr", "peakMach": 0.50, "predictedM": 1216.4, "interval90M": [1057, 1386],
+      "original": { "measuredM": 734.3, "errorPct": 65.66, "insideInterval90": false },
+      "audited": { "measuredM": [646.2, 646.2], "errorPct": [88.25, 88.25], "insideInterval90": false, "measurement": "Firmware header apogee 2,120 ft" },
+      "eligibility": { "decision": "disputed", "timing": "post-unseal audit", "reason": "Flown motor does not match the .ork motor; comparability unconfirmed." }
+    },
+    {
+      "id": "B22-Procyon-Vega", "vehicle": "B22", "cohort": "B15-B22", "engine": "v0.16.1-local",
+      "motor": "composite-hpr", "peakMach": 0.47, "predictedM": 936.2, "interval90M": [814, 1067],
+      "original": { "measuredM": 862.0, "errorPct": 8.61, "insideInterval90": true },
+      "audited": { "measuredM": [855.6, 860.1], "errorPct": [8.84, 9.42], "insideInterval90": true, "measurement": "PerfectFlite vegarealflight.pf2 (header 2,822 ft; pre-drogue range)" },
+      "eligibility": { "decision": "selected", "timing": "post-unseal audit", "reason": "Clean nominal composite-motor flight." }
+    },
+    {
+      "id": "B23-ITBA-Aconcagua", "vehicle": "B23", "cohort": "B23-B26", "engine": "v0.16.1-release",
+      "motor": "composite-hpr", "peakMach": 1.79, "predictedM": 8095.7, "interval90M": [7037, 9225],
+      "original": { "measuredM": 5387.8, "errorPct": 50.26, "insideInterval90": false, "note": "Frozen scorer truncated at AltOS state 5 (coast)." },
+      "audited": { "measuredM": [7524.1, 7524.1], "errorPct": [7.60, 7.60], "insideInterval90": true, "measurement": "TeleMega ISA barometric coast maximum (state 5)" },
+      "eligibility": { "decision": "selected", "timing": "post-unseal audit", "reason": "Clean nominal flight; scorer state-mapping corrected after unsealing." }
+    },
+    {
+      "id": "B24-UTRGV-Itzamina", "vehicle": "B24", "cohort": "B23-B26", "engine": "v0.16.1-release",
+      "motor": "composite-hpr", "peakMach": 0.93, "predictedM": 3196.0, "interval90M": [2778, 3642],
+      "original": { "measuredM": 35.0, "errorPct": 9021.85, "insideInterval90": false, "note": "Frozen scorer used the primary baro channel with a static-port step." },
+      "audited": { "measuredM": [3018.7, 3018.7], "errorPct": [5.88, 5.88], "insideInterval90": true, "measurement": "Companion GPS (28-satellite fix) AGL; primary baro rejected" },
+      "eligibility": { "decision": "selected", "timing": "post-unseal audit", "reason": "Clean nominal flight; measurement source switched to GPS after unsealing." }
+    },
+    {
+      "id": "B25-PSP-DarkMatter2", "label": "B25 DM2", "vehicle": "B25", "cohort": "B23-B26", "engine": "v0.16.1-release",
+      "motor": "composite-hpr", "peakMach": 0.87, "predictedM": 3502.7, "interval90M": [3045, 3991],
+      "original": { "measuredM": 896.2, "errorPct": 290.85, "insideInterval90": false },
+      "audited": { "measuredM": [1388.4, 1388.4], "errorPct": [152.3, 152.3], "insideInterval90": false, "measurement": "Coast maximum" },
+      "eligibility": { "decision": "excluded", "timing": "post-unseal audit", "reason": "Severe weathercocking (about 60° off vertical); not a nominal ascent." }
+    },
+    {
+      "id": "B25-PSP-DarkMatter3", "label": "B25 DM3", "vehicle": "B25", "cohort": "B23-B26", "engine": "v0.16.1-release",
+      "motor": "composite-hpr", "peakMach": 0.87, "predictedM": 3532.7, "interval90M": [3071, 4025],
+      "original": { "measuredM": 1632.1, "errorPct": 116.45, "insideInterval90": false },
+      "audited": { "measuredM": [2766.4, 2766.4], "errorPct": [27.70, 27.70], "insideInterval90": false, "measurement": "Coast maximum (clean 6–9° tilt)" },
+      "postFix": { "engine": "7e2bc1a-test", "errorPct": 19.0, "blind": false, "note": "Re-run after the steep-boattail fix; not a blind prediction." },
+      "eligibility": { "decision": "miss", "timing": "post-unseal audit", "reason": "Clean composite-motor flight outside ±10%; retained as a miss." }
+    },
+    {
+      "id": "B26-GreenEggs", "vehicle": "B26", "cohort": "B23-B26", "engine": "v0.16.1-release",
+      "motor": "black-powder-lpr", "peakMach": 0.14, "predictedM": 94.7, "interval90M": [82.3, 107.9],
+      "original": { "measuredM": 97.8, "errorPct": -3.11, "insideInterval90": true, "note": "Frozen scorer truncated at AltOS state 5 (coast)." },
+      "audited": { "measuredM": [114.55, 114.55], "errorPct": [-17.31, -17.31], "insideInterval90": false, "measurement": "EasyMini 2 pre-main apogee" },
+      "eligibility": { "decision": "out-of-scope", "timing": "post-unseal audit", "reason": "130 g low-power black-powder motor (Estes C11-5)." }
+    },
+    {
+      "id": "B27-BYU-FAR", "vehicle": "B27", "cohort": "B27", "engine": "7e2bc1a-test",
+      "motor": "composite-hpr", "peakMach": 1.59, "predictedM": 6633.0, "interval90M": [5766, 7558],
+      "original": { "measuredM": 7094.7, "errorPct": -6.51, "insideInterval90": true },
+      "audited": { "measuredM": [7094.7, 7094.7], "errorPct": [-6.51, -6.51], "insideInterval90": true, "measurement": "Primary Raven barometer (secondary 7,090.7 m; GPS 7,480.1 m)", "alternates": [{ "measurement": "GPS", "errorPct": -11.33 }] },
+      "eligibility": { "decision": "selected", "timing": "pre-registered single case", "reason": "Automated frozen scorer; primary barometer is the pre-registered reference." }
+    }
+  ]
+}

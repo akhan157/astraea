@@ -20,20 +20,26 @@ import { reportProblemUrl } from '../../lib/links';
 import { isDesktop, openExternal } from '../../desktop/external';
 import { isEngineAvailable } from '../../io/backend';
 import { OPEN_FILE_ACCEPT } from '../../io/files';
-import { adoptProject, exportableProject, useProjectStore, type FileStatus } from '../../state/project';
+import { useProjectStore, type FileStatus } from '../../state/project';
 import {
   deleteProjectSlot,
+  librarySlotNameKey,
+  LibraryStorageCorruptError,
   listSavedProjects,
-  loadProjectSlot,
   MAX_LIBRARY_SLOTS,
-  saveProjectSlot,
+  projectLibraryPersistence,
   useProjectLibraryVersion,
+  type LibraryPersistence,
+  type LibrarySaveExpectation,
   type SavedProjectSummary,
 } from '../../state/projectLibrary';
 import {
   useProjectIo,
   importProjectFile,
+  downloadUnreadableLibraryData,
   openProjectFromFilePicker,
+  openProjectFromLibrary,
+  saveProjectToLibrary,
   openProjectFromSlot,
   saveProjectToFile,
   saveProjectToSlot,
@@ -273,6 +279,11 @@ export function ProjectMenu() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [slotName, setSlotName] = useState(vehicleName);
   const [savedProjects, setSavedProjects] = useState<SavedProjectSummary[]>([]);
+  // What the list shows decides what a save expects to find under its name,
+  // so a slot another tab created meanwhile is reported instead of replaced.
+  const [listState, setListState] = useState<'loading' | 'ok' | 'unreadable' | 'error'>('loading');
+  const [persistence, setPersistence] = useState<LibraryPersistence | null>(null);
+  const [conflict, setConflict] = useState<{ name: string; existing: SavedProjectSummary } | null>(null);
   const [libraryBusy, setLibraryBusy] = useState(false);
   // Replacing a design with unsaved edits asks first, inline, so the outcome
   // still lands in this menu once it runs.
@@ -290,40 +301,54 @@ export function ProjectMenu() {
   useEffect(() => {
     if (!menuOpen) return;
     let active = true;
+    setListState((prev) => (prev === 'ok' ? prev : 'loading'));
     void listSavedProjects()
-      .then((list) => { if (active) setSavedProjects(list); })
-      .catch(() => { if (active) setSavedProjects([]); });
+      .then((list) => { if (active) { setSavedProjects(list); setListState('ok'); } })
+      .catch((err) => {
+        if (!active) return;
+        setSavedProjects([]);
+        setListState(err instanceof LibraryStorageCorruptError ? 'unreadable' : 'error');
+      });
+    void projectLibraryPersistence()
+      .then((kind) => { if (active) setPersistence(kind); })
+      .catch(() => { if (active) setPersistence(null); });
     return () => { active = false; };
   }, [menuOpen, libraryVersion]);
 
-  const handleSaveToLibrary = async (): Promise<void> => {
+  const expectationFor = (name: string): LibrarySaveExpectation | undefined => {
+    // Without a list to compare against, fall back to update-by-name.
+    if (listState === 'error' || listState === 'unreadable') return undefined;
+    const key = librarySlotNameKey(name);
+    const shown = savedProjects.find((entry) => librarySlotNameKey(entry.name) === key);
+    return shown ? { id: shown.id, updatedAt: shown.updatedAt } : null;
+  };
+
+  const runLibrarySave = async (name: string, expect: LibrarySaveExpectation | undefined): Promise<void> => {
     if (libraryBusy) return;
     setLibraryBusy(true);
+    setConflict(null);
     try {
-      const project = exportableProject();
-      const saved = await saveProjectSlot(slotName, project);
-      useProjectStore.getState().setFile({ kind: 'saved', revision: project.revision });
-      setStatus({ kind: 'ok', message: `Saved “${saved.name}” to browser library` });
-    } catch (err) {
-      setStatus({ kind: 'error', message: `Save to library failed: ${err instanceof Error ? err.message : String(err)}` });
+      const outcome = await saveProjectToLibrary(name, expect === undefined ? undefined : { expect });
+      if (outcome.conflict) setConflict({ name, existing: outcome.conflict });
+      const saved = outcome.saved;
+      if (saved) {
+        setPersistence(saved.persistence);
+        // Our own write is the new revision we expect next time, before the list refresh lands.
+        const { temporary: _t, persistence: _p, replaced: _r, ...summary } = saved;
+        setSavedProjects((prev) => [summary, ...prev.filter((entry) => entry.id !== saved.id)]);
+      }
     } finally {
       setLibraryBusy(false);
     }
   };
 
+  const handleSaveToLibrary = (): Promise<void> => runLibrarySave(slotName, expectationFor(slotName));
+
   const handleOpenFromLibrary = async (entry: SavedProjectSummary): Promise<void> => {
     if (libraryBusy) return;
     setLibraryBusy(true);
     try {
-      const loaded = await loadProjectSlot(entry.id);
-      if (loaded === null) {
-        setStatus({ kind: 'info', message: `“${entry.name}” is no longer in the browser library.` });
-        return;
-      }
-      adoptProject(loaded);
-      setStatus({ kind: 'ok', message: `Opened “${entry.name}” from browser library` });
-    } catch (err) {
-      setStatus({ kind: 'error', message: `Open failed: ${err instanceof Error ? err.message : String(err)}. Your current design was not replaced.` });
+      await openProjectFromLibrary(entry);
     } finally {
       setLibraryBusy(false);
     }
@@ -416,10 +441,43 @@ export function ProjectMenu() {
           />
           <div className="my-1 h-px" style={{ background: C.line }} />
           <div className="flex items-center justify-between px-2 pb-1 pt-1.5 text-[10.5px] uppercase tracking-wide" style={{ color: C.dim }}>
-            <span>Browser library</span>
+            <span>Browser library{persistence === 'memory' && <span data-library-temporary="true" className="ml-1.5 normal-case" style={{ color: C.warn }}>· temporary</span>}</span>
             <span className="font-geist-mono normal-case">{savedProjects.length}/{MAX_LIBRARY_SLOTS}</span>
           </div>
           <div className="px-2 pb-1.5">
+            {persistence === 'memory' && (
+              <p data-library-storage="temporary" className="mb-1.5 text-[10.5px]" style={{ color: C.warn }}>
+                This browser is blocking site storage, so library copies last only until this tab closes. Use {SAVE_COPY_AS_FILE} to keep your work.
+              </p>
+            )}
+            {listState === 'unreadable' && (
+              <div role="alert" data-library-storage="unreadable" className="mb-1.5 text-[10.5px]" style={{ color: C.bad }}>
+                The browser library data is unreadable. It is left untouched and no library save will overwrite it.{' '}
+                <button type="button" data-project="library-download-unreadable" className="underline" onClick={() => void downloadUnreadableLibraryData()}>
+                  Download it for recovery
+                </button>
+              </div>
+            )}
+            {conflict !== null && (
+              <div role="alertdialog" aria-label="Library name conflict" data-library-conflict="true" className="mb-1.5 rounded-md p-2 text-[11.5px]" style={{ border: `1px solid color-mix(in srgb, ${C.warn} 40%, transparent)`, background: `color-mix(in srgb, ${C.warn} 8%, transparent)` }}>
+                <p>“{conflict.existing.name}” was saved by another tab or window. Replace it with your design, or pick another name.</p>
+                <div className="mt-1.5 flex gap-2">
+                  <button
+                    type="button"
+                    data-project="library-replace"
+                    disabled={libraryBusy}
+                    className="rounded px-2 py-0.5 text-[11.5px] font-medium disabled:opacity-50"
+                    style={{ background: C.accent, color: C.accentFg }}
+                    onClick={() => void runLibrarySave(conflict.name, { id: conflict.existing.id, updatedAt: conflict.existing.updatedAt })}
+                  >
+                    Replace “{conflict.existing.name}”
+                  </button>
+                  <button type="button" className="rounded px-2 py-0.5 text-[11.5px]" style={{ border: `1px solid ${C.line}` }} onClick={() => setConflict(null)}>
+                    Keep it
+                  </button>
+                </div>
+              </div>
+            )}
             <form
               className="flex items-center gap-1.5"
               onSubmit={(e) => {
@@ -522,6 +580,16 @@ export function ProjectMenu() {
               style={{ color: STATUS_COLOR[status.kind] }}
             >
               {status.message}
+              {status.recovery === 'save-file' && (
+                <button type="button" data-project="status-save-file" className="ml-1 underline" onClick={() => void saveProjectToFile()}>
+                  {SAVE_COPY_AS_FILE}
+                </button>
+              )}
+              {status.recovery === 'download-library-data' && (
+                <button type="button" data-project="status-download-library" className="ml-1 underline" onClick={() => void downloadUnreadableLibraryData()}>
+                  Download unreadable library data
+                </button>
+              )}
             </div>
           )}
         </Popover.Content>

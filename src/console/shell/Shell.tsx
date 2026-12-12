@@ -3,13 +3,13 @@ import { Popover, Dialog } from 'radix-ui';
 import { Command } from 'cmdk';
 import {
   Target, Flame, Wind, Activity, ShieldCheck, Package, Undo2, Redo2, Search, Play, Loader2, PanelLeft, PanelRight, ChevronRight,
-  Rows3, CircleDot, Keyboard, LayoutTemplate, X, Sun, Moon, Layers, Bookmark, SlidersHorizontal, Compass, PencilRuler, FlaskConical, CloudSun
+  Rows3, CircleDot, Keyboard, LayoutTemplate, X, Sun, Moon, Layers, Bookmark, SlidersHorizontal, Compass, PencilRuler, FlaskConical, CloudSun,
+  HelpCircle, BookOpen, AlertTriangle
 } from 'lucide-react';
 import type { RocketComponent } from '../../core/types';
 import { useWS, STAGES, PRESETS, presetKeyOf, runName, currentCandidateReadiness, runPreflight, type StageId, type StageRef } from '../store';
-import { exportableProject, useProjectStore } from '../../state/project';
-import { saveProjectSlot } from '../../state/projectLibrary';
-import { useProjectIo } from '../../state/projectIo';
+import { useProjectStore } from '../../state/project';
+import { saveProjectToLibrary } from '../../state/projectIo';
 import { useSessionStore } from '../../state/session';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { useChanges, useFreshness, useLiftoffStability, useCommittedLiftoffStability } from '../hooks';
@@ -20,11 +20,13 @@ import { C } from '../kit/theme';
 import { show } from '../kit/units';
 import { InlineText, Kbd, Segmented } from '../kit/Fields';
 import { ResultValue, DeltaChip } from '../kit/Value';
-import { GateSummary, ValidityBadge } from '../kit/Status';
+import { ValidityBadge } from '../kit/Status';
 import { ProjectMenu, VehicleNameField } from './ProjectChrome';
-import { useGates } from '../gates';
+import { useVerificationVerdict, VerificationCountsSummary } from '../stages/VerificationSummary';
 import { openStartChooser, replaceDesign } from './StartChooser';
 import { requestDockTab } from '../stages/common';
+import { openHelpCenter, TOTAL_GUIDED_STEPS, useOnboardingStore } from './onboardingState';
+import { resumeGuidedExample, startGuidedExample } from './Onboarding';
 
 export const STAGE_ICON: Record<StageId, typeof Target> = { design: PencilRuler, aero: Wind, flight: Activity, verify: ShieldCheck, build: Package };
 import { PART_ICON } from './partsIcons';
@@ -85,6 +87,7 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
       : null;
   const runTitle = `Run the ${candidateSelected ? 'candidate' : '6-DOF'} simulation  ${shortcutLabel('run')}${blocker ? ` (can't run: ${blocker})` : ''}`;
   const status = useRunStatus();
+  const interfaceMode = useOnboardingStore((st) => st.interfaceMode);
   const toneColor = status.tone === 'ok' ? C.ok : status.tone === 'changed' ? C.changed : status.tone === 'running' ? C.accent : status.tone === 'bad' ? C.bad : C.dim;
   const iconBtn = 'ws-icon-btn grid h-8 w-8 shrink-0 place-items-center rounded-md transition-colors disabled:opacity-30';
   return (
@@ -107,7 +110,7 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
           <ChevronRight size={12} aria-hidden="true" className="shrink-0" />
         </span>
         <VehicleNameField />
-        {copyOf && <span className="hidden shrink-0 text-[11px] 2xl:inline" style={{ color: C.dim }} title={`This design started as an editable copy of the ${copyOf} example. Your edits don't change the example.`}>copy of {copyOf}</span>}
+        {copyOf && interfaceMode !== 'essentials' && <span className="hidden shrink-0 text-[11px] 2xl:inline" style={{ color: C.dim }} title={`This design started as an editable copy of the ${copyOf} example. Your edits don't change the example.`}>copy of {copyOf}</span>}
         <WhyStale trigger={
           <button data-run-status={status.tone} className="ml-1.5 inline-flex h-6 max-w-[220px] shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] transition-colors hover:bg-[var(--c-hover)]" title={status.long}
             style={{ color: status.tone === 'changed' ? C.changed : C.muted, border: `1px solid ${status.tone === 'changed' ? `color-mix(in srgb, ${C.changed} 40%, transparent)` : C.line}` }}>
@@ -145,9 +148,157 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
         {blocker && !s.running && <span id="run-blocker" role="status" className="ws-pop pointer-events-none absolute top-full right-0 z-30 mt-1.5 max-w-[300px] truncate rounded-md px-2 py-1 text-[10.5px]" style={{ background: C.raised, color: C.changed, border: `1px solid ${C.line}` }} title={blocker}>Can't run: {blocker}</span>}
       </span>
 
-      {/* 6 · Inspector toggle */}
+      {/* 6 · Help menu & Inspector toggle */}
+      <HelpMenu />
       <button onClick={toggleRight} aria-expanded={s.rightOpen} aria-label="Toggle inspector" className={iconBtn} title="Inspector  ]"><PanelRight size={16} strokeWidth={1.6} /></button>
     </header>
+  );
+}
+
+/** Visible Help menu in the top bar: Guided example, Learning Center, Start screen, Shortcuts, and Essentials/Advanced disclosure. */
+export function HelpMenu() {
+  const [open, setOpen] = useState(false);
+  const tourStatus = useOnboardingStore((st) => st.tourStatus);
+  const tourStep = useOnboardingStore((st) => st.tourStep);
+  const interfaceMode = useOnboardingStore((st) => st.interfaceMode);
+  const setInterfaceMode = useOnboardingStore((st) => st.setInterfaceMode);
+  const canResumeLesson = tourStatus === 'in_progress' || (tourStatus === 'dismissed' && tourStep > 0);
+  const menuBtn = 'flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[12.5px] transition-colors hover:bg-[var(--c-hover)]';
+
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          data-help-trigger=""
+          aria-label="Help menu"
+          aria-expanded={open}
+          title="Help, guided example & glossary"
+          className="relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] transition-colors hover:bg-[var(--c-hover)]"
+          style={{ border: `1px solid ${C.line}`, color: C.fg }}
+        >
+          <HelpCircle size={15} strokeWidth={1.7} color={C.muted} aria-hidden="true" />
+          <span className="hidden sm:inline">Help</span>
+          {tourStatus === 'in_progress' && (
+            <span
+              aria-hidden="true"
+              className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full"
+              style={{ background: C.accent }}
+            />
+          )}
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          sideOffset={8}
+          align="end"
+          collisionPadding={8}
+          className="ws-pop z-50 w-[280px] max-w-[calc(100vw-16px)] rounded-xl p-1.5 shadow-2xl"
+          style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}
+        >
+          <div className="px-2.5 pt-1.5 pb-1 text-[10.5px] font-medium tracking-wide uppercase" style={{ color: C.dim }}>
+            Help &amp; Guidance
+          </div>
+          {canResumeLesson ? (
+            <button
+              type="button"
+              className={menuBtn}
+              onClick={() => { setOpen(false); resumeGuidedExample(); }}
+            >
+              <Compass size={14} color={C.accent} className="shrink-0" aria-hidden="true" />
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium">Resume guided example</span>
+                <span className="block text-[11px]" style={{ color: C.muted }}>
+                  Step {Math.min(tourStep + 1, TOTAL_GUIDED_STEPS)} of {TOTAL_GUIDED_STEPS}
+                </span>
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={menuBtn}
+              onClick={() => { setOpen(false); startGuidedExample({ restart: tourStatus === 'completed' }); }}
+            >
+              <Compass size={14} color={C.accent} className="shrink-0" aria-hidden="true" />
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium">Guided example</span>
+                <span className="block text-[11px]" style={{ color: C.muted }}>
+                  {tourStatus === 'completed' ? 'Replay the interactive walkthrough' : 'Interactive 6-step practice walkthrough'}
+                </span>
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            className={menuBtn}
+            onClick={() => { setOpen(false); openHelpCenter(); }}
+          >
+            <BookOpen size={14} color={C.muted} className="shrink-0" aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium">Learning center &amp; glossary</span>
+              <span className="block text-[11px]" style={{ color: C.muted }}>Search terms, frames &amp; workflow guides</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className={menuBtn}
+            onClick={() => { setOpen(false); openStartChooser(); }}
+          >
+            <LayoutTemplate size={14} color={C.muted} className="shrink-0" aria-hidden="true" />
+            <span>Start screen (examples &amp; import)</span>
+          </button>
+          <button
+            type="button"
+            className={menuBtn}
+            onClick={() => { setOpen(false); window.dispatchEvent(new CustomEvent('ws:shortcuts')); }}
+          >
+            <Keyboard size={14} color={C.muted} className="shrink-0" aria-hidden="true" />
+            <span className="flex-1">Keyboard shortcuts</span>
+            <Kbd>?</Kbd>
+          </button>
+          <div className="mt-1.5 pt-2 px-2.5 pb-1.5" style={{ borderTop: `1px solid ${C.line}` }}>
+            <div className="mb-1.5 flex items-center justify-between text-[11px]" style={{ color: C.muted }}>
+              <span>Workspace detail</span>
+              <span className="font-medium" style={{ color: C.fg }}>{interfaceMode === 'essentials' ? 'Essentials' : 'Advanced'}</span>
+            </div>
+            <div
+              role="group"
+              aria-label="Workspace detail"
+              className="grid grid-cols-2 gap-1 rounded-md p-0.5 text-[11.5px]"
+              style={{ background: C.sunken, border: `1px solid ${C.line}` }}
+            >
+              <button
+                type="button"
+                aria-pressed={interfaceMode === 'essentials'}
+                onClick={() => setInterfaceMode('essentials')}
+                className="rounded py-1 transition-colors"
+                style={{
+                  background: interfaceMode === 'essentials' ? C.accent : 'transparent',
+                  color: interfaceMode === 'essentials' ? C.accentFg : C.muted,
+                  fontWeight: interfaceMode === 'essentials' ? 600 : 400,
+                }}
+              >
+                Essentials
+              </button>
+              <button
+                type="button"
+                aria-pressed={interfaceMode === 'advanced'}
+                onClick={() => setInterfaceMode('advanced')}
+                className="rounded py-1 transition-colors"
+                style={{
+                  background: interfaceMode === 'advanced' ? C.accent : 'transparent',
+                  color: interfaceMode === 'advanced' ? C.accentFg : C.muted,
+                  fontWeight: interfaceMode === 'advanced' ? 600 : 400,
+                }}
+              >
+                Advanced
+              </button>
+            </div>
+          </div>
+          <Popover.Arrow style={{ fill: C.panel }} />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 
@@ -286,18 +437,17 @@ export function WhyStale({ trigger }: { trigger: ReactNode }) {
 /* ───────────── workspace rail ───────────── */
 
 export function StageRail() {
+  const { failing } = useVerificationVerdict();
   const stage = useWS((s) => s.stage);
   const set = useWS((s) => s.set);
   return (
     <nav aria-label="Workspaces" data-stage-rail className="thin-scroll flex min-h-0 w-[60px] shrink-0 flex-col items-stretch gap-0.5 overflow-x-hidden overflow-y-auto py-2" style={{ borderRight: `1px solid ${C.line}`, background: 'var(--c-chrome)' }}>
-      {STAGES.map((st) => <RailItem key={st.id} id={st.id} label={st.label} blurb={st.blurb} k={st.key} active={stage === st.id} onClick={() => set({ stage: st.id })} />)}
+      {STAGES.map((st) => <RailItem failing={st.id === 'verify' && failing} key={st.id} id={st.id} label={st.label} blurb={st.blurb} k={st.key} active={stage === st.id} onClick={() => set({ stage: st.id })} />)}
     </nav>
   );
 }
-function RailItem({ id, label, blurb, k, active, onClick }: { id: StageId; label: string; blurb: string; k: string; active: boolean; onClick: () => void }) {
+function RailItem({ failing, id, label, blurb, k, active, onClick }: { failing: boolean; id: StageId; label: string; blurb: string; k: string; active: boolean; onClick: () => void }) {
   const { state } = useFreshness(id);
-  const gates = useGates();
-  const failing = id === 'verify' && gates.some((g) => g.status === 'fail');
   const I = STAGE_ICON[id];
   const dot = state === 'stale' ? C.changed : state === 'failed' || failing ? C.bad : state === 'running' ? C.accent : null;
   // The dot's meaning in words, so colour is never the only signal.
@@ -327,7 +477,9 @@ export function StatusBar() {
   const liftoff = useLiftoffStability();
   const cLiftoff = useCommittedLiftoffStability();
   const changes = useChanges();
-  const gates = useGates();
+
+  const interfaceMode = useOnboardingStore((st) => st.interfaceMode);
+  const storagePersistent = useOnboardingStore((st) => st.storagePersistent);
   const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
   const run = candidateSelected ? undefined : s.committed?.run;
   const candidate = s.committed?.candidate;
@@ -338,6 +490,18 @@ export function StatusBar() {
           <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: s.running ? C.accent : changes.length ? C.changed : C.ok }} />
           <span className="truncate">{s.running ? 'Running 6-DOF…' : candidate ? 'Candidate result · experimental' : changes.length ? `Current design · ${run ? `differs from ${runName(run)}` : 'not run'}` : run ? `${runName(run)} · current` : 'Current design · not run'}</span>
         </span>
+        {!storagePersistent && (
+          <button
+            type="button"
+            onClick={() => openHelpCenter({ topicId: 'saving-and-storage' })}
+            className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] hover:bg-[var(--c-hover)]"
+            style={{ color: C.changed, border: `1px solid color-mix(in srgb, ${C.changed} 40%, transparent)` }}
+            title="Browser storage is temporary in this session — download a file copy to keep your work"
+          >
+            <AlertTriangle size={10} aria-hidden="true" />
+            <span>Temporary session</span>
+          </button>
+        )}
         {s.runError && <span className="hidden max-w-[30vw] truncate sm:inline" style={{ color: C.bad }} title={s.runError}>Run failed: {s.runError}</span>}
         {liftoff ? (
           <button onClick={() => s.set({ stage: 'design' })} className="flex shrink-0 items-center gap-1.5 hover:text-[var(--c-fg)]" title={`Stability at liftoff with ${liftoff.motorDesignation ?? 'no motor'} loaded (target ${MARGIN_MIN}–${MARGIN_MAX} cal). Airframe only: ${Number.isFinite(liftoff.geometry.value) ? liftoff.geometry.value.toFixed(2) + ' cal' : 'unknown'}.`}>
@@ -350,13 +514,28 @@ export function StatusBar() {
         )}
         {run && <>
           <span className="hidden items-center gap-1.5 md:flex" style={{ opacity: changes.length ? 0.55 : 1 }}>Apogee <ResultValue r={run.summary.apogee} size="sm" label="Apogee (committed run)" /></span>
-          <span className="hidden items-center gap-1.5 xl:flex" style={{ opacity: changes.length ? 0.55 : 1 }}>Max <ResultValue r={run.summary.maxMach} size="sm" label="Max Mach" /></span>
-          <span className="hidden items-center gap-1.5 xl:flex" style={{ opacity: changes.length ? 0.55 : 1 }}>Rail exit <ResultValue r={run.summary.railExitSpeed} size="sm" label="Rail exit speed" /></span>
-          <button onClick={() => s.set({ stage: 'verify' })} className="hidden items-center gap-1.5 hover:text-[var(--c-fg)] md:flex">Checks <GateSummary gates={gates} /></button>
+          {interfaceMode !== 'essentials' && (
+            <>
+              <span className="hidden items-center gap-1.5 xl:flex" style={{ opacity: changes.length ? 0.55 : 1 }}>Max <ResultValue r={run.summary.maxMach} size="sm" label="Max Mach" /></span>
+              <span className="hidden items-center gap-1.5 xl:flex" style={{ opacity: changes.length ? 0.55 : 1 }}>Rail exit <ResultValue r={run.summary.railExitSpeed} size="sm" label="Rail exit speed" /></span>
+            </>
+          )}
+          <button onClick={() => s.set({ stage: 'verify' })} className="hidden items-center gap-1.5 hover:text-[var(--c-fg)] md:flex">Checks <VerificationCountsSummary /></button>
           <span className="hidden shrink-0 sm:inline-flex"><ValidityBadge v={run.summary.validity} enveloped={run.summary.enveloped} /></span>
         </>}
       </div>
       <span className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-3">
+        {interfaceMode === 'essentials' && (
+          <button
+            type="button"
+            onClick={() => useOnboardingStore.getState().setInterfaceMode('advanced')}
+            className="hidden h-5 items-center rounded px-1.5 text-[10.5px] hover:bg-[var(--c-hover)] md:inline-flex"
+            style={{ border: `1px solid ${C.line}`, color: C.accent }}
+            title="Essentials mode is active — click to switch to Advanced mode"
+          >
+            Essentials
+          </button>
+        )}
         <button
           type="button"
           data-theme-toggle=""
@@ -371,7 +550,9 @@ export function StatusBar() {
           <span className="hidden sm:inline">{s.theme === 'light' ? 'Dark' : 'Light'}</span>
         </button>
         <Segmented size="sm" value={s.units} onChange={(v) => s.set({ units: v })} options={[{ value: 'metric', label: 'mm · m' }, { value: 'imperial', label: 'in · ft' }]} />
-        <span className="hidden min-[1400px]:inline" style={{ color: C.dim }}>{s.native ? 'Astraea engine · 6-DOF' : 'Engine unavailable in this browser'}{run && ` · ${run.durationMs.toFixed(0)} ms`}</span>
+        {interfaceMode !== 'essentials' && (
+          <span className="hidden min-[1400px]:inline" style={{ color: C.dim }}>{s.native ? 'Astraea engine · 6-DOF' : 'Engine unavailable in this browser'}{run && ` · ${run.durationMs.toFixed(0)} ms`}</span>
+        )}
         <button onClick={() => window.dispatchEvent(new CustomEvent('ws:shortcuts'))} aria-label="Keyboard shortcuts" className="hidden hover:text-[var(--c-fg)] md:inline-flex"><Keyboard size={12} /></button>
       </span>
     </footer>
@@ -399,6 +580,17 @@ export function Shortcuts({ open, setOpen }: { open: boolean; setOpen: (o: boole
           <div className="mb-2 flex items-center"><Dialog.Title className="text-[14px] font-medium">Keyboard</Dialog.Title><Dialog.Close className="ml-auto rounded p-1 hover:bg-[var(--c-hover)]" aria-label="Close"><X size={14} /></Dialog.Close></div>
           <Dialog.Description className="sr-only">Keyboard shortcuts</Dialog.Description>
           {rows.map(([k, d]) => <div key={k} className="flex items-center justify-between gap-3 py-1.5 text-[12.5px]" style={{ borderBottom: `1px solid ${C.line}` }}><span style={{ color: C.muted }}>{d}</span><span className="shrink-0"><Kbd>{k}</Kbd></span></div>)}
+          <div className="mt-3 flex justify-end">
+            <button
+              type="button"
+              onClick={() => { setOpen(false); openHelpCenter(); }}
+              className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] hover:bg-[var(--c-hover)]"
+              style={{ border: `1px solid ${C.lineStrong}`, color: C.fg }}
+            >
+              <BookOpen size={12} color={C.accent} aria-hidden="true" />
+              Open Help &amp; Learning Center
+            </button>
+          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -470,23 +662,16 @@ export function Palette({ open, setOpen, openShortcuts }: { open: boolean; setOp
     ? candidateReadiness !== null && candidateReadiness.issues.length === 0
     : readiness.runnable;
   const labsMode = useSessionStore((st) => st.labsMode);
+  const interfaceMode = useOnboardingStore((st) => st.interfaceMode);
+  const tourStatus = useOnboardingStore((st) => st.tourStatus);
+  const canResumeLesson = tourStatus === 'in_progress';
   const canRun = !s.running && ready && s.native;
   const isStaged = (s.design.vehicle.staging?.stages.length ?? 0) >= 2;
   const currentTransonic = s.design.vehicle.transonicBoattailModel ?? 'rans_matrix_a';
   const nextTransonic = currentTransonic === 'classic_oracle' ? 'rans_matrix_a' : 'classic_oracle';
   const saveToLibrary = async () => {
-    try {
-      const project = exportableProject();
-      const saved = await saveProjectSlot(project.vehicle.name, project);
-      useProjectStore.getState().setFile({ kind: 'saved', revision: project.revision });
-      const msg = `Saved “${saved.name}” to browser library`;
-      useProjectIo.getState().setStatus({ kind: 'ok', message: msg });
-      useSessionStore.getState().notify(msg, 'info');
-    } catch (err) {
-      const msg = `Save to library failed: ${err instanceof Error ? err.message : String(err)}`;
-      useProjectIo.getState().setStatus({ kind: 'error', message: msg });
-      useSessionStore.getState().notify(msg, 'error');
-    }
+    const { status } = await saveProjectToLibrary(useProjectStore.getState().project.vehicle.name);
+    useSessionStore.getState().notify(status.message, status.kind === 'error' ? 'error' : 'info');
   };
   const item = 'flex cursor-pointer items-center gap-2.5 rounded px-2.5 py-1.5 text-[12.5px] data-[selected=true]:bg-[var(--c-hover)] data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-40';
   const group = '[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-[10.5px] [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:text-con-dim';
@@ -546,11 +731,25 @@ export function Palette({ open, setOpen, openShortcuts }: { open: boolean; setOp
                   <Command.Item className={item} onSelect={() => { close(); openStartChooser(); }}><LayoutTemplate size={13} color={C.dim} />New rocket, example or import…</Command.Item>
                   <Command.Item className={item} onSelect={() => { s.set({ stage: 'mission' }); close(); }}><CloudSun size={13} color={C.dim} />Open Mission &amp; Weather</Command.Item>
                   <Command.Item className={item} onSelect={() => { s.set({ stage: 'motor' }); close(); }}><Flame size={13} color={C.dim} />Open Motor</Command.Item>
-                  <Command.Item className={item} onSelect={() => { useSessionStore.getState().setLabsMode(!labsMode); close(); }}><FlaskConical size={13} color={C.dim} />{labsMode ? 'Turn off Labs (hide experimental SRAD tools)' : 'Turn on Labs (experimental SRAD motor tools)'}<span className="ml-auto text-[10.5px]" style={{ color: labsMode ? C.accent : C.dim }}>{labsMode ? 'On' : 'Off'}</span></Command.Item>
-                  <Command.Item className={item} onSelect={() => { s.set({ onboarding: 0, stage: 'design' }); close(); }}><Target size={13} color={C.dim} />Start the guided tour</Command.Item>
+                  <Command.Item className={item} onSelect={() => { close(); openHelpCenter(); }}><BookOpen size={13} color={C.accent} />Help &amp; Learning Center (glossary)</Command.Item>
+                  <Command.Item className={item} onSelect={() => { close(); if (canResumeLesson) resumeGuidedExample(); else startGuidedExample(); }}><Target size={13} color={C.accent} />{canResumeLesson ? 'Resume the guided tour / example' : 'Start the guided tour / example'}</Command.Item>
+                  <Command.Item className={item} onSelect={() => { useOnboardingStore.getState().setInterfaceMode(interfaceMode === 'essentials' ? 'advanced' : 'essentials'); close(); }}>
+                    <SlidersHorizontal size={13} color={C.dim} />Switch workspace detail ({interfaceMode === 'essentials' ? 'Essentials → Advanced' : 'Advanced → Essentials'})
+                  </Command.Item>
                   <Command.Item className={item} onSelect={() => { close(); openShortcuts(); }}><Keyboard size={13} color={C.dim} />Keyboard shortcuts<span className="ml-auto"><Kbd>?</Kbd></span></Command.Item>
-                  <Command.Item className={item} onSelect={() => { const st = useSessionStore.getState(); st.setResearchMode(!st.researchMode); close(); }}><Rows3 size={13} color={C.dim} />{useSessionStore.getState().researchMode ? 'Hide research model options' : 'Show research model options (developers)'}</Command.Item>
+                  {interfaceMode !== 'essentials' && (
+                    <>
+                      <Command.Item className={item} onSelect={() => { useSessionStore.getState().setLabsMode(!labsMode); close(); }}><FlaskConical size={13} color={C.dim} />{labsMode ? 'Turn off Labs (hide experimental SRAD tools)' : 'Turn on Labs (experimental SRAD motor tools)'}<span className="ml-auto text-[10.5px]" style={{ color: labsMode ? C.accent : C.dim }}>{labsMode ? 'On' : 'Off'}</span></Command.Item>
+                      <Command.Item className={item} onSelect={() => { const st = useSessionStore.getState(); st.setResearchMode(!st.researchMode); close(); }}><Rows3 size={13} color={C.dim} />{useSessionStore.getState().researchMode ? 'Hide research model options' : 'Show research model options (developers)'}</Command.Item>
+                    </>
+                  )}
                 </Command.Group>
+                {interfaceMode === 'essentials' && (
+                  <Command.Group heading="Advanced" className={group}>
+                    <Command.Item className={item} onSelect={() => { useSessionStore.getState().setLabsMode(!labsMode); close(); }}><FlaskConical size={13} color={C.dim} />{labsMode ? 'Turn off Labs (hide experimental SRAD tools)' : 'Turn on Labs (experimental SRAD motor tools)'}<span className="ml-auto text-[10.5px]" style={{ color: labsMode ? C.accent : C.dim }}>{labsMode ? 'On' : 'Off'}</span></Command.Item>
+                    <Command.Item className={item} onSelect={() => { const st = useSessionStore.getState(); st.setResearchMode(!st.researchMode); close(); }}><Rows3 size={13} color={C.dim} />{useSessionStore.getState().researchMode ? 'Hide research model options' : 'Show research model options (developers)'}</Command.Item>
+                  </Command.Group>
+                )}
                 <Command.Group heading="Workspaces" className={group}>
                   {STAGES.map((st) => { const I = STAGE_ICON[st.id]; return <Command.Item key={st.id} value={`stage ${st.label} ${st.blurb}`} className={item} onSelect={() => { s.set({ stage: st.id }); close(); }}><I size={13} color={C.dim} />{st.label}<span className="text-[11px]" style={{ color: C.dim }}>{st.blurb}</span><span className="ml-auto"><Kbd>{st.key}</Kbd></span></Command.Item>; })}
                 </Command.Group>

@@ -1,69 +1,684 @@
 /**
- * Guided first run (the six steps from the Launch concept), as a small coach
- * card over the real workstation rather than a separate mode.
+ * Interactive task-based guided example coach over the real workstation.
+ *
+ * Highlights one step at a time, tracks live user actions (selecting a part,
+ * making a reversible edit, trying Undo, reading result freshness, inspecting
+ * an unresolved check, and saving/reopening a named copy), offers plain-language
+ * definitions in context, and keeps Pause, Skip, Back, and Next always available.
  */
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { X } from 'lucide-react';
-import { useWS, type StageRef } from '../store';
+import {
+  AlertTriangle,
+  BookOpen,
+  CheckCircle2,
+  Circle,
+  Download,
+  FolderOpen,
+  Loader2,
+  Pause,
+  Play,
+  Save,
+  Undo2,
+  X,
+} from 'lucide-react';
+import { committedRun, consoleActions, consoleSessionState, runPreflight, useWS, type StageRef } from '../store';
+import { useProjectStore } from '../../state/project';
+import { type SavedProjectSummary } from '../../state/projectLibrary';
+import { saveProjectToFile, saveProjectToLibrary, openProjectFromLibrary } from '../../state/projectIo';
+import { useChanges, useLiftoffStability } from '../hooks';
+import { useVerificationVerdict } from '../stages/VerificationSummary';
 import { C } from '../kit/theme';
 import { Button } from '../kit/Fields';
 import { shortcutLabel } from '../../lib/platform';
+import { helpEntryById } from './helpGlossary';
+import {
+  hasToured,
+  openHelpCenter,
+  TOTAL_GUIDED_STEPS,
+  TOURED_KEY,
+  useOnboardingStore,
+} from './onboardingState';
+import { hasUnsavedEdits, replaceDesign } from './StartChooser';
 
-/** Where the "already toured" flag lives. Every dismissal writes it; {@link hasToured} reads it. */
-export const TOURED_KEY = 'astraea.workstation.toured';
+export { hasToured, TOTAL_GUIDED_STEPS, TOURED_KEY };
 
-/**
- * Whether the tour has been completed or dismissed. If storage is unavailable
- * we cannot know, so treat it as toured: a broken storage backend must not
- * make the coach card reopen on every load.
- */
-export function hasToured(): boolean {
-  try { return window.localStorage.getItem(TOURED_KEY) !== null; } catch { return true; }
+interface StepSpec {
+  id: string;
+  stage: StageRef;
+  title: string;
+  body: string;
+  glossaryIds: string[];
+  select?: (ids: string[]) => string | undefined;
 }
 
-const STEPS: { stage: StageRef; title: string; body: string; select?: (ids: string[]) => string | undefined }[] = [
-  { stage: 'mission', title: 'Start from an example', body: 'Pick a template close to what you want to fly, and set a target altitude in Flight → Mission & Weather. Everything after this is a tweak.' },
-  { stage: 'airframe', title: 'Shape the airframe', body: 'In Design, select a part in the tree or the 3D view and change its numbers in the inspector. Every edit applies live and is one undo step; changed fields turn amber until you re-run.', select: (ids) => ids.find((i) => i.includes('fin')) },
-  { stage: 'motor', title: 'Choose a motor', body: 'The Motor tab under the Design canvas compares thrust curves and checks the motor diameter against your mount. You can import any .eng or .rse file.' },
-  { stage: 'aero', title: 'Check stability', body: 'Stability at liftoff (with the motor loaded) updates live as you edit. Aim for 1 to 3 calibers: lower may not fly straight, higher turns into the wind. Aero charts CD, CP, static margin and CNα across Mach 0–6.' },
-  { stage: 'flight', title: 'Fly it', get body() { return `Press Run (${shortcutLabel('run')}) for a full 6-DOF flight: events, apogee, validity and every check come from the engine. Monte Carlo re-flies the design for a landing spread.`; } },
-  { stage: 'verify', title: 'Verify, then export', body: 'Every check should pass before you build; a check that is unknown needs an input, not a guess. Build exports the design with a record of what was checked.' }
+const STEPS: StepSpec[] = [
+  {
+    id: 'explore',
+    stage: 'mission',
+    title: 'Explore a practice project',
+    body: 'You are looking at an editable copy of a practice rocket. In the next few steps you will make one reversible edit, run a flight, check result freshness, inspect a Verify check, and save your own copy.',
+    glossaryIds: ['six-dof', 'undo-and-safe-edits'],
+  },
+  {
+    id: 'edit-undo',
+    stage: 'airframe',
+    title: 'Select a part, edit it & try Undo',
+    body: 'Every edit applies live and is one Undo step. Try changing a number in the Inspector on the right (like Fin span), watch the 3D view update, then press Undo to bring it back.',
+    glossaryIds: ['undo-and-safe-edits', 'result-freshness'],
+    select: (ids) => ids.find((i) => i.includes('fin')),
+  },
+  {
+    id: 'freshness',
+    stage: 'flight',
+    title: 'Run a flight & read result freshness',
+    body: 'Design and Aero update live, while Flight, Verify, and Build reflect your last 6-DOF run. Watch the status pill in the top bar: green is current, blue is updating, and amber means your edits made the last run outdated.',
+    glossaryIds: ['result-freshness', 'six-dof', 'apogee'],
+  },
+  {
+    id: 'stability',
+    stage: 'aero',
+    title: 'Check stability & aerodynamics',
+    body: 'Liftoff stability is the gap between Center of Pressure (CP) and Center of Gravity (CG) measured in body diameters (calibers). Aim for 1 to 3 calibers: lower may not fly straight, higher turns into the wind.',
+    glossaryIds: ['stability-margin-units', 'cg-datum-convention', 'aero-coefficients'],
+  },
+  {
+    id: 'verify',
+    stage: 'verify',
+    title: 'Find an unresolved check in Verify',
+    body: 'Verify compares your latest flight against safety and competition rules. A Fail violates a rule, a Caution is borderline, and Unknown means a required input is missing or the run is outdated — Astraea never guesses a pass.',
+    glossaryIds: ['check-statuses', 'rail-exit-speed'],
+  },
+  {
+    id: 'save-reopen',
+    stage: 'design',
+    title: 'Name a copy, save & reopen it',
+    body: 'Give your rocket a name, save it, and practice reopening it so you always know where your work lives.',
+    glossaryIds: ['saving-and-storage'],
+  },
 ];
 
-export function Onboarding() {
-  const step = useWS((s) => s.onboarding);
-  const set = useWS((s) => s.set);
-  const components = useWS((s) => s.design.vehicle.components);
-  const ids = components.map((c) => c.id);
-  // The flight stage has no time scrubber on the native engine, so the tour
-  // promises only what the engine computes.
-
-  // Close, Skip, Done and the X all land here: every dismissal is persisted.
-  const finish = () => { set({ onboarding: null }); try { window.localStorage.setItem(TOURED_KEY, '1'); } catch { /* storage unavailable */ } };
-  const goTo = (i: number) => {
-    const st = STEPS[i];
-    const sel = st.select?.(ids);
-    set({ onboarding: i, stage: st.stage, ...(sel ? { selectedId: sel } : {}) });
+/** Launch the guided example safely (asks before replacing unsaved edits). */
+export function startGuidedExample(options?: { restart?: boolean }): void {
+  const startAtZero = () => {
+    if (options?.restart) useOnboardingStore.getState().resetTourProgress();
+    useOnboardingStore.getState().setTourProgress(0);
+    consoleSessionState().set({ onboarding: 0, stage: 'design', selectedId: null });
   };
+  const currentId = useProjectStore.getState().project.vehicle.id;
+  if (currentId === 'preset-nasa-sl' && !hasUnsavedEdits()) {
+    startAtZero();
+    return;
+  }
+  replaceDesign('the guided practice example', () => {
+    consoleActions.loadPreset('nasaStudent');
+    startAtZero();
+  });
+}
+
+/** Resume an interrupted guided example at the saved step without replacing open work. */
+export function resumeGuidedExample(): void {
+  const savedStep = useOnboardingStore.getState().tourStep;
+  const clamped = Math.min(Math.max(0, savedStep), STEPS.length - 1);
+  const spec = STEPS[clamped];
+  useOnboardingStore.getState().setTourProgress(clamped);
+  const ids = useProjectStore.getState().project.vehicle.components.map((c) => c.id);
+  const sel = spec.select?.(ids);
+  consoleSessionState().set({
+    onboarding: clamped,
+    stage: spec.stage,
+    ...(sel ? { selectedId: sel } : {}),
+  });
+}
+
+function TaskRow({ done, label, detail }: { done: boolean; label: string; detail?: string }) {
+  return (
+    <li className="flex items-start gap-2 text-[12px]">
+      {done ? (
+        <CheckCircle2 size={14} color={C.ok} className="mt-0.5 shrink-0" aria-hidden="true" />
+      ) : (
+        <Circle size={14} color={C.dim} className="mt-0.5 shrink-0" aria-hidden="true" />
+      )}
+      <span className="min-w-0 flex-1">
+        <span style={{ color: done ? C.ok : C.fg, fontWeight: done ? 500 : 400 }}>{label}</span>
+        {detail && <span className="block text-[11px]" style={{ color: C.dim }}>{detail}</span>}
+      </span>
+    </li>
+  );
+}
+
+export function Onboarding() {
+  const [minimized, setMinimized] = useState(false);
+  const step = useWS((s) => s.onboarding);
+  useEffect(() => { setMinimized(false); }, [step]);
+  const set = useWS((s) => s.set);
+  const stage = useWS((s) => s.stage);
+  const selectedId = useWS((s) => s.selectedId);
+  const selectedGateId = useWS((s) => s.selectedGate);
+  const running = useWS((s) => s.running);
+  const native = useWS((s) => s.native);
+  const canUndo = useWS((s) => s.canUndo);
+  const undo = useWS((s) => s.undo);
+  const run = useWS((s) => s.run);
+  const vehicle = useWS((s) => s.design.vehicle);
+  const components = vehicle.components;
+  const ids = components.map((c) => c.id);
+
+  const pastLength = useProjectStore((st) => st.past.length);
+  const futureLength = useProjectStore((st) => st.future.length);
+  const changes = useChanges();
+  const { entries: gates, verdict } = useVerificationVerdict();
+  const liftoff = useLiftoffStability();
+
+  const completedTasks = useOnboardingStore((st) => st.completedTasks);
+  const markTaskDone = useOnboardingStore((st) => st.markTaskDone);
+  const storagePersistent = useOnboardingStore((st) => st.storagePersistent);
+
+  const [activeGlossaryId, setActiveGlossaryId] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const [copyName, setCopyName] = useState('');
+  const [savedCopy, setSavedCopy] = useState<SavedProjectSummary | null>(null);
+  const [saveMessage, setSaveMessage] = useState<{ kind: 'ok' | 'error' | 'info'; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  // Baseline undo stack depth when entering step 1 so we detect a fresh edit & undo.
+  const editBaselineRef = useRef<number>(pastLength);
+  const peakPastRef = useRef<number>(pastLength);
+
+  useEffect(() => {
+    setActiveGlossaryId(null);
+    if (step === null) return;
+    useOnboardingStore.getState().setTourProgress(step);
+    if (step === 1) {
+      editBaselineRef.current = pastLength;
+      peakPastRef.current = pastLength;
+    }
+    if (step === 5) {
+      setCopyName((prev) => prev.trim() ? prev : `${vehicle.name} (copy)`);
+    }
+  }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Track interactive task completions live.
+  useEffect(() => {
+    if (step === null) return;
+    const record = (taskId: string, msg: string) => {
+      if (!useOnboardingStore.getState().completedTasks[taskId]) {
+        markTaskDone(taskId);
+        setAnnouncement(msg);
+      }
+    };
+
+    if (step === 1) {
+      if (selectedId) record('select-part', 'Part selected. Try editing a value in the Inspector.');
+      if (pastLength > peakPastRef.current) peakPastRef.current = pastLength;
+      if (pastLength > editBaselineRef.current || changes.length > 0) {
+        record('make-edit', 'Edit applied live. Now try Undo to reverse it.');
+      }
+      if (futureLength > 0 || (useOnboardingStore.getState().completedTasks['make-edit'] && pastLength < peakPastRef.current)) {
+        record('try-undo', 'Undo verified — your edit was reversed cleanly.');
+      }
+    }
+
+    if (step === 2) {
+      const hasCommitted = committedRun() !== null;
+      if (running || (hasCommitted && changes.length === 0)) {
+        record('run-flight', 'Flight run is active or up to date.');
+      }
+      if (hasCommitted && changes.length === 0 && !running) {
+        record('check-freshness', 'Results are current and match your design.');
+      }
+    }
+
+    if (step === 3 && stage === 'aero') {
+      record('review-aero', 'Aerodynamics and stability margin reviewed.');
+    }
+
+    if (step === 4 && stage === 'verify') {
+      if (selectedGateId !== null) {
+        record('inspect-check', 'Verification check inspected.');
+      }
+    }
+  }, [step, stage, selectedId, selectedGateId, pastLength, futureLength, changes.length, running, markTaskDone]);
+
+  const pause = () => {
+    if (step !== null) useOnboardingStore.getState().pauseTour(step);
+    set({ onboarding: null });
+  };
+
+  const skip = () => {
+    if (step !== null) useOnboardingStore.getState().dismissTour(step);
+    set({ onboarding: null });
+  };
+
+  const finish = () => {
+    useOnboardingStore.getState().completeTour();
+    set({ onboarding: null });
+  };
+
+  const goTo = (i: number) => {
+    const clamped = Math.min(Math.max(0, i), STEPS.length - 1);
+    const st = STEPS[clamped];
+    const sel = st.select?.(ids);
+    useOnboardingStore.getState().setTourProgress(clamped);
+    set({ onboarding: clamped, stage: st.stage, ...(sel ? { selectedId: sel } : {}) });
+  };
+
+  const handleSaveCopy = async () => {
+    const trimmed = copyName.trim() || `${vehicle.name} (copy)`;
+    setSaving(true);
+    setSaveMessage(null);
+    try {
+      setSavedCopy(null);
+      const { saved, status, current } = await saveProjectToLibrary(trimmed, { expect: null });
+      if (!current || !saved || status.kind !== 'ok') {
+        setSaveMessage({ kind: 'error', text: status.message });
+        return;
+      }
+      setSavedCopy(saved);
+      const msg = `Saved “${saved.name}” in this browser’s library.`;
+      setSaveMessage({ kind: 'ok', text: msg });
+      markTaskDone('save-copy');
+      setAnnouncement(msg);
+    } catch (err) {
+      setSaveMessage({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleReopenCopy = async () => {
+    if (!savedCopy) return;
+    setSaving(true);
+    setSaveMessage(null);
+    try {
+      if (hasUnsavedEdits()) {
+        setSaveMessage({ kind: 'error', text: 'Save your latest changes before reopening this copy.' });
+        return;
+      }
+      const status = await openProjectFromLibrary(savedCopy);
+      if (status.kind !== 'ok') {
+        setSaveMessage({ kind: 'error', text: status.message });
+        return;
+      }
+      const msg = `Reopened “${savedCopy.name}” from this browser’s library.`;
+      setSaveMessage({ kind: 'ok', text: msg });
+      markTaskDone('reopen-copy');
+      setAnnouncement(msg);
+    } catch (err) {
+      setSaveMessage({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDownloadFile = async () => {
+    setSaving(true);
+    setSaveMessage(null);
+    try {
+      const status = await saveProjectToFile();
+      if (status.kind === 'ok') {
+        setSaveMessage({ kind: 'ok', text: status.message });
+        markTaskDone('save-copy');
+        setAnnouncement(status.message);
+      } else {
+        setSaveMessage({ kind: status.kind === 'error' ? 'error' : 'info', text: status.message });
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const currentStep = step !== null ? STEPS[Math.min(step, STEPS.length - 1)] : null;
+  const activeGlossary = activeGlossaryId ? helpEntryById(activeGlossaryId) : undefined;
+  const firstUnresolved =
+    gates.find((g) => g.status === 'fail')
+    ?? gates.find((g) => g.status === 'invalid')
+    ?? gates.find((g) => g.status === 'unknown')
+    ?? gates.find((g) => g.status === 'caution')
+    ?? null;
+  const readiness = runPreflight();
+  const canRunNow = !running && readiness.runnable && native;
+  const hasRun = committedRun() !== null;
+  const freshnessLabel = running
+    ? { tone: C.accent, label: 'Updating — simulation running' }
+    : !hasRun
+      ? { tone: C.dim, label: 'Not run yet' }
+      : changes.length > 0
+        ? { tone: C.changed, label: `Outdated — ${changes.length} change${changes.length > 1 ? 's' : ''} since last run` }
+        : { tone: C.ok, label: 'Current — matches your design' };
+
   return (
     <AnimatePresence>
-      {step !== null && (
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} transition={{ duration: 0.15 }}
-          role="dialog" aria-label="Guided tour" className={`absolute right-3 ${step === 0 ? 'top-3' : 'bottom-3'} z-10 w-[340px] rounded-lg p-4 shadow-2xl`} style={{ maxWidth: 'calc(100% - 24px)', background: C.raised, border: `1px solid ${C.lineStrong}` }}>
+      {step !== null && currentStep && minimized && (
+        <button type="button" onClick={() => setMinimized(false)}
+          className="absolute bottom-3 left-3 z-20 rounded-lg px-3 py-2 text-xs shadow-lg"
+          style={{ color: C.fg, background: C.raised, border: `1px solid ${C.lineStrong}` }}>
+          Show guide · Step {step + 1} of {STEPS.length}
+        </button>
+      )}
+      {step !== null && currentStep && !minimized && (
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 8 }}
+          transition={{ duration: 0.15 }}
+          role="dialog"
+          aria-label="Guided tour"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              pause();
+            }
+          }}
+          className={`absolute inset-x-3 sm:inset-x-auto sm:left-3 ${step === 0 ? 'top-3' : 'bottom-3'} z-20 sm:w-[376px] max-h-[calc(100%-24px)] overflow-y-auto rounded-xl p-4 shadow-2xl thin-scroll`}
+          style={{ maxWidth: 'calc(100% - 24px)', background: C.raised, border: `1px solid ${C.lineStrong}`, color: C.fg }}
+        >
+          {/* Screen-reader live region for task acknowledgements */}
+          <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
+
+          {/* Progress header */}
           <div className="mb-2 flex items-center gap-2">
-            <span className="font-geist-mono text-[11px]" style={{ color: C.accent }}>{step + 1} / {STEPS.length}</span>
-            <div className="flex flex-1 gap-1">{STEPS.map((_, i) => <button key={i} onClick={() => goTo(i)} aria-label={`Step ${i + 1}`} className="h-1 flex-1 rounded-full" style={{ background: i <= step ? C.accent : C.lineStrong }} />)}</div>
-            <button onClick={finish} aria-label="Close tour" className="rounded p-0.5 hover:bg-[var(--c-hover)]"><X size={13} color={C.dim} /></button>
+            <span className="font-geist-mono text-[11px] font-medium" style={{ color: C.accent }}>
+              Step {step + 1} / {STEPS.length}
+            </span>
+            <div className="flex flex-1 gap-1" role="group" aria-label="Tour steps">
+              {STEPS.map((st, i) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => goTo(i)}
+                  aria-label={`Step ${i + 1}: ${st.title}`}
+                  aria-current={i === step ? 'step' : undefined}
+                  className="h-1.5 flex-1 rounded-full transition-colors"
+                  style={{ background: i <= step ? C.accent : C.lineStrong }}
+                />
+              ))}
+            </div>
+            <button type="button" onClick={() => setMinimized(true)}
+              className="rounded px-2 py-1 text-xs hover:bg-[var(--c-hover)]">Minimize</button>
+            <button
+              type="button"
+              onClick={pause}
+              aria-label="Pause tour"
+              title="Pause and resume later from Help"
+              className="rounded p-1 hover:bg-[var(--c-hover)]"
+              style={{ color: C.dim }}
+            >
+              <X size={13} />
+            </button>
           </div>
-          <div className="text-[14px] font-medium">{STEPS[step].title}</div>
-          <p className="mt-1 text-[12.5px] leading-relaxed" style={{ color: C.muted }}>{STEPS[step].body}</p>
-          <div className="mt-3 flex items-center gap-2">
-            <button onClick={finish} className="text-[12px]" style={{ color: C.dim }}>Skip tour</button>
+
+          {/* Title & explanation */}
+          <div className="text-[14px] font-semibold" style={{ color: C.fg }}>{currentStep.title}</div>
+          <p className="mt-1 text-[12.5px] leading-relaxed" style={{ color: C.muted }}>{currentStep.body}</p>
+
+          {/* Interactive step-specific tasks */}
+          {step === 1 && (
+            <div className="mt-3 rounded-lg p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+              <div className="mb-1.5 text-[10.5px] font-medium tracking-wide uppercase" style={{ color: C.dim }}>Try it now</div>
+              <ul className="space-y-1.5">
+                <TaskRow done={Boolean(completedTasks['select-part'] || selectedId)} label="Select a part (fin set is highlighted)" />
+                <TaskRow done={Boolean(completedTasks['make-edit'])} label="Change any value in the Inspector" detail="Updates the 3D view and stability immediately" />
+                <TaskRow done={Boolean(completedTasks['try-undo'])} label={`Reverse your edit with Undo (${shortcutLabel('undo')})`} />
+              </ul>
+              <div className="mt-2 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => undo()}
+                  disabled={!canUndo}
+                  className="inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-[11.5px] font-medium hover:bg-[var(--c-hover)] disabled:opacity-40"
+                  style={{ border: `1px solid ${C.lineStrong}`, color: C.fg }}
+                >
+                  <Undo2 size={12} aria-hidden="true" />
+                  Try Undo
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === 2 && (
+            <div className="mt-3 space-y-2 rounded-lg p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+              <div className="flex items-center gap-2 text-[12px]">
+                {running ? (
+                  <Loader2 size={12} className="animate-spin shrink-0" color={C.accent} aria-hidden="true" />
+                ) : (
+                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: freshnessLabel.tone }} />
+                )}
+                <span style={{ color: C.fg }}>
+                  Status now: <strong style={{ color: freshnessLabel.tone }}>{freshnessLabel.label}</strong>
+                </span>
+              </div>
+              <ul className="space-y-1.5">
+                <TaskRow done={Boolean(completedTasks['run-flight'] || (hasRun && !changes.length))} label={`Run a 6-DOF flight (${shortcutLabel('run')})`} />
+                <TaskRow done={Boolean(completedTasks['check-freshness'] || (hasRun && !changes.length && !running))} label="Confirm results are current (green)" />
+              </ul>
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  disabled={!canRunNow}
+                  onClick={() => { set({ stage: 'flight' }); void run(); }}
+                  className="inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-[11.5px] font-medium disabled:opacity-40"
+                  style={{ background: C.accent, color: C.accentFg }}
+                >
+                  <Play size={11} fill="currentColor" aria-hidden="true" />
+                  {running ? 'Running…' : 'Run simulation'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === 3 && (
+            <div className="mt-3 rounded-lg p-2.5 text-[12px]" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+              <div className="flex items-center justify-between gap-2">
+                <span style={{ color: C.muted }}>Current liftoff stability:</span>
+                <span className="font-geist-mono font-medium" style={{ color: C.fg }}>
+                  {liftoff && Number.isFinite(liftoff.margin.value)
+                    ? `${liftoff.margin.value.toFixed(2)} cal`
+                    : 'Calculating…'}
+                </span>
+              </div>
+              <p className="mt-1 text-[11px]" style={{ color: C.dim }}>
+                Target band: 1.0–3.0 calibers. Measured from the nose tip (x = 0).
+              </p>
+            </div>
+          )}
+
+          {step === 4 && (
+            <div className="mt-3 space-y-2 rounded-lg p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+              <div className="text-[12px]" style={{ color: C.fg }}>
+                {verdict.title}
+              </div>
+              <ul className="space-y-1.5">
+                <TaskRow
+                  done={Boolean(completedTasks['inspect-check'] || selectedGateId !== null)}
+                  label="Select an unresolved check to see why and how to fix it"
+                />
+              </ul>
+              {firstUnresolved && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    set({ stage: 'verify', selectedGate: firstUnresolved.key });
+                    markTaskDone('inspect-check');
+                    setAnnouncement(`Inspecting check: ${firstUnresolved.label}`);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-[11.5px] font-medium hover:bg-[var(--c-hover)]"
+                  style={{ border: `1px solid ${C.lineStrong}`, color: C.fg }}
+                >
+                  Inspect “{firstUnresolved.label}” ({firstUnresolved.status})
+                </button>
+              )}
+            </div>
+          )}
+
+          {step === 5 && (
+            <div className="mt-3 space-y-2.5 rounded-lg p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+              {!storagePersistent && (
+                <div
+                  role="status"
+                  className="flex items-start gap-2 rounded p-2 text-[11.5px]"
+                  style={{ background: `color-mix(in srgb, ${C.changed} 14%, transparent)`, color: C.changed }}
+                >
+                  <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    Browser storage is temporary in this session. Your project stays marked unsaved — download a file copy below to keep it.
+                  </span>
+                </div>
+              )}
+
+              <label className="block">
+                <span className="block text-[11px] font-medium" style={{ color: C.muted }}>Name your copy</span>
+                <input
+                  type="text"
+                  value={copyName}
+                  onChange={(e) => setCopyName(e.target.value)}
+                  aria-label="Copy name"
+                  placeholder="My practice rocket"
+                  className="mt-1 w-full rounded px-2.5 py-1.5 text-[12px] outline-none"
+                  style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}
+                />
+              </label>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {storagePersistent && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void handleSaveCopy()}
+                    className="inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-[11.5px] font-medium disabled:opacity-40"
+                    style={{ background: C.accent, color: C.accentFg }}
+                  >
+                    <Save size={12} aria-hidden="true" />
+                    Save copy to browser
+                  </button>
+                )}
+                {storagePersistent && savedCopy && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void handleReopenCopy()}
+                    className="inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-[11.5px] font-medium hover:bg-[var(--c-hover)] disabled:opacity-40"
+                    style={{ border: `1px solid ${C.lineStrong}`, color: C.fg }}
+                  >
+                    <FolderOpen size={12} aria-hidden="true" />
+                    Reopen saved copy
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleDownloadFile()}
+                  className="inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-[11.5px] font-medium hover:bg-[var(--c-hover)] disabled:opacity-40"
+                  style={storagePersistent ? { border: `1px solid ${C.line}`, color: C.muted } : { background: C.accent, color: C.accentFg }}
+                >
+                  <Download size={12} aria-hidden="true" />
+                  Download file copy
+                </button>
+              </div>
+
+              {saveMessage && (
+                <p
+                  role="status"
+                  className="text-[11.5px]"
+                  style={{ color: saveMessage.kind === 'error' ? C.bad : saveMessage.kind === 'ok' ? C.ok : C.muted }}
+                >
+                  {saveMessage.text}
+                </p>
+              )}
+
+              <ul className="space-y-1">
+                <TaskRow
+                  done={Boolean(completedTasks['save-copy'])}
+                  label={storagePersistent ? 'Save a named copy' : 'Download a file copy'}
+                />
+                {storagePersistent && (
+                  <TaskRow done={Boolean(completedTasks['reopen-copy'])} label="Reopen your saved copy" />
+                )}
+              </ul>
+            </div>
+          )}
+
+          {/* Contextual plain-language glossary chips */}
+          {currentStep.glossaryIds.length > 0 && (
+            <div className="mt-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10.5px]" style={{ color: C.dim }}>Plain-language terms:</span>
+                {currentStep.glossaryIds.map((gid) => {
+                  const entry = helpEntryById(gid);
+                  if (!entry) return null;
+                  const open = activeGlossaryId === gid;
+                  return (
+                    <button
+                      key={gid}
+                      type="button"
+                      aria-expanded={open}
+                      onClick={() => setActiveGlossaryId(open ? null : gid)}
+                      className="rounded-full px-2 py-0.5 text-[11px] transition-colors hover:bg-[var(--c-hover)]"
+                      style={{
+                        background: open ? `color-mix(in srgb, ${C.accent} 16%, transparent)` : C.sunken,
+                        border: `1px solid ${open ? `color-mix(in srgb, ${C.accent} 45%, transparent)` : C.line}`,
+                        color: open ? C.fg : C.muted,
+                      }}
+                    >
+                      {entry.title.split(':')[0]}
+                    </button>
+                  );
+                })}
+              </div>
+              {activeGlossary && (
+                <div
+                  className="mt-2 rounded-md p-2.5 text-[11.5px]"
+                  style={{ background: C.sunken, border: `1px solid ${C.lineStrong}` }}
+                >
+                  <div className="font-medium" style={{ color: C.fg }}>{activeGlossary.title}</div>
+                  <p className="mt-1 leading-relaxed" style={{ color: C.muted }}>{activeGlossary.summary}</p>
+                  <button
+                    type="button"
+                    onClick={() => openHelpCenter({ topicId: activeGlossary.id })}
+                    className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium hover:underline"
+                    style={{ color: C.accent }}
+                  >
+                    <BookOpen size={11} aria-hidden="true" />
+                    Read full guide in Help
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Navigation footer */}
+          <div className="mt-3.5 flex items-center gap-2 pt-2.5" style={{ borderTop: `1px solid ${C.line}` }}>
+            <button
+              type="button"
+              onClick={pause}
+              className="inline-flex items-center gap-1 text-[11.5px] hover:underline"
+              style={{ color: C.muted }}
+              title="Close for now and keep your step progress"
+            >
+              <Pause size={11} aria-hidden="true" />
+              Pause
+            </button>
+            <button
+              type="button"
+              onClick={skip}
+              className="text-[11.5px] hover:underline"
+              style={{ color: C.dim }}
+            >
+              Skip tour
+            </button>
             <span className="ml-auto" />
             {step > 0 && <Button small onClick={() => goTo(step - 1)}>Back</Button>}
-            {step < STEPS.length - 1 ? <Button small primary onClick={() => goTo(step + 1)}>Next</Button> : <Button small primary onClick={finish}>Done</Button>}
+            {step < STEPS.length - 1 ? (
+              <Button small primary onClick={() => goTo(step + 1)}>Next</Button>
+            ) : (
+              <Button small primary onClick={finish}>Done</Button>
+            )}
           </div>
-          {step === 0 && <div className="mt-2 text-[11px]" style={{ color: C.dim }}>Reopen any time from {shortcutLabel('search')} → “Start the guided tour”.</div>}
+          {step === 0 && (
+            <div className="mt-2 text-[11px]" style={{ color: C.dim }}>
+              Reopen or resume any time from <strong>Help → Guided example</strong> in the top bar.
+            </div>
+          )}
         </motion.div>
       )}
     </AnimatePresence>

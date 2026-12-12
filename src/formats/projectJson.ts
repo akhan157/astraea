@@ -225,6 +225,8 @@ export interface EvidenceRef {
  * base revision no longer matches the stored revision is rejected.
  */
 export interface ProjectEnvelope {
+  /** Local history namespace, independent of the simulation inputs. */
+  historySlotId?: string;
   schemaVersion: string;
   /** Absent in old documents means the preserved legacy model, never candidate. */
   flightModel?: FlightModelSelection;
@@ -1862,6 +1864,7 @@ function validateProject(value: unknown): ProjectEnvelope {
   verifyUniqueIds(ledger, 'ledger');
   return {
     schemaVersion,
+    ...(value.historySlotId === undefined ? {} : { historySlotId: requireString(value.historySlotId, 'historySlotId') }),
     ...(flightModel === undefined ? {} : { flightModel }),
     revision,
     vehicle,

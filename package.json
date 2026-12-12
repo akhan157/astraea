@@ -19,6 +19,7 @@
     "benchmark:flight": "node scripts/run-development-benchmark.mjs",
     "fixtures:telemetry": "vitest run --config scripts/telemetry-fixtures.vitest.config.mjs",
     "fixtures:freeform": "vitest run --config scripts/freeform-fixtures.vitest.config.mjs",
+    "evidence:sync": "node scripts/evidence-sync.mjs",
     "validate:round2": "vitest run --config scripts/flight-validation.vitest.config.mjs --reporter=verbose src/validation/round2/round2-validation.ts"
   },
   "keywords": [

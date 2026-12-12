@@ -5,6 +5,8 @@ import type { StorageLike } from '../formats/projectStorage';
 import { PRESET_ESTES_ALPHA, PRESET_NASA_STUDENT_LAUNCH } from './presets';
 import {
   createProjectLibrary,
+  LibraryNameConflictError,
+  LibraryStorageCorruptError,
   MAX_LIBRARY_SLOT_BYTES,
   MAX_LIBRARY_SLOTS,
   PROJECT_LIBRARY_FALLBACK_KEY,
@@ -147,5 +149,122 @@ describe('projectLibrary — graceful fallbacks', () => {
     }));
     const lib = createProjectLibrary({ indexedDB: null, storage });
     await expect(lib.loadProjectSlot('bad')).rejects.toThrow(InvalidProjectError);
+  });
+});
+
+/*
+ * Regression coverage for docs/reviews/v1.0.0/review.md §2 (storage):
+ * memory-only saves, corrupt fallback bytes, and simultaneous same-name saves.
+ */
+const blockedStorage = (): StorageLike => ({
+  getItem() { throw new Error('SecurityError'); },
+  setItem() { throw new Error('SecurityError'); },
+});
+
+describe('projectLibrary — durability is reported, never implied', () => {
+  it('marks a save that landed only in memory as temporary', async () => {
+    const lib = createProjectLibrary({ indexedDB: null, storage: blockedStorage() });
+    const saved = await lib.saveProjectSlot('Memory Slot', makeProject('Mem', PRESET_ESTES_ALPHA));
+    expect(saved).toMatchObject({ temporary: true, persistence: 'memory', replaced: false });
+    expect(await lib.persistence()).toBe('memory');
+    // A new instance (a reload) cannot retrieve it: that is why it must not read as saved.
+    const reloaded = createProjectLibrary({ indexedDB: null, storage: blockedStorage() });
+    expect(await reloaded.listSavedProjects()).toEqual([]);
+  });
+
+  it('reports durable backends as not temporary, including after IndexedDB falls back', async () => {
+    const idb = createProjectLibrary({ indexedDB: new IDBFactory(), storage: null });
+    expect(await idb.saveProjectSlot('A', makeProject('A', PRESET_ESTES_ALPHA))).toMatchObject({ temporary: false, persistence: 'indexeddb' });
+    const local = createProjectLibrary({ indexedDB: null, storage: memoryStorage() });
+    expect(await local.saveProjectSlot('A', makeProject('A', PRESET_ESTES_ALPHA))).toMatchObject({ temporary: false, persistence: 'local-storage' });
+    const broken = { open() { throw new Error('SecurityError'); } } as unknown as IDBFactory;
+    const blockedBoth = createProjectLibrary({ indexedDB: broken, storage: blockedStorage() });
+    expect(await blockedBoth.persistence()).toBe('memory');
+    expect((await blockedBoth.saveProjectSlot('A', makeProject('A', PRESET_ESTES_ALPHA))).temporary).toBe(true);
+  });
+});
+
+describe('projectLibrary — corrupt localStorage fallback', () => {
+  it.each(['{ not json', '[1,2,3]', '"just a string"', 'null'])('refuses to write over unreadable bytes (%s) and keeps them recoverable', async (raw) => {
+    const storage = memoryStorage();
+    storage.setItem(PROJECT_LIBRARY_FALLBACK_KEY, raw);
+    const lib = createProjectLibrary({ indexedDB: null, storage });
+    await expect(lib.saveProjectSlot('Different', makeProject('Different', PRESET_ESTES_ALPHA))).rejects.toBeInstanceOf(LibraryStorageCorruptError);
+    await expect(lib.deleteProjectSlot('anything')).rejects.toBeInstanceOf(LibraryStorageCorruptError);
+    await expect(lib.listSavedProjects()).rejects.toBeInstanceOf(LibraryStorageCorruptError);
+    expect(storage.data.get(PROJECT_LIBRARY_FALLBACK_KEY)).toBe(raw);
+    expect(await lib.readUnreadableLibraryData()).toBe(raw);
+  });
+
+  it('keeps malformed individual entries byte-for-byte when saving or deleting others', async () => {
+    const storage = memoryStorage();
+    const malformed = { version: 2, id: 'future', name: 'From a newer build', extra: [1, 2] };
+    storage.setItem(PROJECT_LIBRARY_FALLBACK_KEY, JSON.stringify({ future: malformed }));
+    const lib = createProjectLibrary({ indexedDB: null, storage });
+    expect(await lib.readUnreadableLibraryData()).toBeNull();
+    const saved = await lib.saveProjectSlot('Rev A', makeProject('Rev A', PRESET_ESTES_ALPHA));
+    expect(JSON.parse(storage.data.get(PROJECT_LIBRARY_FALLBACK_KEY)!).future).toEqual(malformed);
+    expect(await lib.deleteProjectSlot(saved.id)).toBe(true);
+    expect(JSON.parse(storage.data.get(PROJECT_LIBRARY_FALLBACK_KEY)!)).toEqual({ future: malformed });
+  });
+});
+
+describe('projectLibrary — names are unique per normalized name', () => {
+  const variants = ['Rev A', 'rev a', '  REV   A ', 'Ｒｅｖ Ａ', 'Rev\tA'];
+
+  it('collapses simultaneous same-name saves from two tabs into one IndexedDB slot', async () => {
+    const factory = new IDBFactory();
+    const tabA = createProjectLibrary({ indexedDB: factory, storage: null, dbName: 'shared' });
+    const tabB = createProjectLibrary({ indexedDB: factory, storage: null, dbName: 'shared' });
+    const results = await Promise.all(variants.map((name, i) => (i % 2 ? tabB : tabA).saveProjectSlot(name, makeProject(`Rocket ${i}`, PRESET_ESTES_ALPHA))));
+    const listed = await tabA.listSavedProjects();
+    expect(listed).toHaveLength(1);
+    expect(new Set(results.map((r) => r.id))).toEqual(new Set([listed[0].id]));
+    expect(results.filter((r) => !r.replaced)).toHaveLength(1);
+  });
+
+  it.each([
+    ['localStorage', () => createProjectLibrary({ indexedDB: null, storage: memoryStorage() })],
+    ['memory', () => createProjectLibrary({ indexedDB: null, storage: null })],
+  ])('collapses simultaneous same-name saves into one %s slot', async (_label, make) => {
+    const lib = make();
+    await Promise.all(variants.map((name, i) => lib.saveProjectSlot(name, makeProject(`Rocket ${i}`, PRESET_ESTES_ALPHA))));
+    expect(await lib.listSavedProjects()).toHaveLength(1);
+  });
+
+  it('surfaces a conflict instead of overwriting a slot created or changed since the caller looked', async () => {
+    const factory = new IDBFactory();
+    const tabA = createProjectLibrary({ indexedDB: factory, storage: null, dbName: 'shared' });
+    const tabB = createProjectLibrary({ indexedDB: factory, storage: null, dbName: 'shared' });
+    // Both tabs saw no "Rev A" and create it at the same moment: exactly one wins.
+    const settled = await Promise.allSettled([
+      tabA.saveProjectSlot('Rev A', makeProject('From A', PRESET_ESTES_ALPHA), { expect: null }),
+      tabB.saveProjectSlot('rev a', makeProject('From B', PRESET_ESTES_ALPHA), { expect: null }),
+    ]);
+    expect(settled.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const rejected = settled.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+    expect(rejected.reason).toBeInstanceOf(LibraryNameConflictError);
+    const winner = (settled.find((r) => r.status === 'fulfilled') as PromiseFulfilledResult<{ id: string; updatedAt: string; vehicleName: string }>).value;
+    expect((rejected.reason as LibraryNameConflictError).existing.id).toBe(winner.id);
+
+    // A replace against a stale revision is refused; the stored project is unchanged.
+    const stale = { id: winner.id, updatedAt: '2000-01-01T00:00:00.000Z' };
+    await expect(tabA.saveProjectSlot('Rev A', makeProject('Stale', PRESET_ESTES_ALPHA), { expect: stale })).rejects.toBeInstanceOf(LibraryNameConflictError);
+    expect((await tabA.loadProjectSlot(winner.id))?.vehicle.name).toBe(winner.vehicleName);
+
+    // Replacing the exact revision succeeds in place and yields a new revision token.
+    const replaced = await tabA.saveProjectSlot('REV A', makeProject('Replaced', PRESET_ESTES_ALPHA), { expect: { id: winner.id, updatedAt: winner.updatedAt } });
+    expect(replaced).toMatchObject({ id: winner.id, replaced: true });
+    expect(replaced.updatedAt > winner.updatedAt).toBe(true);
+    expect(await tabB.listSavedProjects()).toHaveLength(1);
+  });
+
+  it('matches pre-existing slots saved with legacy (lowercase-only) names', async () => {
+    const storage = memoryStorage();
+    const lib = createProjectLibrary({ indexedDB: null, storage });
+    const first = await lib.saveProjectSlot('Full  Scale', makeProject('One', PRESET_ESTES_ALPHA));
+    const second = await lib.saveProjectSlot('full scale', makeProject('Two', PRESET_ESTES_ALPHA));
+    expect(second.id).toBe(first.id);
+    expect(await lib.listSavedProjects()).toHaveLength(1);
   });
 });

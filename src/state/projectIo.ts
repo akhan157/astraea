@@ -22,6 +22,16 @@ import {
   saveProjectTo,
 } from '../io/files';
 import { adoptProject, exportableProject, resolveMotorRecord, useProjectStore } from './project';
+import {
+  LibraryNameConflictError,
+  LibraryStorageCorruptError,
+  loadProjectSlot,
+  readUnreadableLibraryData,
+  saveProjectSlot,
+  type LibrarySaveExpectation,
+  type SavedProjectResult,
+  type SavedProjectSummary,
+} from './projectLibrary';
 import { useSessionStore } from './session';
 import { shortcutLabel } from '../lib/platform';
 
@@ -51,6 +61,12 @@ export interface ProjectReport {
 export interface ProjectStatus {
   kind: 'ok' | 'info' | 'cancelled' | 'error';
   message: string;
+  /**
+   * A next step the menu offers next to the message: write a file copy when
+   * the browser could only keep the project temporarily, or download the exact
+   * unreadable library bytes so they can be recovered.
+   */
+  recovery?: 'save-file' | 'download-library-data';
 }
 
 /** Menu wording, shared with the recovery guidance so the two never drift apart. */
@@ -236,14 +252,17 @@ async function importRequestedFile(file: File, request: ReturnType<typeof beginO
       // A whole project: the envelope carries the vehicle, workspace, ledger
       // and motor records, so the document replaces the current one. That
       // replacement clears undo history (replaceProject), and the report says so.
-      const adopted = adoptProject(imported.envelope);
+      // File objects do not identify their original path. Never let a copied
+      // file attach to a library slot or another import's private history.
+      const id = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const adopted = adoptProject({ ...imported.envelope, historySlotId: `import-${id}` });
       if (request.feedback === feedbackIntent) useProjectIo.setState({
         status: { kind: 'ok', message: `Opened project "${adopted.name}" (revision ${adopted.revision})` },
       });
       report = {
         kind: 'ok',
         title: `Opened ${file.name}`,
-        message: `Project “${adopted.name}” (revision ${adopted.revision}) replaced the open project. Undo can’t bring the previous one back.`,
+        message: `Project “${adopted.name}” (revision ${adopted.revision}) replaced the open project. Undo can’t bring the previous one back. This copy starts a separate revision history.`,
         ...(imported.warnings.length > 0 ? { details: imported.warnings } : {}),
         ...(imported.motorFromFile ? {} : { motorNote: `Motor: ${currentMotorName()}, Astraea’s default; the file didn’t specify one. Check it in the Motor stage.` }),
       };
@@ -381,4 +400,123 @@ export async function openProjectFromFilePicker(): Promise<void> {
     return;
   }
   await importRequestedFile(file, request);
+}
+
+/** Result of a library save: the status shown, plus the slot or the conflicting slot. */
+export interface LibrarySaveOutcome {
+  current?: boolean;
+  status: ProjectStatus;
+  saved?: SavedProjectResult;
+  /** Set when another tab or window saved a slot with this name since the menu looked. */
+  conflict?: SavedProjectSummary;
+}
+
+/**
+ * Save the open project as a named browser-library slot.
+ *
+ * Mirrors the durable-slot save: the document is captured before the write
+ * and only marked saved if it is still the same document (and the newest
+ * request) when the write completes, so a late save never marks a different
+ * revision saved. A save that landed only in memory (storage blocked) keeps
+ * the unsaved status and offers a file copy instead.
+ */
+export async function saveProjectToLibrary(name: string, options?: { expect?: LibrarySaveExpectation }): Promise<LibrarySaveOutcome> {
+  const feedback = ++feedbackIntent;
+  const snapshot = captureDocument(true);
+  const publish = (status: ProjectStatus): ProjectStatus => {
+    if (feedback === feedbackIntent && snapshot.epoch === useProjectStore.getState().projectEpoch) useProjectIo.setState({ status });
+    return status;
+  };
+  const project = exportableProject();
+  let saved: SavedProjectResult;
+  try {
+    saved = await saveProjectSlot(name, project, options);
+  } catch (err) {
+    if (err instanceof LibraryNameConflictError) {
+      const status = publish({
+        kind: 'error',
+        message: `Not saved: ${err.message} Nothing was overwritten. Choose another name, or replace it.`,
+      });
+      return { status, conflict: err.existing };
+    }
+    if (err instanceof LibraryStorageCorruptError) {
+      return { status: publish({
+        kind: 'error',
+        message: `Save to library failed: the browser library storage is unreadable, so it was left untouched. Download its data to recover it, and use ${SAVE_COPY_AS_FILE} to keep your design.`,
+        recovery: 'download-library-data',
+      }) };
+    }
+    return { status: publish({ kind: 'error', message: `Save to library failed: ${reasonOf(err)}`, recovery: 'save-file' }) };
+  }
+  if (saved.temporary) {
+    // Nothing durable was written: never mark the project saved.
+    return { saved, status: publish({
+      kind: 'info',
+      message: `“${saved.name}” is kept only in this tab’s memory because this browser is blocking site storage; it is lost when the tab closes. Use ${SAVE_COPY_AS_FILE} to keep it.`,
+      recovery: 'save-file',
+    }) };
+  }
+  const verb = saved.replaced ? 'Replaced' : 'Saved';
+  if (feedback === feedbackIntent && sameDocument(snapshot)) {
+    useProjectStore.getState().setFile({ kind: 'saved', revision: project.revision });
+    return { saved, current: true, status: publish({ kind: 'ok', message: `${verb} “${saved.name}” ${saved.replaced ? 'in' : 'to'} browser library` }) };
+  }
+  return { saved, status: publish({
+    kind: 'ok',
+    message: sameDocument(snapshot)
+      ? `${verb} a snapshot as “${saved.name}” in browser library`
+      : `${verb} an earlier snapshot as “${saved.name}” in browser library; current changes are not saved yet.`,
+  }) };
+}
+
+/**
+ * Replace the open project with a browser-library slot. Uses the same request
+ * and document checks as the other opens: if the user edits or opens another
+ * project while storage is slow, the late result is dropped, not adopted.
+ */
+export async function openProjectFromLibrary(entry: Pick<SavedProjectSummary, 'id' | 'name'>): Promise<ProjectStatus> {
+  const request = beginOpen();
+  let status: ProjectStatus;
+  let stored: ProjectEnvelope | null;
+  try {
+    stored = await loadProjectSlot(entry.id);
+  } catch (err) {
+    status = failure('Open failed', err, 'Your current design was not replaced.');
+    if (!applyOrReportChange(request)) return loadCancellation(request);
+    if (canReport(request)) useProjectIo.setState({ status });
+    return status;
+  }
+  if (!applyOrReportChange(request)) return loadCancellation(request);
+  if (stored === null) {
+    status = { kind: 'info', message: `“${entry.name}” is no longer in the browser library.` };
+  } else {
+    try {
+      adoptProject({ ...stored, historySlotId: entry.id });
+      status = { kind: 'ok', message: `Opened “${entry.name}” from browser library` };
+    } catch (err) {
+      status = failure('Open failed', err, 'Your current design was not replaced.');
+    }
+  }
+  if (request.feedback === feedbackIntent) useProjectIo.setState({ status });
+  return status;
+}
+
+/** Download the exact unreadable library bytes (never modified) for recovery. */
+export async function downloadUnreadableLibraryData(): Promise<ProjectStatus> {
+  let status: ProjectStatus;
+  try {
+    const raw = await readUnreadableLibraryData();
+    if (raw === null) {
+      status = { kind: 'info', message: 'The browser library is readable again; there is nothing to recover.' };
+    } else {
+      const saved = await saveProjectTo('astraea-library-unreadable.json', raw, 'application/json');
+      status = saved.via === 'cancelled'
+        ? { kind: 'cancelled', message: 'Download cancelled. The unreadable library data is still stored, untouched.', recovery: 'download-library-data' }
+        : { kind: 'info', message: `Saved the unreadable library data as ${saved.name}. It is still stored, untouched.` };
+    }
+  } catch (err) {
+    status = { kind: 'error', message: `Could not export the library data: ${reasonOf(err)}`, recovery: 'download-library-data' };
+  }
+  useProjectIo.setState({ status });
+  return status;
 }
