@@ -9,6 +9,12 @@ export async function iterationJourney(browser, origin) {
   page.on('pageerror', error => errors.push(error.message));
   const button = name => page.getByRole('button', { name, exact: true });
   const revisions = page.getByRole('tab', { name: /^Revisions/ });
+  const downloadText = async label => {
+    const [download] = await Promise.all([page.waitForEvent('download'), (typeof label === 'string' ? button(label) : label).click()]);
+    const chunks = [];
+    for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+    return Buffer.concat(chunks).toString('utf8');
+  };
   const checkpoint = async (label, note) => {
     await page.getByLabel('Revision checkpoint label').fill(label);
     await page.getByLabel('Revision checkpoint note').fill(note);
@@ -29,10 +35,7 @@ export async function iterationJourney(browser, origin) {
     await expect(revisions).toContainText('Field notes');
     await checkpoint('Review B', 'Second review copy');
 
-    const [download] = await Promise.all([page.waitForEvent('download'), button('Download history').click()]);
-    const chunks = [];
-    for await (const chunk of await download.createReadStream()) chunks.push(chunk);
-    const { ledger } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    const { ledger } = JSON.parse(await downloadText('Download history'));
     const baseline = ledger.revisions.find(r => r.label === 'Review A');
     const target = ledger.revisions.find(r => r.label === 'Review B');
     const branch = ledger.variants.find(v => v.name === 'Field notes');
@@ -47,6 +50,28 @@ export async function iterationJourney(browser, origin) {
     await page.getByLabel('Comparison target snapshot').selectOption(target.id);
     await expect(page.getByRole('table', { name: 'Snapshot metric comparison' })).toBeVisible();
     await expect(page.getByRole('table', { name: 'Verification check comparison' })).toBeVisible();
+    await button('Add note').click();
+    await page.getByLabel('Note title').fill('Decision memo');
+    await page.getByLabel('Note body').fill('Private meeting details');
+    await page.getByLabel('Revision', { exact: true }).selectOption(target.id);
+    await button('Save note').click();
+    await expect(page.getByRole('article', { name: 'Decision memo' })).toContainText('Review B');
+    for (const format of ['HTML', 'Markdown']) {
+      const report = await downloadText('Download ' + format);
+      for (const text of ['Review A', 'Review B', 'Provenance', 'Limitations']) assert.ok(report.includes(text), text);
+      assert.doesNotMatch(report, /Private meeting details|Second review copy/);
+      if (format === 'HTML') {
+        const printPage = await browser.newPage();
+        try {
+          await printPage.emulateMedia({ media: 'print' });
+          await printPage.setContent(report);
+          await expect(printPage.getByRole('heading', { name: 'Astraea comparison report' })).toBeVisible();
+          assert.ok(await printPage.evaluate(() => document.body.scrollWidth <= innerWidth));
+        } finally {
+          await printPage.close();
+        }
+      }
+    }
     const name = page.getByRole('textbox', { name: 'Vehicle name' });
     await name.fill('Unfinished review');
     await name.press('Tab');
@@ -57,8 +82,62 @@ export async function iterationJourney(browser, origin) {
     await warning.getByRole('button', { name: 'Cancel' }).click();
     await expect(name).toHaveValue('Unfinished review');
     await expect(warning).toHaveCount(0);
+    await button('Project menu').click();
+    await page.getByText('Project dashboard', { exact: true }).click();
+    await button('Project timeline').click();
+    const timeline = page.getByRole('region', { name: 'Project timeline' });
+    await timeline.getByLabel('Search timeline').fill('private meeting');
+    await timeline.getByLabel('Filter by variant').selectOption({ label: 'Field notes' });
+    const memo = timeline.getByRole('button', { name: /Decision memo/ });
+    await memo.press('Enter');
+    await timeline.getByRole('button', { name: /Checkpoint · Review B/ }).press('Enter');
+    await expect(timeline.getByRole('heading', { name: 'Review B' })).toBeVisible();
+    await button('Back to results').press('Enter');
+    await expect(memo).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(name).toHaveValue('Unfinished review');
+    await button('Project menu').click();
+    const archive = await downloadText(page.locator('[data-project="archive-download"]'));
+    const clean = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    clean.on('pageerror', error => errors.push(error.message));
+    try {
+      await clean.addInitScript(interfaceMode => {
+        localStorage.setItem('astraea.onboarding.v1', JSON.stringify({ welcomeDismissed: true, interfaceMode }));
+      }, browser.browserType().name() === 'webkit' ? 'research' : 'essentials');
+      await clean.goto(new URL('app/', origin).href);
+      const vehicle = clean.getByRole('textbox', { name: 'Vehicle name' });
+      await vehicle.fill('Keep this work');
+      await vehicle.press('Tab');
+      await clean.getByRole('button', { name: 'Project menu' }).click();
+      const upload = async content => {
+        const [chooser] = await Promise.all([
+          clean.waitForEvent('filechooser'), clean.locator('[data-project="archive-import"]').click(),
+        ]);
+        await chooser.setFiles({ name: 'test.astraea-archive.json', mimeType: 'application/json', buffer: Buffer.from(content) });
+      };
+      const damaged = JSON.parse(archive);
+      damaged.historyJson += ' ';
+      await upload(JSON.stringify(damaged));
+      await expect(clean.getByText(/Archive integrity check failed/)).toBeVisible();
+      await expect(vehicle).toHaveValue('Keep this work');
+      await upload(archive);
+      const review = clean.getByRole('alertdialog', { name: 'Review project archive' });
+      await expect(review).toContainText('unsaved changes');
+      await review.getByText('Keep my project').click();
+      await expect(vehicle).toHaveValue('Keep this work');
+      await upload(archive);
+      await review.getByText('Replace project').click();
+      await expect(vehicle).toHaveValue('Unfinished review');
+      await clean.keyboard.press('Escape');
+      await clean.getByRole('tab', { name: /^Revisions/ }).click();
+      await expect(clean.getByRole('article', { name: 'Decision memo' })).toContainText('Review B');
+      await expect(clean.getByLabel('Comparison baseline snapshot')).toContainText('Review A');
+      await expect(clean.getByRole('tab', { name: /^Revisions/ })).toContainText('Field notes');
+    } finally {
+      await clean.close();
+    }
     assert.deepEqual(errors, []);
-    console.log('Project iteration passed branching, checkpoint history, reload and comparison');
+    console.log('Project iteration passed branching, comparison reports, timeline links and archive recovery');
   } finally {
     await page.close();
   }
