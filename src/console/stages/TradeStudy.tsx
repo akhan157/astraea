@@ -19,7 +19,7 @@ import { show, toSI, type Kind } from '../kit/units';
 import { previewFlight, simulateFlight } from '../../tauri/bridge';
 import { sixDofOptions, stabilityOfVehicle } from '../data/adapter';
 import {
-  applyParam, ballastTargetOptions, compareMetrics, evaluateDesign, linspace, paramValue, rankMotors, solveForApogee, solveWarnings, sweep,
+  applyParam, ballastTargetOptions, compareMetrics, designMetrics, linspace, paramValue, rankMotors, solveForApogee, solveWarnings, sweep,
   SWEEP_LABELS, type DesignMetrics, type SweepParam, type TradeEngine, type TradePoint,
 } from '../../application/tradeStudy';
 import { rulesetOf } from '../../application/rulesets';
@@ -340,7 +340,8 @@ function MotorFinderCard() {
 }
 
 async function variantOf(name: string, vehicle: RocketVehicle, motor: MotorSpec, options: SixDofOptions, shearPa?: number): Promise<TradeVariant> {
-  const [metrics, flight] = await Promise.all([evaluateDesign(ENGINE, vehicle, motor, options, shearPa), simulateFlight(vehicle, motor, options)]);
+  const [flight, stability] = await Promise.all([simulateFlight(vehicle, motor, options), ENGINE.stability(vehicle)]);
+  const metrics = designMetrics(flight, stability, vehicle, motor, shearPa);
   const altitude = flight.telemetry.map((p): [number, number] => [p.time, p.position.z]);
   const velocity = flight.telemetry.map((p): [number, number] => [p.time, Math.hypot(p.velocity.x, p.velocity.y, p.velocity.z)]);
   const mach = flight.telemetry.map((p): [number, number] => [p.time, p.mach]);

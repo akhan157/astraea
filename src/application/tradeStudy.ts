@@ -36,6 +36,11 @@ export interface TradePoint { x: number; metrics: DesignMetrics | null; error?: 
 
 export async function evaluateDesign(engine: TradeEngine, vehicle: RocketVehicle, motor: MotorSpec, options: SixDofOptions, shearPa?: number): Promise<DesignMetrics> {
   const [flight, stab] = await Promise.all([engine.preview(vehicle, motor, options), engine.stability(vehicle)]);
+  return designMetrics(flight, stab, vehicle, motor, shearPa);
+}
+
+/** A comparison already has the full flight for its plots. Reuse its summary fields. */
+export function designMetrics(flight: SixDofSimulationResult, stab: StabilityBreakdown, vehicle: RocketVehicle, motor: MotorSpec, shearPa?: number): DesignMetrics {
   const liftoff = liftoffStability(stab, vehicle, motor);
   const fin = vehicle.components.find((c): c is TrapezoidFinSetComponent | EllipticalFinSetComponent => c.type === 'trapezoidfinset' || c.type === 'ellipticalfinset');
   let flutterMarginPct = NaN;
@@ -151,11 +156,22 @@ export function linspace(lo: number, hi: number, n: number): number[] {
   return Array.from({ length: n }, (_, i) => lo + ((hi - lo) * i) / (n - 1));
 }
 
+// Only share within one operation. An unchanged vehicle has the same dry
+// stability breakdown, while liftoff metrics still depend on each motor.
+function shareStability(engine: TradeEngine, vehicle: RocketVehicle): TradeEngine {
+  let pending: Promise<StabilityBreakdown> | undefined;
+  return {
+    preview: (v, m, o) => engine.preview(v, m, o),
+    stability: (v) => v === vehicle ? (pending ??= engine.stability(v)) : engine.stability(v),
+  };
+}
+
 export async function sweep(engine: TradeEngine, vehicle: RocketVehicle, motor: MotorSpec, options: SixDofOptions, param: SweepParam, values: readonly number[], shearPa?: number, ballastTarget: BallastTarget = 'nose'): Promise<TradePoint[]> {
+  const batch = shareStability(engine, vehicle);
   return Promise.all(values.map(async (x) => {
     try {
       const d = applyParam(vehicle, options, param, x, ballastTarget);
-      return { x, metrics: await evaluateDesign(engine, d.vehicle, motor, d.options, shearPa) };
+      return { x, metrics: await evaluateDesign(batch, d.vehicle, motor, d.options, shearPa) };
     } catch (err) {
       return { x, metrics: null, error: err instanceof Error ? err.message : String(err) };
     }
@@ -233,11 +249,12 @@ export interface MotorRow {
 
 export async function rankMotors(engine: TradeEngine, vehicle: RocketVehicle, options: SixDofOptions, motors: readonly MotorSpec[], targets: MotorTargets, shearPa?: number): Promise<MotorRow[]> {
   const mounts = assessMounts(vehicle);
+  const batch = shareStability(engine, vehicle);
   const rows = await Promise.all(motors.map(async (motor): Promise<MotorRow> => {
     const excluded = reasonMotorExcluded(mounts, motor);
     if (excluded) return { motor, metrics: null, issues: [excluded], apogeeError: Infinity };
     try {
-      const m = await evaluateDesign(engine, vehicle, motor, options, shearPa);
+      const m = await evaluateDesign(batch, vehicle, motor, options, shearPa);
       const issues: string[] = [];
       if (targets.railExitMinMps !== undefined && !(m.railExitMps >= targets.railExitMinMps)) issues.push(`rail exit ${m.railExitMps.toFixed(1)} m/s < ${targets.railExitMinMps.toFixed(1)}`);
       if (targets.marginMinCal !== undefined && !(m.marginCal >= targets.marginMinCal)) issues.push(`margin ${m.marginCal.toFixed(2)} cal < ${targets.marginMinCal}`);
