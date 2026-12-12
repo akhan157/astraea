@@ -330,6 +330,7 @@ function applyEnvelopeUndoably(envelope: ProjectEnvelope, label: string): void {
       ...structuredClone(envelope),
       linkedFlights: store.project.linkedFlights ?? envelope.linkedFlights,
       experimentNotes: store.project.experimentNotes,
+      team: store.project.team,
       historySlotId: store.project.historySlotId,
     },
     mission: { ...envelope.mission },

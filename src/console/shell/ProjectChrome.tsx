@@ -655,11 +655,12 @@ function ArchiveActions({ onReview }: { onReview: () => void }) {
   return (
     <section aria-label="Complete project archive" className="text-[11.5px]">
       <p className="px-2 py-1" style={{ color: C.warn }}>
-        Complete archives are unencrypted. The current project and past revisions may contain private notes,
+        Complete archives are unencrypted. The current project and past revisions may contain private notes, team names, comments,
         raw flight logs and GPS coordinates, even after removal from the current design.
       </p>
       {busy ? <p role="status" className="px-2">Processing archive…</p> : review ? (
         <div role="alertdialog" aria-label="Review project archive" className="space-y-2 break-words p-2">
+          {review.teamName && <p>Team {review.teamName} · {review.reviewCount} review entries. Names are self-reported.</p>}
           <p>“{review.name}” includes {review.variants} variants and {review.revisions} revisions.
             The archived project has {review.cases} saved cases, {review.logs} linked logs,
             {' '}{review.evidence} evidence references and {review.notes} experiment {review.notes === 1 ? 'note' : 'notes'}.</p>

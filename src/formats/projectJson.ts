@@ -71,6 +71,7 @@ export const PROJECT_SCHEMA_VERSION = '1.13.0';
 // Only files carrying notes need to block readers that silently drop them.
 // The in-memory envelope and note-free wire format keep the base version.
 const NOTES_FILE_VERSION = '1.14.0';
+const TEAM_FILE_VERSION = '1.15.0';
 /** 1.12.0 predates the aerodynamic-model selection on envelope and case inputs. */
 export const PROJECT_SCHEMA_V1_12_0 = '1.12.0';
 /** 1.11.0 predates explicit candidate selection and candidate case archives. */
@@ -245,6 +246,7 @@ export interface ProjectEnvelope {
   historySlotId?: string;
   linkedFlights?: LinkedFlight[];
   experimentNotes?: ExperimentNote[];
+  team?: ProjectTeam;
   schemaVersion: string;
   /** Absent in old documents means the preserved legacy model, never candidate. */
   flightModel?: FlightModelSelection;
@@ -635,7 +637,7 @@ export function readProject(json: string): ProjectEnvelope {
   } catch (err) {
     throw new InvalidProjectError(`unparseable JSON: ${(err as Error).message}`);
   }
-  if (isRecord(doc) && doc.schemaVersion === NOTES_FILE_VERSION) {
+  if (isRecord(doc) && (doc.schemaVersion === NOTES_FILE_VERSION || doc.schemaVersion === TEAM_FILE_VERSION)) {
     doc = { ...doc, schemaVersion: PROJECT_SCHEMA_VERSION };
   }
   return validateProject(migrateToCurrent(doc));
@@ -648,6 +650,7 @@ export function readProject(json: string): ProjectEnvelope {
  */
 export function writeProject(project: ProjectEnvelope): string {
   const validated = validateProject(project);
+  if (validated.team) return stringifyReportJson({ ...validated, schemaVersion: TEAM_FILE_VERSION });
   if (validated.experimentNotes?.length) {
     return stringifyReportJson({ ...validated, schemaVersion: NOTES_FILE_VERSION });
   }
@@ -1795,6 +1798,82 @@ function validateSnapshots(value: unknown): ProjectSnapshot[] {
 const EVIDENCE_KINDS: ReadonlyArray<EvidenceKind> = ['altimetry', 'calibration', 'gpsTrack'];
 
 // References may outlive their targets, including locally stored revisions.
+export interface TeamReview {
+  id: string;
+  revisionId: string;
+  contentHash: string;
+  author: string;
+  at: string;
+  body: string;
+  kind: 'comment' | 'request-changes' | 'approve' | 'resolve';
+  replyTo?: string;
+}
+
+export interface ProjectTeam {
+  name: string;
+  owner: string;
+  contributors: string[];
+  history: { author: string; at: string; action: string }[];
+  reviews: TeamReview[];
+}
+
+export function validateTeam(raw: unknown): ProjectTeam {
+  if (!isRecord(raw) || !Array.isArray(raw.contributors) || !Array.isArray(raw.history) || !Array.isArray(raw.reviews)) {
+    throw new InvalidProjectError('Team details require contributors, history and reviews.');
+  }
+  function text(value: unknown, field: string, limit = 100) {
+    const s = requireString(value, field);
+    if (!s.trim() || s.length > limit || (limit === 100 && /[\r\n]/.test(s))) {
+      throw new InvalidProjectError(`Enter a valid ${field} (up to ${limit} characters).`);
+    }
+    return s.trim();
+  }
+  const name = text(raw.name, 'team name');
+  const owner = text(raw.owner, 'owner');
+  const contributors = Array.from(raw.contributors, item => text(item, 'contributor'));
+  const members = [owner, ...contributors].map(s => s.normalize('NFKC').toLowerCase());
+  if (new Set(members).size !== members.length) throw new InvalidProjectError('List each person once, including the owner.');
+  const history = Array.from(raw.history, item => {
+    if (!isRecord(item)) throw new InvalidProjectError('Invalid team history entry.');
+    return { author: text(item.author, 'author'), at: requireIso(item.at, 'history date'), action: text(item.action, 'action', 4000) };
+  });
+  const byId = new Map<string, TeamReview>();
+  const open = new Map<string, Set<string>>();
+  for (const item of raw.reviews) {
+    if (!isRecord(item)) throw new InvalidProjectError('Invalid team review.');
+    const entry: TeamReview = {
+      id: text(item.id, 'review ID', 256),
+      revisionId: text(item.revisionId, 'revision ID', 256),
+      contentHash: text(item.contentHash, 'revision hash', 256),
+      author: text(item.author, 'author'),
+      at: requireIso(item.at, 'review date'),
+      kind: requireOneOf(item.kind, ['comment', 'request-changes', 'approve', 'resolve'] as const, 'review action'),
+      body: text(item.body, 'review message', 4000),
+    };
+    if (byId.has(entry.id)) throw new InvalidProjectError('Duplicate review ID.');
+    const key = JSON.stringify([entry.revisionId, entry.contentHash]);
+    if (item.replyTo !== undefined) {
+      entry.replyTo = text(item.replyTo, 'reply target', 256);
+      const parent = byId.get(entry.replyTo);
+      if (!parent || parent.revisionId !== entry.revisionId || parent.contentHash !== entry.contentHash ||
+          (entry.kind !== 'comment' && entry.kind !== 'resolve')) {
+        throw new InvalidProjectError('The reply must refer to an earlier message on this checkpoint.');
+      }
+    }
+    const requests = open.get(key) ?? new Set<string>();
+    if (entry.kind === 'resolve') {
+      if (!entry.replyTo || !requests.delete(entry.replyTo)) throw new InvalidProjectError('Select an open change request.');
+    }
+    if (entry.kind === 'request-changes') {
+      requests.add(entry.id);
+      open.set(key, requests);
+    }
+    if (entry.kind === 'approve' && requests.size) throw new InvalidProjectError('Resolve open requests before approving this checkpoint.');
+    byId.set(entry.id, entry);
+  }
+  return { name, owner, contributors, history, reviews: [...byId.values()] };
+}
+
 function validateExperimentNotes(value: unknown): ExperimentNote[] {
   if (!Array.isArray(value)) throw new InvalidProjectError('experimentNotes must be an array');
   const notes = Array.from(value, (raw, i) => {
@@ -1916,6 +1995,7 @@ function validateProject(value: unknown): ProjectEnvelope {
     catch { throw new InvalidProjectError('Invalid linked flight history'); }
   }
   return {
+    ...(value.team === undefined ? {} : { team: validateTeam(value.team) }),
     ...(value.experimentNotes === undefined ? {} : { experimentNotes: validateExperimentNotes(value.experimentNotes) }),
     ...(linkedFlights?.length ? { linkedFlights } : {}),
     schemaVersion,

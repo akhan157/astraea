@@ -46,6 +46,8 @@ export async function reviewProjectArchive(pick = () => pickFile('.json')) {
     currentName: useProjectStore.getState().project.vehicle.name,
     name: project.vehicle.name,
     notes: project.experimentNotes?.length ?? 0,
+    teamName: project.team?.name,
+    reviewCount: project.team?.reviews.length ?? 0,
     cases: project.cases.length,
     logs: project.linkedFlights?.length ?? 0,
     evidence: project.evidenceRefs.length,
