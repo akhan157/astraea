@@ -37,6 +37,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:engine
       - run: pnpm exec tsc --noEmit
+      - run: node scripts/flight-inventory.mjs
+      - run: node --test scripts/validation-custody.selftest.mjs scripts/validation-report.selftest.mjs
       - run: pnpm test
       - name: Startup trace page-script checks
         run: node scripts/startup-trace.node.mjs

@@ -82,6 +82,12 @@ The goal is to let a teammate reopen a project, trace a decision back to the evi
 
 Keep raw logs and location data private unless sharing is intentional. A complete archive can contain sensitive material in older revisions as well as the current project.
 
+### 1.3 · Evidence and validation
+
+The public validation dashboard under Flight evidence shows which historic flight comparisons are available by metric and engine build. [Review the category limits](flight-validation/coverage.md) before using the [inventory](flight-validation/score-inventory.md). Recorded differences include disputed measurements. The counts do not measure the chance that a future prediction will be correct.
+
+For an independent comparison, [seal an audit plan](validation-audit.md) before viewing outcomes. Keep original scores, exclusions and corrections separately identifiable. New prospective accuracy claims still require fresh observations and independent verification.
+
 ### Project file compatibility
 
 Astraea 1.2 reads older projects. Files without experiment notes keep the 1.13.0 format. Files containing notes use 1.14.0 so older clients refuse to open them instead of silently deleting notes on the next save. Keep an original copy if teammates still use 1.1.

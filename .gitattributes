@@ -1,0 +1,5 @@
+# Reproducible scorer receipt bytes across Windows and Unix checkouts.
+scripts/validation-audit.mjs text eol=lf
+src/evidence/validation/audit.mjs text eol=lf
+src/evidence/validation/canonical.mjs text eol=lf
+src/evidence/validation/metrics.mjs text eol=lf

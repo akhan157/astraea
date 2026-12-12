@@ -75,3 +75,9 @@ node scripts/validation-audit.mjs score plan.json DIGEST observations.json corre
 ```
 
 Compare originalDigest with the archived first score. Publish both reports, excluded cases and reasons together. The example has one original miss, one corrected interval hit, and one missing observation. Signed errors use prediction minus observation. Coverage uses only unambiguous held-out observations with intervals. Missing and partially overlapping readings appear separately. Mean width covers all declared held-out intervals. Repeated flights of one vehicle can be correlated, so interpret the Wilson bounds cautiously.
+
+## Verify and share a report
+
+Before disclosure, follow the [custody checklist](validation-custody.md) to retain the scorer identity and receipt independently. After disclosure, run the custody verifier against the original files. Compare its plan and observation digests with the independently retained plan seal and first score.
+
+Use those retained digests to [replay the report as Markdown](validation-report.md). Review the rendered report for identifiers and private information before sharing. A matching replay establishes consistency with the retained inputs. Independent review of measurement extraction and corrections is still required.

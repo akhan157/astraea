@@ -29,6 +29,15 @@ export async function landingJourney(browser, origin) {
     assert.equal(await selected(), 'build');
     await page.locator('[data-hero-theme="light"]').click();
     assert.match(await page.locator('[data-hero-img]').getAttribute('src'), /hero-light/);
+    const coverage = page.locator('#validation');
+    assert.deepEqual(await coverage.locator('.coverage-total .mono').allTextContents(),
+      ['32 of 37', '31 of 37', '24 of 37', '12 of 37']);
+    await coverage.locator('.coverage-builds > summary').press('Enter');
+    const cohorts = coverage.locator('details details');
+    assert.equal(await cohorts.count(), 6);
+    await cohorts.last().locator('summary').press('Space');
+    assert.equal(await cohorts.last().locator('.mono').last().innerText(), '0 of 1');
+    assert.match(await cohorts.last().locator('a').last().getAttribute('href'), /B27-SCORES.json$/);
     for (const width of [1280, 1024, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 800 });
       await page.evaluate(() => document.fonts.ready);
