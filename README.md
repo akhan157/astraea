@@ -41,9 +41,10 @@ dispersion, and evidence from real flight logs.
 > B26 (low-power, −17.3%) is out of scope. The original frozen scorers failed
 > B15–B22 and B23–B26 and passed B27; predictions used three engine builds, none
 > the 1.0.0 release binary. Not a prospective pass rate. Shapes it cannot model
-> use legacy drag, which has no blind test on those shapes. Engineering design
-> tool — not flight approval. See the [accuracy record](docs/accuracy.md) for
-> tested cases and known limits before using any number operationally.
+> use legacy drag, which lacks a clean blind comparison on those shapes.
+> Engineering design tool — not flight approval. See the [accuracy
+> record](docs/accuracy.md) for tested cases and known limits before using any
+> number operationally.
 <!-- evidence:claim:end -->
 
 ## Roadmap

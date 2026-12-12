@@ -28,6 +28,8 @@ Astraea 1.0 brings design, simulation and measured flight data into one project.
 
 ## Flight evidence
 
+See the [flight inventory](flight-validation/coverage.md) for repeat flights, engine builds and gaps by configuration.
+
 The [B15–B27 record](accuracy.md) covers **13 vehicles**. Nine composite-motor collegiate and high-power vehicles, selected after post-unseal audits, were within ±10% of audited apogee (mean error +2.41% to +2.51%). Two flights had unresolved comparisons (B17 deployed early and B21 lacked a confirmed motor match). Two missed the target (B25 and B26).
 
 Eight of the nine successful predictions used an earlier engine. **Only B27 was tested blind after the 1.0 correction.** The nine results span multiple engine versions and cannot establish a pass rate for the released engine.
@@ -35,13 +37,13 @@ Eight of the nine successful predictions used an earlier engine. **Only B27 was 
 | Prediction | Regime | Status | Basis |
 | --- | --- | --- | --- |
 | Apogee | Composite-motor collegiate and high-power flights, Mach 0.29–1.79 | **Blind subset** | All nine reported successes fell inside the 90% prediction interval. |
-| Apogee | Same regime, released 1.0 engine only | **One vehicle** | Only B27 (−6.5%) was predicted blind after the 1.0 fix. |
+| Apogee | Same regime, post-fix test build | **One vehicle** | Only B27 (−6.5%) was predicted blind after the 1.0 fix. |
 | Apogee | Steep subsonic boattails (`L/ΔD < 3`) | **Known miss** | B25 remains +19.0% after the separation-drag fix. |
 | Apogee | Low-power black-powder flights | **Known miss** | B26 is −17.3%. It sits outside the high-power envelope. |
-| Apogee | Freeform fins and other shapes that fall back to legacy drag | **Development only** | About 26% low on one small rocket across 10 flights. No blind test. |
+| Apogee | Freeform fins and other shapes that fall back to legacy drag | **Limited** | About 26% low across 10 development flights of one vehicle. Blind B6 also had a custom motor. |
 | Apogee | Mach 2.5 and above | **Outside scope** | About 12% low on Qu8k and Proteus 6. Flagged in Aero and Verify. |
 | Descent rate | Main parachute | **Biased** | Three blind flights in B1, all predicted too slow. Effective-Cd guidance only. |
-| Time to apogee, landing drift | Any | **Not scored** | No published blind metric. |
+| Time to apogee, landing drift | Any | **Partial** | Frozen differences exist. Timing and GPS extraction need review. |
 | Rail-exit speed, in-flight stability | Any | **Numerical and wind tunnel only** | No flight comparison. |
 | Two-stage, cluster, airbrake | In flight | **Untested** | Features exist. No flight record has been scored. |
 | Transonic drag | ARCAS short body, wind tunnel | **Failing research target** | 15.7% CA error against a 15% target. CP travel through the transonic rise is understated. |
