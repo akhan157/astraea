@@ -11,8 +11,8 @@ import {
   type RevisionSnapshot,
 } from '../../application/revisions';
 import { exportableProject } from '../../state/project';
-import { captureCurrentLiveRun } from '../../state/revisionStore';
-import { describeEngineIdentity } from '../../engine/identity';
+import { useRevisionRun } from '../revisions/useRevisionRun';
+import { ComparisonView } from '../revisions/ComparisonView';
 
 export function ComparePanel({
   design,
@@ -42,16 +42,17 @@ export function ComparePanel({
     [savedRevisions, selectedRevisionId],
   );
 
+  const liveRun = useRevisionRun();
   const snapshotComparison = useMemo(() => {
     if (!selectedSnapshot) return null;
     try {
       const base = subjectFromSnapshot(selectedSnapshot);
-      const current = buildLiveComparisonSubject(exportableProject(), captureCurrentLiveRun());
+      const current = buildLiveComparisonSubject(exportableProject(), liveRun);
       return compareSubjects(base, current);
     } catch {
       return null;
     }
-  }, [selectedSnapshot, design]);
+  }, [selectedSnapshot, liveRun]);
 
   const changes = useMemo(
     () => (snapshotComparison ? snapshotComparison.inputChanges : checkpoint ? diffDesigns({ ...design, vehicle: checkpoint }, design) : []),
@@ -64,7 +65,7 @@ export function ComparePanel({
         .map((change) => change.partId ?? change.id),
     ).size;
   const show = (value: unknown): string => (value === undefined ? 'unset' : JSON.stringify(value));
-  const hasOverlay = snapshotComparison !== null || checkpoint !== null;
+  const hasOverlay = selectedSnapshot ? snapshotComparison !== null : checkpoint !== null;
 
   return (
     <section
@@ -105,7 +106,7 @@ export function ComparePanel({
         </button>
       </div>
       {!hasOverlay ? (
-        <p style={{ color: C.muted }}>No prior revision exists yet. No comparison overlay is drawn.</p>
+        <p style={{ color: C.muted }}>{selectedSnapshot ? 'This saved revision could not be compared.' : 'No prior revision exists yet. No comparison overlay is drawn.'}</p>
       ) : (
         <>
           <p>{count('added')} added · {count('removed')} removed · {count('modified')} modified</p>
@@ -121,17 +122,9 @@ export function ComparePanel({
             />{' '}
             Current {blend}%
           </label>
-          {snapshotComparison?.freshnessWarning && (
-            <p role="status" className="mt-1 text-[11px]" style={{ color: C.warn }}>
-              {snapshotComparison.freshnessWarning}
-            </p>
-          )}
-          {snapshotComparison && (
-            <p className="mt-1 font-geist-mono text-[10.5px]" style={{ color: C.dim }}>
-              Saved engine: {describeEngineIdentity(snapshotComparison.baselineEvidence.engineIdentity)} · Evidence refs: {snapshotComparison.baselineEvidence.evidenceRefs.length} · Saved runs: {snapshotComparison.baselineEvidence.savedCaseCount}
-            </p>
-          )}
-          {changes.length === 0 ? (
+          {snapshotComparison ? (
+            <ComparisonView comparison={snapshotComparison} />
+          ) : changes.length === 0 ? (
             <p>No differences from this {selectedSnapshot ? 'saved revision' : 'checkpoint'}.</p>
           ) : (
             <ul className="mt-2 space-y-1">

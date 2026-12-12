@@ -14,6 +14,7 @@ import { gzipSync, gunzipSync, strFromU8, strToU8 } from 'fflate';
 import { create } from 'zustand';
 import { backUpHistory } from './revisionBackup';
 import {
+  createBranchedRevisionSnapshot,
   createInitialLedger,
   createRevisionSnapshot,
   exportRevisionBundle,
@@ -41,6 +42,8 @@ import { resolveRun, type FlightPayload } from '../console/store';
 import { CERTIFIED_MOTORS, normalizeMotorId } from '../propulsion/motorDatabase';
 import type { MotorRecord, ProjectEnvelope } from '../formats/projectJson';
 import type { StorageLike } from '../formats/projectStorage';
+import type { StabilityBreakdown } from '../console/data/contract';
+import type { LiftoffStability } from '../console/data/liftoffStability';
 
 export const REVISION_STORAGE_KEY = 'astraea.revisions.v1';
 export const MAX_REVISIONS_PER_PROJECT = 100;
@@ -221,25 +224,36 @@ function writeLedger(
   }
 }
 
+export interface LiveAnalysisExtras {
+  liftoffStability?: LiftoffStability | null;
+  stabilityBreakdown?: StabilityBreakdown | null;
+}
+
 /**
  * Capture live run freshness and results for the current project.
- * Strictly refuses to mix stale or in-flight results with current inputs.
+ * Strictly refuses to mix stale or in-flight flight results with current inputs.
+ * Live stability readouts (which do not depend on a flight run) are attached
+ * whenever provided by the caller.
  */
-export function captureCurrentLiveRun(): LiveRunContext {
+export function captureCurrentLiveRun(extras?: LiveAnalysisExtras): LiveRunContext {
+  const stabilityExtras: Pick<LiveRunContext, 'liftoffStability' | 'stabilityBreakdown'> = {
+    ...(extras?.liftoffStability !== undefined ? { liftoffStability: extras.liftoffStability } : {}),
+    ...(extras?.stabilityBreakdown !== undefined ? { stabilityBreakdown: extras.stabilityBreakdown } : {}),
+  };
   const analysis = useAnalysisStore.getState();
   const flightRecord = analysis.records.flight;
   if (flightRecord?.status === 'running') {
-    return { freshness: 'running' };
+    return { freshness: 'running', ...stabilityExtras };
   }
   const completedFlight = analysis.completed.flight;
   if (!completedFlight || completedFlight.status !== 'completed') {
-    return { freshness: 'none' };
+    return { freshness: 'none', ...stabilityExtras };
   }
   const store = useProjectStore.getState();
   const design = designOf(store.project, store.mission, store.shearPa, undefined, store.motors);
   const resolved = resolveRun(store.project, store.motors, design, store.shearPa);
   if (!resolved || completedFlight.inputKey !== resolved.inputKey) {
-    return { freshness: 'stale' };
+    return { freshness: 'stale', ...stabilityExtras };
   }
   const payload = completedFlight.payload as FlightPayload | null;
   if (!payload || payload.model === 'candidate') {
@@ -247,6 +261,7 @@ export function captureCurrentLiveRun(): LiveRunContext {
       freshness: 'current',
       inputKey: resolved.inputKey,
       ...(payload && 'engineIdentity' in payload ? { engineIdentity: payload.engineIdentity } : {}),
+      ...stabilityExtras,
     };
   }
   return {
@@ -254,6 +269,7 @@ export function captureCurrentLiveRun(): LiveRunContext {
     inputKey: resolved.inputKey,
     run: payload.run,
     engineIdentity: payload.run.engineIdentity,
+    ...stabilityExtras,
   };
 }
 
@@ -310,7 +326,7 @@ function applyEnvelopeUndoably(envelope: ProjectEnvelope, label: string): void {
   store.editProject({
     label,
     key: `restore-revision:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`,
-    project: { ...structuredClone(envelope), historySlotId: store.project.historySlotId },
+    project: { ...structuredClone(envelope), linkedFlights: store.project.linkedFlights ?? envelope.linkedFlights, historySlotId: store.project.historySlotId },
     mission: { ...envelope.mission },
     shearPa: envelope.finShearModulusPa,
   });
@@ -339,6 +355,7 @@ export interface RevisionStoreState {
     name: string;
     description?: string;
     source?: BranchSource;
+    liveRun?: LiveRunContext;
   }) => { ok: true; variant: DesignVariant; snapshot: RevisionSnapshot } | { ok: false; error: string };
   renameVariant: (variantId: string, newName: string) => { ok: true } | { ok: false; error: string };
   deleteVariant: (variantId: string) => { ok: true } | { ok: false; error: string };
@@ -487,7 +504,7 @@ export const useRevisionStore = create<RevisionStoreState>((set, get) => {
       });
     },
 
-    createVariant: ({ name, description = '', source = { kind: 'current' } }) => {
+    createVariant: ({ name, description = '', source = { kind: 'current' }, liveRun }) => {
       get().syncForCurrentProject();
       const { ledger, storageMode } = get();
       if (storageMode === 'corrupted') {
@@ -509,7 +526,8 @@ export const useRevisionStore = create<RevisionStoreState>((set, get) => {
         return { ok: false, error };
       }
 
-      let sourceEnvelope: ProjectEnvelope;
+      let sourceEnvelope: ProjectEnvelope | null = null;
+      let sourceRevision: RevisionSnapshot | null = null;
       let sourceLiveRun: LiveRunContext | undefined;
       let branchedFromRevisionId: string | null = null;
       let parentVariantId: string | null = ledger.activeVariantId;
@@ -523,7 +541,7 @@ export const useRevisionStore = create<RevisionStoreState>((set, get) => {
           set({ lastError: error });
           return { ok: false, error };
         }
-        sourceLiveRun = captureCurrentLiveRun();
+        sourceLiveRun = liveRun ?? captureCurrentLiveRun();
         const activeVariant = ledger.variants.find((v) => v.id === ledger.activeVariantId);
         branchedFromRevisionId = activeVariant?.headRevisionId ?? null;
       } else if (source.kind === 'revision') {
@@ -533,16 +551,9 @@ export const useRevisionStore = create<RevisionStoreState>((set, get) => {
           set({ lastError: error });
           return { ok: false, error };
         }
-        try {
-          sourceEnvelope = parseSnapshotEnvelope(rev);
-        } catch (err) {
-          const error = err instanceof Error ? err.message : String(err);
-          set({ lastError: error });
-          return { ok: false, error };
-        }
+        sourceRevision = rev;
         branchedFromRevisionId = rev.id;
         parentVariantId = rev.variantId;
-        sourceLiveRun = { freshness: 'none' };
         if (!branchNote) branchNote = `Branched from "${rev.label}"`;
       } else {
         const entry = useProjectStore.getState().past[source.undoIndex];
@@ -564,16 +575,24 @@ export const useRevisionStore = create<RevisionStoreState>((set, get) => {
       const variantId = makeRevisionId('var');
       let snapshot: RevisionSnapshot;
       try {
-        snapshot = createRevisionSnapshot({
-          project: sourceEnvelope,
-          variantId,
-          parentId: branchedFromRevisionId,
-          label: `${normalized.name} (branch start)`,
-          note: branchNote,
-          kind: 'variant-branch',
-          liveRun: sourceLiveRun,
-          createdAt: now,
-        });
+        snapshot = sourceRevision
+          ? createBranchedRevisionSnapshot({
+              source: sourceRevision,
+              variantId,
+              label: `${normalized.name} (branch start)`,
+              note: branchNote,
+              createdAt: now,
+            })
+          : createRevisionSnapshot({
+              project: sourceEnvelope!,
+              variantId,
+              parentId: branchedFromRevisionId,
+              label: `${normalized.name} (branch start)`,
+              note: branchNote,
+              kind: 'variant-branch',
+              liveRun: sourceLiveRun,
+              createdAt: now,
+            });
       } catch (err) {
         const error = err instanceof Error ? err.message : String(err);
         set({ lastError: error });

@@ -12,6 +12,22 @@ import { hashHex, stableStringify } from './caseResolver';
 import { describeDragCalibration } from './dragCalibration';
 import { isCandidateFlightModel, resolveFlightModel } from './flightModel';
 import {
+  evaluateRuleset,
+  recoverySections,
+  rulesetOf,
+  type RulesetId,
+} from './rulesets';
+import {
+  combineChecks,
+  countVerdict,
+  overallVerdict,
+  qualifyGates,
+  qualifyRuleChecks,
+  type VerdictCounts,
+  type VerdictKind,
+  type VerdictStatus,
+} from './verificationVerdict';
+import {
   readProject,
   writeProject,
   type MotorRecord,
@@ -20,7 +36,8 @@ import {
 import { compareEngineIdentity, parseEngineIdentity, type EngineIdentity } from '../engine/identity';
 import { designOf, type Design } from '../console/design';
 import { diffDesigns, type Change } from '../console/diff';
-import type { FlightRun } from '../console/data/contract';
+import type { FlightRun, Gate, StabilityBreakdown } from '../console/data/contract';
+import { stabilityGate, type LiftoffStability } from '../console/data/liftoffStability';
 import { CERTIFIED_MOTORS, normalizeMotorId } from '../propulsion/motorDatabase';
 
 export const REVISION_LEDGER_VERSION = 1 as const;
@@ -53,6 +70,27 @@ export interface SnapshotEvidence {
   runFreshness: RunFreshnessState;
 }
 
+export interface SnapshotVerificationCheck {
+  key: string;
+  label: string;
+  status: VerdictStatus;
+  sources: string[];
+}
+
+export interface SnapshotVerification {
+  rulesetId: RulesetId;
+  rulesetLabel: string;
+  rulesetSource?: string;
+  /** Deterministic hash of custom thresholds when rulesetId === 'custom'. */
+  customRulesHash?: string;
+  /** False when the flight model (e.g. experimental candidate) does not evaluate verification checks. */
+  evaluated: boolean;
+  verdictKind: VerdictKind;
+  verdictTitle: string;
+  counts: VerdictCounts;
+  checks: SnapshotVerificationCheck[];
+}
+
 export interface SnapshotMetrics {
   partCount: number;
   motorId: string;
@@ -63,6 +101,14 @@ export interface SnapshotMetrics {
   railExitSpeedMps: number | null;
   landingSpeedMps: number | null;
   landingNominal: boolean | null;
+  /** Liftoff static margin with motor loaded (calibers), when available. */
+  staticMarginCal: number | null;
+  /** Descent duration from apogee to touchdown (s), when available from a current run. */
+  descentTimeS: number | null;
+  /** Landing drift distance from pad (m), when available from a current run. */
+  driftM: number | null;
+  /** Largest recovery section landing kinetic energy (J), when available from a current run and stability breakdown. */
+  maxSectionEnergyJ: number | null;
   validity: string | null;
   /** True only when recorded flight metrics came from a run matching these exact inputs. */
   resultsFresh: boolean;
@@ -82,6 +128,8 @@ export interface RevisionSnapshot {
   vehicleName: string;
   metrics: SnapshotMetrics;
   evidence: SnapshotEvidence;
+  /** Qualified verification checks & ruleset identity captured at save time; absent on older v1 snapshots. */
+  verification?: SnapshotVerification;
 }
 
 export interface DesignVariant {
@@ -110,6 +158,10 @@ export interface LiveRunContext {
   inputKey?: string | null;
   run?: FlightRun | null;
   engineIdentity?: EngineIdentity;
+  /** Live liftoff stability for the current design, when available. */
+  liftoffStability?: LiftoffStability | null;
+  /** Live airframe stability breakdown (for per-section recovery energy), when available. */
+  stabilityBreakdown?: StabilityBreakdown | null;
 }
 
 export interface MetricDeltaRow {
@@ -120,6 +172,34 @@ export interface MetricDeltaRow {
   variant: number | null;
   delta: number | null;
   status: 'compared' | 'unavailable';
+  unavailableReason?: string;
+}
+
+export interface VerificationCheckDeltaRow {
+  key: string;
+  label: string;
+  baselineStatus: VerdictStatus | null;
+  variantStatus: VerdictStatus | null;
+  change: 'unchanged' | 'changed' | 'added' | 'removed' | 'unavailable';
+}
+
+export interface VerificationComparison {
+  baselineRulesetId: RulesetId;
+  baselineRulesetLabel: string;
+  variantRulesetId: RulesetId;
+  variantRulesetLabel: string;
+  rulesetChanged: boolean;
+  baselineRecorded: boolean;
+  variantRecorded: boolean;
+  baselineEvaluated: boolean;
+  variantEvaluated: boolean;
+  baselineVerdictTitle: string | null;
+  variantVerdictTitle: string | null;
+  baselineCounts: VerdictCounts | null;
+  variantCounts: VerdictCounts | null;
+  checkRows: VerificationCheckDeltaRow[];
+  changedCount: number;
+  note: string | null;
 }
 
 export interface SnapshotComparison {
@@ -128,6 +208,7 @@ export interface SnapshotComparison {
   inputChanges: Change[];
   partCounts: { added: number; removed: number; modified: number };
   metricDeltas: MetricDeltaRow[];
+  verification: VerificationComparison;
   engineComparison: 'same' | 'different' | 'unknown';
   freshnessWarning: string | null;
   baselineEvidence: SnapshotEvidence;
@@ -202,17 +283,191 @@ function finiteOrNull(value: number | undefined | null): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+const VALID_RULESET_IDS: ReadonlySet<string> = new Set<RulesetId>([
+  'generic',
+  'nasa-sl',
+  'irec-10k',
+  'irec-30k',
+  'tripoli-l1',
+  'tripoli-l2',
+  'tripoli-l3',
+  'custom',
+]);
+
+const VALID_VERDICT_STATUSES: ReadonlySet<string> = new Set<VerdictStatus>([
+  'pass',
+  'fail',
+  'caution',
+  'unknown',
+  'info',
+  'invalid',
+  'n/a',
+  'needs-run',
+]);
+
+const VALID_VERDICT_KINDS: ReadonlySet<string> = new Set<VerdictKind>([
+  'fail',
+  'stale',
+  'needs-run',
+  'unknown',
+  'pending',
+  'caution',
+  'pass',
+  'empty',
+]);
+
+function computeMaxSectionEnergyJ(
+  project: ProjectEnvelope,
+  design: Design,
+  run: FlightRun | undefined,
+  stab: StabilityBreakdown | null,
+): number | null {
+  if (!run || !stab || stab.rows.length === 0) return null;
+  const joins = new Set(project.workspace.sectionJoins ?? []);
+  const parts = stab.rows.map((r) => ({
+    id: r.partId,
+    name: r.name,
+    type: project.vehicle.components.find((c) => c.id === r.partId)?.type ?? r.type,
+    mass: Number.isFinite(r.mass.value) ? r.mass.value : 0,
+  }));
+  const findMountIn = (ids?: ReadonlySet<string>): string | undefined => {
+    const inStage = ids
+      ? project.vehicle.components.filter((c) => ids.has(c.id))
+      : project.vehicle.components;
+    const mountComp = inStage.find((c) => c.type === 'bodytube' && c.isMotorMount)
+      ?? inStage.find((c) => c.type === 'internal' && c.part === 'innertube' && c.isMotorMount);
+    return mountComp?.id;
+  };
+  const motor = design.motors?.[normalizeMotorId(design.motorId)] ?? null;
+  const landing = run.summary.landingSpeed.value;
+  const stages = project.vehicle.staging?.stages;
+  const isStaged = stages !== undefined && stages.length > 1;
+  let sections: { energyJ: number | null }[] = [];
+  if (isStaged) {
+    stages.forEach((st, idx) => {
+      const isTop = idx === 0;
+      const isBottom = idx === stages.length - 1;
+      const idSet = new Set(st.componentIds);
+      const stageParts = parts.filter((p) => idSet.has(p.id));
+      const stageMotorDry = isBottom ? (motor?.dryMass ?? 0) : (st.motor?.dryMass ?? 0);
+      const stageLanding = isTop ? landing : isBottom ? run.boosterTrajectory?.landingVelocity : undefined;
+      sections.push(...recoverySections(stageParts, joins, stageMotorDry, findMountIn(idSet), stageLanding));
+    });
+  } else {
+    sections = recoverySections(parts, joins, motor?.dryMass ?? 0, findMountIn(), landing);
+  }
+  const finiteEnergies = sections
+    .map((x) => x.energyJ)
+    .filter((v): v is number => v !== null && Number.isFinite(v));
+  if (finiteEnergies.length > 0 && (!isStaged ? finiteEnergies.length === sections.length : true)) {
+    return Math.max(...finiteEnergies);
+  }
+  return null;
+}
+
+function captureVerification(params: {
+  project: ProjectEnvelope;
+  candidateSelected: boolean;
+  run: FlightRun | undefined;
+  freshness: RunFreshnessState;
+  liftoffStability: LiftoffStability | null;
+  descentTimeS: number | null;
+  maxSectionEnergyJ: number | null;
+}): SnapshotVerification {
+  const {
+    project,
+    candidateSelected,
+    run,
+    freshness,
+    liftoffStability,
+    descentTimeS,
+    maxSectionEnergyJ,
+  } = params;
+  const ruleset = rulesetOf(project.workspace.ruleset, project.workspace.customRules);
+  const customRulesHash = ruleset.id === 'custom'
+    ? hashHex(stableStringify(project.workspace.customRules ?? {}))
+    : undefined;
+
+  if (candidateSelected) {
+    const counts = countVerdict([]);
+    return {
+      rulesetId: ruleset.id,
+      rulesetLabel: ruleset.label,
+      rulesetSource: ruleset.source,
+      ...(customRulesHash !== undefined ? { customRulesHash } : {}),
+      evaluated: false,
+      verdictKind: 'empty',
+      verdictTitle: 'Checks not evaluated',
+      counts,
+      checks: [],
+    };
+  }
+
+  const hasRun = run !== undefined;
+  const outdated = freshness === 'stale';
+  const summary = run?.summary;
+
+  const rawRuleChecks = evaluateRuleset(ruleset, {
+    railExitMps: summary?.railExitSpeed.value,
+    marginAtRailExitCal: liftoffStability?.margin.value,
+    driftM: summary?.drift.value,
+    descentTimeS: descentTimeS ?? undefined,
+    landingSpeedMps: summary?.landingSpeed.value,
+    maxSectionEnergyJ: maxSectionEnergyJ ?? undefined,
+    apogeeM: summary?.apogee.value,
+  });
+
+  const qualifiedRules = qualifyRuleChecks(rawRuleChecks, {
+    hasRun,
+    validity: summary?.validity,
+  });
+
+  const rawGates: Gate[] = [
+    ...(liftoffStability ? [stabilityGate(liftoffStability)] : []),
+    ...(Array.isArray(run?.gates)
+      ? run.gates.filter((g) => g.id !== 'static_margin')
+      : []),
+  ];
+  const qualifiedGates = qualifyGates(rawGates, { outdated });
+
+  const entries = combineChecks(
+    qualifiedGates.map((q) => ({ id: q.gate.id, label: q.gate.label, status: q.status })),
+    qualifiedRules,
+  );
+  const counts = countVerdict(entries);
+  const verdict = overallVerdict(counts, { hasRun, outdated });
+
+  return {
+    rulesetId: ruleset.id,
+    rulesetLabel: ruleset.label,
+    rulesetSource: ruleset.source,
+    ...(customRulesHash !== undefined ? { customRulesHash } : {}),
+    evaluated: true,
+    verdictKind: verdict.kind,
+    verdictTitle: verdict.title,
+    counts,
+    checks: entries.map((e) => ({
+      key: e.key,
+      label: e.label,
+      status: e.status,
+      sources: [...e.sources],
+    })),
+  };
+}
+
 /**
- * Extract metrics and provenance/evidence from a project envelope and optional
- * live run context. Never attaches stale or in-flight results as current.
+ * Extract metrics, provenance/evidence, and qualified verification checks from
+ * a project envelope and optional live run context. Never attaches stale or
+ * in-flight flight results as current.
  */
 export function captureMetricsAndEvidence(
   project: ProjectEnvelope,
   liveRun?: LiveRunContext,
-): { metrics: SnapshotMetrics; evidence: SnapshotEvidence } {
+): { metrics: SnapshotMetrics; evidence: SnapshotEvidence; verification: SnapshotVerification } {
   const design = designFromEnvelope(project);
   const flightModel = resolveFlightModel(project.flightModel);
-  const flightModelId = isCandidateFlightModel(flightModel) ? flightModel.modelId : 'legacy';
+  const candidateSelected = isCandidateFlightModel(flightModel);
+  const flightModelId = candidateSelected ? flightModel.modelId : 'legacy';
   const aeroModelId = project.aeroModel ? project.aeroModel.modelId : 'legacy';
   const calibrationActive = design.calibrationApplicability.status === 'active';
   const calibrationSummary = project.dragCalibration
@@ -221,7 +476,26 @@ export function captureMetricsAndEvidence(
 
   const freshness: RunFreshnessState = liveRun?.freshness ?? 'none';
   const canAttachLiveRun = freshness === 'current' && liveRun?.run != null;
-  const runSummary = canAttachLiveRun ? liveRun.run?.summary : undefined;
+  const currentRun = canAttachLiveRun ? (liveRun.run ?? undefined) : undefined;
+  const runSummary = currentRun?.summary;
+  const liftoffStability = liveRun?.liftoffStability ?? null;
+  const stabilityBreakdown = liveRun?.stabilityBreakdown ?? null;
+
+  const gateMargin = Array.isArray(currentRun?.gates)
+    ? currentRun.gates.find((g) => g.id === 'static_margin')?.value?.value
+    : undefined;
+  const staticMarginCal = liftoffStability
+    ? finiteOrNull(liftoffStability.margin.value)
+    : finiteOrNull(gateMargin);
+
+  const rawDescentTime = runSummary && Number.isFinite(runSummary.flightTime.value) && Number.isFinite(runSummary.apogeeTime.value)
+    ? runSummary.flightTime.value - runSummary.apogeeTime.value
+    : undefined;
+  const descentTimeS = rawDescentTime !== undefined && Number.isFinite(rawDescentTime) && rawDescentTime >= 0
+    ? rawDescentTime
+    : null;
+  const driftM = runSummary ? finiteOrNull(runSummary.drift.value) : null;
+  const maxSectionEnergyJ = computeMaxSectionEnergyJ(project, design, currentRun, stabilityBreakdown);
 
   const metrics: SnapshotMetrics = {
     partCount: project.vehicle.components.length,
@@ -233,6 +507,10 @@ export function captureMetricsAndEvidence(
     railExitSpeedMps: runSummary ? finiteOrNull(runSummary.railExitSpeed.value) : null,
     landingSpeedMps: runSummary && runSummary.landingNominal ? finiteOrNull(runSummary.landingSpeed.value) : null,
     landingNominal: runSummary ? runSummary.landingNominal : null,
+    staticMarginCal,
+    descentTimeS,
+    driftM,
+    maxSectionEnergyJ,
     validity: runSummary ? runSummary.validity : null,
     resultsFresh: canAttachLiveRun,
   };
@@ -256,7 +534,17 @@ export function captureMetricsAndEvidence(
     runFreshness: freshness,
   };
 
-  return { metrics, evidence };
+  const verification = captureVerification({
+    project,
+    candidateSelected,
+    run: currentRun,
+    freshness,
+    liftoffStability,
+    descentTimeS,
+    maxSectionEnergyJ,
+  });
+
+  return { metrics, evidence, verification };
 }
 
 let idCounter = 0;
@@ -282,7 +570,7 @@ export function createRevisionSnapshot(params: {
   id?: string;
 }): RevisionSnapshot {
   const projectJson = writeProject(params.project);
-  const { metrics, evidence } = captureMetricsAndEvidence(params.project, params.liveRun);
+  const { metrics, evidence, verification } = captureMetricsAndEvidence(params.project, params.liveRun);
   const note = (params.note ?? '').trim().slice(0, MAX_SNAPSHOT_NOTE_LENGTH);
   return {
     id: params.id ?? makeRevisionId('rev'),
@@ -298,6 +586,43 @@ export function createRevisionSnapshot(params: {
     vehicleName: params.project.vehicle.name || 'Untitled rocket',
     metrics,
     evidence,
+    verification,
+  };
+}
+
+/**
+ * Create an initial `variant-branch` snapshot from an existing saved revision,
+ * preserving the checkpoint's original recorded results, provenance, and
+ * qualified verification checks verbatim.
+ */
+export function createBranchedRevisionSnapshot(params: {
+  source: RevisionSnapshot;
+  variantId: string;
+  label: string;
+  note?: string;
+  createdAt?: string;
+  id?: string;
+}): RevisionSnapshot {
+  // Fail-closed: ensure the source snapshot's project JSON is still valid.
+  parseSnapshotEnvelope(params.source);
+  const note = (params.note ?? '').trim().slice(0, MAX_SNAPSHOT_NOTE_LENGTH);
+  return {
+    id: params.id ?? makeRevisionId('rev'),
+    projectKey: params.source.projectKey,
+    variantId: params.variantId,
+    parentId: params.source.id,
+    label: normalizeSnapshotLabel(params.label),
+    note,
+    kind: 'variant-branch',
+    createdAt: params.createdAt ?? new Date().toISOString(),
+    projectJson: params.source.projectJson,
+    contentHash: params.source.contentHash,
+    vehicleName: params.source.vehicleName,
+    metrics: structuredClone(params.source.metrics),
+    evidence: structuredClone(params.source.evidence),
+    ...(params.source.verification !== undefined
+      ? { verification: structuredClone(params.source.verification) }
+      : {}),
   };
 }
 
@@ -311,9 +636,9 @@ export function buildLiveComparisonSubject(
   project: ProjectEnvelope,
   liveRun?: LiveRunContext,
   label = 'Current working design',
-): { label: string; envelope: ProjectEnvelope; metrics: SnapshotMetrics; evidence: SnapshotEvidence } {
-  const { metrics, evidence } = captureMetricsAndEvidence(project, liveRun);
-  return { label, envelope: project, metrics, evidence };
+): ComparisonSubject {
+  const { metrics, evidence, verification } = captureMetricsAndEvidence(project, liveRun);
+  return { label, envelope: project, metrics, evidence, verification };
 }
 
 export interface ComparisonSubject {
@@ -321,6 +646,7 @@ export interface ComparisonSubject {
   envelope: ProjectEnvelope;
   metrics: SnapshotMetrics;
   evidence: SnapshotEvidence;
+  verification?: SnapshotVerification | null;
 }
 
 export function subjectFromSnapshot(snapshot: RevisionSnapshot): ComparisonSubject {
@@ -329,6 +655,7 @@ export function subjectFromSnapshot(snapshot: RevisionSnapshot): ComparisonSubje
     envelope: parseSnapshotEnvelope(snapshot),
     metrics: snapshot.metrics,
     evidence: snapshot.evidence,
+    verification: snapshot.verification ?? null,
   };
 }
 
@@ -338,17 +665,131 @@ function metricRow(
   unit: string,
   baseline: number | null,
   variant: number | null,
+  unavailableReason = 'needs fresh run',
 ): MetricDeltaRow {
   if (baseline !== null && variant !== null && Number.isFinite(variant - baseline)) {
     return { id, label, unit, baseline, variant, delta: variant - baseline, status: 'compared' };
   }
-  return { id, label, unit, baseline, variant, delta: null, status: 'unavailable' };
+  return { id, label, unit, baseline, variant, delta: null, status: 'unavailable', unavailableReason };
+}
+
+function resolveRulesetIdentity(subject: ComparisonSubject): {
+  id: RulesetId;
+  label: string;
+  customRulesHash?: string;
+} {
+  if (subject.verification) {
+    return {
+      id: subject.verification.rulesetId,
+      label: subject.verification.rulesetLabel,
+      ...(subject.verification.customRulesHash !== undefined
+        ? { customRulesHash: subject.verification.customRulesHash }
+        : {}),
+    };
+  }
+  const rs = rulesetOf(subject.envelope.workspace.ruleset, subject.envelope.workspace.customRules);
+  return {
+    id: rs.id,
+    label: rs.label,
+    ...(rs.id === 'custom'
+      ? { customRulesHash: hashHex(stableStringify(subject.envelope.workspace.customRules ?? {})) }
+      : {}),
+  };
+}
+
+function compareVerification(
+  baseline: ComparisonSubject,
+  variant: ComparisonSubject,
+): VerificationComparison {
+  const baseRs = resolveRulesetIdentity(baseline);
+  const varRs = resolveRulesetIdentity(variant);
+  const rulesetChanged =
+    baseRs.id !== varRs.id
+    || (baseRs.id === 'custom' && baseRs.customRulesHash !== varRs.customRulesHash);
+
+  const baseVer = baseline.verification ?? null;
+  const varVer = variant.verification ?? null;
+  const baselineRecorded = baseVer !== null;
+  const variantRecorded = varVer !== null;
+  const baselineEvaluated = baseVer?.evaluated ?? false;
+  const variantEvaluated = varVer?.evaluated ?? false;
+
+  const baseByKey = new Map((baseVer?.checks ?? []).map((c) => [c.key, c]));
+  const varByKey = new Map((varVer?.checks ?? []).map((c) => [c.key, c]));
+  const orderedKeys: string[] = [];
+  for (const c of baseVer?.checks ?? []) orderedKeys.push(c.key);
+  for (const c of varVer?.checks ?? []) {
+    if (!baseByKey.has(c.key)) orderedKeys.push(c.key);
+  }
+
+  const comparable = baselineRecorded && variantRecorded && baselineEvaluated && variantEvaluated;
+  const checkRows: VerificationCheckDeltaRow[] = orderedKeys.map((key) => {
+    const b = baseByKey.get(key);
+    const v = varByKey.get(key);
+    const label = v?.label ?? b?.label ?? key;
+    const baselineStatus = b?.status ?? null;
+    const variantStatus = v?.status ?? null;
+    let change: VerificationCheckDeltaRow['change'];
+    if (!comparable) {
+      change = 'unavailable';
+    } else if (baselineStatus !== null && variantStatus !== null) {
+      change = baselineStatus === variantStatus ? 'unchanged' : 'changed';
+    } else if (baselineStatus === null && variantStatus !== null) {
+      change = 'added';
+    } else if (baselineStatus !== null && variantStatus === null) {
+      change = 'removed';
+    } else {
+      change = 'unavailable';
+    }
+    return { key, label, baselineStatus, variantStatus, change };
+  });
+
+  const changedCount = checkRows.filter(
+    (r) => r.change === 'changed' || r.change === 'added' || r.change === 'removed',
+  ).length;
+
+  const notes: string[] = [];
+  if (!baselineRecorded || !variantRecorded) {
+    const missing: string[] = [];
+    if (!baselineRecorded) missing.push(baseline.label);
+    if (!variantRecorded) missing.push(variant.label);
+    notes.push(`Verification checks were not recorded for: ${missing.join(', ')} (older snapshot).`);
+  }
+  if ((baselineRecorded && !baselineEvaluated) || (variantRecorded && !variantEvaluated)) {
+    const skipped: string[] = [];
+    if (baselineRecorded && !baselineEvaluated) skipped.push(baseline.label);
+    if (variantRecorded && !variantEvaluated) skipped.push(variant.label);
+    notes.push(`Verification checks are not evaluated for the selected flight model on: ${skipped.join(', ')}.`);
+  }
+  if (rulesetChanged) {
+    notes.push(`Ruleset changed (${baseRs.label} → ${varRs.label}); check sets or thresholds differ.`);
+  }
+
+  return {
+    baselineRulesetId: baseRs.id,
+    baselineRulesetLabel: baseRs.label,
+    variantRulesetId: varRs.id,
+    variantRulesetLabel: varRs.label,
+    rulesetChanged,
+    baselineRecorded,
+    variantRecorded,
+    baselineEvaluated,
+    variantEvaluated,
+    baselineVerdictTitle: baseVer?.verdictTitle ?? null,
+    variantVerdictTitle: varVer?.verdictTitle ?? null,
+    baselineCounts: baseVer?.counts ?? null,
+    variantCounts: varVer?.counts ?? null,
+    checkRows,
+    changedCount,
+    note: notes.length > 0 ? notes.join(' ') : null,
+  };
 }
 
 /**
  * Side-by-side comparison of two snapshots (or a snapshot and the current live
- * design): granular input diffs, recorded metric deltas, engine identity check,
- * and provenance/evidence comparison.
+ * design): granular input diffs, recorded metric deltas, qualified verification
+ * check changes, ruleset identity, engine identity check, and provenance/evidence
+ * comparison.
  */
 export function compareSubjects(
   baseline: ComparisonSubject,
@@ -365,13 +806,23 @@ export function compareSubjects(
         .map((change) => change.partId ?? change.id),
     ).size;
 
+  const flightMissingReason = !baseline.metrics.resultsFresh || !variant.metrics.resultsFresh
+    ? 'needs fresh run'
+    : 'unavailable';
+
   const metricDeltas: MetricDeltaRow[] = [
-    metricRow('apogee', 'Apogee', 'm', baseline.metrics.apogeeM, variant.metrics.apogeeM),
-    metricRow('maxMach', 'Max Mach', 'M', baseline.metrics.maxMach, variant.metrics.maxMach),
-    metricRow('railExitSpeed', 'Rail exit speed', 'm/s', baseline.metrics.railExitSpeedMps, variant.metrics.railExitSpeedMps),
-    metricRow('landingSpeed', 'Landing speed', 'm/s', baseline.metrics.landingSpeedMps, variant.metrics.landingSpeedMps),
-    metricRow('partCount', 'Parts', '', baseline.metrics.partCount, variant.metrics.partCount),
+    metricRow('apogee', 'Apogee', 'm', baseline.metrics.apogeeM, variant.metrics.apogeeM, flightMissingReason),
+    metricRow('maxMach', 'Max Mach', 'M', baseline.metrics.maxMach, variant.metrics.maxMach, flightMissingReason),
+    metricRow('railExitSpeed', 'Rail exit speed', 'm/s', baseline.metrics.railExitSpeedMps, variant.metrics.railExitSpeedMps, flightMissingReason),
+    metricRow('staticMargin', 'Static margin (liftoff)', 'cal', baseline.metrics.staticMarginCal, variant.metrics.staticMarginCal, 'unavailable'),
+    metricRow('landingSpeed', 'Landing speed', 'm/s', baseline.metrics.landingSpeedMps, variant.metrics.landingSpeedMps, flightMissingReason),
+    metricRow('descentTime', 'Descent time', 's', baseline.metrics.descentTimeS, variant.metrics.descentTimeS, flightMissingReason),
+    metricRow('drift', 'Drift from pad', 'm', baseline.metrics.driftM, variant.metrics.driftM, flightMissingReason),
+    metricRow('maxSectionEnergy', 'Max section energy', 'J', baseline.metrics.maxSectionEnergyJ, variant.metrics.maxSectionEnergyJ, flightMissingReason),
+    metricRow('partCount', 'Parts', '', baseline.metrics.partCount, variant.metrics.partCount, 'unavailable'),
   ];
+
+  const verification = compareVerification(baseline, variant);
 
   const engineComparison = compareEngineIdentity(
     baseline.evidence.engineIdentity,
@@ -402,6 +853,7 @@ export function compareSubjects(
       modified: count('modified'),
     },
     metricDeltas,
+    verification,
     engineComparison,
     freshnessWarning: warnings.length > 0 ? warnings.join(' ') : null,
     baselineEvidence: baseline.evidence,
@@ -440,6 +892,85 @@ export function createInitialLedger(projectKey: string, now = new Date().toISOSt
       },
     ],
     revisions: [],
+  };
+}
+
+function parseSnapshotVerification(value: unknown, revisionId: string): SnapshotVerification | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`Revision '${revisionId}' has malformed verification metadata.`);
+  }
+  const v = value as Record<string, unknown>;
+  if (typeof v.rulesetId !== 'string' || !VALID_RULESET_IDS.has(v.rulesetId)) {
+    throw new Error(`Revision '${revisionId}' has invalid verification rulesetId.`);
+  }
+  if (typeof v.rulesetLabel !== 'string' || v.rulesetLabel.length === 0) {
+    throw new Error(`Revision '${revisionId}' is missing verification rulesetLabel.`);
+  }
+  if (typeof v.evaluated !== 'boolean') {
+    throw new Error(`Revision '${revisionId}' has invalid verification evaluated flag.`);
+  }
+  if (typeof v.verdictKind !== 'string' || !VALID_VERDICT_KINDS.has(v.verdictKind)) {
+    throw new Error(`Revision '${revisionId}' has invalid verification verdictKind.`);
+  }
+  if (typeof v.verdictTitle !== 'string') {
+    throw new Error(`Revision '${revisionId}' is missing verification verdictTitle.`);
+  }
+  if (typeof v.counts !== 'object' || v.counts === null || Array.isArray(v.counts)) {
+    throw new Error(`Revision '${revisionId}' has malformed verification counts.`);
+  }
+  const rawCounts = v.counts as Record<string, unknown>;
+  const countField = (name: keyof VerdictCounts): number => {
+    const num = rawCounts[name];
+    if (typeof num !== 'number' || !Number.isFinite(num) || num < 0) {
+      throw new Error(`Revision '${revisionId}' has invalid verification count '${name}'.`);
+    }
+    return num;
+  };
+  const counts: VerdictCounts = {
+    total: countField('total'),
+    pass: countField('pass'),
+    fail: countField('fail'),
+    caution: countField('caution'),
+    unknown: countField('unknown'),
+    needsRun: countField('needsRun'),
+    info: countField('info'),
+  };
+  if (!Array.isArray(v.checks)) {
+    throw new Error(`Revision '${revisionId}' has malformed verification checks.`);
+  }
+  const checks: SnapshotVerificationCheck[] = v.checks.map((item, idx) => {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      throw new Error(`Revision '${revisionId}' verification check #${idx} must be an object.`);
+    }
+    const c = item as Record<string, unknown>;
+    if (typeof c.key !== 'string' || c.key.length === 0 || typeof c.label !== 'string') {
+      throw new Error(`Revision '${revisionId}' verification check #${idx} is missing key or label.`);
+    }
+    if (typeof c.status !== 'string' || !VALID_VERDICT_STATUSES.has(c.status)) {
+      throw new Error(`Revision '${revisionId}' verification check '${c.key}' has invalid status.`);
+    }
+    const sources = Array.isArray(c.sources)
+      ? c.sources.filter((s): s is string => typeof s === 'string')
+      : [];
+    return {
+      key: c.key,
+      label: c.label,
+      status: c.status as VerdictStatus,
+      sources,
+    };
+  });
+
+  return {
+    rulesetId: v.rulesetId as RulesetId,
+    rulesetLabel: v.rulesetLabel,
+    ...(typeof v.rulesetSource === 'string' ? { rulesetSource: v.rulesetSource } : {}),
+    ...(typeof v.customRulesHash === 'string' ? { customRulesHash: v.customRulesHash } : {}),
+    evaluated: v.evaluated,
+    verdictKind: v.verdictKind as VerdictKind,
+    verdictTitle: v.verdictTitle,
+    counts,
+    checks,
   };
 }
 
@@ -533,6 +1064,20 @@ export function parseRevisionLedger(value: unknown): ProjectRevisionLedger {
         ? rawEvidence.runFreshness
         : 'none';
 
+    const verification = parseSnapshotVerification(r.verification, r.id);
+    if (verification) {
+      const { checks, counts, evaluated, verdictKind } = verification;
+      const expected = countVerdict(checks);
+      const verdict = overallVerdict(expected, {
+        hasRun: rawMetrics.resultsFresh === true,
+        outdated: runFreshness === 'stale',
+      });
+      if (stableStringify(expected) !== stableStringify(counts)
+        || (evaluated ? verdictKind !== verdict.kind : checks.length !== 0 || verdictKind !== 'empty')) {
+        throw new Error(`Revision '${r.id}' has inconsistent verification results.`);
+      }
+    }
+
     return {
       id: r.id,
       projectKey: typeof r.projectKey === 'string' ? r.projectKey : raw.projectKey as string,
@@ -555,6 +1100,10 @@ export function parseRevisionLedger(value: unknown): ProjectRevisionLedger {
         railExitSpeedMps: finiteOrNull(rawMetrics.railExitSpeedMps as number | null),
         landingSpeedMps: finiteOrNull(rawMetrics.landingSpeedMps as number | null),
         landingNominal: typeof rawMetrics.landingNominal === 'boolean' ? rawMetrics.landingNominal : null,
+        staticMarginCal: finiteOrNull(rawMetrics.staticMarginCal as number | null),
+        descentTimeS: finiteOrNull(rawMetrics.descentTimeS as number | null),
+        driftM: finiteOrNull(rawMetrics.driftM as number | null),
+        maxSectionEnergyJ: finiteOrNull(rawMetrics.maxSectionEnergyJ as number | null),
         validity: typeof rawMetrics.validity === 'string' ? rawMetrics.validity : null,
         resultsFresh: rawMetrics.resultsFresh === true,
       },
@@ -574,6 +1123,7 @@ export function parseRevisionLedger(value: unknown): ProjectRevisionLedger {
         linkedRunKey: typeof rawEvidence.linkedRunKey === 'string' ? rawEvidence.linkedRunKey : null,
         runFreshness,
       },
+      ...(verification !== undefined ? { verification } : {}),
     };
   });
 

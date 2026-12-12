@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Crosshair,
+  History,
   Layers,
   Link2,
   Scale,
@@ -40,7 +41,11 @@ import { Checkbox, Range, Select } from '../kit/Controls';
 import { describeDragCalibration } from '../../application/dragCalibration';
 import { recordEvidence } from './ProjectLedger';
 import { useLoadedLog } from './loadedLog';
-import { useOverlayFlights } from '../../state/overlayFlights';
+import { updateFlightLink, useOverlayFlights } from '../../state/overlayFlights';
+import { linkedRevisionState, parseFlightLink, type FlightRevisionLink } from '../../evidence/flightLink';
+import { predictionSourceOf } from './predictionSources';
+import { FlightLinkEditor, useRevisionChoices } from './FlightLinkEditor';
+import { FlightPhaseSummary } from './FlightPhaseSummary';
 
 /** One ingested flight log in the run archive. */
 export interface FlightLog {
@@ -52,9 +57,14 @@ export interface FlightLog {
   samples: AltitudeSample[];
   apogeeM: number;
   apogeeS: number;
+  /**
+   * Revision + frozen prediction this log is linked to (flight history by
+   * revision). Optional: older archives have none. Read via parseFlightLink.
+   */
+  link?: FlightRevisionLink;
 }
 
-type Pane = 'inspect' | 'compare';
+type Pane = 'inspect' | 'compare' | 'history';
 
 // Chart series colors validated for the dark surface (kit theme): the model in blue, flight logs in orange then violet.
 const LOG_COLORS = [C.s2, C.s3, C.ok, C.accent, C.warn];
@@ -213,6 +223,19 @@ export function SimFlightOverlay(): React.JSX.Element {
     setLayers(previous => Object.fromEntries([['sim', previous.sim ?? true], ...logs.map(log => [log.id, previous[log.id] ?? true]) ]));
   }, [logs]);
 
+  // ---- flight history by revision ----
+  const predictionSources = useMemo(
+    () => history.map(predictionSourceOf).filter((source): source is NonNullable<typeof source> => source !== null),
+    [history],
+  );
+  const choices = useRevisionChoices();
+  const { revisions } = choices;
+  const [summaryId, setSummaryId] = useState<string | null>(null);
+  const links = useMemo(() => new Map(logs.map(log => [log, parseFlightLink(log.link)])), [logs]);
+  const linkOf = (log: FlightLog): FlightRevisionLink | null => links.get(log) ?? null;
+  const linkedLogs = logs.filter((log) => linkOf(log) !== null);
+  const summaryLog = linkedLogs.find((log) => log.id === summaryId) ?? linkedLogs[0] ?? null;
+  const summaryLink = summaryLog ? linkOf(summaryLog) : null;
   const loadedLog = useLoadedLog();
   const processedLog = useRef<typeof loadedLog>(null);
   useEffect(() => {
@@ -220,10 +243,10 @@ export function SimFlightOverlay(): React.JSX.Element {
     processedLog.current = loadedLog;
     const grid = displayGrid(loadedLog.log.samples);
     if (!grid.length) return;
-    if (logs.some((log) => log.source === 'csv' && log.sourceText === loadedLog.csvText.trim())) return;
+    if (logs.some((log) => log.source === 'csv' && log.sourceText.trim() === loadedLog.csvText.trim())) return;
     const id = `flight-${++idRef.current}`;
     const name = `Flight ${logs.length + 1} (CSV)`;
-    setLogs((prev) => [...prev, { id, name, source: 'csv', sourceText: loadedLog.csvText.trim(), samples: grid, ...apogeeOf(grid) }]);
+    setLogs((prev) => [...prev, { id, name, source: 'csv', sourceText: loadedLog.csvText, samples: grid, ...apogeeOf(grid) }]);
     setCurrentId(id);
     setLayers((layers) => ({ ...layers, [id]: true }));
   }, [loadedLog, logs]);
@@ -287,7 +310,7 @@ export function SimFlightOverlay(): React.JSX.Element {
       }
       if (samples.length === 0) throw new Error('ingest: no usable altitude samples');
       const grid = displayGrid(samples);
-      const duplicate = logs.find((log) => log.source === source && log.sourceText === text);
+      const duplicate = logs.find((log) => log.source === source && log.sourceText.trim() === text);
       if (duplicate) {
         setCurrentId(duplicate.id);
         setLayers((prev) => ({ ...prev, [duplicate.id]: true }));
@@ -299,7 +322,7 @@ export function SimFlightOverlay(): React.JSX.Element {
       const id = `flight-${idRef.current}`;
       const { apogeeM, apogeeS } = apogeeOf(grid);
       const name = `Flight ${logs.length + 1} (${source.toUpperCase()})`;
-      setLogs((prev) => [...prev, { id, name, source, sourceText: text, samples: grid, apogeeM, apogeeS }]);
+      setLogs((prev) => [...prev, { id, name, source, sourceText: paste, samples: grid, apogeeM, apogeeS }]);
       setCurrentId(id); // newest ingest auto-promotes to current (pattern 6)
       setLayers((prev) => ({ ...prev, [id]: true }));
       if (compareSel === '' && baselineSel !== id) setCompareSel(id);
@@ -429,6 +452,15 @@ export function SimFlightOverlay(): React.JSX.Element {
           >
             <Scale className="w-3 h-3 inline mr-1" />Compare
           </button>
+          <button
+            role="tab"
+            aria-selected={pane === 'history'}
+            aria-controls="overlay-history-panel"
+            onClick={() => setPane('history')}
+            className={`min-h-8 px-3 py-1.5 rounded-md text-[10px] font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-con-accent border ${pane === 'history' ? 'bg-con-accent/15 border-con-accent/40 text-con-accent' : 'bg-white/5 border-con-line text-con-muted hover:bg-white/10'}`}
+          >
+            <History className="w-3 h-3 inline mr-1" />Flight history
+          </button>
         </div>
       </div>
 
@@ -522,12 +554,14 @@ export function SimFlightOverlay(): React.JSX.Element {
                     <span className="text-con-fg">{log.name}{log.id === currentId ? ' [current]' : ''}</span>
                   </label>
                   <p className="text-con-dim pl-6">apogee {log.apogeeM.toFixed(1)} m @ {log.apogeeS.toFixed(1)} s · {log.samples.length} pts</p>
+                  {linkOf(log) && <p className="text-con-dim pl-6">linked to revision “{linkOf(log)!.revision.label}” · {linkOf(log)!.prediction.runLabel}</p>}
                   <div className="flex gap-2 pl-6">
                     {log.id !== currentId && (
                       <button onClick={() => setCurrentId(log.id)} aria-label={`Make ${log.name} current`} className="text-con-accent hover:text-con-fg underline underline-offset-2 cursor-pointer">Make current</button>
                     )}
                     <button
                       onClick={() => {
+                        if (log.link) updateFlightLink(log);
                         setLogs((prev) => prev.filter((l) => l.id !== log.id));
                         if (currentId === log.id) setCurrentId(null);
                         if (compareSel === log.id) setCompareSel('');
@@ -542,6 +576,7 @@ export function SimFlightOverlay(): React.JSX.Element {
                 </div>
               ))}
               <div className="space-y-2">
+                <p className="text-[10px] text-con-dim">Adding a log stores the original text, including any GPS coordinates, in project evidence.</p>
                 <textarea
                   value={paste}
                   onChange={(e) => setPaste(e.target.value)}
@@ -647,6 +682,46 @@ export function SimFlightOverlay(): React.JSX.Element {
               ootIndex={safeOot}
               onGotoRegion={gotoRegion}
             />
+          )}
+        </div>
+      )}
+
+      {pane === 'history' && (
+        <div id="overlay-history-panel" role="tabpanel" aria-label="Flight history by revision" className="space-y-4">
+          <p className="text-[10px] text-con-dim">
+            Link each imported log to the saved revision that flew and an existing prediction. Saving the project includes the altitude series and a copy of the prediction. The evidence ledger may also include the original log, including GPS coordinates. Review it before sharing.
+          </p>
+          {logs.length === 0 && <p role="status" className="text-[10px] text-con-dim">No flight logs yet — add one in Inspect.</p>}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            {logs.map((log) => (
+              <div key={log.id} className={`p-2 rounded-lg border text-[10px] font-mono space-y-1 bg-con-sunken ${summaryLog?.id === log.id ? 'border-con-accent/40' : 'border-con-line'}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-con-fg">{log.name}</span>
+                  {linkOf(log) && summaryLog?.id !== log.id && (
+                    <button onClick={() => setSummaryId(log.id)} aria-label={`Show summary for ${log.name}`} className="text-con-accent hover:text-con-fg underline underline-offset-2 cursor-pointer">Show summary</button>
+                  )}
+                </div>
+                <FlightLinkEditor
+                  choices={choices}
+                  log={log}
+                  link={linkOf(log)}
+                  unreadable={log.link !== undefined && linkOf(log) === null}
+                  sources={predictionSources}
+                  onLinked={(link) => { updateFlightLink(log, link); setSummaryId(log.id); }}
+                  onUnlink={() => updateFlightLink(log)}
+                />
+              </div>
+            ))}
+          </div>
+          {summaryLog && summaryLink ? (
+            <FlightPhaseSummary
+              logName={summaryLog.name}
+              samples={summaryLog.samples}
+              link={summaryLink}
+              revisionState={linkedRevisionState(summaryLink, revisions)}
+            />
+          ) : logs.length > 0 && (
+            <p role="status" className="text-[10px] text-con-dim p-4 border border-dashed border-con-line rounded-lg">Link a log to see its phase summary.</p>
           )}
         </div>
       )}

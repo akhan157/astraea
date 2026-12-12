@@ -64,13 +64,26 @@ function decode(text: string): { record: RecordV1; data: WorkingData } {
   const record = JSON.parse(text) as RecordV1;
   assert(record && record.version === 1 && Number.isSafeInteger(record.revision) && record.revision > 0 && typeof record.at === 'string' && Number.isFinite(Date.parse(record.at)) && typeof record.project === 'string');
   validateExtras(record);
-  return { record, data: { project: readProject(record.project), loaded: record.loaded, flights: record.flights } };
+  const project = readProject(record.project);
+  // The validated project is authoritative for links, including after undo.
+  const saved = new Map(project.linkedFlights?.map(item => [item.id, item]));
+  const flights = record.flights.map(flight => {
+    const item = saved.get(flight.id);
+    saved.delete(flight.id);
+    return item ? { ...flight, samples: item.samples, link: item.link } : flight;
+  });
+  for (const { id, samples, link } of saved.values()) {
+    const peak = samples.reduce((a, b) => a.altitudeM > b.altitudeM ? a : b);
+    flights.push({ id, samples, link, source: link.log.source, name: link.log.logName,
+      sourceText: '', apogeeM: peak.altitudeM, apogeeS: peak.timeS });
+  }
+  return { record, data: { project, loaded: record.loaded, flights } };
 }
 export class StaleWorkingSessionError extends Error {}
 /** The backend's atomic update prevents a stale tab overwriting newer work. */
 function encode(data: WorkingData, revision: number): string {
   assert(Number.isSafeInteger(revision));
-  const next: RecordV1 = { version: 1, revision, at: new Date().toISOString(), project: writeProject(data.project), loaded: data.loaded, flights: data.flights };
+  const next: RecordV1 = { version: 1, revision, at: new Date().toISOString(), project: writeProject(data.project), loaded: data.loaded, flights: data.flights.map(({ link: _link, ...flight }) => flight) };
   validateExtras(next);
   const text = JSON.stringify(next);
   if (bytes(text) > WORKING_SESSION_MAX_BYTES) throw new Error('Working session exceeds 32 MiB');

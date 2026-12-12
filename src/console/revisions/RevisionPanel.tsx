@@ -19,11 +19,13 @@ import {
   type RevisionSnapshot,
   type SnapshotComparison,
 } from '../../application/revisions';
+import { verdictCountsText } from '../../application/verificationVerdict';
 import { describeEngineIdentity } from '../../engine/identity';
 import { formatLocalTimestamp } from '../../formats/localTime';
+import { useRevisionRun } from './useRevisionRun';
+import { ComparisonView } from './ComparisonView';
 import { exportableProject, useProjectStore } from '../../state/project';
 import {
-  captureCurrentLiveRun,
   useRevisionStore,
   type BranchSource,
   type RestoreSafetyAssessment,
@@ -44,25 +46,8 @@ interface PendingRestore {
   safety: RestoreSafetyAssessment;
 }
 
-function formatMetric(value: number | null, unit: string): string {
-  if (value === null) return '—';
-  const formatted = Number.isInteger(value) ? String(value) : value.toFixed(2);
-  return unit ? `${formatted} ${unit}` : formatted;
-}
-
-function formatDelta(value: number | null, unit: string): string {
-  if (value === null) return 'N/A';
-  const sign = value > 0 ? '+' : '';
-  const formatted = Number.isInteger(value) ? String(value) : value.toFixed(2);
-  return unit ? `${sign}${formatted} ${unit}` : `${sign}${formatted}`;
-}
-
-function showValue(value: unknown): string {
-  return value === undefined ? 'unset' : JSON.stringify(value);
-}
-
 function EvidenceSummary({ snapshot }: { snapshot: RevisionSnapshot }) {
-  const { evidence, metrics } = snapshot;
+  const { evidence, metrics, verification } = snapshot;
   return (
     <Disclosure summary="Evidence & provenance">
       <div className="space-y-1 pt-1.5 font-geist-mono text-[10.5px]" style={{ color: C.muted }}>
@@ -71,6 +56,11 @@ function EvidenceSummary({ snapshot }: { snapshot: RevisionSnapshot }) {
         <div>
           Run status at save: {evidence.runFreshness}
           {metrics.resultsFresh && metrics.validity ? ` · validity ${metrics.validity}` : ' · no current flight outputs attached'}
+        </div>
+        <div>
+          {verification
+            ? `Ruleset: ${verification.rulesetLabel} (${verification.rulesetId}) · ${verification.evaluated ? `${verification.verdictTitle} (${verdictCountsText(verification.counts)})` : 'checks not evaluated'}`
+            : 'Verification: not recorded (older snapshot)'}
         </div>
         {evidence.linkedRunKey && <div className="break-all">Run input key: {evidence.linkedRunKey}</div>}
         <div>
@@ -97,83 +87,10 @@ function EvidenceSummary({ snapshot }: { snapshot: RevisionSnapshot }) {
   );
 }
 
-function ComparisonView({ comparison }: { comparison: SnapshotComparison }) {
-  return (
-    <div className="space-y-2 rounded-md p-2.5 text-[11.5px]" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
-      <div className="flex flex-wrap items-center gap-2">
-        <strong>{comparison.baselineLabel}</strong>
-        <span style={{ color: C.dim }}>→</span>
-        <strong>{comparison.variantLabel}</strong>
-        <span className="ml-auto font-geist-mono text-[10.5px]" style={{ color: C.muted }}>
-          {comparison.partCounts.added} added · {comparison.partCounts.removed} removed · {comparison.partCounts.modified} modified
-        </span>
-      </div>
-
-      {comparison.freshnessWarning && (
-        <div role="status" className="rounded px-2 py-1 text-[11px]" style={{ background: 'rgba(245,181,68,0.12)', color: C.warn }}>
-          {comparison.freshnessWarning}
-        </div>
-      )}
-
-      <div>
-        <div className="mb-1 text-[11px] font-medium" style={{ color: C.muted }}>Input differences</div>
-        {comparison.inputChanges.length === 0 ? (
-          <p style={{ color: C.dim }}>No input differences between these snapshots.</p>
-        ) : (
-          <ul className="max-h-36 space-y-0.5 overflow-auto">
-            {comparison.inputChanges.map((change) => (
-              <li key={change.id}>
-                <span>{change.label}</span>:{' '}
-                <code style={{ color: C.muted }}>{showValue(change.from)}</code> → <code>{showValue(change.to)}</code>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      <div>
-        <div className="mb-1 text-[11px] font-medium" style={{ color: C.muted }}>Recorded results & metrics</div>
-        <table className="w-full text-left text-[11px]" aria-label="Snapshot metric comparison">
-          <thead>
-            <tr style={{ color: C.dim }}>
-              <th className="py-0.5 font-normal">Metric</th>
-              <th className="py-0.5 font-normal">Baseline</th>
-              <th className="py-0.5 font-normal">Target</th>
-              <th className="py-0.5 font-normal">Delta</th>
-            </tr>
-          </thead>
-          <tbody>
-            {comparison.metricDeltas.map((row) => (
-              <tr key={row.id} style={{ borderTop: `1px solid ${C.line}` }}>
-                <td className="py-0.5">{row.label}</td>
-                <td className="py-0.5 font-geist-mono">{formatMetric(row.baseline, row.unit)}</td>
-                <td className="py-0.5 font-geist-mono">{formatMetric(row.variant, row.unit)}</td>
-                <td className="py-0.5 font-geist-mono" style={{ color: row.status === 'compared' ? C.fg : C.dim }}>
-                  {row.status === 'compared' ? formatDelta(row.delta, row.unit) : 'needs fresh run'}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="grid grid-cols-1 gap-1 pt-1 font-geist-mono text-[10.5px] md:grid-cols-2" style={{ color: C.muted, borderTop: `1px solid ${C.line}` }}>
-        <div>Baseline engine: {describeEngineIdentity(comparison.baselineEvidence.engineIdentity)}</div>
-        <div>Target engine: {describeEngineIdentity(comparison.variantEvidence.engineIdentity)}</div>
-        <div>
-          Baseline evidence: {comparison.baselineEvidence.evidenceRefs.length} refs · {comparison.baselineEvidence.ledgerCount} ledger · {comparison.baselineEvidence.savedCaseCount} runs
-        </div>
-        <div>
-          Target evidence: {comparison.variantEvidence.evidenceRefs.length} refs · {comparison.variantEvidence.ledgerCount} ledger · {comparison.variantEvidence.savedCaseCount} runs
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function RevisionPanel({ onCompareSnapshot }: { onCompareSnapshot?: (revisionId: string) => void }) {
   const projectEpoch = useProjectStore((s) => s.projectEpoch);
   const project = useProjectStore((s) => s.project);
+  const currentLiveRun = useRevisionRun();
   const pastCount = useWS((s) => s.past);
   const futureCount = useWS((s) => s.future);
 
@@ -259,7 +176,7 @@ export function RevisionPanel({ onCompareSnapshot }: { onCompareSnapshot?: (revi
     try {
       const baseSubject = subjectFromSnapshot(baseSnap);
       if (targetId === CURRENT_SENTINEL) {
-        const liveSubject = buildLiveComparisonSubject(exportableProject(), captureCurrentLiveRun());
+        const liveSubject = buildLiveComparisonSubject(exportableProject(), currentLiveRun);
         return compareSubjects(baseSubject, liveSubject);
       }
       const targetSnap = ledger.revisions.find((r) => r.id === targetId);
@@ -268,11 +185,11 @@ export function RevisionPanel({ onCompareSnapshot }: { onCompareSnapshot?: (revi
     } catch {
       return null;
     }
-  }, [baselineId, targetId, ledger.revisions, project]);
+  }, [baselineId, targetId, ledger.revisions, project, currentLiveRun]);
 
   const handleSaveCheckpoint = () => {
     const label = revLabel.trim() || `Checkpoint ${ledger.revisions.length + 1}`;
-    const saved = saveCheckpoint({ label, note: revNote });
+    const saved = saveCheckpoint({ label, note: revNote, liveRun: currentLiveRun });
     if (saved) {
       setRevLabel('');
       setRevNote('');
@@ -281,7 +198,12 @@ export function RevisionPanel({ onCompareSnapshot }: { onCompareSnapshot?: (revi
   };
 
   const handleCreateVariant = () => {
-    const res = createVariant({ name: variantName, description: variantDesc, source: branchSource });
+    const res = createVariant({
+      name: variantName,
+      description: variantDesc,
+      source: branchSource,
+      ...(branchSource.kind === 'current' ? { liveRun: currentLiveRun } : {}),
+    });
     if (res.ok) {
       setVariantName('');
       setVariantDesc('');
@@ -636,6 +558,9 @@ export function RevisionPanel({ onCompareSnapshot }: { onCompareSnapshot?: (revi
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-geist-mono text-[10.5px]" style={{ color: C.dim }}>
                     <span>{rev.metrics.partCount} parts</span>
                     <span>{rev.metrics.motorDesignation ?? rev.metrics.motorId}</span>
+                    {rev.metrics.staticMarginCal !== null && (
+                      <span>Margin {rev.metrics.staticMarginCal.toFixed(2)} cal</span>
+                    )}
                     {rev.metrics.resultsFresh && rev.metrics.apogeeM !== null ? (
                       <span style={{ color: C.ok }}>
                         Apogee {rev.metrics.apogeeM.toFixed(1)} m{rev.metrics.validity ? ` · ${rev.metrics.validity}` : ''}
@@ -643,6 +568,14 @@ export function RevisionPanel({ onCompareSnapshot }: { onCompareSnapshot?: (revi
                     ) : (
                       <span style={{ color: C.warn }}>
                         Results: {rev.evidence.runFreshness === 'none' ? 'not run' : `${rev.evidence.runFreshness} (omitted)`}
+                      </span>
+                    )}
+                    {rev.metrics.resultsFresh && rev.metrics.descentTimeS !== null && (
+                      <span>Descent {rev.metrics.descentTimeS.toFixed(1)} s</span>
+                    )}
+                    {rev.verification && (
+                      <span style={{ color: rev.verification.counts.fail > 0 ? C.bad : C.muted }}>
+                        {rev.verification.rulesetLabel} · {rev.verification.verdictTitle}
                       </span>
                     )}
                     {rev.evidence.evidenceRefs.length > 0 && (
