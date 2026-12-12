@@ -67,7 +67,9 @@ import type { FlightEvent } from '../console/data/contract';
 import type { SixDofTelemetryPoint } from '../sim/sixDofSimulator';
 
 /** Current project envelope schema version. */
-export const PROJECT_SCHEMA_VERSION = '1.13.0';
+export const PROJECT_SCHEMA_VERSION = '1.14.0';
+/** Earlier readers discard experiment notes when saving a project. */
+export const PROJECT_SCHEMA_V1_13_0 = '1.13.0';
 /** 1.12.0 predates the aerodynamic-model selection on envelope and case inputs. */
 export const PROJECT_SCHEMA_V1_12_0 = '1.12.0';
 /** 1.11.0 predates explicit candidate selection and candidate case archives. */
@@ -307,7 +309,8 @@ const MIGRATION_CHAIN: ReadonlyArray<{
   { from: PROJECT_SCHEMA_V1_9_0, to: PROJECT_SCHEMA_V1_10_0, migrate: migrateV1_9_0ToV1_10_0 },
   { from: PROJECT_SCHEMA_V1_10_0, to: PROJECT_SCHEMA_V1_11_0, migrate: migrateV1_10_0ToV1_11_0 },
   { from: PROJECT_SCHEMA_V1_11_0, to: PROJECT_SCHEMA_V1_12_0, migrate: migrateV1_11_0ToV1_12_0 },
-  { from: PROJECT_SCHEMA_V1_12_0, to: PROJECT_SCHEMA_VERSION, migrate: migrateV1_12_0ToV1_13_0 },
+  { from: PROJECT_SCHEMA_V1_12_0, to: PROJECT_SCHEMA_V1_13_0, migrate: migrateV1_12_0ToV1_13_0 },
+  { from: PROJECT_SCHEMA_V1_13_0, to: PROJECT_SCHEMA_VERSION, migrate: migrateV1_13_0ToV1_14_0 },
 ];
 
 const MAX_MIGRATION_HOPS = 16;
@@ -517,6 +520,12 @@ function migrateV1_11_0ToV1_12_0(doc: unknown): ProjectEnvelope {
 /** 1.13.0 adds an optional aero-model selection; nothing to rewrite. */
 function migrateV1_12_0ToV1_13_0(doc: unknown): ProjectEnvelope {
   if (!isRecord(doc) || !isRecord(doc.vehicle)) throw new InvalidProjectError('v1.12.0 document must be an object with a vehicle');
+  return { ...doc, schemaVersion: PROJECT_SCHEMA_V1_13_0 } as unknown as ProjectEnvelope;
+}
+
+/** Notes are optional. Preserve their absence when upgrading an older file. */
+function migrateV1_13_0ToV1_14_0(doc: unknown): ProjectEnvelope {
+  if (!isRecord(doc) || !isRecord(doc.vehicle)) throw new InvalidProjectError('v1.13.0 document must be an object with a vehicle');
   return { ...doc, schemaVersion: PROJECT_SCHEMA_VERSION } as unknown as ProjectEnvelope;
 }
 

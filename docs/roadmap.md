@@ -80,6 +80,12 @@ The goal is to let a teammate reopen a project, trace a decision back to the evi
 
 Keep raw logs and location data private unless sharing is intentional. A complete archive can contain sensitive material in older revisions as well as the current project.
 
+### Project file compatibility
+
+Astraea 1.2 reads older projects and writes project schema 1.14.0. Keep an original copy if teammates still use 1.1. Older clients cannot open newly saved files, which prevents them from silently deleting experiment notes on the next save.
+
+Experiment notes belong to the project. Restoring a checkpoint leaves them in place. New checkpoints store their own checkpoint descriptions and omit experiment notes. Previously exported files and older snapshots may still contain private notes.
+
 ### Existing tools
 
 - Open **Design → Revisions** to save a checkpoint, branch a variant and compare inputs, recorded results and checks. Older checkpoints may lack check details.

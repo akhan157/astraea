@@ -29,7 +29,9 @@ afterEach(() => {
 
 it('keeps older envelopes unchanged and validates note fields on both read and write', () => {
   const project = exportableProject();
-  expect(readProject(writeProject(project))).not.toHaveProperty('experimentNotes');
+  const previous = readProject(JSON.stringify({ ...project, schemaVersion: '1.13.0' }));
+  expect(previous.schemaVersion).toBe('1.14.0');
+  expect(readProject(writeProject(previous))).not.toHaveProperty('experimentNotes');
   for (const experimentNotes of [null, {}, [null], [note, note], [{ ...note, id: '' }],
     [{ ...note, body: 2 }], [{ ...note, updatedAt: 'yesterday' }], [{ ...note, caseId: {} }]]) {
     const invalid = { ...project, experimentNotes };
@@ -97,6 +99,8 @@ it('saves all four links and makes each note action independently undoable', () 
 it('retains current notes on restore and never resurrects removed notes', () => {
   useProjectStore.setState({ project: { ...store().project, experimentNotes: [note] } });
   const snapshot = revisions().saveCheckpoint({ label: 'Before' })!;
+  expect(JSON.parse(snapshot.projectJson)).not.toHaveProperty('experimentNotes');
+  expect(readProject(serializeProject()).experimentNotes).toEqual([note]);
   for (const experimentNotes of [[{ ...note, body: 'After' }], [], undefined]) {
     useProjectStore.setState({ project: { ...store().project, experimentNotes } });
     expect(revisions().restoreRevision(snapshot.id, { force: true }).ok).toBe(true);

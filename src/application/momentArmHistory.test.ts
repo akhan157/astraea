@@ -74,7 +74,7 @@ describe('strict sampled moment-arm history', () => {
   });
   it('roundtrips a new history and preserves old absent history/request through migration',()=>{
     const raw=archived();const saved=readProject(writeProject(readProject(JSON.stringify(raw))));
-    expect(saved.schemaVersion).toBe('1.13.0');
+    expect(saved.schemaVersion).toBe('1.14.0');
     expect(saved.cases[0].momentArmHistory).toEqual(raw.cases[0].momentArmHistory);
     expect((saved.cases[0].inputs as LegacyRunInputs | undefined)?.reportMomentArmHistory).toBe(true);
     delete raw.cases[0].momentArmHistory;delete raw.cases[0].inputs.reportMomentArmHistory;raw.schemaVersion='1.7.0';
