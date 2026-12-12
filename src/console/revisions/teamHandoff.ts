@@ -1,23 +1,7 @@
 import type { RevisionSnapshot } from '../../application/revisions';
 
-interface Review {
-  id: string;
-  revisionId: string;
-  contentHash: string;
-  author: string;
-  at: string;
-  kind: 'comment' | 'request-changes' | 'approve' | 'resolve';
-  body: string;
-  replyTo?: string;
-}
-
-interface Team {
-  name: string;
-  owner: string;
-  contributors: string[];
-  history: { author: string; at: string; action: string }[];
-  reviews: Review[];
-}
+import { reviewStatus } from './reviewStatus';
+import type { ProjectTeam as Team, TeamReview } from '../../formats/projectJson';
 
 export interface TeamReportProps {
   team: Team;
@@ -70,10 +54,16 @@ export function handoffSections({ team, projectName, revisions }: TeamReportProp
   }
   if (!revisions.length) sections[0].details.push('No saved snapshots.');
   const missing: Section = { title: 'Unlinked reviews', details: [], entries: [] };
+  const threads = new Map<Section, TeamReview[]>();
   const byId = new Map(team.reviews.map(review => [review.id, review]));
   for (const review of team.reviews) {
     const versions = snapshots.get(review.revisionId);
     const section = versions?.get(review.contentHash);
+    if (section) {
+      const thread = threads.get(section) ?? [];
+      thread.push(review);
+      threads.set(section, thread);
+    }
     const heading = [actions[review.kind], review.author, review.at, `Entry ${review.id}`];
     if (!section) {
       heading.unshift(versions ? 'Content hash mismatch' : 'Missing snapshot', reference(review.revisionId, review.contentHash));
@@ -86,7 +76,7 @@ export function handoffSections({ team, projectName, revisions }: TeamReportProp
     (section ?? missing).entries.push({ heading: heading.join(' · '), text: review.body });
   }
   for (const section of sections.slice(1)) {
-    if (!section.entries.length) section.details.push('No review entries.');
+    section.details.push(section.entries.length ? reviewStatus(threads.get(section)!).label : 'No review entries.');
   }
   if (missing.entries.length) sections.push(missing);
   sections.push({

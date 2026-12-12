@@ -197,6 +197,9 @@ function toSummary(record: LibrarySlotRecord): SavedProjectSummary {
     updatedAt: record.updatedAt,
     sizeBytes: record.sizeBytes,
     componentCount: record.componentCount,
+    ...(typeof record.teamName === 'string' && typeof record.owner === 'string'
+      ? { teamName: record.teamName, owner: record.owner }
+      : listingMetadata(record.projectJson)),
   };
 }
 
@@ -218,7 +221,7 @@ function listingMetadata(json: string): Pick<SavedProjectSummary, 'teamName' | '
 function sortSummaries(records: LibrarySlotRecord[]): SavedProjectSummary[] {
   return [...records]
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt) || a.name.localeCompare(b.name))
-    .map(record => ({ ...toSummary(record), ...listingMetadata(record.projectJson) }));
+    .map(toSummary);
 }
 
 /** Most recently updated valid slot whose normalized name matches. */
@@ -587,6 +590,7 @@ export function createProjectLibrary(options?: ProjectLibraryOptions): ProjectLi
           updatedAt: now,
           sizeBytes,
           componentCount: project.vehicle.components.length,
+          ...(project.team ? listingMetadata(projectJson) : {}),
           projectJson,
         };
       };

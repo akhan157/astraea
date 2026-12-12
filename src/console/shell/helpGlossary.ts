@@ -114,10 +114,12 @@ export const GLOSSARY_ENTRIES: readonly HelpEntry[] = [
       sec('Explain a decision', 'In Revisions, choose Add note. Link the note to a checkpoint, saved case, flight or evidence record, then choose Save note. Save the project to keep your notes.'),
       sec('Find a record', 'Open Project menu → Project dashboard → Project timeline. Search for a phrase from a note or filter by variant. Follow a link to inspect the record while keeping your working design open.'),
       sec('Share a comparison', 'Download HTML to print or Markdown to paste into a review. The report includes labels and changed inputs. Review them for private details before sharing.'),
+      sec('Review a checkpoint together', 'In Design → Revisions, save a checkpoint, then choose Set up team. List the owner and other contributors. Choose your name each time you reopen the project. Anyone with a copy can edit these names.', 'Choose a checkpoint and write a message. Request changes to reopen a review. Resolve every open request and record a fresh approval. This decision only covers that saved checkpoint.'),
+      sec('Hand off a review', 'Preview Team handoff to share a printable report with the full discussion. For an editable copy, send a complete archive. Changes stay in each copy, so agree who will return the next archive. Names and comments may be private.'),
       sec('Move the whole project', 'A regular project file keeps notes but leaves checkpoint history in this browser. Download history saves just the revision records. To move both together, choose Project menu → Download complete archive. Archives are unencrypted and older checkpoints may contain private notes, raw logs and GPS data.'),
       sec('Open an archive', 'Save your current work first. Choose Import complete archive, review the contents and choose Replace project. Save the imported copy under a new name in your browser library.'),
     ],
-    keywords: ['checkpoint', 'baseline', 'branch', 'restore', 'revision history', 'variant', 'compare', 'snapshot', 'timeline', 'experiment notes', 'archive', 'report'],
+    keywords: ['checkpoint', 'baseline', 'branch', 'restore', 'revision history', 'variant', 'compare', 'snapshot', 'timeline', 'experiment notes', 'archive', 'report', 'team', 'owner', 'review', 'handoff', 'approval'],
     stageLink: { stage: 'design', label: 'Open Design' },
   },
   {

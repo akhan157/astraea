@@ -15,6 +15,7 @@ type Controls = (team: ProjectTeam, author: string, add: (entry: TeamReview) => 
 export function TeamPanel({ children }: { children?: Controls }) {
   const team = useProjectStore(s => s.project.team);
   const [draft, setDraft] = useState<Draft>();
+  const [removal, setRemoval] = useState<ProjectTeam>();
   const [identity, setIdentity] = useState('');
   const [error, setError] = useState('');
   const members = team ? [team.owner, ...team.contributors] : [];
@@ -75,6 +76,7 @@ export function TeamPanel({ children }: { children?: Controls }) {
     <div className="flex flex-wrap items-center justify-between gap-2">
       <strong>{team ? `Team · ${team.name}` : 'Team review'}</strong>
       {!draft && <Button small disabled={!!team && !author} onClick={() => {
+        setRemoval(undefined);
         setDraft({ original: team, name: team?.name ?? '', owner: team?.owner ?? '', people: team?.contributors.join('\n') ?? '' });
         setError('');
       }}>{team ? 'Edit team' : 'Set up team'}</Button>}
@@ -88,8 +90,21 @@ export function TeamPanel({ children }: { children?: Controls }) {
           {members.map(name => <option key={name} value={name}>{name}</option>)}
         </Select>
       </label>
+      {!author && <p>Choose your name above to edit the team or post a review.</p>}
       <details><summary className="cursor-pointer">Contributor history ({team.history.length})</summary>
         <ol>{team.history.map((h, i) => <li key={i} className="py-1">{h.action} · {h.author} · {formatLocalTimestamp(h.at)}</li>)}</ol>
+        {removal === team ? <div role="alertdialog" aria-label="Remove team details" className="space-y-1">
+          <p>Remove all team names, contributor history and reviews from this project? Existing files and shared copies will keep them. You can undo this change.</p>
+          <Button small onClick={() => {
+            const { project, editProject } = useProjectStore.getState();
+            if (project.team !== team) return;
+            editProject({ label: 'Remove team', key: makeRevisionId('team'), project: { ...project, team: undefined } });
+            setRemoval(undefined);
+            setIdentity('');
+            setError('');
+          }}>Remove team and reviews</Button>
+          <Button small onClick={() => setRemoval(undefined)}>Keep team</Button>
+        </div> : <Button small disabled={!!draft} onClick={() => setRemoval(team)}>Remove team details</Button>}
       </details>
     </>}
     {(draft || team) && <p style={{ color: C.muted }}>Names are self-reported. Files include names, past members and reviews.

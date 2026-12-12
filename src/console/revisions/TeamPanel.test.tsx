@@ -76,3 +76,17 @@ it('checks reply identity and decision order while retaining historical referenc
     expect(readProject(writeProject({ ...exportableProject(), team })).team).toEqual(team);
   }
 });
+
+it('requires confirmation to remove the team and permits undo', () => {
+  useProjectStore.setState({ project: { ...store().project, team: base } });
+  render(<TeamPanel />);
+  fireEvent.click(screen.getByText(/Contributor history/));
+  click('Remove team details');
+  click('Keep team');
+  expect(store().project.team).toEqual(base);
+  click('Remove team details');
+  click('Remove team and reviews');
+  expect(JSON.parse(serializeProject()).schemaVersion).toBe('1.13.0');
+  act(() => store().undo());
+  expect(store().project.team).toEqual(base);
+});

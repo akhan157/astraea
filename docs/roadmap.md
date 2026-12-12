@@ -88,9 +88,18 @@ The public validation dashboard under Flight evidence shows which historic fligh
 
 For an independent comparison, [seal an audit plan](validation-audit.md) before viewing outcomes. Keep original scores, exclusions and corrections separately identifiable. New prospective accuracy claims still require fresh observations and independent verification.
 
+### 1.4 · Team review and handoff
+
+1. In **Design → Revisions**, save a checkpoint and choose **Set up team**. Enter the owner and add one contributor per line. The project dashboard can search, filter and group saved copies by team or owner.
+2. Pick your name and check the checkpoint label and time. Comment, reply or request changes. Resolve all requests before recording approval. A new request cancels previous approval. Only that saved checkpoint carries the decision. Missing or mismatched links remain readable without approval.
+3. Preview the **Team handoff** before exporting printable HTML or Markdown. Both include names, history and discussion. To continue editing on another machine, share a **complete archive**. Open it under a new library name to preserve the previous copy.
+4. Agree who returns the next archive. Copies have no live sync or automatic merge. Names are self-reported and anyone with the file can edit the record. Team review is neither a digital signature nor flight authorization.
+
+Under **Contributor history**, choose **Remove team details** to remove the roster, history and discussions from future saves of that project. Undo restores them. Existing exports and other copies retain their data. Flight-share bundles omit team details and experiment notes, but may contain raw logs and location data.
+
 ### Project file compatibility
 
-Astraea 1.2 reads older projects. Files without experiment notes keep the 1.13.0 format. Files containing notes use 1.14.0 so older clients refuse to open them instead of silently deleting notes on the next save. Keep an original copy if teammates still use 1.1.
+Astraea 1.4 reads earlier projects. Team projects use wire format 1.15.0. Without a team, projects use 1.14.0 when they include experiment notes and 1.13.0 otherwise. Older readers refuse unfamiliar formats. A regular project file carries review messages but leaves the checkpoints behind. Use a complete archive to preserve the links.
 
 Experiment notes belong to the project. Restoring a checkpoint leaves them in place. New checkpoints store their own checkpoint descriptions and omit experiment notes. Previously exported files and older snapshots may still contain private notes.
 

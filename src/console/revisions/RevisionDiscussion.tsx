@@ -1,19 +1,12 @@
+import { reviewStatus } from './reviewStatus';
 import { useRef, useState } from 'react';
 import { makeRevisionId, type RevisionSnapshot } from '../../application/revisions';
 import { formatLocalTimestamp } from '../../formats/localTime';
 import { Button } from '../kit/Fields';
 import { C } from '../kit/theme';
 
-export interface Review {
-  id: string;
-  revisionId: string;
-  contentHash: string;
-  author: string;
-  at: string;
-  kind: 'comment' | 'request-changes' | 'approve' | 'resolve';
-  body: string;
-  replyTo?: string;
-}
+import type { TeamReview as Review } from '../../formats/projectJson';
+export type { Review };
 
 interface Props {
   reviews: Review[];
@@ -41,7 +34,7 @@ function Entry({ review }: { review: Review }) {
 export function RevisionDiscussion({ reviews, revisions, author, onAdd }: Props) {
   const [selected, setSelected] = useState('');
   const byId = new Map(revisions.map(r => [r.id, r]));
-  const revision = byId.get(selected) ?? revisions[0];
+  const revision = byId.get(selected) ?? revisions.at(-1);
   const detached = reviews.filter(r => byId.get(r.revisionId)?.contentHash !== r.contentHash);
 
   return (
@@ -52,7 +45,7 @@ export function RevisionDiscussion({ reviews, revisions, author, onAdd }: Props)
         <label className="block">Checkpoint
           <select className="block w-full rounded p-1" style={field} value={revision.id}
             onChange={event => setSelected(event.target.value)}>
-            {revisions.map(r => <option key={r.id} value={r.id}>{r.label} · {r.id}</option>)}
+            {revisions.map(r => <option key={r.id} value={r.id}>{r.label} · {formatLocalTimestamp(r.createdAt)}</option>)}
           </select>
         </label>
         <Thread key={JSON.stringify([revision.id, revision.contentHash])} revision={revision}
@@ -82,22 +75,8 @@ function Thread({ revision, reviews, author, onAdd }: Omit<Props, 'revisions'> &
   const [draft, setDraft] = useState('');
   const [target, setTarget] = useState<Target>();
   const input = useRef<HTMLTextAreaElement>(null);
-  const open = new Set<string>();
-  const numbers = new Map<string, number>();
-  let approved = false;
-  // Imported timestamps can disagree with the order of decisions.
-  for (const [index, review] of reviews.entries()) {
-    numbers.set(review.id, index + 1);
-    if (review.kind === 'request-changes') {
-      open.add(review.id);
-      approved = false;
-    } else if (review.kind === 'resolve' && review.replyTo) {
-      open.delete(review.replyTo);
-    } else if (review.kind === 'approve' && !open.size) {
-      approved = true;
-    }
-  }
-
+  const { open, label } = reviewStatus(reviews);
+  const numbers = new Map(reviews.map((review, index) => [review.id, index + 1]));
   const body = draft.trim();
   const stale = target && (!numbers.has(target.id) || (target.kind === 'resolve' && !open.has(target.id)));
   const disabled = !author || !body || body.length > 4000 || !!stale;
@@ -117,9 +96,7 @@ function Thread({ revision, reviews, author, onAdd }: Omit<Props, 'revisions'> &
   }
 
   return <>
-    <p role="status">{open.size
-      ? `${open.size} open change request${open.size === 1 ? '' : 's'} · Resolve all before approving.`
-      : approved ? 'Approved for team review' : 'Team review pending'}</p>
+    <p role="status">{label}{open.size > 0 && ' · Resolve all before approving.'}</p>
     <ol aria-label="Review history" className="space-y-1.5">
       {reviews.map((r, index) => (
         <li key={r.id} className="rounded p-2" style={field}>
@@ -136,7 +113,7 @@ function Thread({ revision, reviews, author, onAdd }: Omit<Props, 'revisions'> &
         </li>
       ))}
     </ol>
-    {!author && <p>Choose an author to participate.</p>}
+
     {stale && <p role="alert">This entry is no longer available for this action. Cancel to continue.</p>}
     <label className="block">
       {target && !stale ? `${target.kind === 'resolve' ? 'Resolution for' : 'Reply to'} #${numbers.get(target.id)}` : 'Review message'}

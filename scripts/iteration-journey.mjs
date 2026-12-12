@@ -72,6 +72,29 @@ export async function iterationJourney(browser, origin) {
         }
       }
     }
+    await button('Set up team').click();
+    await page.getByLabel('Team name', { exact: true }).fill('Test group');
+    await page.getByLabel('Your name as project owner').fill('Alex');
+    await page.getByLabel('Contributors (one per line, excluding owner)').fill('Sam');
+    await button('Save team').click();
+    const discussion = page.getByRole('region', { name: 'Checkpoint discussion' });
+    await discussion.getByRole('combobox').selectOption(target.id);
+    await discussion.getByRole('textbox').fill('Explain the change');
+    await button('Request changes').click();
+    await page.getByLabel('Your name', { exact: true }).selectOption('Sam');
+    await discussion.getByRole('textbox').fill('Review complete');
+    await expect(button('Approve for team review')).toBeDisabled();
+    await button('Resolve request #1').click();
+    await discussion.getByRole('textbox').fill('See decision memo');
+    await button('Resolve request').click();
+    await discussion.getByRole('textbox').fill('Review complete');
+    await button('Approve for team review').click();
+    await expect(discussion.getByRole('status')).toContainText('Approved for team review');
+    for (const label of ['Export printable HTML', 'Export Markdown']) {
+      const report = await downloadText(label);
+      assert.match(report, /Review complete/);
+      assert.doesNotMatch(report, /Private meeting details|Second review copy/);
+    }
     const name = page.getByRole('textbox', { name: 'Vehicle name' });
     await name.fill('Unfinished review');
     await name.press('Tab');
@@ -135,6 +158,10 @@ export async function iterationJourney(browser, origin) {
       await clean.keyboard.press('Escape');
       await clean.getByRole('tab', { name: /^Revisions/ }).click();
       await expect(clean.getByRole('article', { name: 'Decision memo' })).toContainText('Review B');
+      const restored = clean.getByRole('region', { name: 'Checkpoint discussion' });
+      await restored.getByRole('combobox').selectOption(target.id);
+      await expect(restored.getByRole('status')).toContainText('Approved for team review');
+      await expect(clean.getByLabel('Your name', { exact: true })).toHaveValue('');
       await expect(clean.getByLabel('Comparison baseline snapshot')).toContainText('Review A');
       await expect(clean.getByRole('tab', { name: /^Revisions/ })).toContainText('Field notes');
     } finally {

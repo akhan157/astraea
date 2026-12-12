@@ -7,8 +7,8 @@ import { RevisionDiscussion, type Review } from './RevisionDiscussion';
 afterEach(cleanup);
 
 const revisions = [
-  { id: 'a', label: 'First', contentHash: 'abc' },
-  { id: 'b', label: 'Second', contentHash: 'abc' },
+  { id: 'b', label: 'First', contentHash: 'abc', createdAt: '2026-01-01T00:00:00.000Z' },
+  { id: 'a', label: 'Second', contentHash: 'abc', createdAt: '2026-01-02T00:00:00.000Z' },
 ] as RevisionSnapshot[];
 const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
 const click = (name: string) => fireEvent.click(button(name));

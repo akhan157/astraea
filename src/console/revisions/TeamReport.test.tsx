@@ -84,3 +84,13 @@ it('announces download errors without exposing exception details', () => {
   expect(screen.getByRole('status').textContent).toContain('Could not download Markdown');
   expect(screen.getByRole('status').textContent).not.toContain('PRIVATE_PATH');
 });
+
+it('reports a reopened decision as pending after resolution until approval is renewed', () => {
+  const reviews = [
+    props.team.reviews[0],
+    { ...props.team.reviews[1], contentHash: 'hash1' },
+    { ...props.team.reviews[2], revisionId: 'r1', replyTo: 'b' },
+  ];
+  const sections = handoffSections({ ...props, team: { ...props.team, reviews } });
+  expect(sections[1].details).toContain('Team review pending');
+});
