@@ -1,5 +1,6 @@
 // Node 22.18+ after node scripts/build-engine.mjs. To compare against a
 // previous build, pass the path to its .wasm as the first argument.
+// An optional second path measures an intermediate build with text replies.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
@@ -33,6 +34,7 @@ if (!isMainThread) {
   const { vehicle, motor, cases } = fixture;
   const modes = [
     ...(process.argv[2] ? [{ label: 'baseline + clone', path: process.argv[2], raw: false }] : []),
+    ...(process.argv[3] ? [{ label: 'intermediate + text', path: process.argv[3], raw: true }] : []),
     { label: 'current + clone', path: current, raw: false },
     { label: 'current + text', path: current, raw: true },
     { label: 'current + packed', path: current, packed: true },
@@ -41,16 +43,23 @@ if (!isMainThread) {
   const worker = new Worker(new URL(import.meta.url), { workerData: modes.map(m => m.path) });
   try {
     await once(worker, 'message');
-    for (const [cmd, args, replay] of [
+    for (const [cmd, args, replay, varying] of [
       ['aggregate_mass', { vehicle }],
       ['simulate_flight', { vehicle, motor, options: cases[1].options }],
+      // The UI requests optional history. Vary one input on each sample
+      // in the first case, then measure the exact-input reuse path.
+      ['simulate_flight', { vehicle, motor, options: { ...cases[1].options, flightDragSource: 'calibrated' }, reportMomentArmHistory: true }, false, true],
+      ['simulate_flight', { vehicle, motor, options: { ...cases[1].options, flightDragSource: 'calibrated' }, reportMomentArmHistory: true }],
       // Replay one decoded JSON envelope to isolate transfer and parsing.
       ['simulate_flight', { vehicle, motor, options: cases[1].options }, true],
     ]) {
       const active = replay ? modes.slice(-3) : modes;
       const times = active.map(() => []);
       let reference;
-      for (let i = 0; i < 51; i++) {
+      const iterations = args.reportMomentArmHistory ? 15 : 51;
+      const warmup = args.reportMomentArmHistory ? 4 : 10;
+      for (let i = 0; i < iterations; i++) {
+        if (varying) args.options.windSpeedSurface = 1 + i / 10;
         for (let j = 0; j < active.length; j++) {
           const k = (i + j) % active.length;
           const { raw, packed } = active[k];
@@ -63,11 +72,11 @@ if (!isMainThread) {
             reference ??= value;
             assert.deepStrictEqual(value, reference);
           }
-          if (i >= 10) times[k].push(elapsed);
+          if (i >= warmup) times[k].push(elapsed);
         }
       }
-      console.log(replay ? 'reply only' : cmd, JSON.stringify(reference).length, 'JSON characters');
-      active.forEach(({ label }, k) => console.log(label, times[k].sort((a, b) => a - b)[20].toFixed(3), 'ms median'));
+      console.log(replay ? 'reply only' : cmd, args.reportMomentArmHistory ? (varying ? 'changing + history' : 'repeat + history') : '', JSON.stringify(reference).length, 'JSON characters');
+      active.forEach(({ label }, k) => console.log(label, times[k].sort((a, b) => a - b)[Math.floor((iterations - warmup) / 2)].toFixed(3), 'ms median'));
     }
   } finally {
     await worker.terminate();
