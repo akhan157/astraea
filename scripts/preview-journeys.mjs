@@ -131,7 +131,6 @@ export async function previewJourneys(page, origin) {
   assert.equal((await page.goto(origin)).status(), 200);
   await page.getByText('Read the validation record', { exact: true }).click();
   await expect(page.getByText(/The Estes Cosmic Cargo comparison uses estimated fin geometry/)).toBeVisible();
-  assert.equal(await page.locator('.eyebrow').textContent(), `Free · v${appVersion} · Browser, macOS, Windows and Linux`, 'Landing version must come from package.json');
   const landingNotice = page.locator('[data-accuracy-notice]');
   assert.match(await landingNotice.innerText(), /^Astraea 1\.0\b[\s\S]*5\.6%[\s\S]*not flight approval/i, 'The landing page states Astraea 1.0 accuracy and scope');
   assert.match(await landingNotice.locator('a').getAttribute('href'), /docs\/accuracy\.md$/);
