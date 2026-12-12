@@ -103,6 +103,20 @@ export const GLOSSARY_ENTRIES: readonly HelpEntry[] = [
     keywords: ['save', 'reopen', 'library', 'browser', 'storage', 'temporary', 'private', 'download', 'file', 'backup', 'export'],
   },
   {
+    id: 'revision-history',
+    category: 'workflow',
+    title: 'Checkpoints, variants and comparisons',
+    summary: 'A checkpoint records one version of a project. A variant groups checkpoints for an alternative you want to explore.',
+    sections: [
+      sec('Keep a baseline', 'Open Design → Revisions. Give the checkpoint a label and add a note about the decision you want to revisit. Choose Save revision.'),
+      sec('Explore an alternative', 'Choose Branch on a saved revision and name the variant. Check which design is open before editing. To bring a saved design into the editor, choose Restore. If you have unsaved changes, choose Save backup & restore or Cancel.'),
+      sec('Review changes', 'In Compare saved snapshots, choose the earlier checkpoint as Baseline and the later one as Target. A missing result means there is no recorded value to compare.'),
+      sec('Keep a backup', 'Download history saves the revision records separately. A regular project file does not carry the full revision history. Older checkpoints can contain raw logs and location data. Check them before sharing.'),
+    ],
+    keywords: ['checkpoint', 'baseline', 'branch', 'restore', 'revision history', 'variant', 'compare', 'snapshot'],
+    stageLink: { stage: 'design', label: 'Open Design' },
+  },
+  {
     id: 'undo-and-safe-edits',
     category: 'workflow',
     title: 'Live edits, Undo, and replacing a design',
