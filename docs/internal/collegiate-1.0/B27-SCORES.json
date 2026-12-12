@@ -1,0 +1,54 @@
+{
+  "scoredAt": "2026-12-12T00:18:49.875Z",
+  "engineCommit": "7e2bc1adeb67e11ff5e11b3620823d80baed7a87",
+  "engineSha256": "77c737fc0b13a1aac4aa3eb01c82b95805bd3be78719f28be143ef51ae11fbf5",
+  "allManifestSha256Verified": true,
+  "case": {
+    "id": "B27-BYU-FAR",
+    "vehicleId": "B27-BYU-FAR",
+    "source": "legomyleg/BYU_Telemetry_HUD",
+    "primary": {
+      "file": "Primary_lowrate.csv",
+      "sha256Verified": true,
+      "timeCol": "Flight_Time_(s)",
+      "altCol": "Baro_Altitude_ASL_(feet)",
+      "unit": "ft",
+      "samples": 16860,
+      "baselineSubtractedM": 595.00008,
+      "apogeeM": 7094.6772,
+      "rawMaxM": 7094.6772,
+      "apogeeTimeS": 36.62,
+      "ejectionSpikeIdx": null
+    },
+    "secondary": {
+      "file": "Secondary_lowrate.csv",
+      "sha256Verified": true,
+      "timeCol": "Flight_Time_(s)",
+      "altCol": "Baro_Altitude_ASL_(feet)",
+      "unit": "ft",
+      "samples": 16870,
+      "baselineSubtractedM": 594.84768,
+      "apogeeM": 7090.68432,
+      "rawMaxM": 7090.68432,
+      "apogeeTimeS": 36.300000000000004,
+      "ejectionSpikeIdx": null
+    },
+    "gps": {
+      "file": "GPSTrk05406_03-21-2026_11_52_18.csv",
+      "sha256Verified": true,
+      "altCol": "Altitude AGL",
+      "unit": "ft",
+      "samples": 597,
+      "apogeeM": 7480.12728
+    },
+    "usedSource": "primary-raven",
+    "predictedApogeeM": 6632.999561987836,
+    "measuredApogeeM": 7094.6772,
+    "maxMach": 1.586350616723372,
+    "apogeeErrorPct": -6.507380462808987,
+    "within10Pct": true,
+    "insideInterval90": true,
+    "gpsErrorPct": -11.325044164384368,
+    "primarySecondaryPct": -0.056279938994263645
+  }
+}
