@@ -2,7 +2,7 @@
 
 The [published scores](score-inventory.md) cover 37 flight attempts on 27 vehicle IDs across six engine builds. **B26 and B25 DM3 are measured misses.** For clusters, staged flight, active airbrakes, hybrids and liquids, this review found no scored Astraea comparison in the published cohorts. A missing comparison says nothing about error size.
 
-Run `node scripts/flight-inventory.mjs` from the repository root. It checks the generated table against six published prediction/score pairs and the B15–B27 audit, including flight identities and engine hashes. After reviewing a source change, regenerate with `node scripts/flight-inventory.mjs --write`. The category judgments below are a manual review of the linked publications. The check does not classify configurations, inspect logs or rerun simulations.
+Run `node scripts/flight-inventory.mjs` from the repository root. It checks the generated table against six published prediction/score pairs and the B15–B27 audit, including flight identities and engine hashes. The [source manifest](../../src/evidence/records/inventory-sources.json) pins the source revision and SHA-256 of all 13 inputs. Verify changed bytes against a published commit before updating the manifest. After reviewing a source change, regenerate with `node scripts/flight-inventory.mjs --write`. The category judgments below are a manual review of the linked publications. The check does not classify configurations, inspect logs or rerun simulations.
 
 ## What the archives establish
 

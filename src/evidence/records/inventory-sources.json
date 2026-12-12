@@ -1,0 +1,18 @@
+{
+  "commit": "94dc26427ff58d432294c21f7041498e2b946c67",
+  "sha256": {
+    "docs/internal/collegiate-1.0/B1-PREDICTIONS.json": "0d6bb1280317e4d471430d7c82f03389a7502cc7891b9c1eecab70b564439c3b",
+    "docs/internal/collegiate-1.0/B1-SCORES.json": "218e1de2a290b645949e415f03b0286fdbdf94fb8fd7d4cae218668ba35f838a",
+    "docs/internal/collegiate-1.0/B2-B6-PREDICTIONS.json": "cafbc8ffb85aa87458361c474d1b01e54c76312c0f8db0010135b4df368b07b4",
+    "docs/internal/collegiate-1.0/B2-B6-SCORES.json": "88d995f679e3ba6f6bc5afa28942b2ddc430214c9a7d3111a21baf917420df88",
+    "docs/internal/collegiate-1.0/B7-B14-PREDICTIONS.json": "fbcc809fc5190cdcdcccc494bca9885d4925d3b8ae226c73d94d7c9d848f405a",
+    "docs/internal/collegiate-1.0/B7-B14-SCORES.json": "18ff37f7e6307ea189cad438c1f25321457eff2da8214e2d7d185c27d0b9fef0",
+    "docs/internal/collegiate-1.0/B15-B22-PREDICTIONS.json": "10778192fc83de2d0c4d02e91da918351526c556169028f4dfcc5cb77e9d0909",
+    "docs/internal/collegiate-1.0/B15-B22-SCORES.json": "c78fb805614d509220e4f8fb1812b75b730992b9d85aaf71c31ea98a9579217a",
+    "docs/internal/collegiate-1.0/B23-B26-PREDICTIONS.json": "a70321f23033f1ef66d4dda5a6a8569233ea2f09ab5d067ee4d209e74e19cf57",
+    "docs/internal/collegiate-1.0/B23-B26-SCORES.json": "64eebd83517116a4fb37e931bfe3caa0dd4191854b16c4d07bf36dcb65ebceb8",
+    "docs/internal/collegiate-1.0/B27-PREDICTIONS.json": "f20a8013dfc9a1eacf583d0179c43e2e517b209af69b50b13ff978dd61ae62db",
+    "docs/internal/collegiate-1.0/B27-SCORES.json": "c3e6599f7fea15e56fc17983d3fed549d00415c852ed49cac2cda1c54d4cc073",
+    "src/evidence/records/collegiate-b15-b27.v1.json": "a2e2cdd2363ca7030a1ead823119c42d5aaabd8e3a4b7139238114661aa5aaa7"
+  }
+}

@@ -8,17 +8,17 @@ Counts include disputed flights and parser failures with numeric output. Each me
 
 | Scores | Predictions and SHA-256 prefix | Vehicles | Flights | Apogee | Time | Main | Drift |
 |---|---|---:|---:|---:|---:|---:|---:|
-| [B1](../../docs/internal/collegiate-1.0/B1-SCORES.json) | [frozen WASM · 20e5c1e9](../../docs/internal/collegiate-1.0/B1-PREDICTIONS.json) | 1 | 3 | 3 | 3 | 3 | 0 |
-| [B2-B6](../../docs/internal/collegiate-1.0/B2-B6-SCORES.json) | [frozen WASM · c315f3cf](../../docs/internal/collegiate-1.0/B2-B6-PREDICTIONS.json) | 5 | 7 | 6 | 6 | 4 | 2 |
-| [B7-B14](../../docs/internal/collegiate-1.0/B7-B14-SCORES.json) | [frozen WASM · 0183d6e4](../../docs/internal/collegiate-1.0/B7-B14-PREDICTIONS.json) | 8 | 13 | 12 | 12 | 8 | 6 |
-| [B15-B22](../../docs/internal/collegiate-1.0/B15-B22-SCORES.json) | [v0.16.1 local build · cf74b6c3](../../docs/internal/collegiate-1.0/B15-B22-PREDICTIONS.json) | 8 | 8 | 5 | 5 | 5 | 0 |
-| [B23-B26](../../docs/internal/collegiate-1.0/B23-B26-SCORES.json) | [published v0.16.1 release WASM · 91729861](../../docs/internal/collegiate-1.0/B23-B26-PREDICTIONS.json) | 4 | 5 | 5 | 5 | 4 | 4 |
-| [B27](../../docs/internal/collegiate-1.0/B27-SCORES.json) | [frozen 7e2bc1a test build · 77c737fc](../../docs/internal/collegiate-1.0/B27-PREDICTIONS.json) | 1 | 1 | 1 | 0 | 0 | 0 |
+| [B1](https://github.com/akhan157/astraea/blob/94dc26427ff58d432294c21f7041498e2b946c67/docs/internal/collegiate-1.0/B1-SCORES.json) | [frozen WASM · 20e5c1e9](https://github.com/akhan157/astraea/blob/94dc26427ff58d432294c21f7041498e2b946c67/docs/internal/collegiate-1.0/B1-PREDICTIONS.json) | 1 | 3 | 3 | 3 | 3 | 0 |
+| [B2-B6](https://github.com/akhan157/astraea/blob/94dc26427ff58d432294c21f7041498e2b946c67/docs/internal/collegiate-1.0/B2-B6-SCORES.json) | [frozen WASM · c315f3cf](https://github.com/akhan157/astraea/blob/94dc26427ff58d432294c21f7041498e2b946c67/docs/internal/collegiate-1.0/B2-B6-PREDICTIONS.json) | 5 | 7 | 6 | 6 | 4 | 2 |
+| [B7-B14](https://github.com/akhan157/astraea/blob/94dc26427ff58d432294c21f7041498e2b946c67/docs/internal/collegiate-1.0/B7-B14-SCORES.json) | [frozen WASM · 0183d6e4](https://github.com/akhan157/astraea/blob/94dc26427ff58d432294c21f7041498e2b946c67/docs/internal/collegiate-1.0/B7-B14-PREDICTIONS.json) | 8 | 13 | 12 | 12 | 8 | 6 |
+| [B15-B22](https://github.com/akhan157/astraea/blob/94dc26427ff58d432294c21f7041498e2b946c67/docs/internal/collegiate-1.0/B15-B22-SCORES.json) | [v0.16.1 local build · cf74b6c3](https://github.com/akhan157/astraea/blob/94dc26427ff58d432294c21f7041498e2b946c67/docs/internal/collegiate-1.0/B15-B22-PREDICTIONS.json) | 8 | 8 | 5 | 5 | 5 | 0 |
+| [B23-B26](https://github.com/akhan157/astraea/blob/94dc26427ff58d432294c21f7041498e2b946c67/docs/internal/collegiate-1.0/B23-B26-SCORES.json) | [published v0.16.1 release WASM · 91729861](https://github.com/akhan157/astraea/blob/94dc26427ff58d432294c21f7041498e2b946c67/docs/internal/collegiate-1.0/B23-B26-PREDICTIONS.json) | 4 | 5 | 5 | 5 | 4 | 4 |
+| [B27](https://github.com/akhan157/astraea/blob/94dc26427ff58d432294c21f7041498e2b946c67/docs/internal/collegiate-1.0/B27-SCORES.json) | [frozen 7e2bc1a test build · 77c737fc](https://github.com/akhan157/astraea/blob/94dc26427ff58d432294c21f7041498e2b946c67/docs/internal/collegiate-1.0/B27-PREDICTIONS.json) | 1 | 1 | 1 | 0 | 0 | 0 |
 | Total | Mixed | 27 | 37 | 32 | 31 | 24 | 12 |
 
 ## Frozen differences and later apogee decisions
 
-Prediction minus observation. A dash means no numeric difference. The last column comes only from the [B15–B27 audit](../../src/evidence/records/collegiate-b15-b27.v1.json). A dot means outside that record. See [earlier corrections](../accuracy.md#public-blind-cohort-b7b14-december-2026-frozen-10-engine) for B7, B13 and B14. No apogee correction carries over to the other columns.
+Prediction minus observation. A dash means no numeric difference. The last column comes only from the [B15–B27 audit](https://github.com/akhan157/astraea/blob/94dc26427ff58d432294c21f7041498e2b946c67/src/evidence/records/collegiate-b15-b27.v1.json). A dot means outside that record. See [earlier corrections](../accuracy.md#public-blind-cohort-b7b14-december-2026-frozen-10-engine) for B7, B13 and B14. No apogee correction carries over to the other columns.
 
 | Flight | Apogee % | Time to apogee s | Main m/s | Drift m | Audited apogee % and decision |
 |---|---:|---:|---:|---:|---|
