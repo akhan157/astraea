@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const appVersion = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 export async function landingJourney(browser, origin) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -6,6 +9,7 @@ export async function landingJourney(browser, origin) {
   page.on('pageerror', error => errors.push(error.message));
   try {
     await page.goto(origin);
+    assert.equal(await page.locator('.eyebrow').textContent(), `Free · Open source · v${appVersion} · Browser, macOS, Windows and Linux`, 'Landing version must come from package.json');
     if (process.env.ASTRAEA_REVIEW_DIR) {
       await page.evaluate(() => document.fonts.ready);
       await page.screenshot({ path: `${process.env.ASTRAEA_REVIEW_DIR}/landing.png`, animations: 'disabled' });
