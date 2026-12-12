@@ -1,7 +1,9 @@
+import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
+import { useProjectStore } from '../../state/project';
 import { describeEngineIdentity } from '../../engine/identity';
 import { useAnalysisFreshness } from '../hooks';
 import { C } from '../kit/theme';
-import { runName, useWS, type StageId } from '../store';
+import { airframeDraftPending, currentCandidateReadiness, runName, runPreflight, useWS, type StageId, type WSView } from '../store';
 import { openHelpCenter, useOnboardingStore } from './onboardingState';
 
 const tips: Record<StageId, [string, string]> = {
@@ -19,11 +21,79 @@ export function WorkspaceContext() {
   return <ContextContent research={mode === 'research'} />;
 }
 
-function ContextContent({ research }: { research: boolean }) {
-  const { committed, running, stage, runError } = useWS();
+interface Guidance {
+  label: string;
+  tip: string;
+  topic?: string;
+  destination?: 'flight' | 'verify' | 'airframe' | 'build';
+}
+
+const actionLabels = {
+  flight: 'Open Flight',
+  verify: 'Open Verify',
+  airframe: 'Review edits',
+  build: 'Open Build',
+};
+
+function useRunGuidance(s: WSView): Guidance {
+  const { committed, running, stage, runError, native, design } = s;
   const freshness = useAnalysisFreshness();
-  const label = running ? 'Simulation in progress' : runError ? 'Run failed'
-    : freshness === 'current' ? 'Current' : freshness === 'stale' ? 'Outdated' : 'No saved result';
+  useProjectStore(s => s.drafts.airframe);
+  const candidate = isCandidateFlightModel(resolveFlightModel(design.flightModel));
+  const command = candidate ? 'Run candidate' : 'Run simulation';
+  if (running) return {
+    label: 'Simulation in progress',
+    tip: committed ? 'Any results shown are from the previous run. Wait for the new result before comparing.' : 'Wait for the result to appear in Flight.',
+    destination: 'flight',
+  };
+  if (!native) return {
+    label: 'Engine unavailable',
+    tip: 'Save a project file in Build, then reopen it in a browser with WebAssembly and Web Workers.',
+    destination: 'build',
+  };
+  const blocked = candidate ? currentCandidateReadiness()?.issues.length !== 0 : !runPreflight().runnable;
+  if (blocked) return {
+    label: 'Inputs incomplete',
+    tip: 'Review the flagged inputs in Flight before starting a run.',
+    destination: 'flight',
+  };
+  if (runError) return {
+    label: 'Run failed',
+    tip: `${committed ? 'The previous result is unchanged. ' : ''}Review the error in Flight, then choose ${command} to retry.`,
+    destination: 'flight',
+  };
+  if (airframeDraftPending()) return {
+    label: 'Edits pending',
+    tip: `Review staged edits in Design. ${command} applies them before calculating a new result.`,
+    destination: 'airframe',
+  };
+  if (freshness === 'stale') return {
+    label: 'Outdated',
+    tip: `The saved result uses earlier inputs. Choose ${command} before comparing results.`,
+    destination: 'flight',
+  };
+  if (freshness !== 'current' || !(candidate ? committed?.candidate : committed?.run)) {
+    if (stage === 'flight' || stage === 'verify' || candidate) return {
+      label: 'No saved result',
+      tip: `Choose ${command} to see results for the selected model in Flight.`,
+      destination: 'flight',
+    };
+    return { label: 'No saved result', tip: tips[stage][0], topic: tips[stage][1] };
+  }
+  if (candidate) return { label: 'Current', tip: 'Review the experimental result in Flight. It remains unqualified.', destination: 'flight' };
+  return { label: 'Current', tip: tips[stage][0], topic: tips[stage][1], destination: stage === 'flight' ? 'verify' : 'flight' };
+}
+
+function ContextContent({ research }: { research: boolean }) {
+  const workspace = useWS();
+  const { committed, stage, set } = workspace;
+  const { label, tip, topic = 'result-freshness', destination } = useRunGuidance(workspace);
+  const guidance = <span role="status">{tip}{' '}
+    {destination && destination !== stage && <button type="button" className="underline" style={{ color: C.accent }}
+      onClick={() => set(destination === 'airframe' ? { stage: destination, rightOpen: true } : { stage: destination })}>
+      {actionLabels[destination]}
+    </button>}
+  </span>;
   if (research) {
     const run = committed?.run;
     return (
@@ -32,6 +102,7 @@ function ContextContent({ research }: { research: boolean }) {
           Run provenance · {label}{run ? ` · ${runName(run)}` : ''}
         </summary>
         <div className="mt-2 max-h-32 overflow-auto space-y-1 pb-1">
+          <div>{guidance}</div>
           {committed ? <>
             <p>Last completed simulation · {committed.design.vehicle.name} · {committed.candidate ? 'Experimental candidate' : 'Standard model'}</p>
             <p className="break-all font-mono select-text">{describeEngineIdentity(committed.engineIdentity)}</p>
@@ -42,13 +113,9 @@ function ContextContent({ research }: { research: boolean }) {
       </details>
     );
   }
-  const [tip, topic] = runError ? ['Review the run error in Flight, then try again.', 'result-freshness']
-    : running ? ['Wait for the new result before comparing runs.', 'result-freshness']
-    : freshness === 'stale' ? ['Your inputs changed. Run the simulation again to update results.', 'result-freshness']
-    : !committed && (stage === 'verify' || stage === 'flight') ? ['Choose Run simulation to see flight results.', 'result-freshness'] : tips[stage];
   return (
     <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 text-xs" style={{ borderColor: C.line, color: C.muted }}>
-      <span>{tip}</span>
+      <div><strong>{label}</strong> · {guidance}</div>
       <button type="button" className="shrink-0 underline" style={{ color: C.accent }} onClick={() => openHelpCenter({ topicId: topic })}>Learn more</button>
     </div>
   );
