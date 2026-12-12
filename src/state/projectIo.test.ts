@@ -86,6 +86,17 @@ afterEach(() => {
 });
 
 describe('importProjectFile', () => {
+  it('isolates identical file imports even when they carry a library identity', async () => {
+    const text = writeProject({ ...exportableProject(), historySlotId: 'original' });
+    const open = async () => {
+      await importProjectFile(new File([text], 'copy.astraea.json'));
+      return useProjectStore.getState().project.historySlotId;
+    };
+    const first = await open();
+    expect(first).toMatch(/^import-/);
+    expect(await open()).not.toBe(first);
+  });
+
   it.each(['envelope','bare'] as const)('refuses unsupported %s file and stored model selections without changing project or stored bytes', async (kind) => {
     const before=useProjectStore.getState().project;
     const invalid={...exportableProject(),flightModel:{schemaId:'astraea-flight-model-selection/1.0.0',modelId:'candidate-sb1-not-enabled'}};

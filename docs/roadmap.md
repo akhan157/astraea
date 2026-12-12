@@ -17,7 +17,7 @@ Astraea 1.0 brings design, simulation and measured flight data into one project.
 | **0.14 · Flight models** | More nose-cone shapes, native two-stage authoring, multi-fin and canard downwash, a higher-altitude atmosphere fallback and jettisoned booster paths. | Two-stage flight predictions still need blind testing. |
 | **0.15 · Transonic drag rework** | RANS-calibrated transonic and supersonic boattail drag became the default. Rail-button and collegiate `.ork`/`.rse` imports were hardened. | Subsonic drag remained bit-for-bit unchanged, which kept the earlier evidence valid below Mach 0.80. |
 | **0.16 · Workstation** | Design, Aero, Flight, Verify and Build share one project. Staged 3D parachute and plume playback. Usability fixes from a student trial. | Physics was unchanged from 0.15. The release focused on making the existing model usable. |
-| **1.0 · Stable** | Subsonic steep-boattail separation drag. Four real-world import fixes surfaced by blind files. Full B15–B27 record published. Beta banner removed. | Nine of 13 vehicles had apogee errors within ±8.8%. The table below separates those results from misses and exclusions. |
+| **1.0 · Stable** | Subsonic steep-boattail separation drag. Four real-world import fixes surfaced by blind files. Full B15–B27 record published. Beta banner removed. | Nine of 13 vehicles, selected after audit, had apogee errors within ±10%. The table below separates those results from misses and exclusions. |
 
 ### What 1.0 already gives a team
 
@@ -28,7 +28,7 @@ Astraea 1.0 brings design, simulation and measured flight data into one project.
 
 ## Flight evidence
 
-The [B15–B27 record](accuracy.md) covers **13 vehicles**. Nine composite-motor collegiate and high-power vehicles were within ±8.8% of measured apogee. Two flights had unresolved comparisons (B17 deployed early and B21 lacked a confirmed motor match). Two missed the target (B25 and B26).
+The [B15–B27 record](accuracy.md) covers **13 vehicles**. Nine composite-motor collegiate and high-power vehicles, selected after post-unseal audits, were within ±10% of audited apogee (mean error +2.41% to +2.51%). Two flights had unresolved comparisons (B17 deployed early and B21 lacked a confirmed motor match). Two missed the target (B25 and B26).
 
 Eight of the nine successful predictions used an earlier engine. **Only B27 was tested blind after the 1.0 correction.** The nine results span multiple engine versions and cannot establish a pass rate for the released engine.
 
@@ -51,6 +51,12 @@ Eight of the nine successful predictions used an earlier engine. **Only B27 was 
 ## Priorities after 1.0
 
 **Shipped** features appear in the release history. **Next** marks the first priorities. **Planned** items have a defined outcome and follow those priorities. **Research** items still need evidence that the approach works. These labels describe intent without assigning release dates.
+
+### Available for review
+
+- Open **Design → Revisions** to save a checkpoint, branch a variant and compare inputs, recorded results and checks. Older checkpoints may lack check details.
+- In **Verify → Flight history** in the flight overlay, link an imported log to a revision and a completed prediction. Save the project to retain the comparison. The evidence ledger can contain raw GPS data. Review it before sharing.
+- The [offline audit](validation-audit.md) records predictions, missing measurements, exclusions and reviewed corrections. Its synthetic example exercises the scorer. New blind results still require unseen logs and independent custody.
 
 ### Design iteration
 

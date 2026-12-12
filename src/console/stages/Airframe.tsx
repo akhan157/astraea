@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Box, Columns2, Flame, History, Scale, ScanEye, Umbrella } from 'lucide-react';
-import { useWS, undoHistory } from '../store';
+import { useOnboardingStore } from '../shell/onboardingState';
+import { useWS } from '../store';
 import { useChangedParts, useCommittedStability, useCommittedLiftoffStability, useLiftoffStability, useStability, useChanges, usePreviewVehicle, useUnits } from '../hooks';
 import { stabilityAdvice } from '../data/liftoffStability';
 import { MARGIN_MAX, MARGIN_MIN } from '../data/adapter';
@@ -18,11 +19,12 @@ import { WithDock, StageHeader, requestDockTab } from './common';
 import { InfoPopover } from '../kit/InfoPopover';
 import { MotorStage } from './Motor';
 import { RecoveryStage } from './Recovery';
-import { STAGE_ICON } from '../shell/Shell';
 import { useProjectStore } from '../../state/project';
+import { useRevisionStore } from '../../state/revisionStore';
+import { parseSnapshotEnvelope } from '../../application/revisions';
 import { ComparePanel } from '../shell/ComparePanel';
+import { RevisionPanel } from '../revisions/RevisionPanel';
 import { LivePreview } from './LivePreview';
-import { shortcutLabel } from '../../lib/platform';
 
 export function StabilityStrip() {
   const stab = useStability();
@@ -107,10 +109,20 @@ type DesignTab = 'mass' | 'motor' | 'recovery' | 'history';
  */
 export function DesignStage() {
   const s = useWS();
+  const essentials = useOnboardingStore((state) => state.interfaceMode === 'essentials');
+  const [more, setMore] = useState(false);
+  const detailed = !essentials || more;
   const vehicle = usePreviewVehicle();
   const past = useProjectStore((state) => state.past);
+  const projectEpoch = useProjectStore((state) => state.projectEpoch);
+  const revisionLedger = useRevisionStore((state) => state.ledger);
+  const syncRevisions = useRevisionStore((state) => state.syncForCurrentProject);
+  useEffect(() => {
+    syncRevisions();
+  }, [projectEpoch, vehicle.id, syncRevisions]);
   const checkpoint = past.at(-1)?.project.vehicle ?? null;
   const [compareOpen, setCompareOpen] = useState(false);
+  const [compareRevisionId, setCompareRevisionId] = useState<string | null>(null);
   const [blend, setBlend] = useState(50);
   const changedParts = useChangedParts();
   const changes = useChanges();
@@ -120,11 +132,27 @@ export function DesignStage() {
   const [xray, setXray] = useState(false);
   const [tab, setTab] = useState<DesignTab>('mass');
   const motor = s.motor();
-  const ghost = compareOpen ? checkpoint : changes.some((c) => c.input === 'geometry') ? s.committed?.design.vehicle : null;
+  const variantNames = useMemo(
+    () => new Map(revisionLedger.variants.map((v) => [v.id, v.name])),
+    [revisionLedger.variants],
+  );
+  const activeVariant = revisionLedger.variants.find((v) => v.id === revisionLedger.activeVariantId);
+  const compareSnapshotVehicle = useMemo(() => {
+    if (!compareRevisionId) return null;
+    const snap = revisionLedger.revisions.find((r) => r.id === compareRevisionId);
+    if (!snap) return null;
+    try {
+      return parseSnapshotEnvelope(snap).vehicle;
+    } catch {
+      return null;
+    }
+  }, [compareRevisionId, revisionLedger.revisions]);
+  const activeCompareGhost = compareSnapshotVehicle ?? checkpoint;
+  const ghost = compareOpen ? activeCompareGhost : changes.some((c) => c.input === 'geometry') ? s.committed?.design.vehicle : null;
   const vp = (
     <Viewport vehicle={vehicle} aeroModel={s.design.aeroModel} ghostAeroModel={compareOpen ? s.design.aeroModel : s.committed?.design.aeroModel} motor={motor ?? undefined} ghost={ghost} markers
-      look={{ selected: s.selectedId, hovered: s.hoverId, xray, changedParts, opacity: compareOpen && checkpoint ? blend / 100 : 1 }}
-      ghostOpacity={compareOpen && checkpoint ? (100 - blend) / 100 : undefined} ghostLabel={compareOpen ? 'prior edit checkpoint' : 'committed run'}
+      look={{ selected: s.selectedId, hovered: s.hoverId, xray, changedParts, opacity: compareOpen && activeCompareGhost ? blend / 100 : 1 }}
+      ghostOpacity={compareOpen && activeCompareGhost ? (100 - blend) / 100 : undefined} ghostLabel={compareOpen ? (compareSnapshotVehicle ? 'saved revision' : 'prior edit checkpoint') : 'committed run'}
       onPick={(id) => s.set({ selectedId: id || s.selectedId })} onHover={(id) => s.set({ hoverId: id })}
       toolbar={<button onClick={() => setXray(!xray)} aria-pressed={xray} title="X-ray: show internal parts" className="grid h-7 w-7 place-items-center rounded-md transition-colors" style={{ background: xray ? `color-mix(in srgb, ${C.accent} 14%, ${C.panel})` : C.panel, border: `1px solid ${xray ? `color-mix(in srgb, ${C.accent} 45%, transparent)` : C.line}` }}><ScanEye size={13} color={xray ? C.accent : C.muted} /></button>}
       readout={<StabilityStrip />} />
@@ -134,7 +162,9 @@ export function DesignStage() {
   const parts = vehicle.components.length;
   const chuteCount = vehicle.components.filter((c) => c.type === 'parachute').length;
   const stages = vehicle.staging?.stages.length ?? 1;
-  const summary = (
+  const summary = !detailed ? (
+    <span style={{ color: C.muted }}>{s.selectedId ? 'Edit the selected part in the inspector' : 'Select a part to inspect it'}</span>
+  ) : (
     <span className="flex min-w-0 items-center gap-2 font-geist-mono text-[11.5px] tnum" style={{ color: C.dim }}>
       <span>{parts} parts</span>
       {len && <><Dot /><span>L {len.text} {len.unit}</span></>}
@@ -149,10 +179,29 @@ export function DesignStage() {
       <StageHeader stage="design" title="Design" sub={summary}
         info={<><p>The part tree is the source of truth: the 3D and 2D views are drawn from it, and every edit (slider, number, list) applies immediately and is one undo step.</p><p>Mass, motor and recovery live in the dock below the canvas, so a whole iteration happens in one place.</p></>}
         right={<>
+          {essentials && <button type="button" aria-expanded={more}
+            className="ws-ghost h-7 rounded-md px-2 text-xs" onClick={() => setMore(!more)}>
+            {more ? 'Fewer tools' : 'More tools'}
+          </button>}
+          {detailed && <>
           <button className="ws-ghost h-7 shrink-0 rounded-md px-2.5 text-[11.5px] whitespace-nowrap" aria-pressed={compareOpen} onClick={() => setCompareOpen(!compareOpen)} style={compareOpen ? { color: C.fg, borderColor: C.lineStrong, background: C.hover } : undefined}>Compare revision</button>
           <Segmented size="md" value={view} onChange={setView} ariaLabel="Canvas view" options={[{ value: '3d', label: <Box size={12} />, title: '3D' }, { value: 'split', label: <Columns2 size={12} />, title: '3D + 2D' }, { value: '2d', label: '2D', title: '2D drawing' }]} />
+          </>}
         </>} />
-      {compareOpen && <ComparePanel design={{ ...s.design, vehicle }} checkpoint={checkpoint} checkpointNumber={past.length} blend={blend} onBlend={setBlend} onClose={() => setCompareOpen(false)} />}
+      {compareOpen && (
+        <ComparePanel
+          design={{ ...s.design, vehicle }}
+          checkpoint={checkpoint}
+          checkpointNumber={past.length}
+          blend={blend}
+          onBlend={setBlend}
+          onClose={() => { setCompareOpen(false); setCompareRevisionId(null); }}
+          savedRevisions={revisionLedger.revisions}
+          variantNames={variantNames}
+          selectedRevisionId={compareRevisionId}
+          onSelectRevisionId={setCompareRevisionId}
+        />
+      )}
       <WithDock storageKey="design" initial={designDockDefault} onTabChange={(id) => setTab(id as DesignTab)}
         main={
           view === '3d' ? vp
@@ -171,7 +220,7 @@ export function DesignStage() {
             label: (
               <span className="inline-flex items-center gap-1.5">
                 <Flame size={12} aria-hidden="true" />Motor
-                {motor && <span className="font-geist-mono text-[10.5px]" style={{ color: C.dim }}>{motor.designation}</span>}
+                {detailed && motor && <span className="font-geist-mono text-[10.5px]" style={{ color: C.dim }}>{motor.designation}</span>}
               </span>
             ),
             body: <MotorStage embedded />,
@@ -190,11 +239,22 @@ export function DesignStage() {
             id: 'history',
             label: (
               <span className="inline-flex items-center gap-1.5">
-                <History size={12} aria-hidden="true" />History
-                <span className="font-geist-mono text-[10.5px]" style={{ color: C.dim }}>{s.past}</span>
+                <History size={12} aria-hidden="true" />Revisions
+                {activeVariant && (
+                  <span className="font-geist-mono text-[10px]" style={{ color: C.dim }}>
+                    {activeVariant.name} · {revisionLedger.revisions.length}
+                  </span>
+                )}
               </span>
             ),
-            body: <HistoryList />,
+            body: (
+              <RevisionPanel
+                onCompareSnapshot={(id) => {
+                  setCompareRevisionId(id);
+                  setCompareOpen(true);
+                }}
+              />
+            ),
           },
         ]} />
     </div>
@@ -325,26 +385,6 @@ function MassBudget() {
         ))}
         {measuredErr && <span style={{ color: C.bad }}>{measuredErr}</span>}
       </div>
-    </div>
-  );
-}
-
-function HistoryList() {
-  const pastCount = useWS((s) => s.past);
-  const futureCount = useWS((s) => s.future);
-  const history = useMemo(() => undoHistory(), [pastCount, futureCount]);
-  const I = STAGE_ICON.design;
-  if (history.past.length === 0 && history.future.length === 0) {
-    return <div className="p-4 text-[12px]" style={{ color: C.muted }}>No edits yet. Every edit lands here and can be undone with {shortcutLabel('undo')}.</div>;
-  }
-  return (
-    <div className="py-1 text-[12px]">
-      {history.past.map((h, i) => (
-        <div key={`p${i}`} className="flex items-center gap-2 px-3 py-1.5" style={{ borderBottom: `1px solid ${C.line}` }}>
-          <I size={12} color={C.dim} /><span>{h.label}</span><span className="ml-auto font-geist-mono text-[11px]" style={{ color: C.dim }}>{new Date(h.at).toLocaleTimeString()}</span>
-        </div>
-      ))}
-      {history.future.map((h, i) => <div key={`f${i}`} className="flex items-center gap-2 px-3 py-1.5 line-through" style={{ color: C.dim, borderBottom: `1px solid ${C.line}` }}>{h.label}<span className="ml-auto text-[11px] no-underline">undone</span></div>)}
     </div>
   );
 }

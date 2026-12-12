@@ -20,6 +20,8 @@ import type { StorageLike } from '../formats/projectStorage';
 /** Dedicated IndexedDB database name (isolated from the `astraea` v1 DB). */
 export const PROJECT_LIBRARY_DB_NAME = 'astraea.library.v1';
 const PROJECT_LIBRARY_STORE = 'slots';
+// Library instances in one tab share the same localStorage and Web Lock.
+const localWriters = new Map<string, Promise<void>>();
 /** localStorage fallback key when IndexedDB is unavailable. */
 export const PROJECT_LIBRARY_FALLBACK_KEY = 'astraea.project-library.v1';
 /** Maximum number of named projects stored in the browser library. */
@@ -39,6 +41,54 @@ export interface SavedProjectSummary {
   componentCount: number;
 }
 
+/** Where library slots actually live. Only `memory` is lost when the tab closes. */
+export type LibraryPersistence = 'indexeddb' | 'local-storage' | 'memory';
+
+/** Outcome of a save: the summary plus where it went and whether it replaced a slot. */
+export interface SavedProjectResult extends SavedProjectSummary {
+  /** True when storage is blocked and the slot lives only in this tab's memory. */
+  temporary: boolean;
+  persistence: LibraryPersistence;
+  /** True when an existing slot with the same (normalized) name was updated. */
+  replaced: boolean;
+}
+
+/**
+ * What the caller believes about the target name when it saves:
+ * - omitted: legacy behaviour, update the slot with the same name or create one;
+ * - `null`: no slot with this name should exist (a create);
+ * - `{ id, updatedAt }`: replace exactly that slot revision.
+ * A mismatch (another tab or window saved meanwhile) throws LibraryNameConflictError.
+ */
+export type LibrarySaveExpectation = { id: string; updatedAt: string } | null;
+
+export interface SaveProjectSlotOptions {
+  expect?: LibrarySaveExpectation;
+}
+
+/** Another save created or changed the slot with this name since the caller looked. */
+export class LibraryNameConflictError extends Error {
+  readonly existing: SavedProjectSummary;
+  constructor(existing: SavedProjectSummary) {
+    super(`A project named “${existing.name}” was saved in the browser library by another tab or window.`);
+    this.name = 'LibraryNameConflictError';
+    this.existing = existing;
+  }
+}
+
+/**
+ * The localStorage fallback holds bytes that are not a readable library. They
+ * are never overwritten; `rawText` is the exact stored text for recovery.
+ */
+export class LibraryStorageCorruptError extends Error {
+  readonly rawText: string;
+  constructor(rawText: string) {
+    super('The browser library storage is unreadable; it was left untouched');
+    this.name = 'LibraryStorageCorruptError';
+    this.rawText = rawText;
+  }
+}
+
 interface LibrarySlotRecord extends SavedProjectSummary {
   version: 1;
   projectJson: string;
@@ -46,9 +96,13 @@ interface LibrarySlotRecord extends SavedProjectSummary {
 
 export interface ProjectLibrary {
   listSavedProjects(): Promise<SavedProjectSummary[]>;
-  saveProjectSlot(name: string, project: ProjectEnvelope): Promise<SavedProjectSummary>;
+  saveProjectSlot(name: string, project: ProjectEnvelope, options?: SaveProjectSlotOptions): Promise<SavedProjectResult>;
   loadProjectSlot(id: string): Promise<ProjectEnvelope | null>;
   deleteProjectSlot(id: string): Promise<boolean>;
+  /** Where saves currently go (opens IndexedDB if needed to find out). */
+  persistence(): Promise<LibraryPersistence>;
+  /** Exact unreadable fallback bytes, or null when the library is readable. */
+  readUnreadableLibraryData(): Promise<string | null>;
 }
 
 export interface ProjectLibraryOptions {
@@ -62,11 +116,23 @@ export interface ProjectLibraryOptions {
   storageKey?: string;
 }
 
+/** Builds the record to write from the current same-name match (inside the write). */
+type RecordBuilder = (match: LibrarySlotRecord | null) => LibrarySlotRecord;
+
 interface LibraryBackend {
+  readonly persistence: LibraryPersistence;
+  /** Resolve once the backend is usable (IndexedDB open); rejects like other calls. */
+  ready(): Promise<void>;
   listRecords(): Promise<LibrarySlotRecord[]>;
   getRecord(id: string): Promise<LibrarySlotRecord | null>;
-  putRecord(record: LibrarySlotRecord, maxSlots: number): Promise<void>;
+  /**
+   * Find the slot whose normalized name equals `nameKey`, build the record and
+   * write it, all in one atomic step, so simultaneous saves never create two
+   * slots with the same name. Returns the record written and whether it replaced one.
+   */
+  upsertByName(nameKey: string, build: RecordBuilder, maxSlots: number): Promise<{ record: LibrarySlotRecord; replaced: boolean }>;
   deleteRecord(id: string): Promise<boolean>;
+  unreadableData(): Promise<string | null>;
 }
 
 /** Reactive counter bumped whenever a slot is saved or deleted via the default library. */
@@ -84,6 +150,14 @@ function normalizeSlotName(raw: string): string {
     throw new Error('Enter a name for the project before saving it to the browser library.');
   }
   return cleaned.length > MAX_SLOT_NAME_LENGTH ? cleaned.slice(0, MAX_SLOT_NAME_LENGTH).trim() : cleaned;
+}
+
+/**
+ * Comparison key for slot names: Unicode-compatible forms, collapsed
+ * whitespace and case folded, so “Rev A”, “rev  a” and “Ｒｅｖ Ａ” are one slot.
+ */
+export function librarySlotNameKey(name: string): string {
+  return name.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
 function makeSlotId(name: string): string {
@@ -130,6 +204,19 @@ function sortSummaries(records: LibrarySlotRecord[]): SavedProjectSummary[] {
     .map(toSummary);
 }
 
+/** Most recently updated valid slot whose normalized name matches. */
+function findByNameKey(records: Iterable<unknown>, nameKey: string): LibrarySlotRecord | null {
+  let best: LibrarySlotRecord | null = null;
+  for (const value of records) {
+    if (!isSlotRecord(value) || librarySlotNameKey(value.name) !== nameKey) continue;
+    if (best === null || Date.parse(value.updatedAt) > Date.parse(best.updatedAt)) best = value;
+  }
+  return best;
+}
+
+const fullError = (maxSlots: number): Error =>
+  new Error(`Browser library is full (maximum ${maxSlots} saved projects). Delete an older project to save a new one.`);
+
 function openLibraryDb(factory: IDBFactory, dbName: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     let request: IDBOpenDBRequest;
@@ -162,6 +249,10 @@ function createIndexedDbLibraryBackend(factory: IDBFactory, dbName: string): Lib
     return dbPromise;
   };
   return {
+    persistence: 'indexeddb',
+    async ready() {
+      await getDb();
+    },
     async listRecords() {
       const db = await getDb();
       const tx = db.transaction(PROJECT_LIBRARY_STORE, 'readonly');
@@ -190,36 +281,41 @@ function createIndexedDbLibraryBackend(factory: IDBFactory, dbName: string): Lib
         req.onerror = () => reject(new Error(`Browser library read failed: ${req.error?.message ?? 'unknown error'}`));
       });
     },
-    async putRecord(record, maxSlots) {
+    async upsertByName(nameKey, build, maxSlots) {
       const db = await getDb();
+      // One readwrite transaction: IndexedDB serializes overlapping readwrite
+      // transactions on a store (across tabs too), so the name lookup and the
+      // write can never interleave with another save.
       const tx = db.transaction(PROJECT_LIBRARY_STORE, 'readwrite');
       const store = tx.objectStore(PROJECT_LIBRARY_STORE);
       let failure: unknown = null;
+      let outcome: { record: LibrarySlotRecord; replaced: boolean } | null = null;
       const done = new Promise<void>((resolve, reject) => {
         tx.oncomplete = () => resolve();
         tx.onabort = () => reject(failure ?? new Error(`Browser library write failed: ${tx.error?.message ?? 'transaction aborted'}`));
       });
-      const keysReq = store.getAllKeys();
-      keysReq.onsuccess = () => {
-        const keys = Array.isArray(keysReq.result) ? keysReq.result : [];
-        const exists = keys.includes(record.id);
-        if (!exists && keys.length >= maxSlots) {
-          failure = new Error(`Browser library is full (maximum ${maxSlots} saved projects). Delete an older project to save a new one.`);
-          tx.abort();
-          return;
-        }
+      const allReq = store.getAll();
+      allReq.onsuccess = () => {
         try {
+          const rows: unknown[] = Array.isArray(allReq.result) ? allReq.result : [];
+          const match = findByNameKey(rows, nameKey);
+          const record = build(match);
+          const exists = rows.some((row) => (row as { id?: unknown })?.id === record.id);
+          if (!exists && rows.length >= maxSlots) throw fullError(maxSlots);
           store.put(record);
+          outcome = { record, replaced: match !== null };
         } catch (err) {
           failure = err;
           tx.abort();
         }
       };
-      keysReq.onerror = () => {
-        failure = new Error(`Browser library write failed: ${keysReq.error?.message ?? 'unknown error'}`);
+      allReq.onerror = () => {
+        failure = new Error(`Browser library write failed: ${allReq.error?.message ?? 'unknown error'}`);
         tx.abort();
       };
       await done;
+      if (outcome === null) throw new Error('Browser library write failed: no record written');
+      return outcome;
     },
     async deleteRecord(id) {
       const db = await getDb();
@@ -238,47 +334,71 @@ function createIndexedDbLibraryBackend(factory: IDBFactory, dbName: string): Lib
       await done;
       return existed;
     },
+    async unreadableData() {
+      return null;
+    },
   };
 }
 
 function createMemoryLibraryBackend(): LibraryBackend {
   const map = new Map<string, LibrarySlotRecord>();
   return {
+    persistence: 'memory',
+    async ready() {},
     async listRecords() {
       return [...map.values()];
     },
     async getRecord(id) {
       return map.get(id) ?? null;
     },
-    async putRecord(record, maxSlots) {
-      if (!map.has(record.id) && map.size >= maxSlots) {
-        throw new Error(`Browser library is full (maximum ${maxSlots} saved projects). Delete an older project to save a new one.`);
-      }
+    async upsertByName(nameKey, build, maxSlots) {
+      // Synchronous from lookup to write: no other save can interleave.
+      const match = findByNameKey(map.values(), nameKey);
+      const record = build(match);
+      if (!map.has(record.id) && map.size >= maxSlots) throw fullError(maxSlots);
       map.set(record.id, record);
+      return { record, replaced: match !== null };
     },
     async deleteRecord(id) {
       return map.delete(id);
     },
+    async unreadableData() {
+      return null;
+    },
   };
 }
 
+type StoredMap =
+  | { state: 'empty' }
+  | { state: 'ok'; raw: Record<string, unknown> }
+  | { state: 'corrupt'; text: string };
+
 function createStorageLibraryBackend(storage: StorageLike, storageKey: string): LibraryBackend {
-  const readMap = (): Record<string, LibrarySlotRecord> => {
-    const raw = storage.getItem(storageKey);
-    if (!raw) return {};
+  /**
+   * Read the fallback map without discarding anything: malformed entries are
+   * kept verbatim (and written back unchanged), and unparseable text marks the
+   * whole store corrupt so no write can replace it.
+   */
+  const readStored = (): StoredMap => {
+    const text = storage.getItem(storageKey);
+    if (text === null || text === '') return { state: 'empty' };
+    let parsed: unknown;
     try {
-      const parsed = JSON.parse(raw) as unknown;
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-      const out: Record<string, LibrarySlotRecord> = {};
-      for (const [key, value] of Object.entries(parsed)) {
-        if (isSlotRecord(value)) out[key] = value;
-      }
-      return out;
+      parsed = JSON.parse(text);
     } catch {
-      return {};
+      return { state: 'corrupt', text };
     }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { state: 'corrupt', text };
+    return { state: 'ok', raw: parsed as Record<string, unknown> };
   };
-  const writeMap = (entries: Record<string, LibrarySlotRecord>): void => {
+  const writable = (): Record<string, unknown> => {
+    const stored = readStored();
+    if (stored.state === 'corrupt') throw new LibraryStorageCorruptError(stored.text);
+    return stored.state === 'ok' ? { ...stored.raw } : {};
+  };
+  const validRecords = (raw: Record<string, unknown>): LibrarySlotRecord[] =>
+    Object.values(raw).filter(isSlotRecord);
+  const writeMap = (entries: Record<string, unknown>): void => {
     try {
       storage.setItem(storageKey, JSON.stringify(entries));
     } catch (err) {
@@ -286,40 +406,45 @@ function createStorageLibraryBackend(storage: StorageLike, storageKey: string): 
     }
   };
   return {
+    persistence: 'local-storage',
+    async ready() {},
     async listRecords() {
-      return Object.values(readMap());
+      const stored = readStored();
+      if (stored.state === 'corrupt') throw new LibraryStorageCorruptError(stored.text);
+      return stored.state === 'ok' ? validRecords(stored.raw) : [];
     },
     async getRecord(id) {
-      const raw = storage.getItem(storageKey);
-      if (!raw) return null;
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(raw);
-      } catch {
-        throw new InvalidProjectError('Saved library storage is corrupt');
-      }
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-      const candidate = (parsed as Record<string, unknown>)[id];
-      if (candidate === undefined) return null;
+      const stored = readStored();
+      if (stored.state === 'empty') return null;
+      if (stored.state === 'corrupt') throw new InvalidProjectError('Saved library storage is corrupt');
+      if (!Object.prototype.hasOwnProperty.call(stored.raw, id)) return null;
+      const candidate = stored.raw[id];
       if (!isSlotRecord(candidate)) {
         throw new InvalidProjectError('Saved library entry is malformed');
       }
       return candidate;
     },
-    async putRecord(record, maxSlots) {
-      const entries = readMap();
-      if (!(record.id in entries) && Object.keys(entries).length >= maxSlots) {
-        throw new Error(`Browser library is full (maximum ${maxSlots} saved projects). Delete an older project to save a new one.`);
-      }
+    async upsertByName(nameKey, build, maxSlots) {
+      // Read-check-write is synchronous, so no other save in this page interleaves.
+      const entries = writable();
+      const valid = validRecords(entries);
+      const match = findByNameKey(valid, nameKey);
+      const record = build(match);
+      if (!Object.prototype.hasOwnProperty.call(entries, record.id) && valid.length >= maxSlots) throw fullError(maxSlots);
       entries[record.id] = record;
       writeMap(entries);
+      return { record, replaced: match !== null };
     },
     async deleteRecord(id) {
-      const entries = readMap();
-      if (!(id in entries)) return false;
+      const entries = writable();
+      if (!Object.prototype.hasOwnProperty.call(entries, id)) return false;
       delete entries[id];
       writeMap(entries);
       return true;
+    },
+    async unreadableData() {
+      const stored = readStored();
+      return stored.state === 'corrupt' ? stored.text : null;
     },
   };
 }
@@ -347,7 +472,8 @@ function resolveFallbackBackend(options?: ProjectLibraryOptions): LibraryBackend
 /**
  * Create a project library instance. Prefers IndexedDB when available; falls
  * back gracefully to localStorage (or in-memory storage when storage is blocked)
- * if IndexedDB is absent or refuses to open.
+ * if IndexedDB is absent or refuses to open. A save that lands in memory is
+ * reported as `temporary` so the caller never presents it as saved.
  */
 export function createProjectLibrary(options?: ProjectLibraryOptions): ProjectLibrary {
   const dbName = options?.dbName ?? PROJECT_LIBRARY_DB_NAME;
@@ -365,8 +491,34 @@ export function createProjectLibrary(options?: ProjectLibraryOptions): ProjectLi
   let useFallback = idbFactory === null;
   const primary = idbFactory ? createIndexedDbLibraryBackend(idbFactory, dbName) : null;
 
-  async function withBackend<T>(run: (backend: LibraryBackend) => Promise<T>, allowFallbackOnOpenFailure = true): Promise<T> {
-    if (useFallback || primary === null) return run(fallback);
+  // Do not queue a contending writer behind another tab. Chromium may
+  // still have that tab's previous localStorage snapshot cached on handoff.
+  function runFallback<T>(run: (backend: LibraryBackend) => Promise<T>, writing: boolean): Promise<T> {
+    const locks = globalThis.navigator?.locks;
+    if (!writing || !locks || fallback.persistence === 'memory') return run(fallback);
+    const key = 'astraea-library:' + (options?.storageKey ?? PROJECT_LIBRARY_FALLBACK_KEY);
+    const previous = localWriters.get(key) ?? Promise.resolve();
+    const write = previous.then(() => locks.request(key, { ifAvailable: true }, async lock => {
+      if (!lock) {
+        const busy = new Error('The browser library is busy in another tab. Reopen the library and try again.');
+        busy.name = 'LibraryBusyError';
+        throw busy;
+      }
+      const result = await run(fallback);
+      // Let the browser publish the storage change before releasing the lock.
+      await new Promise(resolve => setTimeout(resolve, 0));
+      return result;
+    }));
+    // A failed save must not prevent the next caller from taking the lock.
+    const settled = write.then(() => {}, () => {});
+    localWriters.set(key, settled);
+    return write.finally(() => {
+      if (localWriters.get(key) === settled) localWriters.delete(key);
+    });
+  }
+
+  async function withBackend<T>(run: (backend: LibraryBackend) => Promise<T>, allowFallbackOnOpenFailure = true, writing = false): Promise<T> {
+    if (useFallback || primary === null) return runFallback(run, writing);
     try {
       return await run(primary);
     } catch (err) {
@@ -375,7 +527,7 @@ export function createProjectLibrary(options?: ProjectLibraryOptions): ProjectLi
       const msg = err instanceof Error ? err.message : '';
       if (allowFallbackOnOpenFailure && /IndexedDB (unavailable|open failed|open was blocked)/.test(msg)) {
         useFallback = true;
-        return run(fallback);
+        return runFallback(run, writing);
       }
       throw err;
     }
@@ -387,31 +539,42 @@ export function createProjectLibrary(options?: ProjectLibraryOptions): ProjectLi
       return sortSummaries(records);
     },
 
-    async saveProjectSlot(rawName: string, project: ProjectEnvelope) {
+    async saveProjectSlot(rawName: string, project: ProjectEnvelope, saveOptions?: SaveProjectSlotOptions) {
       const name = normalizeSlotName(rawName);
+      const nameKey = librarySlotNameKey(name);
       const projectJson = writeProject(project);
       const sizeBytes = utf8Bytes(projectJson);
       if (sizeBytes > MAX_LIBRARY_SLOT_BYTES) {
         const mb = (sizeBytes / (1024 * 1024)).toFixed(1);
         throw new Error(`Project is ${mb} MiB, which exceeds the 16 MiB browser library slot limit.`);
       }
-      const existing = await withBackend((b) => b.listRecords());
-      const lowered = name.toLowerCase();
-      const match = existing.find((entry) => entry.name.toLowerCase() === lowered);
-      const now = new Date().toISOString();
-      const record: LibrarySlotRecord = {
-        version: 1,
-        id: match ? match.id : makeSlotId(name),
-        name,
-        vehicleName: project.vehicle.name || name,
-        savedAt: match ? match.savedAt : now,
-        updatedAt: now,
-        sizeBytes,
-        componentCount: project.vehicle.components.length,
-        projectJson,
+      const expectation = saveOptions && 'expect' in saveOptions ? saveOptions.expect : undefined;
+      const build: RecordBuilder = (match) => {
+        if (expectation !== undefined && match !== null
+          && (expectation === null || expectation.id !== match.id || expectation.updatedAt !== match.updatedAt)) {
+          throw new LibraryNameConflictError(toSummary(match));
+        }
+        let now = new Date().toISOString();
+        // updatedAt doubles as the slot's revision token: never reuse one.
+        if (match && now <= match.updatedAt) now = new Date(Date.parse(match.updatedAt) + 1).toISOString();
+        return {
+          version: 1,
+          id: match ? match.id : makeSlotId(name),
+          name,
+          vehicleName: project.vehicle.name || name,
+          savedAt: match ? match.savedAt : now,
+          updatedAt: now,
+          sizeBytes,
+          componentCount: project.vehicle.components.length,
+          projectJson,
+        };
       };
-      await withBackend((b) => b.putRecord(record, MAX_LIBRARY_SLOTS));
-      return toSummary(record);
+      let persistence: LibraryPersistence = fallback.persistence;
+      const { record, replaced } = await withBackend((b) => {
+        persistence = b.persistence;
+        return b.upsertByName(nameKey, build, MAX_LIBRARY_SLOTS);
+      }, true, true);
+      return { ...toSummary(record), replaced, persistence, temporary: persistence === 'memory' };
     },
 
     async loadProjectSlot(id: string) {
@@ -426,7 +589,18 @@ export function createProjectLibrary(options?: ProjectLibraryOptions): ProjectLi
 
     async deleteProjectSlot(id: string) {
       if (!id || typeof id !== 'string') return false;
-      return withBackend((b) => b.deleteRecord(id));
+      return withBackend((b) => b.deleteRecord(id), true, true);
+    },
+
+    async persistence() {
+      return withBackend(async (b) => {
+        await b.ready();
+        return b.persistence;
+      });
+    },
+
+    async readUnreadableLibraryData() {
+      return withBackend((b) => b.unreadableData());
     },
   };
 }
@@ -437,9 +611,12 @@ function getDefaultLibrary(): ProjectLibrary {
   return (defaultLibrary ??= createProjectLibrary());
 }
 
-/** Drop the cached default library instance (for tests). */
-export function resetProjectLibrary(): void {
-  defaultLibrary = null;
+/**
+ * Drop the cached default library instance (for tests). With options, the
+ * next default library is created from them (e.g. to simulate blocked storage).
+ */
+export function resetProjectLibrary(options?: ProjectLibraryOptions): void {
+  defaultLibrary = options ? createProjectLibrary(options) : null;
 }
 
 /** List all named projects saved in this browser, newest first. */
@@ -447,9 +624,12 @@ export async function listSavedProjects(): Promise<SavedProjectSummary[]> {
   return getDefaultLibrary().listSavedProjects();
 }
 
-/** Save (or update by matching name) a named project snapshot in this browser. */
-export async function saveProjectSlot(name: string, project: ProjectEnvelope): Promise<SavedProjectSummary> {
-  const saved = await getDefaultLibrary().saveProjectSlot(name, project);
+/**
+ * Save (or update by matching normalized name) a named project snapshot in
+ * this browser. Check `temporary` before presenting the result as saved.
+ */
+export async function saveProjectSlot(name: string, project: ProjectEnvelope, options?: SaveProjectSlotOptions): Promise<SavedProjectResult> {
+  const saved = await getDefaultLibrary().saveProjectSlot(name, project, options);
   useProjectLibraryVersion.getState().bump();
   return saved;
 }
@@ -464,4 +644,14 @@ export async function deleteProjectSlot(id: string): Promise<boolean> {
   const deleted = await getDefaultLibrary().deleteProjectSlot(id);
   if (deleted) useProjectLibraryVersion.getState().bump();
   return deleted;
+}
+
+/** Where the default library currently saves (memory means nothing survives the tab). */
+export async function projectLibraryPersistence(): Promise<LibraryPersistence> {
+  return getDefaultLibrary().persistence();
+}
+
+/** Exact unreadable bytes of the default library's fallback store, if any. */
+export async function readUnreadableLibraryData(): Promise<string | null> {
+  return getDefaultLibrary().readUnreadableLibraryData();
 }

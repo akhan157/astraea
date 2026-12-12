@@ -357,14 +357,17 @@ export function useFreshness(stage: StageRef): { state: Freshness; reasons: Chan
   const candidateSelected = useProjectStore((s) => isCandidateFlightModel(resolveFlightModel(s.project.flightModel)));
   return useMemo(() => {
     if (LIVE_STAGES.includes(stage)) return { state: 'live', reasons: [] };
-    if (running) return { state: 'running', reasons: [] };
-    if (failed) return { state: 'failed', reasons: [] };
+    // Changes are computed before the lifecycle state, so a run in flight (or
+    // a failed rerun) still reports that the committed result is from earlier
+    // inputs; consumers must not treat "running" as "current".
+    const reasons: Change[] = committedRecord === null
+      ? []
+      : candidateSelected
+        ? (candidateInvocationMatches(committedRecord) ? [] : [{ id: 'candidate-inputs', field: 'selection', label: 'Candidate selection or inputs changed', from: null, to: null, input: 'launch' }])
+        : staleReasons(stage, changes);
+    if (running) return { state: 'running', reasons };
+    if (failed) return { state: 'failed', reasons };
     if (committedRecord === null) return { state: 'not-run', reasons: [] };
-    if (candidateSelected) {
-      const current = candidateInvocationMatches(committedRecord);
-      return { state: current ? 'current' : 'stale', reasons: current ? [] : [{ id: 'candidate-inputs', field: 'selection', label: 'Candidate selection or inputs changed', from: null, to: null, input: 'launch' }] };
-    }
-    const reasons = staleReasons(stage, changes);
     return { state: reasons.length > 0 ? 'stale' : 'current', reasons };
   }, [stage, changes, running, failed, committedRecord, candidateSelected, environmentProfile]);
 }

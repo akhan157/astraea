@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+
+// Isolated context so the returning-user preference in browser-smoke cannot hide the welcome.
+export async function firstVisitJourney(browser, origin) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    // Exercise the browser download fallback without opening a native OS file picker.
+    await page.addInitScript(() => Object.defineProperty(window, "showSaveFilePicker", { value: undefined }));
+    await page.goto(new URL('app/', origin).href);
+    const button = name => page.getByRole('button', { name });
+    const start = button(/^Try a guided example$/);
+    await start.waitFor();
+    const rect = await start.boundingBox();
+    assert.ok(rect && rect.y >= 0 && rect.y + rect.height <= 800, 'Starter action visible without scrolling');
+    await button(/^Essentials$/).click();
+    await start.click();
+    await button(/^Minimize$/).click();
+    await button(/^More tools$/).click();
+    await button(/^Compare revision$/).waitFor();
+    await button(/^Fewer tools$/).click();
+    await button(/^Show guide/).click();
+    const guide = page.getByRole('dialog', { name: 'Guided tour' });
+    const next = () => guide.getByRole('button', { name: 'Next', exact: true }).click();
+    await next();
+    const field = page.locator('[data-inspector-panel] input[inputmode=decimal]:visible:not([disabled])').first();
+    const before = await field.inputValue();
+    assert.ok(Number.isFinite(Number(before)) && before.length);
+    await field.fill(String(Number(before) + 1));
+    await field.press('Enter');
+    await guide.getByRole('button', { name: /Try Undo/ }).click();
+    assert.equal(await field.inputValue(), before);
+    await next();
+    await guide.getByRole('button', { name: 'Run simulation' }).click();
+    await guide.getByText(/Current — matches your design/).waitFor();
+    await next();
+    await guide.getByText(/Current liftoff stability/).waitFor();
+    await next();
+    await guide.getByRole('button', { name: /^Inspect / }).click();
+    await next();
+    await page.getByLabel('Copy name').fill('Practice copy');
+    await button(/Save copy to browser/).click();
+    await button(/Reopen saved copy/).click();
+    await page.getByText(/Reopened “Practice copy”/).first().waitFor();
+    await button(/^Done$/).click();
+    await page.getByText(/^Revisions/).first().click();
+    await page.getByLabel('Revision checkpoint label').fill('First checkpoint');
+    await button(/^Save revision$/).click();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      button(/^Download history$/).click(),
+    ]);
+    const stream = await download.createReadStream();
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    const bundle = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    assert.equal(bundle.ledger.revisions.at(-1).label, 'First checkpoint');
+    await page.reload();
+    await page.getByRole('banner').waitFor();
+    assert.equal(await start.count(), 0);
+    assert.deepEqual(errors, []);
+    console.log('First visit passed with guided save, reopen and reload');
+  } finally {
+    await page.close();
+  }
+}

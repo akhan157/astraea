@@ -148,6 +148,8 @@ function useExportCheck(runKey: string | null) {
   const candidate = s.committed?.candidate;
   const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
   const fresh = useFreshness('flight');
+  // The same qualified, combined checks as the Verify verdict and the report.
+  const verification = useVerificationData();
   if (candidateSelected || candidate !== undefined) {
     const checks: Check[] = [
       { label: 'Design revision', state: 'ok', detail: `r${s.rev}${candidate ? ' · candidate result recorded' : ' · no candidate run yet'}` },
@@ -186,7 +188,8 @@ function useExportCheck(runKey: string | null) {
   const current = run !== undefined && runKey !== null && run.inputKey === runKey;
   const results: Result[] = run ? Object.values(run.summary).filter((v): v is Result => typeof v === 'object') : [];
   const ex = results.filter((r) => r.confidence === 'extrapolated').length, un = results.filter((r) => r.confidence === 'unknown').length;
-  const fails = gates.filter((g) => g.status === 'fail'), unknowns = gates.filter((g) => g.status === 'unknown'), invalid = gates.filter((g) => g.status === 'invalid'), cautions = gates.filter((g) => g.status === 'caution');
+  const entries = verification.entries;
+  const fails = entries.filter((e) => e.status === 'fail' || e.status === 'invalid'), unknowns = entries.filter((e) => e.status === 'unknown'), pending = entries.filter((e) => e.status === 'needs-run'), cautions = entries.filter((e) => e.status === 'caution');
   const checks: Check[] = [
     { label: 'Design revision', state: 'ok', detail: `Saved revision ${s.rev}${run ? ` · last run ${runName(run)} flew revision ${run.rev}` : ''}` },
     {
@@ -195,7 +198,7 @@ function useExportCheck(runKey: string | null) {
       detail: !run ? 'No run yet.' : current ? 'Current.' : `${qualification.label}${changes.length > 0 ? ` (${changes.length} change${changes.length > 1 ? 's' : ''} since ${runName(run)})` : ''} Re-run with ${shortcutLabel('run')}.`,
     },
     { label: 'Flight qualification', state: qualification.isPass ? 'ok' : qualification.status === 'fail' || qualification.status === 'invalid' || qualification.status === 'offline' ? 'bad' : 'warn', detail: qualification.label },
-    { label: 'Verify checks', state: !gates.length ? 'warn' : fails.length ? 'bad' : unknowns.length || invalid.length || cautions.length ? 'warn' : 'ok', detail: !gates.length ? 'No checks evaluated.' : fails.length ? `${fails.length} failed: ${fails.map((g) => g.label).join(', ')}` : invalid.length ? `${invalid.length} not judged: the run is invalid` : unknowns.length ? `${unknowns.length} unknown: ${unknowns.map((g) => g.label).join(', ')}` : cautions.length ? `None failed; ${cautions.length} caution: ${cautions.map((g) => g.label).join(', ')}` : `All ${gates.length} passed.` },
+    { label: 'Verify checks', state: !entries.length ? 'warn' : fails.length ? 'bad' : unknowns.length || pending.length || cautions.length ? 'warn' : 'ok', detail: !entries.length ? 'No checks evaluated.' : fails.length ? `${fails.length} failed: ${fails.map((e) => e.label).join(', ')}` : pending.length ? `${pending.length} need a current run: ${pending.map((e) => e.label).join(', ')}` : unknowns.length ? `${unknowns.length} unknown: ${unknowns.map((e) => e.label).join(', ')}` : cautions.length ? `None failed; ${cautions.length} caution: ${cautions.map((e) => e.label).join(', ')}` : `All ${entries.length} passed.` },
     { label: 'Confidence', state: !run || un || ex ? 'warn' : 'ok', detail: !run ? 'No flight results to qualify.' : ex || un ? `${ex} extrapolated, ${un} unknown flight results.` : `All results modeled or better${run.dragCalibration ? `; drag calibrated (${describeDragCalibration(run.dragCalibration)}), not a validation of the model` : ''}.` }
   ];
   const trace = (fmt: Format | null) => ({
@@ -221,6 +224,14 @@ function useExportCheck(runKey: string | null) {
     gates: gates.map((g) => ({ id: g.id, status: g.status, value: Number.isFinite(g.value.value) ? g.value.value : null,
       unit: g.value.unit, confidence: g.value.confidence, reason: g.reason,
       ...(g.value.reason === undefined ? {} : { valueReason: g.value.reason }), threshold: g.threshold })),
+    verification: {
+      ruleset: verification.ruleset.id,
+      verdict: verification.verdict.title,
+      counts: verification.counts,
+      entries: verification.entries,
+      rulesetChecks: verification.qualifiedChecks.map((c) => ({ id: c.id, status: c.status, rawStatus: c.rawStatus, value: c.value, threshold: c.threshold, ...(c.qualifier ? { qualifier: c.qualifier } : {}) })),
+      runIncluded: verification.run !== undefined,
+    },
     confidence: { extrapolated: ex, unknown: un, note: 'Levels are derived from the resolved aero model, the run validity/envelope flags, mass overrides and the shear-modulus source (see the Console adapter).' },
     checks: checks.map((c) => ({ check: c.label, state: c.state, detail: c.detail }))
   });
@@ -394,7 +405,7 @@ export function BuildStage() {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 text-[14px] font-medium">
                     <span>PDR / FRR Verification Package</span>
-                    <RulesetSummaryPill ruleset={verification.ruleset} checks={verification.checks} />
+                    <RulesetSummaryPill ruleset={verification.ruleset} checks={verification.qualifiedChecks} />
                     <a
                       href="#pre-export-check"
                       className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors hover:opacity-90"

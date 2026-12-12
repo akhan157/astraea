@@ -14,13 +14,15 @@ import React from 'react';
 import Workstation from './console/Workstation';
 import { BrowserPreviewBanner, ImportReportBanner } from './console/shell/ProjectChrome';
 import { UpdateBanner } from './desktop/UpdateBanner';
-import { useRecoveryNote } from './state/workingSession';
+import { discardPreservedWorkingSession, downloadPreservedWorkingSession, restorePreservedWorkingSession, useRecoveryNote } from './state/workingSession';
 import { C } from './console/kit/theme';
 
 export function WorkingSessionNote() {
-  const { message, tone, dismiss } = useRecoveryNote();
+  const { message, tone, dismiss, preserved } = useRecoveryNote();
   if (!message) return null;
   const isError = tone === 'error';
+  const action = 'shrink-0 rounded px-2 py-0.5 text-[11px] hover:bg-[var(--c-hover)]';
+  const actionStyle = { border: `1px solid ${C.lineStrong}`, color: C.fg };
   return (
     <div
       role={isError ? 'alert' : 'status'}
@@ -31,6 +33,21 @@ export function WorkingSessionNote() {
         : { color: C.muted, background: C.panel, borderBottom: `1px solid ${C.line}` }}
     >
       <span className="flex-1">{message}</span>
+      {preserved !== null && (
+        <span className="flex shrink-0 gap-1.5" data-recovery-preserved={preserved.durable ? 'stored' : 'memory'}>
+          {preserved.restorable && (
+            <button type="button" className={action} style={actionStyle} onClick={() => void restorePreservedWorkingSession()}>
+              Restore earlier work
+            </button>
+          )}
+          <button type="button" className={action} style={actionStyle} onClick={() => void downloadPreservedWorkingSession()}>
+            Download copy
+          </button>
+          <button type="button" className={action} style={actionStyle} onClick={() => void discardPreservedWorkingSession()}>
+            Discard copy
+          </button>
+        </span>
+      )}
       <button
         type="button"
         onClick={dismiss}

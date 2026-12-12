@@ -1,17 +1,22 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Tooltip } from 'radix-ui';
-import { X } from 'lucide-react';
+import { X, Download, BookOpen, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { committedRun, consoleSessionState, STAGES, useConsoleJobs, useWS } from './store';
-import { useMediaQuery } from './hooks';
+import { useChanges, useLiftoffStability, useMediaQuery } from './hooks';
+import { useVerificationVerdict } from './stages/VerificationSummary';
 import { C } from './kit/theme';
+import { show } from './kit/units';
 import { TopBar, StageRail, PartsTree, StatusBar, Palette, Shortcuts } from './shell/Shell';
 import { PartInspector } from './shell/Inspector';
 import { Toasts } from './shell/Toasts';
 import { StartChooser, openStartChooser } from './shell/StartChooser';
 import { useRecoveryNote } from '../state/workingSession';
+import { saveProjectToFile } from '../state/projectIo';
 import { DesignStage } from './stages/Airframe';
 import { VerifyStage, VerifyInspector } from './stages/Verify';
-import { hasToured, Onboarding } from './shell/Onboarding';
+import { Onboarding } from './shell/Onboarding';
+import { HelpCenter } from './shell/HelpCenter';
+import { openHelpCenter, shouldShowWelcomeOnStart, useOnboardingStore } from './shell/onboardingState';
 import { AeroModelProvenanceDialog } from './evidence/AeroModelProvenance';
 import { DropOverlay, useProjectDrop } from './shell/ProjectChrome';
 
@@ -336,9 +341,9 @@ export default function Workstation() {
   }, [inspectorEmpty, compact, s.selectedId, s.stage]);
 
   useEffect(() => {
-    // A first visit opens the start screen (Blank / Example / Import / Resume),
-    // not a step-by-step tour; the tour stays available from the palette.
-    if (!hasToured()) openStartChooser();
+    // A first visit opens the start screen (Guided example / Blank / Example / Import / Resume),
+    // not a step-by-step tour; the guided example stays available from Help and the palette.
+    if (shouldShowWelcomeOnStart()) openStartChooser();
     const sc = () => setShortcuts(true);
     addEventListener('ws:shortcuts', sc);
     return () => removeEventListener('ws:shortcuts', sc);
@@ -416,13 +421,128 @@ export default function Workstation() {
     design: <PartInspector />, aero: <PartInspector />, flight: <FlightInspector />, verify: <VerifyInspector />, build: <BuildInspector />,
   };
 
+  const liftoff = useLiftoffStability();
+  const changes = useChanges();
+  const { entries: gates, verdict } = useVerificationVerdict();
+  const storagePersistent = useOnboardingStore((st) => st.storagePersistent);
+
   if (phone && !smallDismissed) {
+    const run = s.committed?.run;
+    const failedGates = gates.filter((g) => g.status === 'fail' || g.status === 'invalid');
+    const unknownGates = gates.filter((g) => g.status === 'unknown' || g.status === 'needs-run');
+    const cautionGates = gates.filter((g) => g.status === 'caution');
+    const attentionGates = [...failedGates, ...unknownGates, ...cautionGates].slice(0, 4);
+    const apogeeText = run && Number.isFinite(run.summary.apogee.value)
+      ? (() => { const f = show(run.summary.apogee.value, 'dist', s.units); return `${f.text} ${f.unit}`; })()
+      : 'Not run yet';
+    const stabilityText = liftoff && Number.isFinite(liftoff.margin.value)
+      ? `${liftoff.margin.value.toFixed(2)} cal`
+      : 'Unavailable';
+    const verdictLabel = verdict.title;
+    const verdictColor = failedGates.length > 0 ? C.bad : unknownGates.length > 0 || cautionGates.length > 0 ? C.changed : C.ok;
+
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-6" style={{ background: C.bg, color: C.fg }}>
-        <div role="dialog" aria-modal="true" aria-labelledby="desktop-window-notice" className="w-full max-w-sm rounded-lg p-6 text-center shadow-2xl" style={{ background: C.panel, border: `1px solid ${C.lineStrong}` }}>
-          <h1 id="desktop-window-notice" className="text-[15px] font-medium">Astraea is designed for a desktop-size window</h1>
-          <p className="mt-2 text-[12.5px] leading-relaxed" style={{ color: C.muted }}>The workstation needs room for the parts tree, the stage workspace and the inspector. Widen the window for the intended layout.</p>
-          <button autoFocus onClick={() => setSmallDismissed(true)} className="mt-4 rounded-md px-3 py-1.5 text-[12.5px] font-medium" style={{ background: C.accent, color: C.accentFg }}>Continue anyway</button>
+      <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4" style={{ background: C.bg, color: C.fg }}>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="desktop-window-notice"
+          className="w-full max-w-sm rounded-xl p-5 shadow-2xl"
+          style={{ background: C.panel, border: `1px solid ${C.lineStrong}` }}
+        >
+          <h1 id="desktop-window-notice" className="text-[15px] font-semibold">Astraea is designed for a desktop-size window</h1>
+          <p className="mt-1.5 text-[12px] leading-relaxed" style={{ color: C.muted }}>
+            The workstation needs room for the parts tree, stage workspace, and inspector. Here is a compact read-only summary of your open rocket:
+          </p>
+
+          {/* Compact read-only summary: verdict, key metrics, and failed/unresolved checks */}
+          <div className="mt-3.5 space-y-2.5 rounded-lg p-3 text-left text-[12px]" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate font-medium" style={{ color: C.fg }}>{s.design.vehicle.name}</span>
+              <span
+                className="shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium"
+                style={{
+                  color: changes.length > 0 ? C.changed : run ? C.ok : C.muted,
+                  border: `1px solid ${changes.length > 0 ? `color-mix(in srgb, ${C.changed} 45%, transparent)` : C.line}`,
+                }}
+              >
+                {s.running ? 'Updating…' : changes.length > 0 ? 'Outdated' : run ? 'Current' : 'Not run'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 text-[11.5px]">
+              <div>
+                <span className="block text-[10.5px]" style={{ color: C.dim }}>Stability</span>
+                <span className="font-geist-mono font-medium" style={{ color: C.fg }}>{stabilityText}</span>
+              </div>
+              <div>
+                <span className="block text-[10.5px]" style={{ color: C.dim }}>Apogee</span>
+                <span className="font-geist-mono font-medium" style={{ color: C.fg }}>{apogeeText}</span>
+              </div>
+            </div>
+
+            <div className="pt-2" style={{ borderTop: `1px solid ${C.line}` }}>
+              <div className="flex items-center gap-1.5 text-[11.5px] font-medium" style={{ color: verdictColor }}>
+                {failedGates.length > 0 || unknownGates.length > 0 ? (
+                  <AlertTriangle size={12} aria-hidden="true" />
+                ) : (
+                  <CheckCircle2 size={12} aria-hidden="true" />
+                )}
+                <span>Verify verdict: {verdictLabel}</span>
+              </div>
+              {attentionGates.length > 0 && (
+                <ul className="mt-1.5 space-y-1 text-[11px]" style={{ color: C.muted }}>
+                  {attentionGates.map((g) => (
+                    <li key={g.key} className="flex items-center justify-between gap-2">
+                      <span className="truncate">{g.label}</span>
+                      <span
+                        className="shrink-0 uppercase font-geist-mono text-[10px]"
+                        style={{ color: g.status === 'fail' || g.status === 'invalid' ? C.bad : C.changed }}
+                      >
+                        {g.status}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {!storagePersistent && (
+              <p className="text-[11px]" style={{ color: C.changed }}>
+                Browser storage is temporary — download a copy before closing this tab.
+              </p>
+            )}
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <button
+              autoFocus
+              type="button"
+              onClick={() => setSmallDismissed(true)}
+              className="flex-1 rounded-md px-3 py-1.5 text-[12.5px] font-medium"
+              style={{ background: C.accent, color: C.accentFg }}
+            >
+              Continue anyway
+            </button>
+            <button
+              type="button"
+              onClick={() => void saveProjectToFile()}
+              className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] hover:bg-[var(--c-hover)]"
+              style={{ border: `1px solid ${C.line}`, color: C.fg }}
+            >
+              <Download size={12} aria-hidden="true" />
+              Save file
+            </button>
+            <button
+              type="button"
+              onClick={() => { setSmallDismissed(true); openHelpCenter(); }}
+              className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] hover:bg-[var(--c-hover)]"
+              style={{ border: `1px solid ${C.line}`, color: C.fg }}
+            >
+              <BookOpen size={12} aria-hidden="true" />
+              Help
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -476,6 +596,7 @@ export default function Workstation() {
         <StatusBar />
         <Palette open={palette} setOpen={setPalette} openShortcuts={() => setShortcuts(true)} />
         <Shortcuts open={shortcuts} setOpen={setShortcuts} />
+        <HelpCenter onOpenShortcuts={() => setShortcuts(true)} />
         <AeroModelProvenanceDialog />
         <Toasts />
         <StartChooser canResume={restoredWork} />

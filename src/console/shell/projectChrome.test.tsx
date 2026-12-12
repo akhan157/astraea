@@ -30,9 +30,9 @@ import { openStartChooser, useStartChooser } from './StartChooser';
 import { App } from '../../App';
 import { createProjectEnvelope, writeProject, PROJECT_SCHEMA_VERSION } from '../../formats/projectJson';
 import { PROJECT_STORAGE_KEY } from '../../formats/projectStorage';
-import { useProjectStore } from '../../state/project';
+import { exportableProject, useProjectStore } from '../../state/project';
 import { useProjectIo, resetProjectSlot } from '../../state/projectIo';
-import { resetProjectLibrary } from '../../state/projectLibrary';
+import { createProjectLibrary, PROJECT_LIBRARY_FALLBACK_KEY, resetProjectLibrary } from '../../state/projectLibrary';
 import { useSessionStore } from '../../state/session';
 import { useAnalysisStore } from '../../state/analysis';
 import { setTestEngine } from '../../engine';
@@ -441,5 +441,62 @@ describe('browser project library', () => {
     expect(startLib.textContent).toContain('Full-scale Rev B');
     fireEvent.click(within(startLib).getByRole('button', { name: /^Full-scale Rev B/ }));
     await waitFor(() => expect(useProjectStore.getState().project.vehicle.name).toBe('Full-scale 6in'));
+  });
+});
+
+/** Review v1.0.0 §2: temporary storage, unreadable library data, and same-name saves from two tabs. */
+describe('browser project library storage failures', () => {
+  const saveAs = async (name: string): Promise<void> => {
+    const nameInput = await screen.findByLabelText('Library project name') as HTMLInputElement;
+    fireEvent.change(nameInput, { target: { value: name } });
+    fireEvent.click(document.querySelector('[data-project="library-save"]') as HTMLElement);
+  };
+
+  it('keeps the project unsaved, labels the library temporary and offers a file copy when storage is blocked', async () => {
+    resetProjectLibrary({ indexedDB: null, storage: { getItem() { throw new Error('SecurityError'); }, setItem() { throw new Error('SecurityError'); } } });
+    render(<App />);
+    openMenu();
+    await waitFor(() => expect(document.querySelector('[data-library-temporary="true"]')).toBeTruthy());
+    expect(document.querySelector('[data-library-storage="temporary"]')?.textContent).toMatch(/until this tab closes/);
+    await saveAs('Rev A');
+    await waitFor(() => expect(statusText()).toMatch(/only in this tab’s memory/));
+    expect(statusKind()).toBe('info');
+    expect(statusText()).not.toMatch(/Saved “Rev A”/);
+    expect(useProjectStore.getState().file.kind).not.toBe('saved');
+    expect(screen.getByText(/In this browser:/).textContent).not.toMatch(/saved \(revision/);
+    expect(document.querySelector('[data-project="status-save-file"]')).toBeTruthy();
+  });
+
+  it('shows unreadable library data, refuses to save over it and offers it for download', async () => {
+    localStorage.setItem(PROJECT_LIBRARY_FALLBACK_KEY, '{ half-written library');
+    render(<App />);
+    openMenu();
+    await waitFor(() => expect(document.querySelector('[data-library-storage="unreadable"]')).toBeTruthy());
+    expect(document.querySelector('[data-project="library-download-unreadable"]')).toBeTruthy();
+    await saveAs('Different project');
+    await waitFor(() => expect(statusText()).toMatch(/storage is unreadable, so it was left untouched/));
+    expect(document.querySelector('[data-project="status-download-library"]')).toBeTruthy();
+    expect(localStorage.getItem(PROJECT_LIBRARY_FALLBACK_KEY)).toBe('{ half-written library');
+    expect(useProjectStore.getState().file.kind).not.toBe('saved');
+  });
+
+  it('surfaces a same-name save from another tab instead of overwriting it, then replaces on request', async () => {
+    render(<App />);
+    openMenu();
+    await screen.findByLabelText('Library project name');
+    // Another tab saves "Rev A" after this menu listed the (empty) library.
+    const otherTab = createProjectLibrary({ indexedDB: null, storage: localStorage });
+    const theirs = await otherTab.saveProjectSlot('Rev A', exportableProject());
+    await saveAs('rev a');
+    const dialog = await screen.findByRole('alertdialog', { name: 'Library name conflict' });
+    expect(statusText()).toMatch(/Nothing was overwritten/);
+    expect((await otherTab.listSavedProjects()).map((p) => p.updatedAt)).toEqual([theirs.updatedAt]);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /Replace “Rev A”/ }));
+    await waitFor(() => expect(statusText()).toMatch(/Replaced “rev a” in browser library/));
+    const listed = await otherTab.listSavedProjects();
+    expect(listed).toHaveLength(1);
+    expect(listed[0].id).toBe(theirs.id);
+    expect(screen.queryByRole('alertdialog', { name: 'Library name conflict' })).toBeNull();
   });
 });

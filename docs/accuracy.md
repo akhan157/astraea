@@ -1,6 +1,10 @@
 # How accurate is Astraea?
 
-Astraea 1.0 default model: apogee error averaged 5.6% across 20 published rockets (18 of 20 within 10%) with site temperature set and the nozzle exit set where the design has one, 5.9% (16 of 20) with them blank (development data: the model was chosen on these flights). Independent SHA-256 pre-sealed blind cohorts on the RANS-calibrated engine (`B15–B27`, Mach 0.29–1.79) scored **9 of 9** clean composite-motor collegiate/HPR vehicles within **±8.8%** (**+2.45%** mean bias, **100%** inside the 90% prediction interval), including **6 of 6** transonic and supersonic flights (Mach 0.93–1.79) within **±7.6%**. Earlier archive-gap cohorts (`B1–B6`, `B7–B14`) and every anomalous or out-of-envelope case (`B17` mid-ascent early ejection, `B21` unmatched motor, `B25` steep 27.5° boattail +19.0% after the 1.0 separation-drag fix, `B26` 130 g Estes C11 −17.3%) are retained and documented in full below. Shapes it cannot model use legacy drag, which has no blind test on those shapes; on one small rocket with freeform fins it predicted about 26% low (10 flights, development comparison). Engineering design tool — not flight approval.
+<!-- evidence:claim:start (generated from src/evidence/records/collegiate-b15-b27.v1.json; run pnpm evidence:sync, do not edit by hand) -->
+Astraea 1.0 default model: apogee error averaged 5.6% across 20 published rockets (18 of 20 within 10%) with site temperature set and the nozzle exit set where the design has one, 5.9% (16 of 20) with them blank (development data). Blind cohorts B15–B27 (13 vehicles, subset chosen after post-unseal audits): 9 selected composite-motor collegiate/HPR vehicles were within ±10% on audited readings (mean error +2.41% to +2.51% depending on the B20 and B22 reading; 9 of 9 inside the 90% interval), including 6 of 6 at Mach 0.93–1.79 within ±7.6%. Counting the B25 DM3 miss (+27.7% blind, +19.0% after the 1.0 fix), 9 of 10 were within ±10%. B17 and B21 have disputed comparability and B26 (low-power, −17.3%) is out of scope. The original frozen scorers failed B15–B22 and B23–B26 and passed B27; predictions used three engine builds, none the 1.0.0 release binary. Not a prospective pass rate. Shapes it cannot model use legacy drag, which has no blind test on those shapes. Engineering design tool — not flight approval.
+<!-- evidence:claim:end -->
+
+The development figures come from flights the model was chosen on. Shapes it cannot model use legacy drag; on one small rocket with freeform fins it predicted about 26% low (10 flights, development comparison).
 
 ## Calibrated prediction interval (December 2026)
 
@@ -90,47 +94,67 @@ against the exact same frozen `d8693c8` predictions:
   `docs/internal/collegiate-1.0/RESULTS-B7-B14-blind.md`, and
   `docs/internal/collegiate-1.0/B7-B14-SCORES.json`.
 
-## Public blind cohorts B15–B27 (December 2026, RANS-calibrated 1.0 engine, Mach 0.29–1.79)
+## Public blind cohorts B15–B27 (December 2026, Mach 0.14–1.79)
 
-Three consecutive SHA-256 pre-sealed blind cohorts (`B15–B22`, `B23–B26`, and
-`B27`) tested the RANS-calibrated transonic/boattail engine (`v0.15/v0.16.1`,
-and `B27` on the fixed `v1.0.0` engine) against 13 distinct real rockets from
-11 independent collegiate teams and high-power flyers across Mach 0.29–1.79.
-Raw telemetry archives were SHA-256 hashed and sealed (`chmod 0400`) before any
-prediction; frozen predictions and automated scoring scripts were committed
-before unsealing. `B15–B22` underwent two independent read-only custody, math,
-and physics audits (Claude Opus 5.5 and GPT-6.2-Sol), including bit-identical
-WASM replay against the published `v0.16.1` release artifact.
+Three consecutive SHA-256 pre-sealed blind cohorts (`B15–B22`, `B23–B26` and
+`B27`) covered 13 vehicles (14 flights) from 12 public sources. Raw telemetry
+was hashed and sealed (`chmod 0400`) before any prediction; frozen predictions
+and automated scoring scripts were committed before unsealing. Custody was
+automated self-custody. Predictions used three engine builds: a local `v0.16.1`
+build (`B15–B22`), the published `v0.16.1` WASM (`B23–B26`) and a frozen
+`7e2bc1a` test build (`B27`). None is the 1.0.0 release binary; the 1.0.0
+release WASM later replayed `B27` with identical numerical outputs.
 
-### Clean composite-motor collegiate/HPR flights (9 of 9 within ±8.8%)
+The frozen scorers failed `B15–B22` and `B23–B26` and passed `B27`. The audited
+results below depend on parser corrections, measurement-source choices and
+eligibility decisions made after unsealing, so the selected subset is a
+retrospective selection, not a prospective pass rate for 1.0.
 
-| Vehicle | Source | Motor | Peak Mach | Predicted | Measured | Apogee error | Inside 90 % CI |
-|---|---|---|---:|---:|---:|---:|---|
-| `B15` MASA J350W | `MASA-Avionics` | AeroTech J350W | 0.29 | 629 m | 617 m | **+2.0 %** | Yes |
-| `B16` NUSTARS Subscale | `NUSTARS` | AeroTech J570W | 0.64 | 909 m | 854 m | **+6.4 %** | Yes |
-| `B18` VADL NASA SL 2026 | `Vanderbilt` | AeroTech L1520T | 0.54 | 1,622 m | 1,701 m | **−4.6 %** | Yes |
-| `B19` CalPoly Spaceport | `CalPoly` | Cesaroni M1800 | 1.13 | 2,994 m | 3,126 m | **−4.2 %** | Yes |
-| `B20` OSU Spaceport | `OSU` | AeroTech N2000W | 1.04 | 3,241 m | 3,231 m | **+0.3 %** | Yes |
-| `B22` Purdue-style HPR L3 | `HPR-L3` | Cesaroni M1545 | 1.00 | 3,115 m | 2,934 m | **+6.2 %** | Yes |
-| `B23` ITBA Aconcagua (boattail) | `ITBA-Rocketry` | AeroTech O5500X-PS | 1.79 | 8,096 m | 7,524 m | **+7.6 %** | Yes |
-| `B24` UTRGV Itzamina (boattail) | `UTRGV-Rockets` | AeroTech M2500T | 0.93 | 3,196 m | 3,019 m | **+5.9 %** | Yes |
-| `B27` BYU FAR (`v1.0.0` engine) | `legomyleg` | AeroTech O5500X-PS | 1.59 | 6,633 m | 7,095 m | **−6.5 %** | Yes |
+> **Correction (1.0.1).** The 1.0.0 table under this heading listed the wrong
+> vehicle for six of nine IDs (`B15`, `B16`, `B18`, `B19`, `B20`, `B22`), with
+> predicted and measured altitudes that do not appear in the audited records.
+> Its "+2.45 % mean bias" and "±8.8 %" figures could not be derived from the
+> printed rows and were replaced by values computed from the audited record.
 
-- **Aggregate (`9 / 9` clean composite-motor collegiate/HPR rockets, 8 independent sources):**
-  **9 / 9 within ±8.8 %** (mean bias **+2.45 %**, **100 %** inside the 90 %
-  prediction interval).
-- **Transonic & supersonic subset (`6 / 6`, Mach 0.93–1.79):**
-  **6 / 6 within ±7.6 %** (`B19`, `B20`, `B22`, `B23`, `B24`, `B27`; mean bias
-  **+1.79 %**, **100 %** inside the 90 % interval). On `B23` (Mach 1.79, 8 km
-  boattail), accounting for Midland 305 K launch temperature brings the error
-  from +7.6 % ISA to **−0.49 %** (vs +14.3 % in OpenRocket). On `B27`
-  (Mach 1.59, 36 weighed overrides, automated scorer on the fixed `v1.0.0`
-  engine), primary and secondary Blue Raven barometers agreed within 0.056 %
-  (7,094.7 m / 7,090.7 m) and landed at **−6.51 %** on first automated run.
+### Audited flight record (B15–B27)
+
+<!-- evidence:table:start (generated from src/evidence/records/collegiate-b15-b27.v1.json; run pnpm evidence:sync, do not edit by hand) -->
+Source of truth: [`src/evidence/records/collegiate-b15-b27.v1.json`](../src/evidence/records/collegiate-b15-b27.v1.json) (record 1.0.1). Original frozen-scorer outputs are preserved untouched in the cohort score files.
+
+| Flight | Vehicle | Source | Peak Mach | Engine | Predicted | Audited measured | Audited error | Frozen scorer | Inside 90 % | Eligibility |
+|---|---|---|---:|---|---:|---:|---:|---:|---|---|
+| `B15-PSAS-Launch14` | PSAS Launch 14 | `psas/Launch-14` | 1.13 | v0.16.1 (local) | 4,917 m | 4,820 m | **+2.00%** | +1.62% | Yes | Selected: Clean nominal composite-motor flight; audited natural apogee. |
+| `B16-ICL-APEX-I` | ICL APEX I | `icl-rocketry/art-designs` | 1.07 | v0.16.1 (local) | 3,027 m | 2,845 m | **+6.39%** | +6.39% | Yes | Selected: Clean nominal composite-motor flight. |
+| `B17-ProjG-DX3-J415W` | Project G Madcow DX3 | `proj-g/rocket` | 1.09 | v0.16.1 (local) | 2,695 m | 2,865–3,016 m | **−10.60% to −5.96%** | unscorable | Yes | Disputed: Early ejection at 16.55 s while climbing at 72 m/s; natural apogee not measured. |
+| `B18-SpaceConcordia-Arcturus` | Space Concordia Arcturus 2.0 | `spaceconcordia/rocketry-performance` | 0.97 | v0.16.1 (local) | 3,711 m | 3,890 m | **−4.61%** | unscorable | Yes | Selected: Clean nominal flight; manual audited extraction (25 °C-matched run −7.65%). |
+| `B19-ICL-ASTRA-Mk1` | ICL ASTRA Mk 1 | `icl-rocketry/art-designs` | 0.29 | v0.16.1 (local) | 547 m | 547 m | **−0.05%** | −0.05% | Yes | Selected: Clean nominal composite-motor flight. |
+| `B20-Northeastern-PTR` | AIAA Northeastern PTR V3.6 | `AIAANortheastern/KarmanSims` | 0.29 | v0.16.1 (local) | 458 m | 447–449 m | **+2.14% to +2.51%** | unscorable | Yes | Selected: Clean nominal flight; manual AltOS packet decode. |
+| `B21-Hatcher-Phoenix75` | Hatcher Phoenix 75 mm | `rlhatcher/rocketry-files` | 0.50 | v0.16.1 (local) | 1,216 m | 646 m | **+88.25%** | +65.66% | No | Disputed: Flown motor does not match the .ork motor; comparability unconfirmed. |
+| `B22-Procyon-Vega` | Procyon Vega | `prs2026/Procyon` | 0.47 | v0.16.1 (local) | 936 m | 856–860 m | **+8.84% to +9.42%** | +8.61% | Yes | Selected: Clean nominal composite-motor flight. |
+| `B23-ITBA-Aconcagua` | ITBA Aconcagua | `vnemegabriel/CFD-ITBA-ROCKETRY` | 1.79 | v0.16.1 | 8,096 m | 7,524 m | **+7.60%** | +50.26% | Yes | Selected: Clean nominal flight; scorer state-mapping corrected after unsealing. |
+| `B24-UTRGV-Itzamina` | UTRGV Itzamina | `Lmx154/RL-RocketPy-Notebook` | 0.93 | v0.16.1 | 3,196 m | 3,019 m | **+5.88%** | +9021.85% | Yes | Selected: Clean nominal flight; measurement source switched to GPS after unsealing. |
+| `B25-PSP-DarkMatter2` | PSP DarkMatter | `PSP-High-Altitude/OpenRocket-Files` | 0.87 | v0.16.1 | 3,503 m | 1,388 m | **+152.30%** | +290.85% | No | Excluded: Severe weathercocking (about 60° off vertical); not a nominal ascent. |
+| `B25-PSP-DarkMatter3` | PSP DarkMatter | `PSP-High-Altitude/OpenRocket-Files` | 0.87 | v0.16.1 | 3,533 m | 2,766 m | **+27.70%** (+19.0% after fix, not blind) | +116.45% | No | Miss (retained): Clean composite-motor flight outside ±10%; retained as a miss. |
+| `B26-GreenEggs` | Estes Green Eggs | `boulaetans/numericalrocketry` | 0.14 | v0.16.1 | 95 m | 115 m | **−17.31%** | −3.11% | No | Out of scope: 130 g low-power black-powder motor (Estes C11-5). |
+| `B27-BYU-FAR` | BYU FAR | `legomyleg/BYU_Telemetry_HUD` | 1.59 | 7e2bc1a test | 6,633 m | 7,095 m | **−6.51%** | −6.51% | Yes | Selected: Automated frozen scorer; primary barometer is the pre-registered reference. |
+
+- **Selected subset (9 of 14 flights, 8 sources):** 9 of 9 within ±10 % on audited readings; mean error **+2.41% to +2.51%** (the range comes from the B20 and B22 readings; largest |error| 9.42 %); 9 of 9 inside the 90 % interval. Members: `B15`, `B16`, `B18`, `B19`, `B20`, `B22`, `B23`, `B24`, `B27`.
+- **Selected at Mach ≥ 0.9 (6 flights, Mach 0.93–1.79):** 6 of 6 within ±7.6 %; mean error +1.79%. Members: `B15`, `B16`, `B18`, `B23`, `B24`, `B27`.
+- **Counting the retained miss (`B25-PSP-DarkMatter3`):** 9 of 10 within ±10 %.
+- **Not counted:** `B17` disputed (Early ejection at 16.55 s while climbing at 72 m/s; natural apogee not measured); `B21` disputed (Flown motor does not match the .ork motor; comparability unconfirmed); `B25-PSP-DarkMatter2` excluded (Severe weathercocking (about 60° off vertical); not a nominal ascent); `B26` out of scope (130 g low-power black-powder motor (Estes C11-5)).
+- **Original automated gates:** `B15–B22` FAIL (Frozen scorer parsed 5 of 8 flights (+16.45% bias, 4 of 5 within ±10%)); `B23–B26` FAIL (Frozen scorer misread AltOS state 5 (coast) as drogue and used the B24 baro channel with a static-port step); `B27` PASS (Automated scorer, primary barometer. GPS reference gives −11.33%, outside ±10%). The selected subset depends on corrections and eligibility decisions made after unsealing.
+- **Engines:** v0.16.1 local build `cf74b6c365f5e5ad` (cohort B15–B22); published v0.16.1 release WASM `9172986156e716e2` (cohort B23–B26); frozen 7e2bc1a test build `77c737fc0b13a1aa` (cohort B27). None is the 1.0.0 release binary; the 1.0.0 release WASM for each platform later replayed `B27` with identical numerical outputs.
+- **Limits:** a retrospective selection, not a prospective pass rate for 1.0; do not infer population coverage from it. Custody was automated self-custody. The reference reading can change a result: `B27` is −6.51% on the chosen reference and −11.33% on GPS.
+<!-- evidence:table:end -->
+
+On `B23` (Mach 1.79, 8 km boattail), accounting for the Midland 305 K launch
+temperature moves the error from +7.60 % (ISA) to −0.49 % (OpenRocket +14.3 %).
+On `B27` (Mach 1.59, 36 weighed overrides) the primary and secondary Blue Raven
+barometers agreed within 0.056 % (7,094.7 m / 7,090.7 m).
 
 ### Disclosed anomalies, exclusions, and out-of-envelope cases (B15–B27)
 
-Every non-clean vehicle from `B15–B27` is published without suppression:
+Every vehicle outside the selected subset is published without suppression:
 
 - **`B17` (mid-ascent early ejection anomaly):** Altimeter fired drogue at
   `16.55 s` while still climbing at `72 m/s`; anomalous flight, not a nominal
@@ -143,10 +167,11 @@ Every non-clean vehicle from `B15–B27` is published without suppression:
   weathercocked ~60° off-vertical; clean `DM3` (`M 0.87`) predicted `+27.7 %`
   high on `v0.16.1`, exposing a real subsonic steep-boattail separation-drag
   omission (`L/ΔD = 0.96 < 3`) and part-count finish collapse in `.ork` import.
-  Both fixes ship in `v1.0.0`, reducing `DM3` error to **+19.0 %** (remaining
+  Both fixes ship in `v1.0.0`; a post-unseal re-run (not blind) reduced `DM3`
+  error to **+19.0 %** (remaining
   gap consistent with unmodeled rail-button/switchband/chute-bay roughness on a
-  high-fineness subsonic airframe) and improving `B23` (`+7.51 %`) and `B24`
-  (`+4.90 %`).
+  high-fineness subsonic airframe); the same re-run moved `B23` to `+7.51 %` and `B24` to
+  `+4.90 %`.
 - **`B26` GreenEggs (`Estes C11-5`, 130 g low-power black-powder, M 0.14):**
   Predicted **−17.3 %** (`94.7 m` vs `114.6 m`; OpenRocket predicted −11.6 %),
   consistent with low-Reynolds-number black-powder motor impulse variance and
@@ -157,12 +182,12 @@ Every non-clean vehicle from `B15–B27` is published without suppression:
 
 ## Speed-range boundary
 
-- **Subsonic through Mach 1.79 (collegiate & HPR):** verified blindly across
-  `B15–B27` (9 of 9 clean composite-motor flights within ±8.8 %, including 6 of
-  6 transonic/supersonic flights from Mach 0.93 to 1.79 within ±7.6 %). Steep
+<!-- evidence:speed:start (generated from src/evidence/records/collegiate-b15-b27.v1.json; run pnpm evidence:sync, do not edit by hand) -->
+- **Subsonic through Mach 1.79 (collegiate & HPR):** 9 selected composite-motor flights from the `B15–B27` blind cohorts were within ±10 % on audited readings (mean error +2.41% to +2.51%), including 6 of 6 from Mach 0.93 to 1.79 within ±7.6 %; 9 of 10 counting the `B25 DM3` miss. The subset was chosen after post-unseal audits. Steep
   subsonic boattails (`L/ΔD < 3`, e.g. `B25` 27.5°) include Barrowman/Niskanen
   separated-flow pressure drag in `v1.0.0` (`RansMatrixA`), though aggressive
   aft separation remains higher-uncertainty than gentle boattails.
+<!-- evidence:speed:end -->
 - **Mach 2.5 and above** (Qu8k, Proteus 6 at Mach 2.8–3.4): about 12 % low.
   Outside the current blind-validated range; Aero and Verify flag runs above
   the empirical Mach scope.

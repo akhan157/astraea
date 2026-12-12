@@ -1,0 +1,227 @@
+/**
+ * Searchable plain-language glossary and learning center corpus.
+ *
+ * Combines the validated reference-frame & units explainers from
+ * `src/onboarding/explainers.ts` with plain-language workflow and rocketry
+ * terms needed by first-time and returning users.
+ */
+import { EXPLAINER_TOPICS, type ExplainerSection, type ExplainerTopic } from '../../onboarding/explainers';
+import type { StageId } from '../store';
+
+export type HelpCategory = 'glossary' | 'concepts' | 'workflow';
+
+export interface HelpEntry {
+  id: string;
+  category: HelpCategory;
+  title: string;
+  /** Short plain-language definition (1-2 sentences) used in inline coach tooltips and search cards. */
+  summary: string;
+  /** Deeper structured sections shown when expanded in the Learning Center. */
+  sections: readonly ExplainerSection[];
+  keywords: readonly string[];
+  /** Optional workspace stage the user can jump to from this help entry. */
+  stageLink?: { stage: StageId; label: string };
+}
+
+const sec = (heading: string, ...paragraphs: string[]): ExplainerSection => ({
+  heading,
+  paragraphs,
+});
+
+export const GLOSSARY_ENTRIES: readonly HelpEntry[] = [
+  {
+    id: 'six-dof',
+    category: 'glossary',
+    title: '6-DOF simulation',
+    summary: 'A flight simulation that tracks six degrees of freedom: 3D position (east, north, altitude) plus 3D rotation (pitch, yaw, roll) over time.',
+    sections: [
+      sec(
+        'What 6-DOF means in plain language',
+        'Instead of assuming a rocket flies straight up like a 1D calculator, a 6-DOF (six degrees of freedom) simulation solves how the rocket moves through space and rotates in wind, rail guidance, thrust, drag, and parachute descent.',
+        'Every apogee, rail-exit speed, landing point, and safety check in Astraea comes directly from this engine.'
+      ),
+    ],
+    keywords: ['6-dof', '6dof', 'six degrees of freedom', 'simulation', 'flight', 'trajectory', 'pitch', 'yaw', 'roll'],
+    stageLink: { stage: 'flight', label: 'Open Flight' },
+  },
+  {
+    id: 'result-freshness',
+    category: 'workflow',
+    title: 'Result freshness: Current, Updating, and Outdated',
+    summary: 'Green means flight results match your current rocket; blue means a run is in progress; amber means you edited the design after the last run.',
+    sections: [
+      sec(
+        'How to read the status pill',
+        'Design and Aero stability update live as you type. Full 6-DOF Flight, Verify, and Build results come from your last committed run.',
+        'When you edit a part, motor, or weather setting, the top status pill turns amber and tells you how many changes happened since the last run. Click the pill to see exactly which inputs changed and which results are affected, then press Run simulation to refresh.'
+      ),
+    ],
+    keywords: ['freshness', 'stale', 'outdated', 'current', 'updating', 'amber', 're-run', 'changed', 'status'],
+    stageLink: { stage: 'flight', label: 'Open Flight' },
+  },
+  {
+    id: 'check-statuses',
+    category: 'workflow',
+    title: 'Verify checks: Pass, Caution, Fail, and Unknown',
+    summary: 'Pass meets the criterion, Caution flags a borderline value, Fail violates a rule, and Unknown means a required input is missing or the run is outdated.',
+    sections: [
+      sec(
+        'Why Astraea reports Unknown instead of guessing',
+        'If a check lacks a required input (for example, a packed parachute length or a fresh flight run), Astraea marks it Unknown rather than assuming a pass.',
+        'Click any check in Verify to inspect its threshold, measured value, and what input or edit will resolve it.'
+      ),
+    ],
+    keywords: ['verify', 'check', 'verdict', 'pass', 'fail', 'caution', 'unknown', 'rule', 'gate', 'competition', 'irec', 'nasa'],
+    stageLink: { stage: 'verify', label: 'Open Verify' },
+  },
+  {
+    id: 'saving-and-storage',
+    category: 'workflow',
+    title: 'Saving, browser library, and temporary sessions',
+    summary: 'Browser library saves stay in this browser; project files (.astraea) can be backed up or shared; temporary sessions lose browser saves when closed.',
+    sections: [
+      sec(
+        'Where your work is stored',
+        'You can save named copies in your browser library so they appear on the Start screen and in the Project menu. Browser storage is convenient, but clearing browser data or using private browsing can erase it.',
+        'When browser storage is blocked or temporary, Astraea warns you and keeps your project marked unsaved. Use “Save a copy as a file…” to download a permanent .astraea file you can reopen on any device.'
+      ),
+    ],
+    keywords: ['save', 'reopen', 'library', 'browser', 'storage', 'temporary', 'private', 'download', 'file', 'backup', 'export'],
+  },
+  {
+    id: 'undo-and-safe-edits',
+    category: 'workflow',
+    title: 'Live edits, Undo, and replacing a design',
+    summary: 'Every part or mission edit applies immediately and is one Undo step. Replacing a design with an example or blank rocket asks first if you have unsaved edits.',
+    sections: [
+      sec(
+        'Experiment without fear',
+        'Editing a fin span, nose length, or wind speed updates the 3D view and liftoff stability right away. Press Undo in the top bar (or Ctrl/Cmd+Z) to step back at any time.',
+        'Opening an example or starting a blank rocket never silently overwrites unsaved work: Astraea asks first, and even after replacing, Undo brings your previous design back.'
+      ),
+    ],
+    keywords: ['undo', 'redo', 'edit', 'reversible', 'replace', 'unsaved', 'safe'],
+    stageLink: { stage: 'design', label: 'Open Design' },
+  },
+  {
+    id: 'apogee',
+    category: 'glossary',
+    title: 'Apogee',
+    summary: 'The highest altitude above ground level (AGL) reached by the rocket during flight, where vertical velocity momentarily reaches zero.',
+    sections: [
+      sec(
+        'Reading apogee in Astraea',
+        'Apogee is reported in meters or feet AGL depending on your unit toggle in the bottom bar. Every in-range flight run also shows a calibrated 90% prediction interval reflecting historical flight scatter.'
+      ),
+    ],
+    keywords: ['apogee', 'altitude', 'peak', 'height', 'agl', 'prediction interval'],
+    stageLink: { stage: 'flight', label: 'Open Flight' },
+  },
+  {
+    id: 'rail-exit-speed',
+    category: 'glossary',
+    title: 'Rail exit speed',
+    summary: 'How fast the rocket is moving when its launch guides leave the launch rail. Higher speed gives the fins more aerodynamic authority against crosswinds.',
+    sections: [
+      sec(
+        'Why rail exit speed matters',
+        'While on the rail, the rocket is guided mechanically. Once it clears the rail, its fins must keep it pointed into the relative wind. Typical high-power safety guidelines look for at least ~15 m/s (50 ft/s) off the rail.'
+      ),
+    ],
+    keywords: ['rail', 'rail exit', 'rod', 'launch', 'speed', 'velocity', 'windcocking'],
+    stageLink: { stage: 'verify', label: 'Open Verify' },
+  },
+  {
+    id: 'recovery-dual-deploy',
+    category: 'glossary',
+    title: 'Drogue and Main recovery',
+    summary: 'Dual-deployment uses a small drogue chute at apogee to descend quickly without drifting far, then opens a larger main chute at a lower altitude for a soft landing.',
+    sections: [
+      sec(
+        'Single vs dual deployment',
+        'Smaller rockets often deploy one main parachute at apogee. Higher-altitude rockets add a drogue chute at apogee and deploy the main chute around 150–300 m AGL to limit landing drift while keeping touchdown speed safe.'
+      ),
+    ],
+    keywords: ['recovery', 'parachute', 'chute', 'drogue', 'main', 'descent', 'landing', 'drift', 'dual deploy'],
+    stageLink: { stage: 'design', label: 'Open Design' },
+  },
+  {
+    id: 'monte-carlo',
+    category: 'glossary',
+    title: 'Monte Carlo dispersion',
+    summary: 'Re-flying the rocket many times with small random variations in wind, mass, drag, and thrust to map where it is likely to land.',
+    sections: [
+      sec(
+        'Understanding landing clouds',
+        'A single nominal flight gives one landing point. Monte Carlo runs (e.g., 100 flights) show the spread of plausible landing locations due to input dispersion so you can check recovery area and waiver bounds.'
+      ),
+    ],
+    keywords: ['monte carlo', 'dispersion', 'scatter', 'landing', 'wind', 'uncertainty', '100 flights'],
+    stageLink: { stage: 'flight', label: 'Open Flight' },
+  },
+  {
+    id: 'aero-coefficients',
+    category: 'glossary',
+    title: 'CD and CNα (drag and normal force slope)',
+    summary: 'CD measures axial air resistance (drag); CNα measures how strongly aerodynamic restoring force builds as the rocket tilts at an angle of attack.',
+    sections: [
+      sec(
+        'How Aero charts help your design',
+        'Lower CD generally yields higher apogee. Higher CNα at the fins pulls the Center of Pressure (CP) aft, increasing static stability margin. Watch how CD spikes near Mach 1 (transonic drag rise) and how CP shifts with speed.'
+      ),
+    ],
+    keywords: ['cd', 'cna', 'cnα', 'drag', 'normal force', 'mach', 'transonic', 'aero', 'aerodynamics'],
+    stageLink: { stage: 'aero', label: 'Open Aero' },
+  },
+];
+
+function explainerToHelpEntry(t: ExplainerTopic): HelpEntry {
+  const stageLink: HelpEntry['stageLink'] =
+    t.id === 'cg-datum-convention' || t.id === 'stability-margin-units' || t.id === 'body-frame-aero'
+      ? { stage: 'aero', label: 'Open Aero' }
+      : t.id === 'ground-frame-enu'
+        ? { stage: 'flight', label: 'Open Flight' }
+        : { stage: 'design', label: 'Open Design' };
+  return {
+    id: t.id,
+    category: 'concepts',
+    title: t.title,
+    summary: t.summary,
+    sections: t.sections,
+    keywords: t.keywords,
+    stageLink,
+  };
+}
+
+/** Complete Learning Center corpus (glossary + workflow + validated explainers). */
+export const ALL_HELP_ENTRIES: readonly HelpEntry[] = [
+  ...GLOSSARY_ENTRIES,
+  ...EXPLAINER_TOPICS.map(explainerToHelpEntry),
+];
+
+export const HELP_CATEGORIES: { id: 'all' | HelpCategory; label: string }[] = [
+  { id: 'all', label: 'All topics' },
+  { id: 'workflow', label: 'Workflow' },
+  { id: 'glossary', label: 'Glossary' },
+  { id: 'concepts', label: 'Frames & units' },
+];
+
+export function helpEntryById(id: string): HelpEntry | undefined {
+  return ALL_HELP_ENTRIES.find((entry) => entry.id === id);
+}
+
+/** Case-insensitive substring search across title, summary, keywords, and section body. */
+export function searchHelpItems(query: string, category: 'all' | HelpCategory = 'all'): HelpEntry[] {
+  const pool = category === 'all' ? ALL_HELP_ENTRIES : ALL_HELP_ENTRIES.filter((e) => e.category === category);
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return [...pool];
+  return pool.filter((entry) => {
+    const haystack = [
+      entry.title,
+      entry.summary,
+      ...entry.keywords,
+      ...entry.sections.flatMap((s) => [s.heading, ...s.paragraphs]),
+    ].join(' ').toLowerCase();
+    return terms.every((term) => haystack.includes(term));
+  });
+}

@@ -1,7 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { App } from './App';
-import { startWorkingSession } from './state/workingSession';
+import { startWorkingSessionBeforeMount } from './state/workingSession';
 import { installExternalLinkHandler } from './desktop/external';
 import { registerServiceWorker } from './pwa';
 // Fonts ship with the app (no Google Fonts request), so the desktop build
@@ -20,21 +20,17 @@ installExternalLinkHandler();
 registerServiceWorker();
 
 // Never let a stalled IndexedDB open keep the app from rendering: after 3 s the
-// UI mounts anyway, and a recovery read that completes later is not applied
-// (it must never replace work the user has started).
+// UI mounts anyway. A recovery read that completes later is never applied over
+// work the user has started; it is kept as a separate recoverable copy that
+// the recovery note offers to restore, download or discard.
 const RECOVERY_RENDER_TIMEOUT_MS = 3000;
-let mounted = false;
-void Promise.race([
-  startWorkingSession(undefined, undefined, () => !mounted).catch(() => undefined),
-  new Promise((resolve) => setTimeout(resolve, RECOVERY_RENDER_TIMEOUT_MS)),
-]).then(() => {
-  mounted = true;
+void startWorkingSessionBeforeMount(() => {
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
       <App />
     </React.StrictMode>
   );
-});
+}, RECOVERY_RENDER_TIMEOUT_MS);
 
 // Scripted smoke mode: only when the desktop shell was launched for it (it
 // injects the flag before this script runs); otherwise nothing loads.

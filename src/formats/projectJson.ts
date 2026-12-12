@@ -1,3 +1,4 @@
+import { readLinkedFlights, type LinkedFlight } from '../evidence/flightLink';
 /**
  * Astraea Versioned JSON Project Envelope — engine side (adapter matrix rows
  * 1-2, S3-lite storage).
@@ -225,6 +226,9 @@ export interface EvidenceRef {
  * base revision no longer matches the stored revision is rejected.
  */
 export interface ProjectEnvelope {
+  /** Local history namespace, independent of the simulation inputs. */
+  historySlotId?: string;
+  linkedFlights?: LinkedFlight[];
   schemaVersion: string;
   /** Absent in old documents means the preserved legacy model, never candidate. */
   flightModel?: FlightModelSelection;
@@ -1860,8 +1864,15 @@ function validateProject(value: unknown): ProjectEnvelope {
     throw new InvalidProjectError((err as Error).message);
   }
   verifyUniqueIds(ledger, 'ledger');
+  let linkedFlights: LinkedFlight[] | undefined;
+  if (value.linkedFlights !== undefined) {
+    try { linkedFlights = readLinkedFlights(value.linkedFlights); }
+    catch { throw new InvalidProjectError('Invalid linked flight history'); }
+  }
   return {
+    ...(linkedFlights?.length ? { linkedFlights } : {}),
     schemaVersion,
+    ...(value.historySlotId === undefined ? {} : { historySlotId: requireString(value.historySlotId, 'historySlotId') }),
     ...(flightModel === undefined ? {} : { flightModel }),
     revision,
     vehicle,
