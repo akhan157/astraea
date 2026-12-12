@@ -55,11 +55,15 @@ function fixture() {
 
 it('groups by UTC, carries variant matches through links and excludes raw samples', () => {
   const { project, ledger } = fixture();
+  project.evidenceRefs.push({ id: 'standalone', createdAt, kind: 'altimetry' });
   const rows = buildTimeline(project, ledger);
+  expect(rows.filter(row => row.id === 'e1')).toHaveLength(1);
+  expect(rows.find(row => row.kind === 'reference')?.id).toBe('standalone');
+  expect(rows.find(row => row.kind === 'revision')?.links.some(link => link.target?.kind === 'ledger' && link.id === 'e1')).toBe(true);
   expect(rows.map(r => r.kind)).toEqual(['variant', 'note', 'revision', 'flight', 'case', 'ledger', 'reference', 'case']);
   expect(rows.find(r => r.kind === 'note')?.day).toBe('2026-02-03');
   expect(rows.at(-1)?.day).toBe('Unknown date');
-  expect(rows.filter(r => r.search.includes('main'))).toHaveLength(7);
+  expect(rows.filter(r => r.search.includes('main'))).toHaveLength(6);
   expect(rows.some(r => r.search.includes('private samples'))).toBe(false);
   expect(rows.find(r => r.kind === 'revision')?.search).toContain('check the source file');
 });

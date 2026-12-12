@@ -62,6 +62,7 @@ export function buildTimeline(project: TimelineProject, history: ProjectRevision
     link('revision', v.branchedFromRevisionId);
     link('revision', v.headRevisionId);
   }
+  const ledgerIds = new Set(project.ledger.map(entry => entry.id));
   for (const r of history.revisions) {
     const e = r.evidence;
     associate(byRun, e.linkedRunKey, r.variantId);
@@ -78,7 +79,7 @@ export function buildTimeline(project: TimelineProject, history: ProjectRevision
     link('revision', r.parentId);
     for (const ref of e.evidenceRefs) {
       associate(byEvidence, ref.id, r.variantId);
-      link('reference', ref.id);
+      link(ledgerIds.has(ref.id) ? 'ledger' : 'reference', ref.id);
     }
   }
   for (const { id, link: flight } of project.linkedFlights ?? []) {
@@ -112,10 +113,10 @@ export function buildTimeline(project: TimelineProject, history: ProjectRevision
     for (const id of runRevisions.get(e.linkedRunKey ?? '') ?? []) link('revision', id);
   }
   for (const e of project.evidenceRefs) {
-    const ledger = index.get('ledger:' + e.id);
-    const link = add('reference', e.id, e.createdAt, e.sourceFile || e.id, ledger?.variants ?? byEvidence.get(e.id) ?? [],
-      [e.kind, ledger ? undefined : 'Reference only · missing ledger entry'], ['Source SHA-256: ' + (e.checksumSha256 ?? 'unknown')]);
-    if (ledger) link('ledger', e.id);
+    // The project exporter also creates references for full ledger entries.
+    if (ledgerIds.has(e.id)) continue;
+    add('reference', e.id, e.createdAt, e.sourceFile || e.id, byEvidence.get(e.id) ?? [],
+      [e.kind, 'Reference only · missing ledger entry'], ['Source SHA-256: ' + (e.checksumSha256 ?? 'unknown')]);
   }
   for (const n of project.experimentNotes ?? []) {
     const link = add('note', n.id, n.createdAt, n.title, [], [n.body, n.updatedAt !== n.createdAt ? 'Edited ' + n.updatedAt : undefined]);
