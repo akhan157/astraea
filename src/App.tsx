@@ -12,6 +12,7 @@
  */
 import React from 'react';
 import Workstation from './console/Workstation';
+import { WorkstationRecovery } from './WorkstationRecovery';
 import { BrowserPreviewBanner, ImportReportBanner } from './console/shell/ProjectChrome';
 import { UpdateBanner } from './desktop/UpdateBanner';
 import { discardPreservedWorkingSession, downloadPreservedWorkingSession, restorePreservedWorkingSession, useRecoveryNote } from './state/workingSession';
@@ -63,10 +64,12 @@ export function WorkingSessionNote() {
 
 export const App: React.FC = () => (
   <div className="flex flex-col h-screen w-screen overflow-hidden relative" style={{ background: C.bg, color: C.fg }}>
-    <UpdateBanner />
-    <BrowserPreviewBanner />
-    <ImportReportBanner />
-    <WorkingSessionNote />
-    <Workstation />
+    <WorkstationRecovery>
+      <UpdateBanner />
+      <BrowserPreviewBanner />
+      <ImportReportBanner />
+      <WorkingSessionNote />
+      <Workstation />
+    </WorkstationRecovery>
   </div>
 );
