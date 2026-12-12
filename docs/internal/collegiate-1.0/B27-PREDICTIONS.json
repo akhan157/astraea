@@ -1,0 +1,73 @@
+{
+  "runRecord": "docs/internal/collegiate-1.0/RUN-RECORD-B27-blind.md",
+  "engineCommit": "7e2bc1adeb67e11ff5e11b3620823d80baed7a87",
+  "engineSha256": "77c737fc0b13a1aac4aa3eb01c82b95805bd3be78719f28be143ef51ae11fbf5",
+  "predictedAt": "2026-12-12T00:18:30.772Z",
+  "cases": [
+    {
+      "id": "B27-BYU-FAR",
+      "vehicleId": "B27-BYU-FAR",
+      "source": "legomyleg/BYU_Telemetry_HUD",
+      "siteAltitudeM": 609.6,
+      "railLengthM": 6.096,
+      "railElevationDeg": 85,
+      "primary": {
+        "designFile": "B27-BYU-FAR/FAR.ork",
+        "designSha256": "383144a50a330dc55b20c4de46c9306b748ed3a1ee763d6ee24bd12452cd762f",
+        "motorFile": "motors/AeroTech_O5500X.eng",
+        "motorSha256": "cd4b200271a18b9d1bd5ca46e6cf51c5263fde899bd5f334a92d93f7a959a616",
+        "motorDesignation": "O5500X",
+        "totalImpulseNs": 21395.484646999994,
+        "surfaceFinish": "Polished",
+        "dryMassKg": 20.83343264968713,
+        "motorTotalMassKg": 16.783,
+        "motorPropMassKg": 9.779,
+        "padMassKg": 37.61643264968713,
+        "burnoutMassKg": 27.83743264968713,
+        "siteAltitudeM": 609.6,
+        "railLengthM": 6.096,
+        "railElevationDeg": 85,
+        "mainDeployM": 457.20000000000005,
+        "preSealNotes": [
+          "Sole motor in FAR.ork (AeroTech O5500X-PS, cert RASP .eng 21,384 Ns / 16.783 kg); 36 weighed overrides; FAR Mojave 609.6 m ASL, 20 ft rail.",
+          "zero-mass masscomponent 'Upper Ubolt (Overridden, See Notes)' -> 1e-6 kg",
+          "zero-mass masscomponent 'Main Parachute Bag (Overridden, See Notes)' -> 1e-6 kg",
+          "zero-mass masscomponent 'Drogue to Bulkhead Quicklink (Overridden, See Notes)' -> 1e-6 kg",
+          "motor mount 'Upper Motor Mount' bore 97.9932 -> 98.1 mm (6.8 µm inch-rounding clearance; overridemass preserved)"
+        ],
+        "skippedParts": [],
+        "importNotes": [
+          "Nose shoulder on “Nose Cone (Overridden)” is counted in the nose's mass override (OpenRocket includes it), so it is not added again.",
+          "Mass component “Payload (Overridden)” sits 88.9 mm ahead of its host tube's front; placed at the tube front.",
+          "Tube coupler “AV Bay Coupler (Overridden)” sits 203.2 mm ahead of its host tube's front; placed at the tube front.",
+          "Bulkhead “AV Bay Upper Bulkhead (Overridden)” sits 12.7 mm ahead of its host tube's front; placed at the tube front.",
+          "Mass component “Threaded Rod (Overridden)” sits 25.4 mm ahead of its host tube's front; placed at the tube front.",
+          "Mass component “Threaded Rod (Overridden)” sits 25.4 mm ahead of its host tube's front; placed at the tube front.",
+          "Mass component “Main Shock Cord to AV Bay Quicklink (Overridden)” sits 38.1 mm ahead of its host tube's front; placed at the tube front.",
+          "Parachute “Main Parachute (Overridden)” sits 38.1 mm ahead of its host tube's front; placed at the tube front.",
+          "Rail button “Rail Button” converted to an equivalent-area rail guide (8.7 mm × 9.7 mm = 84.4 mm² frontal area on “Upper Booster Tube (Overridden)”).",
+          "Centering ring “Wooden Centering Ring (Overridden)” sits 298.4 mm ahead of its host tube's front; placed at the tube front.",
+          "Rail button “Rail Button” converted to an equivalent-area rail guide (8.7 mm × 9.7 mm = 84.4 mm² frontal area on “Lower Booster Tube (Overridden)”).",
+          "Fin root fillets on “Trapezoidal Fin Set (Overridden)” (radius 12.7 mm) are not modelled — their mass and interference drag are omitted; add a measured mass override if you weighed the fin can.",
+          "Centering ring “Wooden Centering Ring (Overridden)” has an automatic bore but no inner tube in its parent; imported as a solid ring (bulkhead mass).",
+          "Centering ring “Upper Fin Centering Ring (Overridden)” has an automatic bore but no inner tube in its parent; imported as a solid ring (bulkhead mass).",
+          "Centering ring “Lower Fin Centering Ring (Overridden)” has an automatic bore but no inner tube in its parent; imported as a solid ring (bulkhead mass).",
+          "Parachute “Main Parachute (Overridden)” deploys at 457.20000000000005 m in the file; Astraea opens the main at the flight's main-deployment altitude setting."
+        ],
+        "apogeeM": 6632.999561987836,
+        "apogeeTimeS": 33.69579830169865,
+        "maxMach": 1.586350616723372,
+        "railExitMps": 45.310572299522974,
+        "mainDescentMps": 6.807893393774754,
+        "landingDriftM": 885.3261050115816,
+        "axialDrag": "calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); nose tipRadius none (sharp); design nozzle exit none (method default); method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model",
+        "apogeeWind0M": 6715.287446319985,
+        "apogeeWind6M": 6515.320812604157,
+        "interval90M": [
+          5765.841369310488,
+          7557.873328732515
+        ]
+      }
+    }
+  ]
+}

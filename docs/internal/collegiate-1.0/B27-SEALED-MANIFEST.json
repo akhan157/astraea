@@ -1,0 +1,63 @@
+{
+  "cohort": "B27",
+  "harvestedAt": "2026-12-12T00:17:43.761Z",
+  "inputsRoot": "/tmp/astraea-b27-inputs",
+  "sealedRoot": "/tmp/astraea-b27-sealed",
+  "engineCommit": "7e2bc1adeb67e11ff5e11b3620823d80baed7a87",
+  "engineWasmSha256": "77c737fc0b13a1aac4aa3eb01c82b95805bd3be78719f28be143ef51ae11fbf5",
+  "note": "Raw flight telemetry harvested directly into mode-0400 files without reading or printing any outcome values.",
+  "vehicles": [
+    {
+      "id": "B27-BYU-FAR",
+      "source": "legomyleg/BYU_Telemetry_HUD",
+      "commit": "c66c04f4b35c55147796e5856543661826bf361d",
+      "inputs": [
+        {
+          "repo": "legomyleg/BYU_Telemetry_HUD",
+          "commit": "c66c04f4b35c55147796e5856543661826bf361d",
+          "path": "data/FAR Test Flight/FAR.ork",
+          "file": "FAR.ork",
+          "bytes": 11104295,
+          "sha256": "383144a50a330dc55b20c4de46c9306b748ed3a1ee763d6ee24bd12452cd762f"
+        }
+      ],
+      "sealed": [
+        {
+          "repo": "legomyleg/BYU_Telemetry_HUD",
+          "commit": "c66c04f4b35c55147796e5856543661826bf361d",
+          "path": "data/FAR Test Flight/Primary Raven Data/Primary_lowrate.csv",
+          "file": "Primary_lowrate.csv",
+          "bytes": 5340054,
+          "sha256": "2793afee5d86fed2bfe4a095d1501fabdda8fc6096bcd4016efbe9ebf85dab64"
+        },
+        {
+          "repo": "legomyleg/BYU_Telemetry_HUD",
+          "commit": "c66c04f4b35c55147796e5856543661826bf361d",
+          "path": "data/FAR Test Flight/Secondary Raven Data/Secondary_lowrate.csv",
+          "file": "Secondary_lowrate.csv",
+          "bytes": 5419100,
+          "sha256": "c509bfa9f6aa78b5f39b7d2f78d07f7733c3ddb952d4383f01934e03aa0c5ee7"
+        },
+        {
+          "repo": "legomyleg/BYU_Telemetry_HUD",
+          "commit": "c66c04f4b35c55147796e5856543661826bf361d",
+          "path": "data/FAR Test Flight/GPS Tracker Data/GPSTrk05406_03-21-2026_11_52_18.csv",
+          "file": "GPSTrk05406_03-21-2026_11_52_18.csv",
+          "bytes": 83445,
+          "sha256": "671338569d7891f809342af560a88a44e22e68572e9c005b4fd8e7652666ba8b"
+        }
+      ]
+    }
+  ],
+  "motors": [
+    {
+      "file": "AeroTech_O5500X.eng",
+      "motorId": "5f4294d2000231000000046c",
+      "designation": "O5500X-PS",
+      "format": "RASP",
+      "source": "cert",
+      "bytes": 769,
+      "sha256": "cd4b200271a18b9d1bd5ca46e6cf51c5263fde899bd5f334a92d93f7a959a616"
+    }
+  ]
+}
