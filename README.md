@@ -42,6 +42,12 @@ dispersion, and evidence from real flight logs.
 > tool — not flight approval. See the [accuracy record](docs/accuracy.md) for
 > tested cases and known limits before using any number operationally.
 
+## Roadmap
+
+[![Astraea roadmap through stable 1.0, followed by design iteration, accuracy and validation, advanced flight simulation, and calibration and intelligence.](docs/roadmap.svg)](docs/roadmap.md)
+
+[Explore the roadmap](docs/roadmap.md) · [Release history](CHANGELOG.md) · [Flight evidence](docs/accuracy.md)
+
 ## Screenshots
 
 | Design | Aero |
@@ -189,8 +195,8 @@ format. A `.astraea.json` project opens in either one.
 - **No vendor software, binaries, or sample flight data are shipped.** Development
   flight diagnostics stay outside the repository and are opt-in.
 
-Roadmap and acceptance records are internal engineering records under
-`docs/internal/`.
+The [public roadmap](docs/roadmap.md) tracks milestones. Detailed acceptance
+records live under `docs/internal/`.
 
 ## Contributing
 

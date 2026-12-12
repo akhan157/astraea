@@ -1,0 +1,100 @@
+# Astraea roadmap
+
+[README](../README.md) · [Release history](../CHANGELOG.md) · [Flight evidence](accuracy.md)
+
+Astraea 1.0 brings design, simulation and measured flight data into one project. Two questions guide the proposed work. **What changed between revisions?** And **how closely did each prediction match the flight?**
+
+![Astraea roadmap through stable 1.0, followed by design iteration, accuracy and validation, advanced flight simulation, and calibration and intelligence.](roadmap.svg)
+
+## Release history
+
+| Stage | What changed | What it revealed |
+| --- | --- | --- |
+| **0.9 · Unpublished** | First release candidate, later superseded before publication. | One small subsonic rocket ran 6–10% high in a blind test. One vehicle was not enough to support a release. |
+| **0.10–0.11 · Design and simulation** | 3D airframe view with material-aware rendering. Built-up axial drag became the default flight model. Typical-error line on results. | Development data showed 5.6% mean apogee error across 20 published rockets. The model was chosen on those flights, so the figure was not a blind result. |
+| **0.12 · First public blind cohort** | The team hashed logs and committed predictions and scoring code before opening the logs. | **B1–B6 failed the 1.0 gate.** One of six vehicles was within ±10%. Main descent was predicted too slow. |
+| **0.13 · Second blind cohort** | B7–B14 covered eight vehicles from six sources at Mach 0.28–1.44. | Clean subsonic flights with measured mass landed between −3.3% and +5.4%. Transonic and supersonic boattails remained the weak region. The gate stayed open. |
+| **0.14 · Flight models** | More nose-cone shapes, native two-stage authoring, multi-fin and canard downwash, a higher-altitude atmosphere fallback and jettisoned booster paths. | Two-stage flight predictions still need blind testing. |
+| **0.15 · Transonic drag rework** | RANS-calibrated transonic and supersonic boattail drag became the default. Rail-button and collegiate `.ork`/`.rse` imports were hardened. | Subsonic drag remained bit-for-bit unchanged, which kept the earlier evidence valid below Mach 0.80. |
+| **0.16 · Workstation** | Design, Aero, Flight, Verify and Build share one project. Staged 3D parachute and plume playback. Usability fixes from a student trial. | Physics was unchanged from 0.15. The release focused on making the existing model usable. |
+| **1.0 · Stable** | Subsonic steep-boattail separation drag. Four real-world import fixes surfaced by blind files. Full B15–B27 record published. Beta banner removed. | Nine of 13 vehicles had apogee errors within ±8.8%. The table below separates those results from misses and exclusions. |
+
+### What 1.0 already gives a team
+
+- Checkpoints, saved runs, one-variable sweeps and A/B comparison.
+- Drag calibration from a flight log.
+- A calibrated 90% apogee interval on every in-range run, with Monte Carlo bands labelled as input dispersion only.
+- A `Build → Model & evidence status` panel that states the limits shown here.
+
+## Flight evidence
+
+The [B15–B27 record](accuracy.md) covers **13 vehicles**. Nine composite-motor collegiate and high-power vehicles were within ±8.8% of measured apogee. Two flights had unresolved comparisons (B17 deployed early and B21 lacked a confirmed motor match). Two missed the target (B25 and B26).
+
+Eight of the nine successful predictions used an earlier engine. **Only B27 was tested blind after the 1.0 correction.** The nine results span multiple engine versions and cannot establish a pass rate for the released engine.
+
+| Prediction | Regime | Status | Basis |
+| --- | --- | --- | --- |
+| Apogee | Composite-motor collegiate and high-power flights, Mach 0.29–1.79 | **Blind subset** | All nine reported successes fell inside the 90% prediction interval. |
+| Apogee | Same regime, released 1.0 engine only | **One vehicle** | Only B27 (−6.5%) was predicted blind after the 1.0 fix. |
+| Apogee | Steep subsonic boattails (`L/ΔD < 3`) | **Known miss** | B25 remains +19.0% after the separation-drag fix. |
+| Apogee | Low-power black-powder flights | **Known miss** | B26 is −17.3%. It sits outside the high-power envelope. |
+| Apogee | Freeform fins and other shapes that fall back to legacy drag | **Development only** | About 26% low on one small rocket across 10 flights. No blind test. |
+| Apogee | Mach 2.5 and above | **Outside scope** | About 12% low on Qu8k and Proteus 6. Flagged in Aero and Verify. |
+| Descent rate | Main parachute | **Biased** | Three blind flights in B1, all predicted too slow. Effective-Cd guidance only. |
+| Time to apogee, landing drift | Any | **Not scored** | No published blind metric. |
+| Rail-exit speed, in-flight stability | Any | **Numerical and wind tunnel only** | No flight comparison. |
+| Two-stage, cluster, airbrake | In flight | **Untested** | Features exist. No flight record has been scored. |
+| Transonic drag | ARCAS short body, wind tunnel | **Failing research target** | 15.7% CA error against a 15% target. CP travel through the transonic rise is understated. |
+| Supersonic drag | Wind tunnel | **Unvalidated** | The published comparison lacks base-corrected axial-force data. |
+
+
+## Priorities after 1.0
+
+**Shipped** features appear in the release history. **Next** marks the first priorities. **Planned** items have a defined outcome and follow those priorities. **Research** items still need evidence that the approach works. These labels describe intent without assigning release dates.
+
+### Design iteration
+
+| Status | Work | How to verify progress |
+| --- | --- | --- |
+| Next | **Named design variants** | Branch from a checkpoint and reopen both versions with their inputs and results intact. |
+| Next | **Side-by-side revision comparisons** | Show changed inputs beside changes in apogee, stability, descent and rule checks. Flag results that need a fresh run. |
+| Next | **Flight history by revision** | Link each log to the design that flew and preserve its original prediction after later edits. |
+| Planned | **Sensitivity analysis** | Rank the inputs that most affect a selected result and show the range tested for each input. |
+| Research | **Multi-variable optimization** | Compare feasible designs with a saved baseline and explain which constraints rule out other options. |
+
+### Accuracy & validation
+
+| Status | Work | How to verify progress |
+| --- | --- | --- |
+| Next | **Blind tests on new vehicles** | Freeze the released engine, inputs, eligibility rules and scorer before opening logs. Publish the first automated result, exclusions and corrections separately. |
+| Next | **Time to apogee and descent rates** | Report errors for each flight phase, including missing observations. Break results down by engine version, airframe, source and flight type. |
+| Planned | **GPS landing dispersion checks** | Compare measured landing positions with predicted regions and report how often each region contains the landing. |
+| Planned | **Low-power and steep-boattail tests** | Track B25 and B26 as regression cases. Measure improvement on fresh vehicles in each group separately. |
+| Planned | **Independent verification** | Have an independent custodian hold the logs until predictions are frozen and reproduce the published scores. |
+
+### Advanced flight simulation
+
+| Status | Work | How to verify progress |
+| --- | --- | --- |
+| Planned | **Recovery and canopy dynamics** | Compare descent rates across canopy types and deployment phases using flights held out from calibration. |
+| Research | **Three or more stages** | Evaluate extended staging separately from the existing two-stage model. Publish flight comparisons for each supported configuration. |
+| Research | **High-altitude atmosphere** | Check atmospheric predictions against independent reference profiles and document the supported altitude range. |
+| Research | **Transonic and high-speed drag** | Compare drag and center-of-pressure movement with wind-tunnel measurements. Report high-Mach flight errors separately. |
+| Research | **Hybrid and liquid propulsion** | Document model assumptions and evaluate each propulsion type against its own flight records. |
+
+### Calibration & intelligence
+
+| Status | Work | How to verify progress |
+| --- | --- | --- |
+| Next | **Prediction vs. flight summaries** | Extend the existing overlay with a phase-by-phase summary of errors and gaps in the log. |
+| Planned | **Automated design feedback** | Preview how a suggested change affects every check. Keep the original variant and make the change undoable. |
+| Planned | **Prediction interval refinement** | Report how often held-out flights fall inside the interval by flight type, alongside sample size, bias and interval width. |
+| Research | **Multi-flight calibration** | Compare single-flight and pooled calibration on an unseen flight of the same airframe. |
+
+Existing two-stage, cluster and airbrake features also need separate blind flight comparisons. Record each configuration independently so that new results apply only to the flights they cover.
+
+## How progress is recorded
+
+- Move completed proposals into the release history when users can reproduce the outcome. Link the release and update the [graphic](roadmap.svg) and [website](../index.html#roadmap).
+- Publish the first score, exclusions and corrections together. Once a flight informs a fix, keep it for regression testing and use fresh flights for blind evaluation.
+- Expand accuracy claims only for the metrics and flight types supported by new evidence. Astraea remains an engineering design tool. It cannot approve a flight.
