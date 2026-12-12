@@ -1,14 +1,14 @@
 /** Trade studies on the shipped WASM engine (collegiate 1.0 M3). */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { instantiateEngine } from '../engine/core';
 import { setTestEngine, type EngineInvoke } from '../engine';
-import { previewFlight } from '../tauri/bridge';
+import { previewFlight, simulateFlight } from '../tauri/bridge';
 import { stabilityOfVehicle } from '../console/data/adapter';
 import { PRESET_NASA_STUDENT_LAUNCH } from '../state/presets';
 import { CERTIFIED_MOTORS } from '../propulsion/motorDatabase';
-import { applyParam, compareMetrics, evaluateDesign, linspace, paramValue, rankMotors, solveForApogee, sweep, TRADE_BALLAST_ID, type TradeEngine } from './tradeStudy';
+import { applyParam, compareMetrics, designMetrics, evaluateDesign, linspace, paramValue, rankMotors, solveForApogee, sweep, TRADE_BALLAST_ID, type TradeEngine } from './tradeStudy';
 
 const engine: TradeEngine = { preview: (v, m, o) => previewFlight(v, m, o), stability: (v) => stabilityOfVehicle(v) };
 const OPTIONS = { railLength: 3.66, railElevationDeg: 85, railAzimuthDeg: 0, windSpeedSurface: 3, windAzimuthDeg: 0, finCantAngleDeg: 0, mainDeployAltitudeAGL: 213 };
@@ -29,6 +29,21 @@ describe('trade studies', { timeout: 180_000 }, () => {
     expect(applyParam(d.vehicle, d.options, 'ballastKg', 0).vehicle.components.some((c) => c.id === TRADE_BALLAST_ID)).toBe(false);
     expect(applyParam(V, OPTIONS, 'mainDeployM', 150).options.mainDeployAltitudeAGL).toBe(150);
     expect(linspace(0, 1, 5)).toEqual([0, 0.25, 0.5, 0.75, 1]);
+  });
+
+  it('uses the same metrics for comparison plots and summaries', async () => {
+    const flight = await simulateFlight(V, K550, OPTIONS);
+    const stability = await engine.stability(V);
+    expect(designMetrics(flight, stability, V, K550)).toEqual(await evaluateDesign(engine, V, K550, OPTIONS));
+  });
+
+  it('shares unchanged stability only within one sweep', async () => {
+    const stability = vi.fn(engine.stability);
+    const batch = { ...engine, stability };
+    await sweep(batch, V, K550, OPTIONS, 'mainDeployM', [150, 200, 250]);
+    expect(stability).toHaveBeenCalledTimes(1);
+    await sweep(batch, V, K550, OPTIONS, 'mainDeployM', [150]);
+    expect(stability).toHaveBeenCalledTimes(2);
   });
 
   it('a ballast sweep lowers apogee and raises the margin monotonically', async () => {
@@ -54,7 +69,9 @@ describe('trade studies', { timeout: 180_000 }, () => {
   });
 
   it('ranks motors: excluded by the mount first-class, feasible ones by apogee error', async () => {
-    const rows = await rankMotors(engine, V, OPTIONS, Object.values(CERTIFIED_MOTORS), { apogeeM: 1300, railExitMinMps: 15.85, marginMinCal: 2 });
+    const stability = vi.fn(engine.stability);
+    const rows = await rankMotors({ ...engine, stability }, V, OPTIONS, Object.values(CERTIFIED_MOTORS), { apogeeM: 1300, railExitMinMps: 15.85, marginMinCal: 2 });
+    expect(stability).toHaveBeenCalledTimes(1);
     expect(rows).toHaveLength(Object.keys(CERTIFIED_MOTORS).length);
     const feasible = rows.filter((r) => r.issues.length === 0);
     for (let i = 1; i < feasible.length; i++) expect(feasible[i].apogeeError).toBeGreaterThanOrEqual(feasible[i - 1].apogeeError);

@@ -70,6 +70,7 @@ describe('AeroControls Mach sweep workbench & CSV export', () => {
   it('renders CD(Mach) and CP(Mach) SVG charts across the full sweep alongside the 5-row summary table and exports full CSV', async () => {
     teardown = installTestEngine(async (cmd: string, args?: Record<string, unknown>) => {
       if (cmd === 'stability') return stabilityAnalysis();
+      if (cmd === 'aero_curves_pair') return [FULL_SWEEP_OFF, FULL_SWEEP_ON].map(dragCurves => ({ dragCurves }));
       if (cmd === 'aero_curves') {
         return {
           dragCurves: args?.motorBurning ? FULL_SWEEP_ON : FULL_SWEEP_OFF,
