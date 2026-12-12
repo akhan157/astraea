@@ -204,9 +204,11 @@
 }
 
 /* Custom checkboxes and sliders dim their visible wrapper instead. */
-[data-workstation] :is(button, select, textarea, input:not([data-kit-checkbox], [data-kit-range])):disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
+@layer base {
+  [data-workstation] :is(button, select, textarea, input:not([data-kit-checkbox], [data-kit-range])):disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
 }
 
 /* Numeric columns: tabular figures so digits line up in tables and readouts. */

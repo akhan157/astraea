@@ -16,6 +16,13 @@ test('production config pins the key ID, updater artifacts and feed before stabl
   const config = JSON.parse(readFileSync(new URL('../src-tauri/tauri.conf.json', import.meta.url)));
   checkDesktopConfig(config, repo);
   assert.throws(() => checkDesktopConfig(config, 'owner/fork'), /endpoint/);
+  const changed = structuredClone(config);
+  const lines = Buffer.from(changed.plugins.updater.pubkey, 'base64').toString().split('\n');
+  const packet = Buffer.from(lines[1], 'base64');
+  packet[20] ^= 1; // Same ID, different key material.
+  lines[1] = encode(packet);
+  changed.plugins.updater.pubkey = encode(lines.join('\n'));
+  assert.throws(() => checkDesktopConfig(changed, repo), /Unexpected updater public key/);
   config.plugins.updater.endpoints.reverse();
   assert.throws(() => checkDesktopConfig(config, repo), /endpoint/);
 });

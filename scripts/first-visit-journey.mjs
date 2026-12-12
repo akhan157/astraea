@@ -96,6 +96,8 @@ export async function firstVisitJourney(browser, origin) {
     const search = page.getByRole('searchbox', { name: 'Search help and glossary' });
     await search.waitFor();
     assert.ok(await search.evaluate(el => el === document.activeElement), 'Help starts in search');
+    await search.press('Control+k');
+    assert.ok(await search.evaluate(el => el === document.activeElement), 'Help keeps focus when palette shortcut is pressed');
     await search.fill('lost work');
     await search.press('ArrowDown');
     const recovery = page.getByRole('option', { name: /Recover missing work/ });
@@ -111,6 +113,7 @@ export async function firstVisitJourney(browser, origin) {
     await button(/^Search for Trial$/).click();
     await page.getByText('Lesson complete', { exact: true }).waitFor();
     await page.keyboard.press('Escape');
+    await page.waitForSelector('[data-help-trigger]:focus', { timeout: 4000 });
     await button(/^Project menu$/).click();
     await page.getByText('Project dashboard', { exact: true }).click();
     const dashboard = page.getByRole('dialog', { name: 'Project dashboard' });

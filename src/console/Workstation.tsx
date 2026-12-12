@@ -390,12 +390,13 @@ export default function Workstation() {
       const st = consoleSessionState();
       const mod = e.metaKey || e.ctrlKey;
       const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement;
+      const dialogOpen = () => document.querySelector('[role="dialog"]:not([data-panel-drawer]), [role="alertdialog"]') !== null;
       if (e.key === 'Escape') {
         // Escape inside a field belongs to the field (a select closes its
         // dropdown, a number input cancels its own edit).
         if (typing) return;
         setPalette(false); setShortcuts(false);
-        const modalOpen = paletteOpen.current || shortcutsOpen.current || document.querySelector('[role="dialog"]:not([data-panel-drawer])') !== null;
+        const modalOpen = paletteOpen.current || shortcutsOpen.current || dialogOpen();
         if (!modalOpen) {
           const leftDrawerOpen = narrowRef.current && st.leftOpen;
           const rightDrawerOpen = compactRef.current && st.rightOpen;
@@ -412,7 +413,11 @@ export default function Workstation() {
         }
         return;
       }
-      if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((p) => !p); return; }
+      // Keep the palette toggle, but never edit or run the project behind a dialog.
+      const togglePalette = mod && e.key.toLowerCase() === 'k';
+      if (paletteOpen.current && togglePalette) { e.preventDefault(); setPalette(false); return; }
+      if (e.defaultPrevented || shortcutsOpen.current || paletteOpen.current || dialogOpen()) return;
+      if (togglePalette) { e.preventDefault(); setPalette((p) => !p); return; }
       if (mod && e.key === 'Enter') { e.preventDefault(); st.set({ stage: 'flight' }); void st.run(); return; }
       if (mod && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); if (e.shiftKey) st.redo(); else st.undo(); return; }
       if (mod && e.key.toLowerCase() === 'y' && !typing) { e.preventDefault(); st.redo(); return; }

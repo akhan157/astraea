@@ -12,8 +12,8 @@ Use this checklist alongside [Releasing Astraea](RELEASING.md). A successful upd
   ```
 
   The tests use a public Tauri test vector and an ephemeral Ed25519 key. No release credentials are needed.
-- Confirm the release environment is protected, the signing key is available to the bundle job, and the embedded public key still matches installed clients. Key ID `D20343727B047CFA` is pinned. A rotation needs a migration plan for existing installations.
-- Check CI and packaged smoke results for the release commit. Ensure the default branch has the feed verifier before publishing. Feed promotion checks out that branch even for an older rollback tag.
+- Confirm the release environment is protected, the signing key is available to the bundle job, and the embedded public key still matches installed clients. The verifier pins key ID `D20343727B047CFA` and the SHA-256 digest of the public key packet. A rotation needs a migration plan for existing installations.
+- Check CI and packaged smoke results for the release commit. Ensure the default branch has the feed verifier before publishing. Feed promotion checks out that branch even for an older rollback tag. A change to the configured product name, key or endpoints can prevent an older release from passing verification. The update feed accepts only stable tags of the form `vX.Y.Z`. Prerelease tags such as `v1.1.0-rc.1` cannot be promoted.
 
 ## Review the draft
 

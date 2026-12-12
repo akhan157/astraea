@@ -16,6 +16,10 @@ export function checkDesktopConfig(config, repo) {
   if (parseMinisignPubkeyKeyId(updater.pubkey) !== 'D20343727B047CFA') {
     throw new Error('Unexpected updater key ID');
   }
+  const packet = Buffer.from(lines(updater.pubkey)[1], 'base64');
+  if (createHash('sha256').update(packet).digest('hex') !== '3c0bccb020ca9c19824d78614f2cf6232a762b3ee2ffdd400b738b01648ae89f') {
+    throw new Error('Unexpected updater public key');
+  }
   if (config.bundle.createUpdaterArtifacts !== true || !config.bundle.active ||
       config.bundle.targets !== 'all' || config.productName !== 'Astraea Workstation') {
     throw new Error('Desktop bundle settings disagree with the updater asset list');

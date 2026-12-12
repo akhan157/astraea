@@ -59,6 +59,7 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
   const [category, setCategory] = useState<'all' | HelpCategory>('all');
   const [activeId, setActiveId] = useState<string>(ALL_HELP_ENTRIES[0].id);
   const panel = useId();
+  const launcher = useRef<HTMLElement | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -90,7 +91,18 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
         <Dialog.Content
           aria-label="Help & Learning Center"
-          onOpenAutoFocus={event => { event.preventDefault(); searchRef.current?.focus(); }}
+          onOpenAutoFocus={event => {
+            event.preventDefault();
+            launcher.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            searchRef.current?.focus();
+          }}
+          onCloseAutoFocus={event => {
+            event.preventDefault();
+            if (document.activeElement && document.activeElement !== document.body && !(event.target instanceof HTMLElement && event.target.contains(document.activeElement))) return;
+            const previous = launcher.current;
+            if (previous?.isConnected && previous !== document.body) previous.focus();
+            if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-help-trigger]')?.focus();
+          }}
           className="ws-pop fixed top-1/2 left-1/2 z-50 flex max-h-[min(86vh,700px)] w-[min(780px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-xl shadow-2xl"
           style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}
         >

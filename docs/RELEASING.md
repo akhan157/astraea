@@ -1,5 +1,7 @@
 # Releasing Astraea
 
+Follow the [desktop release checks](desktop-release-checks.md) for signature verification, platform coverage and rollback.
+
 All work happens in this repository, `akhan157/astraea`: branches, pull
 requests, tags, releases, the update feed and the website deploy. (Until
 2026-11-18 development ran in a private `astraea-dev` repository and was exported

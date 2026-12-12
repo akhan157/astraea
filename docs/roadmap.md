@@ -99,11 +99,11 @@ Under **Contributor history**, choose **Remove team details** to remove the rost
 
 ### 1.5 · Professional maturity
 
-The [workstation guide](workstation-guide.md) covers first use, keyboard navigation, recovery, sharing and updates. The release review covers keyboard access, reduced motion, startup size, recovery after a render failure and desktop update verification. Browser automation cannot establish accessibility compliance or measure novice comprehension. The [first-session study](reviews/integrated-draft/beginner-study.md) remains a separate acceptance step.
+The [workstation guide](workstation-guide.md) covers first use, keyboard navigation, recovery, sharing and updates. The [release review](reviews/v1.5/review.md) covers keyboard access, reduced motion, startup size, recovery after a render failure and desktop update verification. Browser automation cannot establish accessibility compliance or measure novice comprehension. The [first-session study](reviews/integrated-draft/beginner-study.md) remains a separate acceptance step.
 
 ### Project file compatibility
 
-Astraea 1.4 reads earlier projects. Team projects use wire format 1.15.0. Without a team, projects use 1.14.0 when they include experiment notes and 1.13.0 otherwise. Older readers refuse unfamiliar formats. A regular project file carries review messages but leaves the checkpoints behind. Use a complete archive to preserve the links.
+Astraea 1.5 reads earlier projects. Team projects use wire format 1.15.0. Without a team, projects use 1.14.0 when they include experiment notes and 1.13.0 otherwise. Older readers refuse unfamiliar formats. A regular project file carries review messages but leaves the checkpoints behind. Use a complete archive to preserve the links.
 
 Experiment notes belong to the project. Restoring a checkpoint leaves them in place. New checkpoints store their own checkpoint descriptions and omit experiment notes. Previously exported files and older snapshots may still contain private notes.
 

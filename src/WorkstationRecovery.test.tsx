@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useRecoveryNote } from './state/workingSession';
 import { App } from './App';
 import * as files from './io/files';
 import { useProjectStore } from './state/project';
@@ -24,8 +25,20 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  useRecoveryNote.setState(useRecoveryNote.getInitialState(), true);
   vi.restoreAllMocks();
   useProjectStore.setState(initial, true);
+});
+
+it('keeps the previous session accessible during repeated render failures', () => {
+  useRecoveryNote.setState({ message: 'Earlier copy saved', preserved: {
+    reason: 'late', restorable: true, durable: true, count: 1, at: null,
+  } });
+  render(<App />, { onCaughtError: () => {} });
+  const download = screen.getByRole('button', { name: 'Download copy' });
+  click('Try again');
+  expect(screen.getByRole('button', { name: 'Download copy' })).toBe(download);
+  expect(screen.getByRole('button', { name: 'Restore earlier work' })).toBeTruthy();
 });
 
 it('only downloads allowlisted diagnostics on request, including after a failed retry', async () => {
