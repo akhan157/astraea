@@ -41,7 +41,7 @@ import { EVENT_LABEL } from '../../application/flightEvents';
 import { describeDragCalibration, type DragCalibration } from '../../application/dragCalibration';
 import { aeroModelDefect, isUsableAeroModel, type AeroModelSelection } from '../../application/aeroModel';
 import { calibrationEngineStatus, flightModelBindingStatus } from '../../application/calibrationApplicability';
-import { getEngineIdentity, type Lane } from '../../engine';
+import { batchCapacity, getEngineIdentity, type Lane } from '../../engine';
 import { runEnsembleChunkRecorded, simulateFlightRecorded, simulateStagedFlightRecorded, stabilityOf } from '../../tauri/bridge';
 import { flightStagesOf } from '../../application/staging';
 import { compareEngineIdentity, describeEngineIdentity, type EngineIdentity } from '../../engine/identity';
@@ -56,6 +56,14 @@ export const MARGIN_MIN = 1;
 export const MARGIN_MAX = 3;
 /** Runs per engine call: small enough to spread over the workers and report steady progress. */
 export const MC_CHUNK_RUNS = 25;
+// Balance whole waves across available workers. Keep a minimum amount of
+// work per fresh worker to amortize initialization on small requests.
+export function chunkSize(total: number, capacity: number): number {
+  if (capacity <= 1) return MC_CHUNK_RUNS;
+  const waves = Math.ceil(total / (capacity * MC_CHUNK_RUNS));
+  return Math.max(4, Math.ceil(total / (capacity * waves)));
+}
+
 export const MC_SEED = 20260909;
 
 /** Flight inputs Console runs against; mirror of the workspace launch options. */
@@ -847,6 +855,8 @@ export interface McRunInput {
 }
 
 export interface McCallbacks {
+  /** Default is every chunk. UI callers can coalesce expensive snapshots. */
+  progressIntervalMs?: number;
   onProgress?: (done: number, landings: LandingPoint[], failed: number, runs: MonteCarloRunOutcome[]) => void;
   onCancelled?: (done: number) => void;
 }
@@ -868,32 +878,39 @@ export async function runMonteCarlo(input: McRunInput, signal: AbortSignal, cb: 
   const base = { vehicle: flown, motor: input.motor, options: sixDofOptions(input.options) };
   // Every chunk goes to the engine pool at once, so the ensemble spreads over
   // the worker cores. Chunks are absolute run ranges of a per-run-v2 ensemble,
-  // so completion order never changes the numbers; they are re-sorted before
-  // the final statistics.
+  // so completion order never changes the numbers. Store each chunk in its
+  // requested slot and validate coverage before the final statistics.
   const chunks: MonteCarloChunkResult[] = [];
-  const identities: EngineIdentity[] = [];
+  let reference: EngineIdentity | undefined;
+  let unknownHash = false;
   let done = 0;
+  let failed = 0;
+  let lastProgress = -Infinity;
+  const landings: LandingPoint[] = [];
   const pending: Promise<void>[] = [];
-  for (let start = 0; start < nRuns; start += MC_CHUNK_RUNS) {
-    const end = Math.min(nRuns, start + MC_CHUNK_RUNS);
+  const size = chunkSize(nRuns, batchCapacity());
+  for (let start = 0; start < nRuns; start += size) {
+    const end = Math.min(nRuns, start + size);
     pending.push(
       runEnsembleChunkRecorded(base, sigmas, nRuns, seed, start, end, 'per-run-v2', signal, input.aeroModel).then(({ value: chunk, engineIdentity }) => {
         if (signal.aborted) return;
-        if (identities.some((identity) => compareEngineIdentity(identity, engineIdentity) === 'different')) {
+        if (reference && compareEngineIdentity(reference, engineIdentity) === 'different') {
           throw new Error('ensemble chunks used different engines; no combined result recorded');
         }
-        identities.push(engineIdentity);
-        chunks.push(chunk);
+        // Retain a known hash for conflict detection even if a chunk was unknown.
+        if (!reference || reference.sha256 === null) reference = engineIdentity;
+        unknownHash ||= engineIdentity.sha256 === null;
+        chunks[start / size] = chunk;
         done += chunk.runEnd - chunk.runStart;
-        const runs = [...chunks]
-          .sort((a, b) => a.runStart - b.runStart)
-          .flatMap((c) => c.runs ?? []);
-        cb.onProgress?.(
-          done,
-          chunks.flatMap((c) => c.landings),
-          chunks.reduce((sum, c) => sum + c.failedRuns, 0),
-          runs,
-        );
+        if (!cb.onProgress) return;
+        failed += chunk.failedRuns;
+        landings.push(...chunk.landings);
+        const now = performance.now();
+        if (done < nRuns && now - lastProgress < (cb.progressIntervalMs ?? 0)) return;
+        lastProgress = now;
+        // Sparse slots skip unfinished chunks. Snapshots must not be mutated
+        // when later chunks arrive. Landings retain completion order.
+        cb.onProgress(done, landings.slice(), failed, chunks.flatMap(c => c.runs ?? []));
       }),
     );
   }
@@ -906,15 +923,13 @@ export async function runMonteCarlo(input: McRunInput, signal: AbortSignal, cb: 
     cb.onCancelled?.(done);
     throw new Error(`cancelled after ${done} of ${nRuns} runs - no result recorded`);
   }
-  chunks.sort((a, b) => a.runStart - b.runStart);
   // Exactly-once absolute-index coverage is required before a complete result
   // exists; otherwise finalize throws and no archive/result is recorded.
   const dispersion = dispersionOf(finalizeClassifiedMonteCarloChunks(chunks, nRuns));
   // All calls were dispatched synchronously to one backend. Missing hashes stay unknown.
-  if (identities.length > 0) {
-    const first = identities[0];
-    dispersion.engineIdentity = identities.some((identity) => identity.sha256 === null)
-      ? Object.freeze({ kind: first.kind, sha256: null }) : first;
+  if (reference) {
+    dispersion.engineIdentity = unknownHash
+      ? Object.freeze({ kind: reference.kind, sha256: null }) : reference;
   }
   // What this ensemble actually sent, derived from the same vehicle as the bridge.
   const physics = physicsOptionsOf(flown);

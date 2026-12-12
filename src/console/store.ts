@@ -1050,6 +1050,7 @@ export const useConsoleJobs = create<ConsoleJobState>((set, get) => ({
       { vehicle: runInputs!.vehicle, motor: runInputs!.motorRecord.motor, options: { ...design.options }, nRuns: total, seed: runInputs!.ensemble!.seed, sigmas: { windAzimuthDegSigma: config.windAzimuthDegSigma, railAngleDegSigma: config.railAngleDegSigma, impulsePctSigma: config.impulsePctSigma, ...Object.fromEntries(ENGINEERING_SIGMA_KEYS.filter((k) => (config[k] ?? 0) > 0).map((k) => [k, config[k]])) }, dragCalibration: runInputs!.dragCalibration, aeroModel: design.aeroModel },
       abort.signal,
       {
+        progressIntervalMs: 50,
         onProgress: (done, landings, failed, runs) => withJob({ done, progress: done / total, partial: partialDispersion(landings, failed, design.dragCalibration, runs, total) }),
         onCancelled: (done) => {
           withJob({ state: 'cancelled', done, partial: undefined });
