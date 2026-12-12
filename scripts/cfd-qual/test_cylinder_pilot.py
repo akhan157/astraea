@@ -1,3 +1,4 @@
+import json
 import contextlib
 import io
 from pathlib import Path
@@ -55,3 +56,18 @@ class PilotTests(unittest.TestCase):
     def test_reject_existing_directory(self):
         with self.assertRaises(FileExistsError):
             pilot.run(Path(__file__), self.root, 1)
+
+    @patch("cylinder_pilot.subprocess.run")
+    def test_convergence_alone_cannot_pass_negative_drag(self, invoke):
+        for cd, status in [(-0.07043, "negative_drag"), (0.0, "converged")]:
+            def solve(*args, cwd, **kwargs):
+                (cwd / "history.csv").write_text(f"Inner_Iter,rms[Rho],CD\n0,-9,{cd}\n")
+                return subprocess.CompletedProcess([], 0)
+
+            invoke.side_effect = solve
+            output = self.root / status
+            with self.subTest(cd=cd), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(pilot.run(Path(__file__), output, 1), cd >= 0)
+                report = json.loads((output / "summary.json").read_text())
+                self.assertTrue(report["density_target_met"])
+                self.assertEqual(report["status"], status)

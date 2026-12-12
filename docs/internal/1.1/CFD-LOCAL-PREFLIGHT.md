@@ -87,3 +87,11 @@ flow. A stable force and small iterative residual do not bound spatial or
 boundary error. The cause remains unresolved. This is a solver execution test
 only. Two preliminary two-thread setup probes also completed on this same
 generic case and are excluded from the table. No cloud resources were used.
+
+## Interpreting new runs
+
+The pilot now exits unsuccessfully with `status=negative_drag` when final
+drag is negative, even if `density_target_met` is true. The timings above
+predate this check. A successful exit only establishes that the execution
+checks passed. Physical accuracy still requires an independent reference.
+Keep GPU and distributed sweeps on hold until a reference case is reproducible.

@@ -79,6 +79,7 @@ def summarize(path):
         "iterations": len(drag),
         "log10_rms_density": residual,
         "cd": cd,
+        "negative_drag": cd < 0,
         "cd_tail_span": max(tail) - min(tail),
         "density_target_met": residual <= -8,
     }
@@ -107,7 +108,10 @@ def run(solver, directory, threads):
         result["returncode"] = proc.returncode
         if proc.returncode == 0:
             result.update(summarize(directory / "history.csv"))
-            result["status"] = "converged" if result["density_target_met"] else "unconverged"
+            if result["negative_drag"]:
+                result["status"] = "negative_drag"
+            else:
+                result["status"] = "converged" if result["density_target_met"] else "unconverged"
     except subprocess.TimeoutExpired:
         result["status"] = "timeout"
     except (OSError, ValueError, KeyError, TypeError, csv.Error) as error:
