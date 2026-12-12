@@ -42,6 +42,7 @@ import type { Result, FlightRun } from '../data/contract';
 import { C } from '../kit/theme';
 import { Button, InspectorSection, NumberField, Segmented } from '../kit/Fields';
 import { Disclosure } from '../kit/Disclosure';
+import { DetailsToggle, useEssentialsDetails } from './Essentials';
 import { StageHeader } from './common';
 import { saveExport } from '../../io/bundle';
 import { downloadText, projectArchiveBudget, projectFileName } from '../../io/files';
@@ -72,6 +73,8 @@ const PURPOSES: { id: Purpose; title: string }[] = [
   { id: 'motor', title: 'Motor file' },
   { id: 'track', title: 'Flight track' },
 ];
+
+const EXTRA_PURPOSES: Purpose[] = ['cad', 'sim', 'motor', 'track'];
 
 interface Format {
   id: string;
@@ -289,6 +292,7 @@ export function BuildStage() {
   const [done, setDone] = useState<ExportOutcome | null>(null);
   const reviewRef = useRef<HTMLElement>(null);
   const [review, setReview] = useState<{ format: Format; snapshot: ExportSnapshot } | null>(null);
+  const { essentials, detailed, setOpen } = useEssentialsDetails();
   const startingShoulder = useMemo(() => startingShoulderLengthM(s.design.vehicle), [s.design.vehicle]);
   const [shoulderChoice, setShoulderChoice] = useState<number | null>(null);
   const shoulderLengthM = startingShoulder === null ? null : shoulderChoice ?? startingShoulder;
@@ -323,6 +327,14 @@ export function BuildStage() {
     })),
     [s.design.vehicle, s.design.flightModel, motor, s.committed, runKey, inputs],
   );
+
+  // Place the toggle directly before the formats it reveals, even on short screens.
+  const groups = essentials
+    ? [...PURPOSES.filter((g) => !EXTRA_PURPOSES.includes(g.id)), null, ...PURPOSES.filter((g) => EXTRA_PURPOSES.includes(g.id))]
+    : PURPOSES;
+  const extraFormats = FORMATS.filter((f) => EXTRA_PURPOSES.includes(f.purpose));
+  const unavailable = extraFormats.filter((f) => previews[f.id]?.refused.length).length;
+  const withNotes = extraFormats.filter((f) => previews[f.id]?.omissions.some((note) => !isInformationalExportNote(note))).length;
 
   const go = async () => {
     if (!review) return;
@@ -433,7 +445,15 @@ export function BuildStage() {
 
           <section aria-label="Export files" className="space-y-4" data-export-gallery>
             {done && !showInlineReviewError && <div role="status" data-export-outcome={done.kind} className="ws-card px-4 py-2 text-[12px]" style={{ color: OUTCOME_COLOR[done.kind] }}>{done.message}</div>}
-            {PURPOSES.map((group) => {
+            {groups.map((group) => {
+              if (group === null) return <div key="more-formats" className="flex flex-wrap items-center gap-2">
+                <DetailsToggle open={detailed} label="CAD, simulator, motor and flight track exports" onToggle={() => setOpen(!detailed)} />
+                {!detailed && (unavailable > 0 || withNotes > 0) && (
+                  <span className="text-[11.5px]" style={{ color: C.warn }}>{unavailable} unavailable · {withNotes} with notes</span>
+                )}
+              </div>;
+              // A pending review must always keep its confirmation and cancellation controls.
+              if (!detailed && EXTRA_PURPOSES.includes(group.id) && review?.format.purpose !== group.id) return null;
               const GroupIcon = PURPOSE_ICON[group.id];
               const formats = FORMATS.filter((f) => f.purpose === group.id);
               return (

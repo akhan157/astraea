@@ -130,7 +130,7 @@ export function AeroStage() {
         </Kpi>
         <Kpi label="Peak flight Mach" sub={run ? (fresh.state === 'stale' ? 'last run · out of date' : 'committed run') : 'needs a run'}>{maxMach !== undefined && Number.isFinite(maxMach) ? maxMach.toFixed(2) : '—'}</Kpi>
       </KpiStrip>
-      <WithDock storageKey="aero" initial={aeroDockDefault}
+      <WithDock storageKey="aero" secondaryLabel="aero tools" initial={aeroDockDefault}
         main={
           <div className="thin-scroll absolute inset-0 overflow-auto p-3" style={{ background: C.bg }}>
             {show3d && (
@@ -185,8 +185,8 @@ export function AeroStage() {
           { id: 'breakdown', label: 'Stability breakdown', body: <Breakdown /> },
           { id: 'flutter', label: 'Fin flutter', body: <FlutterPanel /> },
           { id: 'inputs', label: 'Aerodynamic inputs', body: <AeroControls /> },
-          { id: 'history', label: 'Flight model history', body: <MomentArmHistoryPanel history={run?.momentArmHistory} engineIdentity={run?.engineIdentity} inputKey={run?.inputKey} stale={!!run && fresh.state !== 'current'} /> },
-          { id: 'airbrakes', label: 'Air brakes', body: <AirbrakesPanel /> }
+          { id: 'history', secondary: true, label: 'Flight model history', body: <MomentArmHistoryPanel history={run?.momentArmHistory} engineIdentity={run?.engineIdentity} inputKey={run?.inputKey} stale={!!run && fresh.state !== 'current'} /> },
+          { id: 'airbrakes', secondary: !vehicle.airbrakes, label: 'Air brakes', body: <AirbrakesPanel /> }
         ]} />
     </div>
   );

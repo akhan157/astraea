@@ -1,0 +1,90 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { Tooltip } from 'radix-ui';
+import { useOnboardingStore } from '../shell/onboardingState';
+import { consoleJobStub, resetConsoleState, stubEngine } from '../testFixtures';
+import { requestDockTab } from './common';
+import { AeroStage } from './Aero';
+import { FlightStage } from './Flight';
+import { VerifyStage } from './Verify';
+import { BuildStage } from './Build';
+
+let teardown: () => void;
+const initialMode = useOnboardingStore.getState().interfaceMode;
+
+beforeEach(() => {
+  teardown = stubEngine().teardown;
+  resetConsoleState();
+  consoleJobStub();
+  useOnboardingStore.setState({ interfaceMode: 'essentials' });
+});
+
+afterEach(() => {
+  cleanup();
+  teardown();
+  useOnboardingStore.setState({ interfaceMode: initialMode });
+});
+
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const tab = (name: string) => screen.queryByRole('tab', { name });
+
+describe('Essentials stage controls', () => {
+  it('keeps stability and flutter accessible and honors pending navigation to aero history', () => {
+    requestDockTab('aero', 'history');
+    render(<Tooltip.Provider><AeroStage /></Tooltip.Provider>);
+    expect(tab('Flight model history')?.getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(button('Hide aero tools'));
+    expect(tab('Flight model history')).toBeNull();
+    expect(tab('Stability breakdown')?.getAttribute('aria-selected')).toBe('true');
+    expect(tab('Fin flutter')).toBeTruthy();
+    fireEvent.click(button('Show aero tools'));
+    expect(tab('Air brakes')).toBeTruthy();
+  });
+
+  it('keeps run and mission available and opens a study requested from the command palette', () => {
+    render(<Tooltip.Provider><FlightStage /></Tooltip.Provider>);
+    expect(button('Run simulation')).toBeTruthy();
+    expect(tab('Mission & Weather')).toBeTruthy();
+    expect(tab('Trade study')).toBeNull();
+    fireEvent.click(button('Show studies'));
+    expect(tab('Monte Carlo')).toBeTruthy();
+    fireEvent.click(button('Hide studies'));
+    act(() => requestDockTab('flight', 'trade'));
+    expect(tab('Trade study')?.getAttribute('aria-selected')).toBe('true');
+    expect(button('Hide studies').getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('keeps the scorecard and validation available while report exports are folded', () => {
+    render(<Tooltip.Provider><VerifyStage /></Tooltip.Provider>);
+    expect(screen.getByRole('table', { name: 'Ruleset checks' })).toBeTruthy();
+    expect(button(/Validation/)).toBeTruthy();
+    expect(screen.queryByText('PDR/FRR report')).toBeNull();
+    fireEvent.click(button('Show report exports'));
+    expect(button('PDR/FRR report')).toBeTruthy();
+    fireEvent.click(button('Hide report exports'));
+    expect(screen.queryByText('.md')).toBeNull();
+  });
+
+  it('keeps the project, pre-export checks and an active simulator review reachable', () => {
+    render(<Tooltip.Provider><BuildStage /></Tooltip.Provider>);
+    expect(screen.getByText('Save project file')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Pre-export check' })).toBeTruthy();
+    expect(screen.queryByText('OpenRocket')).toBeNull();
+    fireEvent.click(button(/^Show CAD/));
+    const card = screen.getByText('OpenRocket').closest('article')!;
+    fireEvent.click(within(card).getByRole('button', { name: 'Review export' }));
+    fireEvent.click(button(/^Hide CAD/));
+    expect(button('Confirm export')).toBeTruthy();
+    fireEvent.click(button('Cancel export'));
+    expect(screen.queryByText('OpenRocket')).toBeNull();
+  });
+
+  it.each(['advanced', 'research'] as const)('shows all study tabs immediately in %s', (interfaceMode) => {
+    render(<Tooltip.Provider><FlightStage /></Tooltip.Provider>);
+    act(() => useOnboardingStore.setState({ interfaceMode }));
+    expect(tab('Trade study')).toBeTruthy();
+    expect(tab('Monte Carlo')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Show studies' })).toBeNull();
+  });
+});
