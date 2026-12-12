@@ -68,21 +68,21 @@ Before release, run the [beginner study](reviews/integrated-draft/beginner-study
 
 ### 1.2 · Project history and iteration
 
-The goal is to let a teammate reopen a project, trace a decision back to the evidence available at the time and compare revisions without losing the original record. These are acceptance criteria for the development branch.
+The goal is to let a teammate reopen a project, trace a decision back to the evidence available at the time and compare revisions without losing the original record. The [combined review](reviews/v1.2/review.md) covers the workflow, findings and remaining acceptance checks.
 
 | Workstream | Acceptance check |
 | --- | --- |
 | Project timeline | Find a checkpoint, a saved case and a linked log by name or variant. Navigate to the selected record without replacing the active design. |
 | Experiment notes | Record what changed and why. Reopen the note with its project and identify missing references. |
 | Portable archive | Move a project with its variants, checkpoints, notes and linked evidence into a clean browser profile. Reject a damaged archive without changing existing work. |
-| Comparison reports | Export a readable comparison with the same inputs, check changes, provenance and stale or missing result warnings shown on screen. |
+| Comparison reports | Export a readable comparison with recognized input changes, check changes, provenance and stale or missing result warnings. |
 | Integrated review | Exercise the full workflow across workspace modes and browsers, including keyboard access, older projects, failed imports and unsaved edits. |
 
 Keep raw logs and location data private unless sharing is intentional. A complete archive can contain sensitive material in older revisions as well as the current project.
 
 ### Project file compatibility
 
-Astraea 1.2 reads older projects and writes project schema 1.14.0. Keep an original copy if teammates still use 1.1. Older clients cannot open newly saved files, which prevents them from silently deleting experiment notes on the next save.
+Astraea 1.2 reads older projects. Files without experiment notes keep the 1.13.0 format. Files containing notes use 1.14.0 so older clients refuse to open them instead of silently deleting notes on the next save. Keep an original copy if teammates still use 1.1.
 
 Experiment notes belong to the project. Restoring a checkpoint leaves them in place. New checkpoints store their own checkpoint descriptions and omit experiment notes. Previously exported files and older snapshots may still contain private notes.
 

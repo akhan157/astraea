@@ -1,3 +1,4 @@
+import { formatLocalTimestamp } from '../../formats/localTime';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { withRunCases, withEvidenceRefs } from '../../application/runCases';
 import { useAnalysisStore } from '../../state/analysis';
@@ -11,11 +12,7 @@ import { buildTimeline, recordTypes, type TimelineSelection } from './projectTim
 const control = 'min-h-9 min-w-0 rounded-md border border-[var(--c-line)] px-2';
 const keyOf = (item: TimelineSelection) => item.kind + ':' + item.id;
 
-interface Props {
-  onSelect?: (item: TimelineSelection) => void;
-}
-
-export function ProjectTimelineBrowser(props: Props) {
+export function ProjectTimelineBrowser() {
   const project = useProjectStore(s => s.project);
   const history = useAnalysisStore(s => s.history);
   const epoch = useProjectStore(s => s.projectEpoch);
@@ -40,11 +37,11 @@ export function ProjectTimelineBrowser(props: Props) {
   return <>
     {incomplete && <p role="alert">Session runs could not be read. Showing saved cases only.</p>}
     {warning && <p style={{ color: C.warn }}>{warning}</p>}
-    <Browser key={epoch} rows={rows} {...props} />
+    <Browser key={epoch} rows={rows} />
   </>;
 }
 
-function Browser({ rows, onSelect }: Props & { rows: ReturnType<typeof buildTimeline> }) {
+function Browser({ rows }: { rows: ReturnType<typeof buildTimeline> }) {
   const mode = useOnboardingStore(s => s.interfaceMode);
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState('');
@@ -65,7 +62,6 @@ function Browser({ rows, onSelect }: Props & { rows: ReturnType<typeof buildTime
   }, [selection]);
   function inspect({ kind, id }: TimelineSelection) {
     setSelection(keyOf({ kind, id }));
-    onSelect?.({ kind, id });
   }
 
   return <section aria-label="Project timeline" className="space-y-3 [overflow-wrap:anywhere]">
@@ -102,7 +98,7 @@ function Browser({ rows, onSelect }: Props & { rows: ReturnType<typeof buildTime
     {selected && <article className="space-y-2">
       <button type="button" ref={back} className="min-h-9 underline" onClick={() => setSelection('')}>Back to results</button>
       <h3 className="text-sm font-semibold">{selected.title}</h3>
-      <p>{recordTypes[selected.kind]} · {selected.date}</p>
+      <p>{recordTypes[selected.kind]} · {formatLocalTimestamp(selected.date)}</p>
       <p>{selected.names.join(', ') || 'Unassigned'}</p>
       {selected.details.map((line, i) => <p className="whitespace-pre-wrap" key={i}>{line}</p>)}
       {selected.links.map((link, i) => link.target

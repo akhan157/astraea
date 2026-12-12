@@ -912,7 +912,7 @@ describe('projectJson 1.10 retained display telemetry', () => {
   });
 
   it('round-trips retained samples and save-open-save bytes exactly', () => {
-    expect(PROJECT_SCHEMA_VERSION).toBe('1.14.0');
+    expect(PROJECT_SCHEMA_VERSION).toBe('1.13.0');
     const text = JSON.stringify(doc('1.10.0', { telemetry: savedTelemetryFixture() }))
       .replace('"telemetry":[{"time":0', '"telemetry":[{"time":-0.0');
     const project = readProject(text);
@@ -953,7 +953,7 @@ describe('projectJson 1.9 retained flight events', () => {
   });
 
   it('writes 1.9.0 and round-trips exact events including signed zero', () => {
-    expect(PROJECT_SCHEMA_VERSION).toBe('1.14.0');
+    expect(PROJECT_SCHEMA_VERSION).toBe('1.13.0');
     const text = JSON.stringify(doc('1.9.0', { events: events() })).replace('"velocity":0}', '"velocity":-0.0}');
     const back = readProject(writeProject(readProject(text)));
     expect(back.cases[0].events).toEqual(events());
@@ -1002,7 +1002,7 @@ describe('projectJson 1.11 archived canonical outputs', () => {
   });
 
   it('round-trips the versioned dictionary with null/zero availability intact and save-open-save bytes exact', () => {
-    expect(PROJECT_SCHEMA_VERSION).toBe('1.14.0');
+    expect(PROJECT_SCHEMA_VERSION).toBe('1.13.0');
     const text = JSON.stringify(doc('1.11.0', { flightOutputs: outputs() }));
     const parsed = readProject(text);
     expect(parsed.schemaVersion).toBe(PROJECT_SCHEMA_VERSION);

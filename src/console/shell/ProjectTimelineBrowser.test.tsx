@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createRevisionSnapshot } from '../../application/revisions';
 import { useProjectStore } from '../../state/project';
 import { resetRevisionStoreForTests, useRevisionStore } from '../../state/revisionStore';
 import { resetConsoleState } from '../testFixtures';
 import { useOnboardingStore } from './onboardingState';
 import { ProjectTimelineBrowser } from './ProjectTimelineBrowser';
-import { buildTimeline, type TimelineProject } from './projectTimeline';
+import type { ProjectEnvelope } from '../../formats/projectJson';
+import { buildTimeline } from './projectTimeline';
 
 const createdAt = '2026-02-02T23:00:00Z';
 
@@ -25,7 +26,7 @@ afterEach(() => {
 function fixture() {
   const ledger = structuredClone(useRevisionStore.getState().ledger);
   ledger.variants = ledger.variants.map(v => ({ ...v, createdAt: '2026-02-04T00:00:00Z' }));
-  const project: TimelineProject = { ...useProjectStore.getState().project };
+  const project: ProjectEnvelope = { ...useProjectStore.getState().project };
   const snapshot = createRevisionSnapshot({
     project, variantId: ledger.activeVariantId, parentId: null, id: 'rev1', label: 'Before review',
     createdAt, note: 'Check the source file',
@@ -74,8 +75,7 @@ it('filters, follows references and returns keyboard focus without replacing the
   useProjectStore.setState({ project });
   useRevisionStore.setState({ ledger });
   useOnboardingStore.setState({ interfaceMode: 'research' });
-  const onSelect = vi.fn();
-  render(<ProjectTimelineBrowser onSelect={onSelect} />);
+  render(<ProjectTimelineBrowser />);
   await user.selectOptions(screen.getByLabelText('Filter by variant'), 'Main');
   expect(screen.queryByText('older')).toBeNull();
   await user.selectOptions(screen.getByLabelText('Record type'), 'Saved case');
@@ -89,7 +89,7 @@ it('filters, follows references and returns keyboard focus without replacing the
   expect(screen.getByText('Missing Saved case · gone')).toBeTruthy();
   expect(screen.getByText('Record ID and provenance').parentElement?.hasAttribute('open')).toBe(true);
   await user.click(screen.getByText('Linked flight · Field.csv'));
-  expect(onSelect).toHaveBeenLastCalledWith({ kind: 'flight', id: 'flight-1' });
+  expect(screen.getByRole('heading', { name: 'Field.csv' })).toBeTruthy();
   expect(screen.getByText('Prediction key: matched')).toBeTruthy();
   await user.click(screen.getByText('Back to results'));
   expect(document.activeElement).toBe(result);

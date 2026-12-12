@@ -6,7 +6,6 @@ import { downloadPreservedWorkingSession, useRecoveryNote } from '../../state/wo
 import { C } from '../kit/theme';
 import { fileStateLabel } from './projectFileStatus';
 import { ProjectTimelineBrowser } from './ProjectTimelineBrowser';
-import type { TimelineSelection } from './projectTimeline';
 import { ProjectList } from './ProjectList';
 
 const PIN_KEY = 'astraea.dashboard.pins.v1';
@@ -23,7 +22,6 @@ function readPins(): string[] {
 }
 
 interface Props {
-  onTimelineSelect?: (item: TimelineSelection) => void;
   busy: boolean;
   projects: SavedProjectSummary[];
   temporary: boolean | null;
@@ -38,7 +36,7 @@ interface Props {
 
 const button = 'min-h-9 rounded-md px-3 font-medium hover:bg-[var(--c-hover)]';
 
-export function ProjectDashboard({ onTimelineSelect, busy, projects, temporary, libraryError, unreadable, unsaved, onContinue, onStart, onOpen, onDelete }: Props) {
+export function ProjectDashboard({ busy, projects, temporary, libraryError, unreadable, unsaved, onContinue, onStart, onOpen, onDelete }: Props) {
   const [timeline, setTimeline] = useState(false);
   const name = useProjectStore(s => s.project.vehicle.name);
   const file = useProjectStore(s => s.file);
@@ -73,7 +71,7 @@ export function ProjectDashboard({ onTimelineSelect, busy, projects, temporary, 
         </div>
         {status && <p role="status" style={{ color: status.kind === 'error' ? C.bad : C.muted }}>{status.message}</p>}
       </section>
-      {timeline ? <ProjectTimelineBrowser onSelect={onTimelineSelect} /> : <>
+      {timeline ? <ProjectTimelineBrowser /> : <>
         <section className="space-y-1">
           <h2 className="font-semibold">Session recovery</h2>
           <p style={{ color: recovery.tone === 'error' ? C.bad : C.muted }}>

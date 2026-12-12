@@ -42,7 +42,7 @@ describe('candidate project archive 1.12', () => {
     const sha = await declarationVehicleSha256(CANDIDATE_VEHICLE);
     const { project, record } = candidateCase(candidateProjectWithSha(sha));
     const withCases = withRunCases(project, [record]);
-    expect(PROJECT_SCHEMA_VERSION).toBe('1.14.0');
+    expect(PROJECT_SCHEMA_VERSION).toBe('1.13.0');
     const parsed = readProject(writeProject(withCases));
     expect(parsed.flightModel?.modelId).toBe('native-candidate-static-rate/1.0.0');
     const entry = parsed.cases[0];

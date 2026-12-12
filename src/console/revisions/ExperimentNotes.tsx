@@ -25,15 +25,18 @@ function commitNotes(label: string, experimentNotes: ExperimentNote[]) {
   editProject({ label, key: makeRevisionId('note-edit'), project: { ...project, experimentNotes } });
 }
 
-export function ExperimentNotes({ focusNoteId }: { focusNoteId?: string }) {
+export function ExperimentNotes() {
   const project = useProjectStore(s => s.project);
   const revisions = useRevisionStore(s => s.ledger.revisions);
   const history = useAnalysisStore(s => s.history);
   const notes = project.experimentNotes ?? [];
   const [editor, setEditor] = useState<{ original?: ExperimentNote; draft: Draft } | null>(null);
+  const [focusNoteId, setFocusNoteId] = useState<string | null>(null);
   const target = useRef<HTMLElement>(null);
   useEffect(() => {
+    if (!focusNoteId) return;
     target.current?.focus();
+    setFocusNoteId(null);
   }, [focusNoteId]);
 
   const needsCases = !!editor || notes.some(note => note.caseId);
@@ -66,6 +69,7 @@ export function ExperimentNotes({ focusNoteId }: { focusNoteId?: string }) {
     };
     commitNotes(original ? 'Edit experiment note' : 'Add experiment note',
       original ? notes.map(n => n === original ? note : n) : [note, ...notes]);
+    setFocusNoteId(note.id);
     setEditor(null);
   }
 

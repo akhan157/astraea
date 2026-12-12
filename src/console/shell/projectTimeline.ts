@@ -1,20 +1,8 @@
+import { formatLocalTimestamp } from '../../formats/localTime';
 import type { ProjectRevisionLedger } from '../../application/revisions';
 import { describeEngineIdentity } from '../../engine/identity';
 import type { ProjectEnvelope } from '../../formats/projectJson';
 
-interface ExperimentNote {
-  id: string;
-  createdAt: string;
-  updatedAt: string;
-  title: string;
-  body: string;
-  revisionId?: string;
-  linkedFlightId?: string;
-  evidenceId?: string;
-  caseId?: string;
-}
-
-export type TimelineProject = ProjectEnvelope & { experimentNotes?: ExperimentNote[] };
 export const recordTypes = {
   variant: 'Variant', revision: 'Checkpoint', case: 'Saved case', flight: 'Linked flight',
   ledger: 'Evidence ledger', reference: 'Evidence reference', note: 'Experiment note',
@@ -30,7 +18,7 @@ interface Entry extends TimelineSelection {
   links: TimelineSelection[];
 }
 
-export function buildTimeline(project: TimelineProject, history: ProjectRevisionLedger) {
+export function buildTimeline(project: ProjectEnvelope, history: ProjectRevisionLedger) {
   const entries: Entry[] = [];
   const index = new Map<string, Entry>();
   const byRun = new Map<string, Set<string>>();
@@ -119,7 +107,7 @@ export function buildTimeline(project: TimelineProject, history: ProjectRevision
       [e.kind, 'Reference only · missing ledger entry'], ['Source SHA-256: ' + (e.checksumSha256 ?? 'unknown')]);
   }
   for (const n of project.experimentNotes ?? []) {
-    const link = add('note', n.id, n.createdAt, n.title, [], [n.body, n.updatedAt !== n.createdAt ? 'Edited ' + n.updatedAt : undefined]);
+    const link = add('note', n.id, n.createdAt, n.title, [], [n.body, n.updatedAt !== n.createdAt ? 'Edited ' + formatLocalTimestamp(n.updatedAt) : undefined]);
     link('revision', n.revisionId);
     link('flight', n.linkedFlightId);
     link('case', n.caseId);

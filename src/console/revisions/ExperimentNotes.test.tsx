@@ -30,7 +30,10 @@ afterEach(() => {
 it('keeps older envelopes unchanged and validates note fields on both read and write', () => {
   const project = exportableProject();
   const previous = readProject(JSON.stringify({ ...project, schemaVersion: '1.13.0' }));
-  expect(previous.schemaVersion).toBe('1.14.0');
+  expect(JSON.parse(writeProject(previous)).schemaVersion).toBe('1.13.0');
+  const annotated = writeProject({ ...previous, experimentNotes: [note] });
+  expect(JSON.parse(annotated).schemaVersion).toBe('1.14.0');
+  expect(writeProject(readProject(annotated))).toBe(annotated);
   expect(readProject(writeProject(previous))).not.toHaveProperty('experimentNotes');
   for (const experimentNotes of [null, {}, [null], [note, note], [{ ...note, id: '' }],
     [{ ...note, body: 2 }], [{ ...note, updatedAt: 'yesterday' }], [{ ...note, caseId: {} }]]) {
@@ -60,7 +63,7 @@ it('saves all four links and makes each note action independently undoable', () 
     evidenceRefs: [{ id: 'e1', kind: 'altimetry', createdAt: now }],
     cases: [{ id: 'c1', kind: 'flight', createdAt: now, motorRecordId: project.motorRecords[0].id }],
   } });
-  const view = render(<ExperimentNotes />);
+  render(<ExperimentNotes />);
   click('Add note');
   change('Note title', note.title);
   change('Note body', note.body);
@@ -73,7 +76,6 @@ it('saves all four links and makes each note action independently undoable', () 
   const saved = readProject(serializeProject()).experimentNotes![0];
   expect(saved).toMatchObject({ title: note.title, body: note.body, revisionId: revision.id,
     linkedFlightId: 'flight-1', evidenceId: 'e1', caseId: 'c1' });
-  view.rerender(<ExperimentNotes focusNoteId={saved.id} />);
   expect(document.activeElement).toBe(screen.getByRole('article'));
   act(() => { revisions().deleteRevision(revision.id); });
   expect(screen.getByText(/Missing revision/)).toBeTruthy();
