@@ -7,6 +7,7 @@ import { useProjectStore } from '../../state/project';
 import { useRecoveryNote } from '../../state/workingSession';
 import { consoleActions } from '../store';
 import { resetConsoleState } from '../testFixtures';
+import { ProjectList } from './ProjectList';
 import { ProjectMenu } from './ProjectChrome';
 import { openProjectDashboard, openStartChooser, StartChooser, useStartChooser } from './StartChooser';
 
@@ -108,4 +109,23 @@ it('keeps pins for the tab and warns when preferences cannot be saved', async ()
   vi.restoreAllMocks();
   fireEvent.click(await screen.findByLabelText('Unpin Local'));
   expect(screen.queryByText(/Pins are temporary/)).toBeNull();
+});
+
+it('announces deletion, restores keyboard focus and omits malformed dates', () => {
+  const entry = { id: '1', name: 'Alpha', vehicleName: 'Alpha', savedAt: '', updatedAt: 'broken', sizeBytes: 10, componentCount: 3 };
+  const remove = vi.fn();
+  render(<ProjectList projects={[entry]} onOpen={vi.fn()} onDelete={remove} />);
+  expect(screen.queryByText(/Invalid Date/)).toBeNull();
+  const trigger = () => screen.getByLabelText('Delete Alpha from browser library');
+  trigger().focus();
+  fireEvent.click(trigger());
+  expect(screen.getByRole('alert').textContent).toContain('Alpha');
+  expect(document.activeElement).toBe(screen.getByText('Cancel'));
+  fireEvent.click(screen.getByText('Cancel'));
+  expect(document.activeElement).toBe(trigger());
+  expect(remove).not.toHaveBeenCalled();
+  fireEvent.click(trigger());
+  fireEvent.click(screen.getByText('Confirm delete'));
+  expect(remove).toHaveBeenCalledWith(entry);
+  expect(document.activeElement).toBe(screen.getByRole('searchbox'));
 });

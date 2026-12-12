@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pin, Trash2 } from 'lucide-react';
 import type { SavedProjectSummary } from '../../state/projectLibrary';
 import { C } from '../kit/theme';
@@ -12,6 +12,8 @@ interface Props {
 }
 
 export function ProjectList({ projects, busy, pins, onOpen, onDelete }: Props) {
+  const restoreDelete = useRef<string | null>(null);
+  const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [alphabetical, setAlphabetical] = useState(false);
   const [pending, setPending] = useState<SavedProjectSummary | null>(null);
@@ -23,7 +25,7 @@ export function ProjectList({ projects, busy, pins, onOpen, onDelete }: Props) {
   return (
     <div data-project-library-list="true" className="mt-1.5 space-y-1 text-xs">
       <div className="flex items-center gap-1">
-        <input type="search" aria-label="Search saved projects" placeholder="Find a project or vehicle"
+        <input ref={search} type="search" aria-label="Search saved projects" placeholder="Find a project or vehicle"
           className="min-w-0 flex-1 rounded px-2 py-2" style={{ background: C.sunken, border: `1px solid ${C.line}` }}
           value={query} onChange={e => { setQuery(e.target.value); setPending(null); }} />
         <select aria-label="Sort saved projects" className="rounded px-1 py-2" style={{ background: C.sunken, color: C.fg }}
@@ -46,17 +48,17 @@ export function ProjectList({ projects, busy, pins, onOpen, onDelete }: Props) {
               <div className="flex items-center gap-1 rounded px-2 py-1" style={{ border: `1px solid ${C.line}` }}>
                 {pending?.id === entry.id && pending.updatedAt === entry.updatedAt ? (
                   <div role="group" aria-label="Confirm deletion" className="flex flex-wrap items-center gap-2">
-                    <span className="break-all">Delete “{entry.name}” from this browser?</span>
-                    <button type="button" className="p-2" onClick={() => setPending(null)}>Cancel</button>
+                    <span role="alert" className="break-all">Delete “{entry.name}” from this browser?</span>
+                    <button type="button" autoFocus className="p-2" onClick={() => { restoreDelete.current = entry.id; setPending(null); }}>Cancel</button>
                     <button type="button" className="p-2" style={{ color: C.bad }} disabled={busy}
-                      onClick={() => { setPending(null); onDelete(entry); }}>Confirm delete</button>
+                      onClick={() => { search.current?.focus(); setPending(null); onDelete(entry); }}>Confirm delete</button>
                   </div>
                 ) : <>
                   <button type="button" disabled={busy} data-project="library-open" data-library-id={entry.id}
                     className="min-w-0 flex-1 text-left" title={`Open ${entry.name} (${entry.vehicleName})`} onClick={() => onOpen(entry)}>
                     <span className="block truncate font-medium">{entry.name}</span>
                     <span className="block truncate text-[11px]" style={{ color: C.muted }}>
-                      {entry.vehicleName !== entry.name ? `${entry.vehicleName} · ` : ''}{entry.componentCount} parts · {new Date(entry.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                      {entry.vehicleName !== entry.name ? `${entry.vehicleName} · ` : ''}{entry.componentCount} parts{Number.isFinite(Date.parse(entry.updatedAt)) && ' · ' + new Date(entry.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
                     </span>
                   </button>
                   {pins && (
@@ -67,6 +69,12 @@ export function ProjectList({ projects, busy, pins, onOpen, onDelete }: Props) {
                     </button>
                   )}
                   <button type="button" disabled={busy} data-project="library-delete" data-library-id={entry.id}
+                    ref={node => {
+                      if (node && restoreDelete.current === entry.id) {
+                        restoreDelete.current = null;
+                        node.focus();
+                      }
+                    }}
                     aria-label={`Delete ${entry.name} from browser library`} className="shrink-0 rounded p-2.5 hover:bg-[var(--c-hover)]"
                     onClick={() => setPending(entry)}><Trash2 size={14} /></button>
                 </>}
