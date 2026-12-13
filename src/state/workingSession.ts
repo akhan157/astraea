@@ -168,11 +168,16 @@ function summarize(entries: PreservedEntry[], volatile: Set<PreservedEntry>): Pr
   return { at, reason: newest.reason, restorable, durable, count: entries.length };
 }
 interface PreservedActions {
+  flush(): Promise<boolean>;
   restore(): Promise<void>;
   discard(): Promise<void>;
   download(): Promise<void>;
 }
 let preservedActions: PreservedActions | null = null;
+/** A restart requires a committed snapshot of the current edits, even during startup. */
+export function flushWorkingSession(): Promise<boolean> {
+  return preservedActions?.flush() ?? Promise.resolve(false);
+}
 /** Replace the current work with the newest preserved copy; current unsaved edits are kept as a copy. */
 export function restorePreservedWorkingSession(): Promise<void> { return preservedActions?.restore() ?? Promise.resolve(); }
 /** Permanently remove the newest preserved copy. */
@@ -264,24 +269,29 @@ export async function startWorkingSession(backend?: ProjectBackend, delay = 500,
   else if (entries.length > 0) notice('pending', 'A copy of unsaved work from an earlier session is still kept in this browser: restore, download or discard it.');
 
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let chain = Promise.resolve();
+  let chain = Promise.resolve(false);
+  let generation = 0;
   let stopped = false;
   let stale = false;
   const flush = () => {
     clearTimeout(timer);
     chain = chain.then(async () => {
-      if (stopped || stale || holding) return;
+      if (stopped || stale || holding) return false;
+      const captured = generation;
       try { await slot.save(captureWorkingSession()); }
       catch (error) {
         stale = error instanceof StaleWorkingSessionError;
         notice(stale ? 'stale' : 'write', stale
           ? 'A newer tab saved the working session. This tab’s work remains in memory; automatic recovery writes are paused.'
           : 'Working session could not be saved. Work remains in memory; recovery will retry on the next change.');
+        return false;
       }
+      // An edit during the transaction is still pending on the debounce timer.
+      return !stopped && !holding && captured === generation;
     });
     return chain;
   };
-  const schedule = () => { clearTimeout(timer); timer = setTimeout(() => { void flush(); }, delay); };
+  const schedule = () => { generation++; clearTimeout(timer); timer = setTimeout(() => { void flush(); }, delay); };
   const resolved = (message: string, tone: 'info' | 'error' = 'info') => {
     updateHolding();
     publishPreserved();
@@ -290,6 +300,7 @@ export async function startWorkingSession(backend?: ProjectBackend, delay = 500,
   };
   const newest = () => entries[entries.length - 1];
   const actions: PreservedActions = {
+    flush,
     async restore() {
       const entry = newest();
       if (!entry || stopped) return;

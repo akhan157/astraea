@@ -7,6 +7,26 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { assembleLatestJson, requiredAssetsForVersion } from './assemble-latest-json.mjs';
 import { checkDesktopConfig, verifyInstaller, verifyRelease } from './verify-desktop-release.mjs';
+import { shouldPromote } from './update-feed.mjs';
+
+test('serialized automatic publications only advance the current feed in numeric order', () => {
+  for (const tags of [['v1.10.0', 'v1.9.2', 'v1.10.0'], ['v1.9.2', 'v1.10.0', 'v0.99.99']]) {
+    let version = '1.9.1';
+    for (const tag of tags) {
+      if (shouldPromote('release', tag, { version })) version = tag.slice(1);
+    }
+    assert.equal(version, '1.10.0');
+  }
+  assert.equal(shouldPromote('release', 'v1.0.0', { version: '1.0.0' }), false);
+  assert.equal(shouldPromote('release', 'v2.0.0', { version: '1.99.99' }), true);
+  assert.equal(shouldPromote('workflow_dispatch', 'v1.0.0', { version: '2.0.0' }), true);
+  assert.equal(shouldPromote('workflow_dispatch', 'v1.0.0', null), true);
+  for (const version of [undefined, 1, '1.2', '01.2.3', '1.2.3-rc.1']) {
+    assert.throws(() => shouldPromote('release', 'v2.0.0', { version }));
+    assert.throws(() => shouldPromote('workflow_dispatch', 'v' + version));
+  }
+  assert.throws(() => shouldPromote('push', 'v1.0.0'));
+});
 
 const repo = 'akhan157/astraea';
 const version = '1.2.3';
@@ -17,6 +37,9 @@ test('production config pins the key ID, updater artifacts and feed before stabl
   checkDesktopConfig(config, repo);
   assert.throws(() => checkDesktopConfig(config, 'owner/fork'), /endpoint/);
   const changed = structuredClone(config);
+  changed.plugins.updater.requireSignedVersion = false;
+  assert.throws(() => checkDesktopConfig(changed, repo), /signed versions/);
+  changed.plugins.updater.requireSignedVersion = true;
   const lines = Buffer.from(changed.plugins.updater.pubkey, 'base64').toString().split('\n');
   const packet = Buffer.from(lines[1], 'base64');
   packet[20] ^= 1; // Same ID, different key material.
@@ -31,8 +54,8 @@ test('public Tauri updater test vector verifies with its signed version', () => 
   // tauri-plugin-updater src/updater.rs, PUBLIC_KEY and SIGNATURE for b"test".
   const key = encode('untrusted comment: minisign public key: A49EF4746FA6E6D7\nRWTX5qZvdPSepDGWg2bz8n6ArQnBMwgQK1geVosorcbLzcunD+KJ+cYe');
   const sig = encode('untrusted comment: signature from tauri secret key\nRUTX5qZvdPSepPF2zsjvP/L/TQtBLRnWRvaq+4omK1UEugtQp/USrGiI1v762sDy3id3aor7bRC9ETyeot6lMHHrWoZ5hjUM1Qc=\ntrusted comment: timestamp:1791649051\tfile:payload\tversion:2.0.0\nDDq2CLOEl5cQmC2eJRHlnZPVViOZsu1CjpPKQoei4A/XBfkDqGO0B+QMrcrHgEQ5qV3mne75tdFWhJpqUXh9AA==');
-  verifyInstaller(Buffer.from('test'), sig, key, '2.0.0', 'payload', true);
-  assert.throws(() => verifyInstaller(Buffer.from('test'), sig, key, version, 'payload', false), /signed version/);
+  verifyInstaller(Buffer.from('test'), sig, key, '2.0.0', 'payload');
+  assert.throws(() => verifyInstaller(Buffer.from('test'), sig, key, version, 'payload'), /signed version/);
 });
 
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
@@ -47,13 +70,12 @@ function signature(bytes, comment) {
     'trusted comment: ' + comment, encode(global)].join('\n'));
 }
 
-test('historical signatures without versions work only in compatible promotion mode', () => {
+test('production enforcement rejects historical signatures without versions', () => {
   const bytes = Buffer.from('old');
   const sig = signature(bytes, 'timestamp:123');
-  verifyInstaller(bytes, sig, pubkey, version, 'old', false);
-  assert.throws(() => verifyInstaller(bytes, sig, pubkey, version, 'old', true), /signed version/);
+  assert.throws(() => verifyInstaller(bytes, sig, pubkey, version, 'old'), /signed version/);
   const altered = encode(Buffer.from(sig, 'base64').toString().replace('123', '124'));
-  assert.throws(() => verifyInstaller(bytes, altered, pubkey, version, 'old', false), /verification failed/);
+  assert.throws(() => verifyInstaller(bytes, altered, pubkey, version, 'old'), /verification failed/);
 });
 
 test('draft and feed agree on all seven files, detached signatures and eleven routes', t => {
@@ -70,7 +92,7 @@ test('draft and feed agree on all seven files, detached signatures and eleven ro
   assert.equal(Object.keys(manifest.platforms).length, 11);
   const check = (feed = manifest) => {
     writeFileSync(join(dir, 'latest.json'), JSON.stringify(feed));
-    verifyRelease(dir, 'v' + version, repo, pubkey, true);
+    verifyRelease(dir, 'v' + version, repo, pubkey);
   };
   check();
   assert.throws(() => check({ ...manifest, version: '1.2.4' }), /version/);

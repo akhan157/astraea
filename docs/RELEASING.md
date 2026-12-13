@@ -46,7 +46,7 @@ nothing. The tag also runs the Windows and macOS packaged smoke tests.
   every signature's key id is the app's updater key.
 
 Publish the draft right after checking it: README download links already point at the new tag and 404 until it is published (`gh release edit v0.11.2 -R akhan157/astraea --draft=false`).
-**Update feed** then copies its `latest.json` to the `update-feed` release that
+**Update feed** skips backports and duplicates. For a newer version it copies its `latest.json` to the `update-feed` release that
 installed apps poll, and installed apps offer the update on their next launch. Check that
 `https://github.com/akhan157/astraea/releases/download/update-feed/latest.json` now names the new version.
 
@@ -62,8 +62,9 @@ checks from outside the app that the new version is installed.
 
 ## Pulling a bad update
 
-Point the feed back at the last good release. Nobody older is offered the bad
-version any more; apps that already updated stay on it until a fixed release.
+Check queued publications, then manually dispatch the last good published tag with versioned signatures.
+This changes the fixed feed for future offers. Check the GitHub latest stable fallback separately.
+Apps that already updated stay on that version until a higher release arrives.
 
 ```sh
 gh workflow run update-feed.yml -R akhan157/astraea -f tag=v0.11.1

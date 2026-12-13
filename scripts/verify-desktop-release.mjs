@@ -8,6 +8,7 @@ import { assembleLatestJson, platformAssetMap, parseMinisignPubkeyKeyId } from '
 
 export function checkDesktopConfig(config, repo) {
   const updater = config.plugins.updater;
+  if (updater.requireSignedVersion !== true) throw new Error('Updater must require signed versions');
   const base = `https://github.com/${repo}/releases`;
   const endpoints = [`${base}/download/update-feed/latest.json`, `${base}/latest/download/latest.json`];
   if (JSON.stringify(updater.endpoints) !== JSON.stringify(endpoints)) {
@@ -34,7 +35,7 @@ function lines(encoded) {
 
 // Mirror minisign-verify: ED signs BLAKE2b-512, legacy Ed signs raw bytes.
 // A second Ed25519 signature authenticates the first signature and trusted comment.
-export function verifyInstaller(bytes, signature, pubkey, version, asset, requireVersion) {
+export function verifyInstaller(bytes, signature, pubkey, version, asset) {
   const key = Buffer.from(lines(pubkey)[1], 'base64');
   const parts = lines(signature);
   const raw = Buffer.from(parts[1] ?? '', 'base64');
@@ -57,13 +58,12 @@ export function verifyInstaller(bytes, signature, pubkey, version, asset, requir
     throw new Error(`Signature verification failed for ${asset}`);
   }
   const versions = comment.split('\t').filter(field => field.startsWith('version:'));
-  if ((requireVersion && !versions.length) || versions.length > 1 ||
-      (versions.length && versions[0].slice(8).replace(/^v/, '') !== version)) {
+  if (versions.length !== 1 || versions[0].slice(8).replace(/^v/, '') !== version) {
     throw new Error(`Missing or inconsistent signed version for ${asset}`);
   }
 }
 
-export function verifyRelease(dir, tag, repo, pubkey, requireVersion) {
+export function verifyRelease(dir, tag, repo, pubkey) {
   const feed = JSON.parse(readFileSync(join(dir, 'latest.json'), 'utf8'));
   if (typeof feed.version !== 'string' || `v${feed.version}` !== tag) {
     throw new Error(`Manifest version disagrees with ${tag}`);
@@ -83,7 +83,7 @@ export function verifyRelease(dir, tag, repo, pubkey, requireVersion) {
       throw new Error(`Incorrect URL or detached signature for ${name}`);
     }
     if (!verified.has(asset)) {
-      verifyInstaller(readFileSync(join(dir, asset)), entry.signature, pubkey, feed.version, asset, requireVersion);
+      verifyInstaller(readFileSync(join(dir, asset)), entry.signature, pubkey, feed.version, asset);
       verified.add(asset);
     }
   }
@@ -94,7 +94,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (!['draft', 'published'].includes(mode)) throw new Error('Expected draft or published');
   const config = JSON.parse(readFileSync(new URL('../src-tauri/tauri.conf.json', import.meta.url)));
   checkDesktopConfig(config, process.env.GH_REPO);
-  verifyRelease(dir, tag, process.env.GH_REPO, config.plugins.updater.pubkey,
-    mode === 'draft' || config.plugins.updater.requireSignedVersion === true);
+  verifyRelease(dir, tag, process.env.GH_REPO, config.plugins.updater.pubkey);
   console.log(`Verified installer signatures and platform mappings for ${tag}`);
 }

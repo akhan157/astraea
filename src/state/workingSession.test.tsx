@@ -2,7 +2,7 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { captureWorkingSession, startWorkingSession, workingSessionSlot, WORKING_SESSION_KEY, WORKING_SESSION_MAX_BYTES, StaleWorkingSessionError, useRecoveryNote } from './workingSession';
+import { flushWorkingSession, captureWorkingSession, startWorkingSession, workingSessionSlot, WORKING_SESSION_KEY, WORKING_SESSION_MAX_BYTES, StaleWorkingSessionError, useRecoveryNote } from './workingSession';
 import { adoptProject, exportableProject, useProjectStore } from './project';
 import { useAnalysisStore } from './analysis';
 import { createIndexedDbBackend, createDurableProject } from '../formats/projectStorage';
@@ -59,6 +59,23 @@ describe('working session recovery', () => {
     expect(update).toHaveBeenCalledTimes(1);
     expect(stored).toContain('New edit');
   });
+  it('requires an active writer and a snapshot that stayed current through commit', async () => {
+    expect(await flushWorkingSession()).toBe(false);
+    let text: string | null = null;
+    let edit = true;
+    const controller = await start({
+      read: () => text,
+      update: next => {
+        text = next(text);
+        if (edit) useProjectStore.getState().newProject();
+      },
+    });
+    expect(await flushWorkingSession()).toBe(false);
+    edit = false;
+    expect(await flushWorkingSession()).toBe(true);
+    controller.stop();
+    expect(await flushWorkingSession()).toBe(false);
+  });
   it('reloads runs, ledger, exact imported bytes and overlay through the UI without making a fresh result', async () => {
     const c = await start(); complete();
     render(<><AltimetryCard /><SimFlightOverlay /></>);
@@ -112,7 +129,7 @@ describe('working session recovery', () => {
       writes++; if (fail) throw new Error('QuotaExceededError'); text = next(text);
     } };
     vi.useFakeTimers(); const c = await start(storage, 20); complete();
-    await c.flush(); await c.flush();
+    expect(await c.flush()).toBe(false); expect(await flushWorkingSession()).toBe(false);
     expect(useProjectStore.getState().project.cases).toHaveLength(0);
     expect(useAnalysisStore.getState().history).toHaveLength(1);
     expect(useSessionStore.getState().notices).toHaveLength(1);
@@ -142,7 +159,7 @@ describe('working session recovery', () => {
     const newer = workingSessionSlot(backend()); await newer.load();
     await newer.save(captureWorkingSession());
     const expected = await backend().read();
-    complete(); await c.flush(); complete(); await c.flush();
+    complete(); expect(await c.flush()).toBe(false); complete(); expect(await flushWorkingSession()).toBe(false);
     expect(await backend().read()).toBe(expected);
     expect(useSessionStore.getState().notices).toHaveLength(1);
     expect(useSessionStore.getState().notices[0].message).toMatch(/newer tab/);
