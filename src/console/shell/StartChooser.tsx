@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { resumeGuidedExample } from './Onboarding';
 import { PRESETS, consoleActions, consoleSessionState, useMotors } from '../store';
+import { hasWorkingEdits } from '../../state/workingSession';
 import { useProjectStore } from '../../state/project';
 import { addComponentOp } from '../../state/componentOps';
 import type { ComponentType, RocketComponent, RocketVehicle } from '../../core/types';
@@ -48,7 +49,14 @@ import {
 
 export { START_SEEN_KEY };
 
-interface PendingReplace { label: string; run: () => void }
+type Replacement = 'example' | 'project' | 'file';
+export const replacementWarning: Record<Replacement, string> = {
+  example: 'Replacing this design discards your unsaved edits. Undo is available only in this session. Save a copy first to keep your edits.',
+  project: 'Opening this project discards your unsaved edits and clears Undo history. You can’t undo this replacement. Save a copy first to keep your edits.',
+  file: 'Opening a full project discards your unsaved edits and clears Undo history. Geometry imports can be undone only in this session. Save a copy first to keep your edits.',
+};
+
+interface PendingReplace { kind: Replacement; label: string; run: () => void }
 export const useStartChooser = create<{ returnFocus?: HTMLElement | null; dashboard: boolean; open: boolean; pending: PendingReplace | null }>(() => ({ dashboard: false, open: false, pending: null }));
 export const openStartChooser = (): void => useStartChooser.setState({ dashboard: false, open: true, pending: null });
 export const openProjectDashboard = (): void => useStartChooser.setState({ dashboard: true, open: true, pending: null });
@@ -58,9 +66,9 @@ export const openProjectDashboard = (): void => useStartChooser.setState({ dashb
  * when nothing unsaved would be lost (the replacement is undoable and
  * announced with an Undo toast); otherwise asks first.
  */
-export function replaceDesign(label: string, run: () => void): void {
+export function replaceDesign(label: string, run: () => void, kind: Replacement = 'example'): void {
   if (!hasUnsavedEdits()) { run(); return; }
-  useStartChooser.setState({ open: true, pending: { label, run } });
+  useStartChooser.setState({ open: true, pending: { kind, label, run } });
 }
 
 /**
@@ -89,10 +97,7 @@ export function blankVehicle(): RocketVehicle {
 }
 
 /** Whether replacing the design would lose edits the user has not saved. */
-export function hasUnsavedEdits(): boolean {
-  const { past, file } = useProjectStore.getState();
-  return past.length > 0 && file.kind !== 'clean' && file.kind !== 'saved';
-}
+export const hasUnsavedEdits = hasWorkingEdits;
 
 const PRESET_PLAIN_HINT: Record<string, string> = {
   estesAlpha: 'Simple low-power starter rocket',
@@ -160,7 +165,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
   };
 
   const replace = (label: string, run: () => void): void => {
-    if (hasUnsavedEdits()) { setConfirming({ label, run: () => { run(); close(); } }); return; }
+    if (hasUnsavedEdits()) { setConfirming({ kind: 'example', label, run: () => { run(); close(); } }); return; }
     run();
     close();
   };
@@ -208,12 +213,12 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
 
   const requestOpen = (entry: SavedProjectSummary) => {
     const run = () => void openSavedProject(entry);
-    if (hasUnsavedEdits()) setConfirming({ label: `“${entry.name}” from your browser library`, run });
+    if (hasUnsavedEdits()) setConfirming({ kind: 'project', label: `“${entry.name}” from your browser library`, run });
     else run();
   };
   const remove = (entry: SavedProjectSummary) => {
     setDeleteError('');
-    void deleteProjectSlot(entry.id).catch(() => setDeleteError('Could not delete this project. Try again from Project.'));
+    void deleteProjectSlot(entry.id, { expect: entry }).catch(() => setDeleteError('Could not delete this project. Try again from Project.'));
   };
 
   const hasResumableLesson = tourStatus === 'in_progress' || (tourStatus === 'dismissed' && tourStep > 0);
@@ -257,7 +262,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
             <div role="alertdialog" aria-label="Replace the current design?" className="space-y-3">
               <p className="text-[13px]">Replace <strong>{vehicleName}</strong> with {confirming.label}?</p>
               <p className="text-[13px]" style={{ color: C.muted }}>
-                Your current design has edits that aren&apos;t saved to a file. Choose Keep my design to save your work first.
+                {replacementWarning[confirming.kind]}
               </p>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -456,10 +461,17 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                     e.target.value = '';
                     if (!file) return;
                     const run = async () => {
-                      try { await importProjectFile(file); close(); } catch (err) { setImportError(err instanceof Error ? err.message : String(err)); }
+                      setImportError(null);
+                      try {
+                        const report = await importProjectFile(file);
+                        if (report?.kind === 'ok') close();
+                        else if (report) setImportError(report.title + '. ' + report.message);
+                      } catch (err) {
+                        setImportError(err instanceof Error ? err.message : String(err));
+                      }
                     };
                     if (hasUnsavedEdits() && !/\.(eng|rse)$/i.test(file.name)) {
-                      setConfirming({ label: file.name, run });
+                      setConfirming({ kind: 'file', label: file.name, run });
                     } else await run();
                   }}
                 />

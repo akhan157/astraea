@@ -24,7 +24,8 @@ export const toneColor = (tone: Tone): string => TONE[tone];
 
 export const FIELD_STYLE: CSSProperties = { background: C.sunken, border: `1px solid ${C.line}`, color: C.fg };
 
-export function Card({ title, kicker, icon, right, children }: {
+export function Card({ title, kicker, icon, right, children, heading: Heading = 'h3' }: {
+  heading?: 'h2' | 'h3';
   title: string;
   kicker: ReactNode;
   icon: ReactNode;
@@ -36,7 +37,7 @@ export function Card({ title, kicker, icon, right, children }: {
       <header className="flex items-start gap-2.5">
         <span className="mt-0.5 shrink-0" style={{ color: C.dim }}>{icon}</span>
         <div className="min-w-0 flex-1">
-          <h3 className="text-[13px] font-medium">{title}</h3>
+          <Heading className="text-[13px] font-medium">{title}</Heading>
           <p className="text-[11.5px] leading-snug" style={{ color: C.muted }}>{kicker}</p>
         </div>
         {right}

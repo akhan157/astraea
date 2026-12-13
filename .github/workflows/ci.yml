@@ -49,6 +49,8 @@ jobs:
       # Reuse this build without consuming GitHub artifact-storage quota.
       - name: Chromium acceptance
         run: pnpm test:browser
+      - name: Workspace controls and cross-tab library conflicts
+        run: node scripts/product-qa.mjs
       - name: Firefox acceptance
         run: pnpm test:browser
         env:

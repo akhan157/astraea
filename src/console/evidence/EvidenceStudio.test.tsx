@@ -213,11 +213,11 @@ describe('EvidenceStudio', () => {
     expect(readKvValue('Rows parsed')).toBe('13');
   });
 
-  it('keeps the last successful import labeled separately when a parse fails', () => {
+  it('keeps the last successful import labeled separately when a parse fails', async () => {
     const textarea = screen.getByLabelText('Altimeter CSV data');
     fireEvent.change(textarea, { target: { value: FLIGHT_CSV } });
     fireEvent.click(screen.getByRole('button', { name: /parse/i }));
-    expect(readKvValue('Samples parsed')).toBe('13');
+    await waitFor(() => expect(readKvValue('Samples parsed')).toBe('13'));
 
     fireEvent.change(textarea, { target: { value: 'garbage header\n0,1' } });
     fireEvent.click(screen.getByRole('button', { name: /parse/i }));

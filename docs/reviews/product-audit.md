@@ -1,5 +1,7 @@
 # Reviewing the product through user tasks
 
+See the [1.5 product QA campaign](v1.5/product-qa-campaign.md) for the current coverage, findings and open checks.
+
 Start with a goal a person cares about. A release audit should cover ordinary use of older features as well as the changes in this release. A passing PR check answers only the questions its assertions ask.
 
 ## Choose the work before reading the patch

@@ -32,6 +32,7 @@ import { HelpCenter } from './HelpCenter';
 import { TopBar, StatusBar, Palette } from './Shell';
 import {
   closeHelpCenter,
+  GUIDED_FLIGHT_TASKS,
   openHelpCenter,
   resetOnboardingState,
   shouldShowWelcomeOnStart,
@@ -188,13 +189,37 @@ describe('interactive task-based coaching and resumable progress', () => {
     expect(useSessionStore.getState().onboarding).toBe(2);
   });
 
+  it('requires a newly completed flight even when existing results are current', async () => {
+    await act(async () => { await useConsoleJobs.getState().run(); });
+    useOnboardingStore.getState().markTaskDone('run-flight');
+    useOnboardingStore.getState().markTaskDone('check-freshness');
+    useSessionStore.setState({ onboarding: 2, stage: 'flight' });
+    render(<Onboarding />);
+
+    expect(screen.getByText('Run #1 · current — results match your design')).toBeTruthy();
+    expect(useOnboardingStore.getState().completedTasks[GUIDED_FLIGHT_TASKS.run]).toBeUndefined();
+    expect(useOnboardingStore.getState().completedTasks[GUIDED_FLIGHT_TASKS.freshness]).toBeUndefined();
+
+    await act(async () => {
+      const jobs = useConsoleJobs.getState();
+      const interrupted = jobs.run();
+      jobs.cancelRun();
+      await interrupted;
+    });
+    expect(useOnboardingStore.getState().completedTasks[GUIDED_FLIGHT_TASKS.run]).toBeUndefined();
+
+    await act(async () => { await useConsoleJobs.getState().run(); });
+    expect(useOnboardingStore.getState().completedTasks[GUIDED_FLIGHT_TASKS.run]).toBe(true);
+    expect(useOnboardingStore.getState().completedTasks[GUIDED_FLIGHT_TASKS.freshness]).toBe(true);
+  });
+
   it('shows result freshness states and inline glossary terms on Step 3', async () => {
     await act(async () => { await useConsoleJobs.getState().run(); });
     act(() => { consoleActions.setOptions({ windSpeedSurface: 9 }, 'Surface wind'); });
     useSessionStore.setState({ onboarding: 2, stage: 'flight' });
     render(<Onboarding />);
 
-    expect(screen.getByText(/Outdated — 1 change since last run/)).toBeTruthy();
+    expect(screen.getByText(/Outdated — 1 change since Run #1/)).toBeTruthy();
 
     // Open inline plain-language glossary chip for 6-DOF.
     fireEvent.click(screen.getByRole('button', { name: '6-DOF simulation' }));
@@ -210,6 +235,10 @@ describe('interactive task-based coaching and resumable progress', () => {
     render(<Onboarding />);
 
     const input = screen.getByLabelText('Copy name');
+    fireEvent.change(input, { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save copy to browser/ }));
+    expect(screen.getByRole('status').textContent).toMatch(/Enter a name for your copy/);
+    expect(useOnboardingStore.getState().completedTasks['save-copy']).toBeUndefined();
     fireEvent.change(input, { target: { value: 'My Practice Rocket' } });
     fireEvent.click(screen.getByRole('button', { name: /Save copy to browser/ }));
 
@@ -358,5 +387,65 @@ describe('workspace detail and first visit', () => {
     expect(useSessionStore.getState().researchMode).toBe(false);
     act(() => useOnboardingStore.getState().setInterfaceMode('advanced'));
     expect(screen.queryByText(/Run provenance/)).toBeNull();
+  });
+});
+
+describe('workstation dialog accessibility', () => {
+  beforeEach(() => localStorage.setItem(TOURED_KEY, '1'));
+
+  it('returns focus after dismissing the palette from its button and its keyboard toggle', async () => {
+    render(<Workstation />);
+    const launcher = screen.getByRole('button', { name: /Command palette/ });
+    fireEvent.click(launcher);
+    const dialog = screen.getByRole('dialog', { name: 'Command palette' });
+    expect(document.activeElement).toBe(within(dialog).getByRole('combobox'));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(launcher));
+
+    const project = screen.getByRole('button', { name: 'Project menu' });
+    act(() => project.focus());
+    fireEvent.keyDown(project, { key: 'k', ctrlKey: true });
+    expect(screen.getByRole('dialog', { name: 'Command palette' })).toBeTruthy();
+    fireEvent.keyDown(document.activeElement!, { key: 'k', ctrlKey: true });
+    await waitFor(() => expect(document.activeElement).toBe(project));
+  });
+
+  it('keeps focus in Keyboard shortcuts when opened from the palette and restores the launcher on close', async () => {
+    render(<Workstation />);
+    const launcher = screen.getByRole('button', { name: /Command palette/ });
+    fireEvent.click(launcher);
+    fireEvent.click(screen.getByRole('option', { name: /Keyboard shortcuts/ }));
+    const close = within(screen.getByRole('dialog', { name: 'Keyboard' })).getByRole('button', { name: 'Close' });
+    await waitFor(() => expect(document.activeElement).toBe(close));
+    fireEvent.click(close);
+    await waitFor(() => expect(document.activeElement).toBe(launcher));
+  });
+
+  it('returns focus to the active button after dismissing the keyboard shortcut list', async () => {
+    render(<Workstation />);
+    const launcher = screen.getByRole('button', { name: 'Project menu' });
+    act(() => launcher.focus());
+    fireEvent.keyDown(launcher, { key: '?' });
+    const dialog = screen.getByRole('dialog', { name: 'Keyboard' });
+    fireEvent.keyDown(within(dialog).getByRole('button', { name: 'Close' }), { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(launcher));
+  });
+
+  it('restores the Help menu launcher after its shortcut list closes', async () => {
+    render(<Workstation />);
+    const launcher = screen.getByRole('button', { name: 'Help menu' });
+    fireEvent.click(launcher);
+    const menu = screen.getByRole('dialog', { name: 'Help menu' });
+    fireEvent.click(within(menu).getByRole('button', { name: /Keyboard shortcuts/ }));
+    const close = within(screen.getByRole('dialog', { name: 'Keyboard' })).getByRole('button', { name: 'Close' });
+    await waitFor(() => expect(document.activeElement).toBe(close));
+    fireEvent.keyDown(close, { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(launcher));
+  });
+
+  it.each(['Project menu', 'Help menu', 'Start from a template'])('names the %s dialog', (name) => {
+    render(<Workstation />);
+    fireEvent.click(screen.getByRole('button', { name }));
+    expect(screen.getByRole('dialog', { name })).toBeTruthy();
   });
 });

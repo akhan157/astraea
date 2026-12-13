@@ -1,15 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
-import { createProjectEnvelope, InvalidProjectError, type ProjectEnvelope } from '../formats/projectJson';
+import { createProjectEnvelope, writeProject, InvalidProjectError, type ProjectEnvelope } from '../formats/projectJson';
+import { largeProject } from '../io/largeProject.fixture';
 import type { StorageLike } from '../formats/projectStorage';
 import { PRESET_ESTES_ALPHA, PRESET_NASA_STUDENT_LAUNCH } from './presets';
 import {
   createProjectLibrary,
   LibraryNameConflictError,
+  LibrarySlotMissingError,
   LibraryStorageCorruptError,
   MAX_LIBRARY_SLOT_BYTES,
   MAX_LIBRARY_SLOTS,
   PROJECT_LIBRARY_FALLBACK_KEY,
+  type SavedProjectResult,
 } from './projectLibrary';
 
 function makeProject(name: string, base = PRESET_NASA_STUDENT_LAUNCH): ProjectEnvelope {
@@ -40,6 +43,44 @@ it.each(['indexeddb', 'localstorage', 'memory'])('keeps imported history on firs
   expect((await lib.loadProjectSlot(first.id))?.vehicle.name).toBe('Original');
   expect((await lib.saveProjectSlot('Second', project)).id).toBe(second.id);
 });
+
+it.each(['indexeddb', 'localstorage', 'memory', 'merged fallback'])(
+  'rejects a deleted overwrite target and protects a new same-name slot in %s',
+  async backend => {
+    const indexedDB = backend === 'indexeddb' || backend === 'merged fallback' ? new IDBFactory() : null;
+    const storage = backend === 'localstorage' || backend === 'merged fallback' ? memoryStorage() : null;
+    const browser = createProjectLibrary({ indexedDB, storage });
+    const owner = backend === 'memory' ? browser : createProjectLibrary({
+      indexedDB: backend === 'merged fallback' ? null : indexedDB, storage,
+    });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const historySlotId = 'archive-1234';
+      const original = await owner.saveProjectSlot('Rev A', { ...makeProject('Original'), historySlotId }, { expect: null });
+      const [shown] = await browser.listSavedProjects();
+      expect(await owner.deleteProjectSlot(original.id, { expect: original })).toBe(true);
+      await expect(browser.saveProjectSlot(' rev  A ', makeProject('Stale'), { expect: shown }))
+        .rejects.toBeInstanceOf(LibrarySlotMissingError);
+      expect(await browser.deleteProjectSlot(original.id, { expect: shown })).toBe(false);
+
+      const recreated = await owner.saveProjectSlot('Rev A', { ...makeProject('New owner'), historySlotId }, { expect: null });
+      expect(recreated).toMatchObject({ id: original.id, updatedAt: original.updatedAt });
+      await expect(browser.saveProjectSlot('Rev A', makeProject('Stale'), { expect: shown }))
+        .rejects.toMatchObject({ name: 'LibraryNameConflictError', existing: { revision: recreated.revision } });
+      await expect(browser.deleteProjectSlot(original.id, { expect: shown })).rejects.toBeInstanceOf(LibraryNameConflictError);
+      const { id, updatedAt } = shown;
+      await expect(browser.saveProjectSlot('Rev A', makeProject('Stale'), { expect: { id, updatedAt } }))
+        .rejects.toBeInstanceOf(LibraryNameConflictError);
+      expect((await browser.loadProjectSlot(id))?.vehicle.name).toBe('New owner');
+
+      const updated = await browser.saveProjectSlot('Rev A', makeProject('Updated'), { expect: recreated });
+      await expect(browser.deleteProjectSlot(id, { expect: recreated })).rejects.toBeInstanceOf(LibraryNameConflictError);
+      expect(await browser.deleteProjectSlot(id, { expect: updated })).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
 
 describe('projectLibrary — IndexedDB backend', () => {
   it('saves, lists, loads, updates by name, and deletes named project slots', async () => {
@@ -258,7 +299,7 @@ describe('projectLibrary — names are unique per normalized name', () => {
     expect(settled.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     const rejected = settled.find((r) => r.status === 'rejected') as PromiseRejectedResult;
     expect(rejected.reason).toBeInstanceOf(LibraryNameConflictError);
-    const winner = (settled.find((r) => r.status === 'fulfilled') as PromiseFulfilledResult<{ id: string; updatedAt: string; vehicleName: string }>).value;
+    const winner = (settled.find((r) => r.status === 'fulfilled') as PromiseFulfilledResult<SavedProjectResult>).value;
     expect((rejected.reason as LibraryNameConflictError).existing.id).toBe(winner.id);
 
     // A replace against a stale revision is refused; the stored project is unchanged.
@@ -267,7 +308,7 @@ describe('projectLibrary — names are unique per normalized name', () => {
     expect((await tabA.loadProjectSlot(winner.id))?.vehicle.name).toBe(winner.vehicleName);
 
     // Replacing the exact revision succeeds in place and yields a new revision token.
-    const replaced = await tabA.saveProjectSlot('REV A', makeProject('Replaced', PRESET_ESTES_ALPHA), { expect: { id: winner.id, updatedAt: winner.updatedAt } });
+    const replaced = await tabA.saveProjectSlot('REV A', makeProject('Replaced', PRESET_ESTES_ALPHA), { expect: winner });
     expect(replaced).toMatchObject({ id: winner.id, replaced: true });
     expect(replaced.updatedAt > winner.updatedAt).toBe(true);
     expect(await tabB.listSavedProjects()).toHaveLength(1);
@@ -281,6 +322,24 @@ describe('projectLibrary — names are unique per normalized name', () => {
     expect(second.id).toBe(first.id);
     expect(await lib.listSavedProjects()).toHaveLength(1);
   });
+});
+
+it('accepts timestamp expectations for legacy entries and upgrades a slot on save', async () => {
+  const storage = memoryStorage();
+  const lib = createProjectLibrary({ indexedDB: null, storage });
+  const first = await lib.saveProjectSlot('First', makeProject('Original'));
+  const second = await lib.saveProjectSlot('Second', makeProject('Backup'));
+  const raw = JSON.parse(storage.getItem(PROJECT_LIBRARY_FALLBACK_KEY)!);
+  delete raw[first.id].revision;
+  delete raw[second.id].revision;
+  storage.setItem(PROJECT_LIBRARY_FALLBACK_KEY, JSON.stringify(raw));
+
+  const expectFirst = { id: first.id, updatedAt: first.updatedAt };
+  const updated = await lib.saveProjectSlot('First', makeProject('Updated'), { expect: expectFirst });
+  expect(updated).toMatchObject({ id: first.id, savedAt: first.savedAt, revision: expect.any(String) });
+  expect((await lib.loadProjectSlot(second.id))?.vehicle.name).toBe('Backup');
+  expect(JSON.parse(storage.getItem(PROJECT_LIBRARY_FALLBACK_KEY)!)[second.id]).toEqual(raw[second.id]);
+  expect(await lib.deleteProjectSlot(second.id, { expect: { id: second.id, updatedAt: second.updatedAt } })).toBe(true);
 });
 
 it('lists only safe team labels even when adjacent project data is malformed', async () => {
@@ -356,6 +415,18 @@ describe('projectLibrary — IndexedDB returns after fallback saves', () => {
     expect(await reopen().listSavedProjects()).toEqual([]);
   });
 
+  it('rejects a stale primary delete before changing the fallback alias', async () => {
+    const { reopen, offline, storage } = workspace();
+    const historySlotId = 'archive-shared';
+    const first = await reopen().saveProjectSlot('Primary', { ...makeProject('DB'), historySlotId });
+    await offline.saveProjectSlot('Backup', { ...makeProject('Local'), historySlotId });
+    await reopen().saveProjectSlot('Primary', makeProject('Changed'), { expect: first });
+    const raw = storage.getItem(PROJECT_LIBRARY_FALLBACK_KEY);
+    await expect(reopen().deleteProjectSlot(first.id, { expect: first })).rejects.toBeInstanceOf(LibraryNameConflictError);
+    expect(storage.getItem(PROJECT_LIBRARY_FALLBACK_KEY)).toBe(raw);
+    expect((await reopen().loadProjectSlot(first.id))?.vehicle.name).toBe('Changed');
+  });
+
   it('does not claim a fallback history ID or create past the combined limit', async () => {
     const { reopen, offline } = workspace();
     const project = { ...makeProject('Imported', PRESET_ESTES_ALPHA), historySlotId: 'import-owner' };
@@ -429,4 +500,14 @@ describe('projectLibrary — IndexedDB returns after fallback saves', () => {
     expect((await reopen().saveProjectSlot('Second', makeProject('DB'))).persistence).toBe('indexeddb');
     expect(await reopen().readUnreadableLibraryData()).toBe('{ broken');
   });
+});
+
+it('saves a large guided session without storing whitespace or losing samples', async () => {
+  const library = createProjectLibrary({ indexedDB: new IDBFactory(), storage: null });
+  const project = largeProject(5);
+  expect(writeProject(project).length).toBeGreaterThan(MAX_LIBRARY_SLOT_BYTES);
+  const saved = await library.saveProjectSlot('Practice copy', project);
+  expect(saved.sizeBytes).toBeLessThan(MAX_LIBRARY_SLOT_BYTES);
+  const reopened = await library.loadProjectSlot(saved.id);
+  expect(reopened?.cases).toEqual(project.cases);
 });

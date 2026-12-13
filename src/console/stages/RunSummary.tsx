@@ -34,7 +34,7 @@ export function RunSummaryStrip({ run, stale }: { run: FlightRun; stale: boolean
   const fix = finding ? fixOf(finding) : null;
   const passed = gates.filter((g) => g.status === 'pass').length;
   return (
-    <section aria-label="Run summary" data-run-summary className="@container flex min-w-0 flex-nowrap items-center gap-x-4 overflow-hidden text-[12.5px] whitespace-nowrap" style={{ opacity: stale ? 0.7 : 1 }}>
+    <section aria-label="Run summary" data-run-summary className="@container flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] whitespace-nowrap" style={{ opacity: stale ? 0.7 : 1 }}>
       <span className="shrink-0 font-medium">{runName(run)}{stale && <span className="ml-1 text-[11px] font-normal" style={{ color: C.changed }}>· design changed since</span>}</span>
       <span className="flex shrink-0 items-baseline gap-1.5">
         Apogee <ResultValue r={run.summary.apogee} label="Predicted apogee" />
@@ -43,7 +43,7 @@ export function RunSummaryStrip({ run, stale }: { run: FlightRun; stale: boolean
         {pct !== null && <span className="font-geist-mono text-[11.5px]" style={{ color: Math.abs(pct) <= 5 ? C.ok : C.changed }}>({pct >= 0 ? '+' : '−'}{Math.abs(pct).toFixed(1)}%{Math.abs(pct) <= 5 ? <span className="sr-only @min-[800px]:not-sr-only">, within 5%</span> : ''})</span>}
       </span>
       {finding ? (
-        <span className="flex min-w-0 flex-1 items-center gap-2" data-first-finding={finding.id}>
+        <span className="flex min-w-0 flex-1 basis-[180px] items-center gap-2" data-first-finding={finding.id}>
           {/* On a narrow strip the prefix is for screen readers only: the status word beside the label says the same. */}
           <span className="sr-only shrink-0 @min-[800px]:not-sr-only" style={{ color: C.dim }}>{finding.status === 'caution' ? 'Worth a look:' : 'First to fix:'}</span>
           {/* The label truncates before its status and Go-to button, which stay on screen at 1280 px (0.12 audit). */}

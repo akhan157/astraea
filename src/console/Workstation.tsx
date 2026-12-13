@@ -198,6 +198,26 @@ export default function Workstation() {
   const workspace = useRef<HTMLElement>(null);
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
+  const paletteLauncher = useRef<HTMLElement | null>(null);
+  const shortcutsLauncher = useRef<HTMLElement | null>(null);
+  const openPalette = (launcher: Element | null) => {
+    paletteLauncher.current = launcher instanceof HTMLElement && launcher !== document.body ? launcher : null;
+    setPalette(true);
+  };
+  const openShortcuts = (launcher: Element | null) => {
+    shortcutsLauncher.current = launcher instanceof HTMLElement ? launcher : null;
+    setShortcuts(true);
+  };
+  const restoreDialogFocus = (event: Event, launcher: RefObject<HTMLElement | null>, fallback: string) => {
+    event.preventDefault();
+    const previous = launcher.current;
+    launcher.current = null;
+    const active = document.activeElement;
+    if (active && active !== document.body && !(event.target instanceof HTMLElement && event.target.contains(active))) return;
+    if (previous?.isConnected && previous !== document.body) previous.focus();
+    if (document.activeElement === document.body) document.querySelector<HTMLElement>(fallback)?.focus();
+    if (document.activeElement === document.body) workspace.current?.focus();
+  };
   const [left, setLeft] = useState(() => storedPaneWidth('ws.pane.left', 250, 200, 420));
   const [right, setRight] = useState(() => storedPaneWidth('ws.pane.right', 320, 270, 480));
   const [draggingRight, setDraggingRight] = useState(false);
@@ -373,7 +393,7 @@ export default function Workstation() {
     // A first visit opens the start screen (Guided example / Blank / Example / Import / Resume),
     // not a step-by-step tour; the guided example stays available from Help and the palette.
     if (shouldShowWelcomeOnStart()) openStartChooser();
-    const sc = () => setShortcuts(true);
+    const sc = (event: Event) => openShortcuts((event as CustomEvent<HTMLElement | null>).detail);
     addEventListener('ws:shortcuts', sc);
     return () => removeEventListener('ws:shortcuts', sc);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -439,12 +459,12 @@ export default function Workstation() {
       const togglePalette = mod && e.key.toLowerCase() === 'k';
       if (paletteOpen.current && togglePalette) { e.preventDefault(); setPalette(false); return; }
       if (e.defaultPrevented || shortcutsOpen.current || paletteOpen.current || dialogOpen()) return;
-      if (togglePalette) { e.preventDefault(); setPalette((p) => !p); return; }
+      if (togglePalette) { e.preventDefault(); openPalette(document.activeElement); return; }
       if (mod && e.key === 'Enter') { e.preventDefault(); st.set({ stage: 'flight' }); void st.run(); return; }
       if (mod && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); if (e.shiftKey) st.redo(); else st.undo(); return; }
       if (mod && e.key.toLowerCase() === 'y' && !typing) { e.preventDefault(); st.redo(); return; }
       if (typing || slider || mod || e.altKey) return;
-      if (e.key === '?') setShortcuts(true);
+      if (e.key === '?') openShortcuts(document.activeElement);
       if (e.key === '[') toggleLeft();
       if (e.key === ']') toggleRight();
       const stage = STAGES.find((x) => x.key === e.key);
@@ -602,10 +622,15 @@ export default function Workstation() {
             Skip to workspace
           </button>
         )}
-        <TopBar onPalette={() => setPalette(true)} onToggleLeft={toggleLeft} onToggleRight={toggleRight} />
+        <TopBar onPalette={(event) => openPalette(event.currentTarget)} onToggleLeft={toggleLeft} onToggleRight={toggleRight} />
         <div className="relative flex min-h-0 flex-1">
           <StageRail inert={leftDrawer || rightDrawer} />
-          {leftInline && <><div inert={rightDrawer} style={{ width: left }} className="shrink-0"><PartsTree /></div>{!rightDrawer && <Splitter width={left} setWidth={setLeft} defaultWidth={250} storageKey="ws.pane.left" label="Resize parts panel" min={200} max={420} />}</>}
+          {leftInline && (
+            <aside aria-label="Parts panel" inert={rightDrawer} className="flex shrink-0">
+              <div style={{ width: left }}><PartsTree /></div>
+              {!rightDrawer && <Splitter width={left} setWidth={setLeft} defaultWidth={250} storageKey="ws.pane.left" label="Resize parts panel" min={200} max={420} />}
+            </aside>
+          )}
           <main ref={workspace} tabIndex={-1} inert={leftDrawer || rightDrawer} aria-label={STAGES.find((stage) => stage.id === s.stage)?.label} className="relative flex min-w-0 flex-1 flex-col">
             <WorkspaceContext />
             {/* Render only the active stage: visited stages must unmount so
@@ -618,21 +643,27 @@ export default function Workstation() {
             </div>
             <Onboarding />
           </main>
-          {!compact && s.rightOpen && <Splitter width={right} setWidth={setRight} defaultWidth={320} storageKey="ws.pane.right" label="Resize inspector" min={270} max={480} invert onDragChange={setDraggingRight} />}
           {leftDrawer && <PanelDrawer side="left" label="Parts panel" width={Math.min(left, 320)} onClose={toggleLeft}><PartsTree /></PanelDrawer>}
-          {(!compact || rightDrawer) && (
-            <PanelDrawer side="right" label="Inspector" width={compact ? Math.min(right, 400) : right} onClose={toggleRight}
-              panelRef={inspectorPanel} inline={compact ? undefined : { open: s.rightOpen, dragging: draggingRight }}>
-              <Suspense fallback={<StageLoading label="inspector" />}>
-                {inspector[s.stage]}
-              </Suspense>
-            </PanelDrawer>
-          )}
+          <div role={!compact && s.rightOpen ? 'complementary' : undefined}
+            aria-label={!compact && s.rightOpen ? 'Inspector' : undefined} className="flex shrink-0">
+            {!compact && s.rightOpen && <Splitter width={right} setWidth={setRight} defaultWidth={320} storageKey="ws.pane.right" label="Resize inspector" min={270} max={480} invert onDragChange={setDraggingRight} />}
+            {(!compact || rightDrawer) && (
+              <PanelDrawer side="right" label="Inspector" width={compact ? Math.min(right, 400) : right} onClose={toggleRight}
+                panelRef={inspectorPanel} inline={compact ? undefined : { open: s.rightOpen, dragging: draggingRight }}>
+                <Suspense fallback={<StageLoading label="inspector" />}>
+                  {inspector[s.stage]}
+                </Suspense>
+              </PanelDrawer>
+            )}
+          </div>
         </div>
         <StatusBar />
-        <Palette open={palette} setOpen={setPalette} openShortcuts={() => setShortcuts(true)} />
-        <Shortcuts open={shortcuts} setOpen={setShortcuts} />
-        <HelpCenter onOpenShortcuts={() => setShortcuts(true)} />
+        <Palette open={palette} setOpen={setPalette}
+          openShortcuts={() => openShortcuts(paletteLauncher.current ?? document.querySelector('[data-palette-trigger]'))}
+          onCloseAutoFocus={(event) => restoreDialogFocus(event, paletteLauncher, '[data-palette-trigger]')} />
+        <Shortcuts open={shortcuts} setOpen={setShortcuts}
+          onCloseAutoFocus={(event) => restoreDialogFocus(event, shortcutsLauncher, '[data-help-trigger]')} />
+        <HelpCenter onOpenShortcuts={() => openShortcuts(document.querySelector('[data-help-trigger]'))} />
         <AeroModelProvenanceDialog />
         <Toasts />
         <StartChooser canResume={restoredWork} />

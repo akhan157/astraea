@@ -53,7 +53,7 @@ import {
   type ProjectStatus,
 } from '../../state/projectIo';
 import { consoleActions, useWS } from '../store';
-import { hasUnsavedEdits, openProjectDashboard, openStartChooser, replaceDesign, useStartChooser } from './StartChooser';
+import { hasUnsavedEdits, openProjectDashboard, openStartChooser, replaceDesign, replacementWarning, useStartChooser } from './StartChooser';
 import { C } from '../kit/theme';
 
 /** Desktop bundles for Linux, Windows and macOS are attached to each release. */
@@ -171,7 +171,7 @@ export function ImportReportBanner() {
  */
 export function importReplacing(file: File): void {
   if (/\.(eng|rse)$/i.test(file.name)) { void importProjectFile(file); return; }
-  replaceDesign(file.name, () => void importProjectFile(file));
+  replaceDesign(file.name, () => void importProjectFile(file), 'file');
 }
 
 export function useProjectDrop(): { dragging: boolean } {
@@ -277,10 +277,10 @@ export function ProjectMenu() {
   const [libraryBusy, setLibraryBusy] = useState(false);
   // Replacing a design with unsaved edits asks first, inline, so the outcome
   // still lands in this menu once it runs.
-  const [pendingReplace, setPendingReplace] = useState<{ label: string; run: () => void } | null>(null);
-  const askReplace = (label: string, run: () => void): void => {
+  const [pendingReplace, setPendingReplace] = useState<{ kind: 'project' | 'file'; label: string; run: () => void } | null>(null);
+  const askReplace = (label: string, run: () => void, kind: 'project' | 'file' = 'project'): void => {
     if (!hasUnsavedEdits()) { run(); return; }
-    setPendingReplace({ label, run });
+    setPendingReplace({ kind, label, run });
   };
 
   useEffect(() => {
@@ -310,7 +310,7 @@ export function ProjectMenu() {
     if (listState === 'error' || listState === 'unreadable') return undefined;
     const key = librarySlotNameKey(name);
     const shown = savedProjects.find((entry) => librarySlotNameKey(entry.name) === key);
-    return shown ? { id: shown.id, updatedAt: shown.updatedAt } : null;
+    return shown ?? null;
   };
 
   const runLibrarySave = async (name: string, expect: LibrarySaveExpectation | undefined): Promise<void> => {
@@ -348,7 +348,7 @@ export function ProjectMenu() {
     if (libraryBusy) return;
     setLibraryBusy(true);
     try {
-      const removed = await deleteProjectSlot(entry.id);
+      const removed = await deleteProjectSlot(entry.id, { expect: entry });
       setStatus(removed
         ? { kind: 'info', message: `Removed “${entry.name}” from browser library` }
         : { kind: 'info', message: `“${entry.name}” was already removed.` });
@@ -373,6 +373,7 @@ export function ProjectMenu() {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
+          aria-label="Project menu"
           sideOffset={6}
           align="start"
           collisionPadding={8}
@@ -381,7 +382,7 @@ export function ProjectMenu() {
         >
           {pendingReplace && (
             <div role="alertdialog" aria-label="Replace the current design?" className="mb-2 rounded-md p-2.5 text-[12px]" style={{ border: `1px solid color-mix(in srgb, ${C.warn} 40%, transparent)`, background: `color-mix(in srgb, ${C.warn} 8%, transparent)` }}>
-              <p>Replace your design with {pendingReplace.label}? It has edits that aren't saved to a file.</p>
+              <p>Replace your design with {pendingReplace.label}? {replacementWarning[pendingReplace.kind]}</p>
               <div className="mt-2 flex gap-2">
                 <button type="button" className="rounded px-2.5 py-1 text-[12px] font-medium" style={{ background: C.accent, color: C.accentFg }} onClick={() => { const run = pendingReplace.run; setPendingReplace(null); run(); }}>Replace</button>
                 <button type="button" className="rounded px-2.5 py-1 text-[12px]" style={{ border: `1px solid ${C.line}` }} onClick={() => setPendingReplace(null)}>Keep my design</button>
@@ -417,7 +418,7 @@ export function ProjectMenu() {
             label="Open project file…"
             hint="An .astraea.json project, through the file picker"
             hook="open-file"
-            onClick={() => askReplace('a project file', () => void openProjectFromFilePicker())}
+            onClick={() => askReplace('a project file', () => void openProjectFromFilePicker(), 'file')}
           />
           <div className="my-1 h-px" style={{ background: C.line }} />
           <div className="px-2 pb-1 pt-1.5 text-[10.5px] uppercase tracking-wide" style={{ color: C.dim }}>
@@ -466,7 +467,7 @@ export function ProjectMenu() {
                     disabled={libraryBusy}
                     className="rounded px-2 py-0.5 text-[11.5px] font-medium disabled:opacity-50"
                     style={{ background: C.accent, color: C.accentFg }}
-                    onClick={() => void runLibrarySave(conflict.name, { id: conflict.existing.id, updatedAt: conflict.existing.updatedAt })}
+                    onClick={() => void runLibrarySave(conflict.name, conflict.existing)}
                   >
                     Replace “{conflict.existing.name}”
                   </button>

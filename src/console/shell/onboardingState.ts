@@ -17,6 +17,12 @@ import { create } from 'zustand';
 /** Total number of interactive steps in the guided example walkthrough. */
 export const TOTAL_GUIDED_STEPS = 6;
 
+// Use fresh keys so progress credited by an older build cannot satisfy this step.
+export const GUIDED_FLIGHT_TASKS = {
+  run: 'complete-new-flight',
+  freshness: 'check-new-flight-freshness',
+} as const;
+
 interface HelpCenterState {
   open: boolean;
   selectedId: string | null;

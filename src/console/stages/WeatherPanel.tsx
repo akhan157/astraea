@@ -158,7 +158,7 @@ export function WeatherPanel() {
   const enu = wind ? windToENU(wind.speedMs, wind.directionFromDeg) : null;
   return <section className="space-y-3 p-4 text-[12px]">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="text-[13px] font-medium">Weather and wind profile</h3>
+      <h2 className="text-[13px] font-medium">Weather and wind profile</h2>
       <Checkbox ariaLabel="Fly this profile in runs" checked={windModel === 'profile'} onChange={(on) => consoleActions.setWindModel(on ? 'profile' : undefined, on ? 'Fly the saved wind profile' : 'Fly the surface wind')}>Fly this profile in runs</Checkbox>
     </div>
     <p style={{ color: C.muted }}>

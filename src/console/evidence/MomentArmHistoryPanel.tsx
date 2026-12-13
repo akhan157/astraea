@@ -40,7 +40,7 @@ export function MomentArmHistoryPanel({ history, engineIdentity, inputKey, stale
     ['C-weighted arm J − C·CG', normal ? `${sig(normal.cnaWeightedArmMPerRad)} m/rad` : 'N/A — live canopy', normal ? `${display(normal.cnaWeightedArmMPerRad)} m/rad` : ''],
   ];
   return <section aria-label={label} data-moment-arm-history className="space-y-2 p-3 text-[11.5px]">
-    <h3 className="text-[13px] font-medium">Sampled flight-model normal moment arm</h3>
+    <h2 className="text-[13px] font-medium">Sampled flight-model normal moment arm</h2>
     {(stale || historical) && <p role={historical ? undefined : 'status'} style={{color:C.changed}}>{historical ? 'Historical record — not a fresh simulation.' : 'Stale result — inputs changed; these samples still belong to the recorded run.'}</p>}
     <p>Modeled, not measured. These are the flight model’s recorded states with motor depletion, not geometry-only stability. No dynamic-stability, continuous-minimum or competition assessment.</p>
     <p data-history-sampling>{history.sampleCount} raw committed-macro samples · {display(history.timeRangeS[0])}–{display(history.timeRangeS[1])} s · maximum observed gap {display(history.maxGapS)} s.</p>

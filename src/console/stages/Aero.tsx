@@ -98,7 +98,7 @@ export function AeroStage() {
   );
   const mDigits = (v: number | undefined, d = 3) => (v !== undefined && Number.isFinite(v) ? v.toFixed(d) : '—');
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-aero-workbench>
+    <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto" data-aero-workbench>
       <StageHeader
         stage="aero"
         title="Aero"
@@ -222,11 +222,11 @@ function Breakdown() {
   return (
     <div>
       <div className="px-3 pt-2 pb-2" data-aero-plain-words style={{ borderBottom: `1px solid ${C.line}` }}>
-        <div className="mb-1.5 text-[10.5px] tracking-wide uppercase" style={{ color: C.dim }}>What this means · from the engine</div>
+        <div className="mb-1.5 text-[10.5px] tracking-wide uppercase" style={{ color: C.dim }}>Airframe only · motor excluded</div>
         <ul className="grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-x-6 gap-y-1.5 text-[12.5px] leading-relaxed">
           {stab.notes.map((n) => <li key={n} className="flex gap-2"><span className="mt-[7px] h-1 w-1 shrink-0 rounded-full" style={{ background: n.startsWith('Overstable') || n.startsWith('Understable') ? C.warn : C.dim }} />{n}</li>)}
         </ul>
-        <p className="mt-1.5 text-[11.5px]" style={{ color: C.dim }}>These describe the airframe without the motor. Stability at liftoff, with the motor loaded, is in the card on the right and in Verify.</p>
+        <p className="mt-1.5 text-[11.5px]" style={{ color: C.dim }}>For stability at liftoff with the motor loaded, see Design or Verify.</p>
       </div>
       <div>
         <OverflowFold

@@ -2,7 +2,7 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { flushWorkingSession, captureWorkingSession, startWorkingSession, workingSessionSlot, WORKING_SESSION_KEY, WORKING_SESSION_MAX_BYTES, StaleWorkingSessionError, useRecoveryNote } from './workingSession';
+import { hasWorkingEdits, flushWorkingSession, captureWorkingSession, startWorkingSession, workingSessionSlot, WORKING_SESSION_KEY, WORKING_SESSION_MAX_BYTES, StaleWorkingSessionError, useRecoveryNote } from './workingSession';
 import { adoptProject, exportableProject, useProjectStore } from './project';
 import { useAnalysisStore } from './analysis';
 import { createIndexedDbBackend, createDurableProject } from '../formats/projectStorage';
@@ -42,7 +42,50 @@ beforeEach(() => {
 afterEach(() => { controllers.splice(0).forEach(c => c.stop()); cleanup(); vi.useRealTimers(); });
 
 describe('working session recovery', () => {
-  it('file status changes neither trigger serialization nor delay a pending committed edit', async () => {
+  it('describes an idle reload neutrally and retires its notice on replacement', async () => {
+    useProjectStore.getState().newProject();
+    const first = await start();
+    await first.flush();
+    first.stop();
+    await start();
+    expect(useRecoveryNote.getState().message).toMatch(/^Restored working session from/);
+    expect(hasWorkingEdits()).toBe(false);
+    useProjectStore.getState().newProject();
+    expect(useRecoveryNote.getState().message).toBeNull();
+  });
+
+  it('still protects recovered edits after dismissal without creating a backup on replacement', async () => {
+    const first = await start();
+    useProjectStore.getState().commitStructural('Rename', p => ({ ...p, vehicle: { ...p.vehicle, name: 'Edited' } }));
+    await first.flush();
+    first.stop();
+    await start();
+    useRecoveryNote.getState().dismiss();
+    expect(useProjectStore.getState().past).toHaveLength(0);
+    expect(hasWorkingEdits()).toBe(true);
+    useProjectStore.getState().newProject();
+    expect(hasWorkingEdits()).toBe(false);
+    expect(useRecoveryNote.getState().preserved).toBeNull();
+  });
+
+  it('retires the recovered edit warning after a successful save even without another edit', async () => {
+    vi.useFakeTimers();
+    let stored: string | null = null;
+    const storage: ProjectBackend = { read: () => stored, update: next => { stored = next(stored); } };
+    const first = await start(storage);
+    const store = useProjectStore.getState();
+    store.commitStructural('Rename', p => ({ ...p, vehicle: { ...p.vehicle, name: 'Saved edit' } }));
+    await first.flush();
+    expect((await workingSessionSlot(storage).load())?.edited).toBe(true);
+    store.setFile({ kind: 'saved', revision: 1 });
+    await vi.advanceTimersByTimeAsync(600);
+    first.stop();
+    await start(storage);
+    expect(useProjectStore.getState().project.vehicle.name).toBe('Saved edit');
+    expect(hasWorkingEdits()).toBe(false);
+  });
+
+  it('dirty status notifications neither trigger serialization nor delay a pending committed edit', async () => {
     vi.useFakeTimers();
     let stored: string | null = null;
     const update = vi.fn((next: (text: string | null) => string) => { stored = next(stored); });
@@ -96,12 +139,12 @@ describe('working session recovery', () => {
     expect(useAnalysisStore.getState().completed.flight).toBeNull();
     expect(useAnalysisStore.getState().history).toEqual([]);
     render(<><SavedRuns /><SimFlightOverlay /><WorkingSessionNote /></>);
-    expect(screen.getByText(/Restored unsaved work from/)).toBeTruthy();
+    expect(screen.getByText(/Restored working session from/)).toBeTruthy();
     expect(screen.getByText(/Inputs archived/)).toBeTruthy();
     expect(screen.getByLabelText(/layer flight 1/i)).toBeTruthy();
     expect(useProjectStore.getState().project.cases).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss working session notice' }));
-    expect(screen.queryByText(/Restored unsaved work from/)).toBeNull();
+    expect(screen.queryByText(/Restored working session from/)).toBeNull();
   });
   it('uses a separate slot and rejects an actually concurrent stale tab atomically', async () => {
     const explicit = createDurableProject(createIndexedDbBackend(undefined, factory));
@@ -113,6 +156,29 @@ describe('working session recovery', () => {
     const rejected = results.find(r => r.status === 'rejected') as PromiseRejectedResult;
     expect(rejected.reason).toBeInstanceOf(StaleWorkingSessionError);
     expect((await explicit.load())?.revision).toBe(1);
+  });
+  it('checks each overlapping save against the base it prepared from', async () => {
+    const raw = backend();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let writes = 0;
+    const slot = workingSessionSlot({
+      read: () => raw.read(),
+      async update(change) {
+        if (++writes === 2) await gate;
+        await raw.update(change);
+      },
+    });
+    const original = captureWorkingSession();
+    const one = slot.save(original);
+    const two = slot.save({
+      ...original,
+      project: { ...original.project, vehicle: { ...original.project.vehicle, name: 'Overlapping save' } },
+    });
+    await one;
+    release();
+    await expect(two).rejects.toBeInstanceOf(StaleWorkingSessionError);
+    expect((await workingSessionSlot(raw).load())?.project.vehicle.name).toBe(original.project.vehicle.name);
   });
   it.each(['broken JSON', '{"version":99}', '{"version":1,"revision":1,"at":"2026-01-01","project":"{}","flights":[],"loaded":null}'])('ignores invalid recovery (%s) with one notice and leaves explicit save alone', async raw => {
     const explicit = createDurableProject(createIndexedDbBackend(undefined, factory));
@@ -171,6 +237,9 @@ describe('working session recovery', () => {
     const slot = workingSessionSlot(backend()); await slot.load(); await slot.save(data);
     const text = await backend().read();
     expect(new TextEncoder().encode(text!).byteLength).toBeLessThan(WORKING_SESSION_MAX_BYTES);
+    const embedded = JSON.parse(text!).project;
+    expect(embedded).not.toContain('\n');
+    expect(JSON.parse(embedded)).toEqual(JSON.parse(writeProject(data.project)));
     expect((await workingSessionSlot(backend()).load())?.project.cases).toEqual(data.project.cases);
     const tooBig = { ...data, project: { ...data.project, vehicle: { ...data.project.vehicle, name: 'x'.repeat(WORKING_SESSION_MAX_BYTES) } } };
     await expect(slot.save(tooBig)).rejects.toThrow(/32 MiB/);

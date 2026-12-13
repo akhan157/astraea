@@ -1,0 +1,61 @@
+# Astraea 1.5 product QA campaign
+
+**Status — open.** The starting point was [dae7a63](https://github.com/akhan157/astraea/commit/dae7a63). This record covers that baseline and the changes in this branch. 1.5 is a development milestone. The package still identifies itself as 1.0.0. The 2.0 research prototype was excluded. No release, publication, field validation or change to the calculation models was part of this work.
+
+## What the earlier review missed
+
+We treated passing checks on changed code and correct end states as evidence about the whole experience. A panel can vanish between a pointer press and release and still show the right result when a test takes its final measurement. A save test can pass when storage is empty and fail after ordinary practice runs. Multiple reviewers following the same script can share both blind spots.
+
+For this pass, independent reviewers started from user goals, including a first visit, keyboard navigation and recovering a project under interruption. Other passes examined the implementation and constructed synthetic failures. The first integrity review ran 207 existing tests successfully and still reproduced seven problems. A separate review of the repairs ran 142 tests successfully and exposed three more cases. Those overlapping counts are evidence of the gap and should never be added together as a suite total.
+
+## Coverage and limits
+
+The browser journeys used local production builds and fresh profiles on Linux. The acceptance harness applies the production content security policy. Exploratory checks used local builds, synthetic data and isolated browser storage. Some exploratory observations predate the fixes.
+
+| Discipline | What was exercised | Evidence and remaining limits |
+| --- | --- | --- |
+| First-time and returning use | Landing, guided tasks, wrong answers, all three lessons, resume, reload, browser copies and downloaded projects | Independent Chromium and Firefox exploration. Automated first visit now includes an extra run, reload and blank name. A human usability study remains open. |
+| Continuous interaction | Four pointer drags with both dependent cards observed throughout. Step and undo each of 26 enabled sliders on seven default parts in each of three workspace modes | Browser sizing journey and product QA runner. DOM continuity alone cannot establish smooth perception. No claim about every imported component. |
+| Workflows across features | Five workspaces, dock tabs in both directions, project iteration, reports, timeline and archive recovery | Repeated navigation and existing browser acceptance. New fixtures should vary document age and accumulated history. |
+| Layout and visual access | Six viewport sizes from 320×568 to 1440×900, short-window resizing, scrolling, header hit tests and intermediate widths | A dock could fall below the viewport after resizing. Fixes also cover clipped actions, counts and horizontal tables. Narrow override still needs scrolling. Physical touch and OS scaling remain open. |
+| Accessibility | Keyboard focus return, headings, landmarks, field and dialog names, reduced motion, both themes | Automated axe scans of five stages and selected overlays at 1440, 720 and 390 pixels, plus nested panels in Chromium. No screen-reader speech verification. |
+| Persistence and compatibility | Browser library, explicit files, legacy entries, history, branching, promotion, Undo and Redo | Captured records now travel with the snapshot. Tests cover localStorage, IndexedDB and memory. Older native client interoperation needs a separate matrix. |
+| Interruption and concurrency | Failed writes, controller stop, edits before and during restore, stale tabs and reused IDs | Synthetic quota failures plus two tabs with a frozen clock in Chromium, Firefox and WebKit. A controller stop approximates interruption. Physical disk exhaustion and process termination remain open. |
+| Privacy and data boundaries | Log replacement, identical reimport, project replacement, ZIP member collisions and consent | Tests inspect the output or assert no write. Inputs are synthetic. Case-insensitive extraction was modeled through name checks. |
+| Error handling | Malformed imports, unreadable file, paste during read, unit changes, rejected saves, invalid names | Errors retain the prior valid state where tested. An empty import now leaves the chooser open. A subsequent valid import succeeded on all three engines. |
+| Performance and scale | Hardware and software rendering, 15.6 MB synthetic file with 20,000 samples, repeated edits, save and reload | See timing notes below. Large autosaves can still interrupt input. Low-power hardware remains open. |
+| Endurance and resource use | 36 rounds across modes, 180 stage visits plus returns to Design, heap and node samples. WebKit context loss and restore after 60 switches | One replacement context after restore. The long-duration run is separate. Short runs cannot establish leak freedom. |
+| Platform and release checks | Chromium, Firefox, WebKit, Linux desktop worker smoke in an isolated profile, Rust and Node checks | Baseline Rust tests passed in core (337), engine (183) and shell (12). 35 offline release and validation checks and four startup checks passed. WebKit on Linux does not establish Safari or macOS behavior. Windows and macOS installers, real updates and native dialogs remain open. |
+
+## How findings changed the work
+
+- The recovery test became an interruption test at each write. The selected copy stays available until the new working session commits. Check for pre-existing drafts as well as edits during a write. Failed cleanup can retain a second copy.
+- The stale overwrite test expanded to deletion, a recreated ID with the same timestamp and a prompt open during list refresh. Each save now has a revision token. Existing records acquire one on the next write. A token cannot give localStorage atomic transactions across processes.
+- A consent leak led to identical-file reimport, changed project, slow read, unreadable file and unit-change cases. A newly imported log needs fresh consent and contact details.
+- A clean guided visit hid a size failure. An extra run and reload produced an 18.3 MiB project for a 16 MiB library slot. Recovery and library copies now omit indentation and retain the data. External files retain their formatting. Large copies can still exceed the actual storage limit.
+- The original phone fix caused a header overflow at laptop widths. Check intermediate breakpoints after each compact layout change. Test both reachability and overlap.
+- A report of twelve unnamed evidence links did not reproduce after opening their parent and cohort sections. The landing test now checks each accessible name with its section expanded. It does not fetch the external targets.
+- Replacement is still destructive when explicitly confirmed. The prompts now distinguish session-only Undo from library replacement without Undo. A restored working session keeps its replacement warning even after the recovery banner is dismissed.
+
+## Repeating the campaign
+
+Build with the repository's normal engine and application build steps. Run the Vitest suite and the browser acceptance command with ASTRAEA_BROWSER set to chromium, firefox and webkit in turn. Then use these focused probes from the project root.
+
+```sh
+node scripts/product-qa.mjs
+QA_ROUNDS=12 QA_LARGE=1 ASTRAEA_HARDWARE=1 node scripts/product-qa.mjs
+ASTRAEA_HARDWARE=1 node scripts/perf/measure-sizing.mjs
+ASTRAEA_BROWSER=webkit node scripts/viewport-context-lifecycle.mjs
+```
+
+The workflow now includes the short product QA pass. The longer pass reports JavaScript heap use after forced collection and long tasks during the large edit. Timing is diagnostic. Confirm the actual renderer with the sizing probe. Three local Chromium 156 runs on an AMD Radeon RX 6600 XT recorded 96 input events per view each, zero missing samples and zero gaps above 100 ms. The 95th percentile frame gaps ranged from 39.0 to 40.3 ms in 3D and 35.2 to 36.0 ms in 2D. These measurements describe frame gaps. Input latency needs separate measurement. Large-session tests still observed 181–211 ms main-thread tasks after compact serialization.
+
+## Combined retests
+
+The local full suite passed 2,856 tests across 259 files before the last chooser change. The chooser and project I/O suites then passed 72 focused tests including the new retry case. TypeScript, the production build and the landing asset budget passed. Browser acceptance passed on Chromium, Firefox and WebKit during integration. A subsequent check on each engine combined an invalid import, successful retry, library save, pending deletion from another tab, deletion and recreation in the original tab, and stale delete and overwrite attempts. A fresh reader still saw the saved entry. The Linux desktop smoke pass on the rebuilt app reported no page errors.
+
+The archive journey now handles either side of a reload race. If a previous edited snapshot is restored before a more recent save reaches recovery storage, the test verifies the replacement warning and explicitly confirms it. It still requires the saved archive, discussion, decision and timeline to reopen. A separate regression covers a confirmed save followed by no further edits. The recovery warning must clear after that save propagates.
+
+## Exit decision
+
+Keep the campaign open while high-impact defects, unexplained failures or material coverage gaps remain. For each new finding record a minimal reproduction, check neighboring states, add a regression where practical, repair it and repeat the affected journey on the combined build. Reset the clean-pass count when a new defect appears. Require two fresh exploratory passes with different routes and no new material findings, plus a completed endurance review and explicit disposition of the remaining platform gaps. Repeating a fixed suite alone cannot establish that outcome.

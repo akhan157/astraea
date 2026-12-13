@@ -177,7 +177,9 @@ export function safeFileName(name: string | null, fallback: string): string {
   const base = (name ?? '').split(/[\\/]/).pop() ?? '';
   // eslint-disable-next-line no-control-regex
   const cleaned = base.replace(/[\u0000-\u001f<>:"|?*]/g, '_').replace(/^\.+/, '').trim().slice(0, 120);
-  return cleaned === '' ? fallback : cleaned;
+  const portable = cleaned.replace(/[. ]+$/, '');
+  if (!portable) return fallback;
+  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(portable) ? '_' + portable : portable;
 }
 
 export interface FlightBundleInput {
@@ -296,7 +298,7 @@ export async function buildFlightBundle(input: FlightBundleInput): Promise<Fligh
   const vehicleSlug = slugify(input.project.vehicle.name) || 'rocket';
   const logFile = safeFileName(input.logProvenance.sourceFileName, 'pasted-flight-log.csv');
   // Never let the user's file share a name with the provenance record beside it.
-  const logName = `flight-log/${logFile === 'provenance.json' ? 'log-provenance.json' : logFile}`;
+  const logName = `flight-log/${logFile.toLowerCase() === 'provenance.json' ? 'log-provenance.json' : logFile}`;
   const projectName = `${vehicleSlug}.astraea.json`;
   const eng = exportMotorFile(input.motor, 'eng');
   const motorName = `motor/${safeFileName(eng.filename, `${slugify(input.motor.designation) || 'motor'}.eng`)}`;

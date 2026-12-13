@@ -1,7 +1,7 @@
 /** Independent recovery slot. Never loads/saves the explicit project handle. */
 import { createIndexedDbBackend } from '../formats/projectStorage';
 import { readProject, writeProject, type ProjectBackend, type ProjectEnvelope } from '../formats/projectJson';
-import { adoptProject, exportableProject, useProjectStore } from './project';
+import { adoptProject, exportableProject, totalStagedCount, useProjectStore } from './project';
 import { useAnalysisStore } from './analysis';
 import { currentLoadedLog, rememberLoadedLog, useLoadedLogStore, type LoadedLog } from '../console/evidence/loadedLog';
 import { useOverlayFlights } from './overlayFlights';
@@ -26,14 +26,14 @@ export interface PreservedWorkingSessionSummary {
   /** Unresolved copies, including this one. */
   count: number;
 }
-export const useRecoveryNote = create<{ message: string | null; tone: 'info' | 'error'; preserved: PreservedWorkingSessionSummary | null; dismiss: () => void }>(set => ({
+export const useRecoveryNote = create<{ editedEpoch?: number; message: string | null; tone: 'info' | 'error'; preserved: PreservedWorkingSessionSummary | null; dismiss: () => void }>(set => ({
   message: null, tone: 'info', preserved: null, dismiss: () => set({ message: null, tone: 'info' }),
 }));
 type PreservedReason = 'late' | 'unreadable' | 'replaced';
 interface PreservedEntry { preservedAt: string; reason: PreservedReason; text: string }
 type StoredLog = Omit<LoadedLog, 'epoch' | 'log'> & { log: Omit<LoadedLog['log'], 'originalBytes'> & { originalBytes: number[] } };
-export interface WorkingData { project: ProjectEnvelope; loaded: StoredLog | null; flights: FlightLog[] }
-interface RecordV1 { version: 1; revision: number; at: string; project: string; loaded: StoredLog | null; flights: FlightLog[] }
+export interface WorkingData { edited?: boolean; project: ProjectEnvelope; loaded: StoredLog | null; flights: FlightLog[] }
+interface RecordV1 { edited?: boolean; version: 1; revision: number; at: string; project: string; loaded: StoredLog | null; flights: FlightLog[] }
 const bytes = (text: string) => new TextEncoder().encode(text).byteLength;
 function assert(ok: unknown): asserts ok { if (!ok) throw new Error('Invalid working session'); }
 function samples(value: unknown): void {
@@ -77,13 +77,14 @@ function decode(text: string): { record: RecordV1; data: WorkingData } {
     flights.push({ id, samples, link, source: link.log.source, name: link.log.logName,
       sourceText: '', apogeeM: peak.altitudeM, apogeeS: peak.timeS });
   }
-  return { record, data: { project, loaded: record.loaded, flights } };
+  return { record, data: { edited: record.edited === true, project, loaded: record.loaded, flights } };
 }
 export class StaleWorkingSessionError extends Error {}
 /** The backend's atomic update prevents a stale tab overwriting newer work. */
-function encode(data: WorkingData, revision: number): string {
+function encode(data: WorkingData, revision: number, at = new Date().toISOString()): string {
   assert(Number.isSafeInteger(revision));
-  const next: RecordV1 = { version: 1, revision, at: new Date().toISOString(), project: writeProject(data.project), loaded: data.loaded, flights: data.flights.map(({ link: _link, ...flight }) => flight) };
+  // The internal copy is nested in JSON. Avoid indenting and escaping every telemetry row.
+  const next: RecordV1 = { edited: data.edited, version: 1, revision, at, project: writeProject(data.project, 0), loaded: data.loaded, flights: data.flights.map(({ link: _link, ...flight }) => flight) };
   validateExtras(next);
   const text = JSON.stringify(next);
   if (bytes(text) > WORKING_SESSION_MAX_BYTES) throw new Error('Working session exceeds 32 MiB');
@@ -102,18 +103,28 @@ export function workingSessionSlot(backend: ProjectBackend) {
       return { ...decoded.data, at: decoded.record.at };
     },
     async save(data: WorkingData) {
+      const base = observed;
       const text = encode(data, revision + 1);
       await backend.update(current => {
-        if (current !== observed) throw new StaleWorkingSessionError('A newer tab has saved this working session');
+        if (current !== base) throw new StaleWorkingSessionError('A newer tab has saved this working session');
         return text;
       });
       observed = text; revision += 1;
     },
   };
 }
+// Restoring a session clears Undo history. Keep the replacement warning
+// independent of the dismissible banner and scoped to the restored project.
+export function hasWorkingEdits(): boolean {
+  const { past, file, projectEpoch } = useProjectStore.getState();
+  return file.kind !== 'clean' && file.kind !== 'saved' &&
+    (past.length > 0 || useRecoveryNote.getState().editedEpoch === projectEpoch);
+}
+
 export function captureWorkingSession(): WorkingData {
   const loaded = currentLoadedLog();
   return {
+    edited: hasWorkingEdits(),
     // withRunCases in exportableProject uses step 2's compact saved-case projection.
     project: exportableProject(),
     loaded: loaded ? { csvText: loaded.csvText, sourceName: loaded.sourceName, unitOverrides: loaded.unitOverrides, log: { ...loaded.log, originalBytes: Array.from(loaded.log.originalBytes) } } : null,
@@ -123,6 +134,7 @@ export function captureWorkingSession(): WorkingData {
 export function restoreWorkingSession(data: WorkingData): void {
   useAnalysisStore.getState().reset();
   adoptProject(data.project);
+  useRecoveryNote.setState({ editedEpoch: data.edited ? useProjectStore.getState().projectEpoch : undefined });
   // Cases stay in the project archive; no completed/current analysis is created.
   if (data.loaded) rememberLoadedLog({ ...data.loaded, log: { ...data.loaded.log, originalBytes: new Uint8Array(data.loaded.log.originalBytes) } });
   useOverlayFlights.setState({ logs: data.flights });
@@ -185,10 +197,13 @@ export function discardPreservedWorkingSession(): Promise<void> { return preserv
 /** Download the newest preserved copy (a project file when readable, else its exact bytes). */
 export function downloadPreservedWorkingSession(): Promise<void> { return preservedActions?.download() ?? Promise.resolve(); }
 
+// Workstation uses the 'Restored' prefix to offer Resume.
+const restoredPrefix = 'Restored working session from';
 const clock = (at: string) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-function hasUnsavedEdits(): boolean {
-  const { past, file } = useProjectStore.getState();
-  return past.length > 0 && file.kind !== 'clean' && file.kind !== 'saved';
+function needsPreservedCopy(data: WorkingData): boolean {
+  const { file } = useProjectStore.getState();
+  return (file.kind !== 'clean' && file.kind !== 'saved') || data.loaded !== null ||
+    data.flights.length > 0 || useAnalysisStore.getState().history.length > 0;
 }
 
 export interface WorkingSessionOptions {
@@ -258,22 +273,26 @@ export async function startWorkingSession(backend?: ProjectBackend, delay = 500,
   if (event === 'late' || event === 'unreadable') durable = await keep(event, slot.observedText()!);
   updateHolding();
   publishPreserved();
-  if (event === 'restore') notice('restore', `Restored unsaved work from ${clock(savedAt)}`);
+  const pendingCopy = 'This browser still has a copy of an earlier session. You can restore, download or discard it.';
+  if (event === 'restore') notice('restore', `${restoredPrefix} ${clock(savedAt)}`);
   else if (event === 'late') notice('late', durable
-    ? `Unsaved work from a previous session (${clock(savedAt)}) arrived after you started working. It was not applied and is kept as a separate copy: restore, download or discard it.`
-    : `Unsaved work from a previous session (${clock(savedAt)}) arrived after you started working. It was not applied, and this browser could not store a separate copy, so automatic recovery is paused to keep it. Restore, download or discard it.`, 'info');
+    ? `Work from a previous session (${clock(savedAt)}) arrived after you started working. It was not applied and is kept as a separate copy: restore, download or discard it.`
+    : `Work from a previous session (${clock(savedAt)}) arrived after you started working. It was not applied, and this browser could not store a separate copy, so automatic recovery is paused to keep it. Restore, download or discard it.`, 'info');
   else if (event === 'unreadable') notice('read', durable
     ? 'Working session could not be restored. Its data was kept as a separate copy you can download; your explicit project save is unchanged.'
     : 'Working session could not be restored. Your explicit project save is unchanged. Automatic recovery is paused so its data is not overwritten; download or discard it.');
   else if (event === 'read') notice('read', 'Working session could not be restored. Your explicit project save is unchanged.');
-  else if (entries.length > 0) notice('pending', 'A copy of unsaved work from an earlier session is still kept in this browser: restore, download or discard it.');
+  else if (entries.length > 0) notice('pending', pendingCopy);
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let chain = Promise.resolve(false);
   let generation = 0;
   let stopped = false;
   let stale = false;
+  let changingPreserved = false;
+  let lastBackup: PreservedEntry | undefined;
   const flush = () => {
+    if (changingPreserved) return Promise.resolve(false);
     clearTimeout(timer);
     chain = chain.then(async () => {
       if (stopped || stale || holding) return false;
@@ -291,43 +310,112 @@ export async function startWorkingSession(backend?: ProjectBackend, delay = 500,
     });
     return chain;
   };
-  const schedule = () => { generation++; clearTimeout(timer); timer = setTimeout(() => { void flush(); }, delay); };
-  const resolved = (message: string, tone: 'info' | 'error' = 'info') => {
+  const scheduleFlush = () => {
+    clearTimeout(timer);
+    if (!stopped && !holding) timer = setTimeout(() => { void flush(); }, delay);
+  };
+  const schedule = () => { generation++; scheduleFlush(); };
+  const resolved = (message: string | null, tone: 'info' | 'error' = 'info') => {
     updateHolding();
     publishPreserved();
     useRecoveryNote.setState({ message, tone });
-    if (!holding) schedule();
+    scheduleFlush();
   };
   const newest = () => entries[entries.length - 1];
   const actions: PreservedActions = {
     flush,
     async restore() {
       const entry = newest();
-      if (!entry || stopped) return;
+      if (!entry || stopped || changingPreserved) return;
+      if (totalStagedCount() > 0) {
+        resolved('Apply or discard staged edits before restoring. The earlier copy is still available.', 'info');
+        return;
+      }
       let data: ReturnType<typeof decode>;
       try { data = decode(entry.text); } catch { resolved('That copy is unreadable; it can only be downloaded or discarded.', 'error'); return; }
-      // Keep the work being replaced, unless it has nothing unsaved.
-      const replacement: PreservedEntry | null = hasUnsavedEdits() ? { preservedAt: new Date().toISOString(), reason: 'replaced', text: encode(captureWorkingSession(), 1) } : null;
-      let next = [...entries.filter(e => e !== entry), ...(replacement ? [replacement] : [])];
+
+      const captured = generation;
+      const drafts = useProjectStore.getState().drafts;
+      const stillCurrent = () => !stopped && captured === generation && drafts === useProjectStore.getState().drafts;
+      const interrupted = () => {
+        if (!stopped) resolved('Your work changed during recovery. The earlier copy is still available to restore.', 'info');
+      };
+      changingPreserved = true;
       try {
-        await preserved.update(list => [...list.filter(e => e.text !== entry.text), ...(replacement ? [replacement] : [])]);
-        if (replacement && !preserved.durable) volatile.add(replacement);
-      } catch {
-        if (replacement) { resolved('Could not keep a copy of your current work, so the earlier work was not restored.', 'error'); return; }
-        // Restored. A stored copy that could not be removed stays kept; a volatile one is done.
-        if (!volatile.has(entry)) next = entries;
+        // Drain an in-flight autosave before writing the selected session.
+        await chain;
+        if (!stillCurrent()) { interrupted(); return; }
+        let replacement: PreservedEntry | undefined;
+        try {
+          const current = captureWorkingSession();
+          if (needsPreservedCopy(current)) {
+            if (!preserved.durable) throw new Error('Separate recovery storage is unavailable');
+            // Retry with the same timestamp when the outgoing snapshot is unchanged.
+            const previous = lastBackup;
+            const at = new Date().toISOString();
+            const backup = previous && previous.text === encode(current, 1, previous.preservedAt)
+              ? previous
+              : { preservedAt: at, reason: 'replaced' as const, text: encode(current, 1, at) };
+            const beforeSelected = (list: PreservedEntry[]) => {
+              if (list.some(item => item.reason === backup.reason && item.text === backup.text)) return list;
+              const index = list.findIndex(item => item.text === entry.text && item.reason === entry.reason);
+              return index < 0 ? [...list, backup] : [...list.slice(0, index), backup, ...list.slice(index)];
+            };
+            await preserved.update(beforeSelected);
+            entries = beforeSelected(entries);
+            lastBackup = replacement = backup;
+          }
+        } catch {
+          if (!stopped) resolved('Could not keep a copy of your current work. The earlier copy is still available.', 'error');
+          return;
+        }
+        if (!stillCurrent()) { interrupted(); return; }
+
+        // Keep the selected entry until the main slot has committed its data.
+        // An interruption before that commit leaves the preserved copies intact.
+        try { await slot.save(data.data); }
+        catch (error) {
+          stale = error instanceof StaleWorkingSessionError;
+          if (!stopped) resolved(stale
+            ? 'A newer tab saved the working session. The earlier copy is still available.'
+            : 'Could not save the earlier work. The earlier copy is still available.', 'error');
+          return;
+        }
+        if (!stillCurrent()) { interrupted(); return; }
+
+        restoreWorkingSession(data.data);
+        const restoredEpoch = useProjectStore.getState().projectEpoch;
+        const message = `${restoredPrefix} ${clock(data.record.at)}${replacement ? '; the work it replaced is kept as a copy' : ''}.`;
+        // A failed cleanup leaves an extra copy. Both sessions are already safe.
+        let result = message;
+        try {
+          if (!volatile.has(entry)) await preserved.update(list => list.filter(item => item.text !== entry.text || item.reason !== entry.reason));
+          entries = entries.filter(item => item !== entry);
+          volatile.delete(entry);
+        } catch {
+          result += ' The restored copy is also still in the kept copies.';
+        }
+        // A project opened while cleanup was pending supersedes this restore.
+        if (!stopped) resolved(useProjectStore.getState().projectEpoch === restoredEpoch
+          ? result : entries.length > 0 ? pendingCopy : null);
+      } finally {
+        changingPreserved = false;
       }
-      entries = next;
-      restoreWorkingSession({ ...data.data });
-      resolved(`Restored unsaved work from ${clock(data.record.at)}${replacement ? '; the work it replaced is kept as a copy' : ''}.`);
     },
     async discard() {
       const entry = newest();
-      if (!entry || stopped) return;
-      try { await preserved.update(list => list.filter(e => e.text !== entry.text)); }
-      catch { if (!volatile.has(entry)) { resolved('The kept copy could not be removed; it is unchanged.', 'error'); return; } }
-      entries = entries.filter(e => e !== entry);
-      resolved(entries.length > 0 ? 'Discarded that copy. Another kept copy remains.' : 'Discarded the kept copy of earlier work.');
+      if (!entry || stopped || changingPreserved) return;
+      changingPreserved = true;
+      try {
+        if (!volatile.has(entry)) await preserved.update(list => list.filter(item => item.text !== entry.text || item.reason !== entry.reason));
+        entries = entries.filter(e => e !== entry);
+        volatile.delete(entry);
+        if (!stopped) resolved(entries.length > 0 ? 'Discarded that copy. Another kept copy remains.' : 'Discarded the kept copy of earlier work.');
+      } catch {
+        if (!stopped) resolved('The kept copy could not be removed; it is unchanged.', 'error');
+      } finally {
+        changingPreserved = false;
+      }
     },
     async download() {
       const entry = newest();
@@ -352,7 +440,14 @@ export async function startWorkingSession(backend?: ProjectBackend, delay = 500,
   // drafts cannot change the saved bytes and must not postpone a pending write.
   const subscriptions = [
     useProjectStore.subscribe((s, p) => {
-      if (s.project !== p.project || s.motors !== p.motors || s.mission !== p.mission ||
+      if (s.projectEpoch !== p.projectEpoch) {
+        const note = useRecoveryNote.getState();
+        if (note.message?.startsWith(restoredPrefix)) {
+          useRecoveryNote.setState({ message: note.preserved ? pendingCopy : null });
+        }
+      }
+      // A confirmed save changes the recovery warning even if the document did not change.
+      if ((s.file.kind === 'saved' && p.file.kind !== 'saved') || s.project !== p.project || s.motors !== p.motors || s.mission !== p.mission ||
           s.shearPa !== p.shearPa || s.projectEpoch !== p.projectEpoch) schedule();
     }),
     useAnalysisStore.subscribe((s, p) => { if (s.history !== p.history) schedule(); }),

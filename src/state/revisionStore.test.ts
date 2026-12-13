@@ -10,7 +10,9 @@ import {
 import { IDBFactory } from 'fake-indexeddb';
 import { backUpHistory, readHistoryBackup } from './revisionBackup';
 import { readProject, writeProject } from '../formats/projectJson';
-import { adoptProject, useProjectStore } from './project';
+import { adoptProject, resolveMotorSpec, serializeProject, useProjectStore } from './project';
+import { parseSnapshotEnvelope } from '../application/revisions';
+import { CERTIFIED_MOTORS } from '../propulsion/motorDatabase';
 import { useAnalysisStore } from './analysis';
 import { consoleActions } from '../console/store';
 import { resetConsoleState } from '../console/testFixtures';
@@ -43,6 +45,80 @@ describe('state/revisionStore', () => {
     vi.unstubAllGlobals();
     configureRevisionStorage(undefined);
     resetConsoleState();
+  });
+
+  describe('captured project records', () => {
+    const project = useProjectStore.getState;
+    const revisions = useRevisionStore.getState;
+
+    beforeEach(() => project().loadPreset('estesAlpha'));
+
+    function editRecord(scale: number) {
+      const id = project().project.workspace.motorId;
+      const curve = CERTIFIED_MOTORS[id].thrustCurve.map(p => ({ ...p, thrust: p.thrust * scale }));
+      expect(project().stageCurve('propulsion', id, curve)).toBe(true);
+      project().applyStudio('propulsion');
+      return curve;
+    }
+
+    it.each(['restore', 'switch'])('%s commits records atomically across undo and redo', action => {
+      const id = project().project.workspace.motorId;
+      const first = editRecord(0.85);
+      const saved = revisions().saveCheckpoint({ label: 'First' })!;
+      if (action === 'switch') expect(revisions().createVariant({ name: 'Second' }).ok).toBe(true);
+      const second = editRecord(0.95);
+      const check = (expected: typeof first) => {
+        expect(resolveMotorSpec(id, project().motors)?.thrustCurve).toEqual(expected);
+        const records = readProject(serializeProject()).motorRecords.filter(record => record.id === id);
+        expect(records).toHaveLength(1);
+        expect(records[0].motor.thrustCurve).toEqual(expected);
+      };
+      const changed = vi.fn();
+      const unsubscribe = useProjectStore.subscribe(changed);
+      const result = action === 'switch'
+        ? revisions().switchVariant(saved.variantId, { force: true })
+        : revisions().restoreRevision(saved.id, { force: true });
+      unsubscribe();
+      expect(result.ok).toBe(true);
+      expect(changed).toHaveBeenCalledTimes(1);
+      check(first);
+      project().undo();
+      check(second);
+      project().redo();
+      check(first);
+    });
+
+    it('clears a newer override when restoring a bundled record', () => {
+      const saved = revisions().saveCheckpoint({ label: 'Original' })!;
+      const original = readProject(serializeProject()).motorRecords;
+      editRecord(0.95);
+      const edited = readProject(serializeProject()).motorRecords;
+      expect(revisions().restoreRevision(saved.id, { force: true }).ok).toBe(true);
+      expect(readProject(serializeProject()).motorRecords).toEqual(original);
+      project().undo();
+      expect(readProject(serializeProject()).motorRecords).toEqual(edited);
+      project().redo();
+      expect(readProject(serializeProject()).motorRecords).toEqual(original);
+    });
+
+    it.each(['promote', 'branch'])('%s serializes the captured registry and cleared override', action => {
+      const initial = project().project;
+      adoptProject({ ...initial, finShearModulusPa: 1e9 });
+      project().editProject({ label: 'Clear', key: 'clear', project: project().project, shearPa: undefined });
+      editRecord(0.85);
+      const expected = readProject(serializeProject());
+      editRecord(0.95);
+      const undoIndex = project().past.length - 1;
+      const branch = action === 'branch'
+        ? revisions().createVariant({ name: 'Earlier', source: { kind: 'undo-checkpoint', undoIndex } })
+        : null;
+      const snapshot = branch === null ? revisions().promoteUndoCheckpoint(undoIndex) : branch.ok ? branch.snapshot : null;
+      expect(snapshot).toBeTruthy();
+      const parsed = parseSnapshotEnvelope(snapshot!);
+      expect(parsed.motorRecords).toEqual(expected.motorRecords);
+      expect(parsed.finShearModulusPa).toBeUndefined();
+      expect(readProject(serializeProject()).motorRecords).not.toEqual(expected.motorRecords);
+    });
   });
 
   it.each([false, true])('refuses stale writes with a populated base of %s', populated => {

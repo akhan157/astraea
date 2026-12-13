@@ -75,7 +75,7 @@ interface Row {
 
 function ScoreTable({ rows, label, onFix, selected }: { rows: Row[]; label: string; onFix: (stage: StageRef) => void; selected?: string | null }) {
   return (
-    <div role="table" aria-label={label} className="overflow-hidden text-[12.5px]">
+    <div role="table" aria-label={label} className="thin-scroll overflow-x-auto text-[12.5px]">
       <div role="row" className="grid grid-cols-[minmax(140px,1.2fr)_minmax(80px,0.55fr)_minmax(96px,0.7fr)_84px_minmax(150px,1.4fr)] gap-2.5 px-3.5 pb-1.5 text-[10.5px] font-medium tracking-[0.06em] uppercase" style={{ color: C.dim, borderBottom: `1px solid ${C.line}` }}>
         <span role="columnheader">Metric</span><span role="columnheader" className="text-right">Value</span><span role="columnheader">Criterion</span><span role="columnheader">Result</span><span role="columnheader">Fix</span>
       </div>
@@ -174,7 +174,7 @@ export function VerifyStage() {
     <button type="button" className="ws-ghost inline-flex h-7 items-center rounded-md px-2 text-[11.5px]" onClick={() => exportReport('md')} title="Export the verification summary as Markdown">.md</button>
   </>);
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
       <StageHeader stage="verify" title="Verify" sub="Competition scorecard"
         info={<><p>The scorecard checks the design against the selected competition or certification ruleset, then Astraea's generic safety screens. Margin is the live value at liftoff with the motor loaded; everything else comes from the committed flight.</p><p>Confirm every threshold against your own year's handbook: rules change.</p></>}
         right={!candidateSelected ? <>
@@ -183,23 +183,23 @@ export function VerifyStage() {
             options={[...Object.values(RULESETS).map((r) => ({ value: r.id, label: r.label })), { value: 'custom', label: 'Custom' }]} />
           {!essentials && reports}
         </> : undefined} />
-      <div className="thin-scroll min-h-0 flex-1 overflow-auto" style={{ background: C.bg }}>
+      <div className="thin-scroll min-h-[120px] flex-1 overflow-auto" style={{ background: C.bg }}>
         <div className="mx-auto max-w-[1240px] space-y-3 p-4">
           {candidateSelected && <Note tone="warn" role="status"><strong>Checks not evaluated.</strong> The experimental candidate report has no pass/fail checks. Candidate computational/support statuses and observed-prefix readouts are in Flight.</Note>}
           {!candidateSelected && <p className="sr-only" role="status">{verdictCountsText(counts)}</p>}
           {!candidateSelected && (
-            <section className="ws-card flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4" data-verify-verdict={overall.kind}>
-              <div className="min-w-[260px] flex-1">
-                <div className="ws-eyebrow">{ruleset.label}</div>
+            <section className="ws-card @container flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4" data-verify-verdict={overall.kind}>
+              <div className="min-w-[min(260px,100%)] flex-1">
+                <div className="ws-eyebrow">{ruleset.label} · All checks including safety screens</div>
                 <div className="mt-1 flex items-center gap-2.5">
                   <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full" style={{ background: verdict.tone, boxShadow: `0 0 0 4px color-mix(in srgb, ${verdict.tone} 18%, transparent)` }} />
                   <span className="text-[20px] font-semibold tracking-[-0.015em]">{verdict.text}</span>
                 </div>
                 <div className="mt-1 text-[12px]" style={{ color: C.muted }}>{verdict.sub}</div>
               </div>
-              <div className="flex items-stretch gap-0 divide-x divide-[var(--c-line)] rounded-lg" style={{ border: `1px solid ${C.line}` }}>
+              <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-[var(--c-line)] @min-[400px]:grid-cols-4" style={{ border: `1px solid ${C.line}` }}>
                 {([['Pass', counts.pass, C.ok], ['Fail', fails, fails ? C.bad : C.dim], ['Caution', cautions, cautions ? C.warn : C.dim], [unknowns > 0 ? (counts.needsRun > 0 ? 'Unverified' : 'Unknown') : 'Pending', unverified, unverified ? C.unknown : C.dim]] as const).map(([k, v, col]) => (
-                  <div key={k} data-verdict-count={k.toLowerCase()} className="min-w-[78px] px-4 py-2 text-center">
+                  <div key={k} data-verdict-count={k.toLowerCase()} className="bg-[var(--c-panel)] px-1.5 py-2 text-center @min-[400px]:px-3">
                     <div className="font-geist-mono text-[20px] leading-none font-medium tnum" style={{ color: col }}>{v}</div>
                     <div className="mt-1 text-[10.5px] tracking-[0.06em] uppercase" style={{ color: C.dim }}>{k}</div>
                   </div>

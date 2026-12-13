@@ -228,7 +228,7 @@ async function resetAccuracyProject(page, origin) {
   // Wait for the app to mount (restore runs at startup) before asserting no restore.
   await expect(page.getByRole('banner')).toBeVisible();
   await page.waitForTimeout(1000);
-  await expect(page.getByRole('status').filter({ hasText: 'Restored unsaved work' })).toHaveCount(0);
+  await expect(page.getByRole('status').filter({ hasText: 'Restored working session' })).toHaveCount(0);
 }
 
 export async function accuracyBundleJourneys(page, origin) {

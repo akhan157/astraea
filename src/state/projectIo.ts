@@ -172,8 +172,13 @@ function applyOrReportChange(request: ReturnType<typeof beginOpen>): boolean {
  * replaced only after parsing succeeds and the request still targets the current
  * document. Obsolete requests cannot replace newer content or feedback.
  */
-export async function importProjectFile(file: File): Promise<void> {
-  await importRequestedFile(file, beginOpen());
+export async function importProjectFile(file: File): Promise<ProjectReport | null> {
+  const request = beginOpen();
+  const before = useProjectIo.getState().report;
+  await importRequestedFile(file, request);
+  // A superseded picker must not close the chooser or show another file's error.
+  const report = useProjectIo.getState().report;
+  return request.feedback === feedbackIntent && report !== before ? report : null;
 }
 
 /**

@@ -195,10 +195,12 @@ describe('buildFlightBundle', () => {
     const names = Object.keys(zip.files);
     expect(names.every((n) => !n.includes('..'))).toBe(true);
     expect(names).toContain('flight-log/passwd');
-    const clash = { ...provenance, sourceFileName: 'provenance.json' };
-    const zip2 = await JSZip.loadAsync((await build({ logProvenance: clash })).bytes);
-    expect(Array.from(await zip2.file('flight-log/log-provenance.json')!.async('uint8array'))).toEqual(Array.from(LOG_BYTES));
-    expect(JSON.parse((await zip2.file('flight-log/provenance.json')!.async('string')) as string).sha256).toBe(sha256(LOG_BYTES));
+    for (const sourceFileName of ['provenance.json', 'Provenance.JSON. ']) {
+      const clash = { ...provenance, sourceFileName };
+      const zip2 = await JSZip.loadAsync((await build({ logProvenance: clash })).bytes);
+      expect(Array.from(await zip2.file('flight-log/log-provenance.json')!.async('uint8array'))).toEqual(Array.from(LOG_BYTES));
+      expect(JSON.parse((await zip2.file('flight-log/provenance.json')!.async('string')) as string).sha256).toBe(sha256(LOG_BYTES));
+    }
   });
 });
 
@@ -250,6 +252,8 @@ describe('safeFileName', () => {
   it('drops directories and characters a desktop would refuse, and falls back when nothing is left', () => {
     expect(safeFileName('C:\\logs\\a:b?.csv', 'x.csv')).toBe('a_b_.csv');
     expect(safeFileName('/tmp/..', 'x.csv')).toBe('x.csv');
+    expect(safeFileName('CON.csv', 'x.csv')).toBe('_CON.csv');
+    expect(safeFileName(' .. ', 'x.csv')).toBe('x.csv');
     expect(safeFileName(null, 'x.csv')).toBe('x.csv');
   });
 });
