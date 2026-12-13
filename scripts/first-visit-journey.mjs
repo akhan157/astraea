@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { expect } from 'playwright/test';
 
 // Isolated context so the returning-user preference in browser-smoke cannot hide the welcome.
 export async function firstVisitJourney(browser, origin) {
@@ -44,10 +45,18 @@ export async function firstVisitJourney(browser, origin) {
     await resume(2);
     await guide.getByText(/Your earlier edit is recorded/).waitFor();
     const restored = await field.inputValue();
-    await field.fill(String(Number(restored) + 1));
+    const edited = String(Number(restored) + 1);
+    await field.fill(edited);
     await field.press('Enter');
-    await guide.getByRole('button', { name: /Try Undo/ }).press('Control+z');
-    assert.equal(await field.inputValue(), restored);
+    await expect(field).toHaveValue(edited);
+    const undo = guide.getByRole('button', { name: /Try Undo/ });
+    await expect(undo).toBeEnabled();
+    await undo.press('Control+z');
+    // The guide observes the history change before the blurred inspector
+    // necessarily renders it. Require both outcomes from a single shortcut.
+    await expect(guide.getByText(/Reverse your edit with Undo/).locator('xpath=ancestor::li')
+      .locator('svg.lucide-circle-check')).toBeVisible();
+    await expect(field).toHaveValue(restored);
 
     // Retain the extra run and reload. This path used to exceed the library slot limit.
     await page.getByRole("banner").getByRole("button", { name: /Run simulation/ }).click();
