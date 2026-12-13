@@ -139,6 +139,9 @@ async function crossTabLibrary(browser, origin) {
     await expect(second.locator('[data-project-status=error]')).toContainText('another tab');
     await save(second);
     await expect(second.locator('[data-library-conflict]')).toBeVisible();
+    // The confirmation refers to the revision the second tab originally saw.
+    await second.locator('[data-project=library-replace]').click();
+    await expect(second.locator('[data-project-status=error]')).toContainText('Nothing was overwritten');
     const reader = await open();
     await expect(reader.locator('[data-project=library-open]')).toHaveCount(1);
     console.log('Two-tab stale delete and overwrite rejected at identical timestamps');
@@ -254,7 +257,9 @@ async function immediateReload(browser, origin) {
     await page.reload();
     await ready();
     assert.equal(await name.inputValue(), expected, 'stale state after ' + target);
-    // Opening establishes the revision base for the next single-slot save.
+    // Continue working from automatic recovery, without explicitly opening
+    // the slot first. A fresh handle must not forget the last saved revision.
+    if (i < 2) continue;
     await page.getByRole('button', { name: 'Project menu' }).click();
     if (target === 'save') await page.locator('[data-project=open]').click();
     else await page.locator('[data-project=library-open]').filter({ hasText: expected }).click();
@@ -262,6 +267,15 @@ async function immediateReload(browser, origin) {
     await expect(name).toHaveValue(expected);
     await page.keyboard.press('Escape');
   }
+  // The command palette has no slot revision to confirm an overwrite with.
+  await page.getByRole('button', { name: /Command palette/ }).click();
+  await page.getByText('Save to browser library', { exact: true }).click();
+  await page.getByRole('button', { name: 'Project menu' }).click();
+  await expect(page.locator('[data-project-status=error]')).toContainText('Nothing was overwritten');
+  await page.locator('[data-project=library-save]').click();
+  await expect(page.locator('[data-library-conflict]')).toBeVisible();
+  await page.getByRole('button', { name: 'Keep it', exact: true }).click();
+  await expect(page.locator('[data-library-conflict]')).toHaveCount(0);
   console.log('Five immediate reloads recovered the confirmed browser saves');
   await page.close();
 }

@@ -9,10 +9,10 @@
  */
 
 import { create } from 'zustand';
-import { confirmBrowserSave } from './workingSession';
+import { browserRevision, confirmBrowserSave, rememberBrowserRevision } from './workingSession';
 import { normalizeMotorId } from '../propulsion/motorDatabase';
-import { writeProject, type MotorRecord, type ProjectEnvelope } from '../formats/projectJson';
-import { createDurableProject, InvalidProjectError, StaleRevisionError, type DurableProject } from '../formats/projectStorage';
+import { createProjectStore, type ProjectStore, writeProject, type MotorRecord, type ProjectEnvelope } from '../formats/projectJson';
+import { defaultProjectBackend, InvalidProjectError, StaleRevisionError } from '../formats/projectStorage';
 import {
   describeImport,
   importMotorFile,
@@ -100,21 +100,23 @@ function failure(prefix: 'Save failed' | 'Open failed', err: unknown, next: stri
 }
 
 function slotSaveRecovery(err: unknown): string {
+  if (err instanceof StaleRevisionError && err.expectedRevision === 0) return 'This browser already has a copy. Save to the library under a new name to keep both, or open the existing copy first.';
   if (err instanceof StaleRevisionError) return `Another tab or window saved a newer revision. Your design is still open: use ${SAVE_COPY_AS_FILE} to keep it, or ${OPEN_FROM_BROWSER} to load the newer one.`;
   if (err instanceof InvalidProjectError) return `The copy stored in this browser is unreadable and was left untouched. Your design is still open: use ${SAVE_COPY_AS_FILE} to keep a copy.`;
   return `Nothing in this browser was changed and your design is still open. Use ${SAVE_COPY_AS_FILE} to keep a copy.`;
 }
 
-/**
- * The single durable slot. Module scope so the revision base survives
- * component remounts within a session; the handle re-reads storage on every
- * load/save, so a commit made in another tab is never clobbered.
- */
-let slot: DurableProject | null = null;
+// Keep the storage connection across remounts. The expected revision belongs
+// to the current document and advances only after an accepted read or write.
+let slot: ProjectStore | null = null;
+function browserSlot(): ProjectStore {
+  return slot ??= createProjectStore(defaultProjectBackend());
+}
 
 /** Drop the cached slot handle (tests, or after the storage itself changed). */
 export function resetProjectSlot(): void {
   slot = null;
+  rememberBrowserRevision();
 }
 
 // Sequence document requests separately from feedback: a Save must not cancel
@@ -320,7 +322,8 @@ export async function saveProjectToSlot(): Promise<ProjectStatus> {
   let committed: ProjectEnvelope;
   // Only the storage call can leave "nothing changed" true; guidance is scoped to it.
   try {
-    committed = await (slot ??= createDurableProject()).save(exportableProject());
+    committed = await browserSlot().save(exportableProject(), browserRevision() ?? 0);
+    if (snapshot.epoch === useProjectStore.getState().projectEpoch) rememberBrowserRevision(committed.revision);
   } catch (err) {
     return publish(failure('Save failed', err, slotSaveRecovery(err)));
   }
@@ -341,7 +344,7 @@ export async function openProjectFromSlot(): Promise<ProjectStatus> {
   let status: ProjectStatus;
   let stored: ProjectEnvelope | null;
   try {
-    stored = await (slot ??= createDurableProject()).load();
+    stored = await browserSlot().load();
   } catch (err) {
     // Nothing was adopted: the read itself failed.
     status = failure('Open failed', err, 'Your current design was not replaced.');
@@ -355,6 +358,7 @@ export async function openProjectFromSlot(): Promise<ProjectStatus> {
   } else {
     try {
       adoptProject(stored);
+      rememberBrowserRevision(stored.revision);
       useProjectStore.getState().setFile({ kind: 'saved', revision: stored.revision });
       status = { kind: 'ok', message: `Opened the copy saved in this browser (revision ${stored.revision})` };
     } catch (err) {
@@ -445,7 +449,9 @@ export async function saveProjectToLibrary(name: string, options?: { expect?: Li
     if (err instanceof LibraryNameConflictError) {
       const status = publish({
         kind: 'error',
-        message: `Not saved: ${err.message} Nothing was overwritten. Choose another name, or replace it.`,
+        message: options?.expect === null
+          ? `“${err.existing.name}” already exists. Nothing was overwritten. Open the Project menu to choose another name or replace the saved copy.`
+          : `Not saved: ${err.message} Nothing was overwritten. Choose another name, or replace it.`,
       });
       return { status, conflict: err.existing };
     }

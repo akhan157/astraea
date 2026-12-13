@@ -639,7 +639,7 @@ export function Palette({ open, setOpen, openShortcuts, onCloseAutoFocus }: { op
   const currentTransonic = s.design.vehicle.transonicBoattailModel ?? 'rans_matrix_a';
   const nextTransonic = currentTransonic === 'classic_oracle' ? 'rans_matrix_a' : 'classic_oracle';
   const saveToLibrary = async () => {
-    const { status } = await saveProjectToLibrary(useProjectStore.getState().project.vehicle.name);
+    const { status } = await saveProjectToLibrary(useProjectStore.getState().project.vehicle.name, { expect: null });
     useSessionStore.getState().notify(status.message, status.kind === 'error' ? 'error' : 'info');
   };
   const item = 'flex cursor-pointer items-center gap-2.5 rounded px-2.5 py-1.5 text-[12.5px] data-[selected=true]:bg-[var(--c-hover)] data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-40';

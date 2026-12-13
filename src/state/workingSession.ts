@@ -49,7 +49,7 @@ function decode(text: string): { record: RecordV1; data: WorkingData } {
     flights.push({ id, samples, link, source: link.log.source, name: link.log.logName,
       sourceText: '', apogeeM: peak.altitudeM, apogeeS: peak.timeS });
   }
-  return { record, data: { edited: record.edited === true, project, loaded: record.loaded, flights } };
+  return { record, data: { browserRevision: record.browserRevision, edited: record.edited === true, project, loaded: record.loaded, flights } };
 }
 export class StaleWorkingSessionError extends Error {}
 export function workingSessionSlot(backend: ProjectBackend) {
@@ -83,9 +83,20 @@ export function hasWorkingEdits(): boolean {
     (past.length > 0 || useRecoveryNote.getState().editedEpoch === projectEpoch);
 }
 
+// The explicit browser slot has its own revision sequence. Never derive this
+// from an imported project's revision or carry it across a document switch.
+let browserBase: { epoch: number; revision: number } | undefined;
+export function rememberBrowserRevision(revision?: number): void {
+  browserBase = revision === undefined ? undefined : { epoch: useProjectStore.getState().projectEpoch, revision };
+}
+export function browserRevision(): number | undefined {
+  return browserBase?.epoch === useProjectStore.getState().projectEpoch ? browserBase.revision : undefined;
+}
+
 export function captureWorkingSession(): WorkingData {
   const loaded = currentLoadedLog();
   return {
+    browserRevision: browserRevision(),
     edited: hasWorkingEdits(),
     // withRunCases in exportableProject uses step 2's compact saved-case projection.
     project: exportableProject(),
@@ -96,6 +107,7 @@ export function captureWorkingSession(): WorkingData {
 export function restoreWorkingSession(data: WorkingData): void {
   useAnalysisStore.getState().reset();
   adoptProject(data.project);
+  rememberBrowserRevision(data.browserRevision);
   useRecoveryNote.setState({ editedEpoch: data.edited ? useProjectStore.getState().projectEpoch : undefined });
   // Cases stay in the project archive; no completed/current analysis is created.
   if (data.loaded) rememberLoadedLog({ ...data.loaded, log: { ...data.loaded.log, originalBytes: new Uint8Array(data.loaded.log.originalBytes) } });

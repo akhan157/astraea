@@ -64,6 +64,14 @@ On the following autosave branch, suppressing the page-exit write reproduced the
 
 The shorter retest checked the name at first Design readiness and after explicit reopen, three single-slot saves and two library saves per engine. All 15 immediate reloads passed across Chromium, Firefox and WebKit with the page-exit save disabled. Chromium runs this sequence in CI. These checks cover the reported field and timing, not whole-document equivalence. The two-hour run predates the fix. A post-fix endurance repeat and fresh exploratory passes remain open.
 
+### Continuing after automatic recovery
+
+The explicit reopen in the first regression restored the browser slot revision as a side effect. Skipping that step exposed a false stale-write error on the next save in a single tab. The working session now records the last accepted browser revision separately from any revision in an imported project. Replacing the document drops the association. A missing revision in an older session still requires an explicit open or a separate named copy. The storage transaction continues to reject a newer revision.
+
+A second route saved a document under a library name different from its vehicle name. Saving another document with that vehicle name via the command palette silently replaced the first copy. The palette now refuses a duplicate. The Project menu asks before replacing an existing name and checks the displayed revision at commit. The confirmation can be cancelled.
+
+The revised five-reload sequence passed in Chromium, Firefox and WebKit. It now performs the next two single-slot saves directly from recovery. The same engines exercised the palette collision, cancellation and the actual Replace button after another tab recreated a slot at the same timestamp. The separate endurance repeat uses the isolated build of 092a45b and cannot verify these later changes.
+
 ## Combined retests
 
 The local full suite passed 2,856 tests across 259 files before the last chooser change. The chooser and project I/O suites then passed 72 focused tests including the new retry case. TypeScript, the production build and the landing asset budget passed. Browser acceptance passed on Chromium, Firefox and WebKit during integration. A subsequent check on each engine combined an invalid import, successful retry, library save, pending deletion from another tab, deletion and recreation in the original tab, and stale delete and overwrite attempts. A fresh reader still saw the saved entry. The Linux desktop smoke pass on the rebuilt app reported no page errors.

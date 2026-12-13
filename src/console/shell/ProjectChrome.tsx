@@ -285,6 +285,7 @@ export function ProjectMenu() {
 
   useEffect(() => {
     if (!menuOpen) return;
+    setConflict(null);
     setSlotName(vehicleName);
   }, [menuOpen, vehicleName]);
 
@@ -305,20 +306,12 @@ export function ProjectMenu() {
     return () => { active = false; };
   }, [menuOpen, libraryVersion]);
 
-  const expectationFor = (name: string): LibrarySaveExpectation | undefined => {
-    // Without a list to compare against, fall back to update-by-name.
-    if (listState === 'error' || listState === 'unreadable') return undefined;
-    const key = librarySlotNameKey(name);
-    const shown = savedProjects.find((entry) => librarySlotNameKey(entry.name) === key);
-    return shown ?? null;
-  };
-
-  const runLibrarySave = async (name: string, expect: LibrarySaveExpectation | undefined): Promise<void> => {
+  const runLibrarySave = async (name: string, expect: LibrarySaveExpectation): Promise<void> => {
     if (libraryBusy) return;
     setLibraryBusy(true);
     setConflict(null);
     try {
-      const outcome = await saveProjectToLibrary(name, expect === undefined ? undefined : { expect });
+      const outcome = await saveProjectToLibrary(name, { expect });
       if (outcome.conflict) setConflict({ name, existing: outcome.conflict });
       const saved = outcome.saved;
       if (saved) {
@@ -332,7 +325,15 @@ export function ProjectMenu() {
     }
   };
 
-  const handleSaveToLibrary = (): Promise<void> => runLibrarySave(slotName, expectationFor(slotName));
+  const handleSaveToLibrary = async (): Promise<void> => {
+    const shown = savedProjects.find(entry => librarySlotNameKey(entry.name) === librarySlotNameKey(slotName));
+    if (shown) {
+      setStatus(null);
+      setConflict({ name: slotName, existing: shown });
+      return;
+    }
+    await runLibrarySave(slotName, null);
+  };
 
   const handleOpenFromLibrary = async (entry: SavedProjectSummary): Promise<void> => {
     if (libraryBusy) return;
@@ -459,7 +460,7 @@ export function ProjectMenu() {
             )}
             {conflict !== null && (
               <div role="alertdialog" aria-label="Library name conflict" data-library-conflict="true" className="mb-1.5 rounded-md p-2 text-[11.5px]" style={{ border: `1px solid color-mix(in srgb, ${C.warn} 40%, transparent)`, background: `color-mix(in srgb, ${C.warn} 8%, transparent)` }}>
-                <p>“{conflict.existing.name}” was saved by another tab or window. Replace it with your design, or pick another name.</p>
+                <p>“{conflict.existing.name}” already contains “{conflict.existing.vehicleName}”. Replace it with your design, or pick another name.</p>
                 <div className="mt-1.5 flex gap-2">
                   <button
                     type="button"
@@ -489,7 +490,7 @@ export function ProjectMenu() {
                 aria-label="Library project name"
                 placeholder="Subscale, Rev A, Full-scale…"
                 value={slotName}
-                onChange={(e) => setSlotName(e.target.value)}
+                onChange={(e) => { setConflict(null); setSlotName(e.target.value); }}
                 className="min-w-0 flex-1 rounded px-2 py-1 text-[12px] outline-none"
                 style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.fg }}
               />
