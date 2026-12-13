@@ -1057,9 +1057,9 @@ export async function calibrationJourney(page, origin) {
   const fitValues = () => page.locator('[data-drag-fit]').evaluate((el) =>
     Object.fromEntries([...el.querySelectorAll('span[data-value]')].map((v) => [v.previousElementSibling.textContent, v.getAttribute('data-value')])));
 
-  // A fresh page has not seen the stored revision yet, and the browser slot refuses a stale save by
-  // design: open what is stored first, as a user would, then bring in the design to calibrate.
+  // The following import starts a new document, so it cannot replace a prior copy.
   await menu('Open the copy in this browser');
+  await expect(page.locator('[data-project-status]')).toContainText('No project saved in this browser');
   await page.keyboard.press('Escape');
   // The Studio no longer carries a second copy of the recovery card; Recovery keeps it.
   await stage('Design');

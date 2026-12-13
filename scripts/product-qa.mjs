@@ -86,6 +86,7 @@ try {
     }
     await page.close();
   }
+  await occupiedSlot(browser, server.resolvedUrls.local[0]);
   await immediateReload(browser, server.resolvedUrls.local[0]);
   await crossTabLibrary(browser, server.resolvedUrls.local[0]);
   if (process.env.QA_LARGE === '1') await largeSession(browser, server.resolvedUrls.local[0]);
@@ -278,4 +279,35 @@ async function immediateReload(browser, origin) {
   await expect(page.locator('[data-library-conflict]')).toHaveCount(0);
   console.log('Five immediate reloads recovered the confirmed browser saves');
   await page.close();
+}
+
+async function occupiedSlot(browser, origin) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.on('pageerror', err => errors.push(['occupied slot', err.message]));
+  await page.addInitScript(() => localStorage.setItem('astraea.workstation.toured', '1'));
+  try {
+    await page.goto(new URL('app/', origin).href);
+    const name = page.getByLabel('Vehicle name', { exact: true });
+    const action = async (hook, message) => {
+      await page.getByRole('button', { name: 'Project menu' }).click();
+      await page.locator('[data-project=' + hook + ']').click();
+      const replace = page.getByRole('button', { name: 'Replace', exact: true });
+      if (await replace.isVisible()) await replace.click();
+      await expect(page.locator('[data-project-status]')).toContainText(message);
+      await page.keyboard.press('Escape');
+    };
+    await name.fill('Original browser copy');
+    await name.press('Tab');
+    await action('save', 'Saved in this browser');
+    await action('open', 'Opened the copy');
+    await page.getByLabel('Import file', { exact: true }).setInputFiles('scripts/fixtures/cosmic-cargo-2986.astraea.json');
+    await expect(name).toHaveValue('Cosmic Cargo (estimated)');
+    await action('save', 'already has a copy');
+    await expect(name).toHaveValue('Cosmic Cargo (estimated)');
+    await action('open', 'Opened the copy');
+    await expect(name).toHaveValue('Original browser copy');
+    console.log('Imported document left the existing browser copy intact');
+  } finally {
+    await page.close();
+  }
 }
