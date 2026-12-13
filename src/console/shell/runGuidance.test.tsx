@@ -35,6 +35,7 @@ describe('workspace run guidance', () => {
     expect(screen.getByText('Current')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Open Verify' }));
     expect(useSessionStore.getState().stage).toBe('verify');
+    expect(screen.queryByRole('button', { name: 'Open Flight' })).toBeNull();
     act(() => consoleActions.setOptions({ windSpeedSurface: 7 }, 'Surface wind'));
     expect(screen.getByText(/saved result uses earlier inputs/)).toBeTruthy();
   });

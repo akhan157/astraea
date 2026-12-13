@@ -11,7 +11,7 @@ import { openHelpCenter, useOnboardingStore } from './onboardingState';
 const tips: Record<StageId, [string, string]> = {
   design: ['Select a part to edit it. Undo brings back the previous design.', 'undo-and-safe-edits'],
   aero: ['The chart shows how drag changes with speed. Hover over the curve to read individual values.', 'aero-coefficients'],
-  flight: ['Move along the timeline to inspect the simulated flight.', 'result-freshness'],
+  flight: ['Compare results here or open Timeline to explore the flight.', 'result-freshness'],
   verify: ['Review each failed or unknown check before sharing results.', 'check-statuses'],
   build: ['Save a project file to keep a copy outside this browser.', 'saving-and-storage'],
 };
@@ -93,7 +93,7 @@ function useRunGuidance(s: WSView): Guidance {
     return { label: 'No saved result', tip: tips[stage][0], topic: tips[stage][1] };
   }
   if (candidate) return { label: 'Current', tip: 'Review the experimental result in Flight. It remains unqualified.', destination: 'flight' };
-  return { label: 'Current', tip: tips[stage][0], topic: tips[stage][1], destination: stage === 'flight' ? 'verify' : 'flight' };
+  return { label: 'Current', tip: tips[stage][0], topic: tips[stage][1], destination: stage === 'flight' ? 'verify' : stage === 'design' || stage === 'aero' ? 'flight' : undefined };
 }
 
 function ContextContent({ research }: { research: boolean }) {

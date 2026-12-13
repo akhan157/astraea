@@ -2,13 +2,15 @@
 
 ## Your first five minutes
 
-1. Choose **Essentials** and **Try a guided example**. If you already have unsaved changes, keep the current project and save a copy before starting.
+1. Choose **Try a guided example**. New users start in **Essentials**. If you already have unsaved changes, keep the current project and save a copy before starting.
 2. In **Design**, select a part, edit one field and press Enter. Choose **Undo**. If an edit is staged, apply or discard it before saving a checkpoint.
-3. Open **Flight** and choose **Run simulation**. Wait for **Current**. An older result can remain on screen while the next run finishes. Current describes which inputs produced the result.
+3. Open **Flight** and choose **Run simulation**. Wait for **Current**. Essentials opens **Results** with the previous run alongside the latest one when available. Choose **Explain** for a value’s basis or **Timeline** for charts. An older result can remain on screen while the next run finishes. Current describes which inputs produced the result.
 4. In **Verify**, read one check and the reason for its status. An unknown result needs more information. Even a passing check cannot authorize a flight.
 5. Give your practice copy a name in the **Project** menu and choose **Save to library**. Reopen it from **Project dashboard**. For a portable backup, choose **Download complete archive**.
 
-Return to **Help → Learning center & glossary** for the guide, practice lessons, keyboard shortcuts and definitions. Essentials keeps secondary controls under **More tools**. Engineering shows the full workspace. Research adds the run record. You can switch views without changing the project.
+The start screen shows up to three recent saves. Open **Project dashboard** to search all saved copies or **Browse examples** to pick a template. In the guide, **Explain terms** opens definitions for the current step.
+
+Return to **Help → Learning center & glossary** for the guide, practice lessons, keyboard shortcuts and definitions. Essentials keeps secondary controls under **More tools**. Engineering shows the full workspace. Research adds the run record. Choose the current view in the bottom bar or open **Help** to switch views without changing the project.
 
 ## Choose a save format
 

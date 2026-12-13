@@ -141,7 +141,7 @@ export function stabilityGate(s: LiftoffStability): Gate {
     : v < MARGIN_MIN
       ? `${marginText(v)} with ${motor} loaded is below ${MARGIN_MIN} cal: the rocket may not fly straight.${geometry}`
       : v > MARGIN_MAX
-        ? `${marginText(v)} with ${motor} loaded is above ${MARGIN_MAX} cal: more stability than needed. Safe to fly, but the rocket may turn into the wind and lose some altitude.${geometry}`
+        ? `${marginText(v)} with ${motor} loaded is above ${MARGIN_MAX} cal: more stability than needed. This check cannot establish flight safety. The rocket may turn into the wind and lose some altitude.${geometry}`
         : `${marginText(v)} with ${motor} loaded is inside ${MARGIN_MIN}–${MARGIN_MAX} cal.${geometry}`;
   const advice = stabilityAdvice(v);
   return {

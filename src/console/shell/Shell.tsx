@@ -3,7 +3,7 @@ import { useId, useState, type MouseEvent, type ReactNode } from 'react';
 import { Popover, Dialog } from 'radix-ui';
 import { Command } from 'cmdk';
 import {
-  Target, Flame, Wind, Activity, ShieldCheck, Package, Undo2, Redo2, Search, Play, Loader2, PanelLeft, PanelRight, ChevronRight,
+  Target, Flame, Wind, Activity, ShieldCheck, Package, Undo2, Redo2, Search, Play, Loader2, PanelLeft, PanelRight, ChevronRight, ChevronDown,
   Rows3, CircleDot, Keyboard, LayoutTemplate, X, Sun, Moon, Layers, Bookmark, SlidersHorizontal, Compass, PencilRuler, FlaskConical, CloudSun,
   HelpCircle, BookOpen, AlertTriangle
 } from 'lucide-react';
@@ -455,10 +455,13 @@ export function StatusBar() {
   return (
     <footer data-statusbar className="flex h-7 shrink-0 items-center gap-2 overflow-hidden px-2 text-[11px] whitespace-nowrap sm:gap-3 sm:px-3 xl:gap-5" style={{ borderTop: `1px solid ${C.line}`, background: 'var(--c-chrome)', color: C.dim }}>
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden sm:gap-3 xl:gap-4">
-        <span className="flex min-w-0 shrink items-center gap-1.5" style={{ color: changes.length ? C.changed : C.muted }}>
-          <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: s.running ? C.accent : changes.length ? C.changed : C.ok }} />
-          <span className="truncate">{s.running ? 'Running 6-DOF…' : candidate ? 'Candidate result · experimental' : changes.length ? `Current design · ${run ? `differs from ${runName(run)}` : 'not run'}` : run ? `${runName(run)} · current` : 'Current design · not run'}</span>
-        </span>
+        {/* Essentials already shows routine run status beside the project name. */}
+        {(interfaceMode !== 'essentials' || candidate || s.running || changes.length > 0) && (
+          <span className="flex min-w-0 shrink items-center gap-1.5" style={{ color: changes.length ? C.changed : C.muted }}>
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: s.running ? C.accent : changes.length ? C.changed : C.ok }} />
+            <span className="truncate">{s.running ? 'Running 6-DOF…' : candidate ? 'Candidate result · experimental' : changes.length ? `Current design · ${run ? `differs from ${runName(run)}` : 'not run'}` : run ? `${runName(run)} · current` : 'Current design · not run'}</span>
+          </span>
+        )}
         {!storagePersistent && (
           <button
             type="button"
@@ -494,17 +497,23 @@ export function StatusBar() {
         </>}
       </div>
       <span className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-3">
-        {interfaceMode === 'essentials' && (
-          <button
-            type="button"
-            onClick={() => useOnboardingStore.getState().setInterfaceMode('advanced')}
-            className="hidden h-5 items-center rounded px-1.5 text-[10.5px] hover:bg-[var(--c-hover)] md:inline-flex"
-            style={{ border: `1px solid ${C.line}`, color: C.accent }}
-            title="Essentials mode is active — click to switch to Engineering mode"
-          >
-            Essentials
-          </button>
-        )}
+        <Popover.Root>
+          <Popover.Trigger asChild>
+            <button type="button" aria-label={`Workspace detail · ${workspaceModes[interfaceMode].label}`}
+              className="hidden h-6 items-center gap-1 rounded px-1.5 hover:bg-[var(--c-hover)] md:inline-flex"
+              style={{ border: `1px solid ${C.line}`, color: C.muted }}>
+              {workspaceModes[interfaceMode].label}
+              <ChevronDown size={12} aria-hidden="true" />
+            </button>
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content side="top" align="end" sideOffset={8} collisionPadding={8}
+              aria-label="Workspace detail" className="ws-pop z-50 w-[320px] max-w-[calc(100vw-16px)] rounded-lg p-3 shadow-xl"
+              style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}>
+              <WorkspaceDetail />
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
         <button
           type="button"
           data-theme-toggle=""

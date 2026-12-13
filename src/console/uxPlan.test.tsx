@@ -104,6 +104,8 @@ describe('start screen', () => {
   it('labels the competition-named examples as practice references, not entries (#25)', () => {
     render(<StartChooser canResume={false} />);
     act(() => openStartChooser());
+    expect(screen.queryByRole('button', { name: /^NASA Student/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Browse examples' }));
     expect(screen.getByRole('button', { name: /^NASA Student Launch \(practice\).*Mid-power practice reference, not a NASA SL entry/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /^Spaceport America \(practice\).*High-power practice reference, not an IREC entry/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /^Estes Alpha III/ }).textContent).not.toMatch(/practice reference/);

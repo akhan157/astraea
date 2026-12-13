@@ -205,7 +205,10 @@ export function DesignStage() {
   const chuteCount = vehicle.components.filter((c) => c.type === 'parachute').length;
   const stages = vehicle.staging?.stages.length ?? 1;
   const summary = !detailed ? (
-    <span style={{ color: C.muted }}>{s.selectedId ? 'Edit the selected part in the inspector' : 'Select a part to inspect it'}</span>
+    s.selectedId && !s.rightOpen ? (
+      <button type="button" className="ws-primary rounded-md px-2.5 py-1 font-medium"
+        onClick={() => s.set({ rightOpen: true, leftOpen: false })}>Edit selected part</button>
+    ) : <span style={{ color: C.muted }}>{s.selectedId ? 'Edit the selected part in the inspector' : 'Select a part to inspect it'}</span>
   ) : (
     <span className="flex min-w-0 items-center gap-2 font-geist-mono text-[11.5px] tnum" style={{ color: C.dim }}>
       <span>{parts} parts</span>

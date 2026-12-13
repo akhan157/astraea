@@ -540,6 +540,7 @@ export function BuildStage() {
 }
 
 export function BuildInspector() {
+  const recordedRun = useWS(s => s.committed?.run);
   const { trace } = useExportCheck(currentRunKey());
   const preview = trace(null);
   const summary = preview as unknown as {
@@ -565,7 +566,9 @@ export function BuildInspector() {
     ['Format', summary.format ?? 'chosen when you review an export'],
     ['Vehicle', <>{summary.vehicle?.name ?? 'unknown'} · r{summary.vehicle?.revision ?? '?'}</>],
     ['Motor', summary.motor ?? 'not recorded'],
-    ['Run', summary.simulation?.run === undefined ? (summary.candidate ? `candidate · ${summary.candidate.status ?? 'recorded'}` : 'not recorded') : `r${summary.simulation.run}`],
+    ['Run', summary.simulation && recordedRun
+      ? runName(recordedRun)
+      : summary.candidate ? `candidate · ${summary.candidate.status ?? 'recorded'}` : 'not recorded'],
     ['Current', current ? 'Yes' : 'No'],
     ['Validity', summary.simulation?.validity ?? (summary.candidate ? `candidate · ${summary.candidate.computationalCompletion ?? 'completion not recorded'}` : 'not recorded')],
     ['Checks', gates.length === 0 ? 'no checks recorded' : `${pass} passed${caution ? ` · ${caution} caution` : ''} · ${fails} failed${unknown ? ` · ${unknown} unknown` : ''}`],

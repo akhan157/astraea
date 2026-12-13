@@ -48,6 +48,37 @@ function buildTrace() {
   return trace;
 }
 
+describe('Essentials results', () => {
+  it('uses the flight number in Build even when the saved revision differs', () => {
+    const current = run();
+    current.runNumber = 7;
+    install(current);
+    const { container } = render(<BuildInspector />);
+    expect(container.querySelector('[data-trace-summary]')?.textContent).toContain('Run #7');
+  });
+
+  it('reserves comparison columns for a second run', () => {
+    const current = run();
+    install(current);
+    render(<Tooltip.Provider><ResultsTable run={current} compact /></Tooltip.Provider>);
+    expect(screen.getAllByRole('columnheader')).toHaveLength(3);
+    expect(screen.queryByText('first run')).toBeNull();
+  });
+
+  it('compares recorded values while withholding unavailable previous landings', () => {
+    const current = run(), previous = run();
+    previous.rev = 1;
+    previous.summary.landingNominal = false;
+    install(current, previous);
+    render(<Tooltip.Provider><ResultsTable run={current} compact /></Tooltip.Provider>);
+    expect(screen.getAllByRole('columnheader')).toHaveLength(5);
+    expect(within(landingRow('Apogee')).getAllByRole('cell')[3].textContent).toBe('No change');
+    const cells = within(landingRow('Landing speed')).getAllByRole('cell');
+    expect(cells[2].textContent).toBe('N/A');
+    expect(cells[3].textContent).toBe('N/A');
+  });
+});
+
 describe('recorded recovery outputs', () => {
   it('uses recorded apogee, not delayed deployment, for the descent interval', () => {
     install(run()); render(<Tooltip.Provider><RecoveryStage /></Tooltip.Provider>);
