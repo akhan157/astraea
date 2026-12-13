@@ -1335,5 +1335,10 @@ export async function shareFlightJourney(page, origin) {
   assert.equal(info.siteName, 'Black Rock');
   const project = JSON.parse(await zip.file(names.find((n) => n.endsWith('.astraea.json'))).async('string'));
   assert.ok(project.vehicle?.components?.length > 0, 'The project in the bundle carries the vehicle');
-  pass('share this flight: bundle files, log bytes and checksum');
+  for (const field of ['ledger', 'cases', 'snapshots', 'evidenceRefs', 'linkedFlights', 'experimentNotes']) {
+    assert.deepEqual(project[field] ?? [], [], 'Shared project excludes ' + field);
+  }
+  assert.equal(project.team, undefined);
+  assert.equal(project.historySlotId, undefined);
+  pass('share this flight: bundle files, log bytes, checksum and private history exclusion');
 }
