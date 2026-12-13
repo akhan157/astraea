@@ -1,3 +1,4 @@
+import { checkLandingScreenshots } from './landing-journey.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
@@ -141,6 +142,7 @@ export async function previewJourneys(page, origin) {
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Mobile landing must not overflow');
   await page.setViewportSize({ width: 1600, height: 1000 });
+  await checkLandingScreenshots(page);
   pass('landing disclosure, accessible validation record, mobile width');
 
   await page.goto(new URL('app/', origin).href);
