@@ -187,20 +187,34 @@ async function largeSession(browser, origin) {
   };
   await select();
   const before = await slider.inputValue();
-  await page.evaluate(() => {
+  await slider.evaluate(element => {
+    // Capture the last input synchronously. On a busy runner, autosave can
+    // start before Playwright returns from the last keyboard command.
+    let edit = 0;
+    element.addEventListener('input', () => {
+      edit++;
+      window.qaCommitted = false;
+      window.qaEncoded = undefined;
+    });
     // Observe the transaction settling without parsing the large JSON in the timing window.
     window.qaCommitted = false;
     const post = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (request) {
-      if (request?.snapshot?.project && window.qaEdited) {
-        this.addEventListener('message', ({ data }) => { window.qaEncoded = data; }, { once: true });
+      if (request?.snapshot?.project && edit > 0) {
+        const captured = edit;
+        this.addEventListener('message', ({ data }) => {
+          if (captured === edit) window.qaEncoded = data;
+        }, { once: true });
       }
       return post.apply(this, arguments);
     };
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function (value, key) {
       if (key === 'astraea.working-session.v1' && typeof value === 'string' && value === window.qaEncoded) {
-        this.transaction.addEventListener('complete', () => { window.qaCommitted = true; });
+        const captured = edit;
+        this.transaction.addEventListener('complete', () => {
+          if (captured === edit) window.qaCommitted = true;
+        });
       }
       return put.apply(this, arguments);
     };
@@ -211,7 +225,6 @@ async function largeSession(browser, origin) {
   for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight');
   const edited = await slider.inputValue();
   assert.notEqual(edited, before);
-  await page.evaluate(() => { window.qaEdited = true; });
   await page.waitForFunction(() => window.qaCommitted, undefined, { timeout: 30000 });
   await page.waitForTimeout(100); // allow long-task observer delivery
   console.log('Large project bytes', buffer.length, 'long tasks (ms)', await page.evaluate(() => window.qaLongTasks));
