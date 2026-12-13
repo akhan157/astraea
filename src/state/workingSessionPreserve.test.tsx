@@ -118,7 +118,7 @@ describe('late recovery after the startup timeout', () => {
     expect(useRecoveryNote.getState().preserved).toMatchObject({ durable: false, restorable: true });
     rename('Edits after mount');
     window.dispatchEvent(new Event('pagehide'));
-    await controller.flush();
+    expect(await controller.flush()).toBe(false);
     expect(await main().read()).toBe(previous);
 
     // Resolving it (discard) resumes recovery writes.

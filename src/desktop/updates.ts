@@ -4,6 +4,7 @@
  * In a browser (no Tauri updater global) this is inert.
  */
 import { create } from 'zustand';
+import { flushWorkingSession } from '../state/workingSession';
 
 /** The updater plugin's download events (Started carries the total size when the server sends one). */
 type DownloadEvent =
@@ -13,7 +14,9 @@ type DownloadEvent =
 
 interface TauriUpdate {
   version: string;
-  downloadAndInstall(onEvent?: (event: DownloadEvent) => void): Promise<void>;
+  install(): Promise<void>;
+  close(): Promise<void>;
+  download(onEvent?: (event: DownloadEvent) => void): Promise<void>;
 }
 
 interface TauriUpdaterGlobals {
@@ -32,7 +35,7 @@ export type UpdateState =
   | { kind: 'available'; version: string }
   | { kind: 'installing'; version: string; percent?: number }
   | { kind: 'restart-required'; version: string; restarting: boolean; message?: string }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; message: string; retryable: boolean }
   | { kind: 'dismissed' };
 
 interface UpdateStore {
@@ -57,12 +60,18 @@ export async function checkForUpdates(): Promise<void> {
   }
 }
 
+async function saveBeforeExit() {
+  if (!await flushWorkingSession()) {
+    throw new Error('Could not confirm a current recovery copy. Save your project before retrying.');
+  }
+}
+
 export async function installUpdate(): Promise<void> {
   const { state, update } = useUpdates.getState();
   const api = tauri();
-  if (!update || !api || (state.kind !== 'available' && state.kind !== 'error')) return;
+  if (!update || !api || (state.kind !== 'available' && !(state.kind === 'error' && state.retryable))) return;
   if (typeof api.process?.relaunch !== 'function') {
-    useUpdates.setState({ state: { kind: 'error', message: 'Restart is unavailable. Update was not installed.' } });
+    useUpdates.setState({ state: { kind: 'error', retryable: false, message: 'Restart is unavailable. Update was not installed.' } });
     return;
   }
   // Set synchronously: another click or direct invocation must not start a second install.
@@ -70,7 +79,9 @@ export async function installUpdate(): Promise<void> {
   let total = 0;
   let received = 0;
   let shown = -1;
+  let downloading = true;
   const onEvent = (event: DownloadEvent) => {
+    if (!downloading) return;
     if (event.event === 'Started') total = event.data?.contentLength ?? 0;
     else if (event.event === 'Progress') received += event.data?.chunkLength ?? 0;
     else return;
@@ -80,14 +91,27 @@ export async function installUpdate(): Promise<void> {
     shown = percent;
     useUpdates.setState({ state: { kind: 'installing', version: update.version, percent } });
   };
+  let applying = false;
   try {
-    await update.downloadAndInstall(onEvent);
+    await update.download(onEvent);
+    downloading = false;
+    // Windows can exit inside install(). Capture edits made during download first.
+    await saveBeforeExit();
+    applying = true;
+    await update.install();
   } catch (err) {
-    useUpdates.setState({ state: { kind: 'error', message: err instanceof Error ? err.message : String(err) } });
+    downloading = false;
+    // A native installer failure may have partially applied the update.
+    useUpdates.setState({
+      state: { kind: 'error', retryable: !applying, message: err instanceof Error ? err.message : String(err) },
+      update: applying ? null : update,
+    });
+    if (applying) void update.close().catch(() => {});
     return;
   }
   // The payload has been applied. Any subsequent action must only retry restart.
   useUpdates.setState({ state: { kind: 'restart-required', version: update.version, restarting: false }, update: null });
+  void update.close().catch(() => {});
   await restartUpdate();
 }
 
@@ -101,6 +125,7 @@ export async function restartUpdate(): Promise<void> {
   }
   useUpdates.setState({ state: { kind: 'restart-required', version: state.version, restarting: true } });
   try {
+    await saveBeforeExit();
     await api.process.relaunch();
     // A resolved call is not proof of process exit; stay busy until native restart.
   } catch (err) {
@@ -114,7 +139,8 @@ export async function restartUpdate(): Promise<void> {
 export function dismissUpdate(): void {
   const { state } = useUpdates.getState();
   if (state.kind === 'available' || state.kind === 'error') {
-    useUpdates.setState({ state: { kind: 'dismissed' } });
+    void useUpdates.getState().update?.close().catch(() => {});
+    useUpdates.setState({ state: { kind: 'dismissed' }, update: null });
   }
 }
 

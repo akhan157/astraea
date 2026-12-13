@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { UpdateBanner } from './UpdateBanner';
 import { checkForUpdates, dismissUpdate, installUpdate, resetUpdateCheck, restartUpdate, useUpdates } from './updates';
+import { flushWorkingSession } from '../state/workingSession';
+
+vi.mock('../state/workingSession', () => ({ flushWorkingSession: vi.fn() }));
+beforeEach(() => { vi.mocked(flushWorkingSession).mockReset().mockResolvedValue(true); });
 
 type Scope = { __TAURI__?: unknown };
 
@@ -10,13 +14,14 @@ function fakeTauri(
   update: { version: string } | null,
   install: () => Promise<void> = async () => undefined,
   relaunch: () => Promise<void> = async () => undefined,
+  download: () => Promise<void> = async () => undefined,
 ) {
   const log: string[] = [];
   (window as unknown as Scope).__TAURI__ = {
     updater: {
       check: async () => {
         log.push('check');
-        return update && { ...update, downloadAndInstall: async () => { log.push('install'); await install(); } };
+        return update && { ...update, download, close: async () => {}, install: async () => { log.push('install'); await install(); } };
       },
     },
     process: { relaunch: async () => { log.push('relaunch'); await relaunch(); } },
@@ -64,7 +69,7 @@ describe('desktop updates', () => {
   it('shows download progress as whole percents while installing', async () => {
     const gate = deferred();
     (window as unknown as Scope).__TAURI__ = {
-      updater: { check: async () => ({ version: '1.0.3', downloadAndInstall: async (onEvent?: (e: unknown) => void) => {
+      updater: { check: async () => ({ version: '1.0.3', install: async () => {}, close: async () => {}, download: async (onEvent?: (e: unknown) => void) => {
         onEvent?.({ event: 'Started', data: { contentLength: 1000 } });
         onEvent?.({ event: 'Progress', data: { chunkLength: 250 } });
         onEvent?.({ event: 'Progress', data: { chunkLength: 1 } });
@@ -82,7 +87,7 @@ describe('desktop updates', () => {
   it('keeps the plain downloading text when the size is unknown', async () => {
     const gate = deferred();
     (window as unknown as Scope).__TAURI__ = {
-      updater: { check: async () => ({ version: '1.0.4', downloadAndInstall: async (onEvent?: (e: unknown) => void) => {
+      updater: { check: async () => ({ version: '1.0.4', install: async () => {}, close: async () => {}, download: async (onEvent?: (e: unknown) => void) => {
         onEvent?.({ event: 'Started', data: {} });
         onEvent?.({ event: 'Progress', data: { chunkLength: 500 } });
         await gate.promise;
@@ -103,11 +108,46 @@ describe('desktop updates', () => {
     expect(container.innerHTML).toBe('');
     cleanup();
     resetUpdateCheck();
-    const log = fakeTauri({ version: '1.0.2' }, async () => { throw new Error('signature mismatch'); });
+    const log = fakeTauri({ version: '1.0.2' }, async () => { throw new Error('installer failed'); });
     render(<UpdateBanner />);
     fireEvent.click(await screen.findByRole('button', { name: 'Install and restart' }));
-    expect(await screen.findByText('Update failed: signature mismatch')).toBeTruthy();
+    expect(await screen.findByText('Update failed: installer failed')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Retry update' })).toBeNull();
+    await act(async () => { await installUpdate(); });
     expect(log).toEqual(['check', 'install']);
+  });
+
+  it('retries download and recovery failures before applying anything', async () => {
+    const download = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+    const log = fakeTauri({ version: '1.0.2' }, undefined, undefined, download);
+    vi.mocked(flushWorkingSession).mockResolvedValueOnce(false);
+    render(<UpdateBanner />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Install and restart' }));
+    expect(await screen.findByText('Update failed: offline')).toBeTruthy();
+    expect(flushWorkingSession).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry update' }));
+    expect(await screen.findByText(/Could not confirm/)).toBeTruthy();
+    expect(log).toEqual(['check']);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry update' }));
+    await waitFor(() => expect(log).toEqual(['check', 'install', 'relaunch']));
+    expect(download).toHaveBeenCalledTimes(3);
+  });
+
+  it('waits for recovery before install and retries only recovery and restart after apply', async () => {
+    const gate = deferred();
+    const log = fakeTauri({ version: '1.0.2' });
+    vi.mocked(flushWorkingSession).mockImplementationOnce(async () => { await gate.promise; return true; })
+      .mockResolvedValueOnce(false);
+    render(<UpdateBanner />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Install and restart' }));
+    await waitFor(() => expect(flushWorkingSession).toHaveBeenCalledTimes(1));
+    expect(log).toEqual(['check']);
+    gate.resolve();
+    expect(await screen.findByText(/Restart required.*Could not confirm/)).toBeTruthy();
+    expect(log).toEqual(['check', 'install']);
+    fireEvent.click(screen.getByRole('button', { name: 'Restart app' }));
+    await waitFor(() => expect(log).toEqual(['check', 'install', 'relaunch']));
+    expect(flushWorkingSession).toHaveBeenCalledTimes(3);
   });
 
   it('stays quiet on an offline check and checks only once', async () => {
@@ -141,7 +181,7 @@ describe('desktop updates', () => {
     dismissUpdate();
     await installUpdate();
     expect(useUpdates.getState().state.kind).toBe('installing');
-    expect(log).toEqual(['check', 'install']);
+    await waitFor(() => expect(log).toEqual(['check', 'install']));
     pending.resolve();
     await first;
     await installUpdate();
