@@ -96,13 +96,8 @@ export function flattenCapNormals(geo: THREE.BufferGeometry): THREE.BufferGeomet
   return geo;
 }
 
-/**
- * Extruded fin solid in shape coordinates, centred on its own mid-plane and
- * offset to the body surface (`r * 0.995`, the existing overlap). The bevel is
- * a face-edge round only: `bevelOffset` keeps the side wall on the authored
- * outline, so span and chord are exactly the planform's.
- */
-export function finExtrudeGeometry(c: TrapezoidFinSetComponent | EllipticalFinSetComponent | FreeformFinSetComponent, r: number): THREE.BufferGeometry {
+/** Shared perimeter for the solid and the last-run outline. */
+export function finShape(c: TrapezoidFinSetComponent | EllipticalFinSetComponent | FreeformFinSetComponent) {
   const s = new THREE.Shape();
   // Shape in (span, axial-up) coordinates, root leading edge at (0, 0), trailing edge at (0, -cr).
   if (c.type === 'freeformfinset') {
@@ -116,6 +111,17 @@ export function finExtrudeGeometry(c: TrapezoidFinSetComponent | EllipticalFinSe
     s.moveTo(0, 0);
     for (let i = 0; i <= 32; i++) { const a = (i / 32) * Math.PI; s.lineTo(Math.sin(a) * c.span, -cr / 2 + (Math.cos(a) * cr) / 2 - cr / 2 + cr / 2); }
   }
+  return s;
+}
+
+/**
+ * Extruded fin solid in shape coordinates, centred on its own mid-plane and
+ * offset to the body surface (`r * 0.995`, the existing overlap). The bevel is
+ * a face-edge round only: `bevelOffset` keeps the side wall on the authored
+ * outline, so span and chord are exactly the planform's.
+ */
+export function finExtrudeGeometry(c: TrapezoidFinSetComponent | EllipticalFinSetComponent | FreeformFinSetComponent, r: number): THREE.BufferGeometry {
+  const s = finShape(c);
   const bevel = finBevel(c.thickness);
   const g = new THREE.ExtrudeGeometry(s, {
     depth: bevel.depth,

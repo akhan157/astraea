@@ -54,12 +54,12 @@ export async function sizingJourney(browser, origin) {
       await page.mouse.up();
       if (checkQuality) {
         await expect.poll(pixels).toBe(restingWidth);
-        const outline = page.getByText(/ghost = committed run/);
-        await expect(outline).toHaveCount(0);
-        await page.getByRole('button', { name: 'Show last run', exact: true }).click();
+        const outline = page.getByText(/Last run outline/);
         await expect(outline).toBeVisible();
         await page.getByRole('button', { name: 'Hide outline', exact: true }).click();
         await expect(outline).toHaveCount(0);
+        await page.getByRole('button', { name: 'Show last run', exact: true }).click();
+        await expect(outline).toBeVisible();
       }
       await expect(slider).not.toHaveValue(before);
       await expect(strip).toHaveAttribute('aria-busy', 'false');

@@ -2,7 +2,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import { Box, Columns2, Flame, History, Scale, ScanEye, Umbrella } from 'lucide-react';
 import { useOnboardingStore } from '../shell/onboardingState';
 import { useWS } from '../store';
-import { useChangedParts, useCommittedStability, useCommittedLiftoffStability, designMotor, usePreviewDesign, useStabilityOf, useChanges, usePreviewVehicle, useUnits } from '../hooks';
+import { useCommittedStability, useCommittedLiftoffStability, designMotor, usePreviewDesign, useStabilityOf, useChanges, usePreviewVehicle, useUnits } from '../hooks';
 import { liftoffStability, stabilityAdvice } from '../data/liftoffStability';
 import { MARGIN_MAX, MARGIN_MIN } from '../data/adapter';
 import { Viewport } from '../viewport/Viewport';
@@ -161,11 +161,10 @@ export function DesignStage() {
     syncRevisions();
   }, [projectEpoch, vehicle.id, syncRevisions]);
   const checkpoint = past.at(-1)?.project.vehicle ?? null;
-  const [showOutline, setShowOutline] = useState(false);
+  const [showOutline, setShowOutline] = useState(true);
   const [compareOpen, setCompareOpen] = useState(false);
   const [compareRevisionId, setCompareRevisionId] = useState<string | null>(null);
   const [blend, setBlend] = useState(50);
-  const changedParts = useChangedParts();
   const changes = useChanges();
   const readout = useSizingReadout();
   const { display, updating } = readout;
@@ -191,15 +190,17 @@ export function DesignStage() {
     }
   }, [compareRevisionId, revisionLedger.revisions]);
   const activeCompareGhost = compareSnapshotVehicle ?? checkpoint;
-  const previousVehicle = changes.some((c) => c.input === 'geometry') ? s.committed?.design.vehicle : null;
-  const ghost = compareOpen ? activeCompareGhost : showOutline ? previousVehicle : null;
+  const changedParts = new Set(changes.flatMap(c => c.input === 'geometry' && c.partId ? [c.partId] : []));
+  const previousVehicle = s.committed?.design.vehicle;
+  const hasOutline = previousVehicle?.components.some(c => changedParts.has(c.id));
+  const ghost = compareOpen ? activeCompareGhost : showOutline && hasOutline ? previousVehicle : null;
   const vp = (
     <Viewport vehicle={vehicle} aeroModel={s.design.aeroModel} ghostAeroModel={compareOpen ? s.design.aeroModel : s.committed?.design.aeroModel} motor={motor ?? undefined} ghost={ghost} markers
-      look={{ selected: s.selectedId, hovered: s.hoverId, xray, changedParts, opacity: compareOpen && activeCompareGhost ? blend / 100 : 1 }}
+      look={{ selected: s.selectedId, hovered: s.hoverId, xray, changedParts: compareOpen ? undefined : changedParts, opacity: compareOpen && activeCompareGhost ? blend / 100 : 1 }}
       ghostOpacity={compareOpen && activeCompareGhost ? (100 - blend) / 100 : undefined} ghostLabel={compareOpen ? (compareSnapshotVehicle ? 'saved revision' : 'prior edit checkpoint') : 'committed run'}
       onPick={(id) => s.set({ selectedId: id || s.selectedId })} onHover={(id) => s.set({ hoverId: id })}
       toolbar={<>
-        {previousVehicle && !compareOpen && (
+        {hasOutline && !compareOpen && (
           <button type="button" aria-pressed={showOutline} onClick={() => setShowOutline(!showOutline)}
             className="ws-ghost h-7 rounded-md px-2 text-xs" title="Compare the drawing with the last run">
             {showOutline ? 'Hide outline' : 'Show last run'}

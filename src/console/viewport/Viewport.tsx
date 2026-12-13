@@ -264,7 +264,7 @@ export function Viewport({ vehicle, aeroModel, ghostAeroModel, motor, ghost, loo
             </button>
           )}
         </div>
-        {!fallback && showGhost && ghost && !attitude && <div data-canvas-overlay="" className="pointer-events-none absolute bottom-2 left-3 font-geist-mono text-[11px]" style={{ color: C.changed }}>- - - ghost = {ghostLabel}</div>}
+        {!fallback && showGhost && ghost && !attitude && <div data-canvas-overlay="" className="pointer-events-none absolute bottom-2 left-3 font-geist-mono text-[11px]" style={{ color: C.changed }}>{look?.changedParts ? '━ Last run outline' : `- - - ghost = ${ghostLabel}`}</div>}
         {hasCanopy && canopy && (
           <span role="status" className="sr-only">
             {canopy.role === 'main' ? 'Main' : 'Drogue'} parachute open: {canopy.name}, drawn to its diameter; its position above the rocket is schematic.

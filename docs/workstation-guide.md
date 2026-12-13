@@ -8,7 +8,7 @@
 4. In **Verify**, read one check and the reason for its status. An unknown result needs more information. Even a passing check cannot authorize a flight.
 5. Give your practice copy a name in the **Project** menu and choose **Save to library**. Reopen it from **Project dashboard**. For a portable backup, choose **Download complete archive**.
 
-After a geometry edit, **Show last run** overlays the previous drawing. Choose **Hide outline** to return to the current drawing alone.
+When you resize a part in 3D, the solid shape follows your edit. The yellow outline shows the previous size from the last run, even when it sits inside the new shape. Choose **Hide outline** for an unobstructed view and **Show last run** to bring it back.
 
 In **Aero**, read speed in Mach from left to right. The title names the vertical quantity. The normal-force slope chart fits its simulated samples and dashed reference by default. Choose **Full range** to compare its horizontal scale with the other charts, then **Fit data** to zoom back. Empty stretches indicate missing samples.
 

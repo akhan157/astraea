@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import type { RocketVehicle } from '../../core/types';
 import type { MotorSpec } from '../../propulsion/motorDatabase';
 import type { AeroModelSelection } from '../../application/aeroModel';
+import { LastRunOutline } from './LastRunOutline';
 import { attitudeToThree, motorAftStation, VehicleModel } from './Vehicle3D';
 import { useLayoutSnapshot, type LayoutSnapshot, type Look } from './layout';
 import { vehicleBounds, type Bounds } from './appearance';
@@ -485,9 +486,15 @@ function toCanopyState(canopy: OpenCanopy | CanopyAnimationState | null): Canopy
   };
 }
 
-function GhostVehicleModel({ vehicle, aeroModel, look }: { vehicle: RocketVehicle; aeroModel?: AeroModelSelection; look: Look }) {
+function GhostVehicleModel({ vehicle, aeroModel, look, length }: { length: number; vehicle: RocketVehicle; aeroModel?: AeroModelSelection; look: Look }) {
   const snapshot: LayoutSnapshot | null = useLayoutSnapshot(vehicle, aeroModel);
   if (snapshot === null) return null;
+  if (look.changedParts) {
+    // Keep the same axial origin when the live model changes length.
+    return <group position={[0, length - snapshot.layout.length, 0]}>
+      <LastRunOutline snapshot={snapshot} ids={look.changedParts} />
+    </group>;
+  }
   return <VehicleModel vehicle={snapshot.vehicle} layout={snapshot.layout} look={look} />;
 }
 
@@ -669,7 +676,7 @@ export default function ViewportScene({
           ) : (
             <group rotation={[0, 0, -Math.PI / 2]} position={[-length / 2, 0, 0]}>
               {snapshot && <VehicleModel vehicle={snapshot.vehicle} layout={snapshot.layout} motor={motor} look={look} cg={shownCg} cp={shownCp} onPick={onPick} onHover={onHover} onContext={onContext} />}
-              {showGhost && ghost && <GhostVehicleModel vehicle={ghost} aeroModel={ghostAeroModel ?? aeroModel} look={{ ghost: true, opacity: ghostOpacity }} />}
+              {showGhost && ghost && <GhostVehicleModel length={length} vehicle={ghost} aeroModel={ghostAeroModel ?? aeroModel} look={{ ghost: true, opacity: ghostOpacity, changedParts: look?.changedParts }} />}
             </group>
           )}
         </Suspense>
