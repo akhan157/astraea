@@ -7,7 +7,8 @@
  */
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createProjectEnvelope, type ProjectEnvelope } from '../formats/projectJson';
+import { createMemoryBackend, createProjectEnvelope, type ProjectEnvelope } from '../formats/projectJson';
+import { startWorkingSession, workingSessionSlot } from './workingSession';
 import { PRESET_ESTES_ALPHA } from './presets';
 
 const held = vi.hoisted(() => ({
@@ -69,11 +70,17 @@ afterEach(() => {
 });
 
 describe('library save', () => {
-  it('marks the project saved when the document is unchanged', async () => {
+  it('marks the project saved when the document is unchanged', async ({ onTestFinished }) => {
+    const storage = createMemoryBackend();
+    const controller = await startWorkingSession(storage, 60000);
+    onTestFinished(controller.stop);
     const outcome = await saveProjectToLibrary('Rev A');
     expect(outcome.status).toMatchObject({ kind: 'ok', message: 'Saved “Rev A” to browser library' });
     expect(useProjectStore.getState().file.kind).toBe('saved');
+    expect((await workingSessionSlot(storage).load())?.project.vehicle.name).toBe('Working Rocket');
+    rename('Second revision');
     const again = await saveProjectToLibrary('rev a');
+    expect((await workingSessionSlot(storage).load())?.project.vehicle.name).toBe('Second revision');
     expect(again.status.message).toBe('Replaced “rev a” in browser library');
   });
 

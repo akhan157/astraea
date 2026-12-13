@@ -299,7 +299,7 @@ export function Onboarding() {
         return;
       }
       setSavedCopy(saved);
-      const msg = `Saved “${saved.name}” in this browser’s library.`;
+      const msg = status.message;
       setSaveMessage({ kind: 'ok', text: msg });
       markTaskDone('save-copy');
       setAnnouncement(msg);
