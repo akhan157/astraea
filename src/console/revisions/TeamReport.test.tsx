@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { RevisionSnapshot } from '../../application/revisions';
+import { createRevisionSnapshot } from '../../application/revisions';
+import { exportableProject } from '../../state/project';
 import { downloadText } from '../../io/files';
 import { TeamReport } from './TeamReport';
 import { handoffHtml, handoffMarkdown, handoffSections, type TeamReportProps } from './teamHandoff';
@@ -14,13 +15,15 @@ afterEach(() => {
 });
 
 const at = '2026-07-17T14:30:00Z';
-const review = { revisionId: 'r1', contentHash: 'hash1', author: 'Mia', at };
+const project = exportableProject();
+project.vehicle = { ...project.vehicle, name: 'PRIVATE_PROJECT' };
+const snapshot = createRevisionSnapshot({
+  project, id: 'r1', label: 'Baseline', createdAt: at, note: 'PRIVATE_NOTE', variantId: 'main', parentId: null,
+});
+const review = { revisionId: 'r1', contentHash: snapshot.contentHash, author: 'Mia', at };
 const props: TeamReportProps = {
   projectName: 'A & B </title><script>alert(1)</script>',
-  revisions: [{
-    id: 'r1', contentHash: 'hash1', label: 'Baseline', createdAt: at,
-    projectJson: 'PRIVATE_PROJECT', note: 'PRIVATE_NOTE',
-  } as RevisionSnapshot],
+  revisions: [snapshot],
   team: {
     name: 'Crew', owner: 'Mia', contributors: ['Ren'],
     history: [{ author: 'Ren', at, action: 'Joined <img src=x>' }],
@@ -88,9 +91,18 @@ it('announces download errors without exposing exception details', () => {
 it('reports a reopened decision as pending after resolution until approval is renewed', () => {
   const reviews = [
     props.team.reviews[0],
-    { ...props.team.reviews[1], contentHash: 'hash1' },
+    { ...props.team.reviews[1], contentHash: snapshot.contentHash },
     { ...props.team.reviews[2], revisionId: 'r1', replyTo: 'b' },
   ];
   const sections = handoffSections({ ...props, team: { ...props.team, reviews } });
   expect(sections[1].details).toContain('Team review pending');
+});
+
+it('detaches approval if a valid embedded project changes under the same id and hash', () => {
+  const edited = JSON.parse(snapshot.projectJson);
+  edited.vehicle.name = 'Replacement';
+  const sections = handoffSections({ ...props, revisions: [{ ...snapshot, projectJson: JSON.stringify(edited) }] });
+  expect(sections[1].entries).toEqual([]);
+  expect(sections[1].details).not.toContain('Approved for team review');
+  expect(sections[2].entries[0].heading).toContain('Content hash mismatch');
 });

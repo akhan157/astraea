@@ -8,6 +8,7 @@ import {
   normalizeVariantName,
   parseRevisionBundle,
   parseSnapshotEnvelope,
+  projectContentHash,
   projectKeyOf,
   type LiveRunContext,
 } from './revisions';
@@ -428,5 +429,91 @@ describe('application/revisions', () => {
     expect(branched.evidence).toEqual(source.evidence);
     expect(branched.verification).toEqual(source.verification);
     expect(branched.metrics).not.toBe(source.metrics);
+  });
+});
+
+describe('revision evidence binding', () => {
+  function checkpoint(liveRun?: LiveRunContext) {
+    const project = makeBaseProject();
+    const ledger = createInitialLedger(projectKeyOf(project));
+    const snapshot = createRevisionSnapshot({
+      project, variantId: ledger.activeVariantId, parentId: null, label: 'Synthetic', liveRun,
+    });
+    ledger.revisions.push(snapshot);
+    const reload = () => parseRevisionBundle(exportRevisionBundle(ledger)).ledger.revisions[0];
+    return { snapshot, reload };
+  }
+
+  it('rejects changed inputs with a copied hash on import, restore, branch and comparison', () => {
+    const { snapshot, reload } = checkpoint();
+    const edited = JSON.parse(snapshot.projectJson);
+    edited.vehicle.name += ' changed';
+    snapshot.projectJson = JSON.stringify(edited);
+    for (const action of [reload, () => parseSnapshotEnvelope(snapshot), () => compareSnapshots(snapshot, snapshot),
+      () => createBranchedRevisionSnapshot({ source: snapshot, variantId: 'branch', label: 'Copy' })]) {
+      expect(action).toThrow(/content hash mismatch/i);
+    }
+  });
+
+  it('verifies pre-migration inputs and detaches prior approvals and results when defaults change', () => {
+    const { snapshot, reload } = checkpoint({ freshness: 'current', inputKey: 'key', run: makeFakeFlightRun(100, 'a'.repeat(64)) });
+    const legacy = JSON.parse(snapshot.projectJson);
+    legacy.schemaVersion = '1.0.0';
+    delete legacy.workspace;
+    delete legacy.mission;
+    delete legacy.ledger;
+    snapshot.projectJson = JSON.stringify(legacy);
+    snapshot.contentHash = projectContentHash(legacy);
+    const migrated = reload();
+    expect(migrated.contentHash).not.toBe(snapshot.contentHash);
+    expect(migrated.contentHash).toBe(projectContentHash(parseSnapshotEnvelope(migrated)));
+    expect(migrated.metrics.resultsFresh).toBe(false);
+    legacy.vehicle.name += ' changed';
+    snapshot.projectJson = JSON.stringify(legacy);
+    expect(reload).toThrow(/content hash mismatch/i);
+  });
+
+  it.each(['stale', 'running', 'none', 'missing state', 'blank key', 'missing key', 'false flag'])(
+    'withholds flight values during import and direct comparison for %s', condition => {
+      const { snapshot, reload } = checkpoint({
+        freshness: 'current', inputKey: 'key', run: makeFakeFlightRun(123, 'a'.repeat(64)),
+        liftoffStability: makeFakeLiftoffStability(2),
+      });
+      const valid = reload();
+      delete snapshot.verification;
+      if (condition === 'missing state') Reflect.deleteProperty(snapshot.evidence, 'runFreshness');
+      else if (condition === 'missing key') Reflect.deleteProperty(snapshot.evidence, 'linkedRunKey');
+      else if (condition === 'blank key') snapshot.evidence.linkedRunKey = '  ';
+      else if (condition === 'false flag') snapshot.metrics.resultsFresh = false;
+      else Object.assign(snapshot.evidence, { runFreshness: condition });
+      const imported = reload();
+      expect(imported.metrics).toMatchObject({ resultsFresh: false, apogeeM: null, driftM: null, staticMarginCal: 2 });
+      expect(imported.evidence.linkedRunKey).toBeNull();
+      expect(imported.evidence.runFreshness).not.toBe('current');
+      for (const source of [snapshot, imported]) {
+        const comparison = compareSnapshots(source, valid);
+        expect(comparison.freshnessWarning).toMatch(/fresh run/);
+        expect(comparison.metricDeltas[0]).toMatchObject({ baseline: null, variant: 123, delta: null, status: 'unavailable' });
+      }
+    },
+  );
+
+  it('withholds run-based checks as well as metrics when a current checkpoint loses its key', () => {
+    const run = makeFakeFlightRun(123, 'a'.repeat(64));
+    const { snapshot, reload } = checkpoint({ freshness: 'current', inputKey: 'key', run });
+    snapshot.evidence.linkedRunKey = null;
+    expect(reload().verification).toBeUndefined();
+    expect(compareSnapshots(snapshot, snapshot).verification.baselineRecorded).toBe(false);
+    const live = checkpoint({ freshness: 'current', run }).snapshot;
+    expect(live.metrics.resultsFresh).toBe(false);
+    expect(live.verification?.verdictKind).toBe('needs-run');
+  });
+
+  it('derives the title from validated checks and rejects a conflicting verdict', () => {
+    const { snapshot, reload } = checkpoint();
+    snapshot.verification!.verdictTitle = 'All checks passed';
+    expect(reload().verification).toMatchObject({ verdictKind: 'needs-run', verdictTitle: 'Needs a flight run' });
+    snapshot.verification!.verdictKind = 'pass';
+    expect(reload).toThrow(/inconsistent verification/i);
   });
 });

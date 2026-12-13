@@ -1,4 +1,4 @@
-import type { RevisionSnapshot } from '../../application/revisions';
+import { hasVerifiedContent, type RevisionSnapshot } from '../../application/revisions';
 
 import { reviewStatus } from './reviewStatus';
 import type { ProjectTeam as Team, TeamReview } from '../../formats/projectJson';
@@ -49,7 +49,8 @@ export function handoffSections({ team, projectName, revisions }: TeamReportProp
     };
     sections.push(section);
     const versions = snapshots.get(revision.id) ?? new Map<string, Section>();
-    versions.set(revision.contentHash, section);
+    if (hasVerifiedContent(revision)) versions.set(revision.contentHash, section);
+    else section.details.push('Checkpoint content could not be verified.');
     snapshots.set(revision.id, versions);
   }
   if (!revisions.length) sections[0].details.push('No saved snapshots.');

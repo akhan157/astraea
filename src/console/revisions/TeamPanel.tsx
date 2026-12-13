@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { makeRevisionId } from '../../application/revisions';
+import { hasVerifiedContent, makeRevisionId } from '../../application/revisions';
 import { formatLocalTimestamp } from '../../formats/localTime';
 import { validateTeam, type ProjectTeam, type TeamReview } from '../../formats/projectJson';
 import { useProjectStore } from '../../state/project';
@@ -64,7 +64,7 @@ export function TeamPanel({ children }: { children?: Controls }) {
   function add(review: TeamReview) {
     const current = useRevisionStore.getState().ledger.revisions;
     if (!team || !author || review.author !== author ||
-        !current.some(r => r.id === review.revisionId && r.contentHash === review.contentHash)) {
+        !current.some(r => r.id === review.revisionId && r.contentHash === review.contentHash && hasVerifiedContent(r))) {
       setError('Choose your name and a saved checkpoint before recording a review.');
       return;
     }
