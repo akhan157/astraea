@@ -1,8 +1,3 @@
-/**
- * Export bundles: a user must never receive a file whose extension lies about
- * its format. With a trace the export is a ZIP and is saved as `.zip`, however
- * the user names it in the dialog; without one it is the plain file.
- */
 // @vitest-environment jsdom
 import JSZip from 'jszip';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -28,14 +23,20 @@ afterEach(() => {
 });
 
 describe('saveExport', () => {
-  it('saves a traced export as a .zip even when the user types the payload name', async () => {
-    const written = installTauri('C:\\out\\motor.eng');
-    const result = await saveExport('motor.eng', ENG, TRACE);
+  it.each(['C:\\out\\motor.eng', '/home/me/motor'])('refuses %s without writing to a different path', async path => {
+    const written = installTauri(path);
+    await expect(saveExport('motor.eng', ENG, TRACE)).rejects.toThrow(/Choose a filename ending in \.zip/);
+    expect(written.size).toBe(0);
+  });
 
-    expect([...written.keys()]).toEqual(['C:\\out\\motor.eng.zip']);
-    expect(result.savedAs).toBe('motor.eng.zip');
-    expect(result.offered).toContain('motor.eng.zip');
-    const zip = await JSZip.loadAsync(written.get('C:\\out\\motor.eng.zip') as Uint8Array);
+  it('writes the archive to the exact approved path, including extension case', async () => {
+    const path = 'C:\\out\\motor.eng.ZIP';
+    const written = installTauri(path);
+    const result = await saveExport('motor.eng', ENG, TRACE);
+    expect([...written.keys()]).toEqual([path]);
+    expect(result.savedAs).toBe('motor.eng.ZIP');
+    expect(result.offered).toContain('motor.eng.ZIP');
+    const zip = await JSZip.loadAsync(written.get(path) as Uint8Array);
     expect(await zip.file('motor.eng')?.async('string')).toBe(ENG);
     expect(await zip.file('motor.eng.trace.json')?.async('string')).toBe(TRACE);
   });

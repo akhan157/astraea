@@ -666,8 +666,8 @@ async function saveWithFilePicker(filename: string, content: string | Uint8Array
 
 export interface SaveOptions {
   /**
-   * Extension (no dot) the written file must carry. A native path that lacks
-   * it gets it appended, so a ZIP is never saved under another format's name.
+   * Required native filename extension (no dot). Only the exact path returned
+   * by the dialog has been approved, including any overwrite confirmation.
    */
   enforceExt?: string;
 }
@@ -688,10 +688,12 @@ export async function saveProjectTo(
   const hooks = typeof window === 'undefined' ? null : tauriSaveHooks();
   if (hooks) {
     try {
-      let path = await hooks.pickSavePath(filename);
+      const path = await hooks.pickSavePath(filename);
       if (path === null) return { via: 'cancelled', name: null };
       const want = options.enforceExt;
-      if (want !== undefined && extensionOf(path) !== want.toLowerCase()) path = `${path}.${want}`;
+      if (want !== undefined && extensionOf(path) !== want.toLowerCase()) {
+        throw new Error(`Choose a filename ending in .${want} and try again. No file was written.`);
+      }
       await hooks.writeFile(path, content);
       return { via: 'tauri', name: path.split(/[\\/]/).pop() ?? path };
     } catch (err) {

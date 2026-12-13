@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  slugify,
   describeOrkPreview,
   describeBlueprintPreview,
   describeRktPreview,
@@ -431,5 +432,23 @@ describe('describeBlueprintPreview and informational note classification', () =>
     const lossyNotes = step.omissions.filter((n) => !isInformationalExportNote(n));
     expect(infoNotes.some((n) => n.includes('SI metre LENGTH_UNIT'))).toBe(true);
     expect(lossyNotes.some((n) => n.includes('Outer mold line only'))).toBe(true);
+  });
+});
+
+describe('portable export filenames', () => {
+  it.each([
+    ['../..\\A:B*?"<>| /C. ', 'a-b-c'],
+    ['.\x00../..', 'vehicle'],
+    [' CON.txt ', '_con.txt'],
+    ['LPT¹', '_lpt1'],
+    ['Aux', '_aux'],
+    ['com10', 'com10'],
+    ['Étoile 2.5', 'étoile-2.5'],
+  ])('sanitizes %j', (name, expected) => {
+    expect(slugify(name)).toBe(expected);
+  });
+
+  it('leaves space for suffixes even for long Unicode names', () => {
+    expect(slugify('星'.repeat(300))).toBe('星'.repeat(50));
   });
 });
