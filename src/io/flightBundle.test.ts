@@ -8,6 +8,9 @@ import { createHash } from 'node:crypto';
 import JSZip from 'jszip';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { buildFlightBundle, checkFlightInfo, safeFileName, type FlightInfo, type FlightInfoForm } from './flightBundle';
+import { buildFlightLink } from '../evidence/flightLink';
+import { validateLedgerEntry } from '../application/evidenceLedger';
+import { DEFAULT_WORKSPACE } from '../application/workspace';
 import { buildLogProvenance, type LogProvenance } from '../evidence/logProvenance';
 import { readProject, type ProjectEnvelope } from '../formats/projectJson';
 import { parseRaspEng } from '../formats/engParser';
@@ -74,22 +77,62 @@ describe('buildFlightBundle', () => {
     const recorded = JSON.parse((await zip.file('flight-log/provenance.json')!.async('string')) as string);
     expect(recorded.sha256).toBe(sha256(LOG_BYTES));
     expect(recorded.sha256).toBe(provenance.sha256Hex);
-    expect(recorded).toMatchObject({ sourceFileName: 'C:\\logs\\my flight.csv', bytes: LOG_BYTES.byteLength, rowCount: 3, dialect: 'generic-csv' });
+    expect(recorded).toMatchObject({ sourceFileName: 'my flight.csv', bytes: LOG_BYTES.byteLength, rowCount: 3, dialect: 'generic-csv' });
     expect(recorded.timeUnit).toMatch(/seconds/);
     expect(recorded.altitudeUnit).toMatch(/meters/);
   });
 
-  it('omits private collaboration fields without changing the working project', async () => {
-    const at = '2026-01-01T00:00:00.000Z';
-    const annotated = { ...project,
-      team: { name: 'Private group', owner: 'Private owner', contributors: [], reviews: [], history: [] },
-      experimentNotes: [{ id: 'memo', title: 'Private note', body: 'Private text', createdAt: at, updatedAt: at }],
+  it('keeps unrelated records and personal metadata out of every ZIP member', async () => {
+    const createdAt = '2026-01-01T00:00:00.000Z';
+    const samples = [{ timeS: 0, altitudeM: 987654.321 }];
+    const link = buildFlightLink({
+      revision: {
+        id: 'r1', label: 'PRIVATE-revision', createdAt, contentHash: 'a'.repeat(64), variantId: 'v1',
+        vehicleName: 'PRIVATE-old', metrics: { apogeeM: null }, evidence: { linkedRunKey: null },
+      },
+      variantName: null, now: createdAt, sourceSha256: 'unavailable',
+      log: { name: 'PRIVATE-track.gpx', source: 'gpx', samples },
+      prediction: {
+        runToken: 1, runKey: 'key', runLabel: 'PRIVATE-run', validity: 'UNKNOWN', runFinishedAt: null,
+        dragCalibration: null, points: [{ t: 0, alt: 1, vz: null }], events: [], apogeeM: 1, apogeeS: 0,
+      },
+    });
+    const selected = CERTIFIED_MOTORS[project.workspace.motorId];
+    const annotated: ProjectEnvelope = {
+      ...project, historySlotId: 'PRIVATE-history',
+      vehicle: { ...project.vehicle, author: 'PRIVATE-author', notes: 'PRIVATE-notes',
+        components: project.vehicle.components.map(c => ({ ...c, comment: 'PRIVATE-comment' })) },
+      mission: { ...project.mission, name: 'PRIVATE-mission', site: 'PRIVATE-site' },
+      workspace: { ...project.workspace, site: { latDeg: 12.345678, lonDeg: 34.567891, altitudeASLM: 456, launchTimeISO: createdAt } },
+      motorRecords: [
+        { id: project.workspace.motorId, motor: selected, provenance: { source: 'certified', sourceFile: 'PRIVATE-motor.eng' } },
+        { id: 'unused', motor: { ...selected, designation: 'PRIVATE-unused' }, provenance: { source: 'certified' } },
+      ],
+      ledger: [validateLedgerEntry({ id: 'gps', kind: 'gps-gpx', title: 'Track', rawText: 'PRIVATE-gps', createdAt })],
+      evidenceRefs: [{ id: 'gps', kind: 'gpsTrack', createdAt, sourceFile: 'PRIVATE-ref' }],
+      linkedFlights: [{ id: 'flight-1', samples, link }],
+      cases: [{ id: 'PRIVATE-case', kind: 'flight', createdAt, motorRecordId: 'unused' }],
+      snapshots: [{ id: 'PRIVATE-weather', kind: 'weather', createdAt, source: 'manual', data: [] }],
+      dragCalibration: {
+        scale: 1, fittedCd: 1, modelCd: 1, rmseN: 0, coastMassKg: 1, appliedAt: createdAt,
+        source: { fileName: 'PRIVATE-fit', sha256Hex: 'unavailable', rowCount: 10 },
+        window: { startS: 1, endS: 2, method: 'altitude-derivative', pointsUsed: 10, pointsExcluded: 0 },
+      },
+      team: { name: 'PRIVATE-team', owner: 'PRIVATE-owner', contributors: [], reviews: [], history: [] },
+      experimentNotes: [{ id: 'memo', title: 'PRIVATE-note', body: 'PRIVATE-text', createdAt, updatedAt: createdAt }],
     };
+    const before = structuredClone(annotated);
     const zip = await JSZip.loadAsync((await build({ project: annotated })).bytes);
+    for (const member of Object.values(zip.files)) {
+      expect(member.name + await member.async('string')).not.toMatch(/PRIVATE-|987654\.321|12\.345678|34\.567891|C:.*logs/);
+    }
     const reopened = readProject(await zip.file(/\.astraea\.json$/)[0].async('string'));
-    expect(reopened.team).toBeUndefined();
-    expect(reopened.experimentNotes).toBeUndefined();
-    expect(annotated.team.name).toBe('Private group');
+    expect(reopened).toMatchObject({ ledger: [], cases: [], snapshots: [], evidenceRefs: [] });
+    expect(reopened.workspace.site).toEqual({ ...DEFAULT_WORKSPACE.site, altitudeASLM: 456 });
+    expect(reopened.motorRecords.map(m => m.id)).toContain(project.workspace.motorId);
+    expect(reopened.dragCalibration).toBeUndefined();
+    expect(reopened.linkedFlights).toBeUndefined();
+    expect(annotated).toEqual(before);
   });
 
   it('carries a project that opens and a motor curve that parses', async () => {
@@ -127,8 +170,8 @@ describe('buildFlightBundle', () => {
     // Local time with its zone for people, the UTC instant beside it.
     expect(readme).toMatch(/Made by Astraea .+ on [A-Z][a-z]{2} \d{1,2}, 2026, .+ \(2026-10-21T12:00:00\.000Z UTC\)\./);
     expect(readme).toContain('template=model_question.yml');
-    expect(readme).toContain('Saved runs also retain earlier vehicle/site settings, weather context and motor source metadata.');
-    expect(readme).toContain('Saving run inputs does not add raw flight logs');
+    expect(readme).toContain('selected raw log and filename');
+    expect(readme).toContain('saved runs, linked flights, evidence ledger');
     expect(bundle.name).toBe(`${project.vehicle.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-flight-2026-10-18.zip`);
   });
 

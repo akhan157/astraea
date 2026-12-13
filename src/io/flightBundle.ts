@@ -6,7 +6,7 @@
  *   flight-info.json            what the user told us about the flight, and their consent
  *   flight-log/<name>           the imported log, byte for byte
  *   flight-log/provenance.json  file name, SHA-256 of those bytes, dialect, units
- *   <vehicle>.astraea.json      the project (vehicle, mission, site, motors)
+ *   <vehicle>.astraea.json      the project (vehicle, launch settings and motors)
  *   motor/<designation>.eng     the motor's thrust curve
  *
  * Validation fails without the flown mass, so the form requires it and the
@@ -17,10 +17,12 @@ import { formatLocalTimestamp } from '../formats/localTime';
 import { exportMotorFile } from './files';
 import { DATA_REQUEST_URL, FLIGHT_ISSUE_URL } from '../lib/links';
 import { zipFiles } from './bundle';
-import { readProject, writeProject, type ProjectEnvelope } from '../formats/projectJson';
+import { DEFAULT_MISSION } from '../application/mission';
+import { DEFAULT_WORKSPACE } from '../application/workspace';
+import { createProjectEnvelope, readProject, writeProject, type ProjectEnvelope } from '../formats/projectJson';
 import { slugify } from '../formats/exportPreview';
 import { sha256HexOfBytes, UNAVAILABLE_HASH, type LogProvenance } from '../evidence/logProvenance';
-import type { MotorSpec } from '../propulsion/motorDatabase';
+import { normalizeMotorId, type MotorSpec } from '../propulsion/motorDatabase';
 
 export const CONSENT_TEXT =
   'I agree this data may be used to validate Astraea; only derived results are published unless I say otherwise.';
@@ -200,6 +202,35 @@ export interface FlightBundle {
 const encoder = new TextEncoder();
 const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 
+export const BUNDLE_PRIVACY =
+  'The ZIP includes the selected raw log and filename (which may reveal locations or personal details), your form answers including any email, the vehicle and component names, design, launch settings and motor curves. '
+  + 'The shared project uses default mission labels and map coordinates. It omits the scheduled time, drag calibration, saved runs, linked flights, evidence ledger, team records and project notes. Predictions may differ without calibration.';
+
+// Start with a new envelope so new project history fields stay private by default.
+function sharedDesign(project: ProjectEnvelope): ProjectEnvelope {
+  const motorIds = new Set([normalizeMotorId(project.workspace.motorId)]);
+  const components = project.vehicle.components.map(({ comment: _comment, ...component }) => {
+    if ('assignedMotorId' in component && component.assignedMotorId) {
+      motorIds.add(normalizeMotorId(component.assignedMotorId));
+    }
+    return component;
+  });
+  return createProjectEnvelope({
+    vehicle: { ...project.vehicle, author: 'Withheld', notes: undefined, components },
+    workspace: {
+      ...project.workspace,
+      site: { ...DEFAULT_WORKSPACE.site, altitudeASLM: project.workspace.site.altitudeASLM },
+    },
+    mission: { ...DEFAULT_MISSION, targetApogeeM: project.mission.targetApogeeM },
+    flightModel: project.flightModel,
+    aeroModel: project.aeroModel,
+    finShearModulusPa: project.finShearModulusPa,
+    motorRecords: project.motorRecords
+      .filter(({ id }) => motorIds.has(normalizeMotorId(id)))
+      .map(({ id, motor, provenance }) => ({ id, motor, provenance: { source: provenance.source } })),
+  });
+}
+
 function readme(input: FlightBundleInput, members: { log: string; project: string; motor: string }): string {
   return [
     'ASTRAEA FLIGHT BUNDLE',
@@ -214,7 +245,7 @@ function readme(input: FlightBundleInput, members: { log: string; project: strin
     `                             rail, logger) and your consent.`,
     `  ${members.log.padEnd(26)} Your flight log, byte for byte as you imported it.`,
     `  flight-log/provenance.json Its file name, SHA-256, format guess and units.`,
-    `  ${members.project.padEnd(26)} The Astraea project: vehicle, mission, launch site and motors.`,
+    `  ${members.project.padEnd(26)} The Astraea project: current design and launch settings.`,
     `  ${members.motor.padEnd(26)} The motor's thrust curve.`,
     '',
     'WHAT IT IS FOR',
@@ -223,12 +254,8 @@ function readme(input: FlightBundleInput, members: { log: string; project: strin
     '  your computer until you choose to send it.',
     '',
     'WHAT IS PRIVATE',
-    '  This bundle omits the team record and experiment notes.',
-    '  The project file holds your vehicle name and, if you set one, your launch site coordinates.',
-    '  Saved runs also retain earlier vehicle/site settings, weather context and motor source metadata.',
-    '  Saving run inputs does not add raw flight logs; the imported log in this bundle is included separately.',
-    '  The flight log is raw. Open flight-info.json and the project in a text editor first if you',
-    '  want to check what you are sharing.',
+    BUNDLE_PRIVACY,
+    '  Inspect every file before sharing. GitHub issue attachments are public.',
     '',
     'HOW TO SUBMIT',
     `  1. Read what we are asking for and how data is handled:`,
@@ -263,7 +290,7 @@ export async function buildFlightBundle(input: FlightBundleInput): Promise<Fligh
   }
 
   // The project must read back: a bundle whose project cannot be opened is worthless.
-  const projectJson = writeProject({ ...input.project, team: undefined, experimentNotes: undefined });
+  const projectJson = writeProject(sharedDesign(input.project));
   readProject(projectJson);
 
   const vehicleSlug = slugify(input.project.vehicle.name) || 'rocket';
@@ -275,7 +302,7 @@ export async function buildFlightBundle(input: FlightBundleInput): Promise<Fligh
   const motorName = `motor/${safeFileName(eng.filename, `${slugify(input.motor.designation) || 'motor'}.eng`)}`;
 
   const provenance = {
-    sourceFileName: input.logProvenance.sourceFileName,
+    sourceFileName: input.logProvenance.sourceFileName === null ? null : logFile,
     sha256: sha256Hex,
     bytes: input.logBytes.byteLength,
     rowCount: input.logProvenance.rowCount,

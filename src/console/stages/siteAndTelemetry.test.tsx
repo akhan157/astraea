@@ -70,7 +70,7 @@ describe('Console engineering boundaries', () => {
     expect(note).not.toMatch(/button|lug/i);
   });
 
-  it('preserves imported evidence bytes and review through a project save/open', async () => {
+  it('preserves imported evidence text and review through a project save/open', async () => {
     const raw = 'time_s,altitude_m\n0,0\n1,20\n2,0\n';
     await recordEvidence(raw, 'altimeter-csv', 'flight.csv', 3);
     const serialized = serializeProject();

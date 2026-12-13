@@ -1,7 +1,7 @@
 /**
  * Flight-evidence ledger: immutable ingested records plus calibration
- * candidates. Raw source text is preserved verbatim (cap 2 MB); parsed and
- * derived values are stored alongside, never in place of the raw bytes.
+ * candidates. The ledger stores decoded text (cap 2 MB) and a separate
+ * import checksum. Decoding can lose a BOM or replace invalid UTF-8.
  * Applying a calibration appends an accepted entry; it never rewrites the
  * vehicle model or earlier entries.
  */
@@ -20,7 +20,7 @@ export interface LedgerEntry {
   sourceFileName: string | null;
   /** sha256 hex of the raw source bytes, or 'unavailable'. */
   sha256Hex: string;
-  /** Raw source text, preserved verbatim. */
+  /** Decoded or pasted text. Original file bytes are not persisted. */
   rawText: string;
   /** Parsed sample count, when the kind has samples. */
   sampleCount: number | null;
@@ -48,8 +48,11 @@ export function resetLedgerIdCounter(): void {
   ledgerCounter = 0;
 }
 
-export function ledgerEntryId(): string {
-  ledgerCounter += 1;
+export function ledgerEntryId(existing: readonly { id: string }[] = []): string {
+  const reserved = new Set(existing.map(({ id }) => id));
+  do {
+    ledgerCounter += 1;
+  } while (reserved.has(`ledger-${ledgerCounter}`));
   return `ledger-${ledgerCounter}`;
 }
 
