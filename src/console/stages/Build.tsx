@@ -376,7 +376,7 @@ export function BuildStage() {
   const showInlineReviewError = review !== null && done?.kind === 'error';
   const reviewPanel = review && (
     <section ref={reviewRef} tabIndex={-1} aria-label="Reviewed export" className="ws-card col-span-full space-y-2 px-4 py-3 outline-none" style={{ borderColor: `color-mix(in srgb, ${C.accent} 45%, transparent)` }}>
-      <h3 className="text-[13px] font-medium">{review.format.label} · {review.snapshot.vehicle.name}</h3>
+      <h2 className="text-[13px] font-medium">{review.format.label} · {review.snapshot.vehicle.name}</h2>
       <p className="text-[12px]" style={{ color: C.muted }}>
         Confirm writes this reviewed snapshot as {review.snapshot.trace ? 'a .zip with its evidence trace' : 'a plain file'}, even if you edit the design or change motors first.
       </p>
@@ -488,7 +488,7 @@ export function BuildStage() {
                             {f.id === 'stl-nose' && shoulderLengthM !== null && (
                               <div className="flex flex-wrap items-center gap-2 text-[11.5px]" style={{ color: C.muted }}>
                                 <span>Shoulder</span>
-                                <NumberField value={shoulderLengthM} kind="len" min={0.001} onChange={setShoulderChoice} width={84} />
+                                <NumberField ariaLabel="Shoulder length" value={shoulderLengthM} kind="len" min={0.001} onChange={setShoulderChoice} width={84} />
                                 {shoulderChoice === null
                                   ? <InfoPopover title="Shoulder length">Starts at one tube inner diameter, a common rule of thumb, not a strength check.</InfoPopover>
                                   : <button type="button" className="underline" style={{ color: C.dim }} onClick={() => setShoulderChoice(null)}>Reset</button>}

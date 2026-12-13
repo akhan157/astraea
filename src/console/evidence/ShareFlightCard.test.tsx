@@ -22,6 +22,7 @@ vi.mock('@react-three/drei', () => ({
   GizmoViewcube: () => null,
 }));
 
+import { currentLoadedLog } from './loadedLog';
 import Workstation from '../Workstation';
 import { useConsoleJobs } from '../store';
 import { useAnalysisStore } from '../../state/analysis';
@@ -163,4 +164,68 @@ describe('Share this flight', () => {
     expect(project.workspace.motorId).toBe(useProjectStore.getState().project.workspace.motorId);
     expect(parseRaspEng((await zip.file(names.find((n) => n.endsWith('.eng'))!)!.async('string')) as string).thrustCurve.length).toBeGreaterThan(2);
   });
+});
+
+it.each(['replace-log', 'replace-project', 'reimport'])('requires fresh details and consent after %s', async variation => {
+  const written = installTauriSave('/tmp/synthetic.zip');
+  render(<Workstation />);
+  await importLog();
+  fill('Liftoff mass (g)', '95');
+  fill('Launch date', '2026-10-18');
+  fill('Contact email', 'prior-flight@example.invalid');
+  fireEvent.click(screen.getByLabelText(/I agree this data may be used to validate Astraea/));
+  if (variation === 'replace-project') {
+    act(() => useProjectStore.getState().loadPreset('estesAlpha'));
+    expect(screen.getByText(/Import a flight log above first/)).toBeTruthy();
+  }
+  const input = screen.getByLabelText('Flight log file') as HTMLInputElement;
+  if (variation === 'reimport') {
+    await importLog();
+  } else {
+    fireEvent.change(input, { target: { files: [new File(['time_s,altitude_m\n0,0\n1,50\n2,10\n'], 'other.csv')] } });
+    await waitFor(() => expect(readKvValue('Source file')).toBe('other.csv'));
+  }
+  await waitFor(() => expect((screen.getByLabelText(/Contact email/) as HTMLInputElement).value).toBe(''));
+  expect((screen.getByLabelText(/I agree this data/) as HTMLInputElement).checked).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: /export flight bundle/i }));
+  await screen.findByText(/Tick the box to agree/);
+  expect(written.size).toBe(0);
+});
+
+it('keeps a new paste when a previously selected file finishes reading', async () => {
+  render(<Workstation />);
+  let finish!: (bytes: ArrayBuffer) => void;
+  const slow = new File([], 'slow.csv');
+  const bytes = new Promise<ArrayBuffer>(resolve => { finish = resolve; });
+  Object.defineProperty(slow, 'arrayBuffer', { value: () => bytes });
+  fireEvent.change(screen.getByLabelText('Flight log file'), { target: { files: [slow] } });
+  const text = screen.getByLabelText('Altimeter CSV data') as HTMLTextAreaElement;
+  fireEvent.change(text, { target: { value: 'new unfinished paste' } });
+  await act(async () => { finish(LOG_BYTES.slice().buffer); await bytes; });
+  expect(text.value).toBe('new unfinished paste');
+});
+
+it('reports a failed file read without replacing the current log', async () => {
+  render(<Workstation />);
+  await importLog();
+  const unreadable = new File([], 'unreadable.csv');
+  Object.defineProperty(unreadable, 'arrayBuffer', { value: async () => { throw new Error('synthetic file error'); } });
+  fireEvent.change(screen.getByLabelText('Flight log file'), { target: { files: [unreadable] } });
+  expect(await screen.findByText(/Could not read the selected file/)).toBeTruthy();
+  expect(readKvValue('Source file')).toBe('my-flight.csv');
+});
+
+it('uses the selected units when a delayed file read completes', async () => {
+  render(<Workstation />);
+  let finish!: (bytes: ArrayBuffer) => void;
+  const slow = new File([], 'slow.csv');
+  const bytes = new Promise<ArrayBuffer>(resolve => { finish = resolve; });
+  Object.defineProperty(slow, 'arrayBuffer', { value: () => bytes });
+  fireEvent.change(screen.getByLabelText('Flight log file'), { target: { files: [slow] } });
+  const select = screen.getByLabelText('Log altitude unit') as HTMLSelectElement;
+  fireEvent.change(select, { target: { value: 'ft' } });
+  await act(async () => { finish(new TextEncoder().encode('time,altitude\n0,0\n1,100\n2,10\n').buffer); await bytes; });
+  await waitFor(() => expect(currentLoadedLog()).not.toBeNull());
+  expect(currentLoadedLog()?.unitOverrides.altitude).toBe('ft');
+  expect(currentLoadedLog()?.log.samples[1].altitudeM).toBeCloseTo(30.48);
 });

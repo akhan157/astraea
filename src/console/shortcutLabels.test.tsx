@@ -44,7 +44,7 @@ describe('shortcut labels in the chrome', () => {
     expect(palette).toBeTruthy();
     const label = [...palette!.querySelectorAll('span')].find((span) => span.textContent?.includes('Search or type'));
     expect(label?.className).toContain('truncate');
-    expect(label?.className).toContain('lg:inline');
+    expect(label?.className).toContain('xl:inline');
     // The accessible name and title keep the full description at every width.
     expect(palette?.getAttribute('aria-label')).toContain('Command palette');
     expect(palette?.getAttribute('title')).toBe('Search, or type a value  Ctrl+K');

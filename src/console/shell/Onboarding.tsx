@@ -22,7 +22,8 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import { committedRun, consoleActions, consoleSessionState, runPreflight, useWS, type StageRef } from '../store';
+import { consoleActions, consoleSessionState, runName, runPreflight, useAnalysisStore, useCommittedRun, useWS, type StageRef } from '../store';
+import { useSessionStore } from '../../state/session';
 import { useProjectStore } from '../../state/project';
 import { type SavedProjectSummary } from '../../state/projectLibrary';
 import { saveProjectToFile, saveProjectToLibrary, openProjectFromLibrary } from '../../state/projectIo';
@@ -33,6 +34,7 @@ import { Button } from '../kit/Fields';
 import { shortcutLabel } from '../../lib/platform';
 import { helpEntryById } from './helpGlossary';
 import {
+  GUIDED_FLIGHT_TASKS,
   hasToured,
   openHelpCenter,
   TOTAL_GUIDED_STEPS,
@@ -72,7 +74,7 @@ const STEPS: StepSpec[] = [
     id: 'freshness',
     stage: 'flight',
     title: 'Run a flight & read result freshness',
-    body: 'Design and Aero update live, while Flight, Verify, and Build reflect your last 6-DOF run. Watch the status pill in the top bar: green is current, blue is updating, and amber means your edits made the last run outdated.',
+    body: 'Design and Aero update live, while Flight, Verify, and Build reflect your last 6-DOF run. Run a new simulation for this step. The top bar shows “current” when the completed run matches your design.',
     glossaryIds: ['result-freshness', 'six-dof', 'apogee'],
   },
   {
@@ -164,8 +166,8 @@ export function Onboarding() {
   const components = vehicle.components;
   const ids = components.map((c) => c.id);
 
-  const pastLength = useProjectStore((st) => st.past.length);
-  const futureLength = useProjectStore((st) => st.future.length);
+  const committed = useCommittedRun();
+  const flightToken = useAnalysisStore((st) => st.completed.flight?.token);
   const changes = useChanges();
   const { entries: gates, verdict } = useVerificationVerdict();
   const liftoff = useLiftoffStability();
@@ -181,17 +183,45 @@ export function Onboarding() {
   const [saveMessage, setSaveMessage] = useState<{ kind: 'ok' | 'error' | 'info'; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Baseline undo stack depth when entering step 1 so we detect a fresh edit & undo.
-  const editBaselineRef = useRef<number>(pastLength);
-  const peakPastRef = useRef<number>(pastLength);
+  const [hasPracticeUndo, setHasPracticeUndo] = useState(false);
+  const practiceEdit = useRef<ReturnType<typeof useProjectStore.getState>['past'][number] | undefined>(undefined);
+  const guidedFlightToken = useRef<number | undefined>(undefined);
+
+  useEffect(() => useProjectStore.subscribe((current, previous) => {
+    const top = current.past.at(-1);
+    const previousTop = previous.past.at(-1);
+    if (top === previousTop) return;
+    const stepIsActive = useSessionStore.getState().onboarding === 1;
+    if (current.future.length > previous.future.length && previousTop === practiceEdit.current && stepIsActive) {
+      markTaskDone('try-undo');
+      setAnnouncement('Undo reversed your practice edit.');
+    }
+    if (stepIsActive && top && current.future.length === 0 && current.projectEpoch === previous.projectEpoch) {
+      practiceEdit.current = top;
+      markTaskDone('make-edit');
+      setAnnouncement('Edit applied live. Now try Undo to reverse it.');
+    } else if (previousTop === practiceEdit.current) {
+      practiceEdit.current = undefined;
+    }
+    setHasPracticeUndo(practiceEdit.current === top && top !== undefined);
+  }), [markTaskDone]);
+
+  useEffect(() => useAnalysisStore.subscribe((current, previous) => {
+    const flight = current.records.flight;
+    if (useSessionStore.getState().onboarding === 2 && flight?.status === 'running' &&
+        flight.token !== previous.records.flight?.token) {
+      guidedFlightToken.current = flight.token;
+    }
+  }), []);
 
   useEffect(() => {
     setActiveGlossaryId(null);
     if (step === null) return;
     useOnboardingStore.getState().setTourProgress(step);
-    if (step === 1) {
-      editBaselineRef.current = pastLength;
-      peakPastRef.current = pastLength;
+    if (step === 0) {
+      practiceEdit.current = undefined;
+      setHasPracticeUndo(false);
+      guidedFlightToken.current = undefined;
     }
     if (step === 5) {
       setCopyName((prev) => prev.trim() ? prev : `${vehicle.name} (copy)`);
@@ -208,24 +238,14 @@ export function Onboarding() {
       }
     };
 
-    if (step === 1) {
-      if (selectedId) record('select-part', 'Part selected. Try editing a value in the Inspector.');
-      if (pastLength > peakPastRef.current) peakPastRef.current = pastLength;
-      if (pastLength > editBaselineRef.current || changes.length > 0) {
-        record('make-edit', 'Edit applied live. Now try Undo to reverse it.');
-      }
-      if (futureLength > 0 || (useOnboardingStore.getState().completedTasks['make-edit'] && pastLength < peakPastRef.current)) {
-        record('try-undo', 'Undo verified — your edit was reversed cleanly.');
-      }
+    if (step === 1 && selectedId) {
+      record('select-part', 'Part selected. Try editing a value in the Inspector.');
     }
 
-    if (step === 2) {
-      const hasCommitted = committedRun() !== null;
-      if (running || (hasCommitted && changes.length === 0)) {
-        record('run-flight', 'Flight run is active or up to date.');
-      }
-      if (hasCommitted && changes.length === 0 && !running) {
-        record('check-freshness', 'Results are current and match your design.');
+    if (step === 2 && committed && flightToken !== undefined && flightToken === guidedFlightToken.current) {
+      record(GUIDED_FLIGHT_TASKS.run, 'Your new flight run completed.');
+      if (changes.length === 0 && !running) {
+        record(GUIDED_FLIGHT_TASKS.freshness, 'Results are current and match your design.');
       }
     }
 
@@ -238,7 +258,7 @@ export function Onboarding() {
         record('inspect-check', 'Verification check inspected.');
       }
     }
-  }, [step, stage, selectedId, selectedGateId, pastLength, futureLength, changes.length, running, markTaskDone]);
+  }, [step, stage, selectedId, selectedGateId, committed, flightToken, changes.length, running, markTaskDone]);
 
   const pause = () => {
     if (step !== null) useOnboardingStore.getState().pauseTour(step);
@@ -264,7 +284,11 @@ export function Onboarding() {
   };
 
   const handleSaveCopy = async () => {
-    const trimmed = copyName.trim() || `${vehicle.name} (copy)`;
+    const trimmed = copyName.trim();
+    if (!trimmed) {
+      setSaveMessage({ kind: 'error', text: 'Enter a name for your copy before saving to the browser.' });
+      return;
+    }
     setSaving(true);
     setSaveMessage(null);
     try {
@@ -338,14 +362,14 @@ export function Onboarding() {
     ?? null;
   const readiness = runPreflight();
   const canRunNow = !running && readiness.runnable && native;
-  const hasRun = committedRun() !== null;
+  const flightName = committed?.run ? runName(committed.run) : 'Latest run';
   const freshnessLabel = running
     ? { tone: C.accent, label: 'Updating — simulation running' }
-    : !hasRun
+    : !committed
       ? { tone: C.dim, label: 'Not run yet' }
       : changes.length > 0
-        ? { tone: C.changed, label: `Outdated — ${changes.length} change${changes.length > 1 ? 's' : ''} since last run` }
-        : { tone: C.ok, label: 'Current — matches your design' };
+        ? { tone: C.changed, label: `Outdated — ${changes.length} change${changes.length > 1 ? 's' : ''} since ${flightName}` }
+        : { tone: C.ok, label: `${flightName} · current — results match your design` };
 
   return (
     <AnimatePresence>
@@ -422,6 +446,11 @@ export function Onboarding() {
                 <TaskRow done={Boolean(completedTasks['make-edit'])} label="Change any value in the Inspector" detail="Updates the 3D view and stability immediately" />
                 <TaskRow done={Boolean(completedTasks['try-undo'])} label={`Reverse your edit with Undo (${shortcutLabel('undo')})`} />
               </ul>
+              {completedTasks['make-edit'] && !completedTasks['try-undo'] && !hasPracticeUndo && (
+                <p className="mt-2 text-[11px]" style={{ color: C.dim }}>
+                  Your earlier edit is recorded. Make a new Inspector edit to practice Undo in this session.
+                </p>
+              )}
               <div className="mt-2 flex items-center gap-2">
                 <button
                   type="button"
@@ -446,12 +475,15 @@ export function Onboarding() {
                   <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: freshnessLabel.tone }} />
                 )}
                 <span style={{ color: C.fg }}>
-                  Status now: <strong style={{ color: freshnessLabel.tone }}>{freshnessLabel.label}</strong>
+                  Flight status: <strong style={{ color: freshnessLabel.tone }}>{freshnessLabel.label}</strong>
                 </span>
               </div>
+              {committed && !running && !completedTasks[GUIDED_FLIGHT_TASKS.run] && (
+                <p className="text-[11px]" style={{ color: C.dim }}>Run a new simulation to complete this task.</p>
+              )}
               <ul className="space-y-1.5">
-                <TaskRow done={Boolean(completedTasks['run-flight'] || (hasRun && !changes.length))} label={`Run a 6-DOF flight (${shortcutLabel('run')})`} />
-                <TaskRow done={Boolean(completedTasks['check-freshness'] || (hasRun && !changes.length && !running))} label="Confirm results are current (green)" />
+                <TaskRow done={Boolean(completedTasks[GUIDED_FLIGHT_TASKS.run])} label={`Run a 6-DOF flight (${shortcutLabel('run')})`} />
+                <TaskRow done={Boolean(completedTasks[GUIDED_FLIGHT_TASKS.freshness])} label="Check that the new results match your design" />
               </ul>
               <div className="flex flex-wrap items-center gap-2 pt-0.5">
                 <button

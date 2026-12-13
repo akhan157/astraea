@@ -89,7 +89,7 @@ export function ModelStatusPanel(): JSX.Element {
   return (
     <section aria-label="Model and evidence status" data-model-status-panel className="space-y-1.5 rounded-md p-3.5"
       style={{ background: C.panel, border: `1px solid ${C.line}` }}>
-      <h3 className="text-[13px] font-medium">Model &amp; evidence status</h3>
+      <h2 className="text-[13px] font-medium">Model &amp; evidence status</h2>
       <Caveat summary="How these results were produced, and what the evidence does not establish.">
         What produced these results and what the evidence does and does not establish. Read-only; nothing here re-runs a case.
       </Caveat>

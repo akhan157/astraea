@@ -32,15 +32,16 @@ import {
   type RevisionSnapshot,
 } from '../application/revisions';
 import {
+  exportableDesign,
   exportableProject,
+  projectMotorRegistry,
   totalStagedCount,
   useProjectStore,
 } from './project';
 import { useAnalysisStore } from './analysis';
 import { designOf } from '../console/design';
 import { resolveRun, type FlightPayload } from '../console/store';
-import { CERTIFIED_MOTORS, normalizeMotorId } from '../propulsion/motorDatabase';
-import type { MotorRecord, ProjectEnvelope } from '../formats/projectJson';
+import type { ProjectEnvelope } from '../formats/projectJson';
 import type { StorageLike } from '../formats/projectStorage';
 import type { StabilityBreakdown } from '../console/data/contract';
 import type { LiftoffStability } from '../console/data/liftoffStability';
@@ -329,23 +330,13 @@ export function assessRestoreSafety(ledger: ProjectRevisionLedger | null): Resto
 
 function applyEnvelopeUndoably(envelope: ProjectEnvelope, label: string): void {
   const store = useProjectStore.getState();
-  // Ensure any custom/derived motors carried by the restored snapshot are in the store registry.
-  const nextMotors: Record<string, MotorRecord> = { ...store.motors };
-  let motorsChanged = false;
-  for (const rec of envelope.motorRecords) {
-    const key = normalizeMotorId(rec.id);
-    if (rec.provenance.source === 'certified' && CERTIFIED_MOTORS[key] !== undefined) continue;
-    nextMotors[key] = structuredClone(rec);
-    motorsChanged = true;
-  }
-  if (motorsChanged) {
-    useProjectStore.setState({ motors: nextMotors });
-  }
+  const snapshot = structuredClone(envelope);
   store.editProject({
     label,
     key: `restore-revision:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`,
+    motors: projectMotorRegistry(snapshot),
     project: {
-      ...structuredClone(envelope),
+      ...snapshot,
       linkedFlights: store.project.linkedFlights ?? envelope.linkedFlights,
       experimentNotes: store.project.experimentNotes,
       team: store.project.team,
@@ -542,11 +533,13 @@ export const useRevisionStore = create<RevisionStoreState>((set, get) => {
         set({ lastError: 'Selected edit checkpoint no longer exists.' });
         return null;
       }
-      const envelope: ProjectEnvelope = {
-        ...entry.project,
-        mission: entry.mission ? { ...entry.mission } : entry.project.mission,
-        ...(entry.shearPa !== undefined ? { finShearModulusPa: entry.shearPa } : {}),
-      };
+      let envelope: ProjectEnvelope;
+      try {
+        envelope = exportableDesign(entry);
+      } catch (err) {
+        set({ lastError: err instanceof Error ? err.message : String(err) });
+        return null;
+      }
       // Never attach current live run to an earlier undo checkpoint.
       return get().saveCheckpoint({
         label: normalizeSnapshotLabel(label ?? `Checkpoint before "${entry.label}"`),
@@ -615,11 +608,13 @@ export const useRevisionStore = create<RevisionStoreState>((set, get) => {
           set({ lastError: error });
           return { ok: false, error };
         }
-        sourceEnvelope = {
-          ...entry.project,
-          mission: entry.mission ? { ...entry.mission } : entry.project.mission,
-          ...(entry.shearPa !== undefined ? { finShearModulusPa: entry.shearPa } : {}),
-        };
+        try {
+          sourceEnvelope = exportableDesign(entry);
+        } catch (err) {
+          const error = err instanceof Error ? err.message : String(err);
+          set({ lastError: error });
+          return { ok: false, error };
+        }
         sourceLiveRun = { freshness: 'none' };
         if (!branchNote) branchNote = `Branched from edit checkpoint before "${entry.label}"`;
       }

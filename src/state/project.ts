@@ -216,6 +216,8 @@ export interface ConsoleEdit {
   /** Coalescing key: repeated edits of one field merge into a single undo step. */
   key: string;
   project: ProjectEnvelope;
+  /** Replace the registry in the same undo step when applying a full snapshot. */
+  motors?: Record<string, MotorRecord>;
   mission?: Mission;
   /** Present (even as `undefined`) sets the override; absent leaves it unchanged. */
   shearPa?: number;
@@ -413,6 +415,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     };
     set({
       project: edit.project,
+      motors: edit.motors ?? get().motors,
       mission: edit.mission ?? get().mission,
       shearPa: 'shearPa' in edit ? edit.shearPa : get().shearPa,
       past: (merge ? [...past.slice(0, -1), entry] : [...past, entry]).slice(-200),
@@ -844,10 +847,19 @@ export function commitDestructive(label: string, fn: (p: ProjectEnvelope) => Pro
  * never silently replaced by an older copy of itself.
  */
 export function exportableProject(): ProjectEnvelope {
-  const { motors, mission, shearPa } = useProjectStore.getState();
+  const { project, motors, mission, shearPa } = useProjectStore.getState();
   // The session's completed runs travel with the project as cases, and the
   // ledger's evidence is indexed into evidenceRefs.
-  const project = withEvidenceRefs(withRunCases(useProjectStore.getState().project, useAnalysisStore.getState().history));
+  return exportableDesign({
+    project: withEvidenceRefs(withRunCases(project, useAnalysisStore.getState().history)),
+    motors, mission, shearPa,
+  });
+}
+
+/** Materialize a captured design without attaching runs from a later session state. */
+export function exportableDesign({
+  project, motors, mission = project.mission, shearPa,
+}: Pick<UndoEntry, 'project' | 'motors' | 'mission' | 'shearPa'>): ProjectEnvelope {
   const byId = new Map<string, MotorRecord>();
   const order: string[] = [];
   const add = (rec: MotorRecord): void => {
@@ -879,6 +891,17 @@ export function serializeProject(): string {
   return writeProject(exportableProject());
 }
 
+/** Rebuild the registry from a complete envelope, dropping stale overrides. */
+export function projectMotorRegistry(project: ProjectEnvelope): Record<string, MotorRecord> {
+  const motors: Record<string, MotorRecord> = {};
+  for (const rec of project.motorRecords) {
+    const key = normalizeMotorId(rec.id);
+    if (rec.provenance.source === 'certified' && CERTIFIED_MOTORS[key] !== undefined) continue;
+    motors[key] = rec;
+  }
+  return motors;
+}
+
 /**
  * Adopt a parsed envelope as the whole project: the vehicle, the workspace,
  * the ledger and the motor records it carries. Non-certified records are
@@ -889,13 +912,7 @@ export function serializeProject(): string {
 export function adoptProject(project: ProjectEnvelope): { name: string; revision: number } {
   // Guard direct typed callers too, before clearing history or replacing state.
   resolveFlightModel(project.flightModel);
-  const motors: Record<string, MotorRecord> = {};
-  for (const rec of project.motorRecords) {
-    const key = normalizeMotorId(rec.id);
-    if (rec.provenance.source === 'certified' && CERTIFIED_MOTORS[key] !== undefined) continue;
-    motors[key] = rec;
-  }
-  useProjectStore.getState().replaceProject(project, motors);
+  useProjectStore.getState().replaceProject(project, projectMotorRegistry(project));
   return { name: project.vehicle.name, revision: project.revision };
 }
 

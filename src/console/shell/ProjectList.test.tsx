@@ -30,3 +30,14 @@ it('finds saved copies by project or vehicle and only deletes after confirmation
   fireEvent.click(screen.getByText('Confirm delete'));
   expect(onDelete).toHaveBeenCalledWith(projects[1]);
 });
+
+it('cancels a pending deletion when refreshed content has the same timestamp', () => {
+  const entry = { id: '1', name: 'Alpha', vehicleName: 'Example', componentCount: 2,
+    updatedAt: '2026-12-01', savedAt: '2026-12-01', sizeBytes: 500 };
+  const list = (revision: string) => <ProjectList projects={[{ ...entry, revision }]} onDelete={vi.fn()} onOpen={vi.fn()} />;
+  const { rerender } = render(list('first'));
+  fireEvent.click(screen.getByLabelText('Delete Alpha from browser library'));
+  expect(screen.getByText('Confirm delete')).toBeTruthy();
+  rerender(list('second'));
+  expect(screen.queryByText('Confirm delete')).toBeNull();
+});

@@ -103,7 +103,7 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
             if (previous?.isConnected && previous !== document.body) previous.focus();
             if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-help-trigger]')?.focus();
           }}
-          className="ws-pop fixed top-1/2 left-1/2 z-50 flex max-h-[min(86vh,700px)] w-[min(780px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-xl shadow-2xl"
+          className="ws-pop fixed top-1/2 left-1/2 z-50 flex h-[min(86dvh,700px)] w-[min(780px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-xl shadow-2xl"
           style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}
         >
           {/* Header */}
@@ -204,7 +204,7 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
           {/* Search & Category filter */}
           <div className="flex flex-wrap items-center gap-2 px-5 py-2.5" style={{ borderBottom: `1px solid ${C.line}` }}>
             <div
-              className="flex min-w-[150px] flex-1 focus-within:ring-2 focus-within:ring-con-accent items-center gap-2 rounded-md px-2.5 py-1.5"
+              className="flex w-full focus-within:ring-2 focus-within:ring-con-accent items-center gap-2 rounded-md px-2.5 py-1.5"
               style={{ background: C.sunken, border: `1px solid ${C.line}` }}
             >
               <Search size={13} color={C.dim} className="shrink-0" aria-hidden="true" />
@@ -220,7 +220,7 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
                   event.preventDefault();
                   document.getElementById(panel + '-list')?.querySelector<HTMLElement>('[aria-selected=true]')?.focus();
                 }}
-                placeholder="Search terms: 6-DOF, calibers, stale, CG datum, save…"
+                placeholder="Search Help"
                 className="min-w-0 w-full bg-transparent text-[12.5px] outline-none placeholder:text-con-dim"
               />
             </div>
@@ -256,7 +256,7 @@ export function HelpCenter({ onOpenShortcuts }: { onOpenShortcuts: () => void })
           <span role="status" className="sr-only">{results.length} {results.length === 1 ? 'topic' : 'topics'} found</span>
           {/* Two-column body (stacks cleanly on narrow screens) */}
           <div role="tabpanel" id={panel} aria-labelledby={panel + '-' + category}
-            className="grid shrink-0 grid-cols-1 sm:min-h-[220px] sm:flex-1 sm:grid-cols-[240px_1fr] sm:overflow-hidden">
+            className="grid shrink-0 grid-cols-1 sm:min-h-0 sm:shrink sm:flex-1 sm:grid-cols-[240px_1fr] sm:overflow-hidden">
             {/* Topic list */}
             <div
               className="thin-scroll max-h-[190px] overflow-y-auto p-2 sm:max-h-none"

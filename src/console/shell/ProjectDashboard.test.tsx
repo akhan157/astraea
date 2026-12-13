@@ -67,12 +67,36 @@ it('keeps edits on cancellation and replaces them only after confirmation', asyn
   act(openProjectDashboard);
   expect(screen.getByText('Unsaved edits')).toBeTruthy();
   fireEvent.click(await screen.findByText('Earlier'));
+  expect(screen.getByRole('alertdialog').textContent).toContain('discards your unsaved edits');
+  expect(screen.getByRole('alertdialog').textContent).toContain('can’t undo this replacement');
   fireEvent.click(screen.getByText('Keep my design'));
   expect(useProjectStore.getState().project.vehicle.name).toBe('Working copy');
   fireEvent.click(screen.getByText('Earlier'));
   fireEvent.click(screen.getByText('Replace'));
   await waitFor(() => expect(useProjectStore.getState().project.vehicle.name).toBe(original));
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('warns that opening a library project from the Project menu clears Undo', async () => {
+  await saveProjectToLibrary('Menu copy');
+  consoleActions.setVehicle({ name: 'Working copy' }, 'Rename');
+  render(<ProjectMenu />);
+  fireEvent.click(screen.getByLabelText('Project menu'));
+  fireEvent.click(await screen.findByText('Menu copy'));
+  expect(screen.getByRole('alertdialog').textContent).toContain('discards your unsaved edits and clears Undo history');
+  fireEvent.click(screen.getByText('Keep my design'));
+  expect(useProjectStore.getState().project.vehicle.name).toBe('Working copy');
+});
+
+it('explains the session limit before replacing edits with an example', async () => {
+  consoleActions.setVehicle({ name: 'Working copy' }, 'Rename');
+  render(<StartChooser canResume={false} />);
+  act(openStartChooser);
+  fireEvent.click(await screen.findByText('Try a guided example'));
+  expect(screen.getByRole('alertdialog').textContent).toContain('Undo is available only in this session');
+  fireEvent.click(screen.getByText('Replace'));
+  act(() => useProjectStore.getState().undo());
+  expect(useProjectStore.getState().project.vehicle.name).toBe('Working copy');
 });
 
 it('protects edits when choosing a file from the dashboard start action', async () => {
@@ -188,4 +212,15 @@ it('discovers team projects alongside legacy copies without rewriting the librar
   expect(screen.getByRole('heading', { name: 'Owner · Ada' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'No owner' })).toBeTruthy();
   expect(localStorage.getItem(PROJECT_LIBRARY_FALLBACK_KEY)).toBe(stored);
+});
+
+it('keeps the start screen available for retry after a failed import', async () => {
+  const before = useProjectStore.getState().project;
+  render(<StartChooser canResume={false} />);
+  act(openStartChooser);
+  const picker = await screen.findByLabelText('Import a rocket file');
+  fireEvent.change(picker, { target: { files: [new File([], 'empty.json')] } });
+  expect(await screen.findByText(/Could not load empty.json/)).toBeTruthy();
+  expect(screen.getByLabelText('Import a rocket file')).toBeTruthy();
+  expect(useProjectStore.getState().project).toBe(before);
 });

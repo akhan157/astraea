@@ -33,19 +33,22 @@ export interface LoadedLog {
 }
 
 interface LoadedLogState {
+  /** Session-only identity. A reimport of the same bytes still needs fresh consent. */
+  generation: number;
   loaded: LoadedLog | null;
 }
 
-export const useLoadedLogStore = create<LoadedLogState>(() => ({ loaded: null }));
+export const useLoadedLogStore = create<LoadedLogState>(() => ({ generation: 0, loaded: null }));
 
 /** Remember the log just imported for the open project. */
 export function rememberLoadedLog(entry: Omit<LoadedLog, 'epoch'>): void {
-  useLoadedLogStore.setState({ loaded: { ...entry, epoch: useProjectStore.getState().projectEpoch } });
+  const epoch = useProjectStore.getState().projectEpoch;
+  useLoadedLogStore.setState(state => ({ generation: state.generation + 1, loaded: { ...entry, epoch } }));
 }
 
 /** Forget the log, e.g. between tests. */
 export function forgetLoadedLog(): void {
-  useLoadedLogStore.setState({ loaded: null });
+  useLoadedLogStore.setState(state => ({ generation: state.generation + 1, loaded: null }));
 }
 
 /** The log imported for the open project, or null. */

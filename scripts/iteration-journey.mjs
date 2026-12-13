@@ -159,7 +159,16 @@ export async function iterationJourney(browser, origin) {
       await clean.reload();
       await clean.getByRole('button', { name: 'Project menu' }).click();
       await savedCopy.click();
-      await expect(clean.getByText(/Opened “Archive copy” from browser library/).first()).toBeVisible();
+      // An immediate reload can recover the previous edited snapshot before
+      // the debounced session write. Acknowledge that specific warning.
+      const replacement = clean.getByRole('alertdialog', { name: 'Replace the current design?' });
+      const opened = clean.getByText(/Opened “Archive copy” from browser library/).first();
+      await expect(replacement.or(opened).first()).toBeVisible();
+      if (await replacement.isVisible()) {
+        await expect(replacement).toContainText('You can’t undo this replacement');
+        await replacement.getByRole('button', { name: 'Replace', exact: true }).click();
+      }
+      await expect(opened).toBeVisible();
       await clean.keyboard.press('Escape');
       await clean.getByRole('tab', { name: /^Revisions/ }).click();
       await expect(clean.getByRole('article', { name: 'Decision memo' })).toContainText('Review B');

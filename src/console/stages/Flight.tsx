@@ -172,7 +172,7 @@ export function FlightStage() {
   }
   if (!run) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
         <StageHeader stage="flight" title="Flight" />
         <FlightChrome compact={compactChrome} />
         {s.runError && (
@@ -197,7 +197,7 @@ export function FlightStage() {
   const allResults = resultEntries.map(([, r]) => r);
   const resultLabels = resultEntries.map(([key]) => RESULT_LABEL[key] ?? key);
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
       <StageHeader stage="flight" title="Flight" inlineSub sub={fresh.state === 'current' ? <ValidityBadge v={run.summary.validity} enveloped={run.summary.enveloped} /> : <span style={{ color: C.changed }}>Stored validity: {run.summary.validity} · not current</span>}
         fill={<RunSummaryStrip run={run} stale={fresh.state === 'stale'} />}
         right={s.running ? <Button small onClick={s.cancelRun}>Cancel run</Button> : <ConfidenceSummary results={allResults} labels={resultLabels} />} />

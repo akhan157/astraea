@@ -217,7 +217,7 @@ export function DesignStage() {
     </span>
   );
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
       <StageHeader stage="design" title="Design" sub={summary}
         info={<><p>The part tree is the source of truth: the 3D and 2D views are drawn from it, and every edit (slider, number, list) applies immediately and is one undo step.</p><p>Mass, motor and recovery live in the dock below the canvas, so a whole iteration happens in one place.</p></>}
         right={<>

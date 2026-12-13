@@ -1,4 +1,4 @@
-// Run after building. Software WebGL timing is diagnostic only, never a CI gate.
+// Run after building. Frame timing is diagnostic only, never a CI gate.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
@@ -6,7 +6,9 @@ import { preview } from 'vite';
 const server = await preview({ preview: { port: 0, host: '127.0.0.1' } });
 let browser;
 try {
-  browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const hardware = process.env.ASTRAEA_HARDWARE === '1';
+  browser = await chromium.launch({ args: hardware ? ['--use-angle=gl', '--enable-gpu']
+    : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   for (const view of ['3D', '2D']) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.addInitScript(() => localStorage.setItem('astraea.workstation.toured', '1'));
@@ -18,7 +20,15 @@ try {
       await page.getByRole('radio', { name: '2D', exact: true }).click();
       await page.getByRole('img', { name: 'Side and aft views with dimensions' }).waitFor();
     } else {
-      await page.locator('main canvas:visible').first().waitFor();
+      const canvas = page.locator('main canvas:visible').first();
+      await canvas.waitFor();
+      const renderer = await canvas.evaluate(el => {
+        const gl = el.getContext('webgl2');
+        const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+        return ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
+      });
+      console.log('WebGL renderer', renderer);
+      if (hardware) assert.ok(renderer && !/swiftshader|llvmpipe|software|lavapipe/i.test(renderer), 'Hardware renderer unavailable');
     }
     const slider = page.getByRole('slider', { name: 'Root chord slider' });
     await slider.scrollIntoViewIfNeeded();

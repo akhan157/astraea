@@ -149,7 +149,7 @@ describe('late recovery after the startup timeout', () => {
     render(<WorkingSessionNote />);
     fireEvent.click(screen.getByRole('button', { name: 'Restore earlier work' }));
     await waitFor(() => expect(exportableProject().vehicle.name).toBe('Earlier work'));
-    expect(useRecoveryNote.getState().message).toMatch(/^Restored unsaved work.*replaced is kept as a copy/);
+    expect(useRecoveryNote.getState().message).toMatch(/^Restored working session.*replaced is kept as a copy/);
     const kept = await preservedEntries();
     expect(kept).toHaveLength(1);
     expect(kept[0].reason).toBe('replaced');
@@ -167,9 +167,154 @@ describe('late recovery after the startup timeout', () => {
     const second = await startWorkingSession(main(), 20, () => true, { preserved: preservedSlot() });
     controllers.push(second);
     expect(useRecoveryNote.getState().preserved).toMatchObject({ count: 1, restorable: true });
+    useProjectStore.getState().newProject();
+    expect(useRecoveryNote.getState().message).toMatch(/still has a copy/);
+    expect(useRecoveryNote.getState().preserved?.count).toBe(1);
     await discardPreservedWorkingSession();
     expect(await preservedEntries()).toEqual([]);
     expect(previous).toBeTruthy();
+  });
+});
+
+describe('interrupted preserved restores', () => {
+  it('keeps existing staged edits and the recovery entry until the user resolves them', async () => {
+    await startEdited();
+    expect(useProjectStore.getState().stageWorkspace('trajectory', { motorId: 'draft-only' })).toBe(true);
+    await restorePreservedWorkingSession();
+    expect(useProjectStore.getState().drafts.trajectory.workspace?.motorId).toBe('draft-only');
+    expect(useRecoveryNote.getState().message).toMatch(/staged edits/);
+    expect(useRecoveryNote.getState().preserved?.restorable).toBe(true);
+  });
+
+  async function startEdited(mainBackend = main(), preservedBackend = preservedSlot()) {
+    const previous = await previousSession('Earlier recovery');
+    const controller = await startWorkingSession(mainBackend, 60_000, () => false, { preserved: preservedBackend });
+    controllers.push(controller);
+    rename('Outgoing edit');
+    expect(await controller.flush()).toBe(true);
+    return { controller, previous };
+  }
+
+  function gatedWrite(inner: ProjectBackend) {
+    let release!: () => void;
+    let entered!: () => void;
+    let paused = false;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const backend: ProjectBackend = {
+      read: () => inner.read(),
+      async update(change) {
+        if (paused) { entered(); await gate; }
+        await inner.update(change);
+      },
+    };
+    return { backend, started, release, pause: () => { paused = true; } };
+  }
+
+  it('keeps both sessions when the main write fails and retries without piling up backups', async () => {
+    const raw = main();
+    let blocked = false;
+    const backend: ProjectBackend = { read: () => raw.read(), update(change) {
+      if (blocked) throw new DOMException('quota', 'QuotaExceededError');
+      return raw.update(change);
+    } };
+    const { controller, previous } = await startEdited(backend);
+    blocked = true;
+    await restorePreservedWorkingSession();
+    await restorePreservedWorkingSession();
+    expect(await controller.flush()).toBe(false);
+    expect(exportableProject().vehicle.name).toBe('Outgoing edit');
+    expect((await workingSessionSlot(raw).load())?.project.vehicle.name).toBe('Outgoing edit');
+    expect(await preservedEntries()).toEqual([
+      expect.objectContaining({ reason: 'replaced', text: expect.stringContaining('Outgoing edit') }),
+      expect.objectContaining({ reason: 'late', text: previous }),
+    ]);
+
+    blocked = false;
+    await restorePreservedWorkingSession();
+    blocked = true;
+    expect(await controller.flush()).toBe(false);
+    controller.stop();
+    expect((await workingSessionSlot(raw).load())?.project.vehicle.name).toBe('Earlier recovery');
+    expect(await preservedEntries()).toEqual([
+      expect.objectContaining({ reason: 'replaced', text: expect.stringContaining('Outgoing edit') }),
+    ]);
+  });
+
+  it('keeps the only durable copy when separate recovery storage is unavailable', async () => {
+    const previous = await previousSession('Only durable copy');
+    const controller = await startWorkingSession(main(), 60_000, () => false);
+    controllers.push(controller);
+    rename('Work in this tab');
+    await restorePreservedWorkingSession();
+    expect(exportableProject().vehicle.name).toBe('Work in this tab');
+    expect(await main().read()).toBe(previous);
+    expect(useRecoveryNote.getState().preserved).toMatchObject({ restorable: true });
+  });
+
+  it.each(['backup', 'main commit'])('keeps newer editor work during the %s', async phase => {
+    const gate = gatedWrite(phase === 'backup' ? preservedSlot() : main());
+    const { controller, previous } = await (phase === 'backup' ? startEdited(main(), gate.backend) : startEdited(gate.backend));
+    gate.pause();
+    const restoring = restorePreservedWorkingSession();
+    await gate.started;
+    rename('Edited while restoring');
+    await discardPreservedWorkingSession();
+    gate.release();
+    await restoring;
+    expect(exportableProject().vehicle.name).toBe('Edited while restoring');
+    expect(useProjectStore.getState().past).toHaveLength(2);
+    expect(await controller.flush()).toBe(true);
+    expect((await workingSessionSlot(main()).load())?.project.vehicle.name).toBe('Edited while restoring');
+    expect(await preservedEntries()).toContainEqual(expect.objectContaining({ text: previous }));
+  });
+
+  it('leaves an intervening studio draft open', async () => {
+    const gate = gatedWrite(preservedSlot());
+    const { previous } = await startEdited(main(), gate.backend);
+    gate.pause();
+    const restoring = restorePreservedWorkingSession();
+    await gate.started;
+    expect(useProjectStore.getState().stageWorkspace('trajectory', { motorId: 'draft-motor' })).toBe(true);
+    gate.release();
+    await restoring;
+    expect(exportableProject().vehicle.name).toBe('Outgoing edit');
+    expect(useProjectStore.getState().drafts.trajectory.workspace?.motorId).toBe('draft-motor');
+    expect(await preservedEntries()).toContainEqual(expect.objectContaining({ text: previous }));
+  });
+
+  it('survives a controller stop during the main commit with the outgoing edit separately durable', async () => {
+    const gate = gatedWrite(main());
+    const { controller, previous } = await startEdited(gate.backend);
+    gate.pause();
+    const restoring = restorePreservedWorkingSession();
+    await gate.started;
+    controller.stop();
+    gate.release();
+    await restoring;
+    expect(exportableProject().vehicle.name).toBe('Outgoing edit');
+    expect((await workingSessionSlot(main()).load())?.project.vehicle.name).toBe('Earlier recovery');
+    expect(await preservedEntries()).toEqual([
+      expect.objectContaining({ reason: 'replaced', text: expect.stringContaining('Outgoing edit') }),
+      expect.objectContaining({ reason: 'late', text: previous }),
+    ]);
+  });
+
+  it.each(['backup', 'cleanup'])('preserves both sessions when the preserved %s write fails', async phase => {
+    const raw = preservedSlot();
+    let writes = 0;
+    const backend: ProjectBackend = { read: () => raw.read(), update(change) {
+      if (++writes === (phase === 'backup' ? 2 : 3)) throw new Error('quota');
+      return raw.update(change);
+    } };
+    const { previous } = await startEdited(main(), backend);
+    await restorePreservedWorkingSession();
+    const expected = phase === 'backup' ? 'Outgoing edit' : 'Earlier recovery';
+    expect(exportableProject().vehicle.name).toBe(expected);
+    expect((await workingSessionSlot(main()).load())?.project.vehicle.name).toBe(expected);
+    const copies = await preservedEntries();
+    expect(copies).toContainEqual(expect.objectContaining({ text: previous }));
+    if (phase === 'cleanup') expect(copies).toContainEqual(expect.objectContaining({ text: expect.stringContaining('Outgoing edit') }));
   });
 });
 

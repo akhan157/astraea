@@ -446,13 +446,13 @@ export function RevisionPanel({ onCompareSnapshot }: { onCompareSnapshot?: (revi
                     >
                       {variant.name}
                     </button>
-                    <span className="font-geist-mono text-[10px]" style={{ color: C.dim }}>({count})</span>
+                    <span className="font-geist-mono text-[10px]" style={{ color: C.muted }}>({count})</span>
                     <button
                       type="button"
                       aria-label={`Rename ${variant.name}`}
                       onClick={() => { setRenamingVariantId(variant.id); setRenameDraft(variant.name); }}
                       className="ml-1 text-[10px] hover:underline"
-                      style={{ color: C.dim }}
+                      style={{ color: C.muted }}
                     >
                       rename
                     </button>

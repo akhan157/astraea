@@ -186,6 +186,7 @@ export function RecoveryCard(): React.JSX.Element {
 
   return (
     <Card
+      heading="h2"
       title="Recovery"
       kicker="Derived-bay packing strip + shear-pin / black-powder charge sizing"
       icon={<Package className="h-4 w-4" />}

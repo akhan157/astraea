@@ -138,7 +138,8 @@ export function WithDock({ main, tabs, secondaryLabel, initial = 260, storageKey
   };
   const ariaMax = Math.max(120, Math.round((root.current?.clientHeight || 600) - 166));
   return (
-    <div ref={root} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+    // Let the stage scroll when the main pane, separator and dock cannot fit together.
+    <div ref={root} className={`flex flex-1 flex-col overflow-hidden ${hideMain ? 'min-h-[120px]' : 'min-h-[286px]'}`}>
       {!hideMain && (
         <>
           <div className="relative min-h-[160px] flex-1">{main}</div>
@@ -181,9 +182,9 @@ export function WithDock({ main, tabs, secondaryLabel, initial = 260, storageKey
         className={hideMain ? 'flex min-h-0 flex-1 flex-col' : 'flex shrink-0 flex-col'}
         style={hideMain ? { background: C.panel } : { height: expanded ? '100%' : h, maxHeight: 'calc(100% - 166px)', minHeight: 120, background: C.panel }}
       >
-        <div className="flex h-9 shrink-0 items-center" style={{ borderBottom: `1px solid ${C.line}` }}>
+        <div className="flex shrink-0 flex-wrap items-center justify-end" style={{ borderBottom: `1px solid ${C.line}` }}>
           {tabBarLeft}
-          <Tabs.List ref={list} className="thin-scroll flex h-full min-w-0 flex-1 items-stretch gap-0.5 overflow-x-auto overflow-y-hidden px-2">
+          <Tabs.List ref={list} className="thin-scroll flex h-9 min-w-0 grow basis-36 items-stretch gap-0.5 overflow-x-auto overflow-y-hidden px-2">
             {visibleTabs.map((t) => (
               <Tabs.Trigger key={t.id} value={t.id} data-dock-tab={t.id} data-secondary-tab={t.secondary || undefined} className="relative shrink-0 rounded-t px-3 text-[12px] whitespace-nowrap transition-colors hover:text-[var(--c-fg)]" style={{ color: tab === t.id ? C.fg : C.dim, fontWeight: tab === t.id ? 500 : 400 }}>
                 {t.label}{tab === t.id && <span className="absolute right-2.5 bottom-0 left-2.5 h-[2px] rounded-full" style={{ background: C.accent }} />}
@@ -211,7 +212,7 @@ export function WithDock({ main, tabs, secondaryLabel, initial = 260, storageKey
 /** Workspace title row with freshness badge; clicking a stale badge opens the dependency view. */
 export function StageHeader({ stage, title, sub, right, inlineSub = false, fill, info, infoTitle }: {
   stage: StageRef; title: string; sub?: ReactNode; right?: ReactNode; inlineSub?: boolean;
-  /** Takes the rest of the header row and truncates, never wrapping to a new row. */
+  /** Takes the remaining width and can wrap onto its own row. */
   fill?: ReactNode;
   /** Methodology prose, behind a `?` beside the title. */
   info?: ReactNode;
@@ -226,18 +227,18 @@ export function StageHeader({ stage, title, sub, right, inlineSub = false, fill,
   const badge = <FreshnessBadge state={state} detail={state === 'stale' ? `${reasons.length} input${reasons.length > 1 ? 's' : ''} changed` : undefined} onClick={state === 'stale' ? () => undefined : undefined} />;
   return (
     <div data-stage-header tabIndex={-1} className="flex min-h-[44px] shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-1.5 outline-none" style={{ borderBottom: `1px solid ${C.line}`, background: C.panel }}>
-      <span className="flex items-center gap-1.5">
-        <span className="text-[14px] font-semibold tracking-[-0.01em]">{title}</span>
+      <div className="flex items-center gap-1.5">
+        <h1 className="text-[14px] font-semibold tracking-[-0.01em]">{title}</h1>
         {info && <InfoPopover title={infoTitle ?? `About ${title}`}>{info}</InfoPopover>}
-      </span>
+      </div>
       {state === 'stale' ? <WhyStale trigger={<span>{badge}</span>} /> : badge}
       {sub && <span className={inlineSub ? "min-w-0 text-[12px] leading-snug" : "min-w-0 truncate text-[12px] leading-snug"} style={{ color: C.dim }}>{sub}</span>}
       {fill && (
-        <div className={state === 'stale' ? 'order-last w-full min-w-0 pt-0.5' : 'min-w-[260px] flex-1 basis-[260px] overflow-hidden'}>
+        <div className={state === 'stale' ? 'order-last w-full min-w-0 pt-0.5' : 'min-w-0 flex-1 basis-[260px]'}>
           {fill}
         </div>
       )}
-      <span className="ml-auto flex shrink-0 items-center gap-2">{showsFlight && calibration && <DragCalibrationChip calibration={calibration} />}{right}</span>
+      <span className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">{showsFlight && calibration && <DragCalibrationChip calibration={calibration} />}{right}</span>
     </div>
   );
 }
@@ -276,7 +277,7 @@ export function Kpi({ label, children, sub, info, tone, ...rest }: {
 /** The KPI strip: hairline-divided readouts under a workspace header. */
 export function KpiStrip({ children, ...rest }: { children: ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div {...rest} className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(150px,1fr))] divide-x divide-[var(--c-line)]" data-kpi-strip style={{ borderBottom: `1px solid ${C.line}`, background: C.panel }}>
+    <div {...rest} className="thin-scroll grid shrink-0 grid-cols-[repeat(auto-fit,minmax(150px,1fr))] overflow-x-auto divide-x divide-[var(--c-line)]" data-kpi-strip style={{ borderBottom: `1px solid ${C.line}`, background: C.panel }}>
       {children}
     </div>
   );

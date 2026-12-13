@@ -37,6 +37,8 @@ export interface SavedProjectSummary {
   vehicleName: string;
   savedAt: string;
   updatedAt: string;
+  /** Revision identity independent of timestamps and reusable imported IDs. */
+  revision?: string;
   sizeBytes: number;
   componentCount: number;
   teamName?: string;
@@ -59,10 +61,17 @@ export interface SavedProjectResult extends SavedProjectSummary {
  * What the caller believes about the target name when it saves:
  * - omitted: legacy behaviour, update the slot with the same name or create one;
  * - `null`: no slot with this name should exist (a create);
- * - `{ id, updatedAt }`: replace exactly that slot revision.
- * A mismatch (another tab or window saved meanwhile) throws LibraryNameConflictError.
+ * - a listed summary: replace exactly that slot revision. Timestamp-only
+ *   expectations are accepted for legacy records without a revision token.
+ * A different matching slot throws LibraryNameConflictError. A missing overwrite
+ * target throws LibrarySlotMissingError.
  */
-export type LibrarySaveExpectation = { id: string; updatedAt: string } | null;
+type LibrarySlotExpectation = Pick<SavedProjectSummary, 'id' | 'updatedAt' | 'revision'>;
+export type LibrarySaveExpectation = LibrarySlotExpectation | null;
+
+export interface DeleteProjectSlotOptions {
+  expect: LibrarySlotExpectation;
+}
 
 export interface SaveProjectSlotOptions {
   expect?: LibrarySaveExpectation;
@@ -75,6 +84,14 @@ export class LibraryNameConflictError extends Error {
     super(`A project named “${existing.name}” was saved in the browser library by another tab or window.`);
     this.name = 'LibraryNameConflictError';
     this.existing = existing;
+  }
+}
+
+/** A confirmed overwrite target disappeared before the save could commit. */
+export class LibrarySlotMissingError extends Error {
+  constructor(name: string) {
+    super(`The library slot for “${name}” is no longer available. Reopen the library before saving again.`);
+    this.name = 'LibrarySlotMissingError';
   }
 }
 
@@ -100,7 +117,7 @@ export interface ProjectLibrary {
   listSavedProjects(): Promise<SavedProjectSummary[]>;
   saveProjectSlot(name: string, project: ProjectEnvelope, options?: SaveProjectSlotOptions): Promise<SavedProjectResult>;
   loadProjectSlot(id: string): Promise<ProjectEnvelope | null>;
-  deleteProjectSlot(id: string): Promise<boolean>;
+  deleteProjectSlot(id: string, options?: DeleteProjectSlotOptions): Promise<boolean>;
   /** Where saves currently go (opens IndexedDB if needed to find out). */
   persistence(): Promise<LibraryPersistence>;
   /** Exact unreadable fallback bytes, or null when the library is readable. */
@@ -133,7 +150,7 @@ interface LibraryBackend {
    * slots with the same name. Returns the record written and whether it replaced one.
    */
   upsertByName(nameKey: string, build: RecordBuilder, maxSlots: number): Promise<{ record: LibrarySlotRecord; replaced: boolean }>;
-  deleteRecord(id: string): Promise<boolean>;
+  deleteRecord(id: string, check?: (record: unknown) => void): Promise<boolean>;
   unreadableData(): Promise<string | null>;
   /** Reserve a colliding fallback slot's public ID before freeing the primary ID. */
   rekeyCollision?(id: string, alias: string): void;
@@ -190,6 +207,11 @@ function isSlotRecord(value: unknown): value is LibrarySlotRecord {
   );
 }
 
+function matchesRevision(record: LibrarySlotRecord, expected: LibrarySlotExpectation): boolean {
+  return record.id === expected.id && record.updatedAt === expected.updatedAt
+    && record.revision === expected.revision;
+}
+
 function toSummary(record: LibrarySlotRecord): SavedProjectSummary {
   return {
     id: record.id,
@@ -197,6 +219,7 @@ function toSummary(record: LibrarySlotRecord): SavedProjectSummary {
     vehicleName: record.vehicleName,
     savedAt: record.savedAt,
     updatedAt: record.updatedAt,
+    ...(typeof record.revision === 'string' && { revision: record.revision }),
     sizeBytes: record.sizeBytes,
     componentCount: record.componentCount,
     ...(typeof record.teamName === 'string' && typeof record.owner === 'string'
@@ -339,19 +362,27 @@ function createIndexedDbLibraryBackend(factory: IDBFactory, dbName: string): Lib
       if (outcome === null) throw new Error('Browser library write failed: no record written');
       return outcome;
     },
-    async deleteRecord(id) {
+    async deleteRecord(id, check) {
       const db = await getDb();
       const tx = db.transaction(PROJECT_LIBRARY_STORE, 'readwrite');
       const store = tx.objectStore(PROJECT_LIBRARY_STORE);
       let existed = false;
+      let failure: unknown;
       const done = new Promise<boolean>((resolve, reject) => {
         tx.oncomplete = () => resolve(existed);
-        tx.onabort = () => reject(new Error(`Browser library delete failed: ${tx.error?.message ?? 'transaction aborted'}`));
+        tx.onabort = () => reject(failure ?? new Error(`Browser library delete failed: ${tx.error?.message ?? 'transaction aborted'}`));
       });
       const getReq = store.get(id);
       getReq.onsuccess = () => {
         existed = getReq.result !== undefined;
-        if (existed) store.delete(id);
+        if (!existed) return;
+        try {
+          check?.(getReq.result);
+          store.delete(id);
+        } catch (err) {
+          failure = err;
+          tx.abort();
+        }
       };
       await done;
       return existed;
@@ -381,7 +412,9 @@ function createMemoryLibraryBackend(): LibraryBackend {
       map.set(record.id, record);
       return { record, replaced: match !== null };
     },
-    async deleteRecord(id) {
+    async deleteRecord(id, check) {
+      if (!map.has(id)) return false;
+      check?.(map.get(id));
       return map.delete(id);
     },
     async unreadableData() {
@@ -468,9 +501,10 @@ function createStorageLibraryBackend(storage: StorageLike, storageKey: string): 
       writeMap(entries);
       return { record, replaced: match !== null };
     },
-    async deleteRecord(id) {
+    async deleteRecord(id, check) {
       const entries = writable();
       if (!Object.prototype.hasOwnProperty.call(entries, id)) return false;
+      check?.(entries[id]);
       delete entries[id];
       writeMap(entries);
       return true;
@@ -613,7 +647,8 @@ export function createProjectLibrary(options?: ProjectLibraryOptions): ProjectLi
     async saveProjectSlot(rawName: string, project: ProjectEnvelope, saveOptions?: SaveProjectSlotOptions) {
       const name = normalizeSlotName(rawName);
       const nameKey = librarySlotNameKey(name);
-      const projectJson = writeProject(project);
+      // Keep all samples. Indentation alone can push a guided session over the slot limit.
+      const projectJson = writeProject(project, 0);
       const sizeBytes = utf8Bytes(projectJson);
       if (sizeBytes > MAX_LIBRARY_SLOT_BYTES) {
         const mb = (sizeBytes / (1024 * 1024)).toFixed(1);
@@ -621,12 +656,13 @@ export function createProjectLibrary(options?: ProjectLibraryOptions): ProjectLi
       }
       const expectation = saveOptions && 'expect' in saveOptions ? saveOptions.expect : undefined;
       const build: RecordBuilder = (match, occupied) => {
+        if (expectation && match === null) throw new LibrarySlotMissingError(name);
         if (expectation !== undefined && match !== null
-          && (expectation === null || expectation.id !== match.id || expectation.updatedAt !== match.updatedAt)) {
+          && (expectation === null || !matchesRevision(match, expectation))) {
           throw new LibraryNameConflictError(toSummary(match));
         }
         let now = new Date().toISOString();
-        // updatedAt doubles as the slot's revision token: never reuse one.
+        // Keep successive updates ordered even when the wall clock stalls.
         if (match && now <= match.updatedAt) now = new Date(Date.parse(match.updatedAt) + 1).toISOString();
         // Imports already own an isolated history. Claim that ID once, inside
         // the backend write, so a subsequent Save As cannot overwrite its owner.
@@ -641,6 +677,7 @@ export function createProjectLibrary(options?: ProjectLibraryOptions): ProjectLi
           vehicleName: project.vehicle.name || name,
           savedAt: match ? match.savedAt : now,
           updatedAt: now,
+          revision: Array.from(globalThis.crypto.getRandomValues(new Uint32Array(4)), word => word.toString(16).padStart(8, '0')).join(''),
           sizeBytes,
           componentCount: project.vehicle.components.length,
           ...(project.team ? listingMetadata(projectJson) : {}),
@@ -661,7 +698,8 @@ export function createProjectLibrary(options?: ProjectLibraryOptions): ProjectLi
             persistence = fallback.persistence;
             return runFallback(async store => {
               const result = await store.upsertByName(nameKey, (current, occupied) => {
-                if (!current || current.id !== candidate.id) throw new LibraryNameConflictError(toSummary(visible));
+                if (!current) throw new LibrarySlotMissingError(name);
+                if (current.id !== candidate.id) throw new LibraryNameConflictError(toSummary(localView(current, rows, local)));
                 const updated = build(localView(current, rows, local), occupied);
                 return { ...updated, id: current.id };
               }, MAX_LIBRARY_SLOTS);
@@ -692,22 +730,28 @@ export function createProjectLibrary(options?: ProjectLibraryOptions): ProjectLi
       return readProject(record.projectJson);
     },
 
-    async deleteProjectSlot(id: string) {
+    async deleteProjectSlot(id: string, options?: DeleteProjectSlotOptions) {
       if (!id || typeof id !== 'string') return false;
+      const expected = options?.expect;
+      const check = expected && ((record: unknown) => {
+        if (!isSlotRecord(record)) throw new InvalidProjectError('Saved library entry is malformed');
+        const visible = { ...record, id };
+        if (!matchesRevision(visible, expected)) throw new LibraryNameConflictError(toSummary(visible));
+      });
       return withBackend(async b => {
         const local = await secondaryRecords(b);
         const candidate = await localById(id, local);
-        if (!candidate) return b.deleteRecord(id);
+        if (!candidate) return b.deleteRecord(id, check);
         if (candidate.id !== id || !(await b.getRecord(id))) {
-          return runFallback(store => store.deleteRecord(candidate.id), true);
+          return runFallback(store => store.deleteRecord(candidate.id, check), true);
         }
-        // Otherwise a second delete of the primary ID could silently delete
-        // its namesake. If either write fails, both projects remain reachable.
-        await runFallback(async store => {
+        // Reserve the alias only after the primary revision has been checked,
+        // while holding both the fallback lock and the primary write transaction.
+        return runFallback(store => b.deleteRecord(id, record => {
+          check?.(record);
           if (!store.rekeyCollision) throw new Error('Cannot safely separate these saved projects.');
           store.rekeyCollision(id, aliasFor(id, local));
-        }, true);
-        return b.deleteRecord(id);
+        }), true);
       }, true, true);
     },
 
@@ -756,8 +800,8 @@ export async function loadProjectSlot(id: string): Promise<ProjectEnvelope | nul
 }
 
 /** Delete a named project snapshot by id. */
-export async function deleteProjectSlot(id: string): Promise<boolean> {
-  const deleted = await getDefaultLibrary().deleteProjectSlot(id);
+export async function deleteProjectSlot(id: string, options?: DeleteProjectSlotOptions): Promise<boolean> {
+  const deleted = await getDefaultLibrary().deleteProjectSlot(id, options);
   if (deleted) useProjectLibraryVersion.getState().bump();
   return deleted;
 }

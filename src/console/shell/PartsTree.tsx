@@ -349,7 +349,7 @@ function TemplateMenu() {
         <button className="flex items-center gap-2 rounded px-2 py-1.5 text-[12px] hover:bg-[var(--c-hover)]" style={{ border: `1px solid ${C.line}`, color: C.muted }} title="Start from a template"><LayoutTemplate size={13} /></button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content side="top" align="end" sideOffset={6} className="z-50 w-[260px] rounded-md p-1 shadow-2xl" style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}>
+        <Popover.Content aria-label="Start from a template" side="top" align="end" sideOffset={6} className="z-50 w-[260px] rounded-md p-1 shadow-2xl" style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}>
           {PRESETS.map((p) => (
             <Popover.Close key={p.id} asChild>
               <button onClick={() => replaceDesign(`the ${p.label} example`, () => loadPreset(p.id))} className="block w-full rounded px-2.5 py-2 text-left hover:bg-[var(--c-hover)]">

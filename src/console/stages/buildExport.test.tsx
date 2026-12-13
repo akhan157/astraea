@@ -351,7 +351,7 @@ describe('Build stage export', () => {
     const { container } = render(<BuildStage />);
     teardown();
     const row = container.querySelector('[data-format="stl-nose"]')!;
-    expect(row.textContent).toMatch(/Shoulder/);
+    expect(within(row as HTMLElement).getByRole('textbox', { name: /Shoulder length/ })).toBeTruthy();
     fireEvent.click(within(row as HTMLElement).getByRole('button', { name: /Review export/ }));
     const reviewRegion = screen.getByRole('region', { name: 'Reviewed export' });
     expect(reviewRegion.textContent).toMatch(/exactly the inside of “Main Body Tube \(BT-50\)”/);

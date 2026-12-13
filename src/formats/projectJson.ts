@@ -648,13 +648,13 @@ export function readProject(json: string): ProjectEnvelope {
  * revision is serialized as carried; durable revision stamping is the
  * store's job (save) so the serializer stays a pure function.
  */
-export function writeProject(project: ProjectEnvelope): string {
+export function writeProject(project: ProjectEnvelope, space = 2): string {
   const validated = validateProject(project);
-  if (validated.team) return stringifyReportJson({ ...validated, schemaVersion: TEAM_FILE_VERSION });
+  if (validated.team) return stringifyReportJson({ ...validated, schemaVersion: TEAM_FILE_VERSION }, space);
   if (validated.experimentNotes?.length) {
-    return stringifyReportJson({ ...validated, schemaVersion: NOTES_FILE_VERSION });
+    return stringifyReportJson({ ...validated, schemaVersion: NOTES_FILE_VERSION }, space);
   }
-  return stringifyReportJson(validated);
+  return stringifyReportJson(validated, space);
 }
 
 /**

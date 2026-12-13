@@ -38,6 +38,11 @@ export async function landingJourney(browser, origin) {
     await cohorts.last().locator('summary').press('Space');
     assert.equal(await cohorts.last().locator('.mono').last().innerText(), '0 of 1');
     assert.match(await cohorts.last().locator('a').last().getAttribute('href'), /B27-SCORES.json$/);
+    for (const cohort of await cohorts.all()) {
+      if (await cohort.getAttribute('open') === null) await cohort.locator('summary').press('Enter');
+      assert.equal(await cohort.getByRole('link', { name: /^Frozen predictions for / }).count(), 1);
+      assert.equal(await cohort.getByRole('link', { name: /^Original scores for / }).count(), 1);
+    }
     for (const width of [1280, 1024, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 800 });
       await page.evaluate(() => document.fonts.ready);

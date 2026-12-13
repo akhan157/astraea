@@ -1,5 +1,5 @@
 import { WorkspaceDetail, modeIds, workspaceModes } from './WorkspaceDetail';
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useState, type MouseEvent, type ReactNode } from 'react';
 import { Popover, Dialog } from 'radix-ui';
 import { Command } from 'cmdk';
 import {
@@ -70,7 +70,7 @@ function useRunStatus(): { tone: 'ok' | 'changed' | 'idle' | 'running' | 'bad'; 
   return { tone: 'ok', text: `${name} · current`, long: `${name} · matches current design` };
 }
 
-export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: () => void; onToggleLeft?: () => void; onToggleRight?: () => void }) {
+export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: (event: MouseEvent<HTMLButtonElement>) => void; onToggleLeft?: () => void; onToggleRight?: () => void }) {
   const s = useWS();
   const toggleLeft = onToggleLeft ?? (() => s.set({ leftOpen: !s.leftOpen }));
   const toggleRight = onToggleRight ?? (() => s.set({ rightOpen: !s.rightOpen }));
@@ -105,7 +105,7 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
       <span aria-hidden="true" className="h-5 w-px shrink-0" style={{ background: C.line }} />
 
       {/* 2 · Mission / vehicle breadcrumb + status pill */}
-      <nav aria-label="Project" className="flex min-w-0 shrink items-center gap-1 text-[12.5px]">
+      <nav aria-label="Project" className="flex shrink-0 min-[720px]:min-w-[180px] min-[720px]:shrink lg:min-w-[240px] items-center gap-1 text-[12.5px]">
         <span className="hidden min-w-0 items-center gap-1 xl:flex" style={{ color: C.dim }}>
           <InlineText value={s.design.mission.name} ariaLabel="Mission name" onCommit={(name) => s.setMission({ name }, 'Rename mission')} className="w-auto max-w-[200px] truncate py-0.5 text-[12.5px]" style={{ color: C.dim, fieldSizing: 'content' } as React.CSSProperties} />
           <ChevronRight size={12} aria-hidden="true" className="shrink-0" />
@@ -123,9 +123,9 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
 
       {/* 3 · Command palette */}
       <button onClick={onPalette} data-palette-trigger aria-label={`Command palette  ${shortcutLabel('search')}`} title={`Search, or type a value  ${shortcutLabel('search')}`}
-        className="mx-auto flex h-8 w-auto min-w-[36px] shrink-0 items-center gap-2 rounded-md px-2.5 text-[12px] transition-colors hover:border-[var(--c-line-strong)] lg:w-[min(300px,24vw)]"
+        className="mx-auto flex h-8 w-auto min-w-[36px] shrink-0 items-center gap-2 rounded-md px-2.5 text-[12px] transition-colors hover:border-[var(--c-line-strong)] xl:w-[min(300px,24vw)]"
         style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.dim }}>
-        <Search size={13} className="shrink-0" /><span className="hidden truncate lg:inline">Search or type <span className="font-geist-mono" style={{ color: C.muted }}>span 200</span></span><span className="ml-auto hidden lg:inline"><Kbd>{shortcutLabel('search')}</Kbd></span>
+        <Search size={13} className="shrink-0" /><span className="hidden truncate xl:inline">Search or type <span className="font-geist-mono" style={{ color: C.muted }}>span 200</span></span><span className="ml-auto hidden xl:inline"><Kbd>{shortcutLabel('search')}</Kbd></span>
       </button>
 
       {/* 4 · Project menu + undo / redo */}
@@ -142,7 +142,7 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
       <span className="relative inline-flex shrink-0 flex-col items-end">
         <button onClick={() => { s.set({ stage: 'flight' }); void s.run(); }} disabled={s.running || !ready || !s.native} aria-describedby={blocker && !s.running ? 'run-blocker' : undefined}
           className="ws-primary inline-flex h-8 shrink-0 items-center gap-2 rounded-md px-3.5 text-[12.5px] font-semibold whitespace-nowrap disabled:opacity-40" title={runTitle}>
-          {s.running ? <Loader2 size={13} className="animate-spin" /> : <Play size={11} fill="currentColor" />}<span className="sr-only sm:not-sr-only">{runLabel}</span><span aria-hidden className="sm:hidden">Run</span>
+          {s.running ? <Loader2 size={13} className="animate-spin" /> : <Play size={11} fill="currentColor" />}<span className="sr-only min-[900px]:not-sr-only">{runLabel}</span><span aria-hidden className="min-[900px]:hidden">Run</span>
           <span className="sr-only rounded px-1 font-geist-mono text-[10px] opacity-70 2xl:not-sr-only" style={{ border: '1px solid color-mix(in srgb, currentColor 30%, transparent)' }}>{shortcutLabel('run')}</span>
         </button>
         {/* Why Run is unavailable is said next to it, not only in a tooltip. */}
@@ -190,6 +190,7 @@ export function HelpMenu() {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
+          aria-label="Help menu"
           sideOffset={8}
           align="end"
           collisionPadding={8}
@@ -521,7 +522,7 @@ export function StatusBar() {
         {interfaceMode !== 'essentials' && (
           <span className="hidden min-[1400px]:inline" style={{ color: C.dim }}>{s.native ? 'Astraea engine · 6-DOF' : 'Engine unavailable in this browser'}{run && ` · ${run.durationMs.toFixed(0)} ms`}</span>
         )}
-        <button onClick={() => window.dispatchEvent(new CustomEvent('ws:shortcuts'))} aria-label="Keyboard shortcuts" className="hidden hover:text-[var(--c-fg)] md:inline-flex"><Keyboard size={12} /></button>
+        <button onClick={(event) => window.dispatchEvent(new CustomEvent('ws:shortcuts', { detail: event.currentTarget }))} aria-label="Keyboard shortcuts" className="hidden hover:text-[var(--c-fg)] md:inline-flex"><Keyboard size={12} /></button>
       </span>
     </footer>
   );
@@ -529,7 +530,7 @@ export function StatusBar() {
 
 /* ───────────── shortcuts ───────────── */
 
-export function Shortcuts({ open, setOpen }: { open: boolean; setOpen: (o: boolean) => void }) {
+export function Shortcuts({ open, setOpen, onCloseAutoFocus }: { open: boolean; setOpen: (o: boolean) => void; onCloseAutoFocus?: (event: Event) => void }) {
   const rows: [string, string][] = [
     [shortcutLabel('search'), 'Command palette and typed commands'],
     [shortcutLabel('run'), 'Run simulation and commit'],
@@ -544,7 +545,7 @@ export function Shortcuts({ open, setOpen }: { open: boolean; setOpen: (o: boole
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
-        <Dialog.Content className="ws-pop fixed top-1/2 left-1/2 z-50 w-[440px] max-w-[calc(100vw-16px)] -translate-x-1/2 -translate-y-1/2 rounded-xl p-5" style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}>
+        <Dialog.Content onCloseAutoFocus={onCloseAutoFocus} className="ws-pop fixed top-1/2 left-1/2 z-50 w-[440px] max-w-[calc(100vw-16px)] -translate-x-1/2 -translate-y-1/2 rounded-xl p-5" style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}>
           <div className="mb-2 flex items-center"><Dialog.Title className="text-[14px] font-medium">Keyboard</Dialog.Title><Dialog.Close className="ml-auto rounded p-1 hover:bg-[var(--c-hover)]" aria-label="Close"><X size={14} /></Dialog.Close></div>
           <Dialog.Description className="sr-only">Keyboard shortcuts</Dialog.Description>
           {rows.map(([k, d]) => <div key={k} className="flex items-center justify-between gap-3 py-1.5 text-[12.5px]" style={{ borderBottom: `1px solid ${C.line}` }}><span style={{ color: C.muted }}>{d}</span><span className="shrink-0"><Kbd>{k}</Kbd></span></div>)}
@@ -616,7 +617,7 @@ export function parseTyped(q: string, ctx: { selected: RocketComponent | undefin
   return { target, field: spec.field, si, extraPatch: spec.extraPatch, text: `${target.name} · ${spec.label} → ${shownNum}${unit}` };
 }
 
-export function Palette({ open, setOpen, openShortcuts }: { open: boolean; setOpen: (o: boolean) => void; openShortcuts: () => void }) {
+export function Palette({ open, setOpen, openShortcuts, onCloseAutoFocus }: { open: boolean; setOpen: (o: boolean) => void; openShortcuts: () => void; onCloseAutoFocus?: (event: Event) => void }) {
   const s = useWS();
   const [q, setQ] = useState('');
   const selected = s.design.vehicle.components.find((c) => c.id === s.selectedId);
@@ -647,7 +648,7 @@ export function Palette({ open, setOpen, openShortcuts }: { open: boolean; setOp
     <Dialog.Root open={open} onOpenChange={(o) => { setOpen(o); if (!o) setQ(''); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40" />
-        <Dialog.Content className="ws-pop fixed top-[14vh] left-1/2 z-50 w-[580px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-xl" style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}>
+        <Dialog.Content onCloseAutoFocus={onCloseAutoFocus} className="ws-pop fixed top-[14vh] left-1/2 z-50 w-[580px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-xl" style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}>
           <Dialog.Title className="sr-only">Command palette</Dialog.Title>
           <Dialog.Description className="sr-only">Search commands, stages, parts and motors, or type a command such as span 200.</Dialog.Description>
           <Command label="Search commands" shouldFilter={!typed} loop>

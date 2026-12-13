@@ -113,7 +113,7 @@ export function ProjectList({ projects, busy, pins, onOpen, onDelete }: Props) {
                 </h3>
               )}
               <div className="flex items-center gap-1 rounded px-2 py-1" style={{ border: `1px solid ${C.line}` }}>
-                {pending?.id === entry.id && pending.updatedAt === entry.updatedAt ? (
+                {pending?.id === entry.id && pending.updatedAt === entry.updatedAt && pending.revision === entry.revision ? (
                   <div role="group" aria-label="Confirm deletion" className="flex flex-wrap items-center gap-2">
                     <span role="alert" className="break-all">Delete “{entry.name}” from this browser?</span>
                     <button type="button" autoFocus className="p-2" onClick={() => { restoreDelete.current = entry.id; setPending(null); }}>Cancel</button>

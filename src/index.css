@@ -256,6 +256,15 @@
   background: transparent;
 }
 
+/* Keep the Aero readouts in one scrollable row above the charts on short screens. */
+@media (max-height: 720px) {
+  [data-kpi-strip] {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(160px, 1fr);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

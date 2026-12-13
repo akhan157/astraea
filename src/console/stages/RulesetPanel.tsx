@@ -89,7 +89,7 @@ export function RulesetSummaryPill({ ruleset, checks }: { ruleset: Pick<Ruleset,
   return (
     <span
       data-ruleset-summary={sum.tone}
-      aria-label={`${ruleset.label}: ${sum.text}`}
+      aria-label={`Ruleset only · ${ruleset.label}: ${sum.text}`}
       className="inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-[11px] font-medium whitespace-nowrap"
       style={{
         color,
@@ -98,7 +98,7 @@ export function RulesetSummaryPill({ ruleset, checks }: { ruleset: Pick<Ruleset,
       }}
     >
       <span className="h-1.5 w-1.5 rounded-full" style={{ background: color }} aria-hidden="true" />
-      {sum.text}
+      Ruleset only · {sum.text}
     </span>
   );
 }

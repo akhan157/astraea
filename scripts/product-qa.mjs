@@ -1,0 +1,200 @@
+// Exercise the built workstation with fresh profiles. Never use a user project.
+import { chromium } from 'playwright';
+import { expect } from 'playwright/test';
+import { createServer, preview } from 'vite';
+import { readFile } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+
+const headers = await readFile(new URL('../dist/_headers', import.meta.url), 'utf8');
+const csp = headers.match(/^  Content-Security-Policy: (.+)$/m)?.[1];
+assert.ok(csp);
+const stages = ['Design', 'Aero', 'Flight', 'Verify', 'Build'];
+const rounds = Number(process.env.QA_ROUNDS ?? 2);
+assert.ok(Number.isSafeInteger(rounds) && rounds > 0);
+const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false,
+  headers: { 'Content-Security-Policy': csp } } });
+const errors = [];
+let browser;
+try {
+  browser = await chromium.launch({ args: process.env.ASTRAEA_HARDWARE === '1'
+    ? ['--use-angle=gl', '--enable-gpu'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  for (const mode of ['essentials', 'advanced', 'research']) {
+    const page = await browser.newPage({ viewport: { width: 1536, height: 960 } });
+    page.setDefaultTimeout(8000);
+    page.on('pageerror', err => errors.push([mode, err.message]));
+    await page.addInitScript(interfaceMode => {
+      localStorage.setItem('astraea.workstation.toured', '1');
+      localStorage.setItem('astraea.onboarding.v1', JSON.stringify({ welcomeDismissed: true, interfaceMode }));
+    }, mode);
+    await page.goto(new URL('app/', server.resolvedUrls.local[0]).href);
+    const nav = page.getByRole('navigation', { name: 'Workspaces' });
+    const main = page.getByRole('main');
+    const go = async name => {
+      await nav.getByRole('button', { name, exact: true }).click();
+      await expect(main).toHaveAttribute('aria-label', name);
+    };
+    await page.locator('[data-mass-budget][aria-busy=false]').waitFor();
+    const parts = page.getByRole('treeitem');
+    const total = await parts.count();
+    assert.equal(total, 7);
+    let exercised = 0;
+    for (let n = 0; n < total; n++) {
+      await parts.nth(n).click();
+      const sliders = page.locator('[data-inspector-panel] input[type=range]:enabled');
+      const count = await sliders.count();
+      exercised += count;
+      for (let i = 0; i < count; i++) {
+        const slider = sliders.nth(i);
+        const before = await slider.inputValue();
+        const label = await slider.getAttribute('aria-label');
+        const max = await slider.getAttribute('max');
+        await slider.press(Number(before) >= Number(max) ? 'ArrowLeft' : 'ArrowRight');
+        if (await slider.inputValue() === before) {
+          assert.fail('No visible step ' + [mode, n, label, before].join(' '));
+        }
+        await page.keyboard.press('Control+z');
+        await expect(slider, mode + ' ' + n + ' ' + label).toHaveValue(before);
+        await expect(slider).toBeFocused();
+      }
+      console.log('Part', mode, n, count);
+    }
+    assert.ok(exercised >= 26, 'Too few controls in ' + mode);
+    const session = await page.context().newCDPSession(page);
+    for (let round = 0; round < rounds; round++) {
+      for (const name of round % 2 ? [...stages].reverse() : stages) {
+        await go(name);
+        await expect(main.getByRole('heading', { level: 1 })).toHaveCount(1);
+        const ready = { Build: '[data-export-gallery]', Verify: '[data-verify-verdict]' };
+        await expect(main.locator(ready[name] ?? '[role="tab"]').first()).toBeVisible();
+        const tabs = main.getByRole('tab');
+        const names = await tabs.allInnerTexts();
+        if (round === 0) console.log('Tabs', mode, name, JSON.stringify(names));
+        for (const label of round % 2 ? names.reverse() : names) {
+          const tab = tabs.filter({ hasText: label.split('\n')[0] }).first();
+          await tab.click();
+          await expect(tab).toHaveAttribute('aria-selected', 'true');
+          await expect(main).toBeVisible();
+        }
+      }
+      await go('Design');
+      await main.getByRole('tab', { name: 'Mass budget' }).click();
+      await page.locator('[data-mass-budget][aria-busy=false]').waitFor();
+      await session.send('HeapProfiler.collectGarbage');
+      const metrics = await session.send('Memory.getDOMCounters');
+      const heap = await session.send('Runtime.getHeapUsage');
+      console.log('Round', mode, round, metrics, heap.usedSize);
+    }
+    await page.close();
+  }
+  await crossTabLibrary(browser, server.resolvedUrls.local[0]);
+  if (process.env.QA_LARGE === '1') await largeSession(browser, server.resolvedUrls.local[0]);
+  assert.deepEqual(errors, []);
+} finally {
+  await browser?.close();
+  await server.close();
+}
+
+async function crossTabLibrary(browser, origin) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    await context.clock.setFixedTime(new Date('2026-01-01T12:00:00Z'));
+    await context.addInitScript(() => localStorage.setItem('astraea.workstation.toured', '1'));
+    const open = async (importExample = false) => {
+      const page = await context.newPage();
+      page.on('pageerror', err => errors.push(['library', err.message]));
+      await page.goto(new URL('app/', origin).href);
+      if (importExample) {
+        await page.locator('[data-mass-budget][aria-busy=false]').waitFor();
+        await page.getByRole('button', { name: 'Help menu' }).click();
+        await page.getByRole('button', { name: /^Start screen/ }).click();
+        const picker = page.getByLabel('Import a rocket file');
+        await picker.setInputFiles({ name: 'empty.json', mimeType: 'application/json', buffer: Buffer.alloc(0) });
+        await expect(page.getByRole('alert').filter({ hasText: /Could not load empty.json/ }).first()).toBeVisible();
+        await picker.setInputFiles('scripts/fixtures/cosmic-cargo-2986.astraea.json');
+        await expect(picker).toHaveCount(0);
+        await expect(page.getByLabel('Vehicle name', { exact: true })).toHaveValue('Cosmic Cargo (estimated)');
+      }
+      await page.getByRole('button', { name: 'Project menu' }).click();
+      await page.getByLabel('Library project name').fill('Shared QA');
+      return page;
+    };
+    const save = page => page.locator('[data-project=library-save]').click();
+    const first = await open(true);
+    await save(first);
+    await expect(first.locator('[data-project=library-open]')).toBeVisible();
+    const second = await open();
+    await second.locator('[data-project=library-delete]').click();
+    const original = await first.locator('[data-project=library-open]').getAttribute('data-library-id');
+    assert.match(original, /^import-/);
+    // Recreate the imported slot. A plain overwrite increments updatedAt
+    // even with a frozen clock and would never exercise token-only conflicts.
+    await first.locator('[data-project=library-delete]').click();
+    await first.getByText('Confirm delete', { exact: true }).click();
+    await expect(first.locator('[data-project=library-open]')).toHaveCount(0);
+    await first.getByLabel('Library project name').fill('Shared QA');
+    await save(first);
+    await expect(first.locator('[data-project=library-open]')).toHaveAttribute('data-library-id', original);
+    await second.getByText('Confirm delete', { exact: true }).click();
+    await expect(second.locator('[data-project-status=error]')).toContainText('another tab');
+    await save(second);
+    await expect(second.locator('[data-library-conflict]')).toBeVisible();
+    const reader = await open();
+    await expect(reader.locator('[data-project=library-open]')).toHaveCount(1);
+    console.log('Two-tab stale delete and overwrite rejected at identical timestamps');
+  } finally {
+    await context.close();
+  }
+}
+
+// Opt in to a heavier fixture. Load the test generator in Node so it never
+// ships with the workstation or needs a project from the user's machine.
+async function largeSession(browser, origin) {
+  const modules = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' });
+  let buffer;
+  try {
+    const { largeProject } = await modules.ssrLoadModule('/src/io/largeProject.fixture.ts');
+    const { writeProject } = await modules.ssrLoadModule('/src/formats/projectJson.ts');
+    const project = largeProject(4);
+    project.vehicle.name = 'QA large session';
+    buffer = Buffer.from(writeProject(project));
+  } finally {
+    await modules.close();
+  }
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.on('pageerror', err => errors.push(['large', err.message]));
+  await page.addInitScript(() => localStorage.setItem('astraea.workstation.toured', '1'));
+  await page.goto(new URL('app/', origin).href);
+  await page.locator('[data-mass-budget][aria-busy=false]').waitFor();
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'qa.astraea.json', mimeType: 'application/json', buffer,
+  });
+  const vehicle = page.getByLabel('Vehicle name', { exact: true });
+  const slider = page.getByRole('slider', { name: 'Root chord slider' });
+  const select = async () => {
+    await expect(vehicle).toHaveValue('QA large session', { timeout: 30000 });
+    await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Design', exact: true }).click();
+    await page.getByRole('treeitem', { name: /Stabilizer Fins/ }).click();
+    await slider.focus();
+  };
+  await select();
+  const before = await slider.inputValue();
+  await page.evaluate(() => {
+    window.qaLongTasks = [];
+    new PerformanceObserver(list => window.qaLongTasks.push(...list.getEntries().map(e => e.duration)))
+      .observe({ type: 'longtask' });
+  });
+  for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight');
+  const edited = await slider.inputValue();
+  assert.notEqual(edited, before);
+  await page.waitForTimeout(2000); // include the debounced autosave in the timing window
+  console.log('Large project bytes', buffer.length, 'long tasks (ms)', await page.evaluate(() => window.qaLongTasks));
+  await page.getByRole('button', { name: 'Project menu' }).click();
+  await page.getByLabel('Library project name').fill('QA heavy');
+  await page.locator('[data-project=library-save]').click();
+  await expect(page.locator('[data-project=library-open]')).toHaveCount(1, { timeout: 30000 });
+  await page.reload();
+  await select();
+  await expect(slider).toHaveValue(edited);
+  console.log('Large project edit recovered', before, edited);
+  await page.close();
+}

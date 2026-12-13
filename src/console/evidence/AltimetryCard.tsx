@@ -4,7 +4,7 @@
  * and show sample count + apogee with the log's provenance. Each successful
  * import is reported upward so the calibration card works from the same bytes.
  */
-import { useRef, useState, type DragEvent, type JSX } from 'react';
+import { useLayoutEffect, useRef, useState, type DragEvent, type JSX } from 'react';
 import { useProjectStore } from '../../state/project';
 import { Activity, ClipboardPaste, Upload } from 'lucide-react';
 import { parseTrajectoryCsv, resample, type AltitudeSample, type LogUnitOverrides, type TrajectoryParse, type TrajectorySample } from '../../evidence/altimetry';
@@ -39,11 +39,20 @@ function ProjectAltimetryCard(): JSX.Element {
   const [resampled, setResampled] = useState<AltitudeSample[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [unitOverrides, setUnitOverrides] = useState<LogUnitOverrides>(remembered?.unitOverrides ?? {});
+  // A file read may outlive the render that started it. Use the choices
+  // visible when parsing starts, and bind provenance to those same choices.
+  const currentUnits = useRef(unitOverrides);
+  const chooseUnits = (next: LogUnitOverrides) => {
+    currentUnits.current = next;
+    setUnitOverrides(next);
+    setCsvTextDirty(true);
+  };
   const [draggingOver, setDraggingOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   // The picked file's own bytes while the text still is that file; null once the text is pasted or edited.
   const fileBytes = useRef<Uint8Array | null>(remembered !== null && remembered.sourceName !== null ? remembered.log.originalBytes : null);
   const parseSeq = useRef(0);
+  useLayoutEffect(() => () => { parseSeq.current++; }, []);
   const csvDirty = csvTextDirty && parsed !== null;
 
   /** Parse either an altimeter CSV or a GPX track XML document. */
@@ -64,7 +73,7 @@ function ProjectAltimetryCard(): JSX.Element {
         },
       };
     }
-    return { ledgerKind: 'altimeter-csv', result: parseTrajectoryCsv(text, unitOverrides) };
+    return { ledgerKind: 'altimeter-csv', result: parseTrajectoryCsv(text, currentUnits.current) };
   };
 
   /** Parse `text`, then record its provenance; a newer import wins over a slow checksum. */
@@ -73,24 +82,34 @@ function ProjectAltimetryCard(): JSX.Element {
     fileName: string | null,
     seq: number,
     result: TrajectoryParse,
-    ledgerKind: 'altimeter-csv' | 'gps-gpx' = 'altimeter-csv',
+    ledgerKind: 'altimeter-csv' | 'gps-gpx',
+    bytes = fileBytes.current,
   ): Promise<void> => {
     const epoch = useProjectStore.getState().projectEpoch;
+    const chosenUnits = currentUnits.current;
     const { samples, hasVelocity, ...units } = result;
-    const originalBytes = fileBytes.current ?? new TextEncoder().encode(text);
+    const originalBytes = bytes ?? new TextEncoder().encode(text);
     // Commit the new bytes only on success: a rejected input leaves the prior
     // text, source name, and provenance untouched (fail-closed).
+    const record = await buildLogProvenance({ rawText: text, rawBytes: originalBytes, fileName, rowCount: samples.length, units });
+    if (parseSeq.current !== seq || useProjectStore.getState().projectEpoch !== epoch) return;
+    if (chosenUnits !== currentUnits.current) {
+      setError('Units changed while processing. Import the file or parse the text again.');
+      return;
+    }
+    fileBytes.current = bytes;
+    setCsvText(text);
+    setCsvTextDirty(false);
+    setSourceName(fileName);
     setParsed(samples);
     setError(null);
     setResampled(null);
-    const record = await buildLogProvenance({ rawText: text, rawBytes: originalBytes, fileName, rowCount: samples.length, units });
-    if (parseSeq.current !== seq || useProjectStore.getState().projectEpoch !== epoch) return;
     setProvenance(record);
     rememberLoadedLog({
       log: { samples, hasVelocity, provenance: record, originalBytes },
       csvText: text,
       sourceName: fileName,
-      unitOverrides,
+      unitOverrides: chosenUnits,
     });
     await recordEvidence(text, ledgerKind, fileName, samples.length, units, originalBytes);
   };
@@ -105,26 +124,30 @@ function ProjectAltimetryCard(): JSX.Element {
     } catch (err) {
       // A failed parse keeps the last successful import on screen, labeled
       // separately — a bad paste must never wipe prior evidence.
-      setError(err instanceof Error ? err.message : String(err));
+      if (parseSeq.current === seq) setError(err instanceof Error ? err.message : String(err));
     }
   };
 
   const handleFile = async (file: File) => {
     const epoch = useProjectStore.getState().projectEpoch;
     const seq = ++parseSeq.current;
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await file.arrayBuffer());
+    } catch {
+      if (seq === parseSeq.current && epoch === useProjectStore.getState().projectEpoch) {
+        setError('Could not read the selected file. Choose the file again or paste its contents.');
+      }
+      return;
+    }
     const text = new TextDecoder().decode(bytes);
     // A newer paste/import or project replacement wins over the file read.
     if (parseSeq.current !== seq || useProjectStore.getState().projectEpoch !== epoch) return;
     try {
       const { result, ledgerKind } = parseInput(text, file.name); // a rejected file throws before any state moves
-      fileBytes.current = bytes;
-      setCsvText(text);
-      setCsvTextDirty(false);
-      setSourceName(file.name);
-      await ingest(text, file.name, seq, result, ledgerKind);
+      await ingest(text, file.name, seq, result, ledgerKind, bytes);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (parseSeq.current === seq) setError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -221,6 +244,7 @@ function ProjectAltimetryCard(): JSX.Element {
       <textarea
         value={csvText}
         onChange={(e) => {
+          parseSeq.current++; // A new draft supersedes any pending file read.
           setCsvText(e.target.value);
           setCsvTextDirty(true);
           // Edited text no longer matches the picked file: drop the name
@@ -243,8 +267,7 @@ function ProjectAltimetryCard(): JSX.Element {
             ariaLabel="Log time unit"
             value={unitOverrides.time ?? ''}
             onChange={(value) => {
-              setUnitOverrides({ ...unitOverrides, time: (value || undefined) as LogUnitOverrides['time'] });
-              setCsvTextDirty(true);
+              chooseUnits({ ...currentUnits.current, time: (value || undefined) as LogUnitOverrides['time'] });
             }}
             style={FIELD_STYLE}
           >
@@ -259,8 +282,7 @@ function ProjectAltimetryCard(): JSX.Element {
             ariaLabel="Log altitude unit"
             value={unitOverrides.altitude ?? ''}
             onChange={(value) => {
-              setUnitOverrides({ ...unitOverrides, altitude: (value || undefined) as LogUnitOverrides['altitude'] });
-              setCsvTextDirty(true);
+              chooseUnits({ ...currentUnits.current, altitude: (value || undefined) as LogUnitOverrides['altitude'] });
             }}
             style={FIELD_STYLE}
           >
