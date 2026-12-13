@@ -6,7 +6,7 @@
  * read it. Change tracking, staleness and freshness all derive from the
  * committed project and the committed analysis records.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { RocketVehicle } from '../core/types';
 import { analysisFreshness, useAnalysisStore } from '../state/analysis';
 import { qualifyResult, type GateOutcome, type QualifiedResult } from '../application/resultState';
@@ -16,7 +16,7 @@ import { diffDesigns, staleReasons, type Change } from './diff';
 import { candidateInvocationMatches, contentKeyOf, currentRunKey, engineIsAvailable, motorOfId, useCommittedRun, type Design, type StageRef } from './store';
 import { liftoffStability, type LiftoffStability } from './data/liftoffStability';
 import { normalizeMotorId, type MotorSpec } from '../propulsion/motorDatabase';
-import { designOf } from './design';
+import { useDesign } from './design';
 import { stabilityOfVehicle } from './data/adapter';
 import { aggregateMassOf } from '../tauri/bridge';
 import type { VehicleMassRollup } from '../core/mass';
@@ -62,7 +62,7 @@ interface StabilityEntry {
 }
 
 const stabilityCache = new Map<string, StabilityEntry>();
-const stabilityListeners = new Set<() => void>();
+const stabilityListeners = new Map<string, Set<() => void>>();
 
 /** Settled keys are kept bounded; active (rendered) and in-flight keys are never evicted. */
 export const STABILITY_CACHE_LIMIT = 48;
@@ -104,8 +104,8 @@ function trimStabilityCache(): void {
   }
 }
 
-function notifyStability(): void {
-  for (const listener of stabilityListeners) listener();
+function notifyStability(key: string): void {
+  stabilityListeners.get(key)?.forEach(listener => listener());
 }
 
 /**
@@ -121,14 +121,14 @@ function requestGeometry(key: string, vehicle: RocketVehicle): void {
     .then((geometry) => {
       const entry = stabilityCache.get(key);
       if (entry === undefined || entry.status !== 'ready') return;
-      entry.geometry = geometry;
-      notifyStability();
+      stabilityCache.set(key, { ...entry, geometry });
+      notifyStability(key);
     })
     .catch((err: unknown) => {
       const entry = stabilityCache.get(key);
       if (entry === undefined || entry.status !== 'ready') return;
-      entry.geometryError = err instanceof Error ? err.message : String(err);
-      notifyStability();
+      stabilityCache.set(key, { ...entry, geometryError: err instanceof Error ? err.message : String(err) });
+      notifyStability(key);
     });
 }
 
@@ -152,7 +152,7 @@ function dispatchStability(vehicle: RocketVehicle, aeroModel?: AeroModelSelectio
     .finally(() => {
       requestInFlight = false;
       trimStabilityCache();
-      notifyStability();
+      notifyStability(key);
       pumpStability();
     });
 }
@@ -215,14 +215,22 @@ export function useStabilityOf(vehicle: RocketVehicle | null | undefined, aeroMo
     [vehicle, aeroModel],
   );
   const candidateSelected = useProjectStore((s) => isCandidateFlightModel(resolveFlightModel(s.project.flightModel)));
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    const listener = (): void => setTick((t) => t + 1);
-    stabilityListeners.add(listener);
+  // A late response for a drag step no longer on screen should not cause
+  // every stability consumer (including the committed run) to render again.
+  const subscribe = useMemo(() => (listener: () => void) => {
+    if (key === null) return () => {};
+    const listeners = stabilityListeners.get(key) ?? new Set<() => void>();
+    stabilityListeners.set(key, listeners);
+    listeners.add(listener);
     return () => {
-      stabilityListeners.delete(listener);
+      listeners.delete(listener);
+      if (!listeners.size) stabilityListeners.delete(key);
     };
-  }, []);
+  }, [key]);
+  const entry = useSyncExternalStore(subscribe, () => {
+    const result = key === null ? undefined : stabilityCache.get(key);
+    return result?.status === 'loading' ? undefined : result;
+  }, () => undefined);
   useEffect(() => {
     if (key === null) return;
     touchStability(key);
@@ -237,7 +245,6 @@ export function useStabilityOf(vehicle: RocketVehicle | null | undefined, aeroMo
   useEffect(() => {
     if (!candidateSelected && vehicle !== null && vehicle !== undefined) requestStability(vehicle, aeroModel);
   }, [vehicle, candidateSelected, aeroModel]);
-  const entry = key === null ? undefined : stabilityCache.get(key);
   if (candidateSelected) {
     return { breakdown: null, geometry: null, geometryError: null, error: CANDIDATE_REFUSAL.legacyAero, loading: false };
   }
@@ -246,7 +253,7 @@ export function useStabilityOf(vehicle: RocketVehicle | null | undefined, aeroMo
     geometry: entry?.geometry ?? null,
     geometryError: entry?.geometryError ?? null,
     error: entry?.error ?? null,
-    loading: entry === undefined || entry.status === 'loading',
+    loading: entry === undefined,
   };
 }
 
@@ -300,6 +307,7 @@ export function usePreviewVehicle(): RocketVehicle {
   const drafts = useProjectStore((s) => s.drafts);
   return useMemo(() => {
     const draft = drafts.airframe;
+    if (!draft.removed.length && !draft.added.length && !Object.keys(draft.components).length) return project.vehicle;
     const removed = new Set(draft.removed);
     const components = project.vehicle.components
       .filter((c) => !removed.has(c.id))
@@ -313,15 +321,7 @@ export function usePreviewVehicle(): RocketVehicle {
 
 /** The design the Console shows: committed project plus the airframe draft. */
 export function usePreviewDesign(): Design {
-  const project = useProjectStore((s) => s.project);
-  const mission = useProjectStore((s) => s.mission);
-  const shearPa = useProjectStore((s) => s.shearPa);
-  const vehicle = usePreviewVehicle();
-  const records = useProjectStore((s) => s.motors);
-  return useMemo(
-    () => designOf(project, mission, shearPa, vehicle, records),
-    [project, mission, shearPa, vehicle, records],
-  );
+  return useDesign(usePreviewVehicle());
 }
 
 /* ───────────── change tracking and freshness ───────────── */

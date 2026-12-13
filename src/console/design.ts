@@ -178,12 +178,27 @@ export function designOf(
   };
 }
 
-export function useDesign(): Design {
+// Dozens of workspace controls read the same immutable inputs on each drag step.
+// Share the catalog and calibration lookup for that snapshot, including previews
+// with no staged parts. Weak keys let discarded edits be collected.
+const sharedDesigns = new WeakMap<RocketVehicle, {
+  project: ProjectShape; mission: Mission; shearPa?: number;
+  records: Record<string, MotorRecord>; design: Design;
+}>();
+
+export function useDesign(preview?: RocketVehicle): Design {
   const project = useProjectStore((s) => s.project);
   const mission = useProjectStore((s) => s.mission);
   const shearPa = useProjectStore((s) => s.shearPa);
   const records = useProjectStore((s) => s.motors);
-  return useMemo(() => designOf(project, mission, shearPa, undefined, records), [project, mission, shearPa, records]);
+  const vehicle = preview ?? project.vehicle;
+  return useMemo(() => {
+    const hit = sharedDesigns.get(vehicle);
+    if (hit && hit.project === project && hit.mission === mission && hit.shearPa === shearPa && hit.records === records) return hit.design;
+    const design = designOf(project, mission, shearPa, vehicle, records);
+    sharedDesigns.set(vehicle, { project, mission, shearPa, records, design });
+    return design;
+  }, [project, mission, shearPa, vehicle, records]);
 }
 
 /** Motor catalog for the current project: the certified library overlaid with the project's own records. */

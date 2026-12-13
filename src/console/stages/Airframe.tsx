@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Box, Columns2, Flame, History, Scale, ScanEye, Umbrella } from 'lucide-react';
 import { useOnboardingStore } from '../shell/onboardingState';
 import { useWS } from '../store';
-import { useChangedParts, useCommittedStability, useCommittedLiftoffStability, useLiftoffStability, useStability, useChanges, usePreviewVehicle, useUnits } from '../hooks';
-import { stabilityAdvice } from '../data/liftoffStability';
+import { useChangedParts, useCommittedStability, useCommittedLiftoffStability, designMotor, usePreviewDesign, useStabilityOf, useChanges, usePreviewVehicle, useUnits } from '../hooks';
+import { liftoffStability, stabilityAdvice } from '../data/liftoffStability';
 import { MARGIN_MAX, MARGIN_MIN } from '../data/adapter';
 import { Viewport } from '../viewport/Viewport';
 import { Drawing2D } from '../viewport/Drawing2D';
-import { useLayout } from '../viewport/layout';
+import { aeroModelKey } from '../../application/aeroModel';
 import { C } from '../kit/theme';
 import { Segmented } from '../kit/Fields';
 import { ResultValue, DeltaChip, ValueUnit } from '../kit/Value';
@@ -26,20 +26,60 @@ import { ComparePanel } from '../shell/ComparePanel';
 import { RevisionPanel } from '../revisions/RevisionPanel';
 import { LivePreview } from './LivePreview';
 
+// Presentation only. Verification, exports and edits still require exact-key results.
+// Keep a solved pair together so a new vehicle is never combined with old mass data.
+function useSizingReadout() {
+  const design = usePreviewDesign();
+  const epoch = useProjectStore(s => s.projectEpoch);
+  const { vehicle, aeroModel } = design;
+  const motor = designMotor(design);
+  const { breakdown, geometry, loading, geometryError } = useStabilityOf(vehicle, aeroModel);
+  const waiting = loading || (breakdown?.parts.length === 0 && !geometry && !geometryError);
+  const scope = useMemo(() => JSON.stringify([
+    epoch, vehicle.id, design.motorId, aeroModel && aeroModelKey(aeroModel),
+    vehicle.components.map(c => [c.id, c.type]),
+  ]), [epoch, vehicle, design.motorId, aeroModel]);
+  const current = useMemo(() => !breakdown || waiting ? null : {
+    scope, motor, stab: breakdown, liftoff: liftoffStability(breakdown, vehicle, motor, geometry),
+  }, [scope, motor, breakdown, vehicle, geometry, waiting]);
+  const previous = useRef<typeof current>(null);
+  const compatible = previous.current?.scope === scope && previous.current.motor === motor;
+  const display = current ?? (waiting && compatible ? previous.current : null);
+  useLayoutEffect(() => { previous.current = display; }, [display]);
+  // A fast response between pointer moves must not flash the verdict on and
+  // off. Publish numbers immediately and settle the badge after a quiet frame burst.
+  const pending = waiting && display !== null;
+  const [settling, setSettling] = useState(false);
+  useEffect(() => {
+    if (pending) { setSettling(true); return; }
+    if (!settling) return;
+    const timer = setTimeout(() => setSettling(false), 150);
+    return () => clearTimeout(timer);
+  }, [pending, settling]);
+  return { display, pending, updating: pending || (settling && compatible) };
+}
+
+type SizingReadout = ReturnType<typeof useSizingReadout>;
+
 export function StabilityStrip() {
-  const stab = useStability();
-  const liftoff = useLiftoffStability();
+  const readout = useSizingReadout();
+  return <StabilityCard readout={readout} />;
+}
+
+function StabilityCard({ readout }: { readout: SizingReadout }) {
+  const { display, updating } = readout;
   const cLiftoff = useCommittedLiftoffStability();
-  if (!stab || !liftoff) return null;
+  if (!display) return null;
+  const { stab, liftoff } = display;
   const m = liftoff.margin.value;
   const known = Number.isFinite(m);
   const was = cLiftoff?.margin.value;
   const pct = (v: number) => `${Math.max(0, Math.min(100, (v / 5) * 100))}%`;
   const advice = stabilityAdvice(m);
   const verdict = !known ? 'Not checked' : m < MARGIN_MIN ? 'Too little stability' : m > MARGIN_MAX ? 'More stability than needed' : 'Stable';
-  const verdictColor = !known ? C.unknown : m < MARGIN_MIN ? C.bad : m > MARGIN_MAX ? C.changed : C.ok;
+  const verdictColor = updating ? C.muted : !known ? C.unknown : m < MARGIN_MIN ? C.bad : m > MARGIN_MAX ? C.changed : C.ok;
   return (
-    <div role="region" aria-label="Live stability and flight preview" data-stability-strip className="ws-pop rounded-xl p-3 text-[11px]" style={{ background: `color-mix(in srgb, ${C.panel} 94%, transparent)`, border: `1px solid ${C.line}`, backdropFilter: 'blur(8px)' }}>
+    <div role="region" aria-label="Live stability and flight preview" data-stability-strip aria-busy={updating} className="ws-pop rounded-xl p-3 text-[11px]" style={{ background: `color-mix(in srgb, ${C.panel} 94%, transparent)`, border: `1px solid ${C.line}`, backdropFilter: 'blur(8px)' }}>
       <div className="flex items-center justify-between gap-2 pr-5">
         <span className="ws-eyebrow inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">Stability at liftoff
           <InfoPopover title="Stability at liftoff" side="left">
@@ -47,8 +87,8 @@ export function StabilityStrip() {
             <p>Target band {MARGIN_MIN}–{MARGIN_MAX} cal. The airframe-only figure excludes the motor.</p>
           </InfoPopover>
         </span>
-        <span className="min-w-0 truncate font-geist-mono text-[10px]" style={{ color: C.dim }} title={`${liftoff.motorDesignation ?? 'no motor'} loaded · live`}>
-          {liftoff.motorDesignation ?? 'no motor'} loaded · live
+        <span className="min-w-0 truncate font-geist-mono text-[10px]" style={{ color: C.dim }} title={updating ? 'Showing the last completed calculation' : undefined}>
+          {updating ? 'Last result' : `${liftoff.motorDesignation ?? 'no motor'} loaded · live`}
         </span>
       </div>
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -63,13 +103,13 @@ export function StabilityStrip() {
             border: `1px solid color-mix(in srgb, ${verdictColor} 32%, transparent)`,
           }}
         >
-          {verdict}
+          {updating ? 'Updating…' : verdict}
         </span>
       </div>
       <div className="relative mt-2 h-[5px] rounded-full" style={{ background: C.line }}>
         <span className="absolute inset-y-0 rounded-full" style={{ left: pct(MARGIN_MIN), width: `${((MARGIN_MAX - MARGIN_MIN) / 5) * 100}%`, background: `color-mix(in srgb, ${C.ok} 38%, transparent)` }} />
         {was !== undefined && Number.isFinite(was) && <span className="absolute -top-[3px] h-[11px] w-[2px] rounded" style={{ left: pct(was), background: C.changed, opacity: 0.7 }} title="Last run" />}
-        {known && <span className="absolute -top-[4px] h-[13px] w-[3px] rounded" style={{ left: pct(m), background: m < MARGIN_MIN ? C.bad : m > MARGIN_MAX ? C.warn : C.fg }} />}
+        {known && <span className="absolute -top-[4px] motion-safe:transition-[left] motion-safe:duration-100 h-[13px] w-[3px] rounded" style={{ left: pct(m), background: m < MARGIN_MIN ? C.bad : m > MARGIN_MAX ? C.warn : C.fg }} />}
       </div>
       <div className="mt-1 flex justify-between font-geist-mono text-[9.5px]" style={{ color: C.dim }}><span>0</span><span>{MARGIN_MIN}</span><span>{MARGIN_MAX}</span><span>5 cal</span></div>
       {advice && <div className="mt-1 text-[10.5px]" style={{ color: C.fg }} data-stability-advice>{advice}</div>}
@@ -90,7 +130,7 @@ export function StabilityStrip() {
         <span>Airframe only, without the motor</span>
         <ResultValue r={stab.margin} size="sm" label="Airframe-only stability margin" />
       </div>
-      <LivePreview />
+      <LivePreview dryMass={stab.totalMass.value} />
     </div>
   );
 }
@@ -126,7 +166,9 @@ export function DesignStage() {
   const [blend, setBlend] = useState(50);
   const changedParts = useChangedParts();
   const changes = useChanges();
-  const stab = useStability();
+  const readout = useSizingReadout();
+  const { display, updating } = readout;
+  const stab = display?.stab;
   const units = useUnits();
   const [view, setView] = useState<'3d' | 'split' | '2d'>('3d');
   const [xray, setXray] = useState(false);
@@ -155,7 +197,7 @@ export function DesignStage() {
       ghostOpacity={compareOpen && activeCompareGhost ? (100 - blend) / 100 : undefined} ghostLabel={compareOpen ? (compareSnapshotVehicle ? 'saved revision' : 'prior edit checkpoint') : 'committed run'}
       onPick={(id) => s.set({ selectedId: id || s.selectedId })} onHover={(id) => s.set({ hoverId: id })}
       toolbar={<button onClick={() => setXray(!xray)} aria-pressed={xray} title="X-ray: show internal parts" className="grid h-7 w-7 place-items-center rounded-md transition-colors" style={{ background: xray ? `color-mix(in srgb, ${C.accent} 14%, ${C.panel})` : C.panel, border: `1px solid ${xray ? `color-mix(in srgb, ${C.accent} 45%, transparent)` : C.line}` }}><ScanEye size={13} color={xray ? C.accent : C.muted} /></button>}
-      readout={<StabilityStrip />} />
+      readout={<StabilityCard readout={readout} />} />
   );
   const len = stab ? show(stab.length, 'len', units) : null;
   const dia = stab ? show(stab.refDiameter, 'len', units) : null;
@@ -208,12 +250,12 @@ export function DesignStage() {
             : view === '2d' ? <div className="h-full p-4" style={{ background: C.bg }}><Drawing2D vehicle={vehicle} aeroModel={s.design.aeroModel} selectedId={s.selectedId} onPick={(id) => s.set({ selectedId: id })} /></div>
               : <div className="grid h-full grid-rows-2"><div className="min-h-0">{vp}</div><div className="min-h-0 p-3" style={{ borderTop: `1px solid ${C.line}`, background: C.bg }}><Drawing2D vehicle={vehicle} aeroModel={s.design.aeroModel} selectedId={s.selectedId} onPick={(id) => s.set({ selectedId: id })} /></div></div>
         }
-        tabBarRight={tab === 'motor' && motor ? <span className="mr-2 hidden font-geist-mono text-[11px] lg:inline" style={{ color: C.dim }}>In use: <span style={{ color: C.fg }}>{motor.designation}</span></span> : undefined}
+        tabBarRight={tab === 'mass' && updating ? <span className="mr-2 text-[11px]" style={{ color: C.muted }}>Updating…</span> : tab === 'motor' && motor ? <span className="mr-2 hidden font-geist-mono text-[11px] lg:inline" style={{ color: C.dim }}>In use: <span style={{ color: C.fg }}>{motor.designation}</span></span> : undefined}
         tabs={[
           {
             id: 'mass',
             label: <span className="inline-flex items-center gap-1.5"><Scale size={12} aria-hidden="true" />Mass budget</span>,
-            body: <MassBudget />,
+            body: <MassBudget readout={readout} />,
           },
           {
             id: 'motor',
@@ -268,20 +310,19 @@ function Dot() {
 /** @deprecated Pre-2.0 name; Design is the authoring workspace. */
 export const AirframeStage = DesignStage;
 
-function MassBudget() {
+function MassBudget({ readout }: { readout: SizingReadout }) {
   const s = useWS();
   const units = useUnits();
-  const stab = useStability();
+  const { display, updating, pending } = readout;
   const cStab = useCommittedStability();
-  const lay = useLayout(s.design.vehicle, s.design.aeroModel);
   const [massDraft, setMassDraft] = useState('');
   const [cgDraft, setCgDraft] = useState('');
   const [measuredErr, setMeasuredErr] = useState<string | null>(null);
-  if (!stab || !lay) return null;
-  const motor = s.motor();
+  if (!display) return null;
+  const { stab } = display;
+  const motor = display.motor;
   if (motor === null) return null;
   const total = stab.totalMass.value;
-  const rows = [...stab.rows].sort((a, b) => b.mass.value - a.mass.value);
   const groups = s.design.vehicle.measuredMass ?? [];
   const wholeIdx = groups.findIndex((g) => !g.componentIds || g.componentIds.length === 0);
   const whole = wholeIdx >= 0 ? groups[wholeIdx] : undefined;
@@ -327,15 +368,8 @@ function MassBudget() {
   };
 
   return (
-    <div>
-      <DataTable rows={rows} rowKey={(r) => r.partId} activeKey={s.selectedId} onRowHover={(k) => s.set({ hoverId: k })} onRowClick={(k) => s.set({ selectedId: k })} dense
-        columns={[
-          { key: 'name', label: 'Part', width: 'minmax(190px,1.4fr)', render: (r) => <span data-part-name className="flex min-w-0 items-center gap-2 leading-tight" title={r.name}>{r.name}</span> },
-          { key: 'share', label: 'Share of dry mass', width: '2fr', render: (r) => <ShareBar pct={(r.mass.value / total) * 100} color={C.s1} /> },
-          { key: 'mass', label: 'Mass', align: 'right', width: '96px', render: (r) => <ResultValue r={r.mass} label={`${r.name} mass`} /> },
-          { key: 'cg', label: 'CG from nose', align: 'right', width: '108px', render: (r) => <ResultValue r={r.cg} kind="len" label={`${r.name} CG`} /> },
-          { key: 'd', label: 'Δ run', align: 'right', width: '68px', render: (r) => { const was = cStab?.rows.find((x) => x.partId === r.partId); return was ? <DeltaChip now={r.mass.value} was={was.mass.value} kind="mass" /> : null; } }
-        ]} />
+    <div aria-busy={updating} data-mass-budget>
+      <MassRows stab={stab} cStab={cStab} selectedId={s.selectedId} set={s.set} />
       <div className="flex flex-wrap items-center gap-6 px-3 py-2 text-[12px]" style={{ color: C.muted }}>
         <span>Dry total <ResultValue r={stab.totalMass} /></span>
         <span>Dry CG <ResultValue r={stab.cg} kind="len" /></span>
@@ -372,7 +406,7 @@ function MassBudget() {
             style={{ background: C.bg, border: `1px solid ${C.line}`, color: C.fg }}
           />
         </label>
-        <button type="button" onClick={applyWholeMeasured} className="rounded px-2 py-0.5 text-[11px] font-medium" style={{ background: C.line, color: C.fg }}>Apply</button>
+        <button type="button" disabled={pending} onClick={applyWholeMeasured} className="rounded px-2 py-0.5 text-[11px] font-medium" style={{ background: C.line, color: C.fg }}>Apply</button>
         {groups.map((g, i) => (
           <span key={`${g.name}-${i}`} className="inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-[10.5px]" style={{ background: C.bg, border: `1px solid ${C.line}`, color: C.fg }}>
             <span style={{ color: C.ok }}>Measured</span>
@@ -388,3 +422,24 @@ function MassBudget() {
     </div>
   );
 }
+
+// A stream of input events should not rebuild every unchanged row and tooltip.
+const MassRows = memo(function MassRows({ stab, cStab, selectedId, set }: {
+  stab: NonNullable<ReturnType<typeof useCommittedStability>>;
+  cStab: ReturnType<typeof useCommittedStability>;
+  selectedId: string | null;
+  set: (patch: { hoverId?: string | null; selectedId?: string | null }) => void;
+}) {
+  const total = stab.totalMass.value;
+  const rows = [...stab.rows].sort((a, b) => b.mass.value - a.mass.value);
+  return (
+      <DataTable rows={rows} rowKey={(r) => r.partId} activeKey={selectedId} onRowHover={(k) => set({ hoverId: k })} onRowClick={(k) => set({ selectedId: k })} dense
+        columns={[
+          { key: 'name', label: 'Part', width: 'minmax(190px,1.4fr)', render: (r) => <span data-part-name className="flex min-w-0 items-center gap-2 leading-tight" title={r.name}>{r.name}</span> },
+          { key: 'share', label: 'Share of dry mass', width: '2fr', render: (r) => <ShareBar pct={(r.mass.value / total) * 100} color={C.s1} /> },
+          { key: 'mass', label: 'Mass', align: 'right', width: '96px', render: (r) => <ResultValue r={r.mass} label={`${r.name} mass`} /> },
+          { key: 'cg', label: 'CG from nose', align: 'right', width: '108px', render: (r) => <ResultValue r={r.cg} kind="len" label={`${r.name} CG`} /> },
+          { key: 'd', label: 'Δ run', align: 'right', width: '68px', render: (r) => { const was = cStab?.rows.find((x) => x.partId === r.partId); return was ? <DeltaChip now={r.mass.value} was={was.mass.value} kind="mass" /> : null; } }
+        ]} />
+  );
+});
