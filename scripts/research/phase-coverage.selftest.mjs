@@ -80,3 +80,11 @@ test('rejects changed evidence, incomplete reports and bad anchors without leaki
     assert.equal(result.stderr.trim(), 'Cannot read or verify audit report');
   }
 });
+
+test('unknown engine labels preserve distinct build digests', () => {
+  const { plan, observations } = structuredClone(fixture);
+  for (const f of plan.flights) f.engine = 'unknown';
+  const engines = read(audit(plan, seal(plan), observations)).cohorts.filter(c => c.dimension === 'engine');
+  assert.deepEqual(engines.map(c => c.group), ['a'.repeat(64), 'b'.repeat(64)]);
+  assert.ok(engines.every(c => c.missingMetadata));
+});

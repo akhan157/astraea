@@ -48,11 +48,17 @@ function report(replay, anchors) {
   const flights = new Map(plan.flights.map(f => [f.flightId, f]));
   for (const dimension of ['all', ...GROUP_DIMENSIONS]) {
     const groups = new Map();
+    const missingGroups = new Set();
     for (const row of rows) {
       let group = 'all';
       if (dimension !== 'all') {
         const label = flights.get(row.flightId)[dimension].trim().toLowerCase();
         group = ['(unspecified)', 'unknown', 'n/a'].includes(label) ? null : row[dimension];
+      }
+      if (group === null) {
+        // Preserve build identity even when the label is unknown.
+        if (dimension === 'engine') group = flights.get(row.flightId).engineSha256;
+        missingGroups.add(group);
       }
       if (!groups.has(group)) groups.set(group, []);
       groups.get(group).push(row);
@@ -60,7 +66,7 @@ function report(replay, anchors) {
     for (const [group, members] of groups) {
       const ids = new Set(members.map(r => r.flightId));
       const cohort = {
-        dimension, group, missingMetadata: group === null,
+        dimension, group, missingMetadata: missingGroups.has(group),
         original: summarize(members, ids.size, 'original', plan.nominal),
       };
       if (corrections.length) cohort.corrected = summarize(members, ids.size, 'corrected', plan.nominal);
