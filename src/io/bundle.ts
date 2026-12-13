@@ -60,7 +60,7 @@ export async function saveExport(
     const saved = await saveProjectTo(name, typeof data === 'string' ? data : payloadBytes(data), mimeOf(name));
     return { via: saved.via, offered: saved.name ?? name, savedAs: saved.name };
   }
-  const archive = `${name.replace(/\.[^.]+$/, '')}.zip`;
+  const archive = `${name}.zip`;
   const bytes = await zipFiles([
     { name, data },
     { name: `${name}.trace.json`, data: trace },
