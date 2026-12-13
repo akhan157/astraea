@@ -1,17 +1,17 @@
 /** Independent recovery slot. Never loads/saves the explicit project handle. */
 import { createIndexedDbBackend } from '../formats/projectStorage';
-import { readProject, writeProject, type ProjectBackend, type ProjectEnvelope } from '../formats/projectJson';
+import { readProject, writeProject, type ProjectBackend } from '../formats/projectJson';
 import { adoptProject, exportableProject, totalStagedCount, useProjectStore } from './project';
 import { useAnalysisStore } from './analysis';
-import { currentLoadedLog, rememberLoadedLog, useLoadedLogStore, type LoadedLog } from '../console/evidence/loadedLog';
+import { currentLoadedLog, rememberLoadedLog, useLoadedLogStore } from '../console/evidence/loadedLog';
 import { useOverlayFlights } from './overlayFlights';
 import { useSessionStore } from './session';
-import type { FlightLog } from '../console/evidence/SimFlightOverlay';
+import { assert, bytes, encode, validateExtras, WORKING_SESSION_MAX_BYTES, type RecordV1, type WorkingData } from './workingSessionCodec';
+import { encodeAutosave } from './encodeAutosave';
+export { WORKING_SESSION_MAX_BYTES, type WorkingData } from './workingSessionCodec';
 import { create } from 'zustand';
 
 export const WORKING_SESSION_KEY = 'astraea.working-session.v1';
-/** Hard UTF-8 storage/read cap. Oversize work stays in memory, never truncated. */
-export const WORKING_SESSION_MAX_BYTES = 32 * 1024 * 1024;
 /** Separate slot holding previous-session copies that were not restored. */
 export const WORKING_SESSION_PRESERVED_KEY = 'astraea.working-session.preserved.v1';
 /** The newest unresolved preserved copy, as the recovery note offers it. */
@@ -31,34 +31,6 @@ export const useRecoveryNote = create<{ editedEpoch?: number; message: string | 
 }));
 type PreservedReason = 'late' | 'unreadable' | 'replaced';
 interface PreservedEntry { preservedAt: string; reason: PreservedReason; text: string }
-type StoredLog = Omit<LoadedLog, 'epoch' | 'log'> & { log: Omit<LoadedLog['log'], 'originalBytes'> & { originalBytes: number[] } };
-export interface WorkingData { edited?: boolean; project: ProjectEnvelope; loaded: StoredLog | null; flights: FlightLog[] }
-interface RecordV1 { edited?: boolean; version: 1; revision: number; at: string; project: string; loaded: StoredLog | null; flights: FlightLog[] }
-const bytes = (text: string) => new TextEncoder().encode(text).byteLength;
-function assert(ok: unknown): asserts ok { if (!ok) throw new Error('Invalid working session'); }
-function samples(value: unknown): void {
-  assert(Array.isArray(value) && value.length > 0);
-  for (const point of value) assert(point && Number.isFinite(point.timeS) && Number.isFinite(point.altitudeM) && (point.velocityMs === undefined || Number.isFinite(point.velocityMs)));
-}
-function validateExtras(record: RecordV1): void {
-  assert(Array.isArray(record.flights));
-  const ids = new Set<string>();
-  for (const flight of record.flights) {
-    assert(flight && typeof flight.id === 'string' && !ids.has(flight.id) && typeof flight.name === 'string' && ['csv', 'gpx'].includes(flight.source) && typeof flight.sourceText === 'string' && Number.isFinite(flight.apogeeM) && Number.isFinite(flight.apogeeS));
-    ids.add(flight.id); samples(flight.samples);
-  }
-  if (record.loaded !== null) {
-    const entry = record.loaded;
-    assert(entry && typeof entry.csvText === 'string' && (entry.sourceName === null || typeof entry.sourceName === 'string'));
-    assert(entry.unitOverrides && typeof entry.unitOverrides === 'object' && !Array.isArray(entry.unitOverrides) && Object.keys(entry.unitOverrides).every(key => ['time', 'altitude'].includes(key)));
-    const units = entry.unitOverrides as Record<string, unknown>;
-    assert((units.time === undefined || ['s', 'ms'].includes(String(units.time))) && (units.altitude === undefined || ['m', 'ft'].includes(String(units.altitude))));
-    assert(entry.log && typeof entry.log.hasVelocity === 'boolean'); samples(entry.log.samples);
-    assert(Array.isArray(entry.log.originalBytes) && entry.log.originalBytes.every(b => Number.isInteger(b) && b >= 0 && b <= 255));
-    const p = entry.log.provenance;
-    assert(p && (p.sourceFileName === null || typeof p.sourceFileName === 'string') && /^(unavailable|[0-9a-f]{64})$/.test(p.sha256Hex) && Number.isInteger(p.rowCount) && p.rowCount >= 0 && Number.isInteger(p.skippedLineCount) && p.skippedLineCount >= 0 && ['altos-csv', 'generic-csv'].includes(p.dialect) && typeof p.timeUnitAssumption === 'string' && typeof p.altitudeUnitAssumption === 'string');
-  }
-}
 function decode(text: string): { record: RecordV1; data: WorkingData } {
   assert(bytes(text) <= WORKING_SESSION_MAX_BYTES);
   const record = JSON.parse(text) as RecordV1;
@@ -80,16 +52,6 @@ function decode(text: string): { record: RecordV1; data: WorkingData } {
   return { record, data: { edited: record.edited === true, project, loaded: record.loaded, flights } };
 }
 export class StaleWorkingSessionError extends Error {}
-/** The backend's atomic update prevents a stale tab overwriting newer work. */
-function encode(data: WorkingData, revision: number, at = new Date().toISOString()): string {
-  assert(Number.isSafeInteger(revision));
-  // The internal copy is nested in JSON. Avoid indenting and escaping every telemetry row.
-  const next: RecordV1 = { edited: data.edited, version: 1, revision, at, project: writeProject(data.project, 0), loaded: data.loaded, flights: data.flights.map(({ link: _link, ...flight }) => flight) };
-  validateExtras(next);
-  const text = JSON.stringify(next);
-  if (bytes(text) > WORKING_SESSION_MAX_BYTES) throw new Error('Working session exceeds 32 MiB');
-  return text;
-}
 export function workingSessionSlot(backend: ProjectBackend) {
   let observed: string | null = null;
   let revision = 0;
@@ -102,9 +64,9 @@ export function workingSessionSlot(backend: ProjectBackend) {
       const decoded = decode(observed); revision = decoded.record.revision;
       return { ...decoded.data, at: decoded.record.at };
     },
-    async save(data: WorkingData) {
+    async save(data: WorkingData, background = false) {
       const base = observed;
-      const text = encode(data, revision + 1);
+      const text = background ? await encodeAutosave(data, revision + 1) : encode(data, revision + 1);
       await backend.update(current => {
         if (current !== base) throw new StaleWorkingSessionError('A newer tab has saved this working session');
         return text;
@@ -291,13 +253,13 @@ export async function startWorkingSession(backend?: ProjectBackend, delay = 500,
   let stale = false;
   let changingPreserved = false;
   let lastBackup: PreservedEntry | undefined;
-  const flush = () => {
+  const flush = (background = false) => {
     if (changingPreserved) return Promise.resolve(false);
     clearTimeout(timer);
     chain = chain.then(async () => {
       if (stopped || stale || holding) return false;
       const captured = generation;
-      try { await slot.save(captureWorkingSession()); }
+      try { await slot.save(captureWorkingSession(), background); }
       catch (error) {
         stale = error instanceof StaleWorkingSessionError;
         notice(stale ? 'stale' : 'write', stale
@@ -312,7 +274,7 @@ export async function startWorkingSession(backend?: ProjectBackend, delay = 500,
   };
   const scheduleFlush = () => {
     clearTimeout(timer);
-    if (!stopped && !holding) timer = setTimeout(() => { void flush(); }, delay);
+    if (!stopped && !holding) timer = setTimeout(() => { void flush(true); }, delay);
   };
   const schedule = () => { generation++; scheduleFlush(); };
   const resolved = (message: string | null, tone: 'info' | 'error' = 'info') => {
