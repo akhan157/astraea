@@ -279,6 +279,18 @@ async function immediateReload(browser, origin) {
   await expect(page.locator('[data-library-conflict]')).toHaveCount(0);
   const libraryName = page.getByLabel('Library project name');
   await expect(libraryName).toBeFocused();
+  const remove = page.locator('[data-project=library-delete]').first();
+  await remove.click();
+  const deletion = page.getByRole('group', { name: 'Confirm deletion' });
+  await expect(deletion).toBeVisible();
+  await page.locator('[data-project=library-save]').click();
+  await expect(deletion).toHaveCount(0);
+  await expect(page.locator('[data-library-conflict]')).toBeVisible();
+  await remove.click();
+  await expect(page.locator('[data-library-conflict]')).toHaveCount(0);
+  await expect(deletion.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(remove).toBeFocused();
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 844, height: 390 });
   await name.fill('Unsaved follow-up');

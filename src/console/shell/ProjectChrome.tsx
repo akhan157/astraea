@@ -273,24 +273,29 @@ export function ProjectMenu() {
   // so a slot another tab created meanwhile is reported instead of replaced.
   const [listState, setListState] = useState<'loading' | 'ok' | 'unreadable' | 'error'>('loading');
   const [persistence, setPersistence] = useState<LibraryPersistence | null>(null);
-  const [conflict, setConflict] = useState<{ name: string; existing: SavedProjectSummary } | null>(null);
   const [libraryBusy, setLibraryBusy] = useState(false);
-  // Replacing a design with unsaved edits asks first, inline, so the outcome
-  // still lands in this menu once it runs.
-  const [pendingReplace, setPendingReplace] = useState<{ kind: 'project' | 'file'; label: string; run: () => void } | null>(null);
+  // A new decision retires the previous one, even in a different section of the menu.
+  const [prompt, setPrompt] = useState<
+    | { type: 'open'; kind: 'project' | 'file'; label: string; run: () => void }
+    | { type: 'overwrite'; name: string; existing: SavedProjectSummary }
+    | { type: 'delete'; entry: SavedProjectSummary }
+    | { type: 'archive'; review: ArchiveReview }
+    | null
+  >(null);
+  const pendingReplace = prompt?.type === 'open' ? prompt : null;
+  const conflict = prompt?.type === 'overwrite' ? prompt : null;
   const openSource = useRef<HTMLElement | null>(null);
   const libraryName = useRef<HTMLInputElement>(null);
   const keepButton = useRef<HTMLButtonElement>(null);
   const askReplace = (label: string, run: () => void, kind: 'project' | 'file' = 'project'): void => {
-    setConflict(null);
+    setPrompt(null);
     if (!hasUnsavedEdits()) { run(); return; }
     openSource.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setPendingReplace({ kind, label, run });
+    setPrompt({ type: 'open', kind, label, run });
   };
 
   useEffect(() => {
-    setPendingReplace(null);
-    setConflict(null);
+    setPrompt(null);
     if (menuOpen) setSlotName(vehicleName);
   }, [menuOpen, vehicleName]);
 
@@ -323,12 +328,11 @@ export function ProjectMenu() {
   const runLibrarySave = async (name: string, expect: LibrarySaveExpectation): Promise<void> => {
     if (libraryBusy) return;
     setLibraryBusy(true);
-    setConflict(null);
+    setPrompt(null);
     try {
       const outcome = await saveProjectToLibrary(name, { expect });
       if (outcome.conflict) {
-        setPendingReplace(null);
-        setConflict({ name, existing: outcome.conflict });
+        setPrompt({ type: 'overwrite', name, existing: outcome.conflict });
       }
       const saved = outcome.saved;
       if (saved) {
@@ -343,11 +347,11 @@ export function ProjectMenu() {
   };
 
   const handleSaveToLibrary = async (): Promise<void> => {
-    setPendingReplace(null);
+    setPrompt(null);
     const shown = savedProjects.find(entry => librarySlotNameKey(entry.name) === librarySlotNameKey(slotName));
     if (shown) {
       setStatus(null);
-      setConflict({ name: slotName, existing: shown });
+      setPrompt({ type: 'overwrite', name: slotName, existing: shown });
       return;
     }
     await runLibrarySave(slotName, null);
@@ -403,9 +407,9 @@ export function ProjectMenu() {
             <div role="alertdialog" aria-label="Replace the current design?" className="mb-2 rounded-md p-2.5 text-[12px]" style={{ border: `1px solid color-mix(in srgb, ${C.warn} 40%, transparent)`, background: `color-mix(in srgb, ${C.warn} 8%, transparent)` }}>
               <p>Replace your design with {pendingReplace.label}? {replacementWarning[pendingReplace.kind]}</p>
               <div className="mt-2 flex gap-2">
-                <button type="button" className="rounded px-2.5 py-1 text-[12px] font-medium" style={{ background: C.accent, color: C.accentFg }} onClick={() => { const run = pendingReplace.run; setPendingReplace(null); run(); }}>Replace</button>
+                <button type="button" className="rounded px-2.5 py-1 text-[12px] font-medium" style={{ background: C.accent, color: C.accentFg }} onClick={() => { const run = pendingReplace.run; setPrompt(null); run(); }}>Replace</button>
                 <button type="button" className="rounded px-2.5 py-1 text-[12px]" style={{ border: `1px solid ${C.line}` }} ref={keepButton} onClick={() => {
-                  setPendingReplace(null);
+                  setPrompt(null);
                   if (openSource.current?.isConnected && openSource.current !== document.body) openSource.current.focus();
                   else libraryName.current?.focus();
                 }}>Keep my design</button>
@@ -494,7 +498,7 @@ export function ProjectMenu() {
                   >
                     Replace “{conflict.existing.name}”
                   </button>
-                  <button type="button" className="rounded px-2 py-0.5 text-[11.5px]" style={{ border: `1px solid ${C.line}` }} ref={keepButton} onClick={() => { setConflict(null); libraryName.current?.focus(); }}>
+                  <button type="button" className="rounded px-2 py-0.5 text-[11.5px]" style={{ border: `1px solid ${C.line}` }} ref={keepButton} onClick={() => { setPrompt(null); libraryName.current?.focus(); }}>
                     Keep it
                   </button>
                 </div>
@@ -513,7 +517,7 @@ export function ProjectMenu() {
                 aria-label="Library project name"
                 placeholder="Subscale, Rev A, Full-scale…"
                 value={slotName}
-                onChange={(e) => { setConflict(null); setSlotName(e.target.value); }}
+                onChange={(e) => { setPrompt(null); setSlotName(e.target.value); }}
                 className="min-w-0 flex-1 rounded px-2 py-1 text-[12px] outline-none"
                 style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.fg }}
               />
@@ -533,6 +537,11 @@ export function ProjectMenu() {
               </p>
             ) : (
               <ProjectList projects={savedProjects} busy={libraryBusy}
+                deletion={{
+                  pending: prompt?.type === 'delete' ? prompt.entry : null,
+                  setPending: entry => setPrompt(current => entry ? { type: 'delete', entry }
+                    : current?.type === 'delete' ? null : current),
+                }}
                 onOpen={entry => askReplace(`“${entry.name}” from the browser library`, () => void handleOpenFromLibrary(entry))}
                 onDelete={handleDeleteFromLibrary} />
             )}
@@ -549,7 +558,8 @@ export function ProjectMenu() {
             onClick={() => void saveProjectToFile()}
           />
           <div className="my-1 h-px" style={{ background: C.line }} />
-          <ArchiveActions onReview={() => setPendingReplace(null)} />
+          <ArchiveActions review={prompt?.type === 'archive' ? prompt.review : null}
+            setReview={review => setPrompt(review ? { type: 'archive', review } : null)} />
           <div className="my-1 h-px" style={{ background: C.line }} />
           <LabsToggle />
           <div className="my-1 h-px" style={{ background: C.line }} />
@@ -650,8 +660,12 @@ function LabsToggle() {
   );
 }
 
-function ArchiveActions({ onReview }: { onReview: () => void }) {
-  const [review, setReview] = useState<Awaited<ReturnType<typeof reviewProjectArchive>>>(null);
+type ArchiveReview = Awaited<ReturnType<typeof reviewProjectArchive>>;
+
+function ArchiveActions({ review, setReview }: {
+  review: ArchiveReview;
+  setReview: (review: ArchiveReview) => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<ProjectStatus | null>(null);
 
@@ -661,7 +675,7 @@ function ArchiveActions({ onReview }: { onReview: () => void }) {
     setMessage(null);
     try {
       if (action === 'review') {
-        onReview();
+        setReview(null);
         setReview(await reviewProjectArchive());
       } else if (action === 'download') {
         setMessage({ kind: 'info', message: await downloadProjectArchive() });

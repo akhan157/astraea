@@ -70,13 +70,19 @@ The explicit reopen in the first regression restored the browser slot revision a
 
 A second route saved a document under a library name different from its vehicle name. Saving another document with that vehicle name via the command palette silently replaced the first copy. The palette now refuses a duplicate. The Project menu asks before replacing an existing name and checks the displayed revision at commit. The confirmation can be cancelled.
 
-The revised five-reload sequence passed in Chromium, Firefox and WebKit. It now performs the next two single-slot saves directly from recovery. The same engines exercised the palette collision, cancellation and the actual Replace button after another tab recreated a slot at the same timestamp. The separate endurance repeat uses the isolated build of 092a45b and cannot verify these later changes.
+The revised five-reload sequence passed in Chromium, Firefox and WebKit. It now performs the next two single-slot saves directly from recovery. The same engines exercised the palette collision, cancellation and the actual Replace button after another tab recreated a slot at the same timestamp. The repeat on 092a45b ended with exit code 143 after about 49 minutes. All 17 completed cycles and both reloads and reopens passed. The sender of the termination signal is unknown. A fresh two-hour run started from zero on 958bcb3 using the same WebAssembly binary as the interrupted run. Its isolated build excludes subsequent menu changes. Count only an uninterrupted run with the final completion record.
 
 ### Interrupted confirmations and storage failures
 
 At 844 × 390, opening a library copy over an edit put the confirmation 482 pixels above the viewport. Escape dismissed the menu but reopening it restored the old prompt and focused Replace. A same-name save could show two prompts, and cancelling left focus on the page body. The menu now brings the keep action into view, clears old prompts and returns keyboard focus after cancellation. The regression exercises these actions after the save and reload sequence.
 
 Chromium, Firefox and WebKit passed the short-window keyboard route. In separate profiles, injecting a quota exception into the recovery write left the explicit copy readable. Failing the next explicit write left the latest name in the editor. Reopening the prior copy restored its saved name on all three engines. The injected failure exercises IndexedDB error handling without exhausting physical storage.
+
+### Switching between destructive actions
+
+On 958bcb3, start deleting a named copy and then save under the same name. Both Confirm delete and Replace remain available. The previous test counted alert dialogs. The delete confirmation is a labelled group, so the count could pass with two destructive choices on screen. The menu now keeps one pending decision across deletion, opening, overwriting and archive review. The regression checks the actual controls in both directions, including focus on Cancel and return to the delete button. This finding resets the exploratory clean-pass count.
+
+On the patched build, Chromium, Firefox and WebKit each passed five immediate reloads, cross-tab stale delete and overwrite checks, and switching from a same-name save to archive review to deletion. Cancelling left the editor name and library row intact. The archive test used the download fallback. The native file picker was outside this check. The full Chromium acceptance suite, TypeScript and 2,868 tests in 260 files passed.
 
 ## Combined retests
 
