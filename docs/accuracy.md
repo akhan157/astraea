@@ -118,6 +118,8 @@ retrospective selection, not a prospective pass rate for 1.0.
 
 ### Audited flight record (B15–B27)
 
+The reported means average the audited per-flight percentage errors rounded to two decimal places. Recomputing percentages from the underlying altitudes before rounding gives +2.52% for the upper endpoint of the selected mean, compared with +2.51% using the recorded percentages.
+
 <!-- evidence:table:start (generated from src/evidence/records/collegiate-b15-b27.v1.json; run pnpm evidence:sync, do not edit by hand) -->
 Source of truth: [`src/evidence/records/collegiate-b15-b27.v1.json`](../src/evidence/records/collegiate-b15-b27.v1.json) (record 1.0.1). Original frozen-scorer outputs are preserved untouched in the cohort score files.
 

@@ -363,6 +363,7 @@ export function Onboarding() {
           exit={{ opacity: 0, y: 8 }}
           transition={{ duration: 0.15 }}
           role="dialog"
+          data-guided-tour=""
           aria-label="Guided tour"
           onKeyDown={(e) => {
             if (e.key === 'Escape') {

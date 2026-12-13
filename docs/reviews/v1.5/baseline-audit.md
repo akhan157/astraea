@@ -19,3 +19,17 @@ The baseline is [785cacf](https://github.com/akhan157/astraea/commit/785cacfc222
 - Check assistive technology, contrast, motion preferences and keyboard use with supported desktop environments.
 - Exercise native dialogs, installation, update and rollback on signed packages for each target OS before making release claims.
 - For prospective accuracy claims, retain independently held records, eligibility decisions and frozen predictions before disclosure.
+
+## Independent review and follow-up
+
+Opus 5.5 reviewed the user workflows, desktop shell and release process by reading the source. Codex independently reviewed persistence, reports, evidence and collaboration using synthetic reproductions and fake IndexedDB. Both flagged unrelated private content in a single-flight ZIP. The two reviews identified six high-severity data and evidence problems plus the guided-tour shortcut regression. Treat these as release blockers until the integrated fixes pass.
+
+- **Sharing and saves.** Inspect ZIP contents for unrelated evidence, linked flights and notes. Reopen a project containing evidence, append another entry and verify a second save. Keep decoded text distinct from original-byte hashes. Verify native save paths against the dialog choice.
+- **History and approval.** Exercise conflicting tabs, oversized imports, erasure of recovery copies, staged edits at restore, and fallback storage becoming available again. Verify changed checkpoint content cannot inherit an approval and stale results cannot produce deltas. A content hash detects inconsistent data and cannot authenticate a reviewer.
+- **Navigation.** Guided Undo must work while the nonmodal coach is open. The Help dialog must still block shortcuts to the underlying workspace. The updated first-visit journey passed in Chromium, Firefox and WebKit.
+- **Report reproducibility.** Use the recorded ensemble inputs for seed, sampler and active settings. Show the complete recorded engine digest and identify unavailable metadata. The [audited flight table](../../accuracy.md#audited-flight-record-b15b27) explains the rounding convention for the published mean.
+- **Desktop updates.** Check older automatic publications separately from intentional rollback, signed versions, failures and unsaved work at restart.
+
+### Autosave cost
+
+In a local Node 22 / jsdom experiment, saving the synthetic four-case large project to an in-memory working-session slot took 173–272 ms across five warm samples. Adding a 2 MB synthetic byte array and corresponding text yielded 222–242 ms. These measurements include capture, validation and JSON encoding. They exclude IndexedDB and do not establish browser frame timings. File-status changes and staged drafts now leave the debounce timer alone. A committed change still requires full serialization.
