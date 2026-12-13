@@ -72,6 +72,12 @@ A second route saved a document under a library name different from its vehicle 
 
 The revised five-reload sequence passed in Chromium, Firefox and WebKit. It now performs the next two single-slot saves directly from recovery. The same engines exercised the palette collision, cancellation and the actual Replace button after another tab recreated a slot at the same timestamp. The separate endurance repeat uses the isolated build of 092a45b and cannot verify these later changes.
 
+### Interrupted confirmations and storage failures
+
+At 844 × 390, opening a library copy over an edit put the confirmation 482 pixels above the viewport. Escape dismissed the menu but reopening it restored the old prompt and focused Replace. A same-name save could show two prompts, and cancelling left focus on the page body. The menu now brings the keep action into view, clears old prompts and returns keyboard focus after cancellation. The regression exercises these actions after the save and reload sequence.
+
+Chromium, Firefox and WebKit passed the short-window keyboard route. In separate profiles, injecting a quota exception into the recovery write left the explicit copy readable. Failing the next explicit write left the latest name in the editor. Reopening the prior copy restored its saved name on all three engines. The injected failure exercises IndexedDB error handling without exhausting physical storage.
+
 ## Combined retests
 
 The local full suite passed 2,856 tests across 259 files before the last chooser change. The chooser and project I/O suites then passed 72 focused tests including the new retry case. TypeScript, the production build and the landing asset budget passed. Browser acceptance passed on Chromium, Firefox and WebKit during integration. A subsequent check on each engine combined an invalid import, successful retry, library save, pending deletion from another tab, deletion and recreation in the original tab, and stale delete and overwrite attempts. A fresh reader still saw the saved entry. The Linux desktop smoke pass on the rebuilt app reported no page errors.

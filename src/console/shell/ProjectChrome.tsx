@@ -278,16 +278,30 @@ export function ProjectMenu() {
   // Replacing a design with unsaved edits asks first, inline, so the outcome
   // still lands in this menu once it runs.
   const [pendingReplace, setPendingReplace] = useState<{ kind: 'project' | 'file'; label: string; run: () => void } | null>(null);
+  const openSource = useRef<HTMLElement | null>(null);
+  const libraryName = useRef<HTMLInputElement>(null);
+  const keepButton = useRef<HTMLButtonElement>(null);
   const askReplace = (label: string, run: () => void, kind: 'project' | 'file' = 'project'): void => {
+    setConflict(null);
     if (!hasUnsavedEdits()) { run(); return; }
+    openSource.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setPendingReplace({ kind, label, run });
   };
 
   useEffect(() => {
-    if (!menuOpen) return;
+    setPendingReplace(null);
     setConflict(null);
-    setSlotName(vehicleName);
+    if (menuOpen) setSlotName(vehicleName);
   }, [menuOpen, vehicleName]);
+
+  // The prompt can appear above a scrolled library list. Put the safe action
+  // and its explanation in view, including when the user switches prompts.
+  useEffect(() => {
+    if (!menuOpen || (!pendingReplace && !conflict)) return;
+    const keep = keepButton.current;
+    keep?.focus();
+    keep?.closest('[role="alertdialog"]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [menuOpen, pendingReplace, conflict]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -312,7 +326,10 @@ export function ProjectMenu() {
     setConflict(null);
     try {
       const outcome = await saveProjectToLibrary(name, { expect });
-      if (outcome.conflict) setConflict({ name, existing: outcome.conflict });
+      if (outcome.conflict) {
+        setPendingReplace(null);
+        setConflict({ name, existing: outcome.conflict });
+      }
       const saved = outcome.saved;
       if (saved) {
         setPersistence(saved.persistence);
@@ -326,6 +343,7 @@ export function ProjectMenu() {
   };
 
   const handleSaveToLibrary = async (): Promise<void> => {
+    setPendingReplace(null);
     const shown = savedProjects.find(entry => librarySlotNameKey(entry.name) === librarySlotNameKey(slotName));
     if (shown) {
       setStatus(null);
@@ -386,7 +404,11 @@ export function ProjectMenu() {
               <p>Replace your design with {pendingReplace.label}? {replacementWarning[pendingReplace.kind]}</p>
               <div className="mt-2 flex gap-2">
                 <button type="button" className="rounded px-2.5 py-1 text-[12px] font-medium" style={{ background: C.accent, color: C.accentFg }} onClick={() => { const run = pendingReplace.run; setPendingReplace(null); run(); }}>Replace</button>
-                <button type="button" className="rounded px-2.5 py-1 text-[12px]" style={{ border: `1px solid ${C.line}` }} onClick={() => setPendingReplace(null)}>Keep my design</button>
+                <button type="button" className="rounded px-2.5 py-1 text-[12px]" style={{ border: `1px solid ${C.line}` }} ref={keepButton} onClick={() => {
+                  setPendingReplace(null);
+                  if (openSource.current?.isConnected && openSource.current !== document.body) openSource.current.focus();
+                  else libraryName.current?.focus();
+                }}>Keep my design</button>
               </div>
             </div>
           )}
@@ -472,7 +494,7 @@ export function ProjectMenu() {
                   >
                     Replace “{conflict.existing.name}”
                   </button>
-                  <button type="button" className="rounded px-2 py-0.5 text-[11.5px]" style={{ border: `1px solid ${C.line}` }} onClick={() => setConflict(null)}>
+                  <button type="button" className="rounded px-2 py-0.5 text-[11.5px]" style={{ border: `1px solid ${C.line}` }} ref={keepButton} onClick={() => { setConflict(null); libraryName.current?.focus(); }}>
                     Keep it
                   </button>
                 </div>
@@ -487,6 +509,7 @@ export function ProjectMenu() {
             >
               <input
                 type="text"
+                ref={libraryName}
                 aria-label="Library project name"
                 placeholder="Subscale, Rev A, Full-scale…"
                 value={slotName}

@@ -276,6 +276,28 @@ async function immediateReload(browser, origin) {
   await expect(page.locator('[data-library-conflict]')).toBeVisible();
   await page.getByRole('button', { name: 'Keep it', exact: true }).click();
   await expect(page.locator('[data-library-conflict]')).toHaveCount(0);
+  const libraryName = page.getByLabel('Library project name');
+  await expect(libraryName).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 844, height: 390 });
+  await name.fill('Unsaved follow-up');
+  await name.press('Tab');
+  const project = page.getByRole('button', { name: 'Project menu' });
+  await project.click();
+  const row = page.locator('[data-project=library-open]').first();
+  await row.focus();
+  await page.keyboard.press('Enter');
+  const prompt = page.getByRole('alertdialog');
+  await expect(prompt).toBeInViewport({ ratio: 0.95 });
+  await expect(page.getByRole('button', { name: 'Keep my design' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(row).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(prompt).toBeVisible();
+  await page.keyboard.press('Escape');
+  await project.click();
+  await expect(prompt).toHaveCount(0);
+  await expect(name).toHaveValue('Unsaved follow-up');
   console.log('Five immediate reloads recovered the confirmed browser saves');
   await page.close();
 }
