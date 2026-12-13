@@ -52,7 +52,7 @@ Eight of the nine successful predictions used an earlier engine. **Only B27 was 
 
 ## Priorities after 1.0
 
-**Shipped** features appear in the release history. **Next** marks the first priorities. **Planned** items have a defined outcome and follow those priorities. **Research** items still need evidence that the approach works. These labels describe intent without assigning release dates.
+**Shipped** features appear in the release history. **Merged** means the code is on the main branch and may be newer than the downloadable release. **Next** marks the first priorities. **Planned** items have a defined outcome and follow those priorities. **Research** items still need evidence that the approach works. These labels describe intent without assigning release dates.
 
 ### 1.1 · Learning and workspace navigation
 
@@ -103,7 +103,7 @@ The [workstation guide](workstation-guide.md) covers first use, keyboard navigat
 
 ### Project file compatibility
 
-Astraea 1.5 reads earlier projects. Team projects use wire format 1.15.0. Without a team, projects use 1.14.0 when they include experiment notes and 1.13.0 otherwise. Older readers refuse unfamiliar formats. A regular project file carries review messages but leaves the checkpoints behind. Use a complete archive to preserve the links.
+The 1.5 development milestone reads earlier projects. Team projects use wire format 1.15.0. Without a team, projects use 1.14.0 when they include experiment notes and 1.13.0 otherwise. Older readers refuse unfamiliar formats. A regular project file carries review messages but leaves the checkpoints behind. Use a complete archive to preserve the links.
 
 Experiment notes belong to the project. Restoring a checkpoint leaves them in place. New checkpoints store their own checkpoint descriptions and omit experiment notes. Previously exported files and older snapshots may still contain private notes.
 
