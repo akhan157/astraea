@@ -1,18 +1,14 @@
-<p align="center">
-  <img src="docs/screenshots/aero-inputs.webp" alt="Astraea Aero workspace showing the 3D rocket, built-up aero inputs, and fin airfoil controls">
-</p>
-
 <h1 align="center">Astraea</h1>
 
 <p align="center">
   <strong>An open-source rocket engineering workstation.</strong><br>
-  Design the airframe, fly it in 6-DOF, measure the dispersion, and compare the
-  prediction with a real flight — in one browser or desktop app.
+  Compare designs, review flight data and keep the evidence behind each decision in one project.
 </p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-  <a href="CHANGELOG.md"><img alt="Release: v1.0.0" src="https://img.shields.io/badge/status-v1.0.0-brightgreen"></a>
+  <a href="CHANGELOG.md"><img alt="Stable release" src="https://img.shields.io/badge/status-v1.0.0-brightgreen"></a>
+  <a href="docs/reviews/v1.5/product-qa-campaign.md"><img alt="1.5 development milestone, QA in progress" src="https://img.shields.io/badge/1.5-QA%20in%20progress-287e99"></a>
   <img alt="Engine: Rust + WebAssembly" src="https://img.shields.io/badge/engine-Rust%20%2B%20WebAssembly-5c4ee5">
   <img alt="UI: React + TypeScript" src="https://img.shields.io/badge/UI-React%20%2B%20TypeScript-3178c6">
 </p>
@@ -23,50 +19,31 @@
   <a href="https://github.com/akhan157/astraea/releases/tag/v1.0.0">Desktop downloads</a>
 </p>
 
-Astraea is a high-power rocketry workstation with one computational engine for
-the browser and the desktop. It covers the whole loop: parametric airframe
-design, mass and stability, motor selection, 6-DOF flight, recovery, Monte Carlo
-dispersion, and evidence from real flight logs.
+[First five minutes](docs/workstation-guide.md) · [Roadmap](docs/roadmap.md) · [Flight evidence and limits](docs/accuracy.md) · [Changelog](CHANGELOG.md)
 
-<!-- evidence:claim:start (generated from src/evidence/records/collegiate-b15-b27.v1.json; run pnpm evidence:sync, do not edit by hand) -->
-> **Astraea 1.0.** Default model: apogee error averaged 5.6% across 20 published
-> rockets (18 of 20 within 10%) with site temperature set and the nozzle exit
-> set where the design has one, 5.9% (16 of 20) with them blank (development
-> data). Blind cohorts B15–B27 (13 vehicles, subset chosen after post-unseal
-> audits): 9 selected composite-motor collegiate/HPR vehicles were within ±10%
-> on audited readings (mean error +2.41% to +2.51% depending on the B20 and B22
-> reading; 9 of 9 inside the 90% interval), including 6 of 6 at Mach 0.93–1.79
-> within ±7.6%. Counting the B25 DM3 miss (+27.7% blind, +19.0% after the 1.0
-> fix), 9 of 10 were within ±10%. B17 and B21 have disputed comparability and
-> B26 (low-power, −17.3%) is out of scope. The original frozen scorers failed
-> B15–B22 and B23–B26 and passed B27; predictions used three engine builds, none
-> the 1.0.0 release binary. Not a prospective pass rate. Shapes it cannot model
-> use legacy drag, which lacks a clean blind comparison on those shapes.
-> Engineering design tool — not flight approval. See the [accuracy
-> record](docs/accuracy.md) for tested cases and known limits before using any
-> number operationally.
-<!-- evidence:claim:end -->
+![Astraea Design workspace with the project tree, 3D view, stability card and mass budget](docs/screenshots/design.webp)
 
-## Roadmap
+## What’s on main
 
-[![Astraea roadmap through stable 1.0, followed by design iteration, accuracy and validation, advanced flight simulation, and calibration and intelligence.](docs/roadmap.svg)](docs/roadmap.md)
+**The [v1.0.0 release](https://github.com/akhan157/astraea/releases/tag/v1.0.0) is the latest desktop download.** The screenshots here show the development build on `main`. The 1.5 milestone is in [product QA](docs/reviews/v1.5/product-qa-campaign.md). Experimental 2.0 research remains separate.
 
-[Explore the roadmap](docs/roadmap.md) · [Release history](CHANGELOG.md) · [Flight evidence](docs/accuracy.md)
+| Milestone | What you can try on `main` |
+| --- | --- |
+| **1.1 · Getting started** | Follow a guided example in Essentials. Switch to Engineering or Research without losing the project or its history. |
+| **1.2 · Project history** | Save a checkpoint, branch a variant and compare revisions. Move the project and its history together in a complete archive. |
+| **1.3 · Evidence** | Look up [recorded flight comparisons](docs/flight-validation/coverage.md) by measurement and engine build. See where observations are missing or disputed. |
+| **1.4 · Team review** | Request changes on a specific checkpoint, resolve comments and export a printable handoff. Teams exchange files manually. |
+| **1.5 · Reliability and access** | Navigate by keyboard, recover interrupted work and keep the mass budget and stability card visible during edits. |
 
-## Screenshots
+**Opening a project on another device?** Use compatible builds. Older versions can refuse files containing newer notes or team records. The [save format guide](docs/workstation-guide.md#choose-a-save-format) explains what travels with each copy. Complete archives can contain names, discussion, raw logs and location data.
+
+## Inside the workstation
 
 | Design | Aero |
 |---|---|
-| ![Airframe design with live stability and mass budget](docs/screenshots/design.webp) | ![Built-up aero inputs and fin airfoil controls](docs/screenshots/aero-inputs.webp) |
+| ![Design inspector during a slider drag with the mass budget visible](docs/screenshots/live-sizing.webp) | ![Aero workspace with the component inspector and aerodynamic inputs](docs/screenshots/aero-inputs.webp) |
 | **Flight** | **Verify** |
-| ![6-DOF flight timeline with altitude, airspeed, Mach and angle of attack](docs/screenshots/flight.webp) | ![Verification gates including the Tripoli Level 1 landing limit](docs/screenshots/verify.webp) |
-
-**Live sizing.** Drag a dimension slider and the preview follows while you move:
-mass, balance, stability, and the built-up aero coefficients update before the
-edit is committed. The 3D view keeps the last solved shape on screen while the
-next result lands, so the rocket does not disappear mid-drag.
-
-![Dragging the fin-span slider while the 3D view and numbers update](docs/screenshots/live-sizing.webp)
+| ![Flight playback and timeline](docs/screenshots/flight.webp) | ![Verification scorecard with check results and a caution](docs/screenshots/verify.webp) |
 
 ## What it does
 
@@ -107,7 +84,7 @@ its threshold, status, and reason in the exported trace.
 
 New to Astraea? The [workstation guide](docs/workstation-guide.md) covers your first session, backups, team review, keyboard navigation and recovery.
 
-**Browser app**
+**Build the browser app locally**
 
 ```sh
 git clone https://github.com/akhan157/astraea.git
@@ -172,15 +149,35 @@ React + TypeScript console (src/console)
 - `src/aero`, `src/sim`, `src/dynamics` — TypeScript oracles used by tests; the
   app never routes a prediction through them.
 
-The browser app and desktop app use the same Rust engine and the same project
-format. A `.astraea.json` project opens in either one.
+Browser and desktop builds of the same version share the Rust engine and the `.astraea.json` format. See [project file compatibility](docs/roadmap.md#project-file-compatibility) before moving files between versions.
 
-## Project status
+## Roadmap
 
-- **1.0.0 stable.** The web app is live at
-  [astraea-5e2.pages.dev](https://astraea-5e2.pages.dev/); desktop installers
-  for Windows, macOS, and Linux are on the
-  [v1.0.0 release](https://github.com/akhan157/astraea/releases/tag/v1.0.0). Engineering design tool — not flight approval.
+[![Stable 1.0, 1.5 in product QA and planned work in design iteration, evidence and simulation](docs/roadmap.svg)](docs/roadmap.md)
+
+The [full roadmap](docs/roadmap.md) distinguishes published releases, work merged into `main` and research. The [QA campaign](docs/reviews/v1.5/product-qa-campaign.md) records reproduced defects, retests and remaining coverage gaps.
+
+## Evidence and release status
+
+<!-- evidence:claim:start (generated from src/evidence/records/collegiate-b15-b27.v1.json; run pnpm evidence:sync, do not edit by hand) -->
+> **Astraea 1.0.** Default model: apogee error averaged 5.6% across 20 published
+> rockets (18 of 20 within 10%) with site temperature set and the nozzle exit
+> set where the design has one, 5.9% (16 of 20) with them blank (development
+> data). Blind cohorts B15–B27 (13 vehicles, subset chosen after post-unseal
+> audits): 9 selected composite-motor collegiate/HPR vehicles were within ±10%
+> on audited readings (mean error +2.41% to +2.51% depending on the B20 and B22
+> reading; 9 of 9 inside the 90% interval), including 6 of 6 at Mach 0.93–1.79
+> within ±7.6%. Counting the B25 DM3 miss (+27.7% blind, +19.0% after the 1.0
+> fix), 9 of 10 were within ±10%. B17 and B21 have disputed comparability and
+> B26 (low-power, −17.3%) is out of scope. The original frozen scorers failed
+> B15–B22 and B23–B26 and passed B27; predictions used three engine builds, none
+> the 1.0.0 release binary. Not a prospective pass rate. Shapes it cannot model
+> use legacy drag, which lacks a clean blind comparison on those shapes.
+> Engineering design tool — not flight approval. See the [accuracy
+> record](docs/accuracy.md) for tested cases and known limits before using any
+> number operationally.
+<!-- evidence:claim:end -->
+
 - **Desktop platforms.** Windows (MSI/NSIS), macOS (Apple Silicon and Intel `.dmg`),
   and Linux (AppImage, `.deb`, `.rpm`) ship with signed in-app updates via Tauri;
   the browser app runs the identical Rust/WASM engine with zero installation.
@@ -208,9 +205,6 @@ format. A `.astraea.json` project opens in either one.
   your own year's handbook.
 - **No vendor software, binaries, or sample flight data are shipped.** Development
   flight diagnostics stay outside the repository and are opt-in.
-
-The [public roadmap](docs/roadmap.md) tracks milestones. Detailed acceptance
-records live under `docs/internal/`.
 
 ## Contributing
 

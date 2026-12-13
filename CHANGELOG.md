@@ -2,7 +2,25 @@
 
 User-facing changes. Detailed internal engineering notes live in `docs/internal/`.
 
-## Unreleased (1.0.1)
+## Unreleased
+
+These changes are on `main`. The [desktop downloads](https://github.com/akhan157/astraea/releases) still correspond to the latest published release.
+
+### Added
+
+- Guided examples, practice lessons, a searchable help center and three levels of workspace detail.
+- A project dashboard, named variants, experiment notes, revision comparisons and complete archives for transferring history.
+- A flight evidence inventory with coverage by measurement and engine build.
+- Team review tied to individual checkpoints, with change requests, replies and printable handoffs.
+- Keyboard navigation, recovery after a rendering error and a separate diagnostics download. See the [workstation guide](docs/workstation-guide.md).
+
+### Reliability and privacy
+
+- The mass budget and stability card stay visible during sizing edits. Shorter windows can scroll to the Aero dock.
+- Large sessions can encode recovery snapshots in a background worker. Browser saves wait for recovery and explain how to reopen the explicit copy if recovery fails.
+- Library actions check for stale confirmations. Recovery preserves outgoing work during interrupted restores.
+- Changing a project or log clears flight-sharing consent. Share bundles omit unrelated evidence and team discussions. Review the selected log for private details before sharing.
+- Desktop release checks verify installer signatures and updater routes. The [desktop checklist](docs/desktop-release-checks.md) lists platform testing and signing gaps.
 
 ### Fixed
 

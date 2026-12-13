@@ -9,8 +9,7 @@
 // follows the inspector whether it is open or collapsed, and the Monte Carlo
 // image crops from the dock separator down. Without a mode the landing-page set
 // goes to public/landing/; --readme writes the five README images to
-// docs/screenshots/. Every capture is checked by numbers (PNG dimensions, WebP
-// bytes), so nobody has to look at the files to know they are right.
+// docs/screenshots/. Check the composition visually after the size and UI assertions.
 import { mkdir, readFile, stat } from 'node:fs/promises';
 import { unlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -234,7 +233,7 @@ try {
 
     // design: the Design workspace, live stability and the mass budget dock.
     await expectStage('Design');
-    await capture('design', stageClip, async (clip) => {
+    await capture('design', null, async (clip) => {
       const view = await solvedViewport({ markers: true });
       await seen(page.getByRole('region', { name: 'Live stability and flight preview' }), 'live stability strip', clip);
       const massTab = page.getByRole('tab', { name: /^Mass budget/ });
@@ -283,6 +282,7 @@ try {
     await fin.click();
     await seen(page.getByLabel('Airfoil section'), 'fin airfoil controls');
     await tab('Aerodynamic inputs').click();
+    await raiseDock(370);
     await capture('aero-inputs', stageAndInspectorClip, async (clip) => {
       await expectStage('Aero');
       await seen(page.getByRole('region', { name: 'Vehicle aero inputs' }), 'vehicle aero inputs', clip);

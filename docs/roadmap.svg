@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1020" height="758" viewBox="0 0 1020 758" role="img" aria-labelledby="title desc">
-  <title id="title">Astraea roadmap · Stable 1.0</title>
-  <desc id="desc">Astraea roadmap through stable 1.0, followed by design iteration, accuracy and validation, advanced flight simulation, and calibration and intelligence.</desc>
+  <title id="title">Astraea roadmap · Stable 1.0 and development through 1.5</title>
+  <desc id="desc">Astraea roadmap through stable 1.0, with 1.5 in product QA, followed by design iteration, accuracy and validation, advanced flight simulation, and calibration and intelligence.</desc>
   <defs>
     <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse">
       <circle cx="10" cy="10" r="1" fill="#262b32"/>
@@ -24,6 +24,8 @@
   <rect x="2" y="2" width="1016" height="234" rx="17" fill="url(#dots)"/>
   <path d="M45 26 57 57 45 50 33 57Z" fill="#6cc6de"/>
   <text x="72" y="52" font-size="29" font-weight="600" letter-spacing="-.8">Astraea roadmap</text>
+  <rect x="548" y="23" width="238" height="36" rx="18" fill="#10252d" stroke="#235361"/>
+  <text x="667" y="46" text-anchor="middle" class="label blue">1.5 · IN PRODUCT QA</text>
   <rect x="802" y="23" width="184" height="36" rx="18" fill="#10251f" stroke="#235641"/>
   <circle cx="822" cy="41" r="4.5" fill="#4cc98f"/>
   <text x="836" y="46" class="label green">1.0 · SHIPPED</text>
