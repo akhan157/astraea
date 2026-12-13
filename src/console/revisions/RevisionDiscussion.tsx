@@ -1,6 +1,6 @@
 import { reviewStatus } from './reviewStatus';
 import { useRef, useState } from 'react';
-import { makeRevisionId, type RevisionSnapshot } from '../../application/revisions';
+import { hasVerifiedContent, makeRevisionId, type RevisionSnapshot } from '../../application/revisions';
 import { formatLocalTimestamp } from '../../formats/localTime';
 import { Button } from '../kit/Fields';
 import { C } from '../kit/theme';
@@ -35,7 +35,8 @@ export function RevisionDiscussion({ reviews, revisions, author, onAdd }: Props)
   const [selected, setSelected] = useState('');
   const byId = new Map(revisions.map(r => [r.id, r]));
   const revision = byId.get(selected) ?? revisions.at(-1);
-  const detached = reviews.filter(r => byId.get(r.revisionId)?.contentHash !== r.contentHash);
+  const verified = new Set(revisions.filter(hasVerifiedContent).map(r => r.id));
+  const detached = reviews.filter(r => !verified.has(r.revisionId) || byId.get(r.revisionId)?.contentHash !== r.contentHash);
 
   return (
     <section aria-label="Checkpoint discussion" className="space-y-2 rounded-md p-2.5 text-[11.5px] [overflow-wrap:anywhere]"
@@ -48,9 +49,9 @@ export function RevisionDiscussion({ reviews, revisions, author, onAdd }: Props)
             {revisions.map(r => <option key={r.id} value={r.id}>{r.label} · {formatLocalTimestamp(r.createdAt)}</option>)}
           </select>
         </label>
-        <Thread key={JSON.stringify([revision.id, revision.contentHash])} revision={revision}
+        {verified.has(revision.id) ? <Thread key={JSON.stringify([revision.id, revision.contentHash])} revision={revision}
           reviews={reviews.filter(r => r.revisionId === revision.id && r.contentHash === revision.contentHash)}
-          author={author.trim()} onAdd={onAdd} />
+          author={author.trim()} onAdd={onAdd} /> : <p>Checkpoint content could not be verified.</p>}
       </> : <p>Save a checkpoint to start a discussion.</p>}
       {detached.length > 0 && (
         <details>

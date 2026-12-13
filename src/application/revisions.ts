@@ -28,6 +28,7 @@ import {
   type VerdictStatus,
 } from './verificationVerdict';
 import {
+  PROJECT_SCHEMA_VERSION,
   readProject,
   writeProject,
   type MotorRecord,
@@ -476,8 +477,8 @@ export function captureMetricsAndEvidence(
     ? describeDragCalibration(project.dragCalibration)
     : null;
 
-  const freshness: RunFreshnessState = liveRun?.freshness ?? 'none';
-  const canAttachLiveRun = freshness === 'current' && liveRun?.run != null;
+  const canAttachLiveRun = liveRun?.freshness === 'current' && liveRun.run != null && !!liveRun.inputKey?.trim();
+  const freshness = liveRun?.freshness === 'current' && !canAttachLiveRun ? 'none' : liveRun?.freshness ?? 'none';
   const currentRun = canAttachLiveRun ? (liveRun.run ?? undefined) : undefined;
   const runSummary = currentRun?.summary;
   const liftoffStability = liveRun?.liftoffStability ?? null;
@@ -586,7 +587,7 @@ export function createRevisionSnapshot(params: {
     kind: params.kind ?? 'checkpoint',
     createdAt: params.createdAt ?? new Date().toISOString(),
     projectJson,
-    contentHash: projectContentHash(params.project),
+    contentHash: projectContentHash(readProject(projectJson)),
     vehicleName: params.project.vehicle.name || 'Untitled rocket',
     metrics,
     evidence,
@@ -631,8 +632,19 @@ export function createBranchedRevisionSnapshot(params: {
 }
 
 /** Fail-closed parse of a saved snapshot's canonical `ProjectEnvelope`. */
-export function parseSnapshotEnvelope(snapshot: Pick<RevisionSnapshot, 'projectJson'>): ProjectEnvelope {
-  return readProject(snapshot.projectJson);
+export function parseSnapshotEnvelope(snapshot: Pick<RevisionSnapshot, 'projectJson' | 'contentHash'>): ProjectEnvelope {
+  const project = readProject(snapshot.projectJson);
+  if (projectContentHash(project) !== snapshot.contentHash) throw new Error('Revision content hash mismatch.');
+  return project;
+}
+
+export function hasVerifiedContent(snapshot: RevisionSnapshot): boolean {
+  try {
+    parseSnapshotEnvelope(snapshot);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Build a virtual (unsaved) snapshot view of the live project for comparison. */
@@ -791,6 +803,30 @@ function compareVerification(
   };
 }
 
+export function hasCurrentFlight(metrics: SnapshotMetrics, evidence: SnapshotEvidence): boolean {
+  return metrics.resultsFresh === true && evidence.runFreshness === 'current'
+    && typeof evidence.linkedRunKey === 'string' && evidence.linkedRunKey.trim().length > 0;
+}
+
+// Older snapshots can lack a run key. Keep design-only measurements available.
+function qualifyFlight<T extends Pick<ComparisonSubject, 'metrics' | 'evidence' | 'verification'>>(subject: T): T {
+  const { metrics, evidence } = subject;
+  if (hasCurrentFlight(metrics, evidence)) return subject;
+  return {
+    ...subject,
+    metrics: {
+      ...metrics, resultsFresh: false, apogeeM: null, maxMach: null, railExitSpeedMps: null,
+      landingSpeedMps: null, landingNominal: null, descentTimeS: null, driftM: null,
+      maxSectionEnergyJ: null, validity: null,
+    },
+    evidence: {
+      ...evidence, linkedRunKey: null,
+      runFreshness: evidence.runFreshness === 'current' ? 'none' : evidence.runFreshness,
+    },
+    ...(metrics.resultsFresh || evidence.runFreshness === 'current' ? { verification: undefined } : {}),
+  };
+}
+
 /**
  * Side-by-side comparison of two snapshots (or a snapshot and the current live
  * design): granular input diffs, recorded metric deltas, qualified verification
@@ -801,6 +837,8 @@ export function compareSubjects(
   baseline: ComparisonSubject,
   variant: ComparisonSubject,
 ): SnapshotComparison {
+  baseline = qualifyFlight(baseline);
+  variant = qualifyFlight(variant);
   const baselineDesign = designFromEnvelope(baseline.envelope);
   const variantDesign = designFromEnvelope(variant.envelope);
   const inputChanges = diffDesigns(baselineDesign, variantDesign);
@@ -903,7 +941,9 @@ export function createInitialLedger(projectKey: string, now = new Date().toISOSt
   };
 }
 
-function parseSnapshotVerification(value: unknown, revisionId: string): SnapshotVerification | undefined {
+function parseSnapshotVerification(
+  value: unknown, revisionId: string, hasRun: boolean, runFreshness: RunFreshnessState,
+): SnapshotVerification | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== 'object' || Array.isArray(value)) {
     throw new Error(`Revision '${revisionId}' has malformed verification metadata.`);
@@ -969,6 +1009,13 @@ function parseSnapshotVerification(value: unknown, revisionId: string): Snapshot
     };
   });
 
+  const expected = countVerdict(checks);
+  const verdict = overallVerdict(expected, { hasRun, outdated: runFreshness === 'stale' });
+  if (stableStringify(expected) !== stableStringify(counts)
+    || (v.evaluated ? v.verdictKind !== verdict.kind : checks.length !== 0 || v.verdictKind !== 'empty')) {
+    throw new Error(`Revision '${revisionId}' has inconsistent verification results.`);
+  }
+
   return {
     rulesetId: v.rulesetId as RulesetId,
     rulesetLabel: v.rulesetLabel,
@@ -976,7 +1023,7 @@ function parseSnapshotVerification(value: unknown, revisionId: string): Snapshot
     ...(typeof v.customRulesHash === 'string' ? { customRulesHash: v.customRulesHash } : {}),
     evaluated: v.evaluated,
     verdictKind: v.verdictKind as VerdictKind,
-    verdictTitle: v.verdictTitle,
+    verdictTitle: v.evaluated ? verdict.title : 'Checks not evaluated',
     counts,
     checks,
   };
@@ -1053,10 +1100,19 @@ export function parseRevisionLedger(value: unknown): ProjectRevisionLedger {
     if (typeof r.projectJson !== 'string' || r.projectJson.length === 0) {
       throw new Error(`Revision '${r.id}' is missing projectJson.`);
     }
-    // Fail-closed: validate that the stored project JSON is still parseable.
-    readProject(r.projectJson);
+    const project = readProject(r.projectJson);
     if (typeof r.label !== 'string' || typeof r.createdAt !== 'string' || typeof r.contentHash !== 'string') {
       throw new Error(`Revision '${r.id}' is missing required metadata.`);
+    }
+    const contentHash = projectContentHash(project);
+    // A migration can supply defaults absent when the checkpoint was saved.
+    // Only rebind if the original inputs verify. Old approvals stay detached.
+    if (contentHash !== r.contentHash) {
+      const original = JSON.parse(r.projectJson);
+      if (typeof original.schemaVersion !== 'string' || original.schemaVersion === PROJECT_SCHEMA_VERSION
+        || projectContentHash(original) !== r.contentHash) {
+        throw new Error(`Revision '${r.id}' content hash mismatch.`);
+      }
     }
     const kind: SnapshotKind =
       r.kind === 'variant-branch' || r.kind === 'auto-backup' ? r.kind : 'checkpoint';
@@ -1072,21 +1128,9 @@ export function parseRevisionLedger(value: unknown): ProjectRevisionLedger {
         ? rawEvidence.runFreshness
         : 'none';
 
-    const verification = parseSnapshotVerification(r.verification, r.id);
-    if (verification) {
-      const { checks, counts, evaluated, verdictKind } = verification;
-      const expected = countVerdict(checks);
-      const verdict = overallVerdict(expected, {
-        hasRun: rawMetrics.resultsFresh === true,
-        outdated: runFreshness === 'stale',
-      });
-      if (stableStringify(expected) !== stableStringify(counts)
-        || (evaluated ? verdictKind !== verdict.kind : checks.length !== 0 || verdictKind !== 'empty')) {
-        throw new Error(`Revision '${r.id}' has inconsistent verification results.`);
-      }
-    }
+    const verification = parseSnapshotVerification(r.verification, r.id, rawMetrics.resultsFresh === true, runFreshness);
 
-    return {
+    const snapshot: RevisionSnapshot = {
       id: r.id,
       projectKey: typeof r.projectKey === 'string' ? r.projectKey : raw.projectKey as string,
       variantId: r.variantId,
@@ -1096,7 +1140,7 @@ export function parseRevisionLedger(value: unknown): ProjectRevisionLedger {
       kind,
       createdAt: r.createdAt,
       projectJson: r.projectJson,
-      contentHash: r.contentHash,
+      contentHash,
       vehicleName: typeof r.vehicleName === 'string' ? r.vehicleName : 'Untitled rocket',
       metrics: {
         partCount: typeof rawMetrics.partCount === 'number' ? rawMetrics.partCount : 0,
@@ -1133,6 +1177,11 @@ export function parseRevisionLedger(value: unknown): ProjectRevisionLedger {
       },
       ...(verification !== undefined ? { verification } : {}),
     };
+    if (contentHash !== r.contentHash) {
+      // Results and checks on the original inputs cannot attest to migrated defaults.
+      return { ...snapshot, ...captureMetricsAndEvidence(project) };
+    }
+    return qualifyFlight(snapshot);
   });
 
   return {

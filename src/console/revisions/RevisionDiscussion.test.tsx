@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { RevisionSnapshot } from '../../application/revisions';
+import { createRevisionSnapshot } from '../../application/revisions';
+import { exportableProject } from '../../state/project';
 import { RevisionDiscussion, type Review } from './RevisionDiscussion';
 
 afterEach(cleanup);
 
+const snapshot = createRevisionSnapshot({ project: exportableProject(), label: 'Test', variantId: 'main', parentId: null });
 const revisions = [
-  { id: 'b', label: 'First', contentHash: 'abc', createdAt: '2026-01-01T00:00:00.000Z' },
-  { id: 'a', label: 'Second', contentHash: 'abc', createdAt: '2026-01-02T00:00:00.000Z' },
-] as RevisionSnapshot[];
+  { ...snapshot, id: 'b', label: 'First', createdAt: '2026-01-01T00:00:00.000Z' },
+  { ...snapshot, id: 'a', label: 'Second', createdAt: '2026-01-02T00:00:00.000Z' },
+];
 const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
 const click = (name: string) => fireEvent.click(button(name));
 const type = (value: string) => fireEvent.change(screen.getByRole('textbox'), { target: { value } });
@@ -35,7 +37,7 @@ it('posts trimmed comments and linked replies with distinct IDs and ISO dates', 
   const { post } = setup();
   const first = post('Comment');
   expect(first).toEqual({
-    id: expect.any(String), revisionId: 'a', contentHash: 'abc', author: 'Ada',
+    id: expect.any(String), revisionId: 'a', contentHash: snapshot.contentHash, author: 'Ada',
     at: new Date(first.at).toISOString(), kind: 'comment', body: 'Message',
   });
   click('Reply to #1');
@@ -106,4 +108,15 @@ it('disables empty, oversized, anonymous and stale actions', () => {
   expect(button('Resolve request').disabled).toBe(true);
   click('Cancel');
   expect(button('Comment').disabled).toBe(false);
+});
+
+it('keeps prior approval read-only when checkpoint content no longer matches', () => {
+  const { post, update } = setup();
+  const approval = post(approve);
+  const edited = JSON.parse(snapshot.projectJson);
+  edited.vehicle.name += ' changed';
+  update([approval], 'Ada', [{ ...revisions[1], projectJson: JSON.stringify(edited) }]);
+  expect(screen.getByText(/Unlinked reviews/)).toBeTruthy();
+  expect(screen.queryByText('Approved for team review')).toBeNull();
+  expect(screen.queryByRole('button', { name: approve })).toBeNull();
 });

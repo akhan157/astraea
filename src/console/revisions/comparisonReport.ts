@@ -1,4 +1,4 @@
-import type { SnapshotComparison, SnapshotEvidence } from '../../application/revisions';
+import { hasCurrentFlight, type SnapshotComparison, type SnapshotEvidence } from '../../application/revisions';
 import { describeEngineIdentity } from '../../engine/identity';
 import { FIELD_LABELS, type Change } from '../diff';
 import { formatDelta, formatMetric } from './comparisonFormat';
@@ -34,10 +34,14 @@ function inputRow(change: Change): string[] {
 
 function sections(c: SnapshotComparison, generated: string): Section[] {
   const { baselineEvidence: a, variantEvidence: b, verification: v, partCounts } = c;
+  const baselineFresh = hasCurrentFlight(c.baselineMetrics, a);
+  const variantFresh = hasCurrentFlight(c.variantMetrics, b);
+  const freshness = (e: SnapshotEvidence, current: boolean) =>
+    current ? 'current' : e.runFreshness === 'current' ? 'needs fresh run' : e.runFreshness;
   const warnings = [`Generated ${generated}`];
   if (c.freshnessWarning) warnings.push(c.freshnessWarning);
   if (c.engineComparison === 'unknown') warnings.push('Engine identity could not be confirmed for both runs.');
-  if (c.engineComparison === 'different' && (!c.baselineMetrics.resultsFresh || !c.variantMetrics.resultsFresh)) {
+  if (c.engineComparison === 'different' && (!baselineFresh || !variantFresh)) {
     warnings.push('Warning — engine identities differ.');
   }
   const saved = (date: string | null) => date === null ? 'Live working design' : `Saved ${date}`;
@@ -52,7 +56,7 @@ function sections(c: SnapshotComparison, generated: string): Section[] {
       rows: [
         ['Name', c.baselineLabel, c.variantLabel],
         ['Revision', saved(c.baselineSavedAt), saved(c.variantSavedAt)],
-        ['Run freshness', a.runFreshness, b.runFreshness],
+        ['Run freshness', freshness(a, baselineFresh), freshness(b, variantFresh)],
       ],
     },
     {
@@ -67,10 +71,15 @@ function sections(c: SnapshotComparison, generated: string): Section[] {
       title: 'Recorded results and metrics',
       notes: ['Deltas are target minus baseline. A dash means the value is unavailable.'],
       columns: ['Metric', 'Baseline', 'Target', 'Delta'],
-      rows: c.metricDeltas.map(r => [
-        r.label, formatMetric(r.baseline, r.unit), formatMetric(r.variant, r.unit),
-        r.status === 'compared' ? formatDelta(r.delta, r.unit) : r.unavailableReason ?? 'Unavailable',
-      ]),
+      rows: c.metricDeltas.map(r => {
+        const flight = ['apogee', 'maxMach', 'railExitSpeed', 'landingSpeed', 'descentTime', 'drift', 'maxSectionEnergy'].includes(r.id);
+        if (flight && (!baselineFresh || !variantFresh)) {
+          return [r.label, formatMetric(baselineFresh ? r.baseline : null, r.unit),
+            formatMetric(variantFresh ? r.variant : null, r.unit), 'needs fresh run'];
+        }
+        return [r.label, formatMetric(r.baseline, r.unit), formatMetric(r.variant, r.unit),
+          r.status === 'compared' ? formatDelta(r.delta, r.unit) : r.unavailableReason ?? 'Unavailable'];
+      }),
     },
     {
       title: 'Verification',
