@@ -33,7 +33,7 @@ export async function firstVisitJourney(browser, origin) {
     assert.ok(Number.isFinite(Number(before)) && before.length);
     await field.fill(String(Number(before) + 1));
     await field.press('Enter');
-    await guide.getByRole('button', { name: /Try Undo/ }).click();
+    await guide.getByRole('button', { name: /Try Undo/ }).press('Control+z');
     assert.equal(await field.inputValue(), before);
     await next();
     await guide.getByRole('button', { name: 'Run simulation' }).click();

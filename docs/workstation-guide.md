@@ -45,6 +45,6 @@ If the workstation cannot display a project, choose **Save private project copy*
 
 ## Desktop updates
 
-Save a backup before **Install and restart**. Choose **Later** if work is still open. If an update fails, keep your backup and check the [official releases](https://github.com/akhan157/astraea/releases). An updater signature verifies the update package. Operating systems may still show publisher warnings. Do not bypass a failed verification.
+Save a backup before **Install and restart**. Choose **Later** if work is still open. The app saves a recovery copy after download and again before relaunch. Windows may exit during installation. Stop editing before you install. Recovery does not save your project file. If recovery is paused or a write fails, save your work separately and resolve any recovery warning. **Retry update** repeats the verified download before installation. After installation, **Restart app** retries only the save and restart. If an update fails, keep your backup and check the [official releases](https://github.com/akhan157/astraea/releases). An updater signature verifies the update package. Operating systems may still show publisher warnings. Do not bypass a failed verification.
 
 For evidence limits, read [Accuracy and validation](accuracy.md). For compatibility between versions, see [Project file compatibility](roadmap.md#project-file-compatibility).

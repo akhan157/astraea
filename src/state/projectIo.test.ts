@@ -473,7 +473,7 @@ describe('native project files', () => {
     };
     try {
       const status = await saveProjectToFile();
-      expect(status).toEqual({ kind: 'ok', message: `Saved a copy as ${suggested}` });
+      expect(status).toEqual({ kind: 'ok', message: `Saved a copy as ${suggested}. Browser storage is unchanged.` });
       expect(suggested.endsWith('.astraea.json')).toBe(true);
       expect(JSON.parse(written[0] as string).schemaVersion).toBe(PROJECT_SCHEMA_VERSION);
     } finally {
@@ -487,6 +487,8 @@ describe('native project files', () => {
       throw Object.assign(new Error('user cancelled'), { name: 'AbortError' });
     };
     try {
+      const store = useProjectStore.getState();
+      store.editProject({ label: 'Mission', key: 'mission', project: store.project, mission: { ...store.mission, name: 'Browser edit' } });
       // A dismissed dialog is neither "Saved" nor an error.
       expect(await saveProjectToFile()).toEqual({ kind: 'cancelled', message: 'Save cancelled — no file was written. Your design is still open.' });
       vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:test');
@@ -496,6 +498,7 @@ describe('native project files', () => {
         throw Object.assign(new Error('needs a user gesture'), { name: 'SecurityError' });
       };
       expect((await saveProjectToFile()).message).toMatch(/^Downloaded /);
+      expect(useProjectStore.getState().file.kind).toBe('dirty-unsaved');
     } finally {
       delete scope.showSaveFilePicker;
     }
@@ -574,10 +577,18 @@ describe('desktop save then open', () => {
     expect(useProjectIo.getState().status?.message).toMatch(/^Opened project/);
   });
 
+  it.each(['/tmp/copy.astraea', null])('keeps browser edits dirty after a native copy dialog returning %s', async path => {
+    installTauri(path);
+    const store = useProjectStore.getState();
+    store.editProject({ label: 'Mission', key: 'mission', project: store.project, mission: { ...store.mission, name: 'Local edit' } });
+    expect((await saveProjectToFile()).kind).toBe(path ? 'ok' : 'cancelled');
+    expect(useProjectStore.getState().file.kind).toBe('dirty-unsaved');
+  });
+
   it('names the file the user chose in the dialog, not the suggestion', async () => {
     installTauri('C:\\acc\\files\\p1.astraea');
     const status = await saveProjectToFile();
-    expect(status.message).toBe('Saved a copy as p1.astraea');
+    expect(status.message).toBe('Saved a copy as p1.astraea. Browser storage is unchanged.');
   });
 
   it('offers a project file type that covers both project extensions in the native dialog', async () => {
@@ -780,9 +791,11 @@ for (const outcome of ['success', 'error'] as const) {
       const saving = saveProjectToFile();
       await importProjectFile(new File([writeProject(exportableProject())], 'latest.astraea'));
       const latestStatus = useProjectIo.getState().status;
+      const latestFile = useProjectStore.getState().file;
       if (outcome === 'success') finish('/tmp/earlier.astraea');
       else fail(new Error('Old dialog failed'));
       await saving;
+      expect(useProjectStore.getState().file).toBe(latestFile);
       expect(useProjectIo.getState().status).toBe(latestStatus);
     } finally {
       delete scope.__TAURI__;

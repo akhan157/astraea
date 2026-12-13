@@ -43,7 +43,11 @@ what breaks.
 - Anything you send stays yours; credit is optional.
 - GitHub issues are public: do not attach a flight bundle there unless you
   intend to publish it. Agree a private transfer before sending private data.
-  Bundles include the vehicle name and any launch-site coordinates.
+  The selected log is included byte for byte and can contain GPS coordinates.
+  Check the filename, design, component names and form answers, including any
+  email address. The shared project uses default map coordinates and omits
+  calibration and history. Predictions can differ from the original project.
+  Older bundles can contain unrelated logs and notes. Inspect the ZIP before sharing.
 
 ## What we do **not** need
 

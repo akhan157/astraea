@@ -55,7 +55,13 @@ export interface KmlRunSnapshot {
 
 /** File slug shared with the panel's existing triggers. */
 export function slugify(name: string): string {
-  return name.toLowerCase().replace(/\s+/g, '-') || 'vehicle';
+  // Keep a single portable path component and leave room for export suffixes.
+  const cleaned = name.normalize('NFKC').toLowerCase()
+    .replace(/[^\p{L}\p{N}\p{M}._-]+/gu, '-')
+    .replace(/^[.-]+/, '');
+  const slug = Array.from(cleaned).slice(0, 50).join('').replace(/[.-]+$/, '') || 'vehicle';
+  // Windows reserves device names even when followed by another extension.
+  return /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/.test(slug) ? '_' + slug : slug;
 }
 
 function preview(

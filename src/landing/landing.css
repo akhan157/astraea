@@ -1895,6 +1895,7 @@ h3 {
   line-height: 1.4;
 }
 .roadmap-tracks li:last-child { padding-bottom: 0; }
+.roadmap-tracks .status-merged { color: var(--ok); }
 .roadmap-tracks .status-next { color: var(--accent); }
 .roadmap-tracks .status-planned { color: var(--warn); }
 .roadmap-tracks .status-research { color: #c2a5ff; }

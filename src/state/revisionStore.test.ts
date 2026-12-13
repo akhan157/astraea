@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   REVISION_STORAGE_KEY,
   configureRevisionStorage,
@@ -7,6 +7,8 @@ import {
   useRevisionStore,
   type RevisionStorageLike,
 } from './revisionStore';
+import { IDBFactory } from 'fake-indexeddb';
+import { backUpHistory, readHistoryBackup } from './revisionBackup';
 import { readProject, writeProject } from '../formats/projectJson';
 import { adoptProject, useProjectStore } from './project';
 import { useAnalysisStore } from './analysis';
@@ -30,6 +32,7 @@ describe('state/revisionStore', () => {
   let backing: ReturnType<typeof createMemoryStorage>;
 
   beforeEach(() => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
     resetConsoleState();
     backing = createMemoryStorage();
     configureRevisionStorage(backing);
@@ -37,8 +40,141 @@ describe('state/revisionStore', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     configureRevisionStorage(undefined);
     resetConsoleState();
+  });
+
+  it.each([false, true])('refuses stale writes with a populated base of %s', populated => {
+    if (populated) useRevisionStore.getState().saveCheckpoint({ label: 'Shared' });
+    const stale = useRevisionStore.getState();
+    stale.saveCheckpoint({ label: 'Tab A' });
+    const bytes = backing.getItem(REVISION_STORAGE_KEY);
+    useRevisionStore.setState(stale);
+    expect(stale.saveCheckpoint({ label: 'Tab B' })).toBeNull();
+    expect(useRevisionStore.getState().lastError).toMatch(/another tab.*reload/i);
+    expect(useRevisionStore.getState().ledger).toBe(stale.ledger);
+    expect(backing.getItem(REVISION_STORAGE_KEY)).toBe(bytes);
+  });
+
+  it('rechecks storage after encoding and before overwriting the shared map', () => {
+    const read = backing.getItem;
+    let reads = 0;
+    backing.getItem = key => {
+      if (++reads === 2) backing.setItem(key, 'changed during save');
+      return read(key);
+    };
+    expect(useRevisionStore.getState().saveCheckpoint({ label: 'Stale' })).toBeNull();
+    expect(read(REVISION_STORAGE_KEY)).toBe('changed during save');
+  });
+
+  it('rechecks corrupt bytes after asynchronous recovery erasure', async () => {
+    backing.setItem(REVISION_STORAGE_KEY, 'broken');
+    resetRevisionStoreForTests();
+    const pending = useRevisionStore.getState().clearCorruptedStorage();
+    backing.setItem(REVISION_STORAGE_KEY, 'changed during reset');
+    expect(await pending).toBe(false);
+    expect(backing.getItem(REVISION_STORAGE_KEY)).toBe('changed during reset');
+    expect(useRevisionStore.getState().lastError).toMatch(/history changed/i);
+  });
+
+  it('does not advance the durable base when a quota failure leaves edits in memory', () => {
+    const save = useRevisionStore.getState().saveCheckpoint;
+    save({ label: 'Base' });
+    const base = useRevisionStore.getState();
+    const write = backing.setItem;
+    backing.setItem = () => { throw new Error('quota'); };
+    save({ label: 'Temporary' });
+    const temporary = useRevisionStore.getState();
+    backing.setItem = write;
+    useRevisionStore.setState(base);
+    save({ label: 'Other tab' });
+    useRevisionStore.setState(temporary);
+    expect(save({ label: 'Retry' })).toBeNull();
+    expect(useRevisionStore.getState().ledger).toBe(temporary.ledger);
+    resetRevisionStoreForTests();
+    expect(useRevisionStore.getState().ledger.revisions.at(-1)?.label).toBe('Other tab');
+  });
+
+  it('refuses overflow and conflicting IDs atomically while accepting exact duplicates', () => {
+    useRevisionStore.getState().saveCheckpoint({ label: 'Keep' });
+    const { ledger, importBundleJson, exportBundleJson } = useRevisionStore.getState();
+    const original = backing.getItem(REVISION_STORAGE_KEY);
+    expect(importBundleJson(exportBundleJson())).toEqual({ ok: true, importedCount: 0 });
+    const bundle = JSON.parse(exportBundleJson());
+    const revision = bundle.ledger.revisions[0];
+    bundle.ledger.revisions = Array.from({ length: 100 }, (_, i) => ({
+      ...revision, id: 'old-' + i, createdAt: '2000-01-01T00:00:00.000Z',
+    }));
+    expect(importBundleJson(JSON.stringify(bundle))).toMatchObject({ ok: false, error: expect.stringMatching(/limit/) });
+    bundle.ledger.revisions = [{ ...revision, label: 'Different' }];
+    expect(importBundleJson(JSON.stringify(bundle))).toMatchObject({ ok: false, error: expect.stringMatching(/revision ID/) });
+    bundle.ledger.variants[0].name = 'Other';
+    expect(importBundleJson(JSON.stringify(bundle))).toMatchObject({ ok: false, error: expect.stringMatching(/variant ID/) });
+    expect(useRevisionStore.getState().ledger).toBe(ledger);
+    expect(backing.getItem(REVISION_STORAGE_KEY)).toBe(original);
+  });
+
+  it('accepts exactly 100 revisions without moving the local head and refuses further additions', () => {
+    const store = useRevisionStore.getState();
+    const saved = store.saveCheckpoint({ label: 'Keep head' })!;
+    const bundle = JSON.parse(store.exportBundleJson());
+    bundle.ledger.revisions = Array.from({ length: 99 }, (_, i) => ({
+      ...saved, id: 'old-' + i, createdAt: '2000-01-01T00:00:00.000Z',
+    }));
+    bundle.ledger.variants[0].headRevisionId = 'old-98';
+    expect(store.importBundleJson(JSON.stringify(bundle))).toEqual({ ok: true, importedCount: 99 });
+    const { ledger } = useRevisionStore.getState();
+    expect(ledger.variants[0].headRevisionId).toBe(saved.id);
+    expect(ledger.revisions).toHaveLength(100);
+    expect(store.saveCheckpoint({ label: 'Extra' })).toBeNull();
+    expect(store.createVariant({ name: 'Extra' }).ok).toBe(false);
+    expect(store.restoreRevision(saved.id, { backupBeforeRestore: true }).ok).toBe(false);
+    expect(useRevisionStore.getState().ledger).toBe(ledger);
+  });
+
+  it('blocks forced restores, backups and variant switches until staged edits are resolved', () => {
+    const store = useRevisionStore.getState();
+    const target = store.saveCheckpoint({ label: 'Before' })!;
+    store.createVariant({ name: 'Second' });
+    const before = useRevisionStore.getState().ledger;
+    const project = useProjectStore.getState();
+    project.stageWorkspace('trajectory', { waiverRadiusM: 12345 });
+    for (const options of [{ force: true }, { backupBeforeRestore: true }]) {
+      expect(store.restoreRevision(target.id, options)).toMatchObject({ blocked: true });
+      expect(store.switchVariant(target.variantId, options)).toMatchObject({ blocked: true });
+    }
+    expect(useRevisionStore.getState().ledger).toBe(before);
+    expect(useProjectStore.getState().project).toBe(project.project);
+    expect(useProjectStore.getState().drafts.trajectory.workspace.waiverRadiusM).toBe(12345);
+    project.revertStudio('trajectory');
+    expect(store.restoreRevision(target.id, { force: true }).ok).toBe(true);
+  });
+
+  it('keeps corrupt bytes on recovery failure and clears pending backups and RAM on retry', async () => {
+    configureRevisionStorage(null);
+    useRevisionStore.getState().saveCheckpoint({ label: 'Temporary' });
+    const { ledger } = useRevisionStore.getState();
+    configureRevisionStorage(backing);
+    backing.setItem(REVISION_STORAGE_KEY, 'broken');
+    backing.setItem('unrelated', 'keep');
+    const reload = () => {
+      useRevisionStore.setState({ loadedEpoch: -1 });
+      useRevisionStore.getState().syncForCurrentProject();
+    };
+    reload();
+    const clear = useRevisionStore.getState().clearCorruptedStorage;
+    vi.stubGlobal('indexedDB', undefined);
+    expect(await clear()).toBe(false);
+    expect(backing.getItem(REVISION_STORAGE_KEY)).toBe('broken');
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    const pending = backUpHistory(ledger);
+    expect(await clear()).toBe(true);
+    await pending;
+    reload();
+    expect(useRevisionStore.getState().ledger.revisions).toHaveLength(0);
+    expect(await readHistoryBackup(ledger.projectKey)).toBeNull();
+    expect(backing.getItem('unrelated')).toBe('keep');
   });
 
   it('isolates copies of the same vehicle across recovery and quota failures', () => {
@@ -159,19 +295,19 @@ describe('state/revisionStore', () => {
     expect(useRevisionStore.getState().storageMode).toBe('memory');
   });
 
-  it('refuses a reset when storage changes or removal fails', () => {
+  it('refuses a reset when storage changes or removal fails', async () => {
     backing.setItem(REVISION_STORAGE_KEY, 'broken');
     resetRevisionStoreForTests();
     backing.setItem(REVISION_STORAGE_KEY, 'replaced');
-    expect(useRevisionStore.getState().clearCorruptedStorage()).toBe(false);
+    expect(await useRevisionStore.getState().clearCorruptedStorage()).toBe(false);
     expect(backing.getItem(REVISION_STORAGE_KEY)).toBe('replaced');
     resetRevisionStoreForTests();
     backing.removeItem = () => { throw new Error('blocked'); };
-    expect(useRevisionStore.getState().clearCorruptedStorage()).toBe(false);
+    expect(await useRevisionStore.getState().clearCorruptedStorage()).toBe(false);
     expect(useRevisionStore.getState().storageMode).toBe('corrupted');
   });
 
-  it('refuses to overwrite corrupted storage, preserves raw bytes, and supports explicit reset', () => {
+  it('refuses to overwrite corrupted storage, preserves raw bytes, and supports explicit reset', async () => {
     const corruptedBytes = '{"version":1,"projects":{"bad":CORRUPTED';
     backing.setItem(REVISION_STORAGE_KEY, corruptedBytes);
     resetRevisionStoreForTests();
@@ -186,7 +322,7 @@ describe('state/revisionStore', () => {
     expect(backing.getItem(REVISION_STORAGE_KEY)).toBe(corruptedBytes);
 
     // Explicit recovery clears corrupted storage cleanly.
-    useRevisionStore.getState().clearCorruptedStorage();
+    expect(await useRevisionStore.getState().clearCorruptedStorage()).toBe(true);
     expect(useRevisionStore.getState().storageMode).toBe('localstorage');
     expect(useRevisionStore.getState().corruptedRaw).toBeNull();
     expect(useRevisionStore.getState().saveCheckpoint({ label: 'Recovered save' })).not.toBeNull();

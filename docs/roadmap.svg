@@ -53,9 +53,9 @@
     <rect width="466" height="226" rx="12" fill="#111317" stroke="#30343a"/>
     <text x="22" y="38" class="heading">Design iteration</text>
     <path d="M22 55H444" stroke="#30343a"/>
-    <text x="22" y="85" class="label blue">NEXT</text><text x="119" y="85" class="item">Named design variants</text>
-    <text x="22" y="115" class="label blue">NEXT</text><text x="119" y="115" class="item">Side-by-side revision comparisons</text>
-    <text x="22" y="145" class="label blue">NEXT</text><text x="119" y="145" class="item">Flight history by revision</text>
+    <text x="22" y="85" class="label green">MERGED</text><text x="119" y="85" class="item">Named design variants</text>
+    <text x="22" y="115" class="label green">MERGED</text><text x="119" y="115" class="item">Side-by-side revision comparisons</text>
+    <text x="22" y="145" class="label green">MERGED</text><text x="119" y="145" class="item">Flight history by revision</text>
     <text x="22" y="175" class="label gold">PLANNED</text><text x="119" y="175" class="item">Sensitivity analysis</text>
     <text x="22" y="205" class="label purple">RESEARCH</text><text x="119" y="205" class="item">Multi-variable optimization</text>
   </g>
@@ -83,7 +83,7 @@
     <rect width="466" height="226" rx="12" fill="#111317" stroke="#30343a"/>
     <text x="22" y="38" class="heading">Calibration &amp; intelligence</text>
     <path d="M22 55H444" stroke="#30343a"/>
-    <text x="22" y="85" class="label blue">NEXT</text><text x="119" y="85" class="item">Prediction vs. flight summaries</text>
+    <text x="22" y="85" class="label green">MERGED</text><text x="119" y="85" class="item">Prediction vs. flight summaries</text>
     <text x="22" y="115" class="label gold">PLANNED</text><text x="119" y="115" class="item">Automated design feedback</text>
     <text x="22" y="145" class="label gold">PLANNED</text><text x="119" y="145" class="item">Prediction interval refinement</text>
     <text x="22" y="175" class="label purple">RESEARCH</text><text x="119" y="175" class="item">Multi-flight calibration</text>

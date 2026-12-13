@@ -9,7 +9,7 @@
  *   3. Overlay — sim-vs-flight Inspect/Compare panes over the committed run.
  *   4. Share — package the log, project, motor and flight details as one .zip
  *      so the flight can be used to validate Astraea.
- *   5. Ledger — the raw bytes, checksum and review state of what was imported.
+ *   5. Ledger — decoded text, import checksum and review state of what was imported.
  *
  * Recovery bay and charge sizing live in the Recovery stage.
  */

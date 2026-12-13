@@ -39,6 +39,9 @@ export function UpdateBanner() {
       {state.kind === 'error' && (
         <>
           <span>Update failed: {state.message}</span>
+          {state.retryable && (
+            <button className="rounded border px-2 py-0.5" onClick={() => void installUpdate()}>Retry update</button>
+          )}
           <button className="opacity-70" onClick={dismissUpdate}>Dismiss</button>
         </>
       )}

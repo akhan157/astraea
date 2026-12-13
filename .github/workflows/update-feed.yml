@@ -1,13 +1,13 @@
 name: Update feed
 
 # Beta releases are GitHub prereleases, which /releases/latest ignores. When a
-# release is published, copy its signed latest.json onto the fixed
+# newer release is published, copy its verified latest.json onto the fixed
 # "update-feed" release that the desktop app polls first.
 #
 # Rollback: to stop offering a bad version, point the feed back at the last good
 # published release. Apps already on the bad version are not downgraded (the
-# updater only offers newer versions); everyone older stops being offered it.
-#   gh workflow run update-feed.yml -R akhan157/astraea -f tag=v0.10.1
+# updater only offers newer versions). Check the stable fallback separately.
+#   gh workflow run update-feed.yml -R akhan157/astraea -f tag=v0.11.1
 
 on:
   release:
@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Published release whose latest.json the feed should serve (e.g. v0.10.1)
+        description: Published release whose latest.json the feed should serve (e.g. v0.11.1)
         required: true
 
 permissions:
@@ -46,7 +46,19 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
+      # Read the asset by ID through the API, avoiding stale public download redirects.
+      # A missing or unreadable feed requires explicit manual bootstrap or repair.
+      - name: Read current feed under the publication lock
+        if: github.event_name == 'release'
+        run: |
+          asset=$(gh api "repos/$GH_REPO/releases/tags/update-feed" --jq '.assets[] | select(.name == "latest.json") | .id')
+          [[ "$asset" =~ ^[0-9]+$ ]]
+          gh api "repos/$GH_REPO/releases/assets/$asset" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/current.json"
+      - name: Skip automatic backports and duplicate publications
+        id: decision
+        run: node scripts/update-feed.mjs "$RUNNER_TEMP/current.json" >> "$GITHUB_OUTPUT"
       - name: Verify published installers and manifest before replacing the feed
+        if: steps.decision.outputs.promote == 'true'
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Expected vX.Y.Z"; exit 1; }
           test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false
@@ -55,6 +67,7 @@ jobs:
             --pattern '*.deb' --pattern '*.rpm' --pattern '*.msi' --pattern '*-setup.exe' --pattern latest.json
           node scripts/verify-desktop-release.mjs "$RUNNER_TEMP/update" "$TAG" published
       - name: Publish to the update-feed release
+        if: steps.decision.outputs.promote == 'true'
         run: |
           gh release view update-feed >/dev/null 2>&1 || \
             gh release create update-feed --prerelease --title 'Update feed (do not download)' \

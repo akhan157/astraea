@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { IDBFactory } from 'fake-indexeddb';
+import { RevisionPanel } from './RevisionPanel';
 import { Tooltip } from 'radix-ui';
 
 vi.mock('../viewport/Viewport', () => ({ Viewport: () => null }));
@@ -11,6 +13,7 @@ import { designOf } from '../design';
 import { useAnalysisStore } from '../../state/analysis';
 import { useProjectStore } from '../../state/project';
 import {
+  REVISION_STORAGE_KEY,
   configureRevisionStorage,
   resetRevisionStoreForTests,
   useRevisionStore,
@@ -39,8 +42,41 @@ describe('RevisionPanel and DesignStage integration', () => {
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     configureRevisionStorage(undefined);
     resetConsoleState();
+  });
+
+  it('explains staged edits and disables restore and switching until discarded', () => {
+    useRevisionStore.getState().saveCheckpoint({ label: 'Saved' });
+    useProjectStore.getState().stageWorkspace('trajectory', { waiverRadiusM: 12345 });
+    render(<Tooltip.Provider><RevisionPanel /></Tooltip.Provider>);
+    expect(screen.getByText(/Apply or discard staged edits/)).toBeTruthy();
+    const restore = screen.getByRole('button', { name: 'Restore' }) as HTMLButtonElement;
+    expect(restore.disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Main' }) as HTMLButtonElement).disabled).toBe(true);
+    act(() => useProjectStore.getState().revertStudio('trajectory'));
+    expect(restore.disabled).toBe(false);
+  });
+
+  it('confirms the scope of erasure and reports success only after recovery storage clears', async () => {
+    const storage = createMemoryStorage();
+    storage.setItem(REVISION_STORAGE_KEY, 'broken');
+    configureRevisionStorage(storage);
+    resetRevisionStoreForTests();
+    vi.stubGlobal('indexedDB', undefined);
+    render(<Tooltip.Provider><RevisionPanel /></Tooltip.Provider>);
+    const erase = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reset storage' }));
+      expect(screen.getByText(/recovery copies for all projects/)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Erase all history' }));
+    };
+    erase();
+    expect(await screen.findByText(/Recovery copies may remain/)).toBeTruthy();
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    erase();
+    expect(await screen.findByText(/Erased revision history and recovery copies/)).toBeTruthy();
+    expect(storage.getItem(REVISION_STORAGE_KEY)).toBeNull();
   });
 
   it('protects checkpoint and whole variant deletion with a cancellable confirmation', () => {

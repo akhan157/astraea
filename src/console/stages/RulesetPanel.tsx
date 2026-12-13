@@ -23,6 +23,7 @@ import { apogeeBand, landingSpeedBand, padContainment } from '../../application/
 import { calibratedApogeeInterval, expectedErrorLine } from '../data/expectedError';
 import { downloadText, projectFileName } from '../../io/files';
 import { flightWindSource, flightWindTable } from '../../application/flightWind';
+import { ENGINEERING_SIGMA_KEYS } from '../../application/workspace';
 import type { Dispersion } from '../data/contract';
 import type { RocketVehicle } from '../../core/types';
 
@@ -209,6 +210,7 @@ export function useVerificationData() {
     maxSectionEnergyJ: maxSectionEnergy,
     apogeeM: summary?.apogee.value,
   });
+  const ensembleInputs = ensembleStale || ensemble?.runInputs?.version === 3 ? undefined : ensemble?.runInputs?.ensemble;
   const dispersion = ensembleStale ? undefined : (ensemble?.payload as { dispersion?: Dispersion } | undefined)?.dispersion;
   // Qualify once; every surface (scorecard, pill, status bar, Build, report) uses these.
   const qualifiedChecks = qualifyRuleChecks(checks, { hasRun: run !== undefined, validity: run?.summary.validity });
@@ -216,7 +218,7 @@ export function useVerificationData() {
   const entries = combineChecks(qualifiedGates.map((q) => ({ id: q.gate.id, label: q.gate.label, status: q.status })), qualifiedChecks);
   const counts = countVerdict(entries);
   const verdict = overallVerdict(counts, { hasRun: run !== undefined, outdated: runStale });
-  return { s, workspace, snapshots, liftoff, stab, run, motor, ruleset, joins, sections, stageSectionGroups, isStaged, checks, qualifiedChecks, gates, qualifiedGates, entries, counts, verdict, dispersion, runStale, runPending, ensembleStale };
+  return { s, workspace, snapshots, liftoff, stab, run, motor, ruleset, joins, sections, stageSectionGroups, isStaged, checks, qualifiedChecks, gates, qualifiedGates, entries, counts, verdict, dispersion, ensembleInputs, runStale, runPending, ensembleStale };
 }
 
 export type VerificationData = ReturnType<typeof useVerificationData>;
@@ -240,7 +242,14 @@ export function buildReportInputs(d: ReturnType<typeof useVerificationData>): Re
   const table = flightWindTable(workspace, snapshots);
   const eligible = dispersion?.eligibleEndpoints?.map((e) => e.point) ?? [];
   const pad = padContainment(eligible, workspace.waiverRadiusM);
-  const ens = workspace.ensemble;
+  const ens = d.ensembleInputs;
+  const sigmas: Record<string, number> = {};
+  if (ens) {
+    for (const key of ['windAzimuthDegSigma', 'railAngleDegSigma', 'impulsePctSigma', ...ENGINEERING_SIGMA_KEYS] as const) {
+      const value = ens[key];
+      if (value !== undefined && value > 0) sigmas[key] = value;
+    }
+  }
   const maxMach = run?.summary.maxMach.value;
   const aboveEmpiricalMach = maxMach !== undefined && Number.isFinite(maxMach) && maxMach > EMPIRICAL_MACH_LIMIT;
   const stages = s.design.vehicle.staging?.stages;
@@ -277,13 +286,14 @@ export function buildReportInputs(d: ReturnType<typeof useVerificationData>): Re
       pad: pad ?? undefined,
       waiverRadiusM: workspace.waiverRadiusM,
       insideFraction: pad?.fraction,
-      sigmas: Object.fromEntries(Object.entries(ens).filter(([k, v]) => k.endsWith('Sigma') || k.endsWith('SigmaM') ? typeof v === 'number' && v > 0 : false)) as Record<string, number>,
+      seed: ens?.seed, sampler: ens?.version, sigmas,
+      engine: dispersion.engineIdentity ? [dispersion.engineIdentity.kind, dispersion.engineIdentity.sha256].filter(Boolean).join(' ') : undefined,
     } } : {}),
     windModel: table ? `layered ${flightWindSource(snapshots)} profile, ${table.length} layers` : `surface ${s.design.options.windSpeedSurface} m/s from ${s.design.options.windAzimuthDeg}° with power-law shear`,
     uncertaintyLine: run ? [expectedErrorLine(run), calibratedApogeeInterval(run)?.text].filter(Boolean).join('; ') : undefined,
     provenance: {
       inputKey: run?.inputKey,
-      engine: run?.engineIdentity ? `${run.engineIdentity.kind}${run.engineIdentity.sha256 ? ` sha256 ${run.engineIdentity.sha256.slice(0, 16)}…` : ''}` : undefined,
+      engine: run?.engineIdentity ? `${run.engineIdentity.kind}${run.engineIdentity.sha256 ? ` sha256 ${run.engineIdentity.sha256}` : ''}` : undefined,
       runAt: run ? new Date(run.at).toISOString() : undefined,
       transonicModel: transonicModelLabel(s.design.vehicle),
       atmosphere: 'US76 atmosphere (0–86 km)',

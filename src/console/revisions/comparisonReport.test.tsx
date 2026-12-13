@@ -88,3 +88,16 @@ describe('comparison reports', () => {
     }
   });
 });
+
+it.each(['md', 'html'] as const)('rechecks freshness before exporting cached flight rows in %s', format => {
+  const comparison = compareSnapshots(saved('Before'), saved('After'));
+  comparison.baselineMetrics.resultsFresh = comparison.variantMetrics.resultsFresh = true;
+  comparison.baselineEvidence.runFreshness = 'stale';
+  comparison.variantEvidence.runFreshness = 'current';
+  comparison.variantEvidence.linkedRunKey = ' ';
+  Object.assign(comparison.metricDeltas[0], { baseline: 1234, variant: 5678, delta: 4444, status: 'compared' });
+  const { content } = comparisonReport(comparison, format);
+  expect(content).not.toMatch(/1234 m|5678 m|4444 m/);
+  expect(content).toContain('needs fresh run');
+  expect(content).toContain('stale');
+});

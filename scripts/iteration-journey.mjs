@@ -153,7 +153,12 @@ export async function iterationJourney(browser, origin) {
       await expect(vehicle).toHaveValue('Unfinished review');
       await clean.getByLabel('Library project name').fill('Archive copy');
       await clean.locator('[data-project="library-save"]').click();
-      await clean.getByTitle('Open Archive copy (Unfinished review)').click();
+      const savedCopy = clean.getByTitle('Open Archive copy (Unfinished review)');
+      await expect(savedCopy).toBeVisible();
+      // Recreate the stores before reopening. In-memory state can mask a missing ledger.
+      await clean.reload();
+      await clean.getByRole('button', { name: 'Project menu' }).click();
+      await savedCopy.click();
       await expect(clean.getByText(/Opened “Archive copy” from browser library/).first()).toBeVisible();
       await clean.keyboard.press('Escape');
       await clean.getByRole('tab', { name: /^Revisions/ }).click();

@@ -135,6 +135,8 @@ interface LibraryBackend {
   upsertByName(nameKey: string, build: RecordBuilder, maxSlots: number): Promise<{ record: LibrarySlotRecord; replaced: boolean }>;
   deleteRecord(id: string): Promise<boolean>;
   unreadableData(): Promise<string | null>;
+  /** Reserve a colliding fallback slot's public ID before freeing the primary ID. */
+  rekeyCollision?(id: string, alias: string): void;
 }
 
 /** Reactive counter bumped whenever a slot is saved or deleted via the default library. */
@@ -234,8 +236,8 @@ function findByNameKey(records: Iterable<unknown>, nameKey: string): LibrarySlot
   return best;
 }
 
-const fullError = (maxSlots: number): Error =>
-  new Error(`Browser library is full (maximum ${maxSlots} saved projects). Delete an older project to save a new one.`);
+const fullError = (): Error =>
+  new Error(`Browser library is full (maximum ${MAX_LIBRARY_SLOTS} saved projects). Delete an older project to save a new one.`);
 
 function openLibraryDb(factory: IDBFactory, dbName: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -321,7 +323,7 @@ function createIndexedDbLibraryBackend(factory: IDBFactory, dbName: string): Lib
           const match = findByNameKey(rows, nameKey);
           const record = build(match, id => rows.some(row => (row as { id?: unknown })?.id === id));
           const exists = rows.some((row) => (row as { id?: unknown })?.id === record.id);
-          if (!exists && rows.length >= maxSlots) throw fullError(maxSlots);
+          if (!exists && rows.length >= maxSlots) throw fullError();
           store.put(record);
           outcome = { record, replaced: match !== null };
         } catch (err) {
@@ -375,7 +377,7 @@ function createMemoryLibraryBackend(): LibraryBackend {
       // Synchronous from lookup to write: no other save can interleave.
       const match = findByNameKey(map.values(), nameKey);
       const record = build(match, id => map.has(id));
-      if (!map.has(record.id) && map.size >= maxSlots) throw fullError(maxSlots);
+      if (!map.has(record.id) && map.size >= maxSlots) throw fullError();
       map.set(record.id, record);
       return { record, replaced: match !== null };
     },
@@ -417,7 +419,7 @@ function createStorageLibraryBackend(storage: StorageLike, storageKey: string): 
     return stored.state === 'ok' ? { ...stored.raw } : {};
   };
   const validRecords = (raw: Record<string, unknown>): LibrarySlotRecord[] =>
-    Object.values(raw).filter(isSlotRecord);
+    Object.entries(raw).flatMap(([id, row]) => isSlotRecord(row) && row.id === id ? [row] : []);
   const writeMap = (entries: Record<string, unknown>): void => {
     try {
       storage.setItem(storageKey, JSON.stringify(entries));
@@ -427,6 +429,17 @@ function createStorageLibraryBackend(storage: StorageLike, storageKey: string): 
   };
   return {
     persistence: 'local-storage',
+    rekeyCollision(id, alias) {
+      const entries = writable();
+      const row = entries[id];
+      if (!Object.hasOwn(entries, id)) return;
+      if (!isSlotRecord(row) || row.id !== id || Object.hasOwn(entries, alias)) {
+        throw new Error('Cannot safely separate the saved projects with this ID.');
+      }
+      entries[alias] = { ...row, id: alias };
+      delete entries[id];
+      writeMap(entries);
+    },
     async ready() {},
     async listRecords() {
       const stored = readStored();
@@ -450,7 +463,7 @@ function createStorageLibraryBackend(storage: StorageLike, storageKey: string): 
       const valid = validRecords(entries);
       const match = findByNameKey(valid, nameKey);
       const record = build(match, id => Object.hasOwn(entries, id));
-      if (!Object.prototype.hasOwnProperty.call(entries, record.id) && valid.length >= maxSlots) throw fullError(maxSlots);
+      if (!Object.prototype.hasOwnProperty.call(entries, record.id) && valid.length >= maxSlots) throw fullError();
       entries[record.id] = record;
       writeMap(entries);
       return { record, replaced: match !== null };
@@ -540,7 +553,7 @@ export function createProjectLibrary(options?: ProjectLibraryOptions): ProjectLi
   async function withBackend<T>(run: (backend: LibraryBackend) => Promise<T>, allowFallbackOnOpenFailure = true, writing = false): Promise<T> {
     if (useFallback || primary === null) return runFallback(run, writing);
     try {
-      return await run(primary);
+      await primary.ready();
     } catch (err) {
       // Only fall back when IndexedDB itself is unavailable/blocked (e.g. Firefox
       // private browsing); never mask validation, cap, or corrupt-project errors.
@@ -551,11 +564,49 @@ export function createProjectLibrary(options?: ProjectLibraryOptions): ProjectLi
       }
       throw err;
     }
+    return run(primary);
+  }
+
+  // Read both stores in place. Opening the library must never require free
+  // quota, a successful migration, or deleting the only copy of a project.
+  async function secondaryRecords(backend: LibraryBackend): Promise<LibrarySlotRecord[]> {
+    if (backend !== primary || fallback.persistence !== 'local-storage') return [];
+    try {
+      return await fallback.listRecords();
+    } catch (error) {
+      // A corrupt fallback must not hide healthy IndexedDB slots. Its exact
+      // bytes remain available via readUnreadableLibraryData.
+      if (error instanceof LibraryStorageCorruptError) return [];
+      throw error;
+    }
+  }
+
+  // Neither generated nor imported IDs contain a colon. Keep ordinary IDs
+  // unchanged because they also key revision history.
+  function aliasFor(id: string, local: LibrarySlotRecord[]) {
+    let alias = 'local:' + id;
+    while (local.some(row => row.id === alias)) alias = 'local:' + alias;
+    return alias;
+  }
+
+  function localView(row: LibrarySlotRecord, primaryRows: LibrarySlotRecord[], local: LibrarySlotRecord[]) {
+    return primaryRows.some(other => other.id === row.id) ? { ...row, id: aliasFor(row.id, local) } : row;
+  }
+
+  async function localById(id: string, local: LibrarySlotRecord[]) {
+    const direct = local.find(row => row.id === id);
+    if (direct || !id.startsWith('local:') || !primary) return direct;
+    const rows = await primary.listRecords();
+    return local.find(row => localView(row, rows, local).id === id);
   }
 
   return {
     async listSavedProjects() {
-      const records = await withBackend((b) => b.listRecords());
+      const records = await withBackend(async b => {
+        const rows = await b.listRecords();
+        const local = await secondaryRecords(b);
+        return [...rows, ...local.map(row => localView(row, rows, local))];
+      });
       return sortSummaries(records);
     },
 
@@ -581,9 +632,11 @@ export function createProjectLibrary(options?: ProjectLibraryOptions): ProjectLi
         // the backend write, so a subsequent Save As cannot overwrite its owner.
         const imported = project.historySlotId;
         const available = imported && /^(archive|import)-[a-z0-9-]+$/i.test(imported) && !occupied(imported);
+        const id = match?.id ?? (available ? imported : makeSlotId(name));
+        if (!match && occupied(id)) throw new Error('Project ID already in use. Try saving again.');
         return {
           version: 1,
-          id: match?.id ?? (available ? imported : makeSlotId(name)),
+          id,
           name,
           vehicleName: project.vehicle.name || name,
           savedAt: match ? match.savedAt : now,
@@ -595,16 +648,43 @@ export function createProjectLibrary(options?: ProjectLibraryOptions): ProjectLi
         };
       };
       let persistence: LibraryPersistence = fallback.persistence;
-      const { record, replaced } = await withBackend((b) => {
+      const { record, replaced } = await withBackend(async b => {
         persistence = b.persistence;
-        return b.upsertByName(nameKey, build, MAX_LIBRARY_SLOTS);
+        const local = await secondaryRecords(b);
+        const candidate = findByNameKey(local, nameKey);
+        if (candidate) {
+          const rows = await b.listRecords();
+          const existing = findByNameKey(rows, nameKey);
+          const visible = localView(candidate, rows, local);
+          if (existing && !expectation) throw new LibraryNameConflictError(toSummary(existing));
+          if (!existing || expectation?.id === visible.id) {
+            persistence = fallback.persistence;
+            return runFallback(async store => {
+              const result = await store.upsertByName(nameKey, (current, occupied) => {
+                if (!current || current.id !== candidate.id) throw new LibraryNameConflictError(toSummary(visible));
+                const updated = build(localView(current, rows, local), occupied);
+                return { ...updated, id: current.id };
+              }, MAX_LIBRARY_SLOTS);
+              return { ...result, record: localView(result.record, rows, local) };
+            }, true);
+          }
+        }
+        return b.upsertByName(nameKey, (match, occupied) => {
+          if (!match && candidate) throw new LibraryNameConflictError(toSummary(candidate));
+          return build(match, id => occupied(id) || local.some(row => row.id === id));
+        }, MAX_LIBRARY_SLOTS - local.length);
       }, true, true);
       return { ...toSummary(record), replaced, persistence, temporary: persistence === 'memory' };
     },
 
     async loadProjectSlot(id: string) {
       if (!id || typeof id !== 'string') return null;
-      const record = await withBackend((b) => b.getRecord(id), false);
+      const record = await withBackend(async b => {
+        const direct = await b.getRecord(id);
+        if (direct || b !== primary) return direct;
+        const local = await secondaryRecords(b);
+        return await localById(id, local) ?? null;
+      }, false);
       if (record === null) return null;
       if (utf8Bytes(record.projectJson) > MAX_LIBRARY_SLOT_BYTES) {
         throw new InvalidProjectError('Saved library project exceeds the 16 MiB size limit');
@@ -614,18 +694,29 @@ export function createProjectLibrary(options?: ProjectLibraryOptions): ProjectLi
 
     async deleteProjectSlot(id: string) {
       if (!id || typeof id !== 'string') return false;
-      return withBackend((b) => b.deleteRecord(id), true, true);
+      return withBackend(async b => {
+        const local = await secondaryRecords(b);
+        const candidate = await localById(id, local);
+        if (!candidate) return b.deleteRecord(id);
+        if (candidate.id !== id || !(await b.getRecord(id))) {
+          return runFallback(store => store.deleteRecord(candidate.id), true);
+        }
+        // Otherwise a second delete of the primary ID could silently delete
+        // its namesake. If either write fails, both projects remain reachable.
+        await runFallback(async store => {
+          if (!store.rekeyCollision) throw new Error('Cannot safely separate these saved projects.');
+          store.rekeyCollision(id, aliasFor(id, local));
+        }, true);
+        return b.deleteRecord(id);
+      }, true, true);
     },
 
     async persistence() {
-      return withBackend(async (b) => {
-        await b.ready();
-        return b.persistence;
-      });
+      return withBackend(async b => b.persistence);
     },
 
     async readUnreadableLibraryData() {
-      return withBackend((b) => b.unreadableData());
+      return fallback.unreadableData();
     },
   };
 }
