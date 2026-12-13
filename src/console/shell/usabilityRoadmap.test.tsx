@@ -242,7 +242,7 @@ describe('interactive task-based coaching and resumable progress', () => {
     fireEvent.change(input, { target: { value: 'My Practice Rocket' } });
     fireEvent.click(screen.getByRole('button', { name: /Save copy to browser/ }));
 
-    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Saved “My Practice Rocket” in this browser’s library/));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Saved “My Practice Rocket” to browser library.*Automatic recovery was not confirmed/));
     expect(useOnboardingStore.getState().completedTasks['save-copy']).toBe(true);
 
     const reopenBtn = screen.getByRole('button', { name: /Reopen saved copy/ });

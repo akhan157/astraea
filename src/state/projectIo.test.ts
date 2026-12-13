@@ -10,7 +10,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createProjectEnvelope, writeProject, PROJECT_SCHEMA_VERSION } from '../formats/projectJson';
+import { createMemoryBackend, createProjectEnvelope, writeProject, PROJECT_SCHEMA_VERSION } from '../formats/projectJson';
+import { startWorkingSession, workingSessionSlot } from './workingSession';
 import { largeProject } from '../io/largeProject.fixture';
 import { PROJECT_STORAGE_KEY } from '../formats/projectStorage';
 import { parseRaspEng } from '../formats/engParser';
@@ -71,6 +72,11 @@ const SAMPLE_RKT = `<?xml version="1.0" encoding="utf-8"?>
     </RocketDesign>
   </DesignInformation>
 </RockSimDocument>`;
+
+const rename = (name: string) => {
+  const p = useProjectStore.getState().project;
+  useProjectStore.getState().editProject({ label: 'Rename', key: 'name', project: { ...p, vehicle: { ...p.vehicle, name } } });
+};
 
 const report = () => useProjectIo.getState().report;
 
@@ -255,6 +261,54 @@ describe('importProjectFile', () => {
 });
 
 describe('durable browser slot', () => {
+  it('waits for automatic recovery before confirming a browser save', async () => {
+    const storage = createMemoryBackend();
+    const controller = await startWorkingSession(storage, 60000);
+    try {
+      rename('Immediately reloaded');
+      expect((await saveProjectToSlot()).message).toBe('Saved in this browser (revision 1)');
+      const saved = await workingSessionSlot(storage).load();
+      expect(saved?.project.vehicle.name).toBe('Immediately reloaded');
+      expect(saved?.edited).toBe(false);
+    } finally { controller.stop(); }
+  });
+
+  it('does not mark a newer edit saved while recovery is pending', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const writing = vi.fn();
+    const storage = createMemoryBackend();
+    const controller = await startWorkingSession({
+      read: storage.read,
+      async update(next) { writing(); await gate; await storage.update(next); },
+    }, 60000);
+    try {
+      rename('Confirmed copy');
+      const pending = saveProjectToSlot();
+      await vi.waitFor(() => expect(writing).toHaveBeenCalledOnce());
+      expect(useProjectIo.getState().status).toBeNull();
+      rename('Later edit');
+      release();
+      expect((await pending).message).toMatch(/earlier snapshot/);
+      expect(useProjectStore.getState().file.kind).toBe('dirty-unsaved');
+      await controller.flush();
+      const saved = await workingSessionSlot(storage).load();
+      expect(saved?.edited).toBe(true);
+      expect(saved?.project.vehicle.name).toBe('Later edit');
+    } finally { release(); controller.stop(); }
+  });
+
+  it('keeps the explicit copy and gives reopening instructions if recovery fails', async () => {
+    const controller = await startWorkingSession({ read: () => null, update() { throw new Error('quota'); } });
+    try {
+      rename('Durable copy');
+      const result = await saveProjectToSlot();
+      expect(result.kind).toBe('ok');
+      expect(result.message).toContain('Open the copy in this browser');
+      expect(localStorage.getItem(PROJECT_STORAGE_KEY)).toContain('Durable copy');
+    } finally { controller.stop(); }
+  });
+
   it('reports an empty slot as a message, not an error', async () => {
     // Neither a success nor an error: a neutral 'info' outcome.
     expect(await openProjectFromSlot()).toEqual({ kind: 'info', message: 'No project saved in this browser yet; nothing was opened.' });
@@ -312,11 +366,6 @@ describe('durable browser slot', () => {
 });
 
 describe('failed saves and opens leave a recoverable, explained state', () => {
-  const rename = (name: string) => {
-    const p = useProjectStore.getState().project;
-    useProjectStore.getState().editProject({ label: 'Rename', key: 'name', project: { ...p, vehicle: { ...p.vehicle, name } } });
-  };
-
   it('a storage write failure keeps the open design, the stored revision and the unsaved state, explains it, and a retry works', async () => {
     await saveProjectToSlot();
     const storedBefore = localStorage.getItem(PROJECT_STORAGE_KEY);
@@ -331,7 +380,7 @@ describe('failed saves and opens leave a recoverable, explained state', () => {
     expect(writeProject(exportableProject())).toBe(before);
     expect(useProjectStore.getState().file.kind).toBe('dirty-unsaved');
     quota.mockRestore();
-    expect((await saveProjectToSlot()).message).toBe('Saved in this browser (revision 2)');
+    expect((await saveProjectToSlot()).message).toContain('Saved in this browser (revision 2). Automatic recovery was not confirmed.');
     expect(JSON.parse(localStorage.getItem(PROJECT_STORAGE_KEY) as string).vehicle.name).toBe('Edited before quota');
   });
 

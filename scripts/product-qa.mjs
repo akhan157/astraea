@@ -86,6 +86,7 @@ try {
     }
     await page.close();
   }
+  await immediateReload(browser, server.resolvedUrls.local[0]);
   await crossTabLibrary(browser, server.resolvedUrls.local[0]);
   if (process.env.QA_LARGE === '1') await largeSession(browser, server.resolvedUrls.local[0]);
   assert.deepEqual(errors, []);
@@ -226,5 +227,41 @@ async function largeSession(browser, origin) {
   await select();
   await expect(slider).toHaveValue(edited);
   console.log('Large project edit recovered', before, edited);
+  await page.close();
+}
+
+
+async function immediateReload(browser, origin) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.on('pageerror', err => errors.push(['immediate reload', err.message]));
+  await page.addInitScript(() => {
+    localStorage.setItem('astraea.workstation.toured', '1');
+    // Require the save confirmation itself to be sufficient for recovery.
+    window.addEventListener('pagehide', event => event.stopImmediatePropagation(), true);
+  });
+  await page.goto(new URL('app/', origin).href);
+  const ready = () => page.locator('[data-mass-budget][aria-busy=false]').waitFor();
+  const name = page.getByLabel('Vehicle name', { exact: true });
+  await ready();
+  for (const [i, target] of ['save', 'save', 'save', 'library-save', 'library-save'].entries()) {
+    const expected = 'Immediate reload ' + i;
+    await name.fill(expected);
+    await name.press('Tab');
+    await page.getByRole('button', { name: 'Project menu' }).click();
+    if (target === 'library-save') await page.getByLabel('Library project name').fill(expected);
+    await page.locator('[data-project=' + target + ']').click();
+    await expect(page.locator('[data-project-status=ok]')).toContainText(target === 'save' ? 'Saved in this browser' : expected);
+    await page.reload();
+    await ready();
+    assert.equal(await name.inputValue(), expected, 'stale state after ' + target);
+    // Opening establishes the revision base for the next single-slot save.
+    await page.getByRole('button', { name: 'Project menu' }).click();
+    if (target === 'save') await page.locator('[data-project=open]').click();
+    else await page.locator('[data-project=library-open]').filter({ hasText: expected }).click();
+    await expect(page.locator('[data-project-status=ok]')).toContainText('Opened');
+    await expect(name).toHaveValue(expected);
+    await page.keyboard.press('Escape');
+  }
+  console.log('Five immediate reloads recovered the confirmed browser saves');
   await page.close();
 }

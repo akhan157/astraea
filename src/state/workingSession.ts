@@ -143,6 +143,7 @@ function summarize(entries: PreservedEntry[], volatile: Set<PreservedEntry>): Pr
 }
 interface PreservedActions {
   flush(): Promise<boolean>;
+  confirmSave(): Promise<boolean>;
   restore(): Promise<void>;
   discard(): Promise<void>;
   download(): Promise<void>;
@@ -151,6 +152,11 @@ let preservedActions: PreservedActions | null = null;
 /** A restart requires a committed snapshot of the current edits, even during startup. */
 export function flushWorkingSession(): Promise<boolean> {
   return preservedActions?.flush() ?? Promise.resolve(false);
+}
+/** An explicit browser copy is already durable. Coordinate the separate recovery
+ * slot before publishing success, without marking intervening edits as saved. */
+export function confirmBrowserSave(): Promise<boolean> {
+  return preservedActions?.confirmSave() ?? Promise.resolve(false);
 }
 /** Replace the current work with the newest preserved copy; current unsaved edits are kept as a copy. */
 export function restorePreservedWorkingSession(): Promise<void> { return preservedActions?.restore() ?? Promise.resolve(); }
@@ -253,14 +259,20 @@ export async function startWorkingSession(backend?: ProjectBackend, delay = 500,
   let stale = false;
   let changingPreserved = false;
   let lastBackup: PreservedEntry | undefined;
-  const flush = (background = false) => {
+  let confirmedGeneration = -1;
+  const flush = (background = false, savedGeneration?: number) => {
     if (changingPreserved) return Promise.resolve(false);
     clearTimeout(timer);
     chain = chain.then(async () => {
       if (stopped || stale || holding) return false;
       const captured = generation;
-      try { await slot.save(captureWorkingSession(), background); }
-      catch (error) {
+      try {
+        const data = captureWorkingSession();
+        // An older write may have been in flight when the browser save finished.
+        if (savedGeneration === captured) data.edited = false;
+        await slot.save(data, background);
+        if (savedGeneration === captured) confirmedGeneration = captured;
+      } catch (error) {
         stale = error instanceof StaleWorkingSessionError;
         notice(stale ? 'stale' : 'write', stale
           ? 'A newer tab saved the working session. This tab’s work remains in memory; automatic recovery writes are paused.'
@@ -286,6 +298,7 @@ export async function startWorkingSession(backend?: ProjectBackend, delay = 500,
   const newest = () => entries[entries.length - 1];
   const actions: PreservedActions = {
     flush,
+    confirmSave: () => flush(true, generation),
     async restore() {
       const entry = newest();
       if (!entry || stopped || changingPreserved) return;
@@ -409,7 +422,7 @@ export async function startWorkingSession(backend?: ProjectBackend, delay = 500,
         }
       }
       // A confirmed save changes the recovery warning even if the document did not change.
-      if ((s.file.kind === 'saved' && p.file.kind !== 'saved') || s.project !== p.project || s.motors !== p.motors || s.mission !== p.mission ||
+      if ((s.file.kind === 'saved' && p.file.kind !== 'saved' && confirmedGeneration !== generation) || s.project !== p.project || s.motors !== p.motors || s.mission !== p.mission ||
           s.shearPa !== p.shearPa || s.projectEpoch !== p.projectEpoch) schedule();
     }),
     useAnalysisStore.subscribe((s, p) => { if (s.history !== p.history) schedule(); }),

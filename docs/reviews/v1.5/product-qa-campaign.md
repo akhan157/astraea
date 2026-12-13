@@ -24,7 +24,7 @@ The browser journeys used local production builds and fresh profiles on Linux. T
 | Privacy and data boundaries | Log replacement, identical reimport, project replacement, ZIP member collisions and consent | Tests inspect the output or assert no write. Inputs are synthetic. Case-insensitive extraction was modeled through name checks. |
 | Error handling | Malformed imports, unreadable file, paste during read, unit changes, rejected saves, invalid names | Errors retain the prior valid state where tested. An empty import now leaves the chooser open. A subsequent valid import succeeded on all three engines. |
 | Performance and scale | Hardware and software rendering, 15.6 MB synthetic file with 20,000 samples, repeated edits, save and reload | See timing notes below. Large telemetry autosaves now encode in a worker when available. Low-power hardware remains open. |
-| Endurance and resource use | 36 rounds across modes, 180 stage visits plus returns to Design, heap and node samples. WebKit context loss and restore after 60 switches | One replacement context after restore. The long-duration run is separate. Short runs cannot establish leak freedom. |
+| Endurance and resource use | 36 rounds across modes, 180 stage visits plus returns to Design, heap and node samples. WebKit context loss and restore after 60 switches | One replacement context after restore. The two-hour run found stale automatic recovery at five reloads. See below. Short runs cannot establish leak freedom. |
 | Platform and release checks | Chromium, Firefox, WebKit, Linux desktop worker smoke in an isolated profile, Rust and Node checks | Baseline Rust tests passed in core (337), engine (183) and shell (12). 35 offline release and validation checks and four startup checks passed. WebKit on Linux does not establish Safari or macOS behavior. Windows and macOS installers, real updates and native dialogs remain open. |
 
 ## How findings changed the work
@@ -55,6 +55,14 @@ The workflow includes the short product QA pass and large-session recovery. The 
 With 20,000 retained samples, the debounce timer moved the pause until after editing. Validation and nested JSON generation still ran on the UI thread. Debounced saves now use a dedicated worker starting at 4,000 retained telemetry rows. This threshold is a heuristic. The same encoder, byte cap and atomic comparison against the last observed storage contents apply. Explicit flushes, small sessions and fallback after worker failure still use the main thread. Capturing and transferring the snapshot also takes UI thread time.
 
 Three subsequent hardware Chromium runs with the 15,561,369-byte fixture reported zero tasks of 50 ms or longer in the edit and autosave window. All recovered the edited control value after reload. Two suppressed the page-exit save to rule out that fallback. The CI probe additionally matches the worker response to a committed IndexedDB transaction before reloading. Tests cover blocked startup, timeout, rejection and another tab committing during encoding. These results do not establish a universal latency bound or cover large imported logs without telemetry.
+
+### Endurance and immediate reload
+
+An isolated Chromium session ran for 2 h 00 min 07 s on the in-progress campaign build. All 41 edit, Undo and navigation cycles passed. The five explicit browser copies reopened with the right name. All five immediate reloads initially displayed older work. The test reported success because it asserted only explicit reopen. No crashes or console errors occurred. Comparable post-collection samples showed no accumulating heap or listener growth across reloads. Each reload restarted the document, and heap use grew within each interval.
+
+On the following autosave branch, suppressing the page-exit write reproduced the wrong name at the first reload. The explicit save completed before the separate recovery timer fired. Both the single browser slot and library now wait for the recovery write before confirming. If recovery fails, the explicit copy remains saved and the confirmation describes how to reopen it. A newer edit during the wait remains unsaved.
+
+The shorter retest checked the name at first Design readiness and after explicit reopen, three single-slot saves and two library saves per engine. All 15 immediate reloads passed across Chromium, Firefox and WebKit with the page-exit save disabled. Chromium runs this sequence in CI. These checks cover the reported field and timing, not whole-document equivalence. The two-hour run predates the fix. A post-fix endurance repeat and fresh exploratory passes remain open.
 
 ## Combined retests
 

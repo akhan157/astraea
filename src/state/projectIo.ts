@@ -9,6 +9,7 @@
  */
 
 import { create } from 'zustand';
+import { confirmBrowserSave } from './workingSession';
 import { normalizeMotorId } from '../propulsion/motorDatabase';
 import { writeProject, type MotorRecord, type ProjectEnvelope } from '../formats/projectJson';
 import { createDurableProject, InvalidProjectError, StaleRevisionError, type DurableProject } from '../formats/projectStorage';
@@ -310,6 +311,7 @@ async function importRequestedFile(file: File, request: ReturnType<typeof beginO
 /** Commit the committed project to the durable browser slot. */
 export async function saveProjectToSlot(): Promise<ProjectStatus> {
   const feedback = ++feedbackIntent;
+  useProjectIo.setState({ status: null });
   const snapshot = captureDocument(true);
   const publish = (status: ProjectStatus): ProjectStatus => {
     if (feedback === feedbackIntent && snapshot.epoch === useProjectStore.getState().projectEpoch) useProjectIo.setState({ status });
@@ -322,9 +324,11 @@ export async function saveProjectToSlot(): Promise<ProjectStatus> {
   } catch (err) {
     return publish(failure('Save failed', err, slotSaveRecovery(err)));
   }
+  const recovered = feedback === feedbackIntent && sameDocument(snapshot) && await confirmBrowserSave();
+  // Recovery may have waited behind an autosave. Recheck before marking the editor clean.
   if (feedback === feedbackIntent && sameDocument(snapshot)) {
     useProjectStore.getState().setFile({ kind: 'saved', revision: committed.revision });
-    return publish({ kind: 'ok', message: `Saved in this browser (revision ${committed.revision})` });
+    return publish({ kind: 'ok', message: `Saved in this browser (revision ${committed.revision})${recovered ? '' : `. Automatic recovery was not confirmed. After reload, choose “${OPEN_FROM_BROWSER}”.`}` });
   }
   return publish({ kind: 'ok', message: sameDocument(snapshot)
     ? `Saved a snapshot in this browser (revision ${committed.revision})`
@@ -427,6 +431,7 @@ export interface LibrarySaveOutcome {
  */
 export async function saveProjectToLibrary(name: string, options?: { expect?: LibrarySaveExpectation }): Promise<LibrarySaveOutcome> {
   const feedback = ++feedbackIntent;
+  useProjectIo.setState({ status: null });
   const snapshot = captureDocument(true);
   const publish = (status: ProjectStatus): ProjectStatus => {
     if (feedback === feedbackIntent && snapshot.epoch === useProjectStore.getState().projectEpoch) useProjectIo.setState({ status });
@@ -462,9 +467,11 @@ export async function saveProjectToLibrary(name: string, options?: { expect?: Li
     }) };
   }
   const verb = saved.replaced ? 'Replaced' : 'Saved';
+  const recovered = feedback === feedbackIntent && sameDocument(snapshot) && await confirmBrowserSave();
+  // Recovery may have waited behind an autosave. Recheck before marking the editor clean.
   if (feedback === feedbackIntent && sameDocument(snapshot)) {
     useProjectStore.getState().setFile({ kind: 'saved', revision: project.revision });
-    return { saved, current: true, status: publish({ kind: 'ok', message: `${verb} “${saved.name}” ${saved.replaced ? 'in' : 'to'} browser library` }) };
+    return { saved, current: true, status: publish({ kind: 'ok', message: `${verb} “${saved.name}” ${saved.replaced ? 'in' : 'to'} browser library${recovered ? '' : '. Automatic recovery was not confirmed. After reload, open this copy from the library.'}` }) };
   }
   return { saved, status: publish({
     kind: 'ok',
