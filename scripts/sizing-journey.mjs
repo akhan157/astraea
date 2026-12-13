@@ -62,3 +62,61 @@ export async function sizingJourney(browser, origin) {
     await page.close();
   }
 }
+
+// Exercise nested actions while a part is selected. Testing each control in
+// isolation misses shortcuts that leak through a dialog or disappear on focus.
+export async function interruptedEditJourney(browser, origin) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    await page.addInitScript(() => localStorage.setItem('astraea.workstation.toured', '1'));
+    await page.goto(new URL('app/', origin).href);
+    const fins = page.getByRole('treeitem', { name: 'High-Power Clipped Delta Fins', exact: true });
+    await fins.click();
+    const slider = page.getByRole('slider', { name: 'Root chord slider' });
+    const before = await slider.inputValue();
+    await slider.press('ArrowRight');
+    const after = await slider.inputValue();
+    assert.notEqual(before, after);
+    await page.keyboard.press('Control+z');
+    await expect(slider).toHaveValue(before);
+    await expect(slider).toBeFocused();
+    await page.keyboard.press('Control+Shift+z');
+    await expect(slider).toHaveValue(after);
+
+    const menu = page.getByRole('button', { name: 'Project menu' });
+    await menu.click();
+    await page.getByText('Project dashboard', { exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Continue editing' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeFocused();
+    await expect(slider).toBeVisible();
+    await expect(slider).toHaveValue(after);
+
+    const input = page.getByRole('textbox', { name: 'Root chord (mm)', exact: true });
+    await input.fill(before);
+    for (const width of [1024, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(page.getByRole('button', { name: 'Close inspector' })).toHaveCount(width === 1024 ? 1 : 0);
+      await expect(input).toBeFocused();
+      await expect(input).toHaveValue(before);
+      await expect(slider).toHaveValue(after);
+    }
+    await input.press('Escape');
+    await expect(input).toHaveValue(after);
+    await expect(slider).toHaveValue(after);
+    // Once the edit is over, the normal compact layout still collapses.
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await expect(input).toHaveCount(0);
+    const toggle = page.getByRole('button', { name: 'Toggle inspector' });
+    await toggle.click();
+    await expect(input).toHaveValue(after);
+    await page.keyboard.press('Escape');
+    await expect(toggle).toBeFocused();
+    assert.deepEqual(errors, []);
+    console.log('Interrupted edits passed slider undo/redo, dashboard dismissal and draft preservation across widths');
+  } finally {
+    await page.close();
+  }
+}

@@ -1,4 +1,4 @@
-import { sizingJourney } from './sizing-journey.mjs';
+import { interruptedEditJourney, sizingJourney } from './sizing-journey.mjs';
 import { iterationJourney } from './iteration-journey.mjs';
 import { landingJourney } from './landing-journey.mjs';
 import { firstVisitJourney } from './first-visit-journey.mjs';
@@ -74,6 +74,7 @@ try {
   // baseline smoke assertion above are always the same ones).
   const only = process.env.ASTRAEA_ONLY_JOURNEYS;
   if (only === undefined || only === 'sizing') await sizingJourney(browser, origin);
+  if (only === undefined || only === 'sizing') await interruptedEditJourney(browser, origin);
   if (only === undefined || only === 'iteration') await iterationJourney(browser, origin);
   if (only === undefined || only === 'responsive') await landingJourney(browser, origin);
   if (only === undefined || only === 'responsive') await firstVisitJourney(browser, origin);

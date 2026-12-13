@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject, type ReactNode } from 'react';
 import { Tooltip } from 'radix-ui';
 import { X, Download, BookOpen, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { committedRun, consoleSessionState, STAGES, useConsoleJobs, useWS } from './store';
@@ -152,29 +152,41 @@ function Splitter({ width, setWidth, defaultWidth, storageKey, label, min, max, 
   );
 }
 
-/** A side panel at widths where it would otherwise squeeze the stage. */
-function PanelDrawer({ side, label, width, onClose, children }: { side: 'left' | 'right'; label: string; width: number; onClose: () => void; children: ReactNode }) {
+/** Keep the same inspector subtree across breakpoints so an active field
+ * retains its draft, selection and focus until the user commits or cancels. */
+function PanelDrawer({ side, label, width, onClose, children, inline, panelRef }: {
+  side: 'left' | 'right'; label: string; width: number; onClose: () => void; children: ReactNode;
+  inline?: { open: boolean; dragging: boolean }; panelRef?: RefObject<HTMLDivElement | null>;
+}) {
   const closeButton = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const drawer = !inline;
   useLayoutEffect(() => {
-    const button = closeButton.current;
-    const drawer = button?.closest('aside');
+    if (drawer && !panel.current?.contains(document.activeElement)) closeButton.current?.focus();
+  }, [drawer]);
+  useLayoutEffect(() => {
+    const element = panel.current;
     const toggle = document.querySelector<HTMLElement>(`[data-panel-toggle="${side}"]`);
-    button?.focus();
     return () => {
-      // Keep any deliberate focus move, e.g. to another dialog.
-      if (drawer?.contains(document.activeElement)) toggle?.focus();
+      if (element?.hasAttribute('data-panel-drawer') && element.contains(document.activeElement)) toggle?.focus();
     };
   }, [side]);
+  const closed = inline?.open === false;
   return (
     <>
-      <div aria-hidden="true" onMouseDown={(event) => event.preventDefault()} onClick={onClose} className="absolute inset-0 z-20 bg-black/40" />
-      <aside role="dialog" data-panel-drawer={side} aria-label={label} className={`absolute inset-y-0 z-30 flex flex-col shadow-2xl ${side === 'left' ? 'left-[64px] border-r' : 'right-0 border-l'}`}
-        style={{ width, maxWidth: 'calc(100% - 64px)', background: C.panel, borderColor: C.lineStrong }}>
-        <div className="flex h-8 shrink-0 items-center justify-between px-2" style={{ borderBottom: `1px solid ${C.line}` }}>
+      {drawer && <div aria-hidden="true" onMouseDown={(event) => event.preventDefault()} onClick={onClose} className="absolute inset-0 z-20 bg-black/40" />}
+      <aside ref={panel} role={drawer ? 'dialog' : 'presentation'} data-panel-drawer={drawer ? side : undefined}
+        data-inspector-panel={inline ? '' : undefined} aria-label={drawer ? label : undefined} aria-hidden={closed || undefined} inert={closed}
+        className={inline
+          ? `h-full shrink-0 overflow-hidden ${inline.dragging ? 'transition-none' : 'transition-[width,opacity] duration-[160ms] ease-out motion-reduce:transition-none'}`
+          : `absolute inset-y-0 z-30 flex flex-col shadow-2xl ${side === 'left' ? 'left-[64px] border-r' : 'right-0 border-l'}`}
+        style={inline ? { width: closed ? 0 : width, opacity: closed ? 0 : 1 }
+          : { width, maxWidth: 'calc(100% - 64px)', background: C.panel, borderColor: C.lineStrong }}>
+        {drawer && <div className="flex h-8 shrink-0 items-center justify-between px-2" style={{ borderBottom: `1px solid ${C.line}` }}>
           <span className="text-[10.5px] tracking-[0.12em] uppercase" style={{ color: C.dim }}>{label}</span>
           <button ref={closeButton} type="button" onClick={onClose} aria-label={`Close ${label.toLowerCase()}`} className="rounded p-1 hover:bg-[var(--c-hover)]"><X size={13} color={C.dim} /></button>
-        </div>
-        <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
+        </div>}
+        <div ref={panelRef} className={inline ? 'h-full' : 'min-h-0 flex-1 overflow-hidden'} style={inline ? { width } : undefined}>{children}</div>
       </aside>
     </>
   );
@@ -273,7 +285,11 @@ export default function Workstation() {
   useLayoutEffect(() => {
     if (!compact) return;
     const st = consoleSessionState();
-    if (!explicitRight.current && st.rightOpen) { autoCollapse.current.right = true; st.set({ rightOpen: false }); }
+    // Only the content counts. The drawer close button receives focus on open.
+    if (!explicitRight.current && st.rightOpen && !inspectorPanel.current?.contains(document.activeElement)) {
+      autoCollapse.current.right = true;
+      st.set({ rightOpen: false });
+    }
   }, [compact]);
   useLayoutEffect(() => {
     if (!narrow) return;
@@ -389,15 +405,18 @@ export default function Workstation() {
     const on = (e: KeyboardEvent) => {
       const st = consoleSessionState();
       const mod = e.metaKey || e.ctrlKey;
-      const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement;
+      const slider = e.target instanceof HTMLInputElement && e.target.type === 'range';
+      const typing = (e.target instanceof HTMLInputElement && !slider) || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement;
       // The guided tour is a non-modal coach that teaches these shortcuts.
       const dialogOpen = () => Array.from(document.querySelectorAll(
         '[role="dialog"]:not([data-panel-drawer], [data-guided-tour]), [role="alertdialog"]',
       )).some(dialog => !dialog.closest('details:not([open]), [hidden], [data-state="closed"]'));
       if (e.key === 'Escape') {
+        // A dismissed dialog may already be gone by the time Escape bubbles here.
+        if (e.defaultPrevented) return;
         // Escape inside a field belongs to the field (a select closes its
         // dropdown, a number input cancels its own edit).
-        if (typing) return;
+        if (typing || slider) return;
         setPalette(false); setShortcuts(false);
         const modalOpen = paletteOpen.current || shortcutsOpen.current || dialogOpen();
         if (!modalOpen) {
@@ -424,7 +443,7 @@ export default function Workstation() {
       if (mod && e.key === 'Enter') { e.preventDefault(); st.set({ stage: 'flight' }); void st.run(); return; }
       if (mod && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); if (e.shiftKey) st.redo(); else st.undo(); return; }
       if (mod && e.key.toLowerCase() === 'y' && !typing) { e.preventDefault(); st.redo(); return; }
-      if (typing || mod || e.altKey) return;
+      if (typing || slider || mod || e.altKey) return;
       if (e.key === '?') setShortcuts(true);
       if (e.key === '[') toggleLeft();
       if (e.key === ']') toggleRight();
@@ -599,22 +618,11 @@ export default function Workstation() {
             </div>
             <Onboarding />
           </main>
-          {!compact && <>
-            {s.rightOpen && <Splitter width={right} setWidth={setRight} defaultWidth={320} storageKey="ws.pane.right" label="Resize inspector" min={270} max={480} invert onDragChange={setDraggingRight} />}
-            {/* Always mounted while wide so width/opacity can animate; closed means zero width, inert and hidden from AT. */}
-            <div ref={inspectorPanel} data-inspector-panel aria-hidden={s.rightOpen ? undefined : true} inert={!s.rightOpen}
-              className={`h-full shrink-0 overflow-hidden ${draggingRight ? 'transition-none' : 'transition-[width,opacity] duration-[160ms] ease-out motion-reduce:transition-none'}`}
-              style={{ width: s.rightOpen ? right : 0, opacity: s.rightOpen ? 1 : 0 }}>
-              <div style={{ width: right }} className="h-full">
-                <Suspense fallback={<StageLoading label="inspector" />}>
-                  {inspector[s.stage]}
-                </Suspense>
-              </div>
-            </div>
-          </>}
+          {!compact && s.rightOpen && <Splitter width={right} setWidth={setRight} defaultWidth={320} storageKey="ws.pane.right" label="Resize inspector" min={270} max={480} invert onDragChange={setDraggingRight} />}
           {leftDrawer && <PanelDrawer side="left" label="Parts panel" width={Math.min(left, 320)} onClose={toggleLeft}><PartsTree /></PanelDrawer>}
-          {rightDrawer && (
-            <PanelDrawer side="right" label="Inspector" width={Math.min(right, 400)} onClose={toggleRight}>
+          {(!compact || rightDrawer) && (
+            <PanelDrawer side="right" label="Inspector" width={compact ? Math.min(right, 400) : right} onClose={toggleRight}
+              panelRef={inspectorPanel} inline={compact ? undefined : { open: s.rightOpen, dragging: draggingRight }}>
               <Suspense fallback={<StageLoading label="inspector" />}>
                 {inspector[s.stage]}
               </Suspense>
