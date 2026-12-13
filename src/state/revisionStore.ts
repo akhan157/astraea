@@ -12,7 +12,7 @@ import { gzipSync, gunzipSync, strFromU8, strToU8 } from 'fflate';
  */
 
 import { create } from 'zustand';
-import { backUpHistory } from './revisionBackup';
+import { backUpHistory, clearHistoryBackups } from './revisionBackup';
 import {
   createBranchedRevisionSnapshot,
   createInitialLedger,
@@ -79,7 +79,14 @@ export interface RevisionStorageLike extends StorageLike {
 }
 
 let customStorage: RevisionStorageLike | null | undefined = undefined;
-const memoryFallback = new Map<string, ProjectRevisionLedger>();
+// Keep the durable base even when a quota failure leaves newer edits in RAM.
+interface HistoryVersion {
+  ledger: ProjectRevisionLedger;
+  persistedBase: string | null;
+}
+const memoryFallback = new Map<string, HistoryVersion>();
+export const stagedRestoreWarning = 'Apply or discard staged edits before restoring or switching variants. Safety backups only include committed edits.';
+const conflictWarning = 'Revision history changed in another tab. Export this tab’s history and save your work, then reload before trying again.';
 
 /** Configure storage backend (for tests: pass `null` to simulate blocked storage). */
 export function configureRevisionStorage(storage: RevisionStorageLike | null | undefined): void {
@@ -99,6 +106,7 @@ function getStorage(): RevisionStorageLike | null {
 }
 
 interface ReadAllResult {
+  sourceRaw?: string | null;
   mode: RevisionStorageMode;
   projects: Record<string, ProjectRevisionLedger>;
   warning: string | null;
@@ -130,7 +138,7 @@ function readAllLedgers(): ReadAllResult {
   if (!storage) {
     return {
       mode: 'memory',
-      projects: Object.fromEntries(memoryFallback.entries()),
+      projects: {},
       warning: 'Browser storage is unavailable. Variants and revision history are temporary for this session only — export a JSON backup to keep them.',
       corruptedRaw: null,
     };
@@ -141,13 +149,13 @@ function readAllLedgers(): ReadAllResult {
   } catch {
     return {
       mode: 'memory',
-      projects: Object.fromEntries(memoryFallback.entries()),
+      projects: {},
       warning: 'Browser storage is blocked. Variants and revision history are temporary for this session only — export a JSON backup to keep them.',
       corruptedRaw: null,
     };
   }
   if (raw === null || raw.trim() === '') {
-    return { mode: 'localstorage', projects: {}, warning: null, corruptedRaw: null };
+    return { mode: 'localstorage', sourceRaw: raw, projects: {}, warning: null, corruptedRaw: null };
   }
   try {
     const parsed: unknown = JSON.parse(decodeHistory(raw));
@@ -162,7 +170,7 @@ function readAllLedgers(): ReadAllResult {
     for (const [key, value] of Object.entries(obj.projects as Record<string, unknown>)) {
       projects[key] = parseRevisionLedger(value);
     }
-    return { mode: 'localstorage', projects, warning: null, corruptedRaw: null };
+    return { mode: 'localstorage', sourceRaw: raw, projects, warning: null, corruptedRaw: null };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return {
@@ -177,7 +185,8 @@ function readAllLedgers(): ReadAllResult {
 function writeLedger(
   ledger: ProjectRevisionLedger,
   currentMode: RevisionStorageMode,
-): { mode: RevisionStorageMode; warning: string | null; persisted: boolean } {
+  persistedBase: string | null,
+): { mode: RevisionStorageMode; warning: string | null; persisted: boolean; conflict?: boolean } {
   if (currentMode === 'corrupted') {
     return {
       mode: 'corrupted',
@@ -187,7 +196,7 @@ function writeLedger(
   }
   const storage = getStorage();
   if (!storage) {
-    memoryFallback.set(ledger.projectKey, ledger);
+    memoryFallback.set(ledger.projectKey, { ledger, persistedBase });
     return {
       mode: 'memory',
       warning: 'Browser storage is unavailable. Variants and revision history are temporary for this session only — export a JSON backup to keep them.',
@@ -200,8 +209,12 @@ function writeLedger(
     return { mode: 'corrupted', warning: existing.warning, persisted: false };
   }
   if (existing.mode === 'memory') {
-    memoryFallback.set(ledger.projectKey, ledger);
+    memoryFallback.set(ledger.projectKey, { ledger, persistedBase });
     return { mode: 'memory', warning: existing.warning, persisted: false };
+  }
+  const current = Object.hasOwn(existing.projects, ledger.projectKey) ? existing.projects[ledger.projectKey] : null;
+  if ((current ? JSON.stringify(current) : null) !== persistedBase) {
+    return { mode: currentMode, warning: conflictWarning, persisted: false, conflict: true };
   }
   const nextMap: PersistedMapV1 = {
     version: 1,
@@ -211,11 +224,16 @@ function writeLedger(
     },
   };
   try {
-    storage.setItem(REVISION_STORAGE_KEY, encodeHistory(nextMap));
+    const encoded = encodeHistory(nextMap);
+    // Parsing and compression can be slow. Recheck the whole map just before writing.
+    if (storage.getItem(REVISION_STORAGE_KEY) !== existing.sourceRaw) {
+      return { mode: currentMode, warning: conflictWarning, persisted: false, conflict: true };
+    }
+    storage.setItem(REVISION_STORAGE_KEY, encoded);
     memoryFallback.delete(ledger.projectKey);
     return { mode: 'localstorage', warning: null, persisted: true };
   } catch {
-    memoryFallback.set(ledger.projectKey, ledger);
+    memoryFallback.set(ledger.projectKey, { ledger, persistedBase });
     return {
       mode: 'memory',
       warning: 'Browser storage write failed (quota or privacy restriction). Changes are kept in memory for this session — export a JSON backup.',
@@ -338,10 +356,10 @@ function applyEnvelopeUndoably(envelope: ProjectEnvelope, label: string): void {
   });
 }
 
-export interface RevisionStoreState {
+export interface RevisionStoreState extends HistoryVersion {
+  resetting: boolean;
   projectKey: string;
   loadedEpoch: number;
-  ledger: ProjectRevisionLedger;
   storageMode: RevisionStorageMode;
   storageWarning: string | null;
   corruptedRaw: string | null;
@@ -376,22 +394,24 @@ export interface RevisionStoreState {
   ) => RestoreResult | { ok: true; switchedOnly: true };
   exportBundleJson: () => string;
   importBundleJson: (json: string) => { ok: true; importedCount: number } | { ok: false; error: string };
-  clearCorruptedStorage: () => boolean;
+  clearCorruptedStorage: () => Promise<boolean>;
   clearError: () => void;
 }
 
 function loadProjectState(): Pick<
   RevisionStoreState,
-  'projectKey' | 'loadedEpoch' | 'ledger' | 'storageMode' | 'storageWarning' | 'corruptedRaw'
+  'projectKey' | 'loadedEpoch' | 'persistedBase' | 'ledger' | 'storageMode' | 'storageWarning' | 'corruptedRaw'
 > {
   const projectState = useProjectStore.getState();
   const key = projectKeyOf(projectState.project);
   const read = readAllLedgers();
   const temporary = read.mode !== 'corrupted' ? memoryFallback.get(key) : undefined;
-  const ledger = temporary ?? (Object.hasOwn(read.projects, key) ? read.projects[key] : createInitialLedger(key));
+  const saved = Object.hasOwn(read.projects, key) ? read.projects[key] : undefined;
+  const ledger = temporary?.ledger ?? saved ?? createInitialLedger(key);
   return {
     projectKey: key,
     loadedEpoch: projectState.projectEpoch,
+    persistedBase: temporary ? temporary.persistedBase : saved ? JSON.stringify(saved) : null,
     ledger,
     storageMode: temporary ? 'memory' : read.mode,
     storageWarning: temporary ? 'Recent history is only in this tab. Export a JSON backup before closing.' : read.warning,
@@ -403,7 +423,28 @@ export const useRevisionStore = create<RevisionStoreState>((set, get) => {
   const initial = loadProjectState();
 
   const commitLedger = (nextLedger: ProjectRevisionLedger): boolean => {
-    const res = writeLedger(nextLedger, get().storageMode);
+    if (get().resetting) {
+      set({ lastError: 'Wait for history erasure to finish.' });
+      return false;
+    }
+    if (nextLedger.revisions.length > MAX_REVISIONS_PER_PROJECT && nextLedger.revisions.length >= get().ledger.revisions.length) {
+      set({ lastError: `History exceeds the ${MAX_REVISIONS_PER_PROJECT}-revision limit. Export a backup and delete unwanted revisions before retrying.` });
+      return false;
+    }
+    const { ledger, storageMode, persistedBase } = get();
+    // Compare the same normalized representation on both sides of a reload.
+    let nextBase: string;
+    try {
+      nextBase = JSON.stringify(parseRevisionLedger(nextLedger));
+    } catch {
+      set({ lastError: 'Revision history failed validation. No changes were saved.' });
+      return false;
+    }
+    const res = writeLedger(nextLedger, storageMode, persistedBase);
+    if (res.conflict) {
+      set({ lastError: conflictWarning });
+      return false;
+    }
     if (res.mode === 'corrupted') {
       set({
         storageMode: 'corrupted',
@@ -413,14 +454,19 @@ export const useRevisionStore = create<RevisionStoreState>((set, get) => {
       return false;
     }
     if (res.mode === 'memory' && customStorage === undefined) {
-      void backUpHistory(nextLedger).then(() => {
+      void backUpHistory(nextLedger, ledger).then(() => {
         if (get().ledger === nextLedger) {
           set({ storageWarning: 'Local storage is full or blocked. A recovery copy was saved in IndexedDB. You can recover it from Revisions after reopening this project.' });
         }
-      }).catch(() => { /* Keep the temporary-storage warning if both backends fail. */ });
+      }).catch(() => {
+        if (get().ledger === nextLedger) {
+          set({ storageWarning: 'Recovery copy could not be updated. Changes are only in this tab. Export a JSON backup before closing.' });
+        }
+      });
     }
     set({
       ledger: nextLedger,
+      persistedBase: res.persisted ? nextBase : persistedBase,
       storageMode: res.mode,
       storageWarning: res.warning,
       lastError: null,
@@ -430,6 +476,7 @@ export const useRevisionStore = create<RevisionStoreState>((set, get) => {
 
   return {
     ...initial,
+    resetting: false,
     lastError: null,
 
     syncForCurrentProject: () => {
@@ -480,7 +527,7 @@ export const useRevisionStore = create<RevisionStoreState>((set, get) => {
       }
 
       const now = snapshot.createdAt;
-      const revisions = [...ledger.revisions, snapshot].slice(-MAX_REVISIONS_PER_PROJECT);
+      const revisions = [...ledger.revisions, snapshot];
       const variants = ledger.variants.map((v) =>
         v.id === targetVariant.id ? { ...v, headRevisionId: snapshot.id, updatedAt: now } : v,
       );
@@ -622,7 +669,7 @@ export const useRevisionStore = create<RevisionStoreState>((set, get) => {
         ...ledger,
         activeVariantId: variant.id,
         variants: [...ledger.variants, variant],
-        revisions: [...ledger.revisions, snapshot].slice(-MAX_REVISIONS_PER_PROJECT),
+        revisions: [...ledger.revisions, snapshot],
       };
       const ok = commitLedger(nextLedger);
       if (!ok) {
@@ -701,6 +748,10 @@ export const useRevisionStore = create<RevisionStoreState>((set, get) => {
         return { ok: false, error };
       }
       const safety = assessRestoreSafety(ledger);
+      if (safety.hasStagedDrafts) {
+        set({ lastError: stagedRestoreWarning });
+        return { ok: false, blocked: true, reason: stagedRestoreWarning };
+      }
       if (safety.runningAnalysis) {
         const reason = 'Finish or cancel the running simulation before restoring a revision.';
         set({ lastError: reason });
@@ -737,13 +788,14 @@ export const useRevisionStore = create<RevisionStoreState>((set, get) => {
         ? `Restore "${target.label}" (${variantName})`
         : `Restore "${target.label}"`;
 
-      applyEnvelopeUndoably(envelope, restoreLabel);
-
-      // Update active variant to the restored snapshot's variant.
+      // Refuse a stale variant change before touching the working design.
       const latestLedger = get().ledger;
       if (latestLedger.activeVariantId !== target.variantId) {
-        commitLedger({ ...latestLedger, activeVariantId: target.variantId });
+        if (!commitLedger({ ...latestLedger, activeVariantId: target.variantId })) {
+          return { ok: false, error: get().lastError ?? 'Switch failed.' };
+        }
       }
+      applyEnvelopeUndoably(envelope, restoreLabel);
       set({ lastError: null });
       return { ok: true, restored: target, ...(backup ? { backup } : {}) };
     },
@@ -757,6 +809,10 @@ export const useRevisionStore = create<RevisionStoreState>((set, get) => {
       }
       if (variant.id === ledger.activeVariantId) {
         return { ok: true, switchedOnly: true };
+      }
+      if (totalStagedCount() > 0) {
+        set({ lastError: stagedRestoreWarning });
+        return { ok: false, blocked: true, reason: stagedRestoreWarning };
       }
       const head = variant.headRevisionId
         ? ledger.revisions.find((r) => r.id === variant.headRevisionId)
@@ -799,54 +855,38 @@ export const useRevisionStore = create<RevisionStoreState>((set, get) => {
       }
       const { ledger } = get();
       // Merge imported variants & revisions into current project ledger without clobbering existing names/ids.
-      const existingVariantIds = new Set(ledger.variants.map((v) => v.id));
-      const existingNormalized = new Set(ledger.variants.map((v) => v.normalizedName));
-      const existingRevIds = new Set(ledger.revisions.map((r) => r.id));
-
+      const fail = (error: string) => {
+        set({ lastError: error });
+        return { ok: false as const, error };
+      };
       const variantIdMap = new Map<string, string>();
       const addedVariants: DesignVariant[] = [];
       for (const v of bundle.ledger.variants) {
-        const matchByName = ledger.variants.find((ev) => ev.normalizedName === v.normalizedName);
-        if (matchByName) {
-          variantIdMap.set(v.id, matchByName.id);
-          continue;
+        const byId = ledger.variants.find(local => local.id === v.id);
+        if (byId && byId.normalizedName !== v.normalizedName) {
+          return fail('Conflicting variant ID. Rename the variant to match before importing.');
         }
-        let targetId = v.id;
-        if (existingVariantIds.has(targetId)) targetId = makeRevisionId('var');
-        let name = v.name;
-        let normalizedName = v.normalizedName;
-        let suffix = 2;
-        while (existingNormalized.has(normalizedName)) {
-          const next = normalizeVariantName(`${v.name} (${suffix++})`);
-          name = next.name;
-          normalizedName = next.normalizedName;
-        }
-        existingVariantIds.add(targetId);
-        existingNormalized.add(normalizedName);
-        variantIdMap.set(v.id, targetId);
-        addedVariants.push({
-          ...v,
-          id: targetId,
-          projectKey: ledger.projectKey,
-          name,
-          normalizedName,
-        });
+        const match = ledger.variants.find(local => local.normalizedName === v.normalizedName);
+        variantIdMap.set(v.id, match?.id ?? v.id);
+        if (!match) addedVariants.push({ ...v, projectKey: ledger.projectKey });
       }
 
+      // Compare normalized snapshots including their labels, evidence and provenance.
+      const local = new Map(parseRevisionLedger(ledger).revisions.map(r => [r.id, r]));
       const addedRevisions: RevisionSnapshot[] = [];
       for (const r of bundle.ledger.revisions) {
-        if (existingRevIds.has(r.id)) continue;
-        const mappedVariantId = variantIdMap.get(r.variantId) ?? ledger.activeVariantId;
-        existingRevIds.add(r.id);
-        addedRevisions.push({
-          ...r,
-          projectKey: ledger.projectKey,
-          variantId: mappedVariantId,
-        });
+        const mapped = { ...r, projectKey: ledger.projectKey, variantId: variantIdMap.get(r.variantId)! };
+        const existing = local.get(r.id);
+        if (!existing) addedRevisions.push(mapped);
+        else if (JSON.stringify(existing) !== JSON.stringify(mapped)) {
+          return fail('Conflicting revision ID. The imported snapshot differs from the local copy. No revisions were imported.');
+        }
       }
+      if (!addedRevisions.length && !addedVariants.length) return { ok: true, importedCount: 0 };
 
-      const nextRevisions = [...ledger.revisions, ...addedRevisions].slice(-MAX_REVISIONS_PER_PROJECT);
+      const nextRevisions = [...ledger.revisions, ...addedRevisions];
       const nextVariants = [...ledger.variants, ...addedVariants].map((v) => {
+        if (v.headRevisionId) return v;
         const latest = [...nextRevisions].reverse().find((r) => r.variantId === v.id);
         return latest ? { ...v, headRevisionId: latest.id } : v;
       });
@@ -855,34 +895,37 @@ export const useRevisionStore = create<RevisionStoreState>((set, get) => {
       return { ok: true, importedCount: addedRevisions.length };
     },
 
-    clearCorruptedStorage: () => {
+    clearCorruptedStorage: async () => {
       const storage = getStorage();
       const original = get().corruptedRaw;
-      if (original === null) return false;
+      if (original === null || get().resetting) return false;
+      set({ resetting: true, lastError: null });
+      let backupsCleared = false;
       try {
         if (!storage || storage.getItem(REVISION_STORAGE_KEY) !== original) {
           set({ lastError: 'History is unavailable or has changed. Reload before resetting.' });
           return false;
         }
+        await clearHistoryBackups();
+        backupsCleared = true;
+        if (storage.getItem(REVISION_STORAGE_KEY) !== original) {
+          set({ lastError: 'Recovery copies erased, but history changed. Reload before resetting.' });
+          return false;
+        }
         if (storage.removeItem) storage.removeItem(REVISION_STORAGE_KEY);
         else storage.setItem(REVISION_STORAGE_KEY, '');
+        if (storage.getItem(REVISION_STORAGE_KEY)) throw new Error('History still present');
+        memoryFallback.clear();
+        set({ ...loadProjectState(), lastError: null });
+        return true;
       } catch {
-        set({ lastError: 'Reset failed. Browser storage could not be cleared.' });
+        set({ lastError: backupsCleared
+          ? 'Recovery copies erased, but browser history could not be cleared. Retry the reset.'
+          : 'Reset failed. Check browser storage permissions and retry. Recovery copies may remain.' });
         return false;
+      } finally {
+        set({ resetting: false });
       }
-      const key = projectKeyOf(useProjectStore.getState().project);
-      set({
-        projectKey: key,
-        loadedEpoch: useProjectStore.getState().projectEpoch,
-        ledger: createInitialLedger(key),
-        storageMode: storage ? 'localstorage' : 'memory',
-        storageWarning: storage
-          ? null
-          : 'Browser storage is unavailable. Variants and revision history are temporary for this session only.',
-        corruptedRaw: null,
-        lastError: null,
-      });
-      return true;
     },
 
     clearError: () => set({ lastError: null }),

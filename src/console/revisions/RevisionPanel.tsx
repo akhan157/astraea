@@ -29,9 +29,10 @@ import { TeamReport } from './TeamReport';
 import { RevisionDiscussion } from './RevisionDiscussion';
 import { TeamPanel } from './TeamPanel';
 import { ComparisonView } from './ComparisonView';
-import { exportableProject, useProjectStore } from '../../state/project';
+import { exportableProject, totalStagedCount, useProjectStore } from '../../state/project';
 import {
   useRevisionStore,
+  stagedRestoreWarning,
   type BranchSource,
   type RestoreSafetyAssessment,
 } from '../../state/revisionStore';
@@ -123,6 +124,8 @@ function DeleteHistory({ name, count, onDelete }: { name: string; count?: number
 }
 
 export function RevisionPanel({ onCompareSnapshot }: { onCompareSnapshot?: (revisionId: string) => void }) {
+  const hasDrafts = useProjectStore(() => totalStagedCount() > 0);
+  const resetting = useRevisionStore(s => s.resetting);
   const projectEpoch = useProjectStore((s) => s.projectEpoch);
   const project = useProjectStore((s) => s.project);
   const currentLiveRun = useRevisionRun();
@@ -341,13 +344,17 @@ export function RevisionPanel({ onCompareSnapshot }: { onCompareSnapshot?: (revi
               {corruptedRaw && <Button small onClick={() => setExportedText(corruptedRaw)}>Inspect raw backup</Button>}
               {corruptedRaw && <Button small onClick={() => void downloadHistory(corruptedRaw)}>Download original data</Button>}
               {confirmReset ? <>
-                <span>Erase revision history for all projects in this browser?</span>
+                <span>Erase revision history and recovery copies for all projects in this browser?</span>
                 <Button small onClick={() => setConfirmReset(false)}>Cancel</Button>
-                <Button small onClick={() => {
+                <Button small onClick={async () => {
                   setConfirmReset(false);
-                  setStatusMessage(clearCorruptedStorage() ? 'Cleared corrupted revision storage.' : null);
+                  setStatusMessage(null);
+                  if (!await clearCorruptedStorage()) return;
+                  setBackup(null);
+                  setExportedText(null);
+                  setStatusMessage('Erased revision history and recovery copies.');
                 }}>Erase all history</Button>
-              </> : <Button small onClick={() => setConfirmReset(true)}>Reset storage</Button>}
+              </> : <Button small disabled={resetting} onClick={() => setConfirmReset(true)}>{resetting ? 'Erasing history…' : 'Reset storage'}</Button>}
             </>
           )}
         </div>
@@ -359,6 +366,7 @@ export function RevisionPanel({ onCompareSnapshot }: { onCompareSnapshot?: (revi
         </div>
       )}
 
+      {hasDrafts && <p role="alert">{stagedRestoreWarning}</p>}
       {pendingRestore && (
         <div
           role="alertdialog"
@@ -374,8 +382,8 @@ export function RevisionPanel({ onCompareSnapshot }: { onCompareSnapshot?: (revi
             {pendingRestore.safety.reasons.map((reason) => <li key={reason}>{reason}</li>)}
           </ul>
           <div className="flex flex-wrap gap-2">
-            <Button primary small onClick={() => confirmPendingRestore(true)}>Save backup & restore</Button>
-            <Button small onClick={() => confirmPendingRestore(false)}>Discard unsaved & restore</Button>
+            <Button primary small disabled={hasDrafts} onClick={() => confirmPendingRestore(true)}>Save backup & restore</Button>
+            <Button small disabled={hasDrafts} onClick={() => confirmPendingRestore(false)}>Discard unsaved & restore</Button>
             <Button small onClick={() => setPendingRestore(null)}>Cancel</Button>
           </div>
         </div>
@@ -431,6 +439,7 @@ export function RevisionPanel({ onCompareSnapshot }: { onCompareSnapshot?: (revi
                     <button
                       type="button"
                       aria-pressed={active}
+                      disabled={hasDrafts}
                       onClick={() => handleSwitchVariant(variant.id)}
                       className="font-medium hover:underline"
                       style={{ color: active ? C.fg : C.muted }}
@@ -618,7 +627,7 @@ export function RevisionPanel({ onCompareSnapshot }: { onCompareSnapshot?: (revi
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <Button small onClick={() => handleRestoreRequest(rev)}>
+                    <Button small disabled={hasDrafts} onClick={() => handleRestoreRequest(rev)}>
                       <span className="inline-flex items-center gap-1"><RotateCcw size={11} aria-hidden="true" />Restore</span>
                     </Button>
                     <Button small onClick={() => {
