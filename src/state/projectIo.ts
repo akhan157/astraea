@@ -357,7 +357,7 @@ export async function openProjectFromSlot(): Promise<ProjectStatus> {
   return status;
 }
 
-/** Write the project through the Tauri save dialog, else a browser download. */
+/** Save a standalone copy. The file status tracks saves in browser storage. */
 export async function saveProjectToFile(): Promise<ProjectStatus> {
   const feedback = ++feedbackIntent;
   const epoch = useProjectStore.getState().projectEpoch;
@@ -381,7 +381,7 @@ export async function saveProjectToFile(): Promise<ProjectStatus> {
           ? { kind: 'cancelled', message: 'Save cancelled — no file was written. Your design is still open.' }
           : saved.via === 'browser'
             ? { kind: 'ok', message: `Downloaded ${saved.name}: check your browser’s downloads folder.` }
-            : { kind: 'ok', message: `Saved a copy as ${saved.name}` };
+            : { kind: 'ok', message: `Saved a copy as ${saved.name}. Browser storage is unchanged.` };
     }
   } catch (err) {
     status = failure('Save failed', err, `Your design is still open; try again, or use ${SAVE_IN_BROWSER} (one copy in this browser’s storage, quota-bound, not a backup).`);
