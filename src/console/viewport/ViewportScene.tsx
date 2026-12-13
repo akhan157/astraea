@@ -581,7 +581,27 @@ export default function ViewportScene({
     watch();
     return () => query?.removeEventListener('change', onChange);
   }, []);
-  const dpr = renderDpr(quality, native, cssArea);
+  // Avoid supersampling every intermediate slider position. Restore full
+  // quality even if the pointer leaves the input or the window loses focus.
+  const [draggingRange, setDraggingRange] = useState(false);
+  useEffect(() => {
+    if (upright) return;
+    const start = (e: PointerEvent) => {
+      if (e.target instanceof HTMLInputElement && e.target.type === 'range') setDraggingRange(true);
+    };
+    const end = () => setDraggingRange(false);
+    window.addEventListener('pointerdown', start, true);
+    window.addEventListener('pointerup', end, true);
+    window.addEventListener('pointercancel', end, true);
+    window.addEventListener('blur', end);
+    return () => {
+      window.removeEventListener('pointerdown', start, true);
+      window.removeEventListener('pointerup', end, true);
+      window.removeEventListener('pointercancel', end, true);
+      window.removeEventListener('blur', end);
+    };
+  }, [upright]);
+  const dpr = renderDpr(draggingRange ? 0 : quality, native, cssArea);
   const requestFrame = useRef<(() => void) | null>(null);
 
   useEffect(() => {

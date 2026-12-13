@@ -79,8 +79,8 @@ const STEPS: StepSpec[] = [
   {
     id: 'stability',
     stage: 'aero',
-    title: 'Check stability & aerodynamics',
-    body: 'Liftoff stability is the gap between Center of Pressure (CP) and Center of Gravity (CG) measured in body diameters (calibers). Aim for 1 to 3 calibers: lower may not fly straight, higher turns into the wind.',
+    title: 'Read the Aero charts',
+    body: 'The stability readout is a single value at liftoff. The graphs below show how values change with speed. Look at the labels along the bottom of a chart.',
     glossaryIds: ['stability-margin-units', 'cg-datum-convention', 'aero-coefficients'],
   },
   {
@@ -149,9 +149,10 @@ function TaskRow({ done, label, detail }: { done: boolean; label: string; detail
 }
 
 export function Onboarding() {
+  const [triedTime, setTriedTime] = useState(false);
   const [minimized, setMinimized] = useState(false);
   const step = useWS((s) => s.onboarding);
-  useEffect(() => { setMinimized(false); }, [step]);
+  useEffect(() => { setMinimized(false); setTriedTime(false); }, [step]);
   const set = useWS((s) => s.set);
   const stage = useWS((s) => s.stage);
   const inspectorOpen = useWS(s => s.rightOpen);
@@ -247,10 +248,6 @@ export function Onboarding() {
       if (changes.length === 0 && !running) {
         record(GUIDED_FLIGHT_TASKS.freshness, 'Results are current and match your design.');
       }
-    }
-
-    if (step === 3 && stage === 'aero') {
-      record('review-aero', 'Aerodynamics and stability margin reviewed.');
     }
 
     if (step === 4 && stage === 'verify') {
@@ -365,6 +362,7 @@ export function Onboarding() {
   const needsSave = storagePersistent ? !completedTasks['reopen-copy'] : !completedTasks['save-copy'];
   const taskPending = (step === 1 && (!completedTasks['try-undo'] || hasPracticeUndo))
     || (step === 2 && (running || needsRun))
+    || (step === 3 && !completedTasks['review-aero'])
     || (step === 4 && !!needsInspection)
     || (step === 5 && needsSave);
   const primary = { background: C.accent, color: C.accentFg };
@@ -514,8 +512,18 @@ export function Onboarding() {
                     : 'Calculating…'}
                 </span>
               </div>
-              <p className="mt-1 text-[11px]" style={{ color: C.dim }}>
-                Target band: 1.0–3.0 calibers. Measured from the nose tip (x = 0).
+              <p className="mt-2 font-medium">What does the horizontal axis show?</p>
+              <div className="mt-2 flex gap-2">
+                <Button small onClick={() => {
+                  markTaskDone('review-aero');
+                  setTriedTime(false);
+                }}>Speed (Mach)</Button>
+                <Button small onClick={() => setTriedTime(true)} disabled={Boolean(completedTasks['review-aero'])}>Time (seconds)</Button>
+              </div>
+              <p role="status" className="mt-1 text-[11.5px]" style={{ color: C.muted }}>
+                {triedTime ? 'Time is on the Flight timeline. Look for Mach along the bottom here.'
+                  : completedTasks['review-aero'] ? 'Correct. Speed increases from left to right. The vertical axis shows the quantity named above each chart.'
+                  : 'Choose an answer or use Next to continue.'}
               </p>
             </div>
           )}

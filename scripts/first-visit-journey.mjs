@@ -78,6 +78,16 @@ export async function firstVisitJourney(browser, origin) {
     await guide.getByText('Check that the new results match your design').locator('xpath=ancestor::li').locator('svg.lucide-circle-check').waitFor();
     await next();
     await guide.getByText(/Current liftoff stability/).waitFor();
+    await guide.getByRole('button', { name: 'Time (seconds)' }).click();
+    await guide.getByText(/Time is on the Flight timeline/).waitFor();
+    await guide.getByRole('button', { name: 'Speed (Mach)' }).click();
+    await guide.getByText(/Correct. Speed increases/).waitFor();
+    const slope = page.getByRole('img', { name: /Normal force slope/ });
+    await slope.getByText('Mach', { exact: true }).waitFor();
+    assert.equal(await slope.getByText('M 3.11').count(), 0);
+    await page.getByRole('button', { name: 'Full range', exact: true }).click();
+    await slope.getByText('M 3.11').waitFor();
+    await page.getByRole('button', { name: 'Fit data', exact: true }).click();
     await next();
     await guide.getByRole('button', { name: /^Inspect / }).click();
     await next();

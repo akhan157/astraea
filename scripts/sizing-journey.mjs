@@ -44,9 +44,23 @@ export async function sizingJourney(browser, origin) {
       const x = box.x + 7 + (Number(before) - min) / (max - min) * (box.width - 14);
       const y = box.y + box.height / 2;
       await page.mouse.move(x, y);
+      const canvas = page.locator('main canvas:visible').first();
+      const checkQuality = field === 'Root chord' && await canvas.count() > 0;
+      const pixels = () => canvas.evaluate(el => el.width);
+      const restingWidth = checkQuality ? await pixels() : 0;
       await page.mouse.down();
       await page.mouse.move(x + box.width * 0.15, y, { steps: 12 });
+      if (checkQuality) assert.ok(await pixels() <= restingWidth);
       await page.mouse.up();
+      if (checkQuality) {
+        await expect.poll(pixels).toBe(restingWidth);
+        const outline = page.getByText(/ghost = committed run/);
+        await expect(outline).toHaveCount(0);
+        await page.getByRole('button', { name: 'Show last run', exact: true }).click();
+        await expect(outline).toBeVisible();
+        await page.getByRole('button', { name: 'Hide outline', exact: true }).click();
+        await expect(outline).toHaveCount(0);
+      }
       await expect(slider).not.toHaveValue(before);
       await expect(strip).toHaveAttribute('aria-busy', 'false');
       await expect(budget).toHaveAttribute('aria-busy', 'false');

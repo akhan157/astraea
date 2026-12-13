@@ -8,6 +8,10 @@
 4. In **Verify**, read one check and the reason for its status. An unknown result needs more information. Even a passing check cannot authorize a flight.
 5. Give your practice copy a name in the **Project** menu and choose **Save to library**. Reopen it from **Project dashboard**. For a portable backup, choose **Download complete archive**.
 
+After a geometry edit, **Show last run** overlays the previous drawing. Choose **Hide outline** to return to the current drawing alone.
+
+In **Aero**, read speed in Mach from left to right. The title names the vertical quantity. The normal-force slope chart fits its simulated samples and dashed reference by default. Choose **Full range** to compare its horizontal scale with the other charts, then **Fit data** to zoom back. Empty stretches indicate missing samples.
+
 The start screen shows up to three recent saves. Open **Project dashboard** to search all saved copies or **Browse examples** to pick a template. In the guide, **Explain terms** opens definitions for the current step.
 
 Return to **Help → Learning center & glossary** for the guide, practice lessons, keyboard shortcuts and definitions. Essentials keeps secondary controls under **More tools**. Engineering shows the full workspace. Research adds the run record. Choose the current view in the bottom bar or open **Help** to switch views without changing the project.
