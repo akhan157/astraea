@@ -161,6 +161,10 @@ async function largeSession(browser, origin) {
     await modules.close();
   }
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  let encoders = 0;
+  page.on('worker', worker => {
+    if (worker.url().includes('workingSessionWorker')) encoders++;
+  });
   page.on('pageerror', err => errors.push(['large', err.message]));
   await page.addInitScript(() => localStorage.setItem('astraea.workstation.toured', '1'));
   await page.goto(new URL('app/', origin).href);
@@ -179,6 +183,22 @@ async function largeSession(browser, origin) {
   await select();
   const before = await slider.inputValue();
   await page.evaluate(() => {
+    // Observe the transaction settling without parsing the large JSON in the timing window.
+    window.qaCommitted = false;
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (request) {
+      if (request?.snapshot?.project && window.qaEdited) {
+        this.addEventListener('message', ({ data }) => { window.qaEncoded = data; }, { once: true });
+      }
+      return post.apply(this, arguments);
+    };
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === 'astraea.working-session.v1' && typeof value === 'string' && value === window.qaEncoded) {
+        this.transaction.addEventListener('complete', () => { window.qaCommitted = true; });
+      }
+      return put.apply(this, arguments);
+    };
     window.qaLongTasks = [];
     new PerformanceObserver(list => window.qaLongTasks.push(...list.getEntries().map(e => e.duration)))
       .observe({ type: 'longtask' });
@@ -186,8 +206,18 @@ async function largeSession(browser, origin) {
   for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight');
   const edited = await slider.inputValue();
   assert.notEqual(edited, before);
-  await page.waitForTimeout(2000); // include the debounced autosave in the timing window
+  await page.evaluate(() => { window.qaEdited = true; });
+  await page.waitForFunction(() => window.qaCommitted, undefined, { timeout: 30000 });
+  await page.waitForTimeout(100); // allow long-task observer delivery
   console.log('Large project bytes', buffer.length, 'long tasks (ms)', await page.evaluate(() => window.qaLongTasks));
+  assert.ok(encoders > 0, 'large autosave did not start a background encoder');
+  // Simulate losing the page before it can run its best-effort final save.
+  // Otherwise that synchronous path can mask a broken background autosave.
+  await page.evaluate(() => window.addEventListener('pagehide', event => event.stopImmediatePropagation(),
+    { capture: true, once: true }));
+  await page.reload();
+  await select();
+  await expect(slider).toHaveValue(edited);
   await page.getByRole('button', { name: 'Project menu' }).click();
   await page.getByLabel('Library project name').fill('QA heavy');
   await page.locator('[data-project=library-save]').click();

@@ -23,7 +23,7 @@ The browser journeys used local production builds and fresh profiles on Linux. T
 | Interruption and concurrency | Failed writes, controller stop, edits before and during restore, stale tabs and reused IDs | Synthetic quota failures plus two tabs with a frozen clock in Chromium, Firefox and WebKit. A controller stop approximates interruption. Physical disk exhaustion and process termination remain open. |
 | Privacy and data boundaries | Log replacement, identical reimport, project replacement, ZIP member collisions and consent | Tests inspect the output or assert no write. Inputs are synthetic. Case-insensitive extraction was modeled through name checks. |
 | Error handling | Malformed imports, unreadable file, paste during read, unit changes, rejected saves, invalid names | Errors retain the prior valid state where tested. An empty import now leaves the chooser open. A subsequent valid import succeeded on all three engines. |
-| Performance and scale | Hardware and software rendering, 15.6 MB synthetic file with 20,000 samples, repeated edits, save and reload | See timing notes below. Large autosaves can still interrupt input. Low-power hardware remains open. |
+| Performance and scale | Hardware and software rendering, 15.6 MB synthetic file with 20,000 samples, repeated edits, save and reload | See timing notes below. Large telemetry autosaves now encode in a worker when available. Low-power hardware remains open. |
 | Endurance and resource use | 36 rounds across modes, 180 stage visits plus returns to Design, heap and node samples. WebKit context loss and restore after 60 switches | One replacement context after restore. The long-duration run is separate. Short runs cannot establish leak freedom. |
 | Platform and release checks | Chromium, Firefox, WebKit, Linux desktop worker smoke in an isolated profile, Rust and Node checks | Baseline Rust tests passed in core (337), engine (183) and shell (12). 35 offline release and validation checks and four startup checks passed. WebKit on Linux does not establish Safari or macOS behavior. Windows and macOS installers, real updates and native dialogs remain open. |
 
@@ -48,7 +48,13 @@ ASTRAEA_HARDWARE=1 node scripts/perf/measure-sizing.mjs
 ASTRAEA_BROWSER=webkit node scripts/viewport-context-lifecycle.mjs
 ```
 
-The workflow now includes the short product QA pass. The longer pass reports JavaScript heap use after forced collection and long tasks during the large edit. Timing is diagnostic. Confirm the actual renderer with the sizing probe. Three local Chromium 156 runs on an AMD Radeon RX 6600 XT recorded 96 input events per view each, zero missing samples and zero gaps above 100 ms. The 95th percentile frame gaps ranged from 39.0 to 40.3 ms in 3D and 35.2 to 36.0 ms in 2D. These measurements describe frame gaps. Input latency needs separate measurement. Large-session tests still observed 181–211 ms main-thread tasks after compact serialization.
+The workflow includes the short product QA pass and large-session recovery. The longer pass reports JavaScript heap use after forced collection and long tasks during the large edit. Timing is diagnostic. Confirm the actual renderer with the sizing probe. Three local Chromium 156 runs on an AMD Radeon RX 6600 XT recorded 96 input events per view each, zero missing samples and zero gaps above 100 ms. The 95th percentile frame gaps ranged from 39.0 to 40.3 ms in 3D and 35.2 to 36.0 ms in 2D. These measurements describe frame gaps. Input latency needs separate measurement. Large-session tests observed 181–211 ms main-thread tasks after compact serialization.
+
+### Autosave follow-up
+
+With 20,000 retained samples, the debounce timer moved the pause until after editing. Validation and nested JSON generation still ran on the UI thread. Debounced saves now use a dedicated worker starting at 4,000 retained telemetry rows. This threshold is a heuristic. The same encoder, byte cap and atomic comparison against the last observed storage contents apply. Explicit flushes, small sessions and fallback after worker failure still use the main thread. Capturing and transferring the snapshot also takes UI thread time.
+
+Three subsequent hardware Chromium runs with the 15,561,369-byte fixture reported zero tasks of 50 ms or longer in the edit and autosave window. All recovered the edited control value after reload. Two suppressed the page-exit save to rule out that fallback. The CI probe additionally matches the worker response to a committed IndexedDB transaction before reloading. Tests cover blocked startup, timeout, rejection and another tab committing during encoding. These results do not establish a universal latency bound or cover large imported logs without telemetry.
 
 ## Combined retests
 
