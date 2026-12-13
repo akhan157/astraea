@@ -19,6 +19,11 @@ Rust. For the desktop shell, install the
 
 ## Before you open a pull request
 
+For behavior changes, follow the [product audit guide](docs/reviews/product-audit.md).
+Try the user's task in the built app. Observe the surrounding workspace during
+the action and check the final result. Report gaps explicitly. For a release
+review, include older everyday tasks selected independently of the diff.
+
 ```sh
 pnpm exec tsc --noEmit
 pnpm test                                    # builds the engine, runs Vitest

@@ -50,11 +50,11 @@ export function thrustToWeight(vehicleMassKg: number | null, motor: { avgThrust:
   return { average: motor.avgThrust / weight, peak: motor.maxThrust / weight, liftoffMassKg };
 }
 
-export function useThrustToWeight(): ThrustToWeight | null {
+export function useThrustToWeight(displayMass?: number): ThrustToWeight | null {
   const stab = useStability();
   const design = usePreviewDesign();
   const motor = design.motors?.[design.motorId] ?? motorOfId(design.motorId);
-  return thrustToWeight(stab?.totalMass.value ?? null, motor);
+  return thrustToWeight(displayMass ?? stab?.totalMass.value ?? null, motor);
 }
 
 export type FlightPreviewStatus = 'unavailable' | 'invalid' | 'waiting' | 'running' | 'ready' | 'error';

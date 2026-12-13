@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Tooltip } from 'radix-ui';
 
 vi.mock('@react-three/fiber', () => ({
@@ -155,5 +155,51 @@ describe('Verify Validation card', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     panel = document.getElementById(toggle.getAttribute('aria-controls')!) as HTMLElement;
     expect(panel.hidden).toBe(false);
+  });
+});
+
+describe('sizing while the worker is busy', () => {
+  it('retains both panels through a resize, then drops the old data on failure', async () => {
+    const store = useProjectStore.getState();
+    const resize = (length: number) => store.commitStructural('Resize', p => ({
+      ...p, vehicle: { ...p.vehicle, components: p.vehicle.components.map(c =>
+        c.type === 'nosecone' ? { ...c, length } : c) },
+    }));
+    resize(0.64123);
+    const analysis = stabilityAnalysisFor(useProjectStore.getState().project.vehicle);
+    let failing = false;
+    teardown = installTestEngine(async cmd => {
+      if (cmd !== 'stability') return {};
+      if (failing) throw new Error('No result');
+      return analysis;
+    }).teardown;
+    render(<Tooltip.Provider><AirframeStage /></Tooltip.Provider>);
+    const strip = await screen.findByRole('region', { name: 'Live stability and flight preview' });
+    const mass = document.querySelector('[data-mass-budget]')!;
+    const total = mass.textContent;
+    failing = true;
+    act(() => resize(0.64124));
+    expect(stabilityCard()).toBe(strip);
+    expect(strip.querySelector('[data-stability-verdict]')?.textContent).toBe('Updating…');
+    expect(document.querySelector('[data-mass-budget]')).toBe(mass);
+    expect(mass.textContent).toBe(total);
+    expect(mass.getAttribute('aria-busy')).toBe('true');
+    await waitFor(() => expect(strip.isConnected).toBe(false));
+    expect(mass.isConnected).toBe(false);
+  });
+
+  it('never carries results into a replacement project with the same part IDs', async () => {
+    const store = useProjectStore.getState();
+    store.commitStructural('Unique preview', p => ({ ...p, vehicle: { ...p.vehicle, name: 'First preview' } }));
+    stubStability(stabilityAnalysisFor(useProjectStore.getState().project.vehicle));
+    render(<Tooltip.Provider><AirframeStage /></Tooltip.Provider>);
+    const strip = await screen.findByRole('region', { name: 'Live stability and flight preview' });
+    const mass = document.querySelector('[data-mass-budget]')!;
+    act(() => useProjectStore.setState(s => ({
+      projectEpoch: s.projectEpoch + 1,
+      project: { ...s.project, vehicle: { ...s.project.vehicle, name: 'Second preview' } },
+    })));
+    expect(strip.isConnected).toBe(false);
+    expect(mass.isConnected).toBe(false);
   });
 });

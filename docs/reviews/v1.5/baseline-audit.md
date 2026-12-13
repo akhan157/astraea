@@ -33,3 +33,13 @@ Opus 5.5 reviewed the user workflows, desktop shell and release process by readi
 ### Autosave cost
 
 In a local Node 22 / jsdom experiment, saving the synthetic four-case large project to an in-memory working-session slot took 173–272 ms across five warm samples. Adding a 2 MB synthetic byte array and corresponding text yielded 222–242 ms. These measurements include capture, validation and JSON encoding. They exclude IndexedDB and do not establish browser frame timings. File-status changes and staged drafts now leave the debounce timer alone. A committed change still requires full serialization.
+
+## Follow-up on sizing flicker
+
+During continuous root-chord edits, the Mass budget and Stability at liftoff views returned empty content between the input change and the matching worker response. The viewport already retained its solved layout. On the merged baseline both readouts were absent in 16 of 16 sampled frames during a local range-input reproduction.
+
+The original audit checked request coalescing, input values, the solved viewport and the final readouts. The screenshot script sampled the slider and viewport at one instant. None of those checks established continuity of both panels throughout a gesture.
+
+The [sizing journey](../../../scripts/sizing-journey.mjs) now runs as part of browser acceptance. It drags root chord, tip chord, nose length and body-tube length with the pointer. It checks the original panels on each sampled animation frame and requires updated mass and stability data after release. Run it separately with `ASTRAEA_ONLY_JOURNEYS=sizing pnpm test:browser` after building. Tests also cover replacement projects and calculation failures. These checks establish continuity on the test fixtures. They do not guarantee a frame rate on a particular device.
+
+For future reviews of live editors, test the pending state, repeated input, final result, failure and document replacement. Record which adjacent panels were observed throughout the interaction.

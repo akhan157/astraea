@@ -29,11 +29,11 @@ function Row({ label, value, kind, was, warn, digits, title }: { label: string; 
   );
 }
 
-export function LivePreview() {
+export function LivePreview({ dryMass }: { dryMass?: number }) {
   const committed = useWS((s) => s.committed);
   const calibration = useWS((s) => s.design.dragCalibration);
   const preview = useFlightPreview();
-  const tw = useThrustToWeight();
+  const tw = useThrustToWeight(dryMass);
   const flutter = useLiveFinFlutter();
   const candidateSelected = useProjectStore((state) => isCandidateFlightModel(resolveFlightModel(state.project.flightModel)));
   const run = candidateSelected ? undefined : committed?.run?.summary;
