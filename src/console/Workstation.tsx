@@ -390,7 +390,10 @@ export default function Workstation() {
       const st = consoleSessionState();
       const mod = e.metaKey || e.ctrlKey;
       const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement;
-      const dialogOpen = () => document.querySelector('[role="dialog"]:not([data-panel-drawer]), [role="alertdialog"]') !== null;
+      // The guided tour is a non-modal coach that teaches these shortcuts.
+      const dialogOpen = () => Array.from(document.querySelectorAll(
+        '[role="dialog"]:not([data-panel-drawer], [data-guided-tour]), [role="alertdialog"]',
+      )).some(dialog => !dialog.closest('details:not([open]), [hidden], [data-state="closed"]'));
       if (e.key === 'Escape') {
         // Escape inside a field belongs to the field (a select closes its
         // dropdown, a number input cancels its own edit).

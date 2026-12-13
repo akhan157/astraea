@@ -337,7 +337,17 @@ export async function startWorkingSession(backend?: ProjectBackend, delay = 500,
   };
   preservedActions = actions;
 
-  const subscriptions = [useProjectStore.subscribe(schedule), useAnalysisStore.subscribe((s, p) => { if (s.history !== p.history) schedule(); }), useLoadedLogStore.subscribe(schedule), useOverlayFlights.subscribe(schedule)];
+  // Match the inputs of captureWorkingSession. File status and uncommitted
+  // drafts cannot change the saved bytes and must not postpone a pending write.
+  const subscriptions = [
+    useProjectStore.subscribe((s, p) => {
+      if (s.project !== p.project || s.motors !== p.motors || s.mission !== p.mission ||
+          s.shearPa !== p.shearPa || s.projectEpoch !== p.projectEpoch) schedule();
+    }),
+    useAnalysisStore.subscribe((s, p) => { if (s.history !== p.history) schedule(); }),
+    useLoadedLogStore.subscribe(schedule),
+    useOverlayFlights.subscribe(schedule),
+  ];
   // Work started before a late read finished made no subscription fire: record it now.
   if (event === 'late' && !holding) schedule();
   // Best effort for a normal reload; crashes can still lose the debounce window.

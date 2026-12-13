@@ -55,7 +55,7 @@ export interface ReportInputs {
   sections: ReportSection[];
   vehicle: { lengthM?: number; diameterM?: number; liftoffMassKg?: number; cgM?: number; cpM?: number; marginCal?: number };
   flight?: { apogeeM?: number; apogeeTimeS?: number; maxSpeedMps?: number; maxMach?: number; railExitMps?: number; landingSpeedMps?: number; driftM?: number; flightTimeS?: number; validity?: string };
-  dispersion?: { runs: number; apogee?: { p10: number; p50: number; p90: number }; landingSpeed?: { p10: number; p50: number; p90: number }; pad?: { p50: number; p90: number; p99: number }; waiverRadiusM?: number; insideFraction?: number; sigmas: Record<string, number> };
+  dispersion?: { runs: number; seed?: number; sampler?: string; engine?: string; apogee?: { p10: number; p50: number; p90: number }; landingSpeed?: { p10: number; p50: number; p90: number }; pad?: { p50: number; p90: number; p99: number }; waiverRadiusM?: number; insideFraction?: number; sigmas: Record<string, number> };
   windModel: string;
   uncertaintyLine?: string;
   provenance: {
@@ -138,7 +138,9 @@ export function verificationReportMarkdown(r: ReportInputs): string {
   if (r.dispersion) {
     const d = r.dispersion;
     L.push('## Dispersion (Monte Carlo)', '');
-    L.push(`${d.runs} seeded runs. Sigmas: ${Object.entries(d.sigmas).map(([k, v]) => `${k} ${v}`).join(', ')}.`, '');
+    const settings = Object.entries(d.sigmas).map(([k, v]) => `${k} ${v}`).join(', ');
+    L.push(`${d.runs} runs. Seed ${d.seed ?? 'unrecorded'}. Sampler ${d.sampler ?? 'unrecorded'}. Engine ${d.engine ?? 'unrecorded'}.`, '');
+    L.push(`Sigmas: ${settings || (d.seed === undefined ? 'unrecorded' : 'none active')}.`, '');
     if (d.apogee) L.push(`- Apogee P10 / P50 / P90: ${f(d.apogee.p10, 0)} / ${f(d.apogee.p50, 0)} / ${f(d.apogee.p90, 0)} m`);
     if (d.landingSpeed) L.push(`- Landing speed P10 / P50 / P90: ${f(d.landingSpeed.p10, 2)} / ${f(d.landingSpeed.p50, 2)} / ${f(d.landingSpeed.p90, 2)} m/s`);
     if (d.pad) L.push(`- Landing distance from pad P50 / P90 / P99: ${f(d.pad.p50, 0)} / ${f(d.pad.p90, 0)} / ${f(d.pad.p99, 0)} m`);

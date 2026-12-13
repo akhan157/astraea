@@ -159,3 +159,29 @@ describe('pending runs never mix revisions', () => {
     expect(inputs.runNote).toMatch(/last completed run is from earlier inputs/);
   });
 });
+
+it('reports recorded dispersion settings and full engine identity separately from editable defaults', () => {
+  const { result } = renderHook(() => useVerificationData());
+  const sha256 = 'ab'.repeat(32);
+  const dispersion = {
+    runs: [], engineIdentity: { kind: 'production-rust-wasm', sha256 },
+  } as unknown as NonNullable<typeof result.current.dispersion>;
+  const sigmas = {
+    windAzimuthDegSigma: 1, railAngleDegSigma: 2, impulsePctSigma: 3,
+    windSpeedPctSigma: 4, dragPctSigma: 5, dryMassPctSigma: 6, chuteCdPctSigma: 7,
+    mainDeployAltSigmaM: 8, drogueDelaySigmaS: 0.25,
+  };
+  const inputs = buildReportInputs({ ...result.current, dispersion, ensembleInputs: {
+    ...sigmas, seed: 0, nRuns: 4, version: 'per-run-v2',
+  } });
+  expect(inputs.dispersion?.sigmas).toEqual(sigmas);
+  for (const text of [verificationReportMarkdown(inputs), verificationReportHtml(inputs)]) {
+    expect(text).toContain('Seed 0');
+    expect(text).toContain('Sampler per-run-v2');
+    expect(text).toContain(sha256);
+    expect(text).toContain('drogueDelaySigmaS 0.25');
+  }
+  const legacy = buildReportInputs({ ...result.current, dispersion, ensembleInputs: undefined });
+  expect(verificationReportMarkdown(legacy)).toContain('Seed unrecorded');
+  expect(legacy.dispersion?.sigmas).toEqual({});
+});

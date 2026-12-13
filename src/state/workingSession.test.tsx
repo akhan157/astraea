@@ -42,6 +42,23 @@ beforeEach(() => {
 afterEach(() => { controllers.splice(0).forEach(c => c.stop()); cleanup(); vi.useRealTimers(); });
 
 describe('working session recovery', () => {
+  it('file status changes neither trigger serialization nor delay a pending committed edit', async () => {
+    vi.useFakeTimers();
+    let stored: string | null = null;
+    const update = vi.fn((next: (text: string | null) => string) => { stored = next(stored); });
+    const controller = await startWorkingSession({ read: () => stored, update }, 500);
+    controllers.push(controller);
+    const store = useProjectStore.getState();
+    store.setFile({ kind: 'dirty-unsaved' });
+    await vi.advanceTimersByTimeAsync(600);
+    expect(update).not.toHaveBeenCalled();
+    store.commitStructural('Rename', p => ({ ...p, vehicle: { ...p.vehicle, name: 'New edit' } }));
+    await vi.advanceTimersByTimeAsync(400);
+    store.setFile({ kind: 'dirty-unsaved' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(stored).toContain('New edit');
+  });
   it('reloads runs, ledger, exact imported bytes and overlay through the UI without making a fresh result', async () => {
     const c = await start(); complete();
     render(<><AltimetryCard /><SimFlightOverlay /></>);
