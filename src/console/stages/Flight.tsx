@@ -170,6 +170,8 @@ export function FlightStage() {
       </div>
     );
   }
+  // Both layouts share the keyed dock. The first result adds siblings above
+  // it and must not discard the user's open studies or selected tab.
   if (!run) {
     return (
       <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -181,7 +183,7 @@ export function FlightStage() {
             <strong className="font-semibold">Run failed:</strong> {s.runError}
           </div>
         )}
-        <WithDock storageKey="flight" secondaryLabel="studies" initial={flightDockDefault} main={
+        <WithDock key="flight-dock" storageKey="flight" secondaryLabel="studies" initial={flightDockDefault} main={
         <EmptyState
           icon={<Activity size={22} />}
           title={s.running ? 'Running the 6-DOF simulation…' : 'No flight yet'}
@@ -242,7 +244,7 @@ export function FlightStage() {
           </span>
         </div>
       )}
-      <WithDock storageKey="flight" secondaryLabel="studies" initial={flightDockDefault}
+      <WithDock key="flight-dock" storageKey="flight" secondaryLabel="studies" initial={flightDockDefault}
         hideMain={!showPose}
         tabBarRight={
           <button
