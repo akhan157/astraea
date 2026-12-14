@@ -29,6 +29,7 @@ export async function previewDepth(page, origin) {
   const openStart = async () => {
     await page.getByRole('button', { name: 'Project menu', exact: true }).click();
     await page.getByRole('button', { name: /^New rocket or example/ }).click();
+    await page.getByRole('button', { name: 'Browse examples' }).click();
   };
   for (const preset of ['Estes Alpha III', 'NASA Student Launch', 'Spaceport America (practice)']) {
     await openStart();
@@ -238,6 +239,7 @@ export async function accuracyBundleJourneys(page, origin) {
   const openStart = async () => {
     await page.getByRole('button', { name: 'Project menu', exact: true }).click();
     await page.getByRole('button', { name: /^New rocket or example/ }).click();
+    await page.getByRole('button', { name: 'Browse examples' }).click();
   };
   const shots = process.env.ASTRAEA_SHOTS_DIR;
   const shot = async (name) => {

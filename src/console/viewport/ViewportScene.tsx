@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import type { RocketVehicle } from '../../core/types';
 import type { MotorSpec } from '../../propulsion/motorDatabase';
 import type { AeroModelSelection } from '../../application/aeroModel';
+import { LastRunOutline } from './LastRunOutline';
 import { attitudeToThree, motorAftStation, VehicleModel } from './Vehicle3D';
 import { useLayoutSnapshot, type LayoutSnapshot, type Look } from './layout';
 import { vehicleBounds, type Bounds } from './appearance';
@@ -19,6 +20,7 @@ import {
 } from './framing';
 import { viewcubeRect } from './overlays';
 import { ensureViewportRenderer, releaseViewportRenderer } from './viewportRenderer';
+import { useSizingPreview } from '../shell/sizingGesture';
 import { useSessionStore } from '../../state/session';
 import { canopyAnimationProfile, canopyGeometry, canopyPoints, type CanopyAnimationState, type OpenCanopy } from './canopy';
 import { CanopyModel, ExhaustPlume } from './FlightEffects';
@@ -485,9 +487,15 @@ function toCanopyState(canopy: OpenCanopy | CanopyAnimationState | null): Canopy
   };
 }
 
-function GhostVehicleModel({ vehicle, aeroModel, look }: { vehicle: RocketVehicle; aeroModel?: AeroModelSelection; look: Look }) {
+function GhostVehicleModel({ vehicle, aeroModel, look, length }: { length: number; vehicle: RocketVehicle; aeroModel?: AeroModelSelection; look: Look }) {
   const snapshot: LayoutSnapshot | null = useLayoutSnapshot(vehicle, aeroModel);
   if (snapshot === null) return null;
+  if (look.changedParts) {
+    // Keep the same axial origin when the live model changes length.
+    return <group position={[0, length - snapshot.layout.length, 0]}>
+      <LastRunOutline snapshot={snapshot} ids={look.changedParts} />
+    </group>;
+  }
   return <VehicleModel vehicle={snapshot.vehicle} layout={snapshot.layout} look={look} />;
 }
 
@@ -581,7 +589,10 @@ export default function ViewportScene({
     watch();
     return () => query?.removeEventListener('change', onChange);
   }, []);
-  const dpr = renderDpr(quality, native, cssArea);
+  // Track the actual edit, including unit-label scrubs. Unrelated sliders
+  // (camera, comparison opacity, playback) keep the normal rendering path.
+  const draggingRange = useSizingPreview(s => !upright && s.edit !== null);
+  const dpr = draggingRange ? 1 : renderDpr(quality, native, cssArea);
   const requestFrame = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -648,8 +659,8 @@ export default function ViewportScene({
             </group>
           ) : (
             <group rotation={[0, 0, -Math.PI / 2]} position={[-length / 2, 0, 0]}>
-              {snapshot && <VehicleModel vehicle={snapshot.vehicle} layout={snapshot.layout} motor={motor} look={look} cg={shownCg} cp={shownCp} onPick={onPick} onHover={onHover} onContext={onContext} />}
-              {showGhost && ghost && <GhostVehicleModel vehicle={ghost} aeroModel={ghostAeroModel ?? aeroModel} look={{ ghost: true, opacity: ghostOpacity }} />}
+              {snapshot && <VehicleModel interactive={draggingRange} vehicle={snapshot.vehicle} layout={snapshot.layout} motor={motor} look={look} cg={shownCg} cp={shownCp} onPick={onPick} onHover={onHover} onContext={onContext} />}
+              {showGhost && ghost && <GhostVehicleModel length={length} vehicle={ghost} aeroModel={ghostAeroModel ?? aeroModel} look={{ ghost: true, opacity: ghostOpacity, changedParts: look?.changedParts }} />}
             </group>
           )}
         </Suspense>

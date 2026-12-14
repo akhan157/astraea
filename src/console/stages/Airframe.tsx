@@ -1,8 +1,9 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Box, Columns2, Flame, History, Scale, ScanEye, Umbrella } from 'lucide-react';
 import { useOnboardingStore } from '../shell/onboardingState';
+import { useSizingPreview } from '../shell/sizingGesture';
 import { useWS } from '../store';
-import { useChangedParts, useCommittedStability, useCommittedLiftoffStability, designMotor, usePreviewDesign, useStabilityOf, useChanges, usePreviewVehicle, useUnits } from '../hooks';
+import { useCommittedStability, useCommittedLiftoffStability, designMotor, usePreviewDesign, useStabilityOf, useChanges, usePreviewVehicle, useUnits } from '../hooks';
 import { liftoffStability, stabilityAdvice } from '../data/liftoffStability';
 import { MARGIN_MAX, MARGIN_MIN } from '../data/adapter';
 import { Viewport } from '../viewport/Viewport';
@@ -31,7 +32,9 @@ import { LivePreview } from './LivePreview';
 function useSizingReadout() {
   const design = usePreviewDesign();
   const epoch = useProjectStore(s => s.projectEpoch);
-  const { vehicle, aeroModel } = design;
+  const sample = useSizingPreview(s => s.sample);
+  const { aeroModel } = design;
+  const vehicle = sample ?? design.vehicle;
   const motor = designMotor(design);
   const { breakdown, geometry, loading, geometryError } = useStabilityOf(vehicle, aeroModel);
   const waiting = loading || (breakdown?.parts.length === 0 && !geometry && !geometryError);
@@ -48,7 +51,8 @@ function useSizingReadout() {
   useLayoutEffect(() => { previous.current = display; }, [display]);
   // A fast response between pointer moves must not flash the verdict on and
   // off. Publish numbers immediately and settle the badge after a quiet frame burst.
-  const pending = waiting && display !== null;
+  const sizing = useSizingPreview(s => s.edit !== null);
+  const pending = (waiting || sizing) && display !== null;
   const [settling, setSettling] = useState(false);
   useEffect(() => {
     if (pending) { setSettling(true); return; }
@@ -161,10 +165,11 @@ export function DesignStage() {
     syncRevisions();
   }, [projectEpoch, vehicle.id, syncRevisions]);
   const checkpoint = past.at(-1)?.project.vehicle ?? null;
+  const [showOutline, setShowOutline] = useState(true);
   const [compareOpen, setCompareOpen] = useState(false);
   const [compareRevisionId, setCompareRevisionId] = useState<string | null>(null);
   const [blend, setBlend] = useState(50);
-  const changedParts = useChangedParts();
+  const sizingParts = useSizingPreview(s => s.geometryPartIds);
   const changes = useChanges();
   const readout = useSizingReadout();
   const { display, updating } = readout;
@@ -190,13 +195,24 @@ export function DesignStage() {
     }
   }, [compareRevisionId, revisionLedger.revisions]);
   const activeCompareGhost = compareSnapshotVehicle ?? checkpoint;
-  const ghost = compareOpen ? activeCompareGhost : changes.some((c) => c.input === 'geometry') ? s.committed?.design.vehicle : null;
+  const changedParts = new Set(changes.flatMap(c => c.input === 'geometry' && c.partId ? [c.partId] : []));
+  for (const id of sizingParts) changedParts.add(id);
+  const previousVehicle = s.committed?.design.vehicle;
+  const hasOutline = previousVehicle?.components.some(c => changedParts.has(c.id));
+  const ghost = compareOpen ? activeCompareGhost : showOutline && hasOutline ? previousVehicle : null;
   const vp = (
     <Viewport vehicle={vehicle} aeroModel={s.design.aeroModel} ghostAeroModel={compareOpen ? s.design.aeroModel : s.committed?.design.aeroModel} motor={motor ?? undefined} ghost={ghost} markers
-      look={{ selected: s.selectedId, hovered: s.hoverId, xray, changedParts, opacity: compareOpen && activeCompareGhost ? blend / 100 : 1 }}
+      look={{ selected: s.selectedId, hovered: s.hoverId, xray, changedParts: compareOpen ? undefined : changedParts, opacity: compareOpen && activeCompareGhost ? blend / 100 : 1 }}
       ghostOpacity={compareOpen && activeCompareGhost ? (100 - blend) / 100 : undefined} ghostLabel={compareOpen ? (compareSnapshotVehicle ? 'saved revision' : 'prior edit checkpoint') : 'committed run'}
       onPick={(id) => s.set({ selectedId: id || s.selectedId })} onHover={(id) => s.set({ hoverId: id })}
-      toolbar={<button onClick={() => setXray(!xray)} aria-pressed={xray} title="X-ray: show internal parts" className="grid h-7 w-7 place-items-center rounded-md transition-colors" style={{ background: xray ? `color-mix(in srgb, ${C.accent} 14%, ${C.panel})` : C.panel, border: `1px solid ${xray ? `color-mix(in srgb, ${C.accent} 45%, transparent)` : C.line}` }}><ScanEye size={13} color={xray ? C.accent : C.muted} /></button>}
+      toolbar={<>
+        {hasOutline && !compareOpen && (
+          <button type="button" aria-pressed={showOutline} onClick={() => setShowOutline(!showOutline)}
+            className="ws-ghost h-7 rounded-md px-2 text-xs" title="Compare the drawing with the last run">
+            {showOutline ? 'Hide outline' : 'Show last run'}
+          </button>
+        )}
+        <button onClick={() => setXray(!xray)} aria-pressed={xray} title="X-ray: show internal parts" className="grid h-7 w-7 place-items-center rounded-md transition-colors" style={{ background: xray ? `color-mix(in srgb, ${C.accent} 14%, ${C.panel})` : C.panel, border: `1px solid ${xray ? `color-mix(in srgb, ${C.accent} 45%, transparent)` : C.line}` }}><ScanEye size={13} color={xray ? C.accent : C.muted} /></button></>}
       readout={<StabilityCard readout={readout} />} />
   );
   const len = stab ? show(stab.length, 'len', units) : null;
@@ -205,7 +221,10 @@ export function DesignStage() {
   const chuteCount = vehicle.components.filter((c) => c.type === 'parachute').length;
   const stages = vehicle.staging?.stages.length ?? 1;
   const summary = !detailed ? (
-    <span style={{ color: C.muted }}>{s.selectedId ? 'Edit the selected part in the inspector' : 'Select a part to inspect it'}</span>
+    s.selectedId && !s.rightOpen ? (
+      <button type="button" className="ws-primary rounded-md px-2.5 py-1 font-medium"
+        onClick={() => s.set({ rightOpen: true, leftOpen: false })}>Edit selected part</button>
+    ) : <span style={{ color: C.muted }}>{s.selectedId ? 'Edit the selected part in the inspector' : 'Select a part to inspect it'}</span>
   ) : (
     <span className="flex min-w-0 items-center gap-2 font-geist-mono text-[11.5px] tnum" style={{ color: C.dim }}>
       <span>{parts} parts</span>
@@ -219,7 +238,7 @@ export function DesignStage() {
   return (
     <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
       <StageHeader stage="design" title="Design" sub={summary}
-        info={<><p>The part tree is the source of truth: the 3D and 2D views are drawn from it, and every edit (slider, number, list) applies immediately and is one undo step.</p><p>Mass, motor and recovery live in the dock below the canvas, so a whole iteration happens in one place.</p></>}
+        info={<><p>The part tree is the source of truth: the 3D and 2D views are drawn from it, and drag a slider to preview a size and release to apply it as one undo step.</p><p>Mass, motor and recovery live in the dock below the canvas, so a whole iteration happens in one place.</p></>}
         right={<>
           {essentials && <button type="button" aria-expanded={more}
             className="ws-ghost h-7 rounded-md px-2 text-xs" onClick={() => setMore(!more)}>

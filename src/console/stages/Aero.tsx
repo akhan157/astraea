@@ -42,7 +42,7 @@ function aeroDockDefault(available: number): number {
 }
 
 /**
- * Aero: a chart-first coefficient workbench. Four Mach 0–6 charts (CD power
+ * Aero: a chart-first coefficient workbench. Four Mach charts (CD power
  * on/off, CP, static margin, CNα) share one hover Mach; the KPI strip carries
  * the numbers a design review asks for first. The 3D view is one click away
  * but collapsed by default: geometry is edited in Design.
@@ -76,6 +76,7 @@ export function AeroStage() {
   const loadedCg = liftoff?.loadedCg.value;
   const maxMach = run?.summary.maxMach.value;
   const cnaSamples = useMemo(() => flightCnaSamples(run?.momentArmHistory), [run]);
+  const [fullRange, setFullRange] = useState(false);
   const cnaSubsonic = stab ? stab.rows.reduce((sum, r) => sum + (r.cnAlpha.confidence !== 'unknown' && Number.isFinite(r.cnAlpha.value) ? r.cnAlpha.value : 0), 0) : NaN;
   const cdAt = (m: number) => { const p = pts.find((x) => Math.abs(x.mach - m) < 1e-6) ?? pts.reduce<typeof pts[number] | undefined>((b, x) => (b === undefined || Math.abs(x.mach - m) < Math.abs(b.mach - m) ? x : b), undefined); return p?.off; };
   const exportCsv = async () => {
@@ -165,15 +166,21 @@ export function AeroStage() {
                     { id: 'airframe', label: 'Airframe', color: C.s3, dash: true, points: pts.filter((p) => p.margin !== undefined && Number.isFinite(p.margin)).map((p) => ({ x: p.mach, y: p.margin! })) },
                   ] : []} />
               </Card>
-              <Card title="CNα(M) · /rad" info={<p>Normal-force slope. Dots are the engine's recorded flight-model states along the committed ascent (off the rail, before recovery), so they span only the Mach range actually flown. The dashed line is the live subsonic Barrowman total.</p>}>
-                <MachChart height={142} ariaLabel="Normal force slope CN alpha per radian versus Mach" hoverMach={hoverMach} onHoverMach={setHoverMach} flownMach={maxMach} yDigits={2} yFloor={0}
+              <Card title={<span className="normal-case">Normal-force slope · CNα (per radian)</span>}
+                infoTitle="Reading the chart"
+                info={<p>Across the bottom is speed in Mach. Height shows normal-force slope per radian. Dots are samples from the simulated ascent. The dashed Barrowman reference ends at Mach 0.8. Blank space means no samples, not zero.</p>}
+                right={<button type="button" className="ws-ghost shrink-0 rounded px-2 py-1 text-xs" onClick={() => setFullRange(!fullRange)}>
+                  {fullRange ? 'Fit data' : 'Full range'}
+                </button>}>
+                <MachChart height={142} ariaLabel="Normal force slope CN alpha per radian versus Mach" hoverMach={hoverMach} onHoverMach={setHoverMach} flownMach={maxMach} yDigits={2} yUnit="/rad"
+                  xMax={fullRange ? cnaSamples.reduce((max, p) => Math.max(max, p.mach), 6) : undefined}
                   stale={fresh.state === 'stale' && cnaSamples.length > 0}
-                  empty={Number.isFinite(cnaSubsonic) ? undefined : 'Run a flight to record CNα along the ascent'}
-                  refLines={Number.isFinite(cnaSubsonic) && cnaSubsonic > 0 ? [{ y: cnaSubsonic, label: `subsonic ${cnaSubsonic.toFixed(2)}` }] : []}
+                  empty="No samples available. Run a simulation to see ascent data."
                   series={[
-                    { id: 'flight', label: cnaSamples.length > 0 ? 'Recorded in flight' : 'Recorded in flight (run a flight)', color: C.s1, dots: true, points: cnaSamples.map((p) => ({ x: p.mach, y: p.cna })) },
-                    ...(Number.isFinite(cnaSubsonic) && cnaSubsonic > 0 ? [{ id: 'sub', label: 'Barrowman subsonic', color: C.dim, dash: true, points: [{ x: 0, y: cnaSubsonic }, { x: 0.8, y: cnaSubsonic }] }] : []),
+                    { id: 'flight', label: 'Simulated ascent', color: C.s1, dots: true, points: cnaSamples.map((p) => ({ x: p.mach, y: p.cna })) },
+                    ...(Number.isFinite(cnaSubsonic) && cnaSubsonic > 0 ? [{ id: 'sub', label: 'Barrowman · Mach 0–0.8', color: C.dim, dash: true, points: [{ x: 0, y: cnaSubsonic }, { x: 0.8, y: cnaSubsonic }] }] : []),
                   ]} />
+                {cnaSamples.length === 0 && cnaSubsonic > 0 && <p className="mt-1 text-xs" style={{ color: C.muted }}>Reference only · No ascent samples available.</p>}
               </Card>
             </div>
             <p className="mt-2.5 text-[11px]" style={{ color: C.dim }}>

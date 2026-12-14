@@ -66,8 +66,9 @@ const stabilityListeners = new Map<string, Set<() => void>>();
 
 /** Settled keys are kept bounded; active (rendered) and in-flight keys are never evicted. */
 export const STABILITY_CACHE_LIMIT = 48;
-/** Minimum spacing between native stability dispatches during a burst. */
-export const STABILITY_COALESCE_MS = 120;
+/** Layout uses this same queue. Allow one new position per ~60 Hz frame.
+ * The single in-flight request and active-key checks still bound slow workers. */
+export const STABILITY_COALESCE_MS = 16;
 
 interface PendingStabilityRequest {
   key: string;

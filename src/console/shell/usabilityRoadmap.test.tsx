@@ -157,12 +157,15 @@ describe('welcome screen and separate dismissal/progress tracking', () => {
 describe('interactive task-based coaching and resumable progress', () => {
   it('tracks part selection, live edit, and Undo on Step 2, and pauses/resumes progress without losing step', async () => {
     useOnboardingStore.getState().dismissWelcome();
+    consoleActions.setVehicle({ name: 'Earlier work' }, 'Rename');
+    expect(useProjectStore.getState().past.length).toBeGreaterThan(0);
     useSessionStore.setState({ onboarding: 1, stage: 'design', selectedId: 'nsl-fin' });
     render(<Onboarding />);
 
     expect(screen.getByRole('dialog', { name: 'Guided tour' })).toBeTruthy();
     expect(useOnboardingStore.getState().completedTasks['select-part']).toBe(true);
 
+    expect((screen.getByRole('button', { name: 'Try Undo' }) as HTMLButtonElement).disabled).toBe(true);
     // Make a live edit and confirm task completion.
     act(() => { consoleActions.setOptions({ windSpeedSurface: 8 }, 'Surface wind'); });
     await waitFor(() => expect(useOnboardingStore.getState().completedTasks['make-edit']).toBe(true));
@@ -221,7 +224,7 @@ describe('interactive task-based coaching and resumable progress', () => {
 
     expect(screen.getByText(/Outdated — 1 change since Run #1/)).toBeTruthy();
 
-    // Open inline plain-language glossary chip for 6-DOF.
+    fireEvent.click(screen.getByText('Explain terms'));
     fireEvent.click(screen.getByRole('button', { name: '6-DOF simulation' }));
     expect(screen.getByText(/six degrees of freedom/i)).toBeTruthy();
 
@@ -236,11 +239,11 @@ describe('interactive task-based coaching and resumable progress', () => {
 
     const input = screen.getByLabelText('Copy name');
     fireEvent.change(input, { target: { value: '   ' } });
-    fireEvent.click(screen.getByRole('button', { name: /Save copy to browser/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Save to library/ }));
     expect(screen.getByRole('status').textContent).toMatch(/Enter a name for your copy/);
     expect(useOnboardingStore.getState().completedTasks['save-copy']).toBeUndefined();
     fireEvent.change(input, { target: { value: 'My Practice Rocket' } });
-    fireEvent.click(screen.getByRole('button', { name: /Save copy to browser/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Save to library/ }));
 
     await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Saved “My Practice Rocket” to browser library.*Automatic recovery was not confirmed/));
     expect(useOnboardingStore.getState().completedTasks['save-copy']).toBe(true);
@@ -265,7 +268,8 @@ describe('interactive task-based coaching and resumable progress', () => {
     render(<Onboarding />);
 
     expect(screen.getByText(/Browser storage is temporary in this session/i)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Save copy to browser/ })).toBeNull();
+    expect(screen.queryByLabelText('Copy name')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Save to library/ })).toBeNull();
     expect(screen.getByRole('button', { name: /Download file copy/ })).toBeTruthy();
     spy.mockRestore();
   });
@@ -312,13 +316,17 @@ describe('visible Help menu, searchable Learning Center, and Essentials/Engineer
     );
 
     // Essentials indicator appears in StatusBar and hides secondary Max/Rail exit metrics.
-    expect(screen.getByRole('button', { name: 'Essentials' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Workspace detail · Essentials' })).toBeTruthy();
     expect(screen.queryByText(/Rail exit/)).toBeNull();
 
     // Switching back to Engineering restores full telemetry.
-    fireEvent.click(screen.getByRole('button', { name: 'Essentials' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace detail · Essentials' }));
+    expect(useOnboardingStore.getState().interfaceMode).toBe('essentials');
+    fireEvent.click(screen.getByRole('button', { name: 'Engineering' }));
     expect(useOnboardingStore.getState().interfaceMode).toBe('advanced');
     expect(screen.getByText(/Rail exit/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Essentials' }));
+    expect(screen.queryByText(/Rail exit/)).toBeNull();
     unmount();
 
     // Expert commands remain available in Palette even while Essentials mode is active.
@@ -367,6 +375,8 @@ describe('workspace detail and first visit', () => {
     render(<StartChooser canResume={false} />);
     act(() => openStartChooser());
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Try a guided example' })));
+    expect(screen.queryByRole('button', { name: 'Research' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace · Essentials' }));
     expect(screen.getByRole('button', { name: 'Essentials' }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Research' }));
     act(() => resetOnboardingState());

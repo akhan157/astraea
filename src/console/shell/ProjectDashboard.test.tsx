@@ -224,3 +224,17 @@ it('keeps the start screen available for retry after a failed import', async () 
   expect(screen.getByLabelText('Import a rocket file')).toBeTruthy();
   expect(useProjectStore.getState().project).toBe(before);
 });
+
+it('keeps the start screen short and makes every saved copy searchable in the dashboard', async () => {
+  for (const name of ['Delta', 'Charlie', 'Bravo', 'Alpha']) await saveProjectToLibrary(name);
+  render(<StartChooser canResume={false} />);
+  act(openStartChooser);
+  expect(await screen.findByText('Alpha')).toBeTruthy();
+  expect(screen.getByText('Bravo')).toBeTruthy();
+  expect(screen.getByText('Charlie')).toBeTruthy();
+  expect(screen.queryByText('Delta')).toBeNull();
+  expect(screen.queryByRole('searchbox')).toBeNull();
+  fireEvent.click(screen.getByText('Project dashboard'));
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Delta' } });
+  expect(screen.getByText('Delta')).toBeTruthy();
+});

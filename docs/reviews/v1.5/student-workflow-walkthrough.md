@@ -1,0 +1,41 @@
+# From a first example to a second run
+
+**The hardest moment in Astraea is the first minute after the guide closes.** The guide offers a direct action for editing, checking and saving. The workspace often uses different labels or locations for the same tasks. Keep the guide, but make it teach the same path a student will take tomorrow.
+
+## What I tried
+
+I used a fresh browser session on the local production build after the [initial simplification](first-session-simplicity.md). I went from the landing page through all six guide steps, changed a value and undid it, ran the example, inspected a caution, saved a library copy, reopened it and found it again in the dashboard. I also tried a blank project without the guide, visited all five workspaces, searched Help for “save” and checked smaller displays. I reached the Build export confirmation and clicked it. The preview browser did not report a completed download, so I could not verify that file on disk.
+
+I then used OpenRocket 24.12 with Java 17 and RASAero II 1.0.2.0 under Wine on a separate Linux desktop. I used sample documents and left the originals unchanged. This was one evaluator following visible controls with prior knowledge of Astraea. It establishes what the software did. It cannot establish what a typical student understands or how quickly students complete the tasks.
+
+## What happened in Astraea
+
+| Area | Observation | Recommendation or change |
+| --- | --- | --- |
+| Landing and welcome | Open in browser was easy to spot. The first screen explains the account requirement and best device. The page then describes eight tasks while the app has five destinations. | Keep the primary button. On the workflow preview, show the actual destination for each task, particularly Mission and Recovery. |
+| Guide | At 1280 × 800 the coach moved from upper left to lower left, then shifted horizontally when the side panels changed. It covered part of the mass table, the charts and check names. The example was already marked current before its run task. | The guide now explains why it asks for another run. Next, test an in-flow guide above the working area with one active instruction and a stable Next position. |
+| Design | Direct selection in the drawing worked. At 1024 × 800, clicking a part highlighted it and told me to edit in the inspector. The actual editor stayed hidden behind an unlabeled panel icon. | Added **Edit selected part** when the inspector is closed and an **Open inspector** action in the guide. I repeated the compact selection and opened the editor with the new button. |
+| Design tabs | Motor, Recovery and Revisions share a short lower pane. Opening Recovery changed the highlighted part. Revisions introduced variants, notes, reviews and checkpoints before I had saved one revision. | Retain the contextual selection. In an empty history, lead with Save revision and explain what a revision keeps. Reveal team actions when a revision exists. |
+| Aero | The guide asked me to read one figure. Six metrics, multiple plots, the parts list and the last editor remained visible. Two related values used different bases. | Keep the measurement basis beside each number. Lead with the question the user came to answer and give the main chart more space. |
+| Flight | The first screen had six stacked plots. Results was the last tab. The first-run comparison column repeated “first run” on every row. | Essentials now opens Results with no comparison column until a previous run exists. Then it shows both runs and their change. Explain expands the basis for each value. Timeline remains available, and Engineering and Research keep their chart-first order. |
+| Verify | I saw two passes in the ruleset badge and five in the overall scorecard. The scopes were labeled but visually separated. One caution said “Safe to fly”. On the blank project all six checks passed while the result missed a default target by 77.1%. | Removed the blanket safety claim. Keep the separate counts, but group them under one total with the subset underneath. Separate a user goal, a completed calculation and checks passed. Mark a default goal as an example until the user chooses one. |
+| Build | The tip suggested saving a project. The most prominent button exported a formal review report. The trace preview said Run r1 when the header said Run #2. | Build now uses the displayed run number. The trace retains its design revision. In Essentials, put the editable project file first, followed by reports and drawings. |
+| Project and Help | The tour saved a named library copy. Immediately after reopening, the dashboard said “Browser copy · changes not saved here yet”. Searching “save” opened the general first-project article above the specific storage topic. | The guide now says **Save to library**. The dashboard explicitly distinguishes the separate quick save. The next improvement is a single primary Save action with the current destination beside it. Rank matching Help titles ahead of incidental mentions. |
+| Phone | At 390 × 844 the summary was legible. Continue anyway exposed a scrolling header and cut-off table columns. The main action led to the harder experience. | Prioritize reading and downloading a copy. Keep full editing as a clearly labeled secondary action. |
+
+## What the other tools teach
+
+| Tool and evidence | What worked | What I would leave behind |
+| --- | --- | --- |
+| **OpenRocket**, hands-on | The three tabs changed the top half while the drawing, scale and configuration stayed put. Five saved simulations appeared together. I reran one row, opened Plot / Export and saved a separate .ork file. The title marked unsaved work with an asterisk and cleared it after saving. | Release notes and an update interrupted first use. The selected result and the drawing’s configuration could differ. A newer example triggered file compatibility warnings, so I made no numerical comparison. Plot / Export opened a dialog titled Edit simulation. |
+| **RASAero II**, hands-on | File → Open led to an Examples folder. I opened a sample, visited Flight Simulation, reran the selected row and opened Aero Plots. The plot and its table shared a window. There were only two obvious analysis destinations. | The first window was mostly empty with unlabeled icons. The results grid scrolled horizontally. Rerunning a row produced little visible confirmation and closing prompted me to save changes without explaining what changed. I declined to write the sample. |
+| **RockSim**, [publisher tutorial catalog](https://www.apogeerockets.com/RockSim/RockSim_Video_Tutorials) | Lessons separate modifying an existing design, creating a new one and exporting comparison data. Offer lessons named for achievable tasks. | A long video catalog is a poor substitute for explaining an unfamiliar control in place. I did not run RockSim. |
+| **RocketPy**, [official first simulation guide](https://docs.rocketpy.org/en/latest/user/first_simulation.html) | The guide separates setup, execution, numerical results, plots and export. Students can stop when their immediate question is answered. | The notebook sequence is useful for teaching. Making each stage mandatory would slow down repeat work. I reviewed the guide only. |
+
+OpenRocket’s [basic design guide](https://openrocket.readthedocs.io/en/latest/user_guide/basic_rocket_design.html) also begins with a simple example. The [RASAero II manual](https://www.rasaero.com/dl_manual_ii.htm) documents the main screen, plots and simulation windows. The desktop observations above come from the apps.
+
+## Next student test
+
+Use the existing [five-person protocol](../integrated-draft/beginner-study.md). After the guided task, close the guide and ask each person to make another change, compare the two runs, save a copy and find it again after a reload. Ask what “current” refers to, which copy a teammate could open, and whether passing checks means the project met its goal. Avoid naming controls in the prompt.
+
+Record the first wrong turn, help requests, time to find the previous run and whether the reopened project contains the intended change. Separate students who already know OpenRocket or RASAero from first-time users. Fix repeated problems before adding another workspace mode.
