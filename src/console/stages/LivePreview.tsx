@@ -43,18 +43,41 @@ export function LivePreview({ dryMass }: { dryMass?: number }) {
   const r = preview.result;
   const sizing = useSizingPreview(s => s.edit !== null);
   const updating = sizing || preview.status === 'waiting' || preview.status === 'running' || (r !== null && !preview.current);
+  const unqualified = r !== null && (r.validity !== 'PASS' || !r.enveloped);
+  const previewWarning = !unqualified
+    ? null
+    : r.validity === 'FAIL'
+      ? { tone: C.bad, badge: 'invalid run', text: 'Preview flight failed or timed out — numbers below are not valid.' }
+      : !r.enveloped
+        ? { tone: C.warn, badge: 'outside envelope', text: 'Preview left the modeled Mach/AoA envelope — estimates are extrapolated.' }
+        : { tone: C.warn, badge: 'unqualified', text: `Preview validity is ${r.validity} — treat estimates with caution.` };
   const flutterRatio = flutter && r && r.maxVelocity > 0 ? flutter.flutterSpeed / r.maxVelocity : null;
 
   return (
-    <div className="mt-3 space-y-1 pt-2.5" style={{ borderTop: `1px solid ${C.line}` }} aria-label="Live flight preview" data-preview-status={preview.status}>
+    <div
+      className="mt-3 space-y-1 pt-2.5"
+      style={{ borderTop: `1px solid ${C.line}` }}
+      aria-label="Live flight preview"
+      data-preview-status={preview.status}
+      data-preview-warning={previewWarning ? previewWarning.badge : undefined}
+    >
       <div className="flex items-baseline justify-between gap-2">
         <span style={{ color: C.muted }}>Live estimate <span style={{ color: C.dim }}>· not committed{runLabel ? ` (Δ vs ${runLabel})` : ''}</span></span>
-        <span className="text-[10px]" style={{ color: preview.status === 'error' ? C.bad : C.dim }} role="status">
-          {sizing ? 'updates on release' : preview.status === 'error' ? 'failed' : updating ? 'updating…' : preview.status === 'ready' ? 'live' : ''}
+        <span
+          className="text-[10px]"
+          style={{ color: preview.status === 'error' ? C.bad : previewWarning && !updating ? previewWarning.tone : C.dim }}
+          role="status"
+        >
+          {sizing ? 'updates on release' : preview.status === 'error' ? 'failed' : updating ? 'updating…' : preview.status === 'ready' ? (previewWarning ? previewWarning.badge : 'live') : ''}
         </span>
       </div>
       {calibration && <div><DragCalibrationChip calibration={calibration} compact /></div>}
       {candidate && <div className="text-[10.5px]" style={{ color: C.warn }}>Preview is refused for the selected candidate model; the committed candidate result is in Flight.</div>}
+      {previewWarning && (
+        <div role="alert" data-preview-warning-banner className="text-[10.5px]" style={{ color: previewWarning.tone }}>
+          {previewWarning.text}
+        </div>
+      )}
       {(preview.status === 'invalid' || preview.status === 'unavailable' || preview.status === 'error') && (
         <div className="text-[10.5px]" style={{ color: preview.status === 'error' ? C.bad : C.dim }}>{preview.message}</div>
       )}

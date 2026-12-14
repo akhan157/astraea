@@ -22,7 +22,7 @@ import { useProjectStore } from '../state/project';
 import { sixDofOptions } from './data/adapter';
 import { useStability, usePreviewDesign, usePreviewVehicle } from './hooks';
 import { computeEllipticalFinFlutter, computeTrapezoidFinFlutter } from '../aero/finFlutter';
-import type { EllipticalFinSetComponent, TrapezoidFinSetComponent } from '../core/types';
+import type { RocketVehicle } from '../core/types';
 import { contentKeyOf, engineIsAvailable, motorOfId, resolveRun } from './store';
 import { CANDIDATE_REFUSAL } from '../application/candidate';
 import { isCandidateFlightModel, resolveFlightModel } from '../application/flightModel';
@@ -76,13 +76,25 @@ interface PreviewState {
   message: string | null;
 }
 
+export const MULTI_STAGE_PREVIEW_UNAVAILABLE =
+  'Live preview is unavailable for multi-stage rockets; run a committed flight in Flight.';
+
+/** True when the vehicle defines serial stages (2+ stages). */
+export function isMultiStageVehicle(vehicle: Pick<RocketVehicle, 'staging'>): boolean {
+  return Boolean(vehicle.staging && vehicle.staging.stages.length > 1);
+}
+
 export function useFlightPreview(delayMs: number = PREVIEW_DELAY_MS): FlightPreview {
   const design = usePreviewDesign();
   const project = useProjectStore((s) => s.project);
   const motors = useProjectStore((s) => s.motors);
   const candidateSelected = useProjectStore((s) => isCandidateFlightModel(resolveFlightModel(s.project.flightModel)));
+  const staged = isMultiStageVehicle(design.vehicle);
   const motor = design.motors?.[design.motorId] ?? motorOfId(design.motorId);
-  const runnable = useMemo(() => !candidateSelected && resolveRun(project, motors, design) !== null, [candidateSelected, project, motors, design]);
+  const runnable = useMemo(
+    () => !candidateSelected && !staged && resolveRun(project, motors, design) !== null,
+    [candidateSelected, staged, project, motors, design],
+  );
   const options = useMemo(() => sixDofOptions(design.options), [design.options]);
   // The retained calibration artifact is part of the preview identity: its
   // scale may be unchanged while its recorded engine/applicability provenance
@@ -97,6 +109,10 @@ export function useFlightPreview(delayMs: number = PREVIEW_DELAY_MS): FlightPrev
   useEffect(() => {
     if (candidateSelected) {
       setState({ key: null, result: null, resultKey: null, status: 'unavailable', message: CANDIDATE_REFUSAL.preview });
+      return;
+    }
+    if (staged) {
+      setState({ key: null, result: null, resultKey: null, status: 'unavailable', message: MULTI_STAGE_PREVIEW_UNAVAILABLE });
       return;
     }
     if (!engineIsAvailable()) {
@@ -150,7 +166,7 @@ export function useFlightPreview(delayMs: number = PREVIEW_DELAY_MS): FlightPrev
       controller.abort();
     };
     // `key` covers the vehicle, motor and options the flight reads.
-  }, [key, delayMs, candidateSelected]);
+  }, [key, delayMs, candidateSelected, staged]);
 
   return {
     status: state.status,
@@ -161,23 +177,37 @@ export function useFlightPreview(delayMs: number = PREVIEW_DELAY_MS): FlightPrev
 }
 
 /**
- * Sea-level flutter speed of the edited fins. Flutter speed rises with
- * altitude for typical flights (lower pressure outweighs the lower speed of
- * sound), so comparing it with the preview's peak speed is conservative.
+ * Worst (lowest) sea-level flutter speed across every trapezoidal and
+ * elliptical fin set on the vehicle (matching `adapter.ts` `flutterHistory`).
+ * Flutter speed rises with altitude for typical flights, so comparing the
+ * minimum sea-level speed against the preview's peak speed is conservative.
+ */
+export function worstSeaLevelFinFlutter(
+  vehicle: RocketVehicle,
+  shearPa?: number,
+): { finName: string; flutterSpeed: number } | null {
+  let worst: { finName: string; flutterSpeed: number } | null = null;
+  for (const comp of vehicle.components) {
+    if (comp.type !== 'trapezoidfinset' && comp.type !== 'ellipticalfinset') continue;
+    try {
+      const f = comp.type === 'trapezoidfinset'
+        ? computeTrapezoidFinFlutter(comp, shearPa)
+        : computeEllipticalFinFlutter(comp, shearPa);
+      if (Number.isFinite(f.flutterVelocity) && (worst === null || f.flutterVelocity < worst.flutterSpeed)) {
+        worst = { finName: comp.name, flutterSpeed: f.flutterVelocity };
+      }
+    } catch {
+      // Skip fin sets whose flutter speed cannot be evaluated.
+    }
+  }
+  return worst;
+}
+
+/**
+ * Sea-level flutter speed of the worst fin set on the edited vehicle.
  */
 export function useLiveFinFlutter(): { finName: string; flutterSpeed: number } | null {
   const vehicle = usePreviewVehicle();
   const shearPa = useProjectStore((s) => s.shearPa);
-  return useMemo(() => {
-    const fin = vehicle.components.find(
-      (c): c is TrapezoidFinSetComponent | EllipticalFinSetComponent => c.type === 'trapezoidfinset' || c.type === 'ellipticalfinset',
-    );
-    if (!fin) return null;
-    try {
-      const f = fin.type === 'trapezoidfinset' ? computeTrapezoidFinFlutter(fin, shearPa) : computeEllipticalFinFlutter(fin, shearPa);
-      return Number.isFinite(f.flutterVelocity) ? { finName: fin.name, flutterSpeed: f.flutterVelocity } : null;
-    } catch {
-      return null;
-    }
-  }, [vehicle, shearPa]);
+  return useMemo(() => worstSeaLevelFinFlutter(vehicle, shearPa), [vehicle, shearPa]);
 }

@@ -9,7 +9,7 @@
  * conflicting per-call value, so the vehicle is the single home of the launch
  * site.
  */
-import { flightWindTable } from '../application/flightWind';
+import { flightWindTable, windKeySuffix } from '../application/flightWind';
 import type { ProjectSnapshot } from '../formats/projectJson';
 import { useMemo } from 'react';
 import { CERTIFIED_MOTORS, type MotorSpec } from '../propulsion/motorDatabase';
@@ -17,7 +17,7 @@ import type { RocketVehicle } from '../core/types';
 import { resolveMotorRecord, useProjectStore, type Mission } from '../state/project';
 import type { MotorRecord } from '../formats/projectJson';
 import type { DragCalibration } from '../application/dragCalibration';
-import { withResolvedDragChoice } from '../application/caseResolver';
+import { hashHex, withResolvedDragChoice } from '../application/caseResolver';
 import type { FlightModelSelection } from '../application/flightModel';
 import type { AeroModelSelection } from '../application/aeroModel';
 import {
@@ -125,10 +125,12 @@ export function designOf(
   const l = project.workspace.launch;
   const activeVehicle = vehicle ?? project.vehicle;
   const catalog = catalogFor(activeVehicle, project.motorRecords, motors, new Set(project.cases?.filter((entry) => entry.inputs !== undefined).map((entry) => entry.motorRecordId)));
-  // The fit's model flight reads exactly these uncalibrated inputs. A retained
-  // artifact whose recorded identity no longer matches is history: it never
-  // contributes a scale, an option or a run-identity field.
-  const calibrationFitInputKey = fitInputKeyOf({
+  // The fit's model flight reads exactly these uncalibrated inputs, including
+  // any active layered wind profile. A retained artifact whose recorded
+  // identity no longer matches is history: it never contributes a scale, an
+  // option or a run-identity field.
+  const windTable = flightWindTable(project.workspace, project.snapshots ?? []);
+  const baseCalibrationFitInputKey = fitInputKeyOf({
     vehicle: activeVehicle,
     motorId: project.workspace.motorId,
     options: {
@@ -141,13 +143,17 @@ export function designOf(
       mainDeployAltitudeM: l.mainDeployAltitudeM,
     },
   }, catalog);
+  const calibrationFitInputKey = baseCalibrationFitInputKey === null
+    ? null
+    : windTable === undefined
+      ? baseCalibrationFitInputKey
+      : hashHex(`${baseCalibrationFitInputKey}${windKeySuffix(windTable)}`);
   const calibrationApplicability = resolveCalibrationApplicability({
     calibration: project.dragCalibration,
     flightModel: project.flightModel,
     currentFitInputKey: calibrationFitInputKey,
   });
   const calibration = activeCalibration(calibrationApplicability);
-  const windTable = flightWindTable(project.workspace, project.snapshots ?? []);
   return {
     // The project's drag choice resolved at the dispatch boundary: a project whose drag
     // calibration is ACTIVE (its scale rides every run) and which made no explicit choice stays

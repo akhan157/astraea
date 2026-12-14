@@ -125,6 +125,18 @@ function stabilityChecks(analysis: StabilityAnalysis | null, reason: string, p: 
   ];
 }
 
+function flightUnqualifiedReason(flight: SixDofSimulationResult): string | null {
+  if (flight.validity !== 'PASS') {
+    return flight.validity === 'FAIL'
+      ? 'The flight run failed or timed out (validity FAIL); flight advisory not evaluated.'
+      : `The flight run reported validity ${flight.validity}; flight advisory not evaluated.`;
+  }
+  if (!flight.enveloped) {
+    return 'The flight left the modeled Mach/AoA envelope; flight advisory not evaluated.';
+  }
+  return null;
+}
+
 function flightChecks(flight: SixDofSimulationResult | null, reason: string, p: CheckProfile): CheckResult[] {
   const railThreshold = `≥ ${speedText(p.minRailExitMps, p)}`;
   const descentThreshold = `≤ ${speedText(p.maxDescentMps, p)}`;
@@ -137,6 +149,37 @@ function flightChecks(flight: SixDofSimulationResult | null, reason: string, p: 
       notEvaluated('rail-exit', RAIL_TITLE, railThreshold, reason),
       notEvaluated('descent-rate', DESCENT_TITLE, descentThreshold, reason),
       notEvaluated('apogee-target', APOGEE_TITLE, apogeeThreshold, reason),
+    ];
+  }
+
+  const unqualified = flightUnqualifiedReason(flight);
+  if (unqualified !== null) {
+    const keepValue = flight.validity !== 'FAIL';
+    const rail = flight.railExitVelocity;
+    const landing = flight.landingVelocity;
+    const apogee = flight.apogeeAltitude;
+    return [
+      {
+        ...notEvaluated('rail-exit', RAIL_TITLE, railThreshold, unqualified),
+        ...(keepValue && Number.isFinite(rail) && rail > 0 ? { value: flightQuantity(flight, rail, 'm/s') } : {}),
+      },
+      {
+        ...notEvaluated('descent-rate', DESCENT_TITLE, descentThreshold, unqualified),
+        ...(keepValue && flight.terminated && flight.touchdownNominal && Number.isFinite(landing)
+          ? { value: flightQuantity(flight, landing, 'm/s') }
+          : {}),
+      },
+      {
+        ...notEvaluated(
+          'apogee-target',
+          APOGEE_TITLE,
+          apogeeThreshold,
+          p.targetApogeeM === undefined ? 'No apogee target is set.' : unqualified,
+        ),
+        ...(keepValue && p.targetApogeeM !== undefined && Number.isFinite(apogee)
+          ? { value: flightQuantity(flight, apogee, 'm') }
+          : {}),
+      },
     ];
   }
 
@@ -203,9 +246,11 @@ function flightChecks(flight: SixDofSimulationResult | null, reason: string, p: 
 
 /**
  * Geometry advisory: a conical transition steeper than a 10° half-angle is
- * flagged for likely flow separation. The engine's drag build-up does not
- * model separated flow, so a flagged transition means its predicted base and
- * pressure drag are optimistic. Pure geometry; no engine call.
+ * flagged for likely flow separation. Since v1.0.0, the default RANS-calibrated
+ * built-up drag model includes a subsonic steep-boattail separation correlation
+ * (Barrowman/Niskanen, L/ΔD < 3), while Classic/legacy drag, steep flares, and
+ * transonic/supersonic separated flow remain unmodeled or approximate. Pure
+ * geometry; no engine call.
  */
 export function boattailCheck(vehicle: RocketVehicle): CheckResult {
   const threshold = '≤ 10.0° half-angle';
@@ -233,6 +278,8 @@ export function boattailCheck(vehicle: RocketVehicle): CheckResult {
     source: 'geometry',
     confidenceReason: 'Cone half-angle from the transition dimensions; the 10° threshold is a classical rule of thumb.',
   };
+  const omitsSubsonicSeparation =
+    vehicle.flightDragSource === 'legacy' || vehicle.transonicBoattailModel === 'classic_oracle';
   return flagged.length > 0
     ? {
         id: 'boattail-separation',
@@ -240,7 +287,9 @@ export function boattailCheck(vehicle: RocketVehicle): CheckResult {
         status: 'fail',
         value,
         threshold,
-        message: `Flow likely separates on ${flagged.join(', ')}. The drag model does not include separated flow, so predicted drag there is optimistic.`,
+        message: omitsSubsonicSeparation
+          ? `Flow likely separates on ${flagged.join(', ')}. Classic/legacy drag omits subsonic steep-boattail separation drag, so predicted drag there is optimistic.`
+          : `Flow likely separates on ${flagged.join(', ')}. Built-up RANS drag includes subsonic steep-boattail separation correlation, but transonic/supersonic separation and steep flares remain approximate.`,
       }
     : {
         id: 'boattail-separation',
@@ -254,8 +303,9 @@ export function boattailCheck(vehicle: RocketVehicle): CheckResult {
 
 /**
  * Runs every tier-1 check. Stability always runs; flight checks run only
- * when a flight case is supplied. Engine failures become not-evaluated
- * results with the engine's message.
+ * when a flight case is supplied and the vehicle is single-stage. Engine
+ * failures, multi-stage vehicles, and non-PASS/out-of-envelope flights become
+ * not-evaluated results with the reason.
  */
 export async function runChecks(
   vehicle: RocketVehicle,
@@ -271,11 +321,14 @@ export async function runChecks(
     stabilityReason = `Engine unavailable: ${errorText(err)}`;
   }
 
+  const isStaged = Boolean(vehicle.staging && vehicle.staging.stages.length > 1);
   let flight: SixDofSimulationResult | null = null;
-  let flightReason = 'No motor and launch setup selected, so no flight was simulated.';
-  if (flightCase) {
+  let flightReason = isStaged
+    ? 'Multi-stage flight advisories are not evaluated yet; review the staged run in Verify.'
+    : 'No motor and launch setup selected, so no flight was simulated.';
+  if (flightCase && !isStaged) {
     try {
-      flight = await engine.simulate(vehicle, flightCase.motor, sixDofOptionsFor(flightCase.launch));
+      flight = await engine.simulate(vehicle, flightCase.motor, sixDofOptionsFor(flightCase.launch, flightCase));
     } catch (err) {
       flightReason = `Simulation failed: ${errorText(err)}`;
     }
