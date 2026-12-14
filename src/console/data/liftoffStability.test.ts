@@ -58,9 +58,9 @@ describe('stability at liftoff', () => {
     expect(at(2).advice).toBeUndefined();
     expect(at(0.5)).toMatchObject({ status: 'fail' });
     expect(at(0.5).advice).toMatch(/nose weight/);
-    // Too much stability is safe to fly: a caution with advice, never a failure.
+    // A caution must not imply flight approval.
     expect(at(3.4)).toMatchObject({ status: 'caution' });
-    expect(at(3.4).reason).toMatch(/above 3 cal: more stability than needed\. Safe to fly/);
+    expect(at(3.4).reason).toMatch(/above 3 cal: more stability than needed\. This check cannot establish flight safety/);
     expect(at(3.4).advice).toMatch(/smaller fins/);
     expect(at(2).reason).toMatch(/Airframe only, without the motor/);
     const unknown = stabilityGate(liftoffStability(stab, vehicle, null));

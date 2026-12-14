@@ -54,6 +54,8 @@ import {
 } from '../../state/projectIo';
 import { consoleActions, useWS } from '../store';
 import { hasUnsavedEdits, openProjectDashboard, openStartChooser, replaceDesign, replacementWarning, useStartChooser } from './StartChooser';
+import { useOnboardingStore } from './onboardingState';
+import { shortcutLabel } from '../../lib/platform';
 import { C } from '../kit/theme';
 
 /** Desktop bundles for Linux, Windows and macOS are attached to each release. */
@@ -253,6 +255,261 @@ export function VehicleNameField() {
 const STATUS_COLOR: Record<ProjectStatus['kind'], string> = { ok: C.ok, info: C.muted, cancelled: C.muted, error: C.bad };
 
 /**
+ * Primary Save button beside the project name (also triggered by Ctrl/Cmd+S).
+ * First save proposes a named browser-library copy with conflict protection;
+ * subsequent saves update the linked copy directly. When browser storage is
+ * blocked, leads with downloading an editable .astraea.json file.
+ */
+export function SaveControl() {
+  const status = useProjectIo((s) => s.status);
+  const activeSlot = useProjectIo((s) => s.activeLibrarySlot);
+  const file = useProjectStore((s) => s.file);
+  const pastLen = useProjectStore((s) => s.past.length);
+  const vehicleName = useWS((s) => s.design.vehicle.name);
+  const libraryVersion = useProjectLibraryVersion((s) => s.version);
+  const storagePersistent = useOnboardingStore((st) => st.storagePersistent);
+  const [open, setOpen] = useState(false);
+  const [nameDraft, setNameDraft] = useState(vehicleName);
+  const [savedProjects, setSavedProjects] = useState<SavedProjectSummary[]>([]);
+  const [listState, setListState] = useState<'loading' | 'ok' | 'unreadable' | 'error'>('loading');
+  const [conflict, setConflict] = useState<{ name: string; existing: SavedProjectSummary } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+
+  const unsaved = file.kind !== 'clean' && file.kind !== 'saved' && (pastLen > 0 || hasUnsavedEdits());
+
+  useEffect(() => {
+    if (!open) return;
+    setNameDraft(activeSlot?.name ?? vehicleName);
+    setConflict(null);
+  }, [open, activeSlot?.name, vehicleName]);
+
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    setListState((prev) => (prev === 'ok' ? prev : 'loading'));
+    void listSavedProjects()
+      .then((list) => { if (live) { setSavedProjects(list); setListState('ok'); } })
+      .catch((err) => {
+        if (!live) return;
+        setSavedProjects([]);
+        setListState(err instanceof LibraryStorageCorruptError ? 'unreadable' : 'error');
+      });
+    return () => { live = false; };
+  }, [open, libraryVersion]);
+
+  useEffect(() => {
+    if (!justSaved) return;
+    const timer = window.setTimeout(() => setJustSaved(false), 2200);
+    return () => window.clearTimeout(timer);
+  }, [justSaved]);
+
+  const expectationFor = (name: string): LibrarySaveExpectation | undefined => {
+    if (listState === 'error' || listState === 'unreadable') return undefined;
+    const key = librarySlotNameKey(name);
+    const shown = savedProjects.find((entry) => librarySlotNameKey(entry.name) === key);
+    return shown ?? null;
+  };
+
+  const runSave = async (name: string, expect: LibrarySaveExpectation | undefined): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setConflict(null);
+    try {
+      const outcome = await saveProjectToLibrary(name, expect === undefined ? undefined : { expect });
+      if (outcome.conflict) {
+        setConflict({ name, existing: outcome.conflict });
+        setOpen(true);
+        return;
+      }
+      if (outcome.saved) {
+        const { temporary: _t, persistence: _p, replaced: _r, ...summary } = outcome.saved;
+        setSavedProjects((prev) => [summary, ...prev.filter((entry) => entry.id !== outcome.saved!.id)]);
+        if (!outcome.saved.temporary) {
+          setJustSaved(true);
+          setOpen(false);
+        } else {
+          setOpen(true);
+        }
+      } else if (outcome.status.kind === 'error') {
+        setOpen(true);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const triggerPrimarySave = () => {
+    // Commit any active typed field before snapshotting the project.
+    if (document.activeElement instanceof HTMLInputElement && document.activeElement.type !== 'range') {
+      document.activeElement.blur();
+    }
+    if (!storagePersistent) {
+      setOpen(true);
+      void saveProjectToFile();
+      return;
+    }
+    if (activeSlot) {
+      void runSave(activeSlot.name, activeSlot);
+      return;
+    }
+    setOpen(true);
+  };
+
+  const triggerRef = useRef(triggerPrimarySave);
+  triggerRef.current = triggerPrimarySave;
+  useEffect(() => {
+    const onSaveEvent = () => triggerRef.current();
+    window.addEventListener('ws:save', onSaveEvent);
+    return () => window.removeEventListener('ws:save', onSaveEvent);
+  }, []);
+
+  const label = !storagePersistent
+    ? 'Save file'
+    : busy
+      ? 'Saving…'
+      : justSaved || (activeSlot !== null && file.kind === 'saved')
+        ? 'Saved'
+        : 'Save';
+  const destinationText = !storagePersistent
+    ? 'Download editable file (storage blocked)'
+    : activeSlot
+      ? `Browser library · “${activeSlot.name}”`
+      : 'Browser library (choose name on first save)';
+  const title = `${destinationText}  ${shortcutLabel('save')}`;
+
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <span className="inline-flex shrink-0 items-center rounded-md" style={{ border: `1px solid ${unsaved ? `color-mix(in srgb, ${C.changed} 40%, transparent)` : C.line}` }}>
+        <button
+          type="button"
+          data-save-project=""
+          aria-label={!storagePersistent ? 'Save project file' : 'Save project'}
+          disabled={busy}
+          title={title}
+          onClick={triggerPrimarySave}
+          className="ws-ghost inline-flex h-[30px] items-center gap-1.5 rounded-l-md border-0 px-2 text-[12px] disabled:opacity-50"
+          style={{ color: justSaved || (activeSlot !== null && file.kind === 'saved') ? C.ok : C.fg }}
+        >
+          {justSaved || (activeSlot !== null && file.kind === 'saved')
+            ? <CheckCircle2 size={13} color={C.ok} aria-hidden="true" />
+            : <Save size={13} color={unsaved ? C.changed : C.muted} aria-hidden="true" />}
+          <span className="hidden min-[860px]:inline">{label}</span>
+          {unsaved && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full" style={{ background: C.changed }} />}
+        </button>
+        <Popover.Trigger asChild>
+          <button
+            type="button"
+            aria-label="Save options"
+            aria-expanded={open}
+            title="Save destination and editable file copy"
+            className="ws-ghost grid h-[30px] w-5 place-items-center rounded-r-md border-0"
+            style={{ borderLeft: `1px solid ${C.line}`, color: C.dim }}
+          >
+            <ChevronDown size={11} aria-hidden="true" />
+          </button>
+        </Popover.Trigger>
+      </span>
+      <Popover.Portal>
+        <Popover.Content
+          aria-label="Save project"
+          sideOffset={6}
+          align="start"
+          collisionPadding={8}
+          className="ws-pop z-50 w-[320px] max-w-[calc(100vw-16px)] rounded-xl p-3 shadow-2xl"
+          style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}
+        >
+          <div className="flex items-center justify-between gap-2 text-[11px]" style={{ color: C.dim }}>
+            <span className="font-medium uppercase tracking-wide">Save destination</span>
+            <span className="font-geist-mono">{shortcutLabel('save')}</span>
+          </div>
+          <p className="mt-1 text-[12px]" style={{ color: C.muted }}>
+            {!storagePersistent
+              ? 'Browser storage is temporary in this session. Download an editable file copy to keep your work.'
+              : activeSlot
+                ? <>Linked to browser library copy <strong style={{ color: C.fg }}>“{activeSlot.name}”</strong>.</>
+                : 'Save a named copy to this browser’s library, or download a portable file.'}
+          </p>
+          {conflict !== null && (
+            <div role="alertdialog" aria-label="Library name conflict" data-library-conflict="true" className="mt-2 rounded-md p-2 text-[11.5px]" style={{ border: `1px solid color-mix(in srgb, ${C.warn} 40%, transparent)`, background: `color-mix(in srgb, ${C.warn} 8%, transparent)` }}>
+              <p>“{conflict.existing.name}” already exists in this browser’s library. Replace it with your design, or pick another name.</p>
+              <div className="mt-1.5 flex gap-2">
+                <button
+                  type="button"
+                  data-project="save-replace"
+                  disabled={busy}
+                  className="rounded px-2 py-0.5 text-[11.5px] font-medium disabled:opacity-50"
+                  style={{ background: C.accent, color: C.accentFg }}
+                  onClick={() => void runSave(conflict.name, conflict.existing)}
+                >
+                  Replace “{conflict.existing.name}”
+                </button>
+                <button type="button" className="rounded px-2 py-0.5 text-[11.5px]" style={{ border: `1px solid ${C.line}` }} onClick={() => setConflict(null)}>
+                  Keep existing
+                </button>
+              </div>
+            </div>
+          )}
+          {storagePersistent && (
+            <form
+              className="mt-2.5 space-y-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const target = nameDraft.trim() || vehicleName.trim() || 'Untitled rocket';
+                const exp = activeSlot && librarySlotNameKey(target) === librarySlotNameKey(activeSlot.name)
+                  ? activeSlot
+                  : expectationFor(target);
+                void runSave(target, exp);
+              }}
+            >
+              <label className="block">
+                <span className="text-[11px]" style={{ color: C.dim }}>Project name in browser library</span>
+                <input
+                  type="text"
+                  aria-label="Save project name"
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  className="mt-1 w-full rounded px-2 py-1.5 text-[12px] outline-none"
+                  style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.fg }}
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={busy}
+                className="ws-primary inline-flex w-full items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium disabled:opacity-50"
+              >
+                <Bookmark size={12} aria-hidden="true" />
+                {activeSlot && librarySlotNameKey(nameDraft) === librarySlotNameKey(activeSlot.name) ? 'Update saved copy' : 'Save to browser library'}
+              </button>
+            </form>
+          )}
+          <div className="mt-2.5 pt-2.5" style={{ borderTop: `1px solid ${C.line}` }}>
+            <button
+              type="button"
+              onClick={() => void saveProjectToFile()}
+              className="ws-ghost inline-flex w-full items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-[12px]"
+              style={{ color: C.fg }}
+            >
+              <FileDown size={13} aria-hidden="true" />
+              Download editable copy (.astraea.json)
+            </button>
+            <p className="mt-2 text-[11px] leading-snug" style={{ color: C.dim }}>
+              Reopening restores your design and saved runs. Undo history starts fresh in a new session.
+            </p>
+          </div>
+          {status !== null && (
+            <div role="status" data-save-status={status.kind} className="mt-2 text-[11.5px]" style={{ color: STATUS_COLOR[status.kind] }}>
+              {status.message}
+            </div>
+          )}
+          <Popover.Arrow style={{ fill: C.panel }} />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+/**
  * Project menu: open or import, the browser's own copy, a multi-project browser
  * library, and a file copy. The browser slot and a file are different places
  * with different lifetimes, so each is named for where it puts the project,
@@ -261,6 +518,8 @@ const STATUS_COLOR: Record<ProjectStatus['kind'], string> = { ok: C.ok, info: C.
 export function ProjectMenu() {
   const status = useProjectIo((s) => s.status);
   const setStatus = useProjectIo((s) => s.setStatus);
+  const clearActiveLibrarySlot = useProjectIo((s) => s.clearActiveLibrarySlot);
+  const essentials = useOnboardingStore((st) => st.interfaceMode === 'essentials');
   const file = useProjectStore((s) => s.file);
   const vehicleName = useWS((s) => s.design.vehicle.name);
   const libraryVersion = useProjectLibraryVersion((s) => s.version);
@@ -372,6 +631,7 @@ export function ProjectMenu() {
     setLibraryBusy(true);
     try {
       const removed = await deleteProjectSlot(entry.id, { expect: entry });
+      if (removed) clearActiveLibrarySlot(entry.id);
       setStatus(removed
         ? { kind: 'info', message: `Removed “${entry.name}” from browser library` }
         : { kind: 'info', message: `“${entry.name}” was already removed.` });
@@ -448,128 +708,223 @@ export function ProjectMenu() {
             onClick={() => askReplace('a project file', () => void openProjectFromFilePicker(), 'file')}
           />
           <div className="my-1 h-px" style={{ background: C.line }} />
-          <div className="px-2 pb-1 pt-1.5 text-[10.5px] uppercase tracking-wide" style={{ color: C.dim }}>
-            This browser
-          </div>
-          <MenuItem
-            icon={<Save size={13} />}
-            label={SAVE_IN_BROWSER}
-            hint="One copy in this browser’s storage, with revisions. Clearing site data deletes it."
-            hook="save"
-            onClick={() => void saveProjectToSlot()}
-          />
-          <MenuItem
-            icon={<FolderOpen size={13} />}
-            label={OPEN_FROM_BROWSER}
-            hint="Replaces the open project with the copy saved in this browser"
-            hook="open"
-            onClick={() => askReplace('the copy saved in this browser', () => void openProjectFromSlot())}
-          />
-          <div className="my-1 h-px" style={{ background: C.line }} />
-          <div className="flex items-center justify-between px-2 pb-1 pt-1.5 text-[10.5px] uppercase tracking-wide" style={{ color: C.dim }}>
-            <span>Browser library{persistence === 'memory' && <span data-library-temporary="true" className="ml-1.5 normal-case" style={{ color: C.warn }}>· temporary</span>}</span>
-            <span className="font-geist-mono normal-case">{savedProjects.length}/{MAX_LIBRARY_SLOTS}</span>
-          </div>
-          <div className="px-2 pb-1.5">
-            {persistence === 'memory' && (
-              <p data-library-storage="temporary" className="mb-1.5 text-[10.5px]" style={{ color: C.warn }}>
-                This browser is blocking site storage, so library copies last only until this tab closes. Use {SAVE_COPY_AS_FILE} to keep your work.
-              </p>
-            )}
-            {listState === 'unreadable' && (
-              <div role="alert" data-library-storage="unreadable" className="mb-1.5 text-[10.5px]" style={{ color: C.bad }}>
-                The browser library data is unreadable. It is left untouched and no library save will overwrite it.{' '}
-                <button type="button" data-project="library-download-unreadable" className="underline" onClick={() => void downloadUnreadableLibraryData()}>
-                  Download it for recovery
-                </button>
+          {essentials ? (
+            <>
+              <div className="px-2 pb-1 pt-1.5 text-[10.5px] uppercase tracking-wide" style={{ color: C.dim }}>
+                Portable file
               </div>
-            )}
-            {conflict !== null && (
-              <div role="alertdialog" aria-label="Library name conflict" data-library-conflict="true" className="mb-1.5 rounded-md p-2 text-[11.5px]" style={{ border: `1px solid color-mix(in srgb, ${C.warn} 40%, transparent)`, background: `color-mix(in srgb, ${C.warn} 8%, transparent)` }}>
-                <p>“{conflict.existing.name}” already contains “{conflict.existing.vehicleName}”. Replace it with your design, or pick another name.</p>
-                <div className="mt-1.5 flex gap-2">
-                  <button
-                    type="button"
-                    data-project="library-replace"
-                    disabled={libraryBusy}
-                    className="rounded px-2 py-0.5 text-[11.5px] font-medium disabled:opacity-50"
-                    style={{ background: C.accent, color: C.accentFg }}
-                    onClick={() => void runLibrarySave(conflict.name, conflict.existing)}
-                  >
-                    Replace “{conflict.existing.name}”
-                  </button>
-                  <button type="button" className="rounded px-2 py-0.5 text-[11.5px]" style={{ border: `1px solid ${C.line}` }} ref={keepButton} onClick={() => { setPrompt(null); libraryName.current?.focus(); }}>
-                    Keep it
-                  </button>
-                </div>
-              </div>
-            )}
-            <form
-              className="flex items-center gap-1.5"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleSaveToLibrary();
-              }}
-            >
-              <input
-                type="text"
-                ref={libraryName}
-                aria-label="Library project name"
-                placeholder="Subscale, Rev A, Full-scale…"
-                value={slotName}
-                onChange={(e) => { setPrompt(null); setSlotName(e.target.value); }}
-                className="min-w-0 flex-1 rounded px-2 py-1 text-[12px] outline-none"
-                style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.fg }}
+              <MenuItem
+                icon={<FileDown size={13} />}
+                label={SAVE_COPY_AS_FILE}
+                hint="An .astraea.json file to keep, share or open on another computer"
+                hook="save-file"
+                onClick={() => void saveProjectToFile()}
               />
-              <button
-                type="submit"
-                disabled={libraryBusy}
-                data-project="library-save"
-                className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11.5px] font-medium hover:bg-[var(--c-hover)] disabled:opacity-50"
-                style={{ border: `1px solid ${C.lineStrong}`, color: C.fg }}
-              >
-                <Bookmark size={11} /> Save to library
-              </button>
-            </form>
-            {savedProjects.length === 0 ? (
-              <p className="mt-1.5 text-[10.5px]" style={{ color: C.dim }}>
-                Save named copies (Subscale, Rev A, Rev B) to switch without files.
-              </p>
-            ) : (
-              <ProjectList projects={savedProjects} busy={libraryBusy}
-                deletion={{
-                  pending: prompt?.type === 'delete' ? prompt.entry : null,
-                  setPending: entry => setPrompt(current => entry ? { type: 'delete', entry }
-                    : current?.type === 'delete' ? null : current),
-                }}
-                onOpen={entry => askReplace(`“${entry.name}” from the browser library`, () => void handleOpenFromLibrary(entry))}
-                onDelete={handleDeleteFromLibrary} />
-            )}
-          </div>
-          <div className="my-1 h-px" style={{ background: C.line }} />
-          <div className="px-2 pb-1 pt-1.5 text-[10.5px] uppercase tracking-wide" style={{ color: C.dim }}>
-            Files
-          </div>
-          <MenuItem
-            icon={<FileDown size={13} />}
-            label={SAVE_COPY_AS_FILE}
-            hint="An .astraea.json file to keep, share or open on another computer"
-            hook="save-file"
-            onClick={() => void saveProjectToFile()}
-          />
-          <div className="my-1 h-px" style={{ background: C.line }} />
-          <ArchiveActions review={prompt?.type === 'archive' ? prompt.review : null}
-            setReview={review => setPrompt(review ? { type: 'archive', review } : null)} />
-          <div className="my-1 h-px" style={{ background: C.line }} />
-          <LabsToggle />
-          <div className="my-1 h-px" style={{ background: C.line }} />
-          <MenuItem
-            icon={<Bug size={13} />}
-            label="Report a problem…"
-            hint="Opens a GitHub issue with the app version filled in; nothing else is sent"
-            hook="report-problem"
-            onClick={() => void openExternal(reportProblemUrl(__APP_VERSION__, isDesktop(), navigator.userAgent))}
-          />
+              <div className="my-1 h-px" style={{ background: C.line }} />
+              <details data-project-more="" className="px-1">
+                <summary className="cursor-pointer rounded px-1.5 py-1.5 text-[11.5px] font-medium hover:bg-[var(--c-hover)]" style={{ color: C.muted }}>
+                  Browser library, quick save &amp; archives
+                </summary>
+                <div className="mt-1 space-y-1">
+                  <div className="px-2 pb-1 pt-1 text-[10.5px] uppercase tracking-wide" style={{ color: C.dim }}>
+                    Browser library{persistence === 'memory' && <span data-library-temporary="true" className="ml-1.5 normal-case" style={{ color: C.warn }}>· temporary</span>} ({savedProjects.length}/{MAX_LIBRARY_SLOTS})
+                  </div>
+                  <div className="px-1 pb-1">
+                    {persistence === 'memory' && (
+                      <p data-library-storage="temporary" className="mb-1.5 text-[10.5px]" style={{ color: C.warn }}>
+                        This browser is blocking site storage, so library copies last only until this tab closes. Use {SAVE_COPY_AS_FILE} to keep your work.
+                      </p>
+                    )}
+                    {listState === 'unreadable' && (
+                      <div role="alert" data-library-storage="unreadable" className="mb-1.5 text-[10.5px]" style={{ color: C.bad }}>
+                        The browser library data is unreadable. It is left untouched and no library save will overwrite it.{' '}
+                        <button type="button" data-project="library-download-unreadable" className="underline" onClick={() => void downloadUnreadableLibraryData()}>
+                          Download it for recovery
+                        </button>
+                      </div>
+                    )}
+                    {conflict !== null && (
+                      <div role="alertdialog" aria-label="Library name conflict" data-library-conflict="true" className="mb-1.5 rounded-md p-2 text-[11.5px]" style={{ border: `1px solid color-mix(in srgb, ${C.warn} 40%, transparent)`, background: `color-mix(in srgb, ${C.warn} 8%, transparent)` }}>
+                        <p>“{conflict.existing.name}” already contains “{conflict.existing.vehicleName}”. Replace it with your design, or pick another name.</p>
+                        <div className="mt-1.5 flex gap-2">
+                          <button
+                            type="button"
+                            data-project="library-replace"
+                            disabled={libraryBusy}
+                            className="rounded px-2 py-0.5 text-[11.5px] font-medium disabled:opacity-50"
+                            style={{ background: C.accent, color: C.accentFg }}
+                            onClick={() => void runLibrarySave(conflict.name, conflict.existing)}
+                          >
+                            Replace “{conflict.existing.name}”
+                          </button>
+                          <button type="button" className="rounded px-2 py-0.5 text-[11.5px]" style={{ border: `1px solid ${C.line}` }} ref={keepButton} onClick={() => { setPrompt(null); libraryName.current?.focus(); }}>
+                            Keep it
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    <form className="flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); void handleSaveToLibrary(); }}>
+                      <input type="text" ref={libraryName} aria-label="Library project name" placeholder="Subscale, Rev A, Full-scale…" value={slotName} onChange={(e) => { setPrompt(null); setSlotName(e.target.value); }} className="min-w-0 flex-1 rounded px-2 py-1 text-[12px] outline-none" style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.fg }} />
+                      <button type="submit" disabled={libraryBusy} data-project="library-save" className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11.5px] font-medium hover:bg-[var(--c-hover)] disabled:opacity-50" style={{ border: `1px solid ${C.lineStrong}`, color: C.fg }}>
+                        <Bookmark size={11} /> Save to library
+                      </button>
+                    </form>
+                    {savedProjects.length > 0 && (
+                      <ProjectList projects={savedProjects} busy={libraryBusy}
+                        deletion={{
+                          pending: prompt?.type === 'delete' ? prompt.entry : null,
+                          setPending: entry => setPrompt(current => entry ? { type: 'delete', entry }
+                            : current?.type === 'delete' ? null : current),
+                        }}
+                        onOpen={entry => askReplace(`“${entry.name}” from the browser library`, () => void handleOpenFromLibrary(entry))}
+                        onDelete={handleDeleteFromLibrary} />
+                    )}
+                  </div>
+                  <div className="my-1 h-px" style={{ background: C.line }} />
+                  <MenuItem icon={<Save size={13} />} label={SAVE_IN_BROWSER} hint="Legacy single-slot browser copy, with revisions" hook="save" onClick={() => void saveProjectToSlot()} />
+                  <MenuItem icon={<FolderOpen size={13} />} label={OPEN_FROM_BROWSER} hint="Replaces the open project with the legacy browser slot" hook="open" onClick={() => askReplace('the copy saved in this browser', () => void openProjectFromSlot())} />
+                  <div className="my-1 h-px" style={{ background: C.line }} />
+                  <ArchiveActions review={prompt?.type === 'archive' ? prompt.review : null}
+                    setReview={review => setPrompt(review ? { type: 'archive', review } : null)} />
+                  <div className="my-1 h-px" style={{ background: C.line }} />
+                  <LabsToggle />
+                </div>
+              </details>
+              <div className="my-1 h-px" style={{ background: C.line }} />
+              <MenuItem
+                icon={<Bug size={13} />}
+                label="Report a problem…"
+                hint="Opens a GitHub issue with the app version filled in; nothing else is sent"
+                hook="report-problem"
+                onClick={() => void openExternal(reportProblemUrl(__APP_VERSION__, isDesktop(), navigator.userAgent))}
+              />
+            </>
+          ) : (
+            <>
+              <div className="px-2 pb-1 pt-1.5 text-[10.5px] uppercase tracking-wide" style={{ color: C.dim }}>
+                This browser
+              </div>
+              <MenuItem
+                icon={<Save size={13} />}
+                label={SAVE_IN_BROWSER}
+                hint="One copy in this browser’s storage, with revisions. Clearing site data deletes it."
+                hook="save"
+                onClick={() => void saveProjectToSlot()}
+              />
+              <MenuItem
+                icon={<FolderOpen size={13} />}
+                label={OPEN_FROM_BROWSER}
+                hint="Replaces the open project with the copy saved in this browser"
+                hook="open"
+                onClick={() => askReplace('the copy saved in this browser', () => void openProjectFromSlot())}
+              />
+              <div className="my-1 h-px" style={{ background: C.line }} />
+              <div className="flex items-center justify-between px-2 pb-1 pt-1.5 text-[10.5px] uppercase tracking-wide" style={{ color: C.dim }}>
+                <span>Browser library{persistence === 'memory' && <span data-library-temporary="true" className="ml-1.5 normal-case" style={{ color: C.warn }}>· temporary</span>}</span>
+                <span className="font-geist-mono normal-case">{savedProjects.length}/{MAX_LIBRARY_SLOTS}</span>
+              </div>
+              <div className="px-2 pb-1.5">
+                {persistence === 'memory' && (
+                  <p data-library-storage="temporary" className="mb-1.5 text-[10.5px]" style={{ color: C.warn }}>
+                    This browser is blocking site storage, so library copies last only until this tab closes. Use {SAVE_COPY_AS_FILE} to keep your work.
+                  </p>
+                )}
+                {listState === 'unreadable' && (
+                  <div role="alert" data-library-storage="unreadable" className="mb-1.5 text-[10.5px]" style={{ color: C.bad }}>
+                    The browser library data is unreadable. It is left untouched and no library save will overwrite it.{' '}
+                    <button type="button" data-project="library-download-unreadable" className="underline" onClick={() => void downloadUnreadableLibraryData()}>
+                      Download it for recovery
+                    </button>
+                  </div>
+                )}
+                {conflict !== null && (
+                  <div role="alertdialog" aria-label="Library name conflict" data-library-conflict="true" className="mb-1.5 rounded-md p-2 text-[11.5px]" style={{ border: `1px solid color-mix(in srgb, ${C.warn} 40%, transparent)`, background: `color-mix(in srgb, ${C.warn} 8%, transparent)` }}>
+                    <p>“{conflict.existing.name}” already contains “{conflict.existing.vehicleName}”. Replace it with your design, or pick another name.</p>
+                    <div className="mt-1.5 flex gap-2">
+                      <button
+                        type="button"
+                        data-project="library-replace"
+                        disabled={libraryBusy}
+                        className="rounded px-2 py-0.5 text-[11.5px] font-medium disabled:opacity-50"
+                        style={{ background: C.accent, color: C.accentFg }}
+                        onClick={() => void runLibrarySave(conflict.name, conflict.existing)}
+                      >
+                        Replace “{conflict.existing.name}”
+                      </button>
+                      <button type="button" className="rounded px-2 py-0.5 text-[11.5px]" style={{ border: `1px solid ${C.line}` }} ref={keepButton} onClick={() => { setPrompt(null); libraryName.current?.focus(); }}>
+                        Keep it
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <form
+                  className="flex items-center gap-1.5"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleSaveToLibrary();
+                  }}
+                >
+                  <input
+                    type="text"
+                    ref={libraryName}
+                    aria-label="Library project name"
+                    placeholder="Subscale, Rev A, Full-scale…"
+                    value={slotName}
+                    onChange={(e) => { setPrompt(null); setSlotName(e.target.value); }}
+                    className="min-w-0 flex-1 rounded px-2 py-1 text-[12px] outline-none"
+                    style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.fg }}
+                  />
+                  <button
+                    type="submit"
+                    disabled={libraryBusy}
+                    data-project="library-save"
+                    className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11.5px] font-medium hover:bg-[var(--c-hover)] disabled:opacity-50"
+                    style={{ border: `1px solid ${C.lineStrong}`, color: C.fg }}
+                  >
+                    <Bookmark size={11} /> Save to library
+                  </button>
+                </form>
+                {savedProjects.length === 0 ? (
+                  <p className="mt-1.5 text-[10.5px]" style={{ color: C.dim }}>
+                    Save named copies (Subscale, Rev A, Rev B) to switch without files.
+                  </p>
+                ) : (
+                  <ProjectList projects={savedProjects} busy={libraryBusy}
+                    deletion={{
+                      pending: prompt?.type === 'delete' ? prompt.entry : null,
+                      setPending: entry => setPrompt(current => entry ? { type: 'delete', entry }
+                        : current?.type === 'delete' ? null : current),
+                    }}
+                    onOpen={entry => askReplace(`“${entry.name}” from the browser library`, () => void handleOpenFromLibrary(entry))}
+                    onDelete={handleDeleteFromLibrary} />
+                )}
+              </div>
+              <div className="my-1 h-px" style={{ background: C.line }} />
+              <div className="px-2 pb-1 pt-1.5 text-[10.5px] uppercase tracking-wide" style={{ color: C.dim }}>
+                Files
+              </div>
+              <MenuItem
+                icon={<FileDown size={13} />}
+                label={SAVE_COPY_AS_FILE}
+                hint="An .astraea.json file to keep, share or open on another computer"
+                hook="save-file"
+                onClick={() => void saveProjectToFile()}
+              />
+              <div className="my-1 h-px" style={{ background: C.line }} />
+              <ArchiveActions review={prompt?.type === 'archive' ? prompt.review : null}
+                setReview={review => setPrompt(review ? { type: 'archive', review } : null)} />
+              <div className="my-1 h-px" style={{ background: C.line }} />
+              <LabsToggle />
+              <div className="my-1 h-px" style={{ background: C.line }} />
+              <MenuItem
+                icon={<Bug size={13} />}
+                label="Report a problem…"
+                hint="Opens a GitHub issue with the app version filled in; nothing else is sent"
+                hook="report-problem"
+                onClick={() => void openExternal(reportProblemUrl(__APP_VERSION__, isDesktop(), navigator.userAgent))}
+              />
+            </>
+          )}
           <div className="mt-2 px-2 py-1.5 text-[11px]" style={{ borderTop: `1px solid ${C.line}`, color: C.muted }}>
             In this browser: {fileStateLabel(file)}
           </div>

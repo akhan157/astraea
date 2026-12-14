@@ -11,7 +11,7 @@ import { openHelpCenter, useOnboardingStore } from './onboardingState';
 const tips: Record<StageId, [string, string]> = {
   design: ['Select a part to edit it. Undo brings back the previous design.', 'undo-and-safe-edits'],
   aero: ['The chart shows how drag changes with speed. Hover over the curve to read individual values.', 'aero-coefficients'],
-  flight: ['Move along the timeline to inspect the simulated flight.', 'result-freshness'],
+  flight: ['Compare results here or open Timeline to explore the flight.', 'result-freshness'],
   verify: ['Review each failed or unknown check before sharing results.', 'check-statuses'],
   build: ['Save a project file to keep a copy outside this browser.', 'saving-and-storage'],
 };
@@ -93,7 +93,7 @@ function useRunGuidance(s: WSView): Guidance {
     return { label: 'No saved result', tip: tips[stage][0], topic: tips[stage][1] };
   }
   if (candidate) return { label: 'Current', tip: 'Review the experimental result in Flight. It remains unqualified.', destination: 'flight' };
-  return { label: 'Current', tip: tips[stage][0], topic: tips[stage][1], destination: stage === 'flight' ? 'verify' : 'flight' };
+  return { label: 'Current', tip: tips[stage][0], topic: tips[stage][1], destination: stage === 'flight' ? 'verify' : stage === 'design' || stage === 'aero' ? 'flight' : undefined };
 }
 
 function ContextContent({ research }: { research: boolean }) {
@@ -125,10 +125,37 @@ function ContextContent({ research }: { research: boolean }) {
       </details>
     );
   }
+  const selectedPart = workspace.selectedId
+    ? workspace.design.vehicle.components.find((c) => c.id === workspace.selectedId)
+    : undefined;
+  const showPartReturn = !research && stage !== 'design' && !workspace.leftOpen;
   return (
-    <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 text-xs" style={{ borderColor: C.line, color: C.muted }}>
-      <div><strong role="status">{label}</strong> · {guidance}</div>
-      <button type="button" className="shrink-0 underline" style={{ color: C.accent }} onClick={() => openHelpCenter({ topicId: topic })}>Learn more</button>
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-xs" style={{ borderColor: C.line, color: C.muted }}>
+      <div className="min-w-0"><strong role="status">{label}</strong> · {guidance}</div>
+      <div className="flex shrink-0 items-center gap-3">
+        {showPartReturn && (
+          <span className="inline-flex items-center gap-2">
+            <button
+              type="button"
+              data-return-to-design=""
+              className="underline hover:opacity-80"
+              style={{ color: C.fg }}
+              onClick={() => set({ stage: 'design', ...(selectedPart ? { selectedId: selectedPart.id, rightOpen: true } : {}) })}
+            >
+              {selectedPart ? `Edit ${selectedPart.name}` : 'Edit in Design'}
+            </button>
+            <button
+              type="button"
+              className="underline hover:opacity-80"
+              style={{ color: C.dim }}
+              onClick={() => set({ leftOpen: true })}
+            >
+              Parts
+            </button>
+          </span>
+        )}
+        <button type="button" className="shrink-0 underline" style={{ color: C.accent }} onClick={() => openHelpCenter({ topicId: topic })}>Learn more</button>
+      </div>
     </div>
   );
 }

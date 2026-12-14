@@ -145,7 +145,7 @@ describe('no-parachute note', () => {
 
   it('leaves run authorization unchanged with no parachute', () => {
     act(() => removeAllParachutes());
-    render(<FlightStage />);
+    render(<Tooltip.Provider><FlightStage /></Tooltip.Provider>);
     expect(screen.getByText(NOTE, { exact: true })).toBeTruthy();
     const run = screen.getByRole('button', { name: 'Run simulation' }) as HTMLButtonElement;
     expect(run.disabled).toBe(false);

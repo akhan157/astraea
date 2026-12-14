@@ -26,6 +26,7 @@ import { adoptProject, exportableProject, resolveMotorRecord, useProjectStore } 
 import {
   LibraryNameConflictError,
   LibraryStorageCorruptError,
+  listSavedProjects,
   loadProjectSlot,
   readUnreadableLibraryData,
   saveProjectSlot,
@@ -78,16 +79,29 @@ export const OPEN_FROM_BROWSER = 'Open the copy in this browser';
 interface ProjectIoState {
   report: ProjectReport | null;
   status: ProjectStatus | null;
+  /** The named browser-library slot this open document was saved to or opened from; never inferred from title. */
+  activeLibrarySlot: SavedProjectSummary | null;
   dismissReport: () => void;
   setStatus: (status: ProjectStatus | null) => void;
+  clearActiveLibrarySlot: (id?: string) => void;
 }
 
 export const useProjectIo = create<ProjectIoState>((set) => ({
   report: null,
   status: null,
+  activeLibrarySlot: null,
   dismissReport: () => set({ report: null }),
   setStatus: (status) => set({ status }),
+  clearActiveLibrarySlot: (id) => set((s) => (id === undefined || s.activeLibrarySlot?.id === id ? { activeLibrarySlot: null } : s)),
 }));
+
+// Replacing the project document (preset, blank, file import, archive, or quick slot)
+// detaches any previously active library slot so Save never overwrites an unrelated copy.
+useProjectStore.subscribe((state, previous) => {
+  if (state.projectEpoch !== previous.projectEpoch) {
+    useProjectIo.setState({ activeLibrarySlot: null });
+  }
+});
 
 function reasonOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -473,6 +487,10 @@ export async function saveProjectToLibrary(name: string, options?: { expect?: Li
     }) };
   }
   const verb = saved.replaced ? 'Replaced' : 'Saved';
+  const { temporary: _t, persistence: _p, replaced: _r, ...summary } = saved;
+  if (snapshot.epoch === useProjectStore.getState().projectEpoch) {
+    useProjectIo.setState({ activeLibrarySlot: summary });
+  }
   const recovered = feedback === feedbackIntent && sameDocument(snapshot) && await confirmBrowserSave();
   // Recovery may have waited behind an autosave. Recheck before marking the editor clean.
   if (feedback === feedbackIntent && sameDocument(snapshot)) {
@@ -510,6 +528,12 @@ export async function openProjectFromLibrary(entry: Pick<SavedProjectSummary, 'i
   } else {
     try {
       adoptProject({ ...stored, historySlotId: entry.id });
+      const adoptedEpoch = useProjectStore.getState().projectEpoch;
+      const listed = await listSavedProjects().catch(() => []);
+      const matched = listed.find((item) => item.id === entry.id) ?? null;
+      if (useProjectStore.getState().projectEpoch === adoptedEpoch) {
+        useProjectIo.setState({ activeLibrarySlot: matched });
+      }
       status = { kind: 'ok', message: `Opened “${entry.name}” from browser library` };
     } catch (err) {
       status = failure('Open failed', err, 'Your current design was not replaced.');

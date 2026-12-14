@@ -4,13 +4,14 @@
  * Linux never show Mac glyphs and macOS keeps them.
  */
 
-export type ShortcutId = 'run' | 'search' | 'undo' | 'redo';
+export type ShortcutId = 'run' | 'search' | 'undo' | 'redo' | 'save';
 
 const MAC_LABELS: Record<ShortcutId, string> = {
   run: '⌘↵',
   search: '⌘K',
   undo: '⌘Z',
   redo: '⇧⌘Z',
+  save: '⌘S',
 };
 
 const OTHER_LABELS: Record<ShortcutId, string> = {
@@ -18,6 +19,7 @@ const OTHER_LABELS: Record<ShortcutId, string> = {
   search: 'Ctrl+K',
   undo: 'Ctrl+Z',
   redo: 'Ctrl+Shift+Z',
+  save: 'Ctrl+S',
 };
 
 /** True for macOS (and iOS-family) platform strings. Pure, so it is testable per platform. */

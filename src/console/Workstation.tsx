@@ -237,11 +237,13 @@ export default function Workstation() {
   const narrowRef = useRef(narrow);
   compactRef.current = compact;
   narrowRef.current = narrow;
-  // Laptop width: results stages (Flight, Verify, Build) need the room more
-  // than the parts tree does, so the tree folds away there and comes back on
-  // the design stages, unless the user has toggled it themselves.
+  // In Essentials, collapse the parts tree outside Design at every width so
+  // Results and Checks keep full room; in Engineering/Research, keep the
+  // laptop-only collapse on results stages unless the user toggled it.
   const laptop = useMediaQuery('(max-width: 1439px)');
+  const essentialsMode = useOnboardingStore((st) => st.interfaceMode === 'essentials');
   const resultsStage = s.stage === 'flight' || s.stage === 'verify' || s.stage === 'build';
+  const collapsePartsForStage = essentialsMode ? s.stage !== 'design' : (laptop && resultsStage);
   const resultsCollapsedLeft = useRef(false);
   // Once the user toggles a panel in this session, width changes leave it alone.
   const explicitLeft = useRef(false);
@@ -319,16 +321,16 @@ export default function Workstation() {
   useLayoutEffect(() => {
     if (narrow || explicitLeft.current) return;
     const st = consoleSessionState();
-    if (laptop && resultsStage && st.leftOpen) {
+    if (collapsePartsForStage && st.leftOpen) {
       resultsCollapsedLeft.current = true;
       autoCollapse.current.left = true;
       st.set({ leftOpen: false });
-    } else if ((!resultsStage || !laptop) && resultsCollapsedLeft.current && !st.leftOpen) {
+    } else if (!collapsePartsForStage && resultsCollapsedLeft.current && !st.leftOpen) {
       resultsCollapsedLeft.current = false;
       autoCollapse.current.left = true;
       st.set({ leftOpen: true });
     }
-  }, [laptop, resultsStage, narrow]);
+  }, [collapsePartsForStage, narrow]);
   useEffect(() => {
     if (s.leftOpen !== lastOpen.current.left) {
       lastOpen.current.left = s.leftOpen;
@@ -460,6 +462,7 @@ export default function Workstation() {
       if (paletteOpen.current && togglePalette) { e.preventDefault(); setPalette(false); return; }
       if (e.defaultPrevented || shortcutsOpen.current || paletteOpen.current || dialogOpen()) return;
       if (togglePalette) { e.preventDefault(); openPalette(document.activeElement); return; }
+      if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); window.dispatchEvent(new CustomEvent('ws:save')); return; }
       if (mod && e.key === 'Enter') { e.preventDefault(); st.set({ stage: 'flight' }); void st.run(); return; }
       if (mod && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); if (e.shiftKey) st.redo(); else st.undo(); return; }
       if (mod && e.key.toLowerCase() === 'y' && !typing) { e.preventDefault(); st.redo(); return; }
@@ -633,6 +636,7 @@ export default function Workstation() {
           )}
           <main ref={workspace} tabIndex={-1} inert={leftDrawer || rightDrawer} aria-label={STAGES.find((stage) => stage.id === s.stage)?.label} className="relative flex min-w-0 flex-1 flex-col">
             <WorkspaceContext />
+            <Onboarding />
             {/* Render only the active stage: visited stages must unmount so
               their R3F viewports release GL contexts instead of lingering
               hidden with live contexts that steal probe and event targets. */}
@@ -641,7 +645,6 @@ export default function Workstation() {
                 {center[s.stage]}
               </Suspense>
             </div>
-            <Onboarding />
           </main>
           {leftDrawer && <PanelDrawer side="left" label="Parts panel" width={Math.min(left, 320)} onClose={toggleLeft}><PartsTree /></PanelDrawer>}
           <div role={!compact && s.rightOpen ? 'complementary' : undefined}

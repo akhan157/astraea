@@ -15,21 +15,25 @@ import { useFreshness } from '../hooks';
 import { verificationReportHtml, verificationReportMarkdown } from '../../application/verificationReport';
 import { useProjectStore } from '../../state/project';
 import { useAnalysisStore } from '../../state/analysis';
+import { useOnboardingStore } from '../shell/onboardingState';
 import { consoleActions, currentRunKey, designOf, type FlightPayload } from '../store';
 import { toFlightRun } from '../data/adapter';
 import { consoleJobStub, flightResult, resetConsoleState, stubEngine } from '../testFixtures';
 
 let teardown: () => void;
+const initialMode = useOnboardingStore.getState().interfaceMode;
 
 beforeEach(() => {
   teardown = stubEngine().teardown;
   resetConsoleState({ defaultFlightDrag: true });
+  useOnboardingStore.setState({ interfaceMode: 'advanced' });
   consoleJobStub();
 });
 
 afterEach(() => {
   cleanup();
   teardown();
+  useOnboardingStore.setState({ interfaceMode: initialMode });
 });
 
 function commitRun(overrides: Parameters<typeof flightResult>[0] = {}): string {
@@ -106,6 +110,25 @@ describe('Verify verdict consistency', () => {
     expect(md).not.toMatch(/\| Rail exit speed \|[^\n]*\| PASS \|/);
     expect(verificationReportHtml(inputs)).toMatch(/<td class="unknown">UNKNOWN<\/td>/);
     expect(document.querySelector('[data-ruleset-summary]')?.textContent).not.toMatch(/\bpass\b.*\bpass\b/);
+  });
+
+  it('merges overlapping rules into one visible row per counted outcome in Essentials and orders attention-first', () => {
+    useOnboardingStore.setState({ interfaceMode: 'essentials' });
+    act(() => consoleActions.setWorkspace({ ruleset: 'irec-10k' }, 'IREC 10k'));
+    // 27.5 m/s clears the generic rail-exit screen (15 m/s) but fails IREC (30.5 m/s).
+    act(() => { commitRun({ railExitVelocity: 27.5 }); });
+    renderVerify();
+    const allChecks = screen.getByRole('table', { name: 'All checks' });
+    const rows = Array.from(allChecks.querySelectorAll('[data-score-row]'));
+    const countedTotal = Array.from(document.querySelectorAll('[data-verdict-count]'))
+      .reduce((sum, el) => sum + Number(el.firstElementChild?.textContent ?? 0), 0);
+    expect(rows.length).toBe(countedTotal);
+    expect(screen.getByRole('table', { name: 'Optional targets' })).toBeTruthy();
+    // Failing rail_exit row reflects the stricter IREC outcome and sorts ahead of passing rows.
+    const rail = document.querySelector('[data-score-row="rail_exit"] [data-check-status]');
+    expect(rail?.getAttribute('data-check-status')).toBe('fail');
+    const firstStatus = rows[0]?.querySelector('[data-check-status]')?.getAttribute('data-check-status');
+    expect(firstStatus).toBe('fail');
   });
 });
 

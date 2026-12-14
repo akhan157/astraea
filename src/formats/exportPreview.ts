@@ -164,6 +164,10 @@ export function describeOrkPreview(vehicle: RocketVehicle): OmissionPreview {
       `${secantOgive} secant ogive nosecone${secantOgive === 1 ? '' : 's'} export with a custom SECANT OGIVE shape tag and radius ratio; OpenRocket may fall back to standard ogive if unrecognized.`,
     );
   }
+  if (vehicle.components.some(c => c.type === 'parachute')) {
+    omissions.push('Parachute mass is included. Fabric material is omitted because the programs use different density units.');
+  }
+  omissions.push('Part IDs and display colors can change on import. Attached parts may appear in a different order.');
   omissions.push('Launch-site weather, flight options, and saved runs are not carried in .ork; save an Astraea project to keep full simulation state.');
 
   return preview('OpenRocket (.ork)', `${slugify(vehicle.name)}.ork`, refused, omissions);
@@ -261,6 +265,7 @@ export function describeRktPreview(vehicle: RocketVehicle): OmissionPreview {
         break;
     }
   }
+  omissions.push('For OpenRocket, use the .ork export. OpenRocket 24.12 rejected this RockSim subset in compatibility testing.');
   omissions.push('Component ids, materials, and colors are not serialized. Material-derived masses are recomputed on import; ' +
     'explicit mass-object and parachute masses are carried. Mass/CG overrides are refused.');
   omissions.push(
@@ -299,6 +304,7 @@ export function describeEngPreview(motor: MotorSpec): OmissionPreview {
     .split(/\s+/)
     .filter((t) => /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(t));
   const omissions: string[] = [
+    'OpenRocket 24.12 rejected this ENG export. Verify compatibility before sharing.',
     'Motor id, manufacturer, impulse class, burn time, and dry mass are not serialized.',
     'Header total-impulse / average-thrust / peak-thrust columns are informational only ' +
       '— the tabulated thrust curve is the sole authority on re-import.',
@@ -345,6 +351,7 @@ export function describeRsePreview(motor: MotorSpec): OmissionPreview {
     .join(' ')
     .trim() || 'Unnamed Motor';
   const omissions: string[] = [
+    'OpenRocket 24.12 found no records in this RSE export. Verify compatibility before sharing.',
     'Motor id, impulse class, average thrust, peak thrust, and burn time are not ' +
       'serialized; every impulse metric is recomputed from the thrust curve on re-import.',
     'Geometry is written in millimetres and masses in grams (exact unit round-trip).',
@@ -487,8 +494,8 @@ export function describeStepPreview(vehicle: RocketVehicle): OmissionPreview {
     ...base,
     omissions: [
       ...base.omissions,
-      'SI metre LENGTH_UNIT declared, so hosts (FreeCAD, SolidWorks) open at true scale; ' +
-        'solid ids are deterministic — repeat exports are byte-identical.',
+      'SI metre LENGTH_UNIT declared. Check scale in your CAD application. ' +
+        'Repeated exports of the same solids are byte-identical.',
     ],
   };
 }
@@ -505,6 +512,7 @@ export function describeStlPreview(vehicle: RocketVehicle): OmissionPreview {
     ...base,
     omissions: [
       ...base.omissions,
+      'Separate shells meet at part boundaries. A mesh editor that merges coincident vertices may report non-manifold edges. Use this file for visualization only.',
       'STL carries no unit declaration: coordinates are SI metres by convention ' +
         '(noted in the 80-byte header); facet normals are recomputed from winding.',
     ],

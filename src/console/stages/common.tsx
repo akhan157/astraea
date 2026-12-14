@@ -77,7 +77,10 @@ export function WithDock({ main, tabs, secondaryLabel, initial = 260, storageKey
     observer.observe(el);
     return () => observer.disconnect();
   }, [initial, stored]);
-  const [tab, setTabState] = useState(() => takePendingDockTab(storageKey, tabs.map((t) => t.id)) ?? tabs[0]?.id);
+  // Follow the default as results become available until a user or navigation
+  // request selects a tab. A selection missing from this layout cannot be active.
+  const [selection, setTabState] = useState(() => takePendingDockTab(storageKey, tabs.map((t) => t.id)));
+  const tab = tabs.find(t => t.id === selection)?.id ?? tabs[0]?.id;
   // Keep the complete registry for pending navigation and command-palette requests.
   const { essentials, detailed, setOpen } = useEssentialsDetails();
   const secondary = tabs.filter((t) => t.secondary);

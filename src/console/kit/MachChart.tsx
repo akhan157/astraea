@@ -1,6 +1,6 @@
 /**
  * One coefficient-versus-Mach chart for the Aero workbench (RASAero-style):
- * a fixed Mach 0–6 axis so every chart lines up column-for-column, the
+ * a Mach axis fitted to the series, with optional fixed bounds, the
  * empirical-validation boundary at M 3.11 drawn as a hatched band, an
  * optional flown-Mach band, and a synchronized hover crosshair whose Mach is
  * shared across every chart in the workbench (`hoverMach` / `onHoverMach`).
@@ -45,7 +45,7 @@ function nearest(points: readonly { x: number; y: number }[], x: number): { x: n
 }
 
 export function MachChart({
-  series, refLines = [], height = 168, xMax = 6, yDigits = 2, yUnit, flownMach, hoverMach, onHoverMach, ariaLabel, empty, stale = false, yFloor,
+  series, refLines = [], height = 168, xMax: limit, yDigits = 2, yUnit, flownMach, hoverMach, onHoverMach, ariaLabel, empty, stale = false, yFloor,
 }: {
   series: readonly MachSeries[];
   refLines?: readonly MachRefLine[];
@@ -78,6 +78,9 @@ export function MachChart({
     return () => ro.disconnect();
   }, []);
   const plotted = series.filter((s) => s.points.length > 0);
+  const lastMach = plotted.reduce((end, s) => s.points.reduce((m, p) =>
+    Number.isFinite(p.x) && Number.isFinite(p.y) ? Math.max(m, p.x) : m, end), 0);
+  const xMax = limit ?? (lastMach > 0 ? Math.ceil(lastMach * 10) / 10 : 1);
   const geom = useMemo(() => {
     const ys = plotted.flatMap((s) => s.points.filter((p) => p.x <= xMax + 1e-9).map((p) => p.y)).concat(refLines.map((r) => r.y)).filter(Number.isFinite);
     let lo = ys.length ? Math.min(...ys) : 0;
@@ -97,7 +100,15 @@ export function MachChart({
   const fmt = (v: number) => (Number.isFinite(v) ? v.toFixed(yDigits) : '—');
   const machAt = (clientX: number, rect: DOMRect) => Math.max(0, Math.min(xMax, ((clientX - rect.left - PAD.l) / iw) * xMax));
   const hover = hoverMach !== null && hoverMach >= 0 && hoverMach <= xMax ? hoverMach : null;
-  const readouts = hover === null ? [] : plotted.map((s) => ({ s, p: nearest(s.points, hover) })).filter((r) => r.p && Math.abs(r.p.x - hover) < (r.s.dots ? 0.25 : 0.2));
+  const readouts = hover === null ? [] : plotted.map((s) => {
+    const [a, b] = s.points;
+    // A horizontal reference spans the entire segment, including its middle.
+    if (!s.dots && s.points.length === 2 && a.y === b.y && hover >= a.x && hover <= b.x) {
+      return { s, p: { x: hover, y: a.y } };
+    }
+    const p = nearest(s.points, hover);
+    return { s, p: p && Math.abs(p.x - hover) <= xMax * 8 / iw ? p : null };
+  }).filter((r) => r.p);
   return (
     <div ref={wrap} className="relative w-full" style={{ opacity: stale ? 0.55 : 1 }}>
       {plotted.length === 0 ? (
@@ -116,8 +127,11 @@ export function MachChart({
           {flownMach !== undefined && Number.isFinite(flownMach) && flownMach > 0 && (
             <rect x={PAD.l} y={PAD.t} width={Math.max(0, X(Math.min(flownMach, xMax)) - PAD.l)} height={ih} fill={`color-mix(in srgb, ${C.accent} 6%, transparent)`} />
           )}
-          <rect x={X(EMPIRICAL_MACH)} y={PAD.t} width={X(xMax) - X(EMPIRICAL_MACH)} height={ih} fill={`url(#${clip}-hatch)`} opacity={0.55} />
-          <line x1={X(EMPIRICAL_MACH)} x2={X(EMPIRICAL_MACH)} y1={PAD.t} y2={PAD.t + ih} stroke={C.warn} strokeOpacity={0.55} strokeDasharray="3 3" />
+          {xMax > EMPIRICAL_MACH && <g>
+            <rect x={X(EMPIRICAL_MACH)} y={PAD.t} width={X(xMax) - X(EMPIRICAL_MACH)} height={ih} fill={`url(#${clip}-hatch)`} opacity={0.55} />
+            <line x1={X(EMPIRICAL_MACH)} x2={X(EMPIRICAL_MACH)} y1={PAD.t} y2={PAD.t + ih} stroke={C.warn} strokeOpacity={0.55} strokeDasharray="3 3" />
+            <text x={Math.min(X(EMPIRICAL_MACH) + 4, w - 48)} y={PAD.t + 10} style={{ fontSize: 9, fontFamily: mono, fill: C.warn }}>M 3.11</text>
+          </g>}
           {(() => {
             const step = geom.ticks.length >= 2 ? Math.abs(geom.ticks[1] - geom.ticks[0]) : 1;
             const autoDigits = step < 0.005 ? 3 : step < 0.05 ? Math.max(2, yDigits) : Math.min(3, yDigits);
@@ -134,10 +148,10 @@ export function MachChart({
               );
             });
           })()}
-          {[0, 1, 2, 3, 4, 5, 6].filter((m) => m <= xMax).map((m) => (
+          {niceTicks(0, xMax, Math.min(6, Math.floor(iw / 38))).map((m) => (
             <text key={m} x={X(m)} y={height - 6} textAnchor="middle" style={{ fontSize: 9.5, fontFamily: mono, fill: C.dim }}>{m}</text>
           ))}
-          <text x={X(EMPIRICAL_MACH) + 4} y={PAD.t + 10} style={{ fontSize: 9, fontFamily: mono, fill: C.warn }} opacity={0.85}>M 3.11</text>
+          <text x={PAD.l - 6} y={height - 6} textAnchor="end" style={{ fontSize: 10, fill: C.muted }}>Mach</text>
           <g clipPath={`url(#${clip})`}>
             {refLines.map((r) => (
               <g key={r.label}>
@@ -165,7 +179,7 @@ export function MachChart({
           const r = readouts.find((x) => x.s.id === s.id);
           return (
             <span key={s.id} className="inline-flex items-center gap-1.5">
-              <span aria-hidden="true" className="inline-block h-[2px] w-3 rounded" style={{ background: s.color, opacity: s.dash ? 0.7 : 1 }} />
+              <span aria-hidden="true" className="inline-block h-[2px] w-3 rounded" style={{ borderTop: `2px ${s.dash ? "dashed" : s.dots ? "dotted" : "solid"} ${s.color}` }} />
               <span>{s.label}</span>
               {r && <span style={{ color: C.fg }}>{fmt(r.p!.y)}{yUnit ? ` ${yUnit}` : ''}</span>}
             </span>

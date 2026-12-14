@@ -35,7 +35,7 @@
  *    ./printableNose.ts.
  *
  * 2. `exportStep` — serializes the solids as one AP203 MANIFOLD_SOLID_BREP
- *    per solid: closed shells of planar FACE / EDGE_LOOP / EDGE_CURVE /
+ *    per solid: closed shells of planar ADVANCED_FACE / EDGE_LOOP / EDGE_CURVE /
  *    VERTEX_POINT topology sharing edge instances between adjacent faces.
  *    No BREP curves beyond straight facets. The representation context
  *    declares an SI metre LENGTH_UNIT, so hosts (FreeCAD, SolidWorks) open
@@ -738,6 +738,11 @@ function fmtReal(n: number): string {
   return s.includes('.') ? s : `${s}.`;
 }
 
+function direction(x: number, y: number, z: number): string {
+  const length = Math.hypot(x, y, z);
+  return [x, y, z].map(value => fmtReal(value / length)).join(',');
+}
+
 /**
  * Serializes tessellated solids as an AP203 STEP file with one
  * MANIFOLD_SOLID_BREP per solid.
@@ -769,16 +774,16 @@ export function exportStep(solids: TessellatedSolid[]): string {
     }
   }
 
-  // Id allocation: 14 header entities, then one contiguous block per solid:
-  // MANIFOLD_SOLID_BREP + CLOSED_SHELL (2) + per face FACE/FACE_OUTER_BOUND/
-  // EDGE_LOOP (3F) + per triangle 3 ORIENTED_EDGE (3F) + per edge
+  // Id allocation: 15 header entities, then one contiguous block per solid:
+  // MANIFOLD_SOLID_BREP + CLOSED_SHELL (2) + per face ADVANCED_FACE/FACE_OUTER_BOUND/
+  // EDGE_LOOP/PLANE/placement/origin/normal/reference (8F) + per triangle 3 ORIENTED_EDGE (3F) + per edge
   // EDGE_CURVE/LINE/CARTESIAN_POINT/VECTOR/DIRECTION (5E) + per vertex
   // VERTEX_POINT/CARTESIAN_POINT (2V).
   const starts: number[] = [];
-  let next = 15;
+  let next = 16;
   for (const m of models) {
     starts.push(next);
-    next += 2 + 6 * m.uses.length + 5 * m.edges.length + 2 * m.verts.length;
+    next += 2 + 11 * m.uses.length + 5 * m.edges.length + 2 * m.verts.length;
   }
 
   const lines: string[] = [
@@ -786,11 +791,11 @@ export function exportStep(solids: TessellatedSolid[]): string {
     'HEADER;',
     "FILE_DESCRIPTION(('Astraea STEP AP203 export: faceted outer-mold-line solids, SI metres'),'2;1');",
     "FILE_NAME('astraea-export.step','',('Astraea'),('Astraea'),'','Astraea CAD Export','');",
-    "FILE_SCHEMA(('AP203'));",
+    "FILE_SCHEMA(('CONFIG_CONTROL_DESIGN'));",
     'ENDSEC;',
     'DATA;',
-    "#1=APPLICATION_CONTEXT('automotive_design');",
-    "#2=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2003,#1);",
+    "#1=APPLICATION_CONTEXT('configuration controlled 3d designs of mechanical parts and assemblies');",
+    "#2=APPLICATION_PROTOCOL_DEFINITION('international standard','config_control_design',1994,#1);",
     "#3=PRODUCT('ASTRAEA-VEHICLE','Astraea Vehicle','',(#4));",
     "#4=PRODUCT_CONTEXT('',#1,'mechanical');",
     "#5=PRODUCT_DEFINITION_FORMATION('','',#3);",
@@ -800,7 +805,8 @@ export function exportStep(solids: TessellatedSolid[]): string {
     '#9=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT($,.METRE.));',
     '#10=(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT());',
     "#11=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-06),#9,'distance_accuracy_value','confusion accuracy');",
-    "#12=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#11)) GLOBAL_UNIT_ASSIGNED_CONTEXT((#9,#10)) REPRESENTATION_CONTEXT('Context','3D'));",
+    "#12=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#11)) GLOBAL_UNIT_ASSIGNED_CONTEXT((#9,#10,#15)) REPRESENTATION_CONTEXT('Context','3D'));",
+    '#15=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));',
     '#13=SHAPE_DEFINITION_REPRESENTATION(#8,#14);',
     `#14=ADVANCED_BREP_SHAPE_REPRESENTATION('astraea brep',(${starts.map((s) => `#${s}`).join(',')}),#12);`,
   ];
@@ -813,7 +819,7 @@ export function exportStep(solids: TessellatedSolid[]): string {
     const sId = starts[mi];
     const shellId = sId + 1;
     const faceBase = shellId + 1;
-    const oeBase = faceBase + 3 * F;
+    const oeBase = faceBase + 8 * F;
     const edgeBase = oeBase + 3 * F;
     const vertBase = edgeBase + 5 * E;
     // ISO 10303-21 single-quoted string literal: strip control chars, escape \ and '.
@@ -821,15 +827,24 @@ export function exportStep(solids: TessellatedSolid[]): string {
       s.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\\/g, '\\\\').replace(/'/g, "''");
 
     lines.push(`#${sId}=MANIFOLD_SOLID_BREP('${esc(m.solid.name)}',#${shellId});`);
-    const faceIds = Array.from({ length: F }, (_, k) => `#${faceBase + 3 * k}`).join(',');
+    const faceIds = Array.from({ length: F }, (_, k) => `#${faceBase + 8 * k}`).join(',');
     lines.push(`#${shellId}=CLOSED_SHELL('',(${faceIds}));`);
 
     for (let k = 0; k < F; k++) {
-      const fId = faceBase + 3 * k;
-      lines.push(`#${fId}=FACE('',(#${fId + 1}));`);
+      const fId = faceBase + 8 * k;
+      lines.push(`#${fId}=ADVANCED_FACE('',(#${fId + 1}),#${fId + 3},.T.);`);
       lines.push(`#${fId + 1}=FACE_OUTER_BOUND('',#${fId + 2},.T.);`);
       const oes = `#${oeBase + 3 * k},#${oeBase + 3 * k + 1},#${oeBase + 3 * k + 2}`;
       lines.push(`#${fId + 2}=EDGE_LOOP('',(${oes}));`);
+      // An edge loop alone supplies topology. CAD readers also need the
+      // underlying surface, with its normal aligned to the loop winding.
+      const { a, b, c } = m.solid.meshTriangles[k];
+      const n = cross(a, b, c);
+      lines.push(`#${fId + 3}=PLANE('',#${fId + 4});`);
+      lines.push(`#${fId + 4}=AXIS2_PLACEMENT_3D('',#${fId + 5},#${fId + 6},#${fId + 7});`);
+      lines.push(`#${fId + 5}=CARTESIAN_POINT('',(${fmtReal(a.x)},${fmtReal(a.y)},${fmtReal(a.z)}));`);
+      lines.push(`#${fId + 6}=DIRECTION('',(${direction(n.x, n.y, n.z)}));`);
+      lines.push(`#${fId + 7}=DIRECTION('',(${direction(b.x - a.x, b.y - a.y, b.z - a.z)}));`);
     }
     for (let k = 0; k < F; k++) {
       const tri = m.uses[k];

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { Tooltip } from 'radix-ui';
 import { useOnboardingStore } from '../shell/onboardingState';
 import { consoleJobStub, resetConsoleState, stubEngine } from '../testFixtures';
+import { useConsoleJobs } from '../store';
 import { requestDockTab } from './common';
 import { AeroStage } from './Aero';
 import { FlightStage } from './Flight';
@@ -55,9 +56,39 @@ describe('Essentials stage controls', () => {
     expect(button('Hide studies').getAttribute('aria-expanded')).toBe('true');
   });
 
-  it('keeps the scorecard and validation available while report exports are folded', () => {
+  it('keeps studies open when the first flight completes', async () => {
+    render(<Tooltip.Provider><FlightStage /></Tooltip.Provider>);
+    fireEvent.click(button('Show studies'));
+    expect(tab('Trade study')).toBeTruthy();
+    await act(async () => { await useConsoleJobs.getState().run(); });
+    expect(tab('Timeline')).toBeTruthy();
+    expect(tab('Trade study')).toBeTruthy();
+    expect(tab('Results')?.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('keeps the selected study when the first flight completes', async () => {
+    render(<Tooltip.Provider><FlightStage /></Tooltip.Provider>);
+    act(() => requestDockTab('flight', 'trade'));
+    expect(tab('Trade study')?.getAttribute('aria-selected')).toBe('true');
+    await act(async () => { await useConsoleJobs.getState().run(); });
+    expect(tab('Results')).toBeTruthy();
+    expect(tab('Trade study')?.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('keeps the unified scorecard and validation available while report exports are folded', async () => {
+    await act(async () => { await useConsoleJobs.getState().run(); });
     render(<Tooltip.Provider><VerifyStage /></Tooltip.Provider>);
-    expect(screen.getByRole('table', { name: 'Ruleset checks' })).toBeTruthy();
+    const table = screen.getByRole('table', { name: 'All checks' });
+    expect(table).toBeTruthy();
+    expect(document.querySelector('[data-ruleset-summary]')).toBeNull();
+    // Every counted outcome in the verdict tiles corresponds 1-to-1 to a visible row.
+    const countOf = (name: string) => Number(document.querySelector(`[data-verdict-count="${name}"]`)?.firstElementChild?.textContent ?? 0);
+    const totalCounted = countOf('pass') + countOf('fail') + countOf('caution') + countOf('pending') + countOf('unknown') + countOf('unverified');
+    expect(table.querySelectorAll('[data-score-row]').length).toBe(totalCounted);
+    // Expanding a row reveals its contributing rules and sources inline.
+    const firstRow = table.querySelector('[data-score-row]') as HTMLElement;
+    fireEvent.click(firstRow);
+    expect(table.querySelector('[data-score-details]')).not.toBeNull();
     expect(button(/Validation/)).toBeTruthy();
     expect(screen.queryByText('PDR/FRR report')).toBeNull();
     fireEvent.click(button('Show report exports'));

@@ -19,7 +19,15 @@ export async function firstVisitJourney(browser, origin) {
     if (process.env.ASTRAEA_REVIEW_DIR) {
       await page.screenshot({ path: `${process.env.ASTRAEA_REVIEW_DIR}/welcome.png`, animations: 'disabled' });
     }
-    assert.equal(await button(/^Essentials$/).getAttribute('aria-pressed'), 'true');
+    assert.equal(await button(/^Workspace · Essentials$/).getAttribute('aria-expanded'), 'false');
+    assert.equal(await button(/^Browse examples$/).getAttribute('aria-expanded'), 'false');
+    await page.setViewportSize({ width: 800, height: 600 });
+    const welcome = page.getByRole('dialog', { name: 'Start a rocket' });
+    assert.ok(await welcome.evaluate(el => el.scrollHeight <= el.clientHeight), 'First visit fits without scrolling at 800 × 600');
+    await button(/^Browse examples$/).click();
+    await button(/^Estes Alpha III/).waitFor();
+    await button(/^Browse examples$/).click();
+    await page.setViewportSize({ width: 1280, height: 800 });
     await start.click();
     await button(/^Minimize$/).click();
     await button(/^More tools$/).click();
@@ -62,29 +70,41 @@ export async function firstVisitJourney(browser, origin) {
     await page.getByRole("banner").getByRole("button", { name: /Run simulation/ }).click();
     const status = page.locator('[data-run-status="ok"]').filter({ hasText: /Run #\d+ · current/ });
     await status.waitFor();
+    assert.equal(await page.getByRole('tab', { name: 'Results', exact: true }).getAttribute('aria-selected'), 'true');
+    await page.getByRole('columnheader', { name: 'Change', exact: true }).waitFor();
     const previousRun = Number((await status.innerText()).match(/Run #(\d+)/)[1]);
     await next();
     await guide.getByText(`Run #${previousRun} · current — results match your design`, { exact: true }).waitFor();
-    await guide.getByText('Run a new simulation to complete this task.').waitFor();
+    await guide.getByText('The result above was already here. Run again to see the run number change.').waitFor();
     await guide.getByRole('button', { name: 'Pause', exact: true }).click();
     await resume(3);
-    await guide.getByText('Run a new simulation to complete this task.').waitFor();
+    await guide.getByText('The result above was already here. Run again to see the run number change.').waitFor();
     await guide.getByRole('button', { name: 'Run simulation' }).click();
     await guide.getByText(`Run #${previousRun + 1} · current — results match your design`, { exact: true }).waitFor();
-    assert.equal(await guide.getByText('Run a new simulation to complete this task.').count(), 0);
+    assert.equal(await guide.getByText('The result above was already here. Run again to see the run number change.').count(), 0);
     await page.reload();
     await resume(3);
     await guide.getByText('Check that the new results match your design').locator('xpath=ancestor::li').locator('svg.lucide-circle-check').waitFor();
     await next();
     await guide.getByText(/Current liftoff stability/).waitFor();
+    await guide.getByRole('button', { name: 'Time (seconds)' }).click();
+    await guide.getByText(/Time is on the Flight timeline/).waitFor();
+    await guide.getByRole('button', { name: 'Speed (Mach)' }).click();
+    await guide.getByText(/Correct. Speed increases/).waitFor();
+    const slope = page.getByRole('img', { name: /Normal force slope/ });
+    await slope.getByText('Mach', { exact: true }).waitFor();
+    assert.equal(await slope.getByText('M 3.11').count(), 0);
+    await page.getByRole('button', { name: 'Full range', exact: true }).click();
+    await slope.getByText('M 3.11').waitFor();
+    await page.getByRole('button', { name: 'Fit data', exact: true }).click();
     await next();
     await guide.getByRole('button', { name: /^Inspect / }).click();
     await next();
     await page.getByLabel('Copy name').fill('  ');
-    await button(/Save copy to browser/).click();
+    await button(/Save to library/).click();
     await guide.getByText(/Enter a name for your copy/).waitFor();
     await page.getByLabel('Copy name').fill('Practice copy');
-    await button(/Save copy to browser/).click();
+    await button(/Save to library/).click();
     await button(/Reopen saved copy/).click();
     await page.getByText(/Reopened “Practice copy”/).first().waitFor();
     await button(/^Done$/).click();
@@ -104,7 +124,8 @@ export async function firstVisitJourney(browser, origin) {
     await page.getByRole('banner').waitFor();
     assert.equal(await start.count(), 0);
     // The responsive suite uses a returning Engineering profile. Check the
-    // first-time Essentials controls here before switching to Research.
+    // first-time Essentials controls and unified 1-to-1 Verify checks here
+    // before switching to Research.
     const stages = page.getByRole('navigation', { name: 'Workspaces' });
     for (const [stage, label] of [
       ['Aero', 'aero tools'],
@@ -113,6 +134,16 @@ export async function firstVisitJourney(browser, origin) {
       ['Build', 'CAD, simulator, motor and flight track exports'],
     ]) {
       await stages.getByRole('button', { name: stage, exact: true }).click();
+      if (stage === 'Verify') {
+        const checksTable = page.getByRole('table', { name: 'All checks' });
+        await checksTable.waitFor();
+        const rowCount = await checksTable.locator('[data-score-row]').count();
+        const countedTotal = await page.evaluate(() => {
+          return Array.from(document.querySelectorAll('[data-verdict-count]'))
+            .reduce((sum, el) => sum + Number(el.firstElementChild?.textContent ?? 0), 0);
+        });
+        assert.equal(rowCount, countedTotal, 'Essentials Verify rows match verdict counts 1-to-1');
+      }
       const show = page.getByRole('button', { name: 'Show ' + label, exact: true });
       const hide = page.getByRole('button', { name: 'Hide ' + label, exact: true });
       await show.click();
