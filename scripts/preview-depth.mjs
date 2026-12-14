@@ -1,3 +1,4 @@
+import { checkLandingScreenshots } from './landing-journey.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -206,6 +207,7 @@ async function resetAccuracyProject(page, origin) {
   // Leave the previous session before clearing its storage. Starting the app
   // just to reload it aborts in-flight service-worker asset requests in Firefox.
   await page.goto(origin);
+  await checkLandingScreenshots(page);
   await page.evaluate(async () => {
     const keys = ['astraea.working-session.v1', 'astraea.project.v1'];
     for (const key of keys) localStorage.removeItem(key);

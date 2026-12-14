@@ -140,8 +140,12 @@ export async function responsiveJourneys(browser, origin) {
       if (await gate.isVisible()) await gate.click();
       await rail.getByRole('button', { name: 'Flight', exact: true }).click();
       await page.getByRole('button', { name: 'Show studies' }).click();
+      // The pose control only exists once the startup run has finished.
+      // Studies opened before that transition must still be reachable after it.
+      const pose = page.locator('[data-toggle-pose]');
+      await pose.waitFor({ timeout: 90_000 });
       await check(where, 'Essentials studies', page.getByRole('tab', { name: 'Trade study', exact: true }));
-      await check(where, 'Essentials pose toggle', page.locator('[data-toggle-pose]'));
+      await check(where, 'Essentials pose toggle', pose);
     }
     await context.close();
   }
