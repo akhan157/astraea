@@ -1,6 +1,5 @@
 import { ProjectDashboard } from './ProjectDashboard';
-import { ProjectList } from './ProjectList';
-import { WorkspaceDetail } from './WorkspaceDetail';
+import { WorkspaceDetail, workspaceModes } from './WorkspaceDetail';
 /**
  * The start screen: Recommended guided example / Resume / Browser library /
  * Blank rocket / Examples / Import a file. Opens on a first visit and any time
@@ -14,7 +13,7 @@ import { Dialog } from 'radix-ui';
 import {
   AlertTriangle,
   BookOpen,
-  Bookmark,
+  ChevronDown,
   Compass,
   FilePlus2,
   FolderOpen,
@@ -51,9 +50,9 @@ export { START_SEEN_KEY };
 
 type Replacement = 'example' | 'project' | 'file';
 export const replacementWarning: Record<Replacement, string> = {
-  example: 'Replacing this design discards your unsaved edits. Undo is available only in this session. Save a copy first to keep your edits.',
-  project: 'Opening this project discards your unsaved edits and clears Undo history. You can’t undo this replacement. Save a copy first to keep your edits.',
-  file: 'Opening a full project discards your unsaved edits and clears Undo history. Geometry imports can be undone only in this session. Save a copy first to keep your edits.',
+  example: 'Discards your unsaved edits; Undo is available only in this session. Save a copy first.',
+  project: 'Discards your unsaved edits and clears Undo history. Save a copy first.',
+  file: 'Discards your unsaved edits; full project files clear Undo history. Save a copy first.',
 };
 
 interface PendingReplace { kind: Replacement; label: string; run: () => void }
@@ -121,6 +120,9 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
   const tourStep = useOnboardingStore((st) => st.tourStep);
   const storagePersistent = useOnboardingStore((st) => st.storagePersistent);
 
+  const mode = useOnboardingStore(st => st.interfaceMode);
+  const [examplesOpen, setExamplesOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const guidedAction = useRef<HTMLButtonElement>(null);
   const [localConfirm, setConfirming] = useState<PendingReplace | null>(null);
   const confirming = localConfirm ?? pending;
@@ -134,6 +136,8 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
 
   useEffect(() => {
     if (!open) {
+      setExamplesOpen(false);
+      setSettingsOpen(false);
       setDeleteError('');
       setTemporary(null);
       setSavedProjects([]);
@@ -227,7 +231,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
   return (
     <Dialog.Root open={open} onOpenChange={(o) => { if (!o) close(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
+        <Dialog.Overlay className="fixed inset-0 z-40 backdrop-blur-sm" style={{ background: `color-mix(in srgb, ${C.bg} 82%, transparent)` }} />
         <Dialog.Content
           onCloseAutoFocus={(event) => {
             const { returnFocus } = useStartChooser.getState();
@@ -252,7 +256,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
               <X size={14} />
             </Dialog.Close>
           </div>
-          <Dialog.Description className="mb-4 text-[12.5px]" style={{ color: C.muted }}>
+          <Dialog.Description className={dashboard ? "mb-4 text-[12.5px]" : "sr-only"} style={{ color: C.muted }}>
             {dashboard ? 'Continue your work or open a saved project. Pin favorites to keep them at the top.' : 'Start with a practice project, open a saved copy or import a file.'}
           </Dialog.Description>
 
@@ -301,7 +305,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                 >
                   <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
                   <span>
-                    Browser storage is temporary in this session. Save a copy as a file when you want to keep your rocket.
+                    Browser storage is temporary. Save a file copy to keep your rocket.
                   </span>
                 </div>
               )}
@@ -385,107 +389,118 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                 </button>
               )}
 
-              <button type="button" className={tile} onClick={openProjectDashboard} style={{ border: `1px solid ${C.line}` }}>
-                <FolderOpen size={16} color={C.accent} aria-hidden="true" />
-                <span className="text-[13px] font-medium">Project dashboard</span>
-              </button>
-              {libraryError && <p role="alert" style={{ color: C.bad }}>{libraryError}</p>}
-              {savedProjects.length > 0 && (
-                <div className="rounded-md p-3" style={{ border: `1px solid ${C.line}` }} data-start-library="true">
+              <div className="grid gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  className={tile}
+                  style={{ border: `1px solid ${C.line}` }}
+                  onClick={() => replace('a blank design', () => { useProjectStore.getState().loadBlank(blankVehicle(), 'estes_c6'); consoleSessionState().set({ stage: 'airframe', selectedId: null }); })}
+                >
+                  <FilePlus2 size={16} color={C.muted} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    <span className="block text-[13px] font-medium">Blank rocket</span>
+                    <span className="block text-[13px]" style={{ color: C.muted }}>
+                      Start with four editable parts.
+                    </span>
+                  </span>
+                </button>
+                <label className={`${tile} cursor-pointer focus-within:outline-2 focus-within:outline-[var(--c-accent)]`} style={{ border: `1px solid ${C.line}` }}>
+                  <FolderOpen size={16} color={C.muted} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    <span className="block text-[13px] font-medium">Import a file</span>
+                    <span className="block text-[13px]" style={{ color: C.muted }}>Astraea, OpenRocket or RockSim.</span>
+                  </span>
+                  <input
+                    type="file"
+                    accept={OPEN_FILE_ACCEPT}
+                    className="sr-only"
+                    aria-label="Import a rocket file"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      const run = async () => {
+                        setImportError(null);
+                        try {
+                          const report = await importProjectFile(file);
+                          if (report?.kind === 'ok') close();
+                          else if (report) setImportError(report.title + '. ' + report.message);
+                        } catch (err) {
+                          setImportError(err instanceof Error ? err.message : String(err));
+                        }
+                      };
+                      if (hasUnsavedEdits() && !/\.(eng|rse)$/i.test(file.name)) {
+                        setConfirming({ kind: 'file', label: file.name, run });
+                      } else await run();
+                    }}
+                  />
+                </label>
+                <button type="button" className={tile} style={{ border: `1px solid ${C.line}` }}
+                  aria-expanded={examplesOpen} onClick={() => setExamplesOpen(!examplesOpen)}>
+                  <LayoutTemplate size={16} color={C.muted} aria-hidden="true" />
+                  <span className="text-[13px] font-medium">Browse examples</span>
+                  <ChevronDown size={14} className={examplesOpen ? 'ml-auto rotate-180' : 'ml-auto'} aria-hidden="true" />
+                </button>
+                <button type="button" className={tile} onClick={openProjectDashboard} style={{ border: `1px solid ${C.line}` }}>
+                  <FolderOpen size={16} color={C.muted} aria-hidden="true" />
+                  <span className="text-[13px] font-medium">Project dashboard</span>
+                </button>
+              </div>
+              {examplesOpen && (
+                <div className="rounded-md p-3" style={{ border: `1px solid ${C.line}` }}>
                   <div className="mb-2 flex items-center gap-2.5">
-                    <Bookmark size={15} color={C.accent} className="shrink-0" aria-hidden="true" />
-                    <span className="text-[13px] font-medium">Browser library</span>
-                    <span className="text-[13px]" style={{ color: C.muted }}>{temporary ? 'Temporary · download a copy before closing' : 'Saved in this browser'}</span>
+                    <LayoutTemplate size={15} color={C.muted} className="shrink-0" aria-hidden="true" />
+                    <span className="text-[13px] font-medium">Choose an example</span>
+                    <span className="text-[13px]" style={{ color: C.muted }}>You’ll edit a copy.</span>
                   </div>
-                  <ProjectList busy={opening} projects={savedProjects}
-                    onOpen={requestOpen} onDelete={remove} />
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <PresetCatalog>{motors => PRESETS.map((p) => (
+                      <button
+                        type="button"
+                        key={p.id}
+                        className="rounded p-2 text-left text-[13px] transition-colors hover:bg-[var(--c-hover)]"
+                        style={{ border: `1px solid ${C.line}` }}
+                        onClick={() => replace(`the ${p.label} example`, () => { consoleActions.loadPreset(p.id); consoleSessionState().set({ stage: 'mission' }); })}
+                      >
+                        <span className="block font-medium">{p.label}</span>
+                        {PRESET_PLAIN_HINT[p.id] && (
+                          <span className="mt-0.5 block text-[11px]" style={{ color: C.muted }}>{PRESET_PLAIN_HINT[p.id]}</span>
+                        )}
+                        <span className="mt-0.5 block text-[10.5px]" style={{ color: C.dim }}>
+                          {motors[p.motorId]?.designation} · {p.mission.site}
+                        </span>
+                        {p.practice && <span className="mt-0.5 block text-[10.5px]" style={{ color: C.dim }}>{p.practice.tag}</span>}
+                      </button>
+                    ))}</PresetCatalog>
+                  </div>
                 </div>
               )}
-
-              <button
-                type="button"
-                className={tile}
-                style={{ border: `1px solid ${C.line}` }}
-                onClick={() => replace('a blank design', () => { useProjectStore.getState().loadBlank(blankVehicle(), 'estes_c6'); consoleSessionState().set({ stage: 'airframe', selectedId: null }); })}
-              >
-                <FilePlus2 size={16} color={C.muted} className="mt-0.5 shrink-0" aria-hidden="true" />
-                <span>
-                  <span className="block text-[13px] font-medium">Blank rocket</span>
-                  <span className="block text-[13px]" style={{ color: C.muted }}>
-                    Minimal starter with a nose cone, body tube, fins, and parachute ready to resize.
-                  </span>
-                </span>
-              </button>
-
-              <div className="rounded-md p-3" style={{ border: `1px solid ${C.line}` }}>
-                <div className="mb-2 flex items-center gap-2.5">
-                  <LayoutTemplate size={15} color={C.muted} className="shrink-0" aria-hidden="true" />
-                  <span className="text-[13px] font-medium">Use an example</span>
-                  <span className="text-[13px]" style={{ color: C.muted }}>you edit a copy</span>
-                </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  <PresetCatalog>{motors => PRESETS.map((p) => (
-                    <button
-                      type="button"
-                      key={p.id}
-                      className="rounded p-2 text-left text-[13px] transition-colors hover:bg-[var(--c-hover)]"
-                      style={{ border: `1px solid ${C.line}` }}
-                      onClick={() => replace(`the ${p.label} example`, () => { consoleActions.loadPreset(p.id); consoleSessionState().set({ stage: 'mission' }); })}
-                    >
-                      <span className="block font-medium">{p.label}</span>
-                      {PRESET_PLAIN_HINT[p.id] && (
-                        <span className="mt-0.5 block text-[11px]" style={{ color: C.muted }}>{PRESET_PLAIN_HINT[p.id]}</span>
-                      )}
-                      <span className="mt-0.5 block text-[10.5px]" style={{ color: C.dim }}>
-                        {motors[p.motorId]?.designation} · {p.mission.site}
-                      </span>
-                      {p.practice && <span className="mt-0.5 block text-[10.5px]" style={{ color: C.dim }}>{p.practice.tag}</span>}
+              {libraryError && <p role="alert" style={{ color: C.bad }}>{libraryError}</p>}
+              {savedProjects.length > 0 && (
+                <div data-start-library="true" className="pt-1 text-xs">
+                  <p className="mb-1" style={{ color: C.muted }}>
+                    Recent projects · {temporary ? 'Temporary · download a copy before closing' : 'Saved in this browser'}
+                  </p>
+                  {savedProjects.slice(0, 3).map(entry => (
+                    <button type="button" key={entry.id} disabled={opening} onClick={() => requestOpen(entry)}
+                      className="flex w-full items-center justify-between gap-3 rounded px-2 py-2 hover:bg-[var(--c-hover)] disabled:opacity-50">
+                      <span className="truncate">{entry.name}</span>
+                      <span className="truncate" style={{ color: C.muted }}>{entry.vehicleName}</span>
                     </button>
-                  ))}</PresetCatalog>
+                  ))}
                 </div>
-              </div>
-
-              <label className={`${tile} cursor-pointer`} style={{ border: `1px solid ${C.line}` }}>
-                <FolderOpen size={16} color={C.muted} className="mt-0.5 shrink-0" aria-hidden="true" />
-                <span>
-                  <span className="block text-[13px] font-medium">Import a file</span>
-                  <span className="block text-[13px]" style={{ color: C.muted }}>OpenRocket (.ork), RockSim (.rkt) or an Astraea project file.</span>
-                </span>
-                <input
-                  type="file"
-                  accept={OPEN_FILE_ACCEPT}
-                  className="sr-only"
-                  aria-label="Import a rocket file"
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    e.target.value = '';
-                    if (!file) return;
-                    const run = async () => {
-                      setImportError(null);
-                      try {
-                        const report = await importProjectFile(file);
-                        if (report?.kind === 'ok') close();
-                        else if (report) setImportError(report.title + '. ' + report.message);
-                      } catch (err) {
-                        setImportError(err instanceof Error ? err.message : String(err));
-                      }
-                    };
-                    if (hasUnsavedEdits() && !/\.(eng|rse)$/i.test(file.name)) {
-                      setConfirming({ kind: 'file', label: file.name, run });
-                    } else await run();
-                  }}
-                />
-              </label>
+              )}
 
               {/* Footer: Optional workspace detail disclosure & Help Center */}
               <div
                 className="mt-2 flex flex-wrap items-center justify-between gap-2 pt-3 text-[11.5px]"
                 style={{ borderTop: `1px solid ${C.line}`, color: C.muted }}
               >
-                <div className="min-w-0">
-                  <span className="sr-only">Workspace detail</span>
-                  <WorkspaceDetail />
-                </div>
+                <button type="button" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}
+                  className="inline-flex items-center gap-1.5 rounded px-2 py-1.5 hover:bg-[var(--c-hover)]">
+                  Workspace · {workspaceModes[mode].label}
+                  <ChevronDown size={13} className={settingsOpen ? 'rotate-180' : ''} aria-hidden="true" />
+                </button>
                 <button
                   type="button"
                   onClick={() => { close(); openHelpCenter(); }}
@@ -496,6 +511,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                   Help &amp; glossary
                 </button>
               </div>
+              {settingsOpen && <WorkspaceDetail />}
             </div>
           )}
         </Dialog.Content>

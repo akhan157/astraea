@@ -2,6 +2,7 @@
  * 2D side and aft views with dimensions, for exact numbers (the Quad concept's
  * idea, kept as an optional split). Drawn from the same engine layout as 3D.
  */
+import { useSizingPreview } from '../shell/sizingGesture';
 import type { RocketVehicle, TrapezoidFinSetComponent, EllipticalFinSetComponent, FreeformFinSetComponent } from '../../core/types';
 import type { AeroModelSelection } from '../../application/aeroModel';
 import { freeformExtents } from '../../aero/finPlanform';
@@ -12,7 +13,9 @@ import { show } from '../kit/units';
 
 export function Drawing2D({ vehicle, aeroModel, selectedId, onPick }: { vehicle: RocketVehicle; aeroModel?: AeroModelSelection; selectedId: string | null; onPick: (id: string) => void }) {
   const units = useWS((s) => s.units);
-  const snapshot = useLayoutSnapshot(vehicle, aeroModel);
+  const sizingVehicle = useSizingPreview(s => s.edit?.project.vehicle);
+  const drawnVehicle = sizingVehicle?.id === vehicle.id ? sizingVehicle : vehicle;
+  const snapshot = useLayoutSnapshot(drawnVehicle, aeroModel);
   if (snapshot === null) return null;
   const lay = snapshot.layout;
   const drawn = snapshot.vehicle;

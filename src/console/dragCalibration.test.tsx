@@ -312,7 +312,7 @@ describe('reviewed calibration preview and application', () => {
     expect(useProjectStore.getState().project.dragCalibration).toEqual(applied);
     // The test engine has no SHA-256, so the recorded fit engine is pending
     // verification; the card must not claim the scale is actually active.
-    expect(screen.getByText(/Input-compatible and conditionally eligible, but the recorded fit engine is not verified/)).toBeTruthy();
+    expect(screen.getByText(/Fit engine unverified for dispatch — scale not sent to runs/)).toBeTruthy();
     expect(document.querySelector('[data-calibration-applicability="active-bound"]')).not.toBeNull();
   });
 
@@ -323,7 +323,7 @@ describe('reviewed calibration preview and application', () => {
     fireEvent.click(applyReviewButton());
     const { fitProvenance: _provenance, ...legacy } = useProjectStore.getState().project.dragCalibration!;
     act(() => consoleActions.setDragCalibration(legacy, 'Load legacy adjustment'));
-    expect(screen.getByText(/Legacy adjustment retained/)).toBeTruthy();
+    expect(screen.getByText(/Legacy adjustment — eligibility and provenance unverified/)).toBeTruthy();
     expect(applyReviewButton().disabled).toBe(false);
     fireEvent.click(applyReviewButton());
     expect(useProjectStore.getState().project.dragCalibration?.fitProvenance).toBeDefined();

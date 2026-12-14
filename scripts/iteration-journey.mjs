@@ -131,7 +131,14 @@ export async function iterationJourney(browser, origin) {
       const vehicle = clean.getByRole('textbox', { name: 'Vehicle name' });
       await vehicle.fill('Keep this work');
       await vehicle.press('Tab');
+      const openProjectMore = async () => {
+        const more = clean.locator('[data-project-more]');
+        if (await more.count() > 0 && await more.evaluate(el => !el.hasAttribute('open'))) {
+          await more.locator('summary').click();
+        }
+      };
       await clean.getByRole('button', { name: 'Project menu' }).click();
+      await openProjectMore();
       const upload = async content => {
         const [chooser] = await Promise.all([
           clean.waitForEvent('filechooser'), clean.locator('[data-project="archive-import"]').click(),
@@ -158,6 +165,7 @@ export async function iterationJourney(browser, origin) {
       // Recreate the stores before reopening. In-memory state can mask a missing ledger.
       await clean.reload();
       await clean.getByRole('button', { name: 'Project menu' }).click();
+      await openProjectMore();
       await savedCopy.click();
       // An immediate reload can recover the previous edited snapshot before
       // the debounced session write. Acknowledge that specific warning.
@@ -165,7 +173,7 @@ export async function iterationJourney(browser, origin) {
       const opened = clean.getByText(/Opened “Archive copy” from browser library/).first();
       await expect(replacement.or(opened).first()).toBeVisible();
       if (await replacement.isVisible()) {
-        await expect(replacement).toContainText('You can’t undo this replacement');
+        await expect(replacement).toContainText('clears Undo history');
         await replacement.getByRole('button', { name: 'Replace', exact: true }).click();
       }
       await expect(opened).toBeVisible();

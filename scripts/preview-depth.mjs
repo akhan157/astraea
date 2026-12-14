@@ -1,3 +1,4 @@
+import { checkLandingScreenshots } from './landing-journey.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -28,6 +29,7 @@ export async function previewDepth(page, origin) {
   const openStart = async () => {
     await page.getByRole('button', { name: 'Project menu', exact: true }).click();
     await page.getByRole('button', { name: /^New rocket or example/ }).click();
+    await page.getByRole('button', { name: 'Browse examples' }).click();
   };
   for (const preset of ['Estes Alpha III', 'NASA Student Launch', 'Spaceport America (practice)']) {
     await openStart();
@@ -205,6 +207,7 @@ async function resetAccuracyProject(page, origin) {
   // Leave the previous session before clearing its storage. Starting the app
   // just to reload it aborts in-flight service-worker asset requests in Firefox.
   await page.goto(origin);
+  await checkLandingScreenshots(page);
   await page.evaluate(async () => {
     const keys = ['astraea.working-session.v1', 'astraea.project.v1'];
     for (const key of keys) localStorage.removeItem(key);
@@ -236,6 +239,7 @@ export async function accuracyBundleJourneys(page, origin) {
   const openStart = async () => {
     await page.getByRole('button', { name: 'Project menu', exact: true }).click();
     await page.getByRole('button', { name: /^New rocket or example/ }).click();
+    await page.getByRole('button', { name: 'Browse examples' }).click();
   };
   const shots = process.env.ASTRAEA_SHOTS_DIR;
   const shot = async (name) => {

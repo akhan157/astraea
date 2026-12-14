@@ -87,7 +87,22 @@ try {
     if (only !== 'accuracy') {
       await previewJourneys(page, origin);
       await previewDepth(page, origin);
-      await calibrationJourney(page, origin);
+      // This workflow imports an unrelated file and needs an empty single-copy
+      // slot. Never let it replace the other tab's project from previewDepth.
+      const isolated = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
+      try {
+        isolated.on('page', watch);
+        const isolatedPage = await isolated.newPage();
+        await isolatedPage.addInitScript(() => {
+          if (location.origin === 'null') return;
+          localStorage.setItem('astraea.workstation.toured', '1');
+          localStorage.setItem('astraea.research-models.v1', 'on');
+          Object.defineProperty(window, 'showSaveFilePicker', { value: undefined });
+        });
+        await calibrationJourney(isolatedPage, origin);
+      } finally {
+        await isolated.close();
+      }
     }
     await accuracyBundleJourneys(page, origin);
     if (only !== 'accuracy') await shareFlightJourney(page, origin);

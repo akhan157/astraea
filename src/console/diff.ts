@@ -4,6 +4,7 @@
  * stale" view (the dependency idea from the Flow concept).
  */
 import { motorContentKey, stableStringify } from '../application/caseResolver';
+import type { RocketVehicle } from '../core/types';
 import type { Design, StageRef } from './store';
 
 export type Input = 'geometry' | 'mass' | 'motor' | 'launch' | 'recovery' | 'fin material' | 'calibration';
@@ -34,6 +35,33 @@ function inputFor(type: string, field: string): Input {
   if (type === 'parachute') return 'recovery';
   if (field === 'materialId' || field === 'massOverride' || field === 'mass') return field === 'materialId' && type.includes('fin') ? 'fin material' : 'mass';
   return 'geometry';
+}
+
+/** Part IDs whose geometry fields differ between two vehicle snapshots. */
+export function geometryChangedPartIds(before: RocketVehicle, after: RocketVehicle): string[] {
+  const byId = new Map(before.components.map((c) => [c.id, c]));
+  const ids: string[] = [];
+  for (const c of after.components) {
+    const o = byId.get(c.id);
+    if (!o) {
+      ids.push(c.id);
+      continue;
+    }
+    for (const k of new Set([...Object.keys(o), ...Object.keys(c)])) {
+      if (k === 'name' || k === 'color' || k === 'comment' || k === 'id' || k === 'type') continue;
+      if (inputFor(c.type, k) !== 'geometry') continue;
+      const va = (o as unknown as Record<string, unknown>)[k];
+      const vb = (c as unknown as Record<string, unknown>)[k];
+      const changed = (typeof va === 'object' && va !== null && typeof vb === 'object' && vb !== null)
+        ? stableStringify(va) !== stableStringify(vb)
+        : va !== vb;
+      if (changed) {
+        ids.push(c.id);
+        break;
+      }
+    }
+  }
+  return ids;
 }
 
 /**

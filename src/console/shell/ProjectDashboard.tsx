@@ -60,7 +60,8 @@ export function ProjectDashboard({ busy, projects, temporary, libraryError, unre
         <h2 style={{ color: C.muted }}>Current project</h2>
         <p className="break-words text-base font-semibold">{name || 'Untitled'}</p>
         {unsaved && <p style={{ color: C.changed }}>Unsaved edits</p>}
-        <p>Browser copy · {fileStateLabel(file)}</p>
+        <p>Quick save · {fileStateLabel(file)}</p>
+        <p style={{ color: C.muted }}>“Save in this browser” updates the quick save. Named library copies are separate.</p>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={button} style={{ background: C.accent, color: C.accentFg }} onClick={onContinue}>Continue editing</button>
           <button type="button" className={button} aria-expanded={timeline} onClick={() => setTimeline(!timeline)}>

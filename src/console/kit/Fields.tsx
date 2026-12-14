@@ -66,7 +66,6 @@ export function NumberField({ value, kind, onChange, min, max, step, digits, wid
   const [feedback, setFeedback] = useState<string | null>(null);
   const feedbackId = useId();
   const cancelBlur = useRef(false);
-  useEffect(() => { if (!focus) setText(shown.text); }, [shown.text, focus]);
   const clamp = (v: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v));
   const commit = (t: string) => {
     const n = parseNumberInput(t);
@@ -86,16 +85,30 @@ export function NumberField({ value, kind, onChange, min, max, step, digits, wid
     if (next !== value) onChange(next);
   };
   const dispStep = step ?? (kind === 'len' ? (units === 'metric' ? 1 : 0.05) : 1);
-  const drag = useRef<{ x: number; v: number } | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const drag = useRef<{ x: number; v: number; last: number } | null>(null);
+  const endScrub = () => {
+    if (!drag.current) return;
+    drag.current = null;
+    onGestureEnd?.();
+  };
   return (
     <span className="relative flex items-center rounded" style={{ background: C.sunken, border: `1px solid ${focus ? `color-mix(in srgb, ${C.accent} 60%, transparent)` : C.line}`, width }}>
       <input
-        value={text}
+        ref={inputRef}
+        // Avoid a second render to synchronize text on every slider movement.
+        value={focus ? text : shown.text}
         inputMode="decimal"
         aria-describedby={feedback ? feedbackId : undefined}
         aria-label={(ariaLabel ?? rowLabel) ? `${ariaLabel ?? rowLabel}${shown.unit ? ` (${shown.unit})` : ''}` : undefined}
-        onFocus={(e) => { setFocus(true); e.target.select(); }}
-        onBlur={() => { setFocus(false); if (cancelBlur.current) { cancelBlur.current = false; return; } commit(text); }}
+        onFocus={(e) => {
+          // WebKit can move focus into the adjacent input when a scrub crosses into it;
+          // reject focus mid-scrub so the field never freezes on an intermediate sample.
+          if (drag.current) { e.target.blur(); return; }
+          cancelBlur.current = false;
+          setText(shown.text); setFocus(true); e.target.select();
+        }}
+        onBlur={() => { setFocus(false); if (cancelBlur.current) { cancelBlur.current = false; return; } if (drag.current) return; commit(text); }}
         onChange={(e) => { setFeedback(null); setText(e.target.value); }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
@@ -117,13 +130,23 @@ export function NumberField({ value, kind, onChange, min, max, step, digits, wid
       {feedback && <span id={feedbackId} role="status" className="pointer-events-none absolute right-0 bottom-full z-10 max-w-[260px] rounded px-2 py-1 text-[10.5px] leading-snug" style={{ background: C.raised, color: C.fg, border: `1px solid ${C.lineStrong}` }}>{feedback}</span>}
       {shown.unit && (
         <span
-          className="cursor-ew-resize select-none pr-2 text-[10.5px]"
+          className="cursor-ew-resize touch-none select-none pr-2 text-[10.5px]"
           style={{ color: C.dim }}
+          data-scrub=""
           title="Drag to scrub"
-          onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); drag.current = { x: e.clientX, v: parseNumberInput(text) ?? shown.value }; onGestureStart?.(); }}
-          onPointerMove={(e) => { if (!drag.current) return; const n = drag.current.v + Math.round((e.clientX - drag.current.x) / 4) * dispStep; onChange(clamp(toSI(n, kind, units))); }}
-          onPointerUp={() => { if (!drag.current) return; drag.current = null; onGestureEnd?.(); }}
-          onPointerCancel={() => { if (!drag.current) return; drag.current = null; onGestureEnd?.(); }}
+          onMouseDown={(e) => e.preventDefault()}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            const start = focus ? parseNumberInput(text) ?? shown.value : shown.value;
+            if (document.activeElement === inputRef.current) inputRef.current?.blur();
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+            drag.current = { x: e.clientX, v: start, last: clamp(toSI(start, kind, units)) };
+            onGestureStart?.();
+          }}
+          onPointerMove={(e) => { if (!drag.current) return; const n = drag.current.v + Math.round((e.clientX - drag.current.x) / 4) * dispStep; const next = clamp(toSI(n, kind, units)); if (next === drag.current.last) return; drag.current.last = next; onChange(next); }}
+          onPointerUp={endScrub}
+          onPointerCancel={endScrub}
+          onLostPointerCapture={endScrub}
         >{shown.unit}</span>
       )}
     </span>
@@ -237,6 +260,8 @@ export function SliderField({ value, kind, min, max, step, digits, onChange, ari
   const fresh = sliderWindow(shown.value, hardLo, hardHi, minSpan);
   const [frozen, setFrozen] = useState<SliderWindow | null>(null);
   const frozenRef = useRef<SliderWindow | null>(null);
+  const unfreezeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const gestureActive = useRef(false);
   // Last window computed while no gesture was active. A press on the track can
   // change the value before React renders, so the freeze must use this window,
   // never one recomputed around the pressed value.
@@ -244,17 +269,46 @@ export function SliderField({ value, kind, min, max, step, digits, onChange, ari
   useLayoutEffect(() => {
     if (frozenRef.current === null) preGesture.current = fresh;
   });
-  const freeze = (): void => {
-    if (frozenRef.current !== null) return;
-    frozenRef.current = preGesture.current;
-    setFrozen(preGesture.current);
-    onGestureStart?.();
+  useEffect(() => () => clearTimeout(unfreezeTimer.current), []);
+  const clearFreeze = (): void => {
+    clearTimeout(unfreezeTimer.current);
+    unfreezeTimer.current = undefined;
+    if (frozenRef.current !== null) {
+      frozenRef.current = null;
+      setFrozen(null);
+    }
   };
-  const unfreeze = (): void => {
+  const freeze = (): void => {
+    if (unfreezeTimer.current !== undefined) {
+      clearTimeout(unfreezeTimer.current);
+      unfreezeTimer.current = undefined;
+      preGesture.current = fresh;
+      frozenRef.current = null;
+    }
+    if (frozenRef.current === null) {
+      frozenRef.current = preGesture.current;
+      setFrozen(preGesture.current);
+    }
+    if (!gestureActive.current) {
+      gestureActive.current = true;
+      onGestureStart?.();
+    }
+  };
+  const unfreeze = (deferWindow = false): void => {
+    if (gestureActive.current) {
+      gestureActive.current = false;
+      onGestureEnd?.();
+    }
     if (frozenRef.current === null) return;
-    frozenRef.current = null;
-    setFrozen(null);
-    onGestureEnd?.();
+    if (!deferWindow) {
+      clearFreeze();
+      return;
+    }
+    // Keep min/max frozen until after the browser's mouseup/click dispatch
+    // completes; Firefox otherwise re-maps the release coordinate against the
+    // newly re-centered window and jumps the value on pointer release.
+    clearTimeout(unfreezeTimer.current);
+    unfreezeTimer.current = setTimeout(clearFreeze, 0);
   };
   const inWindow = frozen !== null && shown.value >= frozen.lo - 1e-9 && shown.value <= frozen.hi + 1e-9;
   const view = inWindow ? frozen : fresh;
@@ -270,10 +324,10 @@ export function SliderField({ value, kind, min, max, step, digits, onChange, ari
       value={thumb}
       onChange={(value) => onChange(toSI(value, kind, units))}
       onFocus={freeze}
-      onBlur={unfreeze}
+      onBlur={() => unfreeze(false)}
       onPointerDown={freeze}
-      onPointerUp={unfreeze}
-      onPointerCancel={unfreeze}
+      onPointerUp={() => unfreeze(true)}
+      onPointerCancel={() => unfreeze(false)}
     />
   );
 }

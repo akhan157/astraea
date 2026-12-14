@@ -6,6 +6,10 @@ import { C } from '../kit/theme';
 interface Props {
   projects: SavedProjectSummary[];
   busy?: boolean;
+  deletion?: {
+    pending: SavedProjectSummary | null;
+    setPending: (entry: SavedProjectSummary | null) => void;
+  };
   pins?: { ids: string[]; toggle: (id: string) => void };
   onOpen: (entry: SavedProjectSummary) => void;
   onDelete: (entry: SavedProjectSummary) => void;
@@ -22,12 +26,13 @@ function choices(projects: SavedProjectSummary[], field: GroupBy) {
   return new Map([...labels].sort((a, b) => a[0].localeCompare(b[0])));
 }
 
-export function ProjectList({ projects, busy, pins, onOpen, onDelete }: Props) {
+export function ProjectList({ projects, busy, pins, onOpen, onDelete, deletion }: Props) {
   const restoreDelete = useRef<string | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [alphabetical, setAlphabetical] = useState(false);
-  const [pending, setPending] = useState<SavedProjectSummary | null>(null);
+  const [localPending, setLocalPending] = useState<SavedProjectSummary | null>(null);
+  const { pending, setPending } = deletion ?? { pending: localPending, setPending: setLocalPending };
   const [team, setTeam] = useState('');
   const [owner, setOwner] = useState('');
   const [groupBy, setGroupBy] = useState<GroupBy | ''>('');

@@ -5,16 +5,8 @@ import { useProjectStore } from '../../state/project';
 import { describeEngineIdentity } from '../../engine/identity';
 import { useAnalysisFreshness } from '../hooks';
 import { C } from '../kit/theme';
-import { airframeDraftPending, currentCandidateReadiness, runName, runPreflight, useWS, type StageId, type WSView } from '../store';
+import { airframeDraftPending, currentCandidateReadiness, runName, runPreflight, useWS, type WSView } from '../store';
 import { openHelpCenter, useOnboardingStore } from './onboardingState';
-
-const tips: Record<StageId, [string, string]> = {
-  design: ['Select a part to edit it. Undo brings back the previous design.', 'undo-and-safe-edits'],
-  aero: ['The chart shows how drag changes with speed. Hover over the curve to read individual values.', 'aero-coefficients'],
-  flight: ['Move along the timeline to inspect the simulated flight.', 'result-freshness'],
-  verify: ['Review each failed or unknown check before sharing results.', 'check-statuses'],
-  build: ['Save a project file to keep a copy outside this browser.', 'saving-and-storage'],
-};
 
 export function WorkspaceContext() {
   const mode = useOnboardingStore(s => s.interfaceMode);
@@ -28,6 +20,7 @@ interface Guidance {
   tip: string;
   topic?: string;
   destination?: 'flight' | 'verify' | 'airframe' | 'build';
+  actionable: boolean;
 }
 
 const actionLabels = {
@@ -55,51 +48,67 @@ function useRunGuidance(s: WSView): Guidance {
     return candidate ? currentCandidateReadiness()?.issues.length !== 0 : !runPreflight().runnable;
   }, [running, native, candidate, project, motors, mission, shear, draft, profile]);
   if (running) return {
-    label: 'Simulation in progress',
-    tip: committed ? 'Any results shown are from the previous run. Wait for the new result before comparing.' : 'Wait for the result to appear in Flight.',
+    label: 'Running',
+    tip: committed ? 'Showing previous run until this finishes.' : 'Results will appear in Flight.',
     destination: 'flight',
+    actionable: true,
   };
   if (!native) return {
     label: 'Engine unavailable',
-    tip: 'Save a project file in Build, then reopen it in a browser with WebAssembly and Web Workers.',
+    tip: 'Save a project file in Build, then reopen in a browser with WebAssembly and Web Workers.',
     destination: 'build',
+    actionable: true,
   };
   if (blocked) return {
     label: 'Inputs incomplete',
-    tip: 'Review the flagged inputs in Flight before starting a run.',
+    tip: 'Fix the flagged inputs in Flight before running.',
     destination: 'flight',
+    actionable: true,
   };
   if (runError) return {
     label: 'Run failed',
-    tip: `${committed ? 'The previous result is unchanged. ' : ''}Review the error in Flight, then choose ${command} to retry.`,
+    tip: `${committed ? 'Previous result unchanged. ' : ''}Review the error in Flight and choose ${command} to retry.`,
     destination: 'flight',
+    actionable: true,
   };
   if (airframeDraftPending()) return {
     label: 'Edits pending',
-    tip: `Review staged edits in Design. ${command} applies them before calculating a new result.`,
+    tip: `Review staged edits in Design; ${command} applies them first.`,
     destination: 'airframe',
+    actionable: true,
   };
   if (freshness === 'stale') return {
     label: 'Outdated',
-    tip: `The saved result uses earlier inputs. Choose ${command} before comparing results.`,
+    tip: `Inputs changed since the last run. Choose ${command} to update.`,
     destination: 'flight',
+    actionable: false,
   };
   if (freshness !== 'current' || !(candidate ? committed?.candidate : committed?.run)) {
-    if (stage === 'flight' || stage === 'verify' || candidate) return {
+    return {
       label: 'No saved result',
-      tip: `Choose ${command} to see results for the selected model in Flight.`,
+      tip: `Choose ${command} to compute results in Flight.`,
       destination: 'flight',
+      actionable: false,
     };
-    return { label: 'No saved result', tip: tips[stage][0], topic: tips[stage][1] };
   }
-  if (candidate) return { label: 'Current', tip: 'Review the experimental result in Flight. It remains unqualified.', destination: 'flight' };
-  return { label: 'Current', tip: tips[stage][0], topic: tips[stage][1], destination: stage === 'flight' ? 'verify' : 'flight' };
+  if (candidate) return {
+    label: 'Current',
+    tip: 'Experimental candidate result (unqualified).',
+    destination: 'flight',
+    actionable: true,
+  };
+  return {
+    label: 'Current',
+    tip: 'Results match current inputs.',
+    destination: stage === 'flight' ? 'verify' : stage === 'design' || stage === 'aero' ? 'flight' : undefined,
+    actionable: false,
+  };
 }
 
 function ContextContent({ research }: { research: boolean }) {
   const workspace = useWS();
   const { committed, stage, set } = workspace;
-  const { label, tip, topic = 'result-freshness', destination } = useRunGuidance(workspace);
+  const { label, tip, topic = 'result-freshness', destination, actionable } = useRunGuidance(workspace);
   const guidance = <span>{tip}{' '}
     {destination && destination !== stage && <button type="button" className="underline" style={{ color: C.accent }}
       onClick={() => set(destination === 'airframe' ? { stage: destination, rightOpen: true } : { stage: destination })}>
@@ -125,10 +134,42 @@ function ContextContent({ research }: { research: boolean }) {
       </details>
     );
   }
+  const selectedPart = workspace.selectedId
+    ? workspace.design.vehicle.components.find((c) => c.id === workspace.selectedId)
+    : undefined;
+  const showPartReturn = stage !== 'design' && !workspace.leftOpen;
+  if (!actionable && !showPartReturn) return null;
   return (
-    <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 text-xs" style={{ borderColor: C.line, color: C.muted }}>
-      <div><strong role="status">{label}</strong> · {guidance}</div>
-      <button type="button" className="shrink-0 underline" style={{ color: C.accent }} onClick={() => openHelpCenter({ topicId: topic })}>Learn more</button>
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-xs" style={{ borderColor: C.line, color: C.muted }}>
+      {actionable
+        ? <div className="min-w-0"><strong role="status">{label}</strong> · {guidance}</div>
+        : <div className="min-w-0" />}
+      <div className="flex shrink-0 items-center gap-3">
+        {showPartReturn && (
+          <span className="inline-flex items-center gap-2">
+            <button
+              type="button"
+              data-return-to-design=""
+              className="underline hover:opacity-80"
+              style={{ color: C.fg }}
+              onClick={() => set({ stage: 'design', ...(selectedPart ? { selectedId: selectedPart.id, rightOpen: true } : {}) })}
+            >
+              {selectedPart ? `Edit ${selectedPart.name}` : 'Edit in Design'}
+            </button>
+            <button
+              type="button"
+              className="underline hover:opacity-80"
+              style={{ color: C.dim }}
+              onClick={() => set({ leftOpen: true })}
+            >
+              Parts
+            </button>
+          </span>
+        )}
+        {actionable && (
+          <button type="button" className="shrink-0 underline" style={{ color: C.accent }} onClick={() => openHelpCenter({ topicId: topic })}>Learn more</button>
+        )}
+      </div>
     </div>
   );
 }

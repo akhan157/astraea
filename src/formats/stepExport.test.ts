@@ -197,7 +197,7 @@ describe('exportStep', () => {
     expect(step.startsWith('ISO-10303-21;\nHEADER;')).toBe(true);
     expect(step).toContain('FILE_DESCRIPTION(');
     expect(step).toContain("FILE_NAME('astraea-export.step'");
-    expect(step).toContain("FILE_SCHEMA(('AP203'));");
+    expect(step).toContain("FILE_SCHEMA(('CONFIG_CONTROL_DESIGN'));");
     // HEADER and DATA each close with ENDSEC; file ends with the terminator.
     expect(step.split('ENDSEC;')).toHaveLength(3);
     expect(step.endsWith('END-ISO-10303-21;')).toBe(true);
@@ -241,6 +241,16 @@ describe('exportStep', () => {
     expect(step).toContain('SI_UNIT($,.METRE.)');
     expect(step).toContain('UNCERTAINTY_MEASURE_WITH_UNIT');
     expect(step).toContain('ADVANCED_BREP_SHAPE_REPRESENTATION');
+  });
+
+  it('gives each advanced face a supporting plane for external CAD readers', () => {
+    const solids = tessellateVehicle(fixtureVehicle()).solids;
+    const step = exportStep(solids);
+    const count = solids.reduce((sum, solid) => sum + solid.meshTriangles.length, 0);
+    expect(step.match(/=ADVANCED_FACE\(/g)?.length).toBe(count);
+    expect(step.match(/=PLANE\(/g)?.length).toBe(count);
+    expect(step.match(/=AXIS2_PLACEMENT_3D\(/g)?.length).toBe(count);
+    expect(step).toContain('PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.)');
   });
 
   it('keeps every triangle loop a closed 3-edge loop', () => {

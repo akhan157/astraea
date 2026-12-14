@@ -45,7 +45,7 @@ describe('model & evidence status panel', () => {
     expect(region.textContent).toContain(LEGACY_FLIGHT_MODEL.calibrationPolicyId);
     expect(region.textContent).toContain('not an executable');
     expect(region.textContent).not.toContain('Explicitly selected');
-    expect(region.textContent).toContain('Resolved against the supported legacy model contract.');
+    expect(region.textContent).toContain('Legacy model contract');
     expect(region.textContent).not.toMatch(/qualified model|validated model|\bPASS\b/);
     const claim = region.querySelector('[data-validation-claim]');
     expect(claim?.textContent).toContain('Astraea 1.0 default model');
@@ -58,17 +58,17 @@ describe('model & evidence status panel', () => {
     // The test engine reports kind 'test-engine' with a null checksum, so a
     // 'same' comparison cannot be seeded through the stub; the pure mapping is
     // the authoritative wording and all four states are pinned here.
-    expect(engineAttribution('same', true)).toBe('The result was produced by the current engine bytes.');
-    expect(engineAttribution('different', true)).toBe('The result used a different engine identity; differences cannot be attributed to the design alone.');
-    expect(engineAttribution('unknown', true)).toBe('Engine identity comparison unknown; differences cannot be attributed to the design alone.');
-    expect(engineAttribution('same', false)).toBe('Engine comparison needs a completed run.');
+    expect(engineAttribution('same', true)).toBe('Matches the current engine bytes.');
+    expect(engineAttribution('different', true)).toBe('Different engine — differences may not be from the design alone.');
+    expect(engineAttribution('unknown', true)).toBe('Engine match unknown — differences may not be from the design alone.');
+    expect(engineAttribution('same', false)).toBe('Run a simulation to compare engine identity.');
   });
 
   it('renders honest attribution for recorded runs and warns unless same', async () => {
     const view = render(<ModelStatusPanel />);
     const region = panel();
     expect(region.textContent).toContain('no completed run recorded');
-    expect(region.textContent).toContain('Engine comparison needs a completed run.');
+    expect(region.textContent).toContain('Run a simulation to compare engine identity.');
     expect(region.querySelector('[data-engine-attribution]')!.getAttribute('data-engine-tone')).toBe('muted');
 
     await act(async () => { await useConsoleJobs.getState().run(); });
@@ -101,7 +101,7 @@ describe('model & evidence status panel', () => {
 
   it('distinguishes no artifact, active legacy fit, bound fit and inactive foreign fit', async () => {
     const { rerender } = render(<ModelStatusPanel />);
-    expect(panel().textContent).toContain('No calibration artifact on this project');
+    expect(panel().textContent).toContain('None (using model drag).');
 
     const set = (calibration: DragCalibration | undefined) =>
       useProjectStore.setState({ project: { ...useProjectStore.getState().project, dragCalibration: calibration } });

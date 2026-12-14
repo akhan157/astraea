@@ -73,7 +73,7 @@ export async function responsiveJourneys(browser, origin) {
     await check(where, 'Search', header.getByRole('button', { name: /^Command palette/ }));
     const status = await header.locator('[data-run-status]').boundingBox();
     const search = await header.getByRole('button', { name: /^Command palette/ }).boundingBox();
-    if (status && search && status.x + status.width > search.x + 1) failures.push(`${where}: run status overlaps search`);
+    if (status && search && status.x < search.x + search.width - 1 && status.x + status.width > search.x + 1) failures.push(`${where}: run status overlaps search`);
     // Wait out a restored session's run, so the button carries its idle name.
     await header.getByRole('button', { name: /Run simulation/ }).waitFor({ timeout: 90_000 });
     await check(where, 'Run', header.getByRole('button', { name: /Run simulation/ }));
@@ -140,8 +140,12 @@ export async function responsiveJourneys(browser, origin) {
       if (await gate.isVisible()) await gate.click();
       await rail.getByRole('button', { name: 'Flight', exact: true }).click();
       await page.getByRole('button', { name: 'Show studies' }).click();
+      // The pose control only exists once the startup run has finished.
+      // Studies opened before that transition must still be reachable after it.
+      const pose = page.locator('[data-toggle-pose]');
+      await pose.waitFor({ timeout: 90_000 });
       await check(where, 'Essentials studies', page.getByRole('tab', { name: 'Trade study', exact: true }));
-      await check(where, 'Essentials pose toggle', page.locator('[data-toggle-pose]'));
+      await check(where, 'Essentials pose toggle', pose);
     }
     await context.close();
   }

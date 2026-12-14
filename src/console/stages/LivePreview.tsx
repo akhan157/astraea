@@ -4,7 +4,8 @@
  * the committed run where one exists.
  */
 import type { ReactNode } from 'react';
-import { useWS } from '../store';
+import { useSizingPreview } from '../shell/sizingGesture';
+import { runName, useWS } from '../store';
 import { FLUTTER_GATE, LANDING_SPEED_GATE, RAIL_EXIT_GATE } from '../data/adapter';
 import { useFlightPreview, useLiveFinFlutter, useThrustToWeight } from '../livePreview';
 import { C } from '../kit/theme';
@@ -37,17 +38,19 @@ export function LivePreview({ dryMass }: { dryMass?: number }) {
   const flutter = useLiveFinFlutter();
   const candidateSelected = useProjectStore((state) => isCandidateFlightModel(resolveFlightModel(state.project.flightModel)));
   const run = candidateSelected ? undefined : committed?.run?.summary;
+  const runLabel = candidateSelected ? undefined : committed?.run ? runName(committed.run) : undefined;
   const candidate = committed?.candidate;
   const r = preview.result;
-  const updating = preview.status === 'waiting' || preview.status === 'running' || (r !== null && !preview.current);
+  const sizing = useSizingPreview(s => s.edit !== null);
+  const updating = sizing || preview.status === 'waiting' || preview.status === 'running' || (r !== null && !preview.current);
   const flutterRatio = flutter && r && r.maxVelocity > 0 ? flutter.flutterSpeed / r.maxVelocity : null;
 
   return (
     <div className="mt-3 space-y-1 pt-2.5" style={{ borderTop: `1px solid ${C.line}` }} aria-label="Live flight preview" data-preview-status={preview.status}>
-      <div className="flex items-baseline justify-between">
-        <span style={{ color: C.muted }}>Flight preview <span style={{ color: C.dim }}>· not committed</span></span>
+      <div className="flex items-baseline justify-between gap-2">
+        <span style={{ color: C.muted }}>Live estimate <span style={{ color: C.dim }}>· not committed{runLabel ? ` (Δ vs ${runLabel})` : ''}</span></span>
         <span className="text-[10px]" style={{ color: preview.status === 'error' ? C.bad : C.dim }} role="status">
-          {preview.status === 'error' ? 'failed' : updating ? 'updating…' : preview.status === 'ready' ? 'live' : ''}
+          {sizing ? 'updates on release' : preview.status === 'error' ? 'failed' : updating ? 'updating…' : preview.status === 'ready' ? 'live' : ''}
         </span>
       </div>
       {calibration && <div><DragCalibrationChip calibration={calibration} compact /></div>}

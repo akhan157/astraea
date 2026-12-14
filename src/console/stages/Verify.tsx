@@ -1,6 +1,7 @@
-import { useId, type ReactNode } from 'react';
-import { ArrowRight, ChevronRight, Download, FlaskConical, Play } from 'lucide-react';
-import { consoleActions, runName, useWS, type StageRef } from '../store';
+import { useId, useState, type ReactNode } from 'react';
+import { ArrowRight, ChevronDown, ChevronRight, Download, FlaskConical, Play } from 'lucide-react';
+import { consoleActions, presetKeyOf, runName, useWS, type StageRef } from '../store';
+import { PRESET_DESIGNS } from '../../state/project';
 import { useSessionStore } from '../../state/session';
 import { useUnits } from '../hooks';
 import type { Gate } from '../data/contract';
@@ -14,7 +15,7 @@ import { verificationReportHtml, verificationReportMarkdown } from '../../applic
 import { downloadText, projectFileName } from '../../io/files';
 import { CopilotAdvisories } from './CopilotAdvisories';
 import { GateStatusText } from '../kit/Status';
-import { verdictCountsText } from '../../application/verificationVerdict';
+import { SEVERITY, verdictCountsText } from '../../application/verificationVerdict';
 import { DetailsToggle, useEssentialsDetails } from './Essentials';
 import { StageHeader, Card } from './common';
 import { EvidenceStudio } from '../evidence/EvidenceStudio';
@@ -61,6 +62,15 @@ const RULE_FIX: Partial<Record<RuleCheck['id'], { stage: StageRef; hint: string 
   apogee: { stage: 'motor', hint: 'Change motor or ballast to bring apogee into the band.' },
 };
 
+interface SourceDetail {
+  id: string;
+  origin: string;
+  label: string;
+  criterion: string;
+  tone: Tone;
+  note?: string;
+}
+
 interface Row {
   key: string;
   metric: string;
@@ -71,34 +81,85 @@ interface Row {
   note?: string;
   onOpen?: () => void;
   stale?: boolean;
+  details?: SourceDetail[];
 }
 
-function ScoreTable({ rows, label, onFix, selected }: { rows: Row[]; label: string; onFix: (stage: StageRef) => void; selected?: string | null }) {
+/** Normalize equivalent threshold precision (e.g. 10.67 m/s vs 10.7 m/s, 15 m/s vs 15.0 m/s). */
+function displayLimit(text: string): string {
+  return text.replace(/(\d+)\.00(\s*(?:cal|m\/s|m|ft\/s|ft|s|J|ft·lbf))/g, '$1$2')
+    .replace(/(\d+)\.0(\s*(?:m\/s|m|ft\/s|ft|s|J|ft·lbf))/g, '$1$2');
+}
+
+function ScoreTable({ rows, label, onFix, selected, expandable = false }: { rows: Row[]; label: string; onFix: (stage: StageRef) => void; selected?: string | null; expandable?: boolean }) {
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const toggleRow = (key: string) => setExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
   return (
     <div role="table" aria-label={label} className="thin-scroll overflow-x-auto text-[12.5px]">
-      <div role="row" className="grid grid-cols-[minmax(140px,1.2fr)_minmax(80px,0.55fr)_minmax(96px,0.7fr)_84px_minmax(150px,1.4fr)] gap-2.5 px-3.5 pb-1.5 text-[10.5px] font-medium tracking-[0.06em] uppercase" style={{ color: C.dim, borderBottom: `1px solid ${C.line}` }}>
+      <div role="row" className={`grid ${expandable ? 'grid-cols-[minmax(175px,1.55fr)_minmax(76px,0.5fr)_minmax(108px,0.8fr)_84px_minmax(120px,1.15fr)]' : 'grid-cols-[minmax(140px,1.2fr)_minmax(80px,0.55fr)_minmax(96px,0.7fr)_84px_minmax(150px,1.4fr)]'} gap-2.5 px-3.5 pb-1.5 text-[10.5px] font-medium tracking-[0.06em] uppercase`} style={{ color: C.dim, borderBottom: `1px solid ${C.line}` }}>
         <span role="columnheader">Metric</span><span role="columnheader" className="text-right">Value</span><span role="columnheader">Criterion</span><span role="columnheader">Result</span><span role="columnheader">Fix</span>
       </div>
-      {rows.map((r) => (
-        <div role="row" key={r.key} data-score-row={r.key} onClick={r.onOpen} className={`grid grid-cols-[minmax(140px,1.2fr)_minmax(80px,0.55fr)_minmax(96px,0.7fr)_84px_minmax(150px,1.4fr)] items-center gap-2.5 px-3.5 py-2${r.onOpen ? ' cursor-pointer hover:bg-[var(--c-hover)]' : ''}`}
-          style={{ borderBottom: `1px solid ${C.line}`, background: selected === r.key ? C.hover : undefined, opacity: r.stale ? 0.62 : 1 }}>
-          <span role="cell" className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate" title={r.metric}>{r.metric}</span>
-            {r.note && <InfoPopover title={r.metric} label={`About ${r.metric}`}><p>{r.note}</p></InfoPopover>}
-          </span>
-          <span role="cell" className="truncate text-right font-geist-mono tnum" style={{ color: C.fg }}>{r.value}</span>
-          <span role="cell" className="truncate font-geist-mono text-[11.5px] tnum" style={{ color: C.muted }} title={r.criterion}>{r.criterion}</span>
-          <span role="cell"><StatusPill tone={r.tone} /></span>
-          <span role="cell" className="flex min-w-0 items-center gap-2 text-[11.5px]" style={{ color: r.fix ? C.fg : C.faint }}>
-            {r.fix ? <>
-              <span className="min-w-0 truncate" title={r.fix.hint}>{r.fix.hint}</span>
-              <button type="button" onClick={(e) => { e.stopPropagation(); onFix(r.fix!.stage); }} className="ml-auto inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] hover:bg-[var(--c-hover)]" style={{ color: C.accent }}>
-                {STAGE_LABEL[r.fix.stage]}<ArrowRight size={11} aria-hidden="true" />
-              </button>
-            </> : '—'}
-          </span>
-        </div>
-      ))}
+      {rows.map((r) => {
+        const isOpen = Boolean(expandable && r.details && r.details.length > 0 && expanded[r.key]);
+        const handleRowClick = () => {
+          if (expandable && r.details && r.details.length > 0) toggleRow(r.key);
+          r.onOpen?.();
+        };
+        const clickable = Boolean(r.onOpen || (expandable && r.details && r.details.length > 0));
+        return (
+          <div key={r.key} style={{ borderBottom: `1px solid ${C.line}` }}>
+            <div role="row" data-score-row={r.key} onClick={clickable ? handleRowClick : undefined} className={`grid ${expandable ? 'grid-cols-[minmax(175px,1.55fr)_minmax(76px,0.5fr)_minmax(108px,0.8fr)_84px_minmax(120px,1.15fr)]' : 'grid-cols-[minmax(140px,1.2fr)_minmax(80px,0.55fr)_minmax(96px,0.7fr)_84px_minmax(150px,1.4fr)]'} items-center gap-2.5 px-3.5 py-2${clickable ? ' cursor-pointer hover:bg-[var(--c-hover)]' : ''}`}
+              style={{ background: selected === r.key ? C.hover : undefined, opacity: r.stale ? 0.62 : 1 }}>
+              <span role="cell" className="flex min-w-0 items-center gap-1.5">
+                {expandable && r.details && r.details.length > 0 && (
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    aria-label={`${isOpen ? 'Hide' : 'Show'} details for ${r.metric}`}
+                    onClick={(e) => { e.stopPropagation(); toggleRow(r.key); r.onOpen?.(); }}
+                    className="grid h-4 w-4 shrink-0 place-items-center rounded hover:bg-[var(--c-hover)]"
+                    style={{ color: C.dim }}
+                  >
+                    {isOpen ? <ChevronDown size={11} aria-hidden="true" /> : <ChevronRight size={11} aria-hidden="true" />}
+                  </button>
+                )}
+                <span className="truncate" title={r.metric}>{r.metric}</span>
+                {expandable && r.details && r.details.length > 1 && (
+                  <span className="shrink-0 rounded px-1 py-0 text-[10px]" style={{ color: C.dim, border: `1px solid ${C.line}` }}>
+                    {r.details.length} rules
+                  </span>
+                )}
+                {!expandable && r.note && <InfoPopover title={r.metric} label={`About ${r.metric}`}><p>{r.note}</p></InfoPopover>}
+              </span>
+              <span role="cell" className="truncate text-right font-geist-mono tnum" style={{ color: C.fg }}>{r.value}</span>
+              <span role="cell" className="truncate font-geist-mono text-[11.5px] tnum" style={{ color: C.muted }} title={r.criterion}>{r.criterion}</span>
+              <span role="cell"><StatusPill tone={r.tone} /></span>
+              <span role="cell" className="flex min-w-0 items-center gap-2 text-[11.5px]" style={{ color: r.fix ? C.fg : C.faint }}>
+                {r.fix ? <>
+                  <span className="min-w-0 truncate" title={r.fix.hint}>{r.fix.hint}</span>
+                  <button type="button" onClick={(e) => { e.stopPropagation(); onFix(r.fix!.stage); }} className="ml-auto inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] hover:bg-[var(--c-hover)]" style={{ color: C.accent }}>
+                    {STAGE_LABEL[r.fix.stage]}<ArrowRight size={11} aria-hidden="true" />
+                  </button>
+                </> : '—'}
+              </span>
+            </div>
+            {isOpen && r.details && (
+              <div data-score-details={r.key} className="space-y-1.5 px-4 py-2.5 text-[11.5px]" style={{ background: C.sunken, borderTop: `1px solid ${C.line}` }}>
+                {r.details.map((src) => (
+                  <div key={src.id} className="flex flex-wrap items-baseline justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <span className="font-medium" style={{ color: C.fg }}>{src.label}</span>
+                      <span className="ml-1.5 rounded px-1.5 py-0.5 text-[10px]" style={{ color: C.dim, border: `1px solid ${C.line}` }}>{src.origin}</span>
+                      <span className="ml-2 font-geist-mono text-[11px]" style={{ color: C.muted }}>{src.criterion}</span>
+                      {src.note && <p className="mt-0.5 text-[11px] leading-relaxed" style={{ color: C.muted }}>{src.note}</p>}
+                    </div>
+                    <StatusPill tone={src.tone} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -124,8 +185,10 @@ export function VerifyStage() {
   const maxMach = activeRun?.summary.maxMach.value;
   const aboveMachScope = maxMach !== undefined && Number.isFinite(maxMach) && maxMach > EMPIRICAL_MACH_LIMIT;
   const booster = activeRun?.boosterTrajectory;
-  const { ruleset, qualifiedChecks, workspace, counts, verdict: overall } = verification;
+  const { ruleset, qualifiedChecks, qualifiedGates, entries, workspace, counts, verdict: overall } = verification;
   const go = (stage: StageRef) => s.set({ stage });
+  const presetKey = presetKeyOf(s.design.vehicle);
+  const practiceNote = presetKey ? PRESET_DESIGNS[presetKey]?.practice?.note : undefined;
   // Rows show the same qualified statuses the verdict counts.
   const ruleRows: Row[] = qualifiedChecks.map((c) => {
     const tone: Tone = c.status;
@@ -138,16 +201,78 @@ export function VerifyStage() {
         ? { stage: 'build' as StageRef, hint: 'This run left the modeled envelope; inspect Build → Trace JSON or review Flight.' }
         : null;
     const note = flightNotValid ? c.qualifier : c.citation;
-    return { key: `rule:${c.id}`, metric: c.label, value: c.value === null ? '—' : formatCheckValue(c.value, c.unit, units), criterion: formatCheckThreshold(c, units), tone, fix, note };
+    return { key: `rule:${c.id}`, metric: c.label, value: c.value === null ? '—' : formatCheckValue(c.value, c.unit, units), criterion: displayLimit(formatCheckThreshold(c, units)), tone, fix, note };
   });
-  const gateRows: Row[] = verification.qualifiedGates.map(({ gate: g, status, qualifier }) => ({
+  const gateRows: Row[] = qualifiedGates.map(({ gate: g, status, qualifier }) => ({
     key: g.id, metric: g.label,
     value: g.display !== undefined ? g.display : Number.isFinite(g.value.value) ? <ResultValue r={g.value} label={g.label} /> : '—',
-    criterion: g.threshold, tone: status, fix: status === 'needs-run' ? null : fixOf(g), note: qualifier ?? g.reason,
+    criterion: displayLimit(g.threshold), tone: status, fix: status === 'needs-run' ? null : fixOf(g), note: qualifier ?? g.reason,
     stale: status === 'needs-run',
     onOpen: () => s.set({ selectedGate: g.id, rightOpen: true }),
   }));
-  // Summary tiles, verdict, status bar, Build and the report all count the
+  // Unified 1-to-1 rows for Essentials: every row corresponds directly to one counted verdict entry,
+  // ordered with items needing attention first and expandable to inspect each contributing rule.
+  const gateById = new Map(gateRows.map((row) => [row.key, row]));
+  const ruleById = new Map(ruleRows.map((row) => [row.key, row]));
+  const unifiedRows: Row[] = entries
+    .map((entry, index) => {
+      const gateRow = gateById.get(entry.key);
+      const contributingRules = entry.sources
+        .filter((src) => src.startsWith('rule:'))
+        .map((src) => ruleById.get(src))
+        .filter((r): r is Row => r !== undefined);
+      const primaryRule = contributingRules[0];
+      const details: SourceDetail[] = [];
+      if (gateRow) {
+        details.push({
+          id: gateRow.key,
+          origin: 'Safety screen',
+          label: gateRow.metric,
+          criterion: gateRow.criterion,
+          tone: gateRow.tone,
+          note: gateRow.note,
+        });
+      }
+      for (const r of contributingRules) {
+        details.push({
+          id: r.key,
+          origin: ruleset.label,
+          label: r.metric,
+          criterion: r.criterion,
+          tone: r.tone,
+          note: r.note,
+        });
+      }
+      const strictestRule = contributingRules.reduce<Row | undefined>(
+        (best, cur) => (best === undefined || SEVERITY[cur.tone] > SEVERITY[best.tone] ? cur : best),
+        undefined,
+      );
+      const fix = entry.status === 'pass' || entry.status === 'info' || entry.status === 'n/a'
+        ? null
+        : (strictestRule?.fix ?? gateRow?.fix ?? primaryRule?.fix ?? null);
+      const criterion = strictestRule && SEVERITY[strictestRule.tone] > SEVERITY[gateRow?.tone ?? 'n/a']
+        ? strictestRule.criterion
+        : (gateRow?.criterion ?? primaryRule?.criterion ?? '—');
+      return {
+        order: index,
+        row: {
+          key: entry.key,
+          metric: entry.label,
+          value: gateRow?.value ?? primaryRule?.value ?? '—',
+          criterion,
+          tone: entry.status,
+          fix,
+          note: gateRow?.note ?? primaryRule?.note,
+          stale: entry.status === 'needs-run',
+          onOpen: gateRow ? () => s.set({ selectedGate: gateRow.key }) : undefined,
+          details,
+        } satisfies Row,
+      };
+    })
+    .sort((a, b) => (SEVERITY[b.row.tone] - SEVERITY[a.row.tone]) || (a.order - b.order))
+    .map((x) => x.row);
+  const countedRows = unifiedRows.filter((row) => row.tone !== 'info' && row.tone !== 'n/a');
+  const goalRows = unifiedRows.filter((row) => row.tone === 'info' || row.tone === 'n/a');
   // same combined entries: equivalent rule/screen pairs merged at the stricter
   // outcome, every other rule counted on its own.
   const fails = counts.fail;
@@ -159,7 +284,7 @@ export function VerifyStage() {
     text: overall.title,
     tone: VERDICT_TONE[overall.kind],
     sub: overall.kind === 'stale' && s.committed?.run
-      ? `The design changed since ${runName(s.committed.run)}${verification.runPending ? '; a new run is in progress' : ''}. ${verification.runPending ? 'Results update when it finishes.' : `Press ${shortcutLabel('run')} to re-check.`}`
+      ? `Design changed since ${runName(s.committed.run)}. ${verification.runPending ? 'Updating…' : `Press ${shortcutLabel('run')} to re-check.`}`
       : overall.detail,
   };
   const setRuleset = (id: RulesetId) => consoleActions.setWorkspace({ ruleset: id }, `Ruleset: ${id}`);
@@ -175,10 +300,10 @@ export function VerifyStage() {
   </>);
   return (
     <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <StageHeader stage="verify" title="Verify" sub="Competition scorecard"
+      <StageHeader stage="verify" title="Verify" sub={essentials ? 'Every counted check' : 'Competition scorecard'}
         info={<><p>The scorecard checks the design against the selected competition or certification ruleset, then Astraea's generic safety screens. Margin is the live value at liftoff with the motor loaded; everything else comes from the committed flight.</p><p>Confirm every threshold against your own year's handbook: rules change.</p></>}
         right={!candidateSelected ? <>
-          <RulesetSummaryPill ruleset={ruleset} checks={qualifiedChecks} />
+          {!essentials && <RulesetSummaryPill ruleset={ruleset} checks={qualifiedChecks} />}
           <SelectField ariaLabel="Ruleset" width={230} value={workspace.ruleset ?? 'generic'} onChange={(v) => setRuleset(v as RulesetId)}
             options={[...Object.values(RULESETS).map((r) => ({ value: r.id, label: r.label })), { value: 'custom', label: 'Custom' }]} />
           {!essentials && reports}
@@ -190,7 +315,7 @@ export function VerifyStage() {
           {!candidateSelected && (
             <section className="ws-card @container flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4" data-verify-verdict={overall.kind}>
               <div className="min-w-[min(260px,100%)] flex-1">
-                <div className="ws-eyebrow">{ruleset.label} · All checks including safety screens</div>
+                <div className="ws-eyebrow">{ruleset.label}</div>
                 <div className="mt-1 flex items-center gap-2.5">
                   <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full" style={{ background: verdict.tone, boxShadow: `0 0 0 4px color-mix(in srgb, ${verdict.tone} 18%, transparent)` }} />
                   <span className="text-[20px] font-semibold tracking-[-0.015em]">{verdict.text}</span>
@@ -236,18 +361,39 @@ export function VerifyStage() {
           )}
           {!candidateSelected && (
             <div className="@container">
+            {essentials && practiceNote && (
+              <div className="mb-3 rounded-lg px-3.5 py-2 text-[11.5px]" style={{ background: C.panel, border: `1px solid ${C.line}`, color: C.muted }}>
+                <strong style={{ color: C.fg }}>Example design note:</strong> {practiceNote}
+              </div>
+            )}
             <div className="grid grid-cols-1 gap-3 @[980px]:grid-cols-[minmax(0,1fr)_340px]">
               <div className="space-y-3 min-w-0">
-                <Card title={`Competition rules · ${ruleset.label}`} info={<><p>{ruleset.source}.</p><p>“Needs run” rows are judged from the committed flight. Margin rows are live.</p></>} bodyClassName="pb-1">
-                  <ScoreTable rows={ruleRows} label="Ruleset checks" onFix={go} />
-                  {ruleset.id === 'custom' && <div className="px-3.5 py-3"><RulesetPanel details /></div>}
-                </Card>
-                {gateRows.length > 0 && (
-                  <Card title="Safety screens" info={<p>Astraea's generic checks for every design: static margin, rail exit, fin flutter, flight envelope, landing speed and run validity. Click a row for its full reasoning in the inspector.</p>} bodyClassName="pb-1">
-                    <ScoreTable rows={gateRows} label="Safety screens" onFix={go} selected={sel} />
-                  </Card>
+                {essentials ? (
+                  <>
+                    <Card title={`All checks · ${ruleset.label}`} info={<><p>Each row corresponds to one outcome in the totals above ({countedRows.length} counted). Expand any row to see its contributing rules, exact limits and sources.</p><p>Overlapping competition rules and safety screens are merged using the stricter result.</p></>} bodyClassName="pb-1">
+                      <ScoreTable rows={countedRows} label="All checks" onFix={go} selected={sel} expandable />
+                      {ruleset.id === 'custom' && <div className="px-3.5 py-3"><RulesetPanel details /></div>}
+                    </Card>
+                    {goalRows.length > 0 && (
+                      <Card title="Optional targets (not counted in pass/fail)" info={<p>Informational targets such as competition apogee bands. These do not count as pass/fail safety checks.</p>} bodyClassName="pb-1">
+                        <ScoreTable rows={goalRows} label="Optional targets" onFix={go} expandable />
+                      </Card>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <Card title={`Competition rules · ${ruleset.label}`} info={<><p>{ruleset.source}.</p><p>“Needs run” rows are judged from the committed flight. Margin rows are live.</p></>} bodyClassName="pb-1">
+                      <ScoreTable rows={ruleRows} label="Ruleset checks" onFix={go} />
+                      {ruleset.id === 'custom' && <div className="px-3.5 py-3"><RulesetPanel details /></div>}
+                    </Card>
+                    {gateRows.length > 0 && (
+                      <Card title="Safety screens" info={<p>Astraea's generic checks for every design: static margin, rail exit, fin flutter, flight envelope, landing speed and run validity. Click a row for its full reasoning in the inspector.</p>} bodyClassName="pb-1">
+                        <ScoreTable rows={gateRows} label="Safety screens" onFix={go} selected={sel} />
+                      </Card>
+                    )}
+                  </>
                 )}
-                {verification.sections.length > 0 && ruleset.id !== 'custom' && (
+                {verification.sections.length > 0 && ruleset.id !== 'custom' && (!essentials || detailed) && (
                   <Card title="Recovery sections · landing energy" info={<p>Each nose cone and body tube starts a section unless coupled. Landing energy uses the nominal canopy Cd on flat circular area, without porosity or swing losses; real descents are often 15–30 % faster.</p>}>
                     <RulesetPanel details />
                   </Card>
@@ -262,10 +408,10 @@ export function VerifyStage() {
             <button type="button" data-validation-toggle aria-expanded={validationOpen} aria-controls={validationId} onClick={() => setValidationOpen(!validationOpen)} className="flex w-full items-center gap-2 text-left">
               <ChevronRight size={12} aria-hidden="true" className={`shrink-0 transition-transform${validationOpen ? ' rotate-90' : ''}`} style={{ color: C.dim }} />
               <FlaskConical size={14} color={C.s3} /><span className="text-[13px] font-medium">Validation</span>
-              <span className="text-[12px]" style={{ color: C.dim }}>Compare against a real flight log, or calibrate drag to it</span>
+              <span className="text-[12px]" style={{ color: C.dim }}>Compare against a flight log or fit airframe drag</span>
             </button>
             <div id={validationId} hidden={!validationOpen} className="pt-3">
-              <p className="mb-3 max-w-[680px] text-[12px] leading-relaxed" style={{ color: C.muted }}>Verification checks the design against requirements using the model. Validation checks the model against a real flight: load an altimeter or GPS log and compare apogee, velocity and descent rate. A drag fit to your own log reads Calibrated: fitted to one flight of this rocket, not a validation of Astraea's model.</p>
+              <p className="mb-3 max-w-[680px] text-[12px] leading-relaxed" style={{ color: C.muted }}>Compare predictions against a real altimeter or GPS log, or fit airframe drag to one flight (a 1-flight adjustment, not model validation).</p>
               <EvidenceStudio />
             </div>
           </section>

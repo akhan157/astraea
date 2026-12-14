@@ -5,8 +5,8 @@ import type { FlightLog } from '../console/evidence/SimFlightOverlay';
 /** Hard UTF-8 storage/read cap. Oversize work stays in memory, never truncated. */
 export const WORKING_SESSION_MAX_BYTES = 32 * 1024 * 1024;
 type StoredLog = Omit<LoadedLog, 'epoch' | 'log'> & { log: Omit<LoadedLog['log'], 'originalBytes'> & { originalBytes: number[] } };
-export interface WorkingData { edited?: boolean; project: ProjectEnvelope; loaded: StoredLog | null; flights: FlightLog[] }
-export interface RecordV1 { edited?: boolean; version: 1; revision: number; at: string; project: string; loaded: StoredLog | null; flights: FlightLog[] }
+export interface WorkingData { browserRevision?: number; edited?: boolean; project: ProjectEnvelope; loaded: StoredLog | null; flights: FlightLog[] }
+export interface RecordV1 { browserRevision?: number; edited?: boolean; version: 1; revision: number; at: string; project: string; loaded: StoredLog | null; flights: FlightLog[] }
 export const bytes = (text: string) => new TextEncoder().encode(text).byteLength;
 export function assert(ok: unknown): asserts ok { if (!ok) throw new Error('Invalid working session'); }
 function samples(value: unknown): void {
@@ -14,6 +14,7 @@ function samples(value: unknown): void {
   for (const point of value) assert(point && Number.isFinite(point.timeS) && Number.isFinite(point.altitudeM) && (point.velocityMs === undefined || Number.isFinite(point.velocityMs)));
 }
 export function validateExtras(record: RecordV1): void {
+  assert(record.browserRevision === undefined || (Number.isSafeInteger(record.browserRevision) && record.browserRevision > 0));
   assert(Array.isArray(record.flights));
   const ids = new Set<string>();
   for (const flight of record.flights) {
@@ -35,7 +36,7 @@ export function validateExtras(record: RecordV1): void {
 export function encode(data: WorkingData, revision: number, at = new Date().toISOString()): string {
   assert(Number.isSafeInteger(revision));
   // The internal copy is nested in JSON. Avoid indenting and escaping every telemetry row.
-  const next: RecordV1 = { edited: data.edited, version: 1, revision, at, project: writeProject(data.project, 0), loaded: data.loaded, flights: data.flights.map(({ link: _link, ...flight }) => flight) };
+  const next: RecordV1 = { browserRevision: data.browserRevision, edited: data.edited, version: 1, revision, at, project: writeProject(data.project, 0), loaded: data.loaded, flights: data.flights.map(({ link: _link, ...flight }) => flight) };
   validateExtras(next);
   const text = JSON.stringify(next);
   if (bytes(text) > WORKING_SESSION_MAX_BYTES) throw new Error('Working session exceeds 32 MiB');

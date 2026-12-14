@@ -58,7 +58,7 @@ describe('Console engineering boundaries', () => {
     const run = toFlightRun(flightResult(), useProjectStore.getState().project.vehicle, undefined, 'key', 1, 1);
     delete run.sampledMaxQ;
     const { unmount } = render(<Tooltip.Provider><ResultsTable run={run} /></Tooltip.Provider>);
-    expect(screen.getByText(/Sample timing metadata is unavailable/).textContent).toContain('no continuous-peak');
+    expect(screen.getByText(/timing metadata unavailable/).textContent).toContain('not a continuous-peak');
     unmount();
     render(<LaunchInspector />);
     expect(screen.getByText('Rail length (guide travel)')).toBeTruthy();

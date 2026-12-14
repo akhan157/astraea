@@ -12,7 +12,7 @@ import { LandingScatter } from '../kit/Charts';
 import { Button, FieldRow, InspectorSection, NumberField } from '../kit/Fields';
 import { Disclosure } from '../kit/Disclosure';
 import { EmptyState, JobProgress, ValidityBadge } from '../kit/Status';
-import { DataTable, PanelHeader, Stat } from '../kit/Table';
+import { DataTable, PanelHeader, Stat, type Column } from '../kit/Table';
 import { WithDock, StageHeader } from './common';
 import type { Design, WSView } from '../store';
 import { FlightPose, FlightTimeline } from './FlightTimeline';
@@ -26,6 +26,7 @@ import { consoleActions, currentRunKey, runPreflight, currentCandidateReadiness 
 import { MissionStage } from './Mission';
 import { RunSummaryStrip } from './RunSummary';
 import { stableStringify } from '../../application/caseResolver';
+import { useOnboardingStore } from '../shell/onboardingState';
 import { RunReadiness } from '../shell/RunReadiness';
 import { DragCalibrationChip } from '../evidence/CalibrationChip';
 import { BUILT_UP_DRAG_REFUSED, axialDragText, builtUpDragWasRefused, parseStagedAxialDrag } from '../data/builtUpDrag';
@@ -132,7 +133,8 @@ function MissionWeather() {
 
 export function FlightStage() {
   const s = useWS();
-  // Chart-first: the 3D pose is one click away, collapsed by default (remembered).
+  const essentials = useOnboardingStore(st => st.interfaceMode === 'essentials');
+  // Remember the optional 3D pane independently of the initial results tab.
   const [showPose, setShowPoseState] = useState(() => { try { return localStorage.getItem(POSE_KEY) === '1'; } catch { return false; } });
   const setShowPose = (update: (v: boolean) => boolean) => setShowPoseState((v) => { const next = update(v); try { localStorage.setItem(POSE_KEY, next ? '1' : '0'); } catch { /* preference only */ } return next; });
   const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
@@ -170,6 +172,8 @@ export function FlightStage() {
       </div>
     );
   }
+  // Both layouts share the keyed dock. The first result adds siblings above
+  // it and must not discard the user's open studies or selected tab.
   if (!run) {
     return (
       <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -181,11 +185,11 @@ export function FlightStage() {
             <strong className="font-semibold">Run failed:</strong> {s.runError}
           </div>
         )}
-        <WithDock storageKey="flight" secondaryLabel="studies" initial={flightDockDefault} main={
+        <WithDock key="flight-dock" storageKey="flight" secondaryLabel="studies" initial={flightDockDefault} main={
         <EmptyState
           icon={<Activity size={22} />}
           title={s.running ? 'Running the 6-DOF simulation…' : 'No flight yet'}
-          body={s.native ? 'Run the simulation to see the events, the result summary and every check.' : 'The flight run needs the Astraea engine, and this browser cannot run it (it needs WebAssembly and Web Workers). There is no substitute engine.'}
+          body={s.native ? 'Run a simulation to see flight events, summary metrics, and checks.' : 'This browser cannot run WebAssembly Workers, so simulation is unavailable.'}
           action={s.running ? <Button onClick={s.cancelRun}>Cancel run</Button> : <Button primary disabled={!s.native || !runPreflight().runnable} onClick={() => void s.run()}>Run simulation</Button>}
         />
         } tabs={[{ id: 'mission', label: 'Mission & Weather', body: <MissionWeather /> }, { id: 'mc', secondary: !s.mc, label: 'Monte Carlo', body: <MonteCarlo /> }, { id: 'trade', secondary: true, label: 'Trade study', body: <TradeStudyPanel /> }]} />
@@ -193,12 +197,13 @@ export function FlightStage() {
     );
   }
 
+  const resultsTab = { id: 'summary', label: 'Results', body: <ResultsTable run={run} compact={essentials} /> };
   const resultEntries = Object.entries(run.summary).filter((e): e is [string, Result] => typeof e[1] === 'object' && e[1] !== null);
   const allResults = resultEntries.map(([, r]) => r);
   const resultLabels = resultEntries.map(([key]) => RESULT_LABEL[key] ?? key);
   return (
     <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <StageHeader stage="flight" title="Flight" inlineSub sub={fresh.state === 'current' ? <ValidityBadge v={run.summary.validity} enveloped={run.summary.enveloped} /> : <span style={{ color: C.changed }}>Stored validity: {run.summary.validity} · not current</span>}
+      <StageHeader stage="flight" title="Flight" inlineSub sub={fresh.state === 'current' ? <ValidityBadge v={run.summary.validity} enveloped={run.summary.enveloped} /> : <span style={{ color: C.changed }}>{runName(run)} · out of date</span>}
         fill={<RunSummaryStrip run={run} stale={fresh.state === 'stale'} />}
         right={s.running ? <Button small onClick={s.cancelRun}>Cancel run</Button> : <ConfidenceSummary results={allResults} labels={resultLabels} />} />
       <FlightChrome compact={compactChrome} findings={false} />
@@ -212,7 +217,7 @@ export function FlightStage() {
         <div
           role="status"
           data-flight-stale-banner="true"
-          className="flex shrink-0 items-center justify-between gap-2 px-3 py-1 text-[11.5px]"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-[11.5px]"
           style={{
             color: C.changed,
             background: `color-mix(in srgb, ${C.changed} 9%, ${C.panel})`,
@@ -220,8 +225,11 @@ export function FlightStage() {
           }}
         >
           <span>
-            Showing the committed run. {fresh.reasons.length} input{fresh.reasons.length > 1 ? 's have' : ' has'} changed since; press {shortcutLabel('run')} to re-run.
+            {runName(run)} is out of date ({fresh.reasons.length} {fresh.reasons.length === 1 ? 'edit' : 'edits'} since). Press {shortcutLabel('run')} to update.
           </span>
+          {!s.running && s.native && runPreflight().runnable && (
+            <Button small primary onClick={() => void s.run()}>Run simulation</Button>
+          )}
         </div>
       )}
       {run.ignitionLockedOut === true && (
@@ -242,7 +250,7 @@ export function FlightStage() {
           </span>
         </div>
       )}
-      <WithDock storageKey="flight" secondaryLabel="studies" initial={flightDockDefault}
+      <WithDock key="flight-dock" storageKey="flight" secondaryLabel="studies" initial={flightDockDefault}
         hideMain={!showPose}
         tabBarRight={
           <button
@@ -264,12 +272,13 @@ export function FlightStage() {
           </div>
         }
         tabs={[
+          ...(essentials ? [resultsTab] : []),
           { id: 'timeline', label: 'Timeline', body: <FlightTimeline run={run} /> },
           { id: 'events', label: 'Events', body: <Events run={run} /> },
           { id: 'mission', label: 'Mission & Weather', body: <MissionWeather /> },
           { id: 'mc', secondary: !s.mc, label: 'Monte Carlo', body: <MonteCarlo /> },
           { id: 'trade', secondary: true, label: 'Trade study', body: <TradeStudyPanel /> },
-          { id: 'summary', label: 'Results', body: <ResultsTable run={run} /> },
+          ...(!essentials ? [resultsTab] : []),
         ]} />
     </div>
   );
@@ -390,7 +399,7 @@ function AxialDragLine({ physics, manifest, value }: {
   );
 }
 
-export function ResultsTable({ run }: { run: FlightRun }) {
+export function ResultsTable({ run, compact = false }: { run: FlightRun; compact?: boolean }) {
   const prev = useWS((s) => s.previous);
   const committedVehicle = useWS((s) => s.committed?.design.vehicle);
   const transonic = runTransonicModel(run, committedVehicle);
@@ -411,32 +420,65 @@ export function ResultsTable({ run }: { run: FlightRun }) {
     { id: 'weathercockAngleDeg', label: 'Incidence at rail exit' },
     { id: 'flightTime', label: 'Flight time' },
   ];
-  return (
-    <div>
-      <DataTable rows={rows} rowKey={(r) => r.id} dense
-        columns={[
-          { key: 'l', label: 'Result', width: '1.2fr', render: (r) => r.label },
-          { key: 'v', label: runName(run), align: 'right', width: '1fr', render: (r) => !landing.available && (r.id === 'landingSpeed' || r.id === 'landingEnergy') ? `N/A — ${landing.reason}` : <ResultValue r={run.summary[r.id] as Result} label={r.label} /> },
-          {
-            key: 'd',
-            label: prev ? `Δ vs ${runName(prev).replace(/^Run /, 'run ')}` : 'Δ previous run',
-            align: 'right',
-            width: '120px',
-            render: (r) => {
-              if (prev && (r.id === 'landingSpeed' || r.id === 'landingEnergy')) {
-                const unavailable = !landing.available ? landing
-                  : previousLanding && !previousLanding.available ? previousLanding : null;
-                if (unavailable) return <span title={`Landing change unavailable: ${unavailable.reason}. Both runs must report a nominal touchdown, and neither may have stopped on its time limit.`}>N/A</span>;
-              }
-              const now = run.summary[r.id] as Result;
-              const was = prev?.summary[r.id] as Result | undefined;
-              return was ? <DeltaChip now={now.value} was={was.value} kind={kindOf(now.unit)} better={r.better} /> : <span style={{ color: C.dim }} title="This is the first run of this design, so there is nothing to compare with yet.">first run</span>;
-            },
-          },
-          { key: 'c', label: 'Basis', width: '1.6fr', render: (r) => { const res = run.summary[r.id] as Result; return <span data-result-basis className="block break-words text-[11.5px] leading-snug" style={{ color: C.dim }} title={res.reason}>{res.reason}</span>; } },
-        ]} />
-      <StagingNotices run={run} />
-      <BoosterSummaryCard run={run} />
+  type Row = typeof rows[number];
+  const isLanding = (r: Row) => r.id === 'landingSpeed' || r.id === 'landingEnergy';
+  const columns: Column<Row>[] = [
+    { key: 'l', label: 'Result', width: '1.2fr', render: r => r.label },
+    {
+      key: 'v', label: runName(run), align: 'right',
+      render: r => !landing.available && isLanding(r)
+        ? `N/A — ${landing.reason}`
+        : <ResultValue r={run.summary[r.id] as Result} label={r.label} />,
+    },
+  ];
+  if (compact && prev) {
+    columns.push({
+      key: 'previous', label: runName(prev), align: 'right',
+      render: r => {
+        if (previousLanding && !previousLanding.available && isLanding(r)) {
+          return <span title={previousLanding.reason}>N/A</span>;
+        }
+        const value = prev.summary[r.id] as Result | undefined;
+        return value ? <ResultValue r={value} label={`${r.label} (${runName(prev)})`} /> : '—';
+      },
+    });
+  }
+  if (!compact || prev) {
+    columns.push({
+      key: 'd',
+      label: compact ? 'Change' : prev ? `Δ vs ${runName(prev).replace(/^Run /, 'run ')}` : 'Δ previous run',
+      align: 'right',
+      width: '120px',
+      render: r => {
+        if (prev && isLanding(r)) {
+          const unavailable = !landing.available ? landing
+            : previousLanding && !previousLanding.available ? previousLanding : null;
+          if (unavailable) return <span title={`Landing change unavailable: ${unavailable.reason}. Both runs must report a nominal touchdown, and neither may have stopped on its time limit.`}>N/A</span>;
+        }
+        const now = run.summary[r.id] as Result;
+        const was = prev?.summary[r.id] as Result | undefined;
+        if (!was) return prev ? '—' : <span style={{ color: C.dim }}>first run</span>;
+        if (compact && !Number.isFinite(now.value - was.value)) return 'N/A';
+        if (compact && now.value === was.value) return <span style={{ color: C.dim }}>No change</span>;
+        return <DeltaChip now={now.value} was={was.value} kind={kindOf(now.unit)} better={r.better} />;
+      },
+    });
+  }
+  columns.push({
+    key: 'c', label: 'Basis', width: '1.6fr',
+    render: r => {
+      const res = run.summary[r.id] as Result;
+      if (compact && res.reason) return (
+        <details className="text-[11.5px]" style={{ color: C.muted }}>
+          <summary className="cursor-pointer py-1" style={{ color: C.accent }} aria-label={`Explain ${r.label}`}>Explain</summary>
+          <span data-result-basis className="block break-words pb-2">{res.reason}</span>
+        </details>
+      );
+      return <span data-result-basis className="block break-words text-[11.5px] leading-snug" style={{ color: C.dim }} title={res.reason}>{res.reason}</span>;
+    },
+  });
+  const modelDetails = (
+    <>
       <div className="px-3 pt-2 text-[11px]" data-results-transonic-model={transonic.isClassic ? 'classic_oracle' : 'rans_matrix_a'} style={{ color: C.muted }}>
         <span style={{ color: C.dim }}>Transonic &amp; boattail model</span>{' '}
         <span style={{ color: transonic.isClassic ? C.changed : C.fg }}>{transonic.label}</span>
@@ -446,12 +488,25 @@ export function ResultsTable({ run }: { run: FlightRun }) {
         : <AxialDragLine physics={run.physicsOptions} manifest={run.manifest} value={axialDragText(run.manifest.axialDrag) ?? ''} />}
       <EvidenceLine run={run} />
       <p className="px-3 py-2 text-[11.5px]" style={{ color: C.dim }}>
-        Sampled Max-Q uses bounded, rounded display telemetry after decimation.
+        Sampled Max-Q from display telemetry
         {run.sampledMaxQ
-          ? ` ${run.sampledMaxQ.validSampleCount} usable q/time samples of ${run.sampledMaxQ.sampleCount}; peak sample at ${run.sampledMaxQ.time.toFixed(3)} s. Maximum observed timestamp gap: ${run.sampledMaxQ.maxObservedGapS === undefined ? 'unavailable' : `${run.sampledMaxQ.maxObservedGapS.toFixed(3)} s`}.`
-          : ' Sample timing metadata is unavailable for this stored run.'}
-        {' '}These sample statistics provide no continuous-peak magnitude or timing error bound, or structural-load qualification.
+          ? ` (${run.sampledMaxQ.validSampleCount}/${run.sampledMaxQ.sampleCount} samples, peak at ${run.sampledMaxQ.time.toFixed(3)} s, max gap ${run.sampledMaxQ.maxObservedGapS === undefined ? 'unavailable' : `${run.sampledMaxQ.maxObservedGapS.toFixed(3)} s`}).`
+          : ' (timing metadata unavailable for this run).'}
+        {' '}Sampled estimate only — not a continuous-peak or structural bound.
       </p>
+    </>
+  );
+  return (
+    <div>
+      <DataTable rows={rows} rowKey={r => r.id} dense columns={columns} />
+      <StagingNotices run={run} />
+      <BoosterSummaryCard run={run} />
+      {compact ? (
+        <details className="px-3 py-2 text-[11.5px]" style={{ color: C.dim }}>
+          <summary className="cursor-pointer py-0.5 hover:text-[var(--c-fg)]">Model &amp; telemetry details</summary>
+          <div className="mt-1 -mx-3">{modelDetails}</div>
+        </details>
+      ) : modelDetails}
     </div>
   );
 }

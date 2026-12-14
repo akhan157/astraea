@@ -1,3 +1,4 @@
+import { checkLandingScreenshots } from './landing-journey.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
@@ -141,6 +142,7 @@ export async function previewJourneys(page, origin) {
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Mobile landing must not overflow');
   await page.setViewportSize({ width: 1600, height: 1000 });
+  await checkLandingScreenshots(page);
   pass('landing disclosure, accessible validation record, mobile width');
 
   await page.goto(new URL('app/', origin).href);
@@ -200,7 +202,7 @@ export async function previewJourneys(page, origin) {
   await stage('Flight');
   const readiness = page.getByLabel('Run inputs');
   await expect(readiness).toContainText('No parachute in this design.');
-  await expect(page.getByText(/Showing the committed run\./)).toBeVisible();
+  await expect(page.locator('[data-flight-stale-banner="true"]')).toContainText(/is out of date/);
   assert.equal(await runButton.isDisabled(), false, 'the no-parachute note must not block a run');
 
   await designTab('Recovery');
@@ -233,7 +235,7 @@ export async function previewJourneys(page, origin) {
   assert.deepEqual(restoredComponents, originalComponents, 'undo must restore the original component identities and order');
   await stage('Flight');
   await expect(page.getByLabel('Run inputs')).not.toContainText('No parachute in this design.');
-  await expect(page.getByText(/Showing the committed run\./)).toHaveCount(0);
+  await expect(page.locator('[data-flight-stale-banner="true"]')).toHaveCount(0);
   await expect(page.getByText(/not a current result/)).toHaveCount(0);
   await expect(page.getByRole('main').getByText('Valid run', { exact: true })).toBeVisible();
   pass('no-parachute note is current-design only, non-blocking, removed by a returning chute, and fully undone');
@@ -1057,9 +1059,9 @@ export async function calibrationJourney(page, origin) {
   const fitValues = () => page.locator('[data-drag-fit]').evaluate((el) =>
     Object.fromEntries([...el.querySelectorAll('span[data-value]')].map((v) => [v.previousElementSibling.textContent, v.getAttribute('data-value')])));
 
-  // A fresh page has not seen the stored revision yet, and the browser slot refuses a stale save by
-  // design: open what is stored first, as a user would, then bring in the design to calibrate.
+  // The following import starts a new document, so it cannot replace a prior copy.
   await menu('Open the copy in this browser');
+  await expect(page.locator('[data-project-status]')).toContainText('No project saved in this browser');
   await page.keyboard.press('Escape');
   // The Studio no longer carries a second copy of the recovery card; Recovery keeps it.
   await stage('Design');

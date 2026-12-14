@@ -20,7 +20,6 @@ import {
   Play,
   Save,
   Undo2,
-  X,
 } from 'lucide-react';
 import { consoleActions, consoleSessionState, runName, runPreflight, useAnalysisStore, useCommittedRun, useWS, type StageRef } from '../store';
 import { useSessionStore } from '../../state/session';
@@ -59,43 +58,43 @@ const STEPS: StepSpec[] = [
     id: 'explore',
     stage: 'mission',
     title: 'Explore a practice project',
-    body: 'You are looking at an editable copy of a practice rocket. In the next few steps you will make one reversible edit, run a flight, check result freshness, inspect a Verify check, and save your own copy.',
+    body: 'This is a practice copy. Choose Next to select a part and try an edit. You can pause and return from Help.',
     glossaryIds: ['six-dof', 'undo-and-safe-edits'],
   },
   {
     id: 'edit-undo',
     stage: 'airframe',
-    title: 'Select a part, edit it & try Undo',
-    body: 'Every edit applies live and is one Undo step. Try changing a number in the Inspector on the right (like Fin span), watch the 3D view update, then press Undo to bring it back.',
+    title: 'Try a reversible edit',
+    body: 'Change a number in the Inspector and press Enter. Then use Try Undo to restore it.',
     glossaryIds: ['undo-and-safe-edits', 'result-freshness'],
     select: (ids) => ids.find((i) => i.includes('fin')),
   },
   {
     id: 'freshness',
     stage: 'flight',
-    title: 'Run a flight & read result freshness',
-    body: 'Design and Aero update live, while Flight, Verify, and Build reflect your last 6-DOF run. Run a new simulation for this step. The top bar shows “current” when the completed run matches your design.',
+    title: 'Check whether results are current',
+    body: '“Current” means the result matches your latest inputs. It doesn’t mean the project is saved.',
     glossaryIds: ['result-freshness', 'six-dof', 'apogee'],
   },
   {
     id: 'stability',
     stage: 'aero',
-    title: 'Check stability & aerodynamics',
-    body: 'Liftoff stability is the gap between Center of Pressure (CP) and Center of Gravity (CG) measured in body diameters (calibers). Aim for 1 to 3 calibers: lower may not fly straight, higher turns into the wind.',
+    title: 'Read the Aero charts',
+    body: 'The stability readout is a single value at liftoff. The graphs below show how values change with speed. Look at the labels along the bottom of a chart.',
     glossaryIds: ['stability-margin-units', 'cg-datum-convention', 'aero-coefficients'],
   },
   {
     id: 'verify',
     stage: 'verify',
     title: 'Find an unresolved check in Verify',
-    body: 'Verify compares your latest flight against safety and competition rules. A Fail violates a rule, a Caution is borderline, and Unknown means a required input is missing or the run is outdated — Astraea never guesses a pass.',
+    body: 'Open a check to read its explanation. Unknown means information is missing or the result is outdated.',
     glossaryIds: ['check-statuses', 'rail-exit-speed'],
   },
   {
     id: 'save-reopen',
     stage: 'design',
     title: 'Name a copy, save & reopen it',
-    body: 'Give your rocket a name, save it, and practice reopening it so you always know where your work lives.',
+    body: 'Save to this browser’s library. You can reopen the copy here or from Project dashboard.',
     glossaryIds: ['saving-and-storage'],
   },
 ];
@@ -150,11 +149,13 @@ function TaskRow({ done, label, detail }: { done: boolean; label: string; detail
 }
 
 export function Onboarding() {
+  const [triedTime, setTriedTime] = useState(false);
   const [minimized, setMinimized] = useState(false);
   const step = useWS((s) => s.onboarding);
-  useEffect(() => { setMinimized(false); }, [step]);
+  useEffect(() => { setMinimized(false); setTriedTime(false); }, [step]);
   const set = useWS((s) => s.set);
   const stage = useWS((s) => s.stage);
+  const inspectorOpen = useWS(s => s.rightOpen);
   const selectedId = useWS((s) => s.selectedId);
   const selectedGateId = useWS((s) => s.selectedGate);
   const running = useWS((s) => s.running);
@@ -247,10 +248,6 @@ export function Onboarding() {
       if (changes.length === 0 && !running) {
         record(GUIDED_FLIGHT_TASKS.freshness, 'Results are current and match your design.');
       }
-    }
-
-    if (step === 3 && stage === 'aero') {
-      record('review-aero', 'Aerodynamics and stability margin reviewed.');
     }
 
     if (step === 4 && stage === 'verify') {
@@ -360,6 +357,16 @@ export function Onboarding() {
     ?? gates.find((g) => g.status === 'unknown')
     ?? gates.find((g) => g.status === 'caution')
     ?? null;
+  const needsRun = !completedTasks[GUIDED_FLIGHT_TASKS.freshness] || changes.length > 0 || !committed;
+  const needsInspection = firstUnresolved && !completedTasks['inspect-check'] && selectedGateId === null;
+  const needsSave = storagePersistent ? !completedTasks['reopen-copy'] : !completedTasks['save-copy'];
+  const taskPending = (step === 1 && (!completedTasks['try-undo'] || hasPracticeUndo))
+    || (step === 2 && (running || needsRun))
+    || (step === 3 && !completedTasks['review-aero'])
+    || (step === 4 && !!needsInspection)
+    || (step === 5 && needsSave);
+  const primary = { background: C.accent, color: C.accentFg };
+  const secondary = { border: `1px solid ${C.lineStrong}`, color: C.fg };
   const readiness = runPreflight();
   const canRunNow = !running && readiness.runnable && native;
   const flightName = committed?.run ? runName(committed.run) : 'Latest run';
@@ -374,17 +381,34 @@ export function Onboarding() {
   return (
     <AnimatePresence>
       {step !== null && currentStep && minimized && (
-        <button type="button" onClick={() => setMinimized(false)}
-          className="absolute bottom-3 left-3 z-20 rounded-lg px-3 py-2 text-xs shadow-lg"
-          style={{ color: C.fg, background: C.raised, border: `1px solid ${C.lineStrong}` }}>
-          Show guide · Step {step + 1} of {STEPS.length}
-        </button>
+        <div
+          data-guided-tour-minimized=""
+          className="flex shrink-0 items-center justify-between gap-2 px-3 py-1.5 text-xs"
+          style={{ background: C.raised, borderBottom: `1px solid ${C.lineStrong}`, color: C.fg }}
+        >
+          <span className="truncate" style={{ color: C.muted }}>
+            <span className="font-geist-mono font-medium" style={{ color: C.accent }}>Step {step + 1} / {STEPS.length}</span> · {currentStep.title}
+          </span>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMinimized(false)}
+              className="rounded px-2.5 py-1 text-xs font-medium hover:bg-[var(--c-hover)]"
+              style={{ color: C.fg, border: `1px solid ${C.lineStrong}` }}
+            >
+              Show guide · Step {step + 1} of {STEPS.length}
+            </button>
+            <button type="button" onClick={pause} className="text-[11.5px] hover:underline" style={{ color: C.muted }}>
+              Pause
+            </button>
+          </div>
+        </div>
       )}
       {step !== null && currentStep && !minimized && (
         <motion.div
-          initial={{ opacity: 0, y: 8 }}
+          initial={{ opacity: 0, y: -4 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 8 }}
+          exit={{ opacity: 0, y: -4 }}
           transition={{ duration: 0.15 }}
           role="dialog"
           data-guided-tour=""
@@ -395,18 +419,19 @@ export function Onboarding() {
               pause();
             }
           }}
-          className={`absolute inset-x-3 sm:inset-x-auto sm:left-3 ${step === 0 ? 'top-3' : 'bottom-3'} z-20 sm:w-[376px] max-h-[calc(100%-24px)] overflow-y-auto rounded-xl p-4 shadow-2xl thin-scroll`}
-          style={{ maxWidth: 'calc(100% - 24px)', background: C.raised, border: `1px solid ${C.lineStrong}`, color: C.fg }}
+          className="shrink-0 max-h-[42%] overflow-y-auto px-4 py-3 thin-scroll"
+          style={{ background: C.raised, borderBottom: `1px solid ${C.lineStrong}`, color: C.fg }}
         >
           {/* Screen-reader live region for task acknowledgements */}
           <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
 
+          <div className="mx-auto max-w-[1160px]">
           {/* Progress header */}
           <div className="mb-2 flex items-center gap-2">
             <span className="font-geist-mono text-[11px] font-medium" style={{ color: C.accent }}>
               Step {step + 1} / {STEPS.length}
             </span>
-            <div className="flex flex-1 gap-1" role="group" aria-label="Tour steps">
+            <div className="flex max-w-[260px] flex-1 gap-1" role="group" aria-label="Tour steps">
               {STEPS.map((st, i) => (
                 <button
                   key={st.id}
@@ -419,27 +444,23 @@ export function Onboarding() {
                 />
               ))}
             </div>
+            <span className="ml-auto" />
             <button type="button" onClick={() => setMinimized(true)}
-              className="rounded px-2 py-1 text-xs hover:bg-[var(--c-hover)]">Minimize</button>
-            <button
-              type="button"
-              onClick={pause}
-              aria-label="Pause tour"
-              title="Pause and resume later from Help"
-              className="rounded p-1 hover:bg-[var(--c-hover)]"
-              style={{ color: C.dim }}
-            >
-              <X size={13} />
-            </button>
+              className="rounded px-2 py-1 text-xs hover:bg-[var(--c-hover)]"
+              style={{ border: `1px solid ${C.line}`, color: C.muted }}>Minimize</button>
           </div>
 
+          <div className={step === 0 ? '' : 'grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(280px,440px)] lg:items-start'}>
+          <div>
           {/* Title & explanation */}
-          <div className="text-[14px] font-semibold" style={{ color: C.fg }}>{currentStep.title}</div>
-          <p className="mt-1 text-[12.5px] leading-relaxed" style={{ color: C.muted }}>{currentStep.body}</p>
+          <div className="text-[14px] font-semibold" style={{ color: C.fg }}>{step === 5 && !storagePersistent ? 'Download a copy' : currentStep.title}</div>
+          <p className="mt-1 text-[12.5px] leading-relaxed" style={{ color: C.muted }}>{step === 5 && !storagePersistent ? 'Keep a copy on this device. Use Import a file to open it again.' : currentStep.body}</p>
+          </div>
 
+          <div>
           {/* Interactive step-specific tasks */}
           {step === 1 && (
-            <div className="mt-3 rounded-lg p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+            <div className="rounded-lg p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
               <div className="mb-1.5 text-[10.5px] font-medium tracking-wide uppercase" style={{ color: C.dim }}>Try it now</div>
               <ul className="space-y-1.5">
                 <TaskRow done={Boolean(completedTasks['select-part'] || selectedId)} label="Select a part (fin set is highlighted)" />
@@ -452,12 +473,17 @@ export function Onboarding() {
                 </p>
               )}
               <div className="mt-2 flex items-center gap-2">
+                {selectedId && !inspectorOpen && !hasPracticeUndo && !completedTasks['try-undo'] && (
+                  <Button primary onClick={() => set({ rightOpen: true, leftOpen: false })}>Open inspector</Button>
+                )}
                 <button
                   type="button"
-                  onClick={() => undo()}
-                  disabled={!canUndo}
+                  onClick={() => {
+                    if (practiceEdit.current && practiceEdit.current === useProjectStore.getState().past.at(-1)) undo();
+                  }}
+                  disabled={!canUndo || !hasPracticeUndo}
                   className="inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-[11.5px] font-medium hover:bg-[var(--c-hover)] disabled:opacity-40"
-                  style={{ border: `1px solid ${C.lineStrong}`, color: C.fg }}
+                  style={hasPracticeUndo ? primary : secondary}
                 >
                   <Undo2 size={12} aria-hidden="true" />
                   Try Undo
@@ -467,7 +493,7 @@ export function Onboarding() {
           )}
 
           {step === 2 && (
-            <div className="mt-3 space-y-2 rounded-lg p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+            <div className="space-y-2 rounded-lg p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
               <div className="flex items-center gap-2 text-[12px]">
                 {running ? (
                   <Loader2 size={12} className="animate-spin shrink-0" color={C.accent} aria-hidden="true" />
@@ -479,7 +505,7 @@ export function Onboarding() {
                 </span>
               </div>
               {committed && !running && !completedTasks[GUIDED_FLIGHT_TASKS.run] && (
-                <p className="text-[11px]" style={{ color: C.dim }}>Run a new simulation to complete this task.</p>
+                <p className="text-[11px]" style={{ color: C.dim }}>The result above was already here. Run again to see the run number change.</p>
               )}
               <ul className="space-y-1.5">
                 <TaskRow done={Boolean(completedTasks[GUIDED_FLIGHT_TASKS.run])} label={`Run a 6-DOF flight (${shortcutLabel('run')})`} />
@@ -491,7 +517,7 @@ export function Onboarding() {
                   disabled={!canRunNow}
                   onClick={() => { set({ stage: 'flight' }); void run(); }}
                   className="inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-[11.5px] font-medium disabled:opacity-40"
-                  style={{ background: C.accent, color: C.accentFg }}
+                  style={needsRun ? primary : secondary}
                 >
                   <Play size={11} fill="currentColor" aria-hidden="true" />
                   {running ? 'Running…' : 'Run simulation'}
@@ -501,7 +527,7 @@ export function Onboarding() {
           )}
 
           {step === 3 && (
-            <div className="mt-3 rounded-lg p-2.5 text-[12px]" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+            <div className="rounded-lg p-2.5 text-[12px]" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
               <div className="flex items-center justify-between gap-2">
                 <span style={{ color: C.muted }}>Current liftoff stability:</span>
                 <span className="font-geist-mono font-medium" style={{ color: C.fg }}>
@@ -510,14 +536,24 @@ export function Onboarding() {
                     : 'Calculating…'}
                 </span>
               </div>
-              <p className="mt-1 text-[11px]" style={{ color: C.dim }}>
-                Target band: 1.0–3.0 calibers. Measured from the nose tip (x = 0).
+              <p className="mt-2 font-medium">What does the horizontal axis show?</p>
+              <div className="mt-2 flex gap-2">
+                <Button small onClick={() => {
+                  markTaskDone('review-aero');
+                  setTriedTime(false);
+                }}>Speed (Mach)</Button>
+                <Button small onClick={() => setTriedTime(true)} disabled={Boolean(completedTasks['review-aero'])}>Time (seconds)</Button>
+              </div>
+              <p role="status" className="mt-1 text-[11.5px]" style={{ color: C.muted }}>
+                {triedTime ? 'Time is on the Flight timeline. Look for Mach along the bottom here.'
+                  : completedTasks['review-aero'] ? 'Correct. Speed increases from left to right. The vertical axis shows the quantity named above each chart.'
+                  : 'Choose an answer or use Next to continue.'}
               </p>
             </div>
           )}
 
           {step === 4 && (
-            <div className="mt-3 space-y-2 rounded-lg p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+            <div className="space-y-2 rounded-lg p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
               <div className="text-[12px]" style={{ color: C.fg }}>
                 {verdict.title}
               </div>
@@ -536,7 +572,7 @@ export function Onboarding() {
                     setAnnouncement(`Inspecting check: ${firstUnresolved.label}`);
                   }}
                   className="inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-[11.5px] font-medium hover:bg-[var(--c-hover)]"
-                  style={{ border: `1px solid ${C.lineStrong}`, color: C.fg }}
+                  style={needsInspection ? primary : secondary}
                 >
                   Inspect “{firstUnresolved.label}” ({firstUnresolved.status})
                 </button>
@@ -545,7 +581,7 @@ export function Onboarding() {
           )}
 
           {step === 5 && (
-            <div className="mt-3 space-y-2.5 rounded-lg p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+            <div className="space-y-2.5 rounded-lg p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
               {!storagePersistent && (
                 <div
                   role="status"
@@ -559,18 +595,20 @@ export function Onboarding() {
                 </div>
               )}
 
-              <label className="block">
-                <span className="block text-[11px] font-medium" style={{ color: C.muted }}>Name your copy</span>
-                <input
-                  type="text"
-                  value={copyName}
-                  onChange={(e) => setCopyName(e.target.value)}
-                  aria-label="Copy name"
-                  placeholder="My practice rocket"
-                  className="mt-1 w-full rounded px-2.5 py-1.5 text-[12px] outline-none"
-                  style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}
-                />
-              </label>
+              {storagePersistent && (
+                <label className="block">
+                  <span className="block text-[11px] font-medium" style={{ color: C.muted }}>Name your copy</span>
+                  <input
+                    type="text"
+                    value={copyName}
+                    onChange={(e) => setCopyName(e.target.value)}
+                    aria-label="Copy name"
+                    placeholder="My practice rocket"
+                    className="mt-1 w-full rounded px-2.5 py-1.5 text-[12px] outline-none"
+                    style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}
+                  />
+                </label>
+              )}
 
               <div className="flex flex-wrap items-center gap-1.5">
                 {storagePersistent && (
@@ -579,10 +617,10 @@ export function Onboarding() {
                     disabled={saving}
                     onClick={() => void handleSaveCopy()}
                     className="inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-[11.5px] font-medium disabled:opacity-40"
-                    style={{ background: C.accent, color: C.accentFg }}
+                    style={needsSave && !savedCopy ? primary : secondary}
                   >
                     <Save size={12} aria-hidden="true" />
-                    Save copy to browser
+                    Save to library
                   </button>
                 )}
                 {storagePersistent && savedCopy && (
@@ -591,7 +629,7 @@ export function Onboarding() {
                     disabled={saving}
                     onClick={() => void handleReopenCopy()}
                     className="inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-[11.5px] font-medium hover:bg-[var(--c-hover)] disabled:opacity-40"
-                    style={{ border: `1px solid ${C.lineStrong}`, color: C.fg }}
+                    style={needsSave ? primary : secondary}
                   >
                     <FolderOpen size={12} aria-hidden="true" />
                     Reopen saved copy
@@ -602,7 +640,7 @@ export function Onboarding() {
                   disabled={saving}
                   onClick={() => void handleDownloadFile()}
                   className="inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-[11.5px] font-medium hover:bg-[var(--c-hover)] disabled:opacity-40"
-                  style={storagePersistent ? { border: `1px solid ${C.line}`, color: C.muted } : { background: C.accent, color: C.accentFg }}
+                  style={!storagePersistent && needsSave ? primary : secondary}
                 >
                   <Download size={12} aria-hidden="true" />
                   Download file copy
@@ -631,11 +669,14 @@ export function Onboarding() {
             </div>
           )}
 
+          </div>
+          </div>
+
           {/* Contextual plain-language glossary chips */}
           {currentStep.glossaryIds.length > 0 && (
-            <div className="mt-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[10.5px]" style={{ color: C.dim }}>Plain-language terms:</span>
+            <details key={currentStep.id} className="mt-2">
+              <summary className="cursor-pointer py-1 text-xs" style={{ color: C.muted }}>Explain terms</summary>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 {currentStep.glossaryIds.map((gid) => {
                   const entry = helpEntryById(gid);
                   if (!entry) return null;
@@ -676,11 +717,11 @@ export function Onboarding() {
                   </button>
                 </div>
               )}
-            </div>
+            </details>
           )}
 
           {/* Navigation footer */}
-          <div className="mt-3.5 flex items-center gap-2 pt-2.5" style={{ borderTop: `1px solid ${C.line}` }}>
+          <div className="mt-2.5 flex items-center gap-2 pt-2" style={{ borderTop: `1px solid ${C.line}` }}>
             <button
               type="button"
               onClick={pause}
@@ -702,16 +743,12 @@ export function Onboarding() {
             <span className="ml-auto" />
             {step > 0 && <Button small onClick={() => goTo(step - 1)}>Back</Button>}
             {step < STEPS.length - 1 ? (
-              <Button small primary onClick={() => goTo(step + 1)}>Next</Button>
+              <Button small primary={!taskPending} onClick={() => goTo(step + 1)}>Next</Button>
             ) : (
-              <Button small primary onClick={finish}>Done</Button>
+              <Button small primary={!taskPending} onClick={finish}>Done</Button>
             )}
           </div>
-          {step === 0 && (
-            <div className="mt-2 text-[11px]" style={{ color: C.dim }}>
-              Reopen or resume any time from <strong>Help → Guided example</strong> in the top bar.
-            </div>
-          )}
+          </div>
         </motion.div>
       )}
     </AnimatePresence>

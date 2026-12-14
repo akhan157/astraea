@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { act } from 'react';
 import { Tooltip } from 'radix-ui';
+import { useSizingPreview } from './sizingGesture';
 import { PartInspector } from './Inspector';
 import { adoptProject, effectiveVehicle, useProjectStore } from '../../state/project';
 import { useAnalysisStore } from '../../state/analysis';
@@ -100,7 +101,86 @@ describe('live size slider', () => {
     expect(inputFor('Length').value).toContain('1,500');
   });
 
-  it('keeps the pre-press window when the track is pressed away from the thumb', () => {
+  it('previews a whole drag without publishing intermediate project edits', () => {
+    select('nsl-fins');
+    const slider = screen.getByRole('slider', { name: 'Root chord slider' });
+    const before = useProjectStore.getState();
+    fireEvent.pointerDown(slider);
+    for (const value of ['350', '375', '410']) fireEvent.change(slider, { target: { value } });
+    expect(inputFor('Root chord').value).toContain('410');
+    expect(useProjectStore.getState().project).toBe(before.project);
+    expect(useProjectStore.getState().past).toBe(before.past);
+    fireEvent.pointerUp(slider);
+    expect(useSizingPreview.getState().edit).toBeNull();
+    expect(byId<TrapezoidFinSetComponent>('nsl-fins').rootChord).toBeCloseTo(0.41);
+    expect(useProjectStore.getState().past).toHaveLength(before.past.length + 1);
+    act(() => useProjectStore.getState().undo());
+    expect(useProjectStore.getState().project).toBe(before.project);
+  });
+
+  it('preserves clean history when a drag returns to its start and separates consecutive gestures', () => {
+    select('nsl-fins');
+    const slider = screen.getByRole('slider', { name: 'Root chord slider' });
+    const before = useProjectStore.getState();
+    fireEvent.pointerDown(slider);
+    fireEvent.change(slider, { target: { value: '360' } });
+    fireEvent.change(slider, { target: { value: '320' } });
+    fireEvent.pointerUp(slider);
+    expect(useProjectStore.getState().project).toBe(before.project);
+    expect(useProjectStore.getState().past).toBe(before.past);
+    for (const value of ['330', '340']) {
+      fireEvent.pointerDown(slider);
+      fireEvent.change(slider, { target: { value } });
+      fireEvent.pointerUp(slider);
+    }
+    act(() => useProjectStore.getState().undo());
+    expect(byId<TrapezoidFinSetComponent>('nsl-fins').rootChord).toBeCloseTo(0.33);
+  });
+
+  it('flushes interrupted drags and never replays them onto a replacement project', () => {
+    select('nsl-fins');
+    const slider = screen.getByRole('slider', { name: 'Root chord slider' });
+    fireEvent.pointerDown(slider);
+    fireEvent.change(slider, { target: { value: '350' } });
+    fireEvent.blur(window);
+    expect(byId<TrapezoidFinSetComponent>('nsl-fins').rootChord).toBeCloseTo(0.35);
+    fireEvent.pointerDown(slider);
+    fireEvent.change(slider, { target: { value: '400' } });
+    act(() => useProjectStore.getState().loadPreset('nasaStudent'));
+    fireEvent.pointerUp(slider);
+    expect(byId<TrapezoidFinSetComponent>('nsl-fins').rootChord).toBeCloseTo(0.32);
+    expect(useSizingPreview.getState().edit).toBeNull();
+  });
+
+  it('keeps aft-anchored fins aligned across repeated scrub steps and reports both parts for the outline', () => {
+    select('nsl-bt2');
+    const tubeBefore = byId<BodyTubeComponent>('nsl-bt2').length;
+    const finBefore = byId<TrapezoidFinSetComponent>('nsl-fins').axialOffset;
+    const slider = screen.getByRole('slider', { name: 'Length slider' });
+    fireEvent.pointerDown(slider);
+    // Repeated same-value updates (as happen on sub-step pointer moves or clamping)
+    // must still compute fin offsets against the pre-drag base, not the preview.
+    fireEvent.change(slider, { target: { value: String(Math.round((tubeBefore + 0.05) * 1000)) } });
+    fireEvent.change(slider, { target: { value: String(Math.round((tubeBefore + 0.05) * 1000)) } });
+    expect(useSizingPreview.getState().geometryPartIds).toEqual(['nsl-bt2', 'nsl-fins']);
+    fireEvent.pointerUp(slider);
+    expect(byId<BodyTubeComponent>('nsl-bt2').length).toBeCloseTo(tubeBefore + 0.05, 5);
+    expect(byId<TrapezoidFinSetComponent>('nsl-fins').axialOffset).toBeCloseTo(finBefore + 0.05, 5);
+  });
+
+  it('does not flag geometry outline parts when dragging a non-geometry slider like Weighed mass', () => {
+    select('nsl-nc');
+    fireEvent.click(screen.getByRole('button', { name: 'Enter weighed' }));
+    const slider = screen.getByRole('slider', { name: 'Weighed mass slider' });
+    fireEvent.pointerDown(slider);
+    fireEvent.change(slider, { target: { value: '1.5' } });
+    expect(useSizingPreview.getState().edit).not.toBeNull();
+    expect(useSizingPreview.getState().geometryPartIds).toEqual([]);
+    fireEvent.pointerUp(slider);
+    expect(useSizingPreview.getState().geometryPartIds).toEqual([]);
+  });
+
+  it('keeps the pre-press window when the track is pressed away from the thumb', async () => {
     select('nsl-bt2');
     const slider = screen.getByRole('slider', { name: 'Length slider' }) as HTMLInputElement;
     const beforeMin = slider.getAttribute('min');
@@ -118,6 +198,48 @@ describe('live size slider', () => {
     // (0.85 + 0.05 m) floors the tube. Previously the fins floored it at 1420.
     expect(beforeMin).toBe('900');
     expect(beforeMax).toBe('2900');
+
+    // Releasing must keep the window frozen through the same pointerup/mouseup
+    // turn so Firefox does not re-map the release position onto a shifted range.
+    fireEvent.pointerUp(slider);
+    expect(slider.getAttribute('min')).toBe(beforeMin);
+    expect(slider.getAttribute('max')).toBe(beforeMax);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(slider.getAttribute('min')).not.toBe(beforeMin);
+  });
+
+  it('prevents default selection and ignores mid-scrub focus on the adjacent number input', () => {
+    select('nsl-fins');
+    const slider = screen.getByRole('slider', { name: 'Root chord slider' });
+    fireEvent.change(slider, { target: { value: '321' } });
+    const input = screen.getByRole('textbox', { name: 'Root chord (mm)' }) as HTMLInputElement;
+    const scrub = input.parentElement?.querySelector('[data-scrub]') as HTMLElement;
+    expect(scrub).not.toBeNull();
+
+    const pd = new MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 100 });
+    Object.defineProperty(pd, 'pointerId', { value: 1 });
+    const md = new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: 100 });
+    fireEvent(scrub, pd);
+    fireEvent(scrub, md);
+    expect(pd.defaultPrevented).toBe(true);
+    expect(md.defaultPrevented).toBe(true);
+
+    // Move left by 4 px (-1 mm -> 320), simulate WebKit focusing the adjacent
+    // input as the drag crosses into it, then finish at -32 px (-8 mm -> 313).
+    fireEvent.pointerMove(scrub, { pointerId: 1, clientX: 96 });
+    expect(input.value).toBe('320');
+    fireEvent.focus(input);
+    fireEvent.pointerMove(scrub, { pointerId: 1, clientX: 68 });
+    expect(input.value).toBe('313');
+    fireEvent.pointerUp(scrub, { pointerId: 1 });
+    expect(input.value).toBe('313');
+    expect(byId<TrapezoidFinSetComponent>('nsl-fins').rootChord).toBeCloseTo(0.313, 5);
+
+    // Subsequent normal focus/edit/blur must still commit cleanly.
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '330' } });
+    fireEvent.blur(input);
+    expect(byId<TrapezoidFinSetComponent>('nsl-fins').rootChord).toBeCloseTo(0.33, 5);
   });
 
   it('steps mass sliders in grams, not whole kilograms', () => {
@@ -361,7 +483,7 @@ describe('fin airfoil inputs', () => {
 
 describe('aft-anchored fins', () => {
   const previewPart = (id: string): RocketComponent | undefined =>
-    effectiveVehicle('airframe').components.find((c) => c.id === id);
+    (useSizingPreview.getState().edit?.project.vehicle ?? effectiveVehicle('airframe')).components.find((c) => c.id === id);
   const previewLength = (id: string): number => {
     const part = previewPart(id);
     return part !== undefined && 'length' in part ? part.length : NaN;

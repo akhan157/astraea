@@ -169,6 +169,12 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
     expect(losses.defaulted.join(' ')).toMatch(/deploys at 200 m/);
   });
 
+  it('decodes numeric XML references from OpenRocket 24.12 exactly once', async () => {
+    const xml = sampleOrkXml.replace('Estes Alpha Replica', 'Ø &amp; O&#39;Brien &#x27; &amp;#39;');
+    const vehicle = await parseOrkFile(new TextEncoder().encode(xml));
+    expect(vehicle.name).toBe("Ø & O'Brien ' &#39;");
+  });
+
   it('exports chutes and mass parts inside their body tube with the deploy event Astraea flies, and marks the mount', async () => {
     const zip = new JSZip();
     zip.file('rocket.ork', sampleOrkXml);
@@ -182,7 +188,11 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
     expect(tube).toContain('<parachute>');
     expect(tube).toContain('<deployevent>apogee</deployevent>');
     expect(tube).toContain('<motormount>');
+    expect(tube).toContain('<axialoffset method="top">0.01</axialoffset>');
+    expect(tube).toContain('<crosssection>airfoil</crosssection>');
+    expect(tube.match(/<parachute>[\s\S]*?<\/parachute>/)?.[0]).not.toContain('type="bulk"');
     const back = await parseOrkFile(await exportToOrk(v));
+    expect(back.components.find(c => c.type === 'bodytube')).toMatchObject({ isMotorMount: true });
     expect(aggregateVehicleMass(back).totalMass).toBeCloseTo(aggregateVehicleMass(v).totalMass, 9);
   });
 

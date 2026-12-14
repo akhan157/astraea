@@ -122,7 +122,7 @@ describe('library save', () => {
     const outcome = await saveProjectToLibrary('Rev A', { expect: null });
     expect(outcome.conflict?.id).toBe('other-tab');
     expect(outcome.status.kind).toBe('error');
-    expect(outcome.status.message).toMatch(/another tab or window.*Nothing was overwritten/);
+    expect(outcome.status.message).toMatch(/already exists.*Nothing was overwritten.*Project menu/);
     expect(useProjectStore.getState().file.kind).toBe('dirty-unsaved');
   });
 

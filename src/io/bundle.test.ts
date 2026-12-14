@@ -6,10 +6,10 @@ import { saveExport } from './bundle';
 const ENG = 'Estes C6 18 70 Estes 8.8 6.06 14.2 0.0125 0.0248\n0.00 0.0\n1.86 0.0\n';
 const TRACE = JSON.stringify({ astraeaTrace: 1 });
 
-function installTauri(typedPath: string | null) {
+function installTauri(typedPath: string | null, suggested?: string[]) {
   const written = new Map<string, string | Uint8Array>();
   (window as unknown as { __TAURI__?: unknown }).__TAURI__ = {
-    dialog: { save: async () => typedPath },
+    dialog: { save: async ({ defaultPath }: { defaultPath: string }) => { suggested?.push(defaultPath); return typedPath; } },
     fs: {
       writeTextFile: async (path: string, text: string) => void written.set(path, text),
       writeFile: async (path: string, data: Uint8Array) => void written.set(path, data),
@@ -23,6 +23,13 @@ afterEach(() => {
 });
 
 describe('saveExport', () => {
+  it('distinguishes evidence downloads for different formats of the same project', async () => {
+    const suggested: string[] = [];
+    installTauri(null, suggested);
+    for (const ext of ['step', 'stl', 'astraea.json']) await saveExport('sample.' + ext, 'sample', TRACE);
+    expect(suggested).toEqual(['sample.step.zip', 'sample.stl.zip', 'sample.astraea.json.zip']);
+  });
+
   it.each(['C:\\out\\motor.eng', '/home/me/motor'])('refuses %s without writing to a different path', async path => {
     const written = installTauri(path);
     await expect(saveExport('motor.eng', ENG, TRACE)).rejects.toThrow(/Choose a filename ending in \.zip/);

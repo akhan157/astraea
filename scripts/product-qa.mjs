@@ -86,6 +86,7 @@ try {
     }
     await page.close();
   }
+  await occupiedSlot(browser, server.resolvedUrls.local[0]);
   await immediateReload(browser, server.resolvedUrls.local[0]);
   await crossTabLibrary(browser, server.resolvedUrls.local[0]);
   if (process.env.QA_LARGE === '1') await largeSession(browser, server.resolvedUrls.local[0]);
@@ -139,6 +140,9 @@ async function crossTabLibrary(browser, origin) {
     await expect(second.locator('[data-project-status=error]')).toContainText('another tab');
     await save(second);
     await expect(second.locator('[data-library-conflict]')).toBeVisible();
+    // The confirmation refers to the revision the second tab originally saw.
+    await second.locator('[data-project=library-replace]').click();
+    await expect(second.locator('[data-project-status=error]')).toContainText('Nothing was overwritten');
     const reader = await open();
     await expect(reader.locator('[data-project=library-open]')).toHaveCount(1);
     console.log('Two-tab stale delete and overwrite rejected at identical timestamps');
@@ -183,20 +187,34 @@ async function largeSession(browser, origin) {
   };
   await select();
   const before = await slider.inputValue();
-  await page.evaluate(() => {
+  await slider.evaluate(element => {
+    // Capture the last input synchronously. On a busy runner, autosave can
+    // start before Playwright returns from the last keyboard command.
+    let edit = 0;
+    element.addEventListener('input', () => {
+      edit++;
+      window.qaCommitted = false;
+      window.qaEncoded = undefined;
+    });
     // Observe the transaction settling without parsing the large JSON in the timing window.
     window.qaCommitted = false;
     const post = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (request) {
-      if (request?.snapshot?.project && window.qaEdited) {
-        this.addEventListener('message', ({ data }) => { window.qaEncoded = data; }, { once: true });
+      if (request?.snapshot?.project && edit > 0) {
+        const captured = edit;
+        this.addEventListener('message', ({ data }) => {
+          if (captured === edit) window.qaEncoded = data;
+        }, { once: true });
       }
       return post.apply(this, arguments);
     };
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function (value, key) {
       if (key === 'astraea.working-session.v1' && typeof value === 'string' && value === window.qaEncoded) {
-        this.transaction.addEventListener('complete', () => { window.qaCommitted = true; });
+        const captured = edit;
+        this.transaction.addEventListener('complete', () => {
+          if (captured === edit) window.qaCommitted = true;
+        });
       }
       return put.apply(this, arguments);
     };
@@ -207,7 +225,6 @@ async function largeSession(browser, origin) {
   for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight');
   const edited = await slider.inputValue();
   assert.notEqual(edited, before);
-  await page.evaluate(() => { window.qaEdited = true; });
   await page.waitForFunction(() => window.qaCommitted, undefined, { timeout: 30000 });
   await page.waitForTimeout(100); // allow long-task observer delivery
   console.log('Large project bytes', buffer.length, 'long tasks (ms)', await page.evaluate(() => window.qaLongTasks));
@@ -254,7 +271,9 @@ async function immediateReload(browser, origin) {
     await page.reload();
     await ready();
     assert.equal(await name.inputValue(), expected, 'stale state after ' + target);
-    // Opening establishes the revision base for the next single-slot save.
+    // Continue working from automatic recovery, without explicitly opening
+    // the slot first. A fresh handle must not forget the last saved revision.
+    if (i < 2) continue;
     await page.getByRole('button', { name: 'Project menu' }).click();
     if (target === 'save') await page.locator('[data-project=open]').click();
     else await page.locator('[data-project=library-open]').filter({ hasText: expected }).click();
@@ -262,6 +281,80 @@ async function immediateReload(browser, origin) {
     await expect(name).toHaveValue(expected);
     await page.keyboard.press('Escape');
   }
+  // The command palette has no slot revision to confirm an overwrite with.
+  await page.getByRole('button', { name: /Command palette/ }).click();
+  await page.getByText('Save to browser library', { exact: true }).click();
+  await page.getByRole('button', { name: 'Project menu' }).click();
+  await expect(page.locator('[data-project-status=error]')).toContainText('Nothing was overwritten');
+  await page.locator('[data-project=library-save]').click();
+  await expect(page.locator('[data-library-conflict]')).toBeVisible();
+  await page.getByRole('button', { name: 'Keep it', exact: true }).click();
+  await expect(page.locator('[data-library-conflict]')).toHaveCount(0);
+  const libraryName = page.getByLabel('Library project name');
+  await expect(libraryName).toBeFocused();
+  const remove = page.locator('[data-project=library-delete]').first();
+  await remove.click();
+  const deletion = page.getByRole('group', { name: 'Confirm deletion' });
+  await expect(deletion).toBeVisible();
+  await page.locator('[data-project=library-save]').click();
+  await expect(deletion).toHaveCount(0);
+  await expect(page.locator('[data-library-conflict]')).toBeVisible();
+  await remove.click();
+  await expect(page.locator('[data-library-conflict]')).toHaveCount(0);
+  await expect(deletion.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(remove).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 844, height: 390 });
+  await name.fill('Unsaved follow-up');
+  await name.press('Tab');
+  const project = page.getByRole('button', { name: 'Project menu' });
+  await project.click();
+  const row = page.locator('[data-project=library-open]').first();
+  await row.focus();
+  await page.keyboard.press('Enter');
+  const prompt = page.getByRole('alertdialog');
+  await expect(prompt).toBeInViewport({ ratio: 0.95 });
+  await expect(page.getByRole('button', { name: 'Keep my design' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(row).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(prompt).toBeVisible();
+  await page.keyboard.press('Escape');
+  await project.click();
+  await expect(prompt).toHaveCount(0);
+  await expect(name).toHaveValue('Unsaved follow-up');
   console.log('Five immediate reloads recovered the confirmed browser saves');
   await page.close();
+}
+
+async function occupiedSlot(browser, origin) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.on('pageerror', err => errors.push(['occupied slot', err.message]));
+  await page.addInitScript(() => localStorage.setItem('astraea.workstation.toured', '1'));
+  try {
+    await page.goto(new URL('app/', origin).href);
+    const name = page.getByLabel('Vehicle name', { exact: true });
+    const action = async (hook, message) => {
+      await page.getByRole('button', { name: 'Project menu' }).click();
+      await page.locator('[data-project=' + hook + ']').click();
+      const replace = page.getByRole('button', { name: 'Replace', exact: true });
+      if (await replace.isVisible()) await replace.click();
+      await expect(page.locator('[data-project-status]')).toContainText(message);
+      await page.keyboard.press('Escape');
+    };
+    await name.fill('Original browser copy');
+    await name.press('Tab');
+    await action('save', 'Saved in this browser');
+    await action('open', 'Opened the copy');
+    await page.getByLabel('Import file', { exact: true }).setInputFiles('scripts/fixtures/cosmic-cargo-2986.astraea.json');
+    await expect(name).toHaveValue('Cosmic Cargo (estimated)');
+    await action('save', 'already has a copy');
+    await expect(name).toHaveValue('Cosmic Cargo (estimated)');
+    await action('open', 'Opened the copy');
+    await expect(name).toHaveValue('Original browser copy');
+    console.log('Imported document left the existing browser copy intact');
+  } finally {
+    await page.close();
+  }
 }
