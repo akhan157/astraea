@@ -24,6 +24,7 @@ import { AirbrakesPanel } from './AirbrakesPanel';
 import { MomentArmHistoryPanel } from '../evidence/MomentArmHistoryPanel';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { CANDIDATE_REFUSAL } from '../../application/candidate';
+import { BLIND_VALIDATED_MACH_MAX, DEV_EMPIRICAL_MACH_MAX } from '../evidenceClaims';
 import { CandidateRefusalNotice } from './Candidate';
 import { classifyBreakdownRows, NON_LIFTING_DIVIDER, NON_LIFTING_FOOTNOTE, unknownRowSentence } from './aeroBreakdownText';
 import type { StabilityRow } from '../data/contract';
@@ -93,7 +94,7 @@ export function AeroStage() {
       <InfoPopover title="Transonic & boattail model" side="bottom" align="end">
         <p><strong>RANS-calibrated</strong> (Astraea 1.1, default) uses a Matrix A wall-resolved SU2 C¹ transonic S-curve over M 0.80–1.05 and a juncture-aware Ackeret boattail wave-drag law at M ≥ 1.05.</p>
         <p><strong>Classic</strong> keeps the Rogers/RASAero ramp over M 0.90–1.05 and the original boattail correlation. It carries a known 13–15 % high-apogee bias on transonic designs with large fins near a boattail.</p>
-        <p>Both are identical at M ≤ 0.80. Switching is one undo step.</p>
+        <p>Steep boattails also differ subsonically (separation drag). Switching is one undo step.</p>
       </InfoPopover>
     </span>
   );
@@ -106,7 +107,7 @@ export function AeroStage() {
         sub={stale ? 'Updating coefficients for the current geometry…' : 'Live coefficients across Mach 0–6 from the current design.'}
         info={<>
           <p>Every curve is recomputed from the part tree as you edit; nothing here needs a flight run except CNα along the ascent and the flown-Mach band.</p>
-          <p>Sweep and drag tables extend to Mach 6.0. Flight-validated empirical accuracy is demonstrated up to <strong>M 3.11</strong>; the hatched region beyond it is extrapolated.</p>
+          <p>Sweep and drag tables extend to Mach 6.0. Blind flight validation reaches <strong>M {BLIND_VALIDATED_MACH_MAX.toFixed(2)}</strong> (dev empirical scope <strong>M {DEV_EMPIRICAL_MACH_MAX.toFixed(2)}</strong>); the hatched region beyond M {DEV_EMPIRICAL_MACH_MAX.toFixed(2)} is extrapolated.</p>
           {s.design.aeroModel !== undefined && <p>Built-up aero model {s.design.aeroModel.modelId} {s.design.aeroModel.modelVersion} (hybrid: legacy drag override M 0.80–1.20).</p>}
         </>}
         right={<>
@@ -184,7 +185,7 @@ export function AeroStage() {
               </Card>
             </div>
             <p className="mt-2.5 text-[11px]" style={{ color: C.dim }}>
-              Hatched: beyond the M 3.11 empirical corpus (extrapolated). {maxMach !== undefined && Number.isFinite(maxMach) ? 'Tinted: Mach range flown in the committed run. ' : ''}Pad coefficients on a sea-level standard day.
+              Hatched: beyond the M {DEV_EMPIRICAL_MACH_MAX.toFixed(2)} dev empirical scope (blind flight validation ≤ M {BLIND_VALIDATED_MACH_MAX.toFixed(2)}; extrapolated above). {maxMach !== undefined && Number.isFinite(maxMach) ? 'Tinted: Mach range flown in the committed run. ' : ''}Pad coefficients on a sea-level standard day.
             </p>
           </div>
         }

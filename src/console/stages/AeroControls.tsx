@@ -16,6 +16,7 @@ import { backPressureNozzleActive, effectiveFlightDragSource, nozzleInFlightDoma
 import { useProjectStore } from '../../state/project';
 import { useSessionStore } from '../../state/session';
 import { AeroModelProvenanceButton } from '../evidence/AeroModelProvenance';
+import { BLIND_VALIDATED_MACH_MAX, DEV_EMPIRICAL_MACH_MAX } from '../evidenceClaims';
 import { saveProjectTo } from '../../io/files';
 import {
   aeroSweepCsvFilename,
@@ -182,10 +183,10 @@ export function AeroControls() {
       </FieldRow>
       <FieldRow
         label="Transonic & boattail model"
-        hint="Astraea 1.1 uses SU2 transonic S-curve (M 0.80–1.05) and Ackeret boattail wave drag (M ≥ 1.05). Classic keeps the legacy ramp. Identical ≤ M 0.80."
+        hint="Astraea 1.1 uses SU2 transonic S-curve (M 0.80–1.05), subsonic steep-boattail separation drag, and Ackeret boattail wave drag (M ≥ 1.05). Classic keeps the legacy ramp."
         below={
           <p className="text-[11px]" style={{ color: C.dim }} data-aero-model-caption="true">
-            Identical ≤ M 0.80 · differs M 0.80–1.05 transonic &amp; M ≥ 1.05 boattail
+            Differs on steep boattails subsonically, M 0.80–1.05 transonic &amp; M ≥ 1.05 boattail
           </p>
         }
       >
@@ -262,12 +263,12 @@ export function AeroControls() {
     {!showModelToggles && (
       <div className="mb-3 flex flex-wrap items-center gap-1.5 text-[11.5px]" style={{ color: C.muted }} data-aero-default-model="true">
         <span>
-          Built-up drag at every Mach with Barrowman CP. Tables extend to Mach 6.0; flight-validated accuracy covers up to Mach 3.11.
+          Built-up drag at every Mach with Barrowman CP. Tables extend to Mach 6.0; blind flight validation ≤ M {BLIND_VALIDATED_MACH_MAX.toFixed(2)}, dev empirical scope ≤ M {DEV_EMPIRICAL_MACH_MAX.toFixed(2)}.
         </span>
         <InfoPopover title="Aero model scope" label="Aero model details">
           <p>The table below previews slender-body coefficients used for stability. Unsupported shapes fall back to slender-body drag tables, which the run result reports.</p>
           <p>
-            Collegiate 1.0 scope ends at Mach 2.5.{' '}
+            Dev empirical scope ends at M {DEV_EMPIRICAL_MACH_MAX.toFixed(2)} (blind flight validation ends at M {BLIND_VALIDATED_MACH_MAX.toFixed(2)}).{' '}
             {vehicle.transonicBoattailModel === 'classic_oracle'
               ? 'Classic parity carries a known 13–15% high-apogee bias on transonic Mach 0.9–1.2 designs with large fins near a boattail.'
               : 'Astraea 1.1 RANS-calibrated replaces the legacy transonic/boattail ramp to mitigate transonic boattail bias.'}

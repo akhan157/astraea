@@ -16,6 +16,7 @@ describe('flight evidence line (coverage-10pct criterion 4)', () => {
   it('adds staging, air brakes, tank motor and the regime', () => {
     const e = flightEvidence(run({ axialDrag: 'stage 1: calibrated | stage 2: calibrated', staging: '2 serial stages', airbrakes: 'x', motorMass: 'y' }, 2.1));
     expect(e.checked.join(' ')).toMatch(/Staging.*Air brakes|Air brakes.*Staging/);
+    expect(e.checked.join(' ')).toMatch(/simulated closed-loop apogee tracking.*not flight-tested/i);
     expect(e.checked.join(' ')).toMatch(/Tank motor/);
     expect(e.checked.join(' ')).toMatch(/Supersonic/);
     expect(e.gaps.join(' ')).toContain('17.5 % below OpenRocket');

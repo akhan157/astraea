@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RULESETS, evaluateRuleset, recoverySections, rulesetOf } from './rulesets';
 import { verificationReportHtml, verificationReportMarkdown } from './verificationReport';
+import { boosterLandingAvailability, landingAvailability } from './flightLanding';
 import { parseWorkspace } from './workspace';
 import { DEFAULT_WORKSPACE } from './workspace';
 import { MARGIN_MAX, MARGIN_MIN } from '../console/data/adapter';
@@ -83,11 +84,49 @@ describe('competition rulesets', () => {
     expect(md).toMatch(/Ruleset: \*\*NASA Student Launch\*\*/);
     expect(md).toMatch(/\| Rail exit speed \| 20.0 m\/s \| ≥ 15.8 m\/s \| PASS \|/);
     expect(md).toMatch(/\| Nose \| 2.000 kg \| 25.0 J \(18.4 ft-lbf\) \|/);
+    expect(md).toMatch(/numerically verified \(frictionless 1D kinematics\)/);
     expect(md).toMatch(/not flight-validated/);
+    expect(md).not.toContain('3.11');
+    expect(md).toMatch(/Mach 1\.79/);
+    expect(md).toMatch(/Mach ≤ 2\.50/);
     expect(md).toMatch(/Run input key: `abc`/);
     const html = verificationReportHtml(inputs);
     expect(html).toMatch(/<td class="pass">PASS<\/td>/);
     expect(html).toContain('Test &lt;Vehicle&gt;');
     expect(html).not.toContain('<Vehicle>');
+  });
+
+  it('rejects FAIL validity in landingAvailability and non-terminated boosters in boosterLandingAvailability', () => {
+    expect(landingAvailability({ summary: { landingNominal: true, validity: 'FAIL' }, terminationReason: 'touchdown' })).toEqual({
+      available: false,
+      reason: 'flight run failed validity checks',
+    });
+    expect(boosterLandingAvailability({ terminated: false })).toEqual({
+      available: false,
+      reason: 'booster did not reach ground before time limit',
+    });
+    expect(boosterLandingAvailability({ terminated: true })).toEqual({ available: true });
+  });
+
+  it('stops titling failed/timeout/non-nominal runs Nominal flight and withholds landing speed & non-terminated booster landing', () => {
+    const rs = RULESETS['nasa-sl'];
+    const base = {
+      vehicleName: 'Timeout Rocket', appVersion: '2.0.0', generatedAt: '2026-12-14T00:00:00Z', motor: 'AeroTech K550W', ruleset: rs,
+      checks: [], sections: [], vehicle: { lengthM: 2, diameterM: 0.1, liftoffMassKg: 10, cgM: 1.2, cpM: 1.5, marginCal: 3 },
+      windModel: 'surface',
+      provenance: {
+        inputKey: 'abc', engine: 'wasm', runAt: '2026-12-14T00:00:00Z',
+        staging: { stageCount: 2, boosterTerminated: false, boosterHasRecovery: false },
+      },
+    };
+    const timeoutMd = verificationReportMarkdown({
+      ...base,
+      flight: { apogeeM: 1500, railExitMps: 20, landingSpeedMps: 45, driftM: 300, validity: 'FAIL', terminationReason: 'timeout', landingNominal: false },
+    });
+    expect(timeoutMd).not.toContain('## Nominal flight');
+    expect(timeoutMd).toContain('## Flight run (invalid)');
+    expect(timeoutMd).toMatch(/\| Landing speed \| unavailable \(/);
+    expect(timeoutMd).not.toContain('45.00 m/s');
+    expect(timeoutMd).toMatch(/Jettisoned booster landing: unavailable/);
   });
 });

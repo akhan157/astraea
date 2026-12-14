@@ -713,7 +713,8 @@ function computeMachDependentCp(
  * `reynoldsPerMeter` optionally supplies a published test condition for the
  * turbulent skin-friction term; pressure-drag terms remain geometry-based.
  * Note: extending the curve ceiling to Mach 6.0 does NOT claim flight-validated
- * accuracy above the demonstrated corpus (M <= 3.11).
+ * accuracy above the canonical validation ceilings (blind flights M <= 1.79;
+ * development empirical scope M <= 2.50; see src/evidence/validationScope.ts).
  */
 export function computeAerodynamicCurves(
   vehicle: RocketVehicle,

@@ -11,9 +11,25 @@ export type LandingRecord = {
   terminationReason?: 'touchdown' | 'timeout';
 };
 
+export type LandingAvailabilityInput = LandingRecord & {
+  summary: { landingNominal: boolean; validity?: string };
+};
+
+export type BoosterLandingRecord = {
+  terminated?: boolean;
+} | null | undefined;
+
 /** Availability from the retained result, not a claim of parachute success or flight approval. */
-export function landingAvailability(run: LandingRecord): LandingAvailability {
+export function landingAvailability(run: LandingAvailabilityInput): LandingAvailability {
+  if (run.summary.validity === 'FAIL') return { available: false, reason: 'flight run failed validity checks' };
   if (run.terminationReason === 'timeout') return { available: false, reason: 'run stopped on its time limit' };
   if (run.summary.landingNominal !== true) return { available: false, reason: 'no nominal touchdown' };
+  return { available: true };
+}
+
+/** Availability of jettisoned booster landing metrics (requires ground termination). */
+export function boosterLandingAvailability(booster: BoosterLandingRecord): LandingAvailability {
+  if (!booster) return { available: false, reason: 'no booster trajectory' };
+  if (booster.terminated !== true) return { available: false, reason: 'booster did not reach ground before time limit' };
   return { available: true };
 }

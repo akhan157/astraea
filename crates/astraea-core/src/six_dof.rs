@@ -7449,5 +7449,25 @@ mod wind_profile_tests {
             .is_none(),
             "non-finite initial state must return None"
         );
+
+        // Timed-out booster must report terminated == false with final aloft altitude > 0.
+        let high_chute_opts = SixDofOptions {
+            main_deploy_altitude_agl: Some(30_000.0),
+            ..opts.clone()
+        };
+        let high_chute_physics = flight_physics_inputs(&high_chute_opts).unwrap();
+        let timed_out = propagate_booster_trajectory(
+            5.0,
+            Vec3 { x: 0.0, y: 0.0, z: 25_000.0 },
+            Vec3 { x: 0.0, y: 0.0, z: 0.0 },
+            &make_stage(1.0, 0.6),
+            &upper_stage,
+            &high_chute_opts,
+            &high_chute_physics,
+        )
+        .expect("timed-out booster should return trajectory with terminated == false");
+        assert!(!timed_out.terminated, "booster that exceeds 3600 s must report terminated == false");
+        let last_alt = timed_out.points.last().expect("points non-empty").altitude;
+        assert!(last_alt > 0.0, "timed-out booster must remain aloft (got {last_alt})");
     }
 }

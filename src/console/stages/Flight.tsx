@@ -32,7 +32,8 @@ import { DragCalibrationChip } from '../evidence/CalibrationChip';
 import { BUILT_UP_DRAG_REFUSED, axialDragText, builtUpDragWasRefused, parseStagedAxialDrag } from '../data/builtUpDrag';
 import { displayFlightEvents } from '../data/adapter';
 import { shortcutLabel } from '../../lib/platform';
-import { landingAvailability } from '../../application/flightLanding';
+import { boosterLandingAvailability, landingAvailability } from '../../application/flightLanding';
+import { BLIND_VALIDATED_MACH_MAX, DEV_EMPIRICAL_MACH_MAX } from '../evidenceClaims';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { CandidateModelPanel, CandidateResultPanel, CandidateRefusalNotice } from './Candidate';
 import { Note } from '../evidence/studioKit';
@@ -339,6 +340,7 @@ function StagingNotices({ run }: { run: FlightRun }) {
 function BoosterSummaryCard({ run }: { run: FlightRun }) {
   const b = run.boosterTrajectory;
   if (!b) return null;
+  const avail = boosterLandingAvailability(b);
   return (
     <div
       data-booster-summary="true"
@@ -346,16 +348,19 @@ function BoosterSummaryCard({ run }: { run: FlightRun }) {
       style={{ background: C.sunken, border: `1px solid ${C.line}` }}
     >
       <div className="mb-2 flex items-center justify-between gap-2">
-        <span className="font-medium" style={{ color: C.fg }}>Jettisoned booster landing</span>
-        <span className="text-[10.5px]" style={{ color: C.dim }}>
+        <span className="font-medium" style={{ color: C.fg }}>
+          {avail.available ? 'Jettisoned booster landing' : 'Jettisoned booster trajectory (did not reach ground)'}
+        </span>
+        <span className="text-[10.5px]" style={{ color: avail.available ? C.dim : C.warn }}>
           {b.hasRecovery ? 'Booster parachute recovery' : 'Ballistic / tumble descent'} · separated at T+{b.separationTime.toFixed(2)} s
+          {!avail.available ? ` · ${avail.reason}` : ''}
         </span>
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="Booster apogee"><ValueUnit value={b.apogeeAltitude} kind="dist" /></Stat>
-        <Stat label="Landing distance"><ValueUnit value={b.landingDistance} kind="dist" /></Stat>
-        <Stat label="Impact time (T+)"><span className="font-geist-mono tnum" style={{ color: C.fg }}>{b.impactTime.toFixed(1)} s</span></Stat>
-        <Stat label="Impact speed"><ValueUnit value={b.landingVelocity} kind="speed" /></Stat>
+        <Stat label="Landing distance">{avail.available ? <ValueUnit value={b.landingDistance} kind="dist" /> : `N/A — ${avail.reason}`}</Stat>
+        <Stat label="Impact time (T+)">{avail.available ? <span className="font-geist-mono tnum" style={{ color: C.fg }}>{b.impactTime.toFixed(1)} s</span> : `N/A — ${avail.reason}`}</Stat>
+        <Stat label="Impact speed">{avail.available ? <ValueUnit value={b.landingVelocity} kind="speed" /> : `N/A — ${avail.reason}`}</Stat>
       </div>
     </div>
   );
@@ -814,9 +819,9 @@ export function FlightInspector() {
             )}
             <div className="col-span-2 -mt-2 text-[10.5px] leading-snug" style={{ color: C.muted }}>{expectedErrorLine(run)}</div>
             {calibratedApogeeInterval(run) && <div data-calibrated-interval className="col-span-2 -mt-1 text-[10.5px] leading-snug" style={{ color: C.muted }}>{calibratedApogeeInterval(run)!.text}</div>}
-            {typeof run.summary.maxMach.value === 'number' && run.summary.maxMach.value >= 2.5 && (
+            {typeof run.summary.maxMach.value === 'number' && run.summary.maxMach.value > DEV_EMPIRICAL_MACH_MAX && (
               <div data-speed-scope-note className="col-span-2 -mt-1 text-[10.5px] leading-snug" style={{ color: C.warn }}>
-                Peak Mach ≥ 2.5 is outside the validated collegiate 1.0 range.
+                Peak Mach {run.summary.maxMach.value.toFixed(2)} exceeds the M ≤ {DEV_EMPIRICAL_MACH_MAX.toFixed(2)} dev empirical scope (blind flight validation ≤ M {BLIND_VALIDATED_MACH_MAX.toFixed(2)}).
               </div>
             )}
             {transonic?.isClassic && typeof run.summary.maxMach.value === 'number' && run.summary.maxMach.value >= 0.9 && run.summary.maxMach.value <= 1.2 && (

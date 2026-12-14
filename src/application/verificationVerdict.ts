@@ -15,7 +15,7 @@
  * quantity are combined into one entry carrying the stricter outcome, so the
  * overall count neither double-counts nor drops a failure.
  */
-import type { RuleCheck } from './rulesets';
+import { RAIL_EXIT_MARGIN_RULESETS, type RuleCheck, type RulesetId } from './rulesets';
 
 export type QualifiedCheckStatus = RuleCheck['status'] | 'needs-run';
 export type VerdictStatus = QualifiedCheckStatus | 'invalid' | 'n/a';
@@ -47,16 +47,37 @@ export interface RuleQualificationContext {
   hasRun: boolean;
   /** That run's engine validity (PASS, FAIL, UNKNOWN, NOT_APPLICABLE). */
   validity?: string;
+  /** Selected ruleset ID (used to qualify rail-exit stability rules honestly). */
+  rulesetId?: RulesetId;
 }
 
 export function qualifyRuleChecks(checks: readonly RuleCheck[], ctx: RuleQualificationContext): QualifiedRuleCheck[] {
+  const railExitMarginRule = ctx.rulesetId !== undefined && RAIL_EXIT_MARGIN_RULESETS.has(ctx.rulesetId);
   return checks.map((c) => {
-    if (LIVE_RULE_IDS.has(c.id)) return { ...c, rawStatus: c.status };
+    const isRailExitMargin = c.id === 'marginMinCal' && railExitMarginRule;
+    if (LIVE_RULE_IDS.has(c.id) && !isRailExitMargin) return { ...c, rawStatus: c.status };
     if (!ctx.hasRun && c.status !== 'fail' && c.status !== 'caution') {
-      return { ...c, status: 'needs-run', rawStatus: c.status, qualifier: 'Needs a flight run of the current design.' };
+      return {
+        ...c,
+        status: 'needs-run',
+        rawStatus: c.status,
+        qualifier: isRailExitMargin
+          ? 'Rule applies at rail exit; needs a valid flight run of the current design (checked from loaded liftoff static margin as proxy).'
+          : 'Needs a flight run of the current design.',
+      };
     }
     if (ctx.hasRun && ctx.validity !== undefined && ctx.validity !== 'PASS' && c.status === 'pass') {
-      return { ...c, status: 'unknown', rawStatus: c.status, qualifier: `Run validity is ${ctx.validity}; flight-derived rules are not vouched until the run stays inside the engine envelope.` };
+      return {
+        ...c,
+        status: 'unknown',
+        rawStatus: c.status,
+        qualifier: isRailExitMargin
+          ? `Run validity is ${ctx.validity}; rail-exit stability rule is not vouched until the run stays inside the engine envelope.`
+          : `Run validity is ${ctx.validity}; flight-derived rules are not vouched until the run stays inside the engine envelope.`,
+      };
+    }
+    if (isRailExitMargin && c.status === 'pass') {
+      return { ...c, rawStatus: c.status, qualifier: 'Checked with loaded liftoff static margin as proxy for rail exit.' };
     }
     return { ...c, rawStatus: c.status };
   });
@@ -162,7 +183,10 @@ export interface Verdict {
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** One verdict from the counts. A failure is never hidden behind "out of date" or "needs a run". */
-export function overallVerdict(counts: VerdictCounts, ctx: { hasRun: boolean; outdated: boolean }): Verdict {
+export function overallVerdict(
+  counts: VerdictCounts,
+  ctx: { hasRun: boolean; outdated: boolean; apogeeOutOfBand?: boolean },
+): Verdict {
   if (counts.fail > 0) {
     return {
       kind: 'fail',
@@ -179,7 +203,22 @@ export function overallVerdict(counts: VerdictCounts, ctx: { hasRun: boolean; ou
   if (counts.unknown > 0) return { kind: 'unknown', title: `${plural(counts.unknown, 'check')} not verified`, detail: 'The run left the modeled envelope or lacked an input; inspect the unknown rows before relying on this flight.' };
   if (counts.needsRun > 0) return { kind: 'pending', title: `${plural(counts.needsRun, 'check')} pending`, detail: 'Some checks still need a current result.' };
   if (counts.total === 0) return { kind: 'empty', title: 'No checks evaluated', detail: 'Nothing was judged against a requirement.' };
-  if (counts.caution > 0) return { kind: 'caution', title: `Passing with ${plural(counts.caution, 'caution')}`, detail: 'No failures. Cautions are worth a look before PDR/FRR.' };
+  if (counts.caution > 0) {
+    return {
+      kind: 'caution',
+      title: `Passing with ${plural(counts.caution, 'caution')}`,
+      detail: ctx.apogeeOutOfBand
+        ? 'No failures. Cautions are worth a look before PDR/FRR, and predicted apogee is outside the competition target band.'
+        : 'No failures. Cautions are worth a look before PDR/FRR.',
+    };
+  }
+  if (ctx.apogeeOutOfBand) {
+    return {
+      kind: 'caution',
+      title: 'Safety checks pass · apogee outside target band',
+      detail: 'No failures, but predicted apogee is outside the competition target band.',
+    };
+  }
   return { kind: 'pass', title: 'All checks pass', detail: 'Against the selected ruleset and the generic safety screens.' };
 }
 

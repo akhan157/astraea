@@ -228,6 +228,7 @@ const TRIPOLI_LANDING_LIMIT = `The Tripoli Level 1 certification limit is 35 ft/
 const LANDING_ENERGY_NOTE = 'The lumped whole-vehicle landing energy shown elsewhere has no standard threshold and is not a pass/fail gate.';
 
 const DRIFT_REASON = 'Power-law surface wind shear only: no sounding profile, so winds aloft are not represented. Monte Carlo samples the spread.';
+const LAYERED_DRIFT_REASON = 'Integrated through the active layered wind profile (altitude-varying winds aloft). Monte Carlo samples the spread.';
 
 /** Flight outcome as the engine reported it: a non-enveloped or non-valid run cannot carry a modeled level. */
 function flightLevel(summary: { enveloped: boolean; validity: Validity }): { confidence: Confidence; reason: string } | null {
@@ -470,7 +471,10 @@ export async function runFlight(
     ? await simulateStagedFlightRecorded(flightStagesOf(flown, motor), sixDofOptions(options), signal)
     : await simulateFlightRecorded(flown, motor, sixDofOptions(options), reportMomentArmHistory, aeroModel, signal);
   const durationMs = performance.now() - t0;
-  return toFlightRun(res, flown, motorProvenance, inputKey, rev, durationMs, shearOverridePa, calibration, options, engineIdentity, aeroModel);
+  const isClusterMotor = /_cluster_\d+c?$/i.test(motor.id) || /^\d+×\s/.test(motor.designation);
+  const run = toFlightRun(res, flown, motorProvenance, inputKey, rev, durationMs, shearOverridePa, calibration, options, engineIdentity, aeroModel);
+  if (isClusterMotor) run.manifest.motorCluster = `Motor cluster: ${motor.designation} (${motor.id})`;
+  return run;
 }
 
 export function toFlightRun(
@@ -530,6 +534,9 @@ export function toFlightRun(
   };
   const series: Series = { t: telemetry.map((p) => p.time), channels, attitude: telemetry.map((p) => p.q), position: telemetry.map((p) => p.position) };
 
+  const manifestWind = (res.runManifest as unknown as Record<string, unknown> | undefined)?.wind;
+  const hasLayeredWind = (options?.windTable !== undefined && options.windTable.length > 0)
+    || (typeof manifestWind === 'string' && /profile|table|layer|sounding/i.test(manifestWind));
   const summary: RunSummary = {
     validity: res.validity as Validity,
     enveloped: res.enveloped,
@@ -544,7 +551,7 @@ export function toFlightRun(
     burnoutAltitude: r(res.burnoutAltitude, 'm', aero2),
     landingSpeed: r(res.landingVelocity, 'm/s', summaryLevel ?? RECOVERY),
     landingEnergy: r(res.landingKineticEnergy, 'J', summaryLevel ?? LANDING_ENERGY),
-    drift: r(res.landingDistance, 'm', summaryLevel ?? { confidence: 'extrapolated', reason: DRIFT_REASON }),
+    drift: r(res.landingDistance, 'm', summaryLevel ?? { confidence: hasLayeredWind ? 'modeled' : 'extrapolated', reason: hasLayeredWind ? LAYERED_DRIFT_REASON : DRIFT_REASON }),
     flightTime: r(res.flightDuration, 's', INERTIAL),
     weathercockAngleDeg: r(res.weathercockAngleDeg, 'deg', aero2),
     landingNominal: res.touchdownNominal,
@@ -649,13 +656,16 @@ function flightGates(
   const railScope = ' Generic screen at modeled release; first rotational freedom and competition compliance are not assessed.';
 
   const finSetCount = vehicle.components.filter(isFinSet).length;
+  const hasFreeformFins = vehicle.components.some((c) => c.type === 'freeformfinset');
   const flutterGate: Gate = flutter
     ? (() => {
         const m = flutter.worst.margin.value;
         const raw = !Number.isFinite(m) ? 'unknown' : m >= FLUTTER_GATE ? 'pass' : 'fail';
         const status = qualifyByValidity(raw, validity);
         const worstPrefix = finSetCount > 1 ? `Worst (${flutter.finSetName})` : 'Worst';
-        const judged = `${worstPrefix} at t = ${flutter.worst.t.toFixed(1)} s: flutter speed ${flutter.worst.flutterSpeed.toFixed(0)} m/s vs airspeed ${flutter.worst.airspeed.toFixed(0)} m/s.`;
+        const judged = !Number.isFinite(m)
+          ? (flutter.worst.margin.reason ?? 'Fin flutter could not be evaluated.')
+          : `${worstPrefix} at t = ${flutter.worst.t.toFixed(1)} s: flutter speed ${flutter.worst.flutterSpeed.toFixed(0)} m/s vs airspeed ${flutter.worst.airspeed.toFixed(0)} m/s.`;
         return {
           id: 'flutter', label: 'Fin flutter margin', stage: 'aero', status, value: flutter.worst.margin,
           threshold: `\u2265 ${FLUTTER_GATE}\u00d7`,
@@ -667,12 +677,19 @@ function flightGates(
               : {}),
         } satisfies Gate;
       })()
-    : {
-        id: 'flutter', label: 'Fin flutter margin', stage: 'aero', status: 'n/a',
-        value: unknown(NaN, '\u00d7', 'No fin set on this vehicle.'),
-        threshold: `\u2265 ${FLUTTER_GATE}\u00d7`,
-        reason: 'No fin set on this vehicle.',
-      };
+    : hasFreeformFins
+      ? {
+          id: 'flutter', label: 'Fin flutter margin', stage: 'aero', status: 'unknown',
+          value: unknown(NaN, '\u00d7', 'Freeform fins: NACA TN-4197 flutter not evaluated'),
+          threshold: `\u2265 ${FLUTTER_GATE}\u00d7`,
+          reason: 'Freeform fins: NACA TN-4197 flutter not evaluated',
+        }
+      : {
+          id: 'flutter', label: 'Fin flutter margin', stage: 'aero', status: 'n/a',
+          value: unknown(NaN, '\u00d7', 'No fin set on this vehicle.'),
+          threshold: `\u2265 ${FLUTTER_GATE}\u00d7`,
+          reason: 'No fin set on this vehicle.',
+        };
 
   const envelopeStatus: Gate['status'] = validity === 'FAIL' ? 'invalid' : res.enveloped ? 'pass' : 'unknown';
   const hasChute = vehicle.components.some((c) => c.type === 'parachute');
@@ -754,12 +771,21 @@ function flutterHistoryForFin(
     fin.type === 'trapezoidfinset' ? computeTrapezoidFinFlutter(fin, shearOverridePa, a, p) : computeEllipticalFinFlutter(fin, shearOverridePa, a, p);
   const sea = at(340.3, 101325);
   const sc = shearConfidence(shearOverridePa !== undefined, fin.materialId, aero);
+  // NACA TN-4197 flutter speed and margin are analytical calculations, never
+  // measured flight-test quantities, even when the user supplies a measured G.
+  const calcConfidence: Confidence = sc.confidence === 'measured' ? 'modeled' : sc.confidence;
+  const calcReason = sc.confidence === 'measured'
+    ? `NACA TN-4197 modeled estimate using user-entered shear modulus G. ${sc.reason}`
+    : sc.reason;
+  const hasKnownShear = Number.isFinite(sea.shearModulus) && Number.isFinite(sea.flutterVelocity);
   const sampled: FlutterPoint[] = [];
-  for (const p of points) {
-    if (!(p.speed >= 5)) continue;
-    const atm = getAtmosphereAt(siteAltitudeM + (p.altitude ?? 0));
-    const vf = at(atm.speedOfSound, atm.pressure).flutterVelocity;
-    sampled.push({ t: p.t, airspeed: p.speed, flutterSpeed: vf, margin: vf / p.speed });
+  if (hasKnownShear) {
+    for (const p of points) {
+      if (!(p.speed >= 5)) continue;
+      const atm = getAtmosphereAt(siteAltitudeM + (p.altitude ?? 0));
+      const vf = at(atm.speedOfSound, atm.pressure).flutterVelocity;
+      sampled.push({ t: p.t, airspeed: p.speed, flutterSpeed: vf, margin: vf / p.speed });
+    }
   }
   const worst = sampled.reduce<FlutterPoint | null>((w, p) => (w === null || p.margin < w.margin ? p : w), null);
   const fallback: FlutterPoint = { t: 0, airspeed: 0, flutterSpeed: sea.flutterVelocity, margin: NaN };
@@ -773,11 +799,15 @@ function flutterHistoryForFin(
       airspeed: w.airspeed,
       flutterSpeed: w.flutterSpeed,
       margin: Number.isFinite(w.margin)
-        ? r(w.margin, '\u00d7', { confidence: sc.confidence, reason: `Depends on the shear modulus. ${sc.reason}` })
-        : unknown(NaN, '\u00d7', 'No native sample fast enough to evaluate flutter.'),
+        ? r(w.margin, '\u00d7', { confidence: calcConfidence, reason: `Depends on the shear modulus. ${calcReason}` })
+        : unknown(NaN, '\u00d7', hasKnownShear ? 'No native sample fast enough to evaluate flutter.' : sc.reason),
     },
-    seaLevelFlutterSpeed: r(sea.flutterVelocity, 'm/s', sc),
-    shearModulus: r(sea.shearModulus, 'Pa', sc),
+    seaLevelFlutterSpeed: hasKnownShear
+      ? r(sea.flutterVelocity, 'm/s', { confidence: calcConfidence, reason: calcReason })
+      : unknown(NaN, 'm/s', sc.reason),
+    shearModulus: hasKnownShear
+      ? r(sea.shearModulus, 'Pa', sc)
+      : unknown(NaN, 'Pa', sc.reason),
     disclaimer: sea.disclaimer,
     provenance: 'NACA TN-4197 evaluated at the native display samples and each sample’s ISA altitude. The sampled minimum is not a continuous-time bound.',
   };
@@ -790,7 +820,8 @@ function isWorseFlutter(a: FlutterHistory, b: FlutterHistory): boolean {
   const fa = Number.isFinite(ma);
   const fb = Number.isFinite(mb);
   if (fa && fb) return ma < mb;
-  if (fa !== fb) return fa;
+  if (!fa && fb) return mb >= FLUTTER_GATE;
+  if (fa && !fb) return ma < FLUTTER_GATE;
   return a.seaLevelFlutterSpeed.value < b.seaLevelFlutterSpeed.value;
 }
 
@@ -826,7 +857,7 @@ export function shearConfidence(custom: boolean, materialId: string, aero: { con
   if (MATERIAL_SHEAR_MODULI[materialId] === undefined) {
     return {
       confidence: 'unknown',
-      reason: `No shear-modulus entry for material '${materialId}'; the engine substitutes a generic timber value, which is not this material.`,
+      reason: `No shear-modulus entry for material '${materialId}'; enter a tested shear modulus G to evaluate fin flutter.`,
     };
   }
   return {

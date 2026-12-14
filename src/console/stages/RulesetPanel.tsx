@@ -24,11 +24,13 @@ import { apogeeBand, landingSpeedBand, padContainment } from '../../application/
 import { calibratedApogeeInterval, expectedErrorLine } from '../data/expectedError';
 import { downloadText, projectFileName } from '../../io/files';
 import { flightWindSource, flightWindTable } from '../../application/flightWind';
+import { boosterLandingAvailability, landingAvailability } from '../../application/flightLanding';
 import { ENGINEERING_SIGMA_KEYS } from '../../application/workspace';
+import { BLIND_VALIDATED_MACH_MAX, DEV_EMPIRICAL_MACH_MAX } from '../evidenceClaims';
 import type { Dispersion } from '../data/contract';
 import type { RocketVehicle } from '../../core/types';
 
-export const EMPIRICAL_MACH_LIMIT = 3.11;
+export const EMPIRICAL_MACH_LIMIT = DEV_EMPIRICAL_MACH_MAX;
 
 export function transonicModelLabel(vehicle: Pick<RocketVehicle, 'transonicBoattailModel'>): string {
   return vehicle.transonicBoattailModel === 'classic_oracle' ? 'Classic parity' : 'Astraea 1.1 RANS-calibrated';
@@ -109,6 +111,7 @@ export const STATUS_COLOR: Record<QualifiedRuleCheck['status'], string> = { pass
 export interface StageSectionGroup {
   stageLabel: string;
   landingSpeedMps: number | undefined;
+  landingUnavailableReason?: string;
   sections: ReportSection[];
 }
 
@@ -170,7 +173,10 @@ export function useVerificationData() {
       ?? inStage.find((c) => c.type === 'internal' && c.part === 'innertube' && c.isMotorMount);
     return mountComp?.id;
   };
-  const landing = run?.summary.landingSpeed.value;
+  const landingAvail = run ? landingAvailability(run) : null;
+  const boosterAvail = run ? boosterLandingAvailability(run.boosterTrajectory) : null;
+  const landing = landingAvail?.available ? run?.summary.landingSpeed.value : undefined;
+  const boosterLanding = boosterAvail?.available ? run?.boosterTrajectory?.landingVelocity : undefined;
   const stages = s.design.vehicle.staging?.stages;
   const isStaged = stages !== undefined && stages.length > 1;
   const stageSectionGroups: StageSectionGroup[] = [];
@@ -185,29 +191,44 @@ export function useVerificationData() {
       const idSet = new Set(st.componentIds);
       const stageParts = parts.filter((p) => idSet.has(p.id));
       const stageMotorDry = isBottom ? (motor?.dryMass ?? 0) : (st.motor?.dryMass ?? 0);
-      const stageLanding = isTop ? landing : isBottom ? run?.boosterTrajectory?.landingVelocity : undefined;
+      const stageLanding = isTop ? landing : isBottom ? boosterLanding : undefined;
+      const landingUnavailableReason = !run
+        ? undefined
+        : isTop
+          ? (landingAvail && !landingAvail.available ? landingAvail.reason : undefined)
+          : isBottom
+            ? (boosterAvail && !boosterAvail.available ? boosterAvail.reason : undefined)
+            : 'intermediate stage landing speed not modeled';
       const stageSecs: ReportSection[] = recoverySections(stageParts, joins, stageMotorDry, findMountIn(idSet), stageLanding)
         .map((sec: RecoverySection) => ({ ...sec, stageLabel }));
       if (stageSecs.length > 0) {
-        stageSectionGroups.push({ stageLabel, landingSpeedMps: stageLanding, sections: stageSecs });
+        stageSectionGroups.push({ stageLabel, landingSpeedMps: stageLanding, landingUnavailableReason, sections: stageSecs });
         sections.push(...stageSecs);
       }
     });
   } else {
     const mountId = findMountIn();
     sections = recoverySections(parts, joins, motor?.dryMass ?? 0, mountId, landing);
-    if (sections.length > 0) stageSectionGroups.push({ stageLabel: '', landingSpeedMps: landing, sections });
+    if (sections.length > 0) {
+      stageSectionGroups.push({
+        stageLabel: '',
+        landingSpeedMps: landing,
+        landingUnavailableReason: run && landingAvail && !landingAvail.available ? landingAvail.reason : undefined,
+        sections,
+      });
+    }
   }
   const finiteEnergies = sections.map((x) => x.energyJ).filter((v): v is number => v !== null && Number.isFinite(v));
-  const maxSectionEnergy = finiteEnergies.length > 0 && (!isStaged ? finiteEnergies.length === sections.length : true)
+  const maxSectionEnergy = finiteEnergies.length > 0 && finiteEnergies.length === sections.length
     ? Math.max(...finiteEnergies)
     : undefined;
   const summary = run?.summary;
-  const descent = summary ? summary.flightTime.value - summary.apogeeTime.value : undefined;
+  const drift = landingAvail?.available ? summary?.drift.value : undefined;
+  const descent = landingAvail?.available && summary ? summary.flightTime.value - summary.apogeeTime.value : undefined;
   const checks = evaluateRuleset(ruleset, {
     railExitMps: summary?.railExitSpeed.value,
     marginAtRailExitCal: liftoff?.margin.value,
-    driftM: summary?.drift.value,
+    driftM: drift,
     descentTimeS: descent,
     landingSpeedMps: landing,
     maxSectionEnergyJ: maxSectionEnergy,
@@ -216,11 +237,12 @@ export function useVerificationData() {
   const ensembleInputs = ensembleStale || ensemble?.runInputs?.version === 3 ? undefined : ensemble?.runInputs?.ensemble;
   const dispersion = ensembleStale ? undefined : (ensemble?.payload as { dispersion?: Dispersion } | undefined)?.dispersion;
   // Qualify once; every surface (scorecard, pill, status bar, Build, report) uses these.
-  const qualifiedChecks = qualifyRuleChecks(checks, { hasRun: run !== undefined, validity: run?.summary.validity });
+  const qualifiedChecks = qualifyRuleChecks(checks, { hasRun: run !== undefined, validity: run?.summary.validity, rulesetId: ruleset.id });
   const qualifiedGates = qualifyGates(gates, { outdated: runStale });
   const entries = combineChecks(qualifiedGates.map((q) => ({ id: q.gate.id, label: q.gate.label, status: q.status })), qualifiedChecks);
   const counts = countVerdict(entries);
-  const verdict = overallVerdict(counts, { hasRun: run !== undefined, outdated: runStale });
+  const apogeeOutOfBand = qualifiedChecks.some((c) => c.id === 'apogee' && c.status === 'info');
+  const verdict = overallVerdict(counts, { hasRun: run !== undefined, outdated: runStale, apogeeOutOfBand });
   return { s, workspace, snapshots, liftoff, stab, run, motor, ruleset, joins, sections, stageSectionGroups, isStaged, checks, qualifiedChecks, gates, qualifiedGates, entries, counts, verdict, dispersion, ensembleInputs, runStale, runPending, ensembleStale };
 }
 
@@ -254,7 +276,9 @@ export function buildReportInputs(d: ReturnType<typeof useVerificationData>): Re
     }
   }
   const maxMach = run?.summary.maxMach.value;
-  const aboveEmpiricalMach = maxMach !== undefined && Number.isFinite(maxMach) && maxMach > EMPIRICAL_MACH_LIMIT;
+  const aboveEmpiricalMach = maxMach !== undefined && Number.isFinite(maxMach) && maxMach > DEV_EMPIRICAL_MACH_MAX;
+  const landingAvail = run ? landingAvailability(run) : null;
+  const boosterAvail = run?.boosterTrajectory ? boosterLandingAvailability(run.boosterTrajectory) : null;
   const stages = s.design.vehicle.staging?.stages;
   return {
     vehicleName: s.design.vehicle.name,
@@ -279,8 +303,13 @@ export function buildReportInputs(d: ReturnType<typeof useVerificationData>): Re
     },
     ...(run ? { flight: {
       apogeeM: run.summary.apogee.value, apogeeTimeS: run.summary.apogeeTime.value, maxSpeedMps: run.summary.maxSpeed.value,
-      maxMach: run.summary.maxMach.value, railExitMps: run.summary.railExitSpeed.value, landingSpeedMps: run.summary.landingSpeed.value,
-      driftM: run.summary.drift.value, flightTimeS: run.summary.flightTime.value, validity: run.summary.validity,
+      maxMach: run.summary.maxMach.value, railExitMps: run.summary.railExitSpeed.value,
+      landingSpeedMps: landingAvail?.available ? run.summary.landingSpeed.value : undefined,
+      driftM: landingAvail?.available ? run.summary.drift.value : undefined,
+      flightTimeS: run.summary.flightTime.value, validity: run.summary.validity,
+      landingNominal: run.summary.landingNominal,
+      terminationReason: run.terminationReason,
+      ...(landingAvail && !landingAvail.available ? { landingUnavailableReason: landingAvail.reason } : {}),
     } } : {}),
     ...(dispersion?.runs ? { dispersion: {
       runs: dispersion.runs.length,
@@ -300,7 +329,7 @@ export function buildReportInputs(d: ReturnType<typeof useVerificationData>): Re
       runAt: run ? new Date(run.at).toISOString() : undefined,
       transonicModel: transonicModelLabel(s.design.vehicle),
       atmosphere: 'US76 atmosphere (0–86 km)',
-      empiricalScope: `M ≤ ${EMPIRICAL_MACH_LIMIT}`,
+      empiricalScope: `blind M ≤ ${BLIND_VALIDATED_MACH_MAX.toFixed(2)} · dev M ≤ ${DEV_EMPIRICAL_MACH_MAX.toFixed(2)}`,
       aboveEmpiricalMach,
       maxMach,
       ...(isStaged && stages ? {
@@ -309,8 +338,10 @@ export function buildReportInputs(d: ReturnType<typeof useVerificationData>): Re
           ignitionLockedOut: run?.ignitionLockedOut,
           ignitionTiltDeg: run?.ignitionTiltDeg,
           lockoutReason: run?.lockoutReason,
-          boosterLandingSpeedMps: run?.boosterTrajectory?.landingVelocity,
-          boosterDriftM: run?.boosterTrajectory?.landingDistance,
+          boosterTerminated: run?.boosterTrajectory?.terminated,
+          ...(boosterAvail && !boosterAvail.available ? { boosterLandingUnavailableReason: boosterAvail.reason } : {}),
+          boosterLandingSpeedMps: boosterAvail?.available ? run?.boosterTrajectory?.landingVelocity : undefined,
+          boosterDriftM: boosterAvail?.available ? run?.boosterTrajectory?.landingDistance : undefined,
           boosterHasRecovery: run?.boosterTrajectory?.hasRecovery,
         },
       } : {}),
@@ -405,7 +436,7 @@ export function RulesetPanel({ details = false }: { details?: boolean } = {}) {
                         {group.stageLabel}
                         {speedShown !== null
                           ? <span className="ml-2 font-geist-mono font-normal" style={{ color: C.dim }}>landing {speedShown.text} {speedShown.unit}</span>
-                          : <span className="ml-2 font-normal" style={{ color: C.dim }}>needs a run for landing speed</span>}
+                          : <span className="ml-2 font-normal" style={{ color: C.dim }}>{group.landingUnavailableReason ? `landing unavailable (${group.landingUnavailableReason})` : 'needs a run for landing speed'}</span>}
                       </td>
                     </tr>
                   )}

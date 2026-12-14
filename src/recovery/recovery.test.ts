@@ -17,9 +17,10 @@ import {
 } from './packing';
 import type { RocketVehicle } from '../core/types';
 import {
+  BP_4F_COMBUSTION_TEMP_K,
+  BP_4F_GAS_CONSTANT,
   bpMass,
   CHARGE_MASS_MARGIN,
-  GAS_SPECIFIC_CONSTANT_AIR,
   PIN_2_56,
   PIN_4_40,
   SHEAR_SAFETY_FACTOR,
@@ -123,30 +124,40 @@ describe('charges: shear pin presets', () => {
 });
 
 describe('charges: black-powder charge mass', () => {
-  it('bpMass = ideal gas with air R_specific, +20% margin, in grams', () => {
+  it('bpMass uses 4F black-powder empirical constants with +20% margin, in grams', () => {
     const p = 50000; // Pa
     const v = 0.01; // m^3
-    const t = 2000; // K
-    // Documented model: m = P*V / (R_specific * T), air R = 287 J/(kg*K), +20% margin.
-    expect(GAS_SPECIFIC_CONSTANT_AIR).toBe(287);
+    const t = BP_4F_COMBUSTION_TEMP_K; // 1837 K
+    // Documented model: m = P*V / (R_eff * T), 4F BP R = 119.2 J/(kg*K), T = 1837 K, +20% margin.
+    expect(BP_4F_GAS_CONSTANT).toBe(119.2);
+    expect(BP_4F_COMBUSTION_TEMP_K).toBe(1837);
     expect(CHARGE_MASS_MARGIN).toBeCloseTo(1.2, 9);
-    const massKg = (p * v) / (GAS_SPECIFIC_CONSTANT_AIR * t);
+    const massKg = (p * v) / (BP_4F_GAS_CONSTANT * t);
     const expected = massKg * 1000 * CHARGE_MASS_MARGIN;
     expect(bpMass(p, v, t)).toBeCloseTo(expected, 12);
-    // Audited literal for P = 50 kPa, V = 10 L, T = 2000 K.
-    expect(bpMass(p, v, t)).toBeCloseTo(1.0452961672473866, 7);
+    // Audited literal for P = 50 kPa, V = 10 L, T = 1837 K.
+    expect(bpMass(p, v, t)).toBeCloseTo(2.74009637832328, 7);
+  });
+
+  it('4" x 12" bay with 4x 4-40 shear pins outputs ~1.47 g (+20% margin)', () => {
+    const diameterM = 4 * 0.0254;
+    const lengthM = 12 * 0.0254;
+    const pressurePa = targetPressure(4, PIN_4_40.shearForceN, diameterM);
+    const volM3 = bayVolume(lengthM, diameterM);
+    const massG = bpMass(pressurePa, volM3);
+    expect(massG).toBeCloseTo(1.47, 2);
   });
 
   it('bpMass scales linearly with volume and pressure and stays positive/finite', () => {
-    const base = bpMass(50000, 0.01, 2000);
-    expect(bpMass(50000, 0.02, 2000)).toBeCloseTo(2 * base, 9);
-    expect(bpMass(100000, 0.01, 2000)).toBeCloseTo(2 * base, 9);
+    const base = bpMass(50000, 0.01, BP_4F_COMBUSTION_TEMP_K);
+    expect(bpMass(50000, 0.02, BP_4F_COMBUSTION_TEMP_K)).toBeCloseTo(2 * base, 9);
+    expect(bpMass(100000, 0.01, BP_4F_COMBUSTION_TEMP_K)).toBeCloseTo(2 * base, 9);
     expect(Number.isFinite(base)).toBe(true);
     expect(base).toBeGreaterThan(0);
   });
 
-  it('bpMass defaults combustion temperature to 2000 K', () => {
-    expect(bpMass(50000, 0.01)).toBeCloseTo(bpMass(50000, 0.01, 2000), 12);
+  it('bpMass defaults combustion temperature to 1837 K', () => {
+    expect(bpMass(50000, 0.01)).toBeCloseTo(bpMass(50000, 0.01, BP_4F_COMBUSTION_TEMP_K), 12);
   });
 });
 

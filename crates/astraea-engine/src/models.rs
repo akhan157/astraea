@@ -1427,12 +1427,17 @@ pub struct BoosterTrajectoryDto {
 }
 
 fn to_booster_trajectory_dto(b: &astraea_core::six_dof::BoosterTrajectory) -> BoosterTrajectoryDto {
+    let final_z = if b.terminated {
+        0.0
+    } else {
+        b.points.last().map(|p| p.altitude).unwrap_or(0.0)
+    };
     BoosterTrajectoryDto {
         separation_time: b.separation_time,
         separation_altitude: b.separation_altitude,
         apogee_altitude: b.apogee_altitude,
         apogee_time: b.apogee_time,
-        landing_position: Vec3Dto { x: b.landing_position.x, y: b.landing_position.y, z: 0.0 },
+        landing_position: Vec3Dto { x: b.landing_position.x, y: b.landing_position.y, z: final_z },
         landing_distance: b.landing_distance,
         landing_velocity: b.landing_velocity,
         impact_time: b.impact_time,

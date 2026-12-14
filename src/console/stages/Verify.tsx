@@ -21,9 +21,11 @@ import { StageHeader, Card } from './common';
 import { EvidenceStudio } from '../evidence/EvidenceStudio';
 import { shortcutLabel } from '../../lib/platform';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
+import { boosterLandingAvailability } from '../../application/flightLanding';
+import { BLIND_VALIDATED_MACH_MAX, DEV_EMPIRICAL_MACH_MAX } from '../evidenceClaims';
 import { Note } from '../evidence/studioKit';
 import { useGates } from '../gates';
-import { EMPIRICAL_MACH_LIMIT, RulesetPanel, RulesetSummaryPill, buildReportInputs, formatCheckThreshold, formatCheckValue, transonicModelLabel, useVerificationData } from './RulesetPanel';
+import { RulesetPanel, RulesetSummaryPill, buildReportInputs, formatCheckThreshold, formatCheckValue, transonicModelLabel, useVerificationData } from './RulesetPanel';
 
 export { useGates } from '../gates';
 
@@ -183,8 +185,9 @@ export function VerifyStage() {
   const hasRun = s.committed?.run !== undefined;
   const activeRun = verification.run;
   const maxMach = activeRun?.summary.maxMach.value;
-  const aboveMachScope = maxMach !== undefined && Number.isFinite(maxMach) && maxMach > EMPIRICAL_MACH_LIMIT;
+  const aboveMachScope = maxMach !== undefined && Number.isFinite(maxMach) && maxMach > DEV_EMPIRICAL_MACH_MAX;
   const booster = activeRun?.boosterTrajectory;
+  const boosterAvail = booster ? boosterLandingAvailability(booster) : null;
   const { ruleset, qualifiedChecks, qualifiedGates, entries, workspace, counts, verdict: overall } = verification;
   const go = (stage: StageRef) => s.set({ stage });
   const presetKey = presetKeyOf(s.design.vehicle);
@@ -341,8 +344,8 @@ export function VerifyStage() {
                 <span className="pt-2">US76 atmosphere (0–86 km)</span>
                 <span className="pt-2" aria-hidden="true">·</span>
                 {aboveMachScope
-                  ? <span data-empirical-mach-caution className="pt-2 font-geist-mono" style={{ color: C.warn }}>Caution: peak M {maxMach.toFixed(2)} &gt; M {EMPIRICAL_MACH_LIMIT} empirical scope</span>
-                  : <span className="pt-2">Empirical scope <span className="font-geist-mono" style={{ color: C.muted }}>M ≤ {EMPIRICAL_MACH_LIMIT}</span></span>}
+                  ? <span data-empirical-mach-caution className="pt-2 font-geist-mono" style={{ color: C.warn }}>Caution: peak M {maxMach.toFixed(2)} &gt; M {DEV_EMPIRICAL_MACH_MAX.toFixed(2)} dev empirical scope (blind ≤ M {BLIND_VALIDATED_MACH_MAX.toFixed(2)})</span>
+                  : <span className="pt-2">Scope <span className="font-geist-mono" style={{ color: C.muted }}>blind M ≤ {BLIND_VALIDATED_MACH_MAX.toFixed(2)} · dev M ≤ {DEV_EMPIRICAL_MACH_MAX.toFixed(2)}</span></span>}
                 {verification.isStaged && <>
                   <span className="pt-2" aria-hidden="true">·</span>
                   <span className="pt-2" data-staging-lockout style={{ color: activeRun?.ignitionLockedOut ? C.warn : C.dim }}>
@@ -352,7 +355,13 @@ export function VerifyStage() {
                   </span>
                   {booster && <>
                     <span className="pt-2" aria-hidden="true">·</span>
-                    <span className="pt-2" data-booster-landing>Booster lands <strong className="font-geist-mono font-medium" style={{ color: C.muted }}>{show(booster.landingVelocity, 'speed', units, 1).text} {show(booster.landingVelocity, 'speed', units, 1).unit}</strong>, drift <strong className="font-geist-mono font-medium" style={{ color: C.muted }}>{show(booster.landingDistance, 'dist', units, 0).text} {show(booster.landingDistance, 'dist', units, 0).unit}</strong>{!booster.hasRecovery && <span style={{ color: C.warn }}> (ballistic)</span>}</span>
+                    <span className="pt-2" data-booster-landing>
+                      {boosterAvail?.available ? (
+                        <>Booster lands <strong className="font-geist-mono font-medium" style={{ color: C.muted }}>{show(booster.landingVelocity, 'speed', units, 1).text} {show(booster.landingVelocity, 'speed', units, 1).unit}</strong>, drift <strong className="font-geist-mono font-medium" style={{ color: C.muted }}>{show(booster.landingDistance, 'dist', units, 0).text} {show(booster.landingDistance, 'dist', units, 0).unit}</strong>{!booster.hasRecovery && <span style={{ color: C.warn }}> (ballistic)</span>}</>
+                      ) : (
+                        <span style={{ color: C.warn }}>Booster landing unavailable ({boosterAvail?.reason ?? 'did not reach ground'})</span>
+                      )}
+                    </span>
                   </>}
                 </>}
                 {verification.ensembleStale && <><span className="pt-2" aria-hidden="true">·</span><span className="pt-2" style={{ color: C.changed }}>Monte Carlo is from earlier inputs</span></>}

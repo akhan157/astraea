@@ -72,4 +72,25 @@ describe('verification verdict', () => {
     expect(overallVerdict(countVerdict([{ status: 'pass' }, { status: 'unknown' }, { status: 'caution' }]), { hasRun: true, outdated: false }).kind).toBe('unknown');
     expect(overallVerdict(countVerdict([]), { hasRun: true, outdated: false }).kind).toBe('empty');
   });
+
+  it('requires a valid flight run for NASA SL / IREC rail-exit stability rules and prevents All checks pass when apogee band is missed', () => {
+    const noRun = qualifyRuleChecks([rule('marginMinCal', 'pass')], { hasRun: false, rulesetId: 'nasa-sl' });
+    expect(noRun[0].status).toBe('needs-run');
+    expect(noRun[0].qualifier).toMatch(/rail exit/i);
+
+    const invalidRun = qualifyRuleChecks([rule('marginMinCal', 'pass')], { hasRun: true, validity: 'UNKNOWN', rulesetId: 'irec-10k' });
+    expect(invalidRun[0].status).toBe('unknown');
+
+    const failWithoutRun = qualifyRuleChecks([rule('marginMinCal', 'fail')], { hasRun: false, rulesetId: 'nasa-sl' });
+    expect(failWithoutRun[0].status).toBe('fail');
+
+    const outOfBand = overallVerdict(countVerdict([{ status: 'pass' }, { status: 'info' }]), {
+      hasRun: true,
+      outdated: false,
+      apogeeOutOfBand: true,
+    });
+    expect(outOfBand.kind).toBe('caution');
+    expect(outOfBand.title).not.toBe('All checks pass');
+    expect(outOfBand.title).toMatch(/apogee outside target band/i);
+  });
 });

@@ -16,9 +16,9 @@ it('fits the reference, reads its interior and stops at its actual endpoint', ()
   expect(screen.getByText('Mach')).toBeTruthy();
   expect(screen.getByText('0.8')).toBeTruthy();
   expect(screen.getByText('7.50', { selector: 'span' })).toBeTruthy();
-  expect(screen.queryByText('M 3.11')).toBeNull();
+  expect(screen.queryByText('M 2.50')).toBeNull();
   rerender(<MachChart {...props} xMax={6} hoverMach={1.4} />);
-  expect(screen.getByText('M 3.11')).toBeTruthy();
+  expect(screen.getByText('M 2.50')).toBeTruthy();
   expect(screen.queryByText('7.50', { selector: 'span' })).toBeNull();
 });
 
@@ -26,7 +26,7 @@ it('includes later samples regardless of point order without filling gaps', () =
   const samples = { id: 'run', label: 'Run', color: 'blue', dots: true,
     points: [{ x: 4, y: 8 }, { x: 0.2, y: 7 }] };
   render(<MachChart series={[samples, reference]} hoverMach={2} ariaLabel="Slope" onHoverMach={() => {}} />);
-  expect(screen.getByText('M 3.11')).toBeTruthy();
+  expect(screen.getByText('M 2.50')).toBeTruthy();
   expect(screen.getByRole('img').querySelectorAll('circle')).toHaveLength(2);
   expect(screen.getByText('4')).toBeTruthy();
 });

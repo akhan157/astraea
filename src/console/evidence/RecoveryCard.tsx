@@ -25,7 +25,15 @@ import {
   DerivedProvenance,
   PackItem,
 } from '../../recovery/packing';
-import { PIN_2_56, PIN_4_40, targetPressure, bpMass } from '../../recovery/charges';
+import {
+  BP_4F_COMBUSTION_TEMP_K,
+  BP_4F_GAS_CONSTANT,
+  CHARGE_MASS_MARGIN,
+  PIN_2_56,
+  PIN_4_40,
+  targetPressure,
+  bpMass,
+} from '../../recovery/charges';
 import { Card, FIELD_STYLE, KvRow, Note, PlainNumberField, Well, fmt, toNumber, toneColor, type Tone } from './studioKit';
 
 const ADVISORY_META: Record<PackAdvisory, { label: string; tone: Tone; hint: string }> = {
@@ -368,7 +376,13 @@ export function RecoveryCard(): React.JSX.Element {
           <div className="space-y-1 pt-2" style={{ borderTop: `1px solid ${C.line}` }}>
             <KvRow label="Target pressure" value={fmt(targetPressurePa !== null ? targetPressurePa / 1000 : null, 1)} unit="kPa" />
             <KvRow label="BP mass" value={fmt(bpMassG, 2)} unit="g" />
-            <Note>2× shear safety · ideal-gas +{Math.round((1.20 - 1) * 100)}% charge margin · R 287 J/kg·K · 2000 K</Note>
+            <Note>
+              2× shear safety · 4F BP +{Math.round((CHARGE_MASS_MARGIN - 1) * 100)}% charge margin · R {BP_4F_GAS_CONSTANT} J/kg·K · {BP_4F_COMBUSTION_TEMP_K} K
+            </Note>
+            {selectedBay !== null && (
+              <Note>Derived bay volume uses the full body-tube length (bulkheads not modeled); enter actual pressurized bay length in Manual entry if shorter.</Note>
+            )}
+            <Note>Ground-test every ejection charge before flight; verify actual shear-pin break force and bay volume.</Note>
           </div>
         </Well>
       </div>

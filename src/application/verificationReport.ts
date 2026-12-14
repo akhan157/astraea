@@ -7,6 +7,7 @@
  */
 import type { Ruleset, RecoverySection } from './rulesets';
 import type { QualifiedRuleCheck, VerdictCounts, VerdictStatus } from './verificationVerdict';
+import { BLIND_VALIDATED_MACH_MAX, DEV_EMPIRICAL_MACH_MAX } from '../evidence/validationScope';
 
 export interface ReportSection extends RecoverySection {
   stageLabel?: string;
@@ -17,6 +18,8 @@ export interface ReportStagingProvenance {
   ignitionLockedOut?: boolean;
   ignitionTiltDeg?: number;
   lockoutReason?: string;
+  boosterTerminated?: boolean;
+  boosterLandingUnavailableReason?: string;
   boosterLandingSpeedMps?: number;
   boosterDriftM?: number;
   boosterHasRecovery?: boolean;
@@ -54,7 +57,20 @@ export interface ReportInputs {
   dispersionNote?: string;
   sections: ReportSection[];
   vehicle: { lengthM?: number; diameterM?: number; liftoffMassKg?: number; cgM?: number; cpM?: number; marginCal?: number };
-  flight?: { apogeeM?: number; apogeeTimeS?: number; maxSpeedMps?: number; maxMach?: number; railExitMps?: number; landingSpeedMps?: number; driftM?: number; flightTimeS?: number; validity?: string };
+  flight?: {
+    apogeeM?: number;
+    apogeeTimeS?: number;
+    maxSpeedMps?: number;
+    maxMach?: number;
+    railExitMps?: number;
+    landingSpeedMps?: number;
+    driftM?: number;
+    flightTimeS?: number;
+    validity?: string;
+    landingNominal?: boolean;
+    terminationReason?: 'touchdown' | 'timeout';
+    landingUnavailableReason?: string;
+  };
   dispersion?: { runs: number; seed?: number; sampler?: string; engine?: string; apogee?: { p10: number; p50: number; p90: number }; landingSpeed?: { p10: number; p50: number; p90: number }; pad?: { p50: number; p90: number; p99: number }; waiverRadiusM?: number; insideFraction?: number; sigmas: Record<string, number> };
   windModel: string;
   uncertaintyLine?: string;
@@ -100,13 +116,30 @@ export function verificationReportMarkdown(r: ReportInputs): string {
   L.push(`| Static margin at liftoff | ${f(r.vehicle.marginCal, 2)} cal |`, '');
   if (r.flight) {
     const x = r.flight;
-    L.push('## Nominal flight', '');
+    const landingBlocked = x.validity === 'FAIL'
+      || x.terminationReason === 'timeout'
+      || x.landingNominal === false
+      || x.landingUnavailableReason !== undefined;
+    const flightHeading = x.validity === 'FAIL'
+      ? '## Flight run (invalid)'
+      : x.terminationReason === 'timeout'
+        ? '## Flight run (timed out)'
+        : x.landingNominal === false || x.landingUnavailableReason !== undefined
+          ? '## Flight run (non-nominal)'
+          : '## Nominal flight';
+    const unavailableReason = x.landingUnavailableReason
+      ?? (x.validity === 'FAIL'
+        ? 'flight run failed validity checks'
+        : x.terminationReason === 'timeout'
+          ? 'run stopped on its time limit'
+          : 'no nominal touchdown');
+    L.push(flightHeading, '');
     L.push('| Quantity | Value |', '|---|---|');
     L.push(`| Apogee | ${f(x.apogeeM, 0)} m AGL${ft(x.apogeeM)} at ${f(x.apogeeTimeS, 1)} s |`);
     L.push(`| Max speed / Mach | ${f(x.maxSpeedMps, 1)} m/s / ${f(x.maxMach, 2)} |`);
     L.push(`| Rail exit speed | ${f(x.railExitMps, 1)} m/s${x.railExitMps ? ` (${(x.railExitMps / 0.3048).toFixed(0)} ft/s)` : ''} |`);
-    L.push(`| Landing speed | ${f(x.landingSpeedMps, 2)} m/s |`);
-    L.push(`| Drift | ${f(x.driftM, 0)} m${ft(x.driftM)} |`);
+    L.push(`| Landing speed | ${landingBlocked ? `unavailable (${unavailableReason})` : `${f(x.landingSpeedMps, 2)} m/s`} |`);
+    L.push(`| Drift | ${landingBlocked ? `unavailable (${unavailableReason})` : `${f(x.driftM, 0)} m${ft(x.driftM)}`} |`);
     L.push(`| Flight time | ${f(x.flightTimeS, 1)} s |`);
     L.push(`| Run validity | ${x.validity ?? '—'} |`);
     L.push(`| Wind | ${r.windModel} |`, '');
@@ -149,16 +182,18 @@ export function verificationReportMarkdown(r: ReportInputs): string {
   }
   L.push('## Model limits', '');
   if (r.uncertaintyLine) L.push(`- Expected apogee error: ${r.uncertaintyLine}`);
+  const blindCeiling = BLIND_VALIDATED_MACH_MAX.toFixed(2);
+  const devCeiling = DEV_EMPIRICAL_MACH_MAX.toFixed(2);
   if (r.provenance.aboveEmpiricalMach) {
-    L.push(`- **Caution:** Peak Mach (${f(r.provenance.maxMach, 2)}) exceeds the M ≤ 3.11 flight-validated empirical scope; supersonic drag and stability above Mach 3.11 are extrapolated.`);
+    L.push(`- **Caution:** Peak Mach (${f(r.provenance.maxMach, 2)}) exceeds the M ≤ ${devCeiling} development empirical scope (blind flight validation ends at M ${blindCeiling}); supersonic drag and stability above Mach ${devCeiling} are extrapolated.`);
   }
-  L.push('- Rail exit speed and static margin are numerically and wind-tunnel verified quantities, not flight-validated.');
-  L.push('- Flight-validated empirical scope covers Mach ≤ 3.11 under 7-layer US76 atmosphere (0–86 km); flights above Mach 3.11 and transonic fin/boattail interference carry larger, documented errors; see the accuracy record.');
+  L.push('- Rail exit speed is numerically verified (frictionless 1D kinematics); static margin is Barrowman analytical and wind-tunnel checked subsonically (transonic/supersonic CP migration is not wind-tunnel or flight-validated); both quantities are not flight-validated.');
+  L.push(`- Blind flight-validated apogee scope covers single-stage flights up to Mach ${blindCeiling}; development empirical scope covers Mach ≤ ${devCeiling} under 7-layer US76 atmosphere (0–86 km); flights above Mach ${devCeiling} and transonic fin/boattail interference carry larger, documented errors; see the accuracy record.`);
   L.push('- Dispersion percentiles describe the declared input spreads; they are not a landing-probability guarantee.', '');
   L.push('## Provenance', '');
   L.push(`- Transonic / boattail model: ${r.provenance.transonicModel ?? 'Astraea 1.1 RANS-calibrated'}`);
   L.push(`- Atmosphere: ${r.provenance.atmosphere ?? 'US76 atmosphere (0–86 km)'}`);
-  L.push(`- Empirical scope: ${r.provenance.empiricalScope ?? 'M ≤ 3.11'}${r.provenance.aboveEmpiricalMach ? ` (caution: peak Mach ${f(r.provenance.maxMach, 2)} exceeds M ≤ 3.11)` : ''}`);
+  L.push(`- Empirical scope: ${r.provenance.empiricalScope ?? `blind M ≤ ${blindCeiling} · dev M ≤ ${devCeiling}`}${r.provenance.aboveEmpiricalMach ? ` (caution: peak Mach ${f(r.provenance.maxMach, 2)} exceeds M ≤ ${devCeiling})` : ''}`);
   if (r.provenance.staging && r.provenance.staging.stageCount > 1) {
     const st = r.provenance.staging;
     const lockoutText = st.ignitionLockedOut === true
@@ -167,7 +202,9 @@ export function verificationReportMarkdown(r: ReportInputs): string {
         ? `armed / ignited${st.ignitionTiltDeg !== undefined ? ` (${f(st.ignitionTiltDeg, 1)}° tilt)` : ''}`
         : 'not run';
     L.push(`- Two-stage ignition lockout: ${lockoutText}`);
-    if (st.boosterLandingSpeedMps !== undefined || st.boosterDriftM !== undefined) {
+    if (st.boosterTerminated === false) {
+      L.push(`- Jettisoned booster landing: unavailable (${st.boosterLandingUnavailableReason ?? 'booster did not reach ground before time limit'})${st.boosterHasRecovery === false ? ' (ballistic)' : ''}`);
+    } else if (st.boosterLandingSpeedMps !== undefined || st.boosterDriftM !== undefined) {
       L.push(`- Jettisoned booster landing: ${f(st.boosterLandingSpeedMps, 2)} m/s, drift ${f(st.boosterDriftM, 0)} m${ft(st.boosterDriftM)}${st.boosterHasRecovery === false ? ' (ballistic)' : ''}`);
     }
   }
