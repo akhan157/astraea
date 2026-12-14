@@ -2,9 +2,9 @@
 
 [README](../README.md) · [Release history](../CHANGELOG.md) · [Flight evidence](accuracy.md)
 
-Astraea 1.0 brings design, simulation and measured flight data into one project. Two questions guide the proposed work. **What changed between revisions?** And **how closely did each prediction match the flight?**
+**Stable release · 1.0.0.** The [development milestones](#priorities-after-10) through 1.5 are on `main`. The [product QA campaign](reviews/v1.5/product-qa-campaign.md) is still open. Experimental 2.0 work remains separate from the workstation.
 
-![Astraea roadmap through stable 1.0, followed by design iteration, accuracy and validation, advanced flight simulation, and calibration and intelligence.](roadmap.svg)
+![Astraea roadmap through stable 1.0, with 1.5 in product QA, followed by design iteration, accuracy and validation, advanced flight simulation, and calibration and intelligence.](roadmap.svg)
 
 ## Release history
 
