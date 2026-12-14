@@ -124,22 +124,17 @@ export async function firstVisitJourney(browser, origin) {
     await page.getByRole('banner').waitFor();
     assert.equal(await start.count(), 0);
     // The responsive suite uses a returning Engineering profile. Check the
-    // first-time three-workspace Essentials rail (Design, Results, Checks + More)
-    // and its progressive disclosures before switching to Research.
+    // first-time Essentials controls and unified 1-to-1 Verify checks here
+    // before switching to Research.
     const stages = page.getByRole('navigation', { name: 'Workspaces' });
-    for (const [stage, label, viaMore] of [
-      ['Aero', 'aero tools', true],
-      ['Results', 'studies', false],
-      ['Checks', 'report exports', false],
-      ['Build', 'CAD, simulator, motor and flight track exports', true],
+    for (const [stage, label] of [
+      ['Aero', 'aero tools'],
+      ['Flight', 'studies'],
+      ['Verify', 'report exports'],
+      ['Build', 'CAD, simulator, motor and flight track exports'],
     ]) {
-      if (viaMore) {
-        await stages.getByRole('button', { name: 'More workspaces', exact: true }).click();
-        await page.getByRole('dialog', { name: 'More workspaces' }).getByRole('button', { name: new RegExp(`^${stage}\\b`) }).click();
-      } else {
-        await stages.getByRole('button', { name: stage, exact: true }).click();
-      }
-      if (stage === 'Checks') {
+      await stages.getByRole('button', { name: stage, exact: true }).click();
+      if (stage === 'Verify') {
         const checksTable = page.getByRole('table', { name: 'All checks' });
         await checksTable.waitFor();
         const rowCount = await checksTable.locator('[data-score-row]').count();
@@ -147,7 +142,7 @@ export async function firstVisitJourney(browser, origin) {
           return Array.from(document.querySelectorAll('[data-verdict-count]'))
             .reduce((sum, el) => sum + Number(el.firstElementChild?.textContent ?? 0), 0);
         });
-        assert.equal(rowCount, countedTotal, 'Essentials Checks rows match verdict counts 1-to-1');
+        assert.equal(rowCount, countedTotal, 'Essentials Verify rows match verdict counts 1-to-1');
       }
       const show = page.getByRole('button', { name: 'Show ' + label, exact: true });
       const hide = page.getByRole('button', { name: 'Hide ' + label, exact: true });

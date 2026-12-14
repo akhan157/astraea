@@ -5,7 +5,7 @@ import { Command } from 'cmdk';
 import {
   Target, Flame, Wind, Activity, ShieldCheck, Package, Undo2, Redo2, Search, Play, Loader2, PanelLeft, PanelRight, ChevronRight, ChevronDown,
   Rows3, CircleDot, Keyboard, LayoutTemplate, X, Sun, Moon, Layers, Bookmark, SlidersHorizontal, Compass, PencilRuler, FlaskConical, CloudSun,
-  HelpCircle, BookOpen, AlertTriangle, MoreHorizontal
+  HelpCircle, BookOpen, AlertTriangle
 } from 'lucide-react';
 import type { RocketComponent } from '../../core/types';
 import { useSizingPreview } from './sizingGesture';
@@ -414,91 +414,10 @@ export function WhyStale({ trigger }: { trigger: ReactNode }) {
 
 /* ───────────── workspace rail ───────────── */
 
-const ESSENTIALS_RAIL_PRIMARY: readonly { id: StageId; label: string }[] = [
-  { id: 'design', label: 'Design' },
-  { id: 'flight', label: 'Results' },
-  { id: 'verify', label: 'Checks' },
-];
-const ESSENTIALS_RAIL_MORE: readonly StageId[] = ['aero', 'build'];
-
 export function StageRail({ inert }: { inert?: boolean }) {
   const { failing } = useVerificationVerdict();
   const stage = useWS((s) => s.stage);
   const set = useWS((s) => s.set);
-  const essentials = useOnboardingStore((st) => st.interfaceMode === 'essentials');
-  const [moreOpen, setMoreOpen] = useState(false);
-
-  if (essentials) {
-    const moreActive = ESSENTIALS_RAIL_MORE.includes(stage);
-    const activeMoreStage = moreActive ? STAGES.find((st) => st.id === stage) : undefined;
-    return (
-      <nav inert={inert} aria-label="Workspaces" data-stage-rail className="thin-scroll flex min-h-0 w-[60px] shrink-0 flex-col items-stretch gap-0.5 overflow-x-hidden overflow-y-auto py-2" style={{ borderRight: `1px solid ${C.line}`, background: 'var(--c-chrome)' }}>
-        {ESSENTIALS_RAIL_PRIMARY.map(({ id, label }) => {
-          const st = STAGES.find((x) => x.id === id)!;
-          return <RailItem failing={id === 'verify' && failing} key={id} id={id} label={label} blurb={st.blurb} k={st.key} active={stage === id} onClick={() => set({ stage: id })} />;
-        })}
-        <span aria-hidden="true" className="mx-3 my-1.5 h-px shrink-0" style={{ background: C.line }} />
-        <Popover.Root open={moreOpen} onOpenChange={setMoreOpen}>
-          <Popover.Trigger asChild>
-            <button
-              type="button"
-              data-stage-more=""
-              aria-label="More workspaces"
-              aria-expanded={moreOpen}
-              aria-current={moreActive ? 'page' : undefined}
-              title={activeMoreStage ? `More workspaces (${activeMoreStage.label} active · Aero 2, Build 5)` : 'More workspaces (Aero 2, Build 5)'}
-              className="group relative mx-1.5 flex shrink-0 flex-col items-center gap-[5px] rounded-lg pt-2.5 pb-2 text-[10.5px] transition-colors hover:text-[var(--c-fg)]"
-              style={{ background: moreActive ? `color-mix(in srgb, ${C.accent} 11%, transparent)` : undefined, color: moreActive ? C.fg : C.dim, fontWeight: moreActive ? 500 : 400 }}
-            >
-              {moreActive && <span className="absolute top-2.5 bottom-2.5 -left-1.5 w-[2.5px] rounded-full" style={{ background: C.accent }} />}
-              <MoreHorizontal size={18} strokeWidth={moreActive ? 1.8 : 1.5} color={moreActive ? C.accent : undefined} aria-hidden="true" />
-              <span>{activeMoreStage ? activeMoreStage.label : 'More'}</span>
-            </button>
-          </Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Content
-              aria-label="More workspaces"
-              side="right"
-              align="start"
-              sideOffset={8}
-              collisionPadding={8}
-              className="ws-pop z-50 w-[230px] rounded-xl p-1.5 shadow-2xl"
-              style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}
-            >
-              <div className="px-2.5 pt-1 pb-1 text-[10.5px] font-medium tracking-wide uppercase" style={{ color: C.dim }}>
-                More workspaces
-              </div>
-              {ESSENTIALS_RAIL_MORE.map((id) => {
-                const st = STAGES.find((x) => x.id === id)!;
-                const Icon = STAGE_ICON[id];
-                const active = stage === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    data-stage={id}
-                    aria-keyshortcuts={st.key}
-                    aria-current={active ? 'page' : undefined}
-                    onClick={() => { set({ stage: id }); setMoreOpen(false); }}
-                    className="flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-[var(--c-hover)]"
-                    style={{ background: active ? `color-mix(in srgb, ${C.accent} 11%, transparent)` : undefined }}
-                  >
-                    <Icon size={15} className="mt-0.5 shrink-0" color={active ? C.accent : C.muted} aria-hidden="true" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[12.5px] font-medium" style={{ color: C.fg }}>{st.label}</span>
-                      <span className="block text-[11px]" style={{ color: C.dim }}>{st.blurb}</span>
-                    </span>
-                    <Kbd>{st.key}</Kbd>
-                  </button>
-                );
-              })}
-              <Popover.Arrow style={{ fill: C.panel }} />
-            </Popover.Content>
-          </Popover.Portal>
-        </Popover.Root>
-      </nav>
-    );
-  }
 
   return (
     <nav inert={inert} aria-label="Workspaces" data-stage-rail className="thin-scroll flex min-h-0 w-[60px] shrink-0 flex-col items-stretch gap-0.5 overflow-x-hidden overflow-y-auto py-2" style={{ borderRight: `1px solid ${C.line}`, background: 'var(--c-chrome)' }}>

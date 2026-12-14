@@ -138,7 +138,7 @@ export async function responsiveJourneys(browser, origin) {
       await page.reload();
       await page.locator('header, button:has-text("Continue anyway")').first().waitFor();
       if (await gate.isVisible()) await gate.click();
-      await rail.getByRole('button', { name: 'Results', exact: true }).click();
+      await rail.getByRole('button', { name: 'Flight', exact: true }).click();
       await page.getByRole('button', { name: 'Show studies' }).click();
       // The pose control only exists once the startup run has finished.
       // Studies opened before that transition must still be reachable after it.

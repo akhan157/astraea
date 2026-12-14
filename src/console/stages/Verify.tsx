@@ -300,7 +300,7 @@ export function VerifyStage() {
   </>);
   return (
     <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <StageHeader stage="verify" title={essentials ? 'Checks' : 'Verify'} sub={essentials ? 'Every counted check' : 'Competition scorecard'}
+      <StageHeader stage="verify" title="Verify" sub={essentials ? 'Every counted check' : 'Competition scorecard'}
         info={<><p>The scorecard checks the design against the selected competition or certification ruleset, then Astraea's generic safety screens. Margin is the live value at liftoff with the motor loaded; everything else comes from the committed flight.</p><p>Confirm every threshold against your own year's handbook: rules change.</p></>}
         right={!candidateSelected ? <>
           {!essentials && <RulesetSummaryPill ruleset={ruleset} checks={qualifiedChecks} />}
