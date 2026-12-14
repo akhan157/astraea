@@ -72,6 +72,7 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
   const lengthAnchor = useRef<TubeAnchor | null>(null);
   const [draftName, setDraftName] = useState(c?.name ?? '');
   useEffect(() => { setDraftName(c?.name ?? ''); }, [c?.id, c?.name]);
+  useEffect(() => { lengthAnchor.current = null; }, [c?.id]);
   if (!c) return (
     <div className="flex h-full flex-col overflow-auto thin-scroll" style={{ background: C.panel }}>
       <div className="p-4 text-[12.5px]" style={{ color: C.muted }}>Select a part in the tree or the 3D view.</div>
@@ -141,12 +142,16 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
     anchor: TubeAnchor | null = lengthAnchor.current ?? captureTubeAnchor(s.design.vehicle.components, componentIndex),
   ): void => {
     if (anchor === null) return;
-    const patches = tubeLengthPatches(s.design.vehicle.components, componentIndex, anchor, next);
-    const byId = new Map(patches.map((entry) => [entry.id, entry.patch]));
-    gesture.update(`${c.name} · Length`, `edit:${c.id}:length`, (project) => ({
-      ...project,
-      vehicle: { ...project.vehicle, components: project.vehicle.components.map((x) => (byId.has(x.id) ? ({ ...x, ...byId.get(x.id) } as RocketComponent) : x)) },
-    }));
+    gesture.update(`${c.name} · Length`, `edit:${c.id}:length`, (project) => {
+      const idx = project.vehicle.components.findIndex((x) => x.id === c.id);
+      if (idx < 0) return project;
+      const patches = tubeLengthPatches(project.vehicle.components, idx, anchor, next);
+      const byId = new Map(patches.map((entry) => [entry.id, entry.patch]));
+      return {
+        ...project,
+        vehicle: { ...project.vehicle, components: project.vehicle.components.map((x) => (byId.has(x.id) ? ({ ...x, ...byId.get(x.id) } as RocketComponent) : x)) },
+      };
+    });
   };
   /** Gesture boundaries keep the length row's anchor stable for a whole drag. */
   const lengthGesture = {

@@ -85,7 +85,7 @@ export function NumberField({ value, kind, onChange, min, max, step, digits, wid
     if (next !== value) onChange(next);
   };
   const dispStep = step ?? (kind === 'len' ? (units === 'metric' ? 1 : 0.05) : 1);
-  const drag = useRef<{ x: number; v: number } | null>(null);
+  const drag = useRef<{ x: number; v: number; last: number } | null>(null);
   const endScrub = () => {
     if (!drag.current) return;
     drag.current = null;
@@ -126,8 +126,8 @@ export function NumberField({ value, kind, onChange, min, max, step, digits, wid
           style={{ color: C.dim }}
           data-scrub=""
           title="Drag to scrub"
-          onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); drag.current = { x: e.clientX, v: focus ? parseNumberInput(text) ?? shown.value : shown.value }; onGestureStart?.(); }}
-          onPointerMove={(e) => { if (!drag.current) return; const n = drag.current.v + Math.round((e.clientX - drag.current.x) / 4) * dispStep; onChange(clamp(toSI(n, kind, units))); }}
+          onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); const start = focus ? parseNumberInput(text) ?? shown.value : shown.value; drag.current = { x: e.clientX, v: start, last: clamp(toSI(start, kind, units)) }; onGestureStart?.(); }}
+          onPointerMove={(e) => { if (!drag.current) return; const n = drag.current.v + Math.round((e.clientX - drag.current.x) / 4) * dispStep; const next = clamp(toSI(n, kind, units)); if (next === drag.current.last) return; drag.current.last = next; onChange(next); }}
           onPointerUp={endScrub}
           onPointerCancel={endScrub}
           onLostPointerCapture={endScrub}

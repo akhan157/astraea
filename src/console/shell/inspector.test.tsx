@@ -152,6 +152,34 @@ describe('live size slider', () => {
     expect(useSizingPreview.getState().edit).toBeNull();
   });
 
+  it('keeps aft-anchored fins aligned across repeated scrub steps and reports both parts for the outline', () => {
+    select('nsl-bt2');
+    const tubeBefore = byId<BodyTubeComponent>('nsl-bt2').length;
+    const finBefore = byId<TrapezoidFinSetComponent>('nsl-fins').axialOffset;
+    const slider = screen.getByRole('slider', { name: 'Length slider' });
+    fireEvent.pointerDown(slider);
+    // Repeated same-value updates (as happen on sub-step pointer moves or clamping)
+    // must still compute fin offsets against the pre-drag base, not the preview.
+    fireEvent.change(slider, { target: { value: String(Math.round((tubeBefore + 0.05) * 1000)) } });
+    fireEvent.change(slider, { target: { value: String(Math.round((tubeBefore + 0.05) * 1000)) } });
+    expect(useSizingPreview.getState().geometryPartIds).toEqual(['nsl-bt2', 'nsl-fins']);
+    fireEvent.pointerUp(slider);
+    expect(byId<BodyTubeComponent>('nsl-bt2').length).toBeCloseTo(tubeBefore + 0.05, 5);
+    expect(byId<TrapezoidFinSetComponent>('nsl-fins').axialOffset).toBeCloseTo(finBefore + 0.05, 5);
+  });
+
+  it('does not flag geometry outline parts when dragging a non-geometry slider like Weighed mass', () => {
+    select('nsl-nc');
+    fireEvent.click(screen.getByRole('button', { name: 'Enter weighed' }));
+    const slider = screen.getByRole('slider', { name: 'Weighed mass slider' });
+    fireEvent.pointerDown(slider);
+    fireEvent.change(slider, { target: { value: '1.5' } });
+    expect(useSizingPreview.getState().edit).not.toBeNull();
+    expect(useSizingPreview.getState().geometryPartIds).toEqual([]);
+    fireEvent.pointerUp(slider);
+    expect(useSizingPreview.getState().geometryPartIds).toEqual([]);
+  });
+
   it('keeps the pre-press window when the track is pressed away from the thumb', () => {
     select('nsl-bt2');
     const slider = screen.getByRole('slider', { name: 'Length slider' }) as HTMLInputElement;

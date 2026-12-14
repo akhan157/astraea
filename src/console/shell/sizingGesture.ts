@@ -4,15 +4,25 @@ import type { ProjectEnvelope } from '../../formats/projectJson';
 import { useProjectStore, type ConsoleEdit } from '../../state/project';
 import { editProject } from '../store';
 import { stableStringify } from '../../application/caseResolver';
+import { geometryChangedPartIds } from '../diff';
 
 // Pointer samples belong to the inspector and drawing only. Publishing them
 // as whole project edits also wakes history, persistence, reports and analysis.
+const EMPTY_IDS: readonly string[] = [];
+
 interface SizingPreview {
   edit: ConsoleEdit | null;
   partId: string | null;
+  geometryPartIds: readonly string[];
   sample: ProjectEnvelope['vehicle'] | null;
 }
-export const useSizingPreview = create<SizingPreview>(() => ({ edit: null, partId: null, sample: null }));
+export const useSizingPreview = create<SizingPreview>(() => ({ edit: null, partId: null, geometryPartIds: EMPTY_IDS, sample: null }));
+
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
+  return true;
+}
 
 const SAMPLE_MS = 120;
 let gestureId = 0;
@@ -27,7 +37,7 @@ export function useSizingGesture(partId: string | null) {
     active.current = null;
     clearTimeout(trailing.current);
     const { edit } = useSizingPreview.getState();
-    useSizingPreview.setState({ edit: null, partId: null, sample: null });
+    useSizingPreview.setState({ edit: null, partId: null, geometryPartIds: EMPTY_IDS, sample: null });
     const store = useProjectStore.getState();
     if (!edit || store.projectEpoch !== gesture.epoch || store.project !== gesture.base) return;
     // Returning to the original size should leave a clean project and no undo step.
@@ -84,7 +94,10 @@ export function useSizingGesture(partId: string | null) {
         useSizingPreview.setState({ sample: project.vehicle });
       }, gesture.nextSample - now);
     }
-    useSizingPreview.setState({ edit: { label, key, project }, partId, sample });
+    const prev = useSizingPreview.getState();
+    const nextGeo = geometryChangedPartIds(gesture.base.vehicle, project.vehicle);
+    const geometryPartIds = nextGeo.length === 0 ? EMPTY_IDS : sameIds(prev.geometryPartIds, nextGeo) ? prev.geometryPartIds : nextGeo;
+    useSizingPreview.setState({ edit: { label, key, project }, partId, geometryPartIds, sample });
   }
   return { start, update, preview };
 }

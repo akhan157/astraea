@@ -169,7 +169,7 @@ export function DesignStage() {
   const [compareOpen, setCompareOpen] = useState(false);
   const [compareRevisionId, setCompareRevisionId] = useState<string | null>(null);
   const [blend, setBlend] = useState(50);
-  const sizingPart = useSizingPreview(s => s.partId);
+  const sizingParts = useSizingPreview(s => s.geometryPartIds);
   const changes = useChanges();
   const readout = useSizingReadout();
   const { display, updating } = readout;
@@ -196,7 +196,7 @@ export function DesignStage() {
   }, [compareRevisionId, revisionLedger.revisions]);
   const activeCompareGhost = compareSnapshotVehicle ?? checkpoint;
   const changedParts = new Set(changes.flatMap(c => c.input === 'geometry' && c.partId ? [c.partId] : []));
-  if (sizingPart) changedParts.add(sizingPart);
+  for (const id of sizingParts) changedParts.add(id);
   const previousVehicle = s.committed?.design.vehicle;
   const hasOutline = previousVehicle?.components.some(c => changedParts.has(c.id));
   const ghost = compareOpen ? activeCompareGhost : showOutline && hasOutline ? previousVehicle : null;
