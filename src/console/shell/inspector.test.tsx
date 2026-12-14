@@ -208,6 +208,40 @@ describe('live size slider', () => {
     expect(slider.getAttribute('min')).not.toBe(beforeMin);
   });
 
+  it('prevents default selection and ignores mid-scrub focus on the adjacent number input', () => {
+    select('nsl-fins');
+    const slider = screen.getByRole('slider', { name: 'Root chord slider' });
+    fireEvent.change(slider, { target: { value: '321' } });
+    const input = screen.getByRole('textbox', { name: 'Root chord (mm)' }) as HTMLInputElement;
+    const scrub = input.parentElement?.querySelector('[data-scrub]') as HTMLElement;
+    expect(scrub).not.toBeNull();
+
+    const pd = new MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 100 });
+    Object.defineProperty(pd, 'pointerId', { value: 1 });
+    const md = new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: 100 });
+    fireEvent(scrub, pd);
+    fireEvent(scrub, md);
+    expect(pd.defaultPrevented).toBe(true);
+    expect(md.defaultPrevented).toBe(true);
+
+    // Move left by 4 px (-1 mm -> 320), simulate WebKit focusing the adjacent
+    // input as the drag crosses into it, then finish at -32 px (-8 mm -> 313).
+    fireEvent.pointerMove(scrub, { pointerId: 1, clientX: 96 });
+    expect(input.value).toBe('320');
+    fireEvent.focus(input);
+    fireEvent.pointerMove(scrub, { pointerId: 1, clientX: 68 });
+    expect(input.value).toBe('313');
+    fireEvent.pointerUp(scrub, { pointerId: 1 });
+    expect(input.value).toBe('313');
+    expect(byId<TrapezoidFinSetComponent>('nsl-fins').rootChord).toBeCloseTo(0.313, 5);
+
+    // Subsequent normal focus/edit/blur must still commit cleanly.
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '330' } });
+    fireEvent.blur(input);
+    expect(byId<TrapezoidFinSetComponent>('nsl-fins').rootChord).toBeCloseTo(0.33, 5);
+  });
+
   it('steps mass sliders in grams, not whole kilograms', () => {
     select('nsl-main');
     const slider = screen.getByRole('slider', { name: 'Packed mass slider' }) as HTMLInputElement;

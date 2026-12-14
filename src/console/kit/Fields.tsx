@@ -85,6 +85,7 @@ export function NumberField({ value, kind, onChange, min, max, step, digits, wid
     if (next !== value) onChange(next);
   };
   const dispStep = step ?? (kind === 'len' ? (units === 'metric' ? 1 : 0.05) : 1);
+  const inputRef = useRef<HTMLInputElement>(null);
   const drag = useRef<{ x: number; v: number; last: number } | null>(null);
   const endScrub = () => {
     if (!drag.current) return;
@@ -94,13 +95,20 @@ export function NumberField({ value, kind, onChange, min, max, step, digits, wid
   return (
     <span className="relative flex items-center rounded" style={{ background: C.sunken, border: `1px solid ${focus ? `color-mix(in srgb, ${C.accent} 60%, transparent)` : C.line}`, width }}>
       <input
+        ref={inputRef}
         // Avoid a second render to synchronize text on every slider movement.
         value={focus ? text : shown.text}
         inputMode="decimal"
         aria-describedby={feedback ? feedbackId : undefined}
         aria-label={(ariaLabel ?? rowLabel) ? `${ariaLabel ?? rowLabel}${shown.unit ? ` (${shown.unit})` : ''}` : undefined}
-        onFocus={(e) => { setText(shown.text); setFocus(true); e.target.select(); }}
-        onBlur={() => { setFocus(false); if (cancelBlur.current) { cancelBlur.current = false; return; } commit(text); }}
+        onFocus={(e) => {
+          // WebKit can move focus into the adjacent input when a scrub crosses into it;
+          // reject focus mid-scrub so the field never freezes on an intermediate sample.
+          if (drag.current) { e.target.blur(); return; }
+          cancelBlur.current = false;
+          setText(shown.text); setFocus(true); e.target.select();
+        }}
+        onBlur={() => { setFocus(false); if (cancelBlur.current) { cancelBlur.current = false; return; } if (drag.current) return; commit(text); }}
         onChange={(e) => { setFeedback(null); setText(e.target.value); }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
@@ -126,7 +134,15 @@ export function NumberField({ value, kind, onChange, min, max, step, digits, wid
           style={{ color: C.dim }}
           data-scrub=""
           title="Drag to scrub"
-          onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); const start = focus ? parseNumberInput(text) ?? shown.value : shown.value; drag.current = { x: e.clientX, v: start, last: clamp(toSI(start, kind, units)) }; onGestureStart?.(); }}
+          onMouseDown={(e) => e.preventDefault()}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            const start = focus ? parseNumberInput(text) ?? shown.value : shown.value;
+            if (document.activeElement === inputRef.current) inputRef.current?.blur();
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+            drag.current = { x: e.clientX, v: start, last: clamp(toSI(start, kind, units)) };
+            onGestureStart?.();
+          }}
           onPointerMove={(e) => { if (!drag.current) return; const n = drag.current.v + Math.round((e.clientX - drag.current.x) / 4) * dispStep; const next = clamp(toSI(n, kind, units)); if (next === drag.current.last) return; drag.current.last = next; onChange(next); }}
           onPointerUp={endScrub}
           onPointerCancel={endScrub}
