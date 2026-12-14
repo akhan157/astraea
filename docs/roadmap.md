@@ -2,7 +2,7 @@
 
 [README](../README.md) · [Release history](../CHANGELOG.md) · [Flight evidence](accuracy.md)
 
-**Stable release · 1.0.0.** The [development milestones](#priorities-after-10) through 1.5 are on `main`. The [product QA campaign](reviews/v1.5/product-qa-campaign.md) is still open. Experimental 2.0 work remains separate from the workstation.
+**Stable release · 1.0.0.** The [development milestones](#priorities-after-10) through 1.5 are on `main`. The [product QA campaign](reviews/v1.5/product-qa-campaign.md) is still open. The [2.0+ staged roadmap](#20-and-staged-envelope-expansion) sequences formula hygiene and baseline parity ahead of compute and flight-data validation expansion.
 
 ![Astraea roadmap through stable 1.0, with 1.5 in product QA, followed by design iteration, accuracy and validation, advanced flight simulation, and calibration and intelligence.](roadmap.svg)
 
@@ -113,6 +113,56 @@ Experiment notes belong to the project. Restoring a checkpoint leaves them in pl
 - In **Verify → Flight history** in the flight overlay, link an imported log to a revision and a completed prediction. Save the project to retain the comparison. The evidence ledger can contain raw GPS data. Review it before sharing.
 - The [offline audit](validation-audit.md) records predictions, missing measurements, exclusions and reviewed corrections. Its synthetic example exercises the scorer. New blind results still require unseen logs and independent custody.
 
+## 2.0 and staged envelope expansion
+
+> **Execution handoff & consolidated audit reference:** See [2.0 validation realignment & execution handoff](internal/2.0-validation-realignment-plan.md) for the reconciled P0/P1/P2 backlog (Slices 1–7), PR #100 UI/UX invariants to preserve, product demo video v2 fixes, and per-slice verification commands.
+
+Astraea follows **staged envelope expansion** rather than attempting to physically validate every calculation in one release. Peer tools (OpenRocket, RASAero II, RocketPy) stay practical by keeping tight product boundaries—outsourcing motor internal ballistics to certified thrust curves (ThrustCurve, OpenMotor, BurnSim)—publishing one transparent theory reference, warning when a run leaves tested assumptions, and giving users measured mass, CG and drag overrides. Astraea adopts that pragmatic baseline for **2.0** while fixing broken formulas, then uses modern compute and growing flight archives to push past peer validation limits in **2.1+** one axis at a time.
+
+Every user-facing calculation maps to one of three provenance labels:
+
+| Label | Meaning |
+| --- | --- |
+| **Benchmarked** | Compared against physical flight or wind-tunnel data within a stated Mach and airframe envelope on a tracked engine binary. |
+| **Engineering model** | Standard textbook, analytical or cross-code verified model (Barrowman stability, 6-DOF integration, fin flutter, Monte Carlo input dispersion, airbrakes, staging) paired with in-sim regime warnings and user overrides. |
+| **Labs** | Unbenchmarked or exploratory tools (propellant equilibrium chemistry, grain regression) explicitly separated from flight-readiness outputs. |
+
+### Step 0 · Validation feasibility map
+
+Before locking 2.0 implementation scope, classify each calculation by the strongest evidence realistically attainable so data-bottlenecked work does not stall shippable improvements:
+
+1. **Formula or numerical fix** — Wrong constants, uncoupled physics or silent fallbacks that require code repair, not new flight tests.
+2. **Compute and literature frontier** — Validatable on our own timeline via SU2 RANS/Euler sweeps, digitized NACA/ARCAS wind-tunnel archives, FEA or cross-code benchmarks (OpenRocket, RASAero II, RocketPy, NASA CEA, OpenMotor/BurnSim).
+3. **Public flight archives** — Validatable from existing open datasets (DOFPro, RocketPy examples, published university flight logs).
+4. **Partner flight and ground-test frontier** — Requires new instrumented flights or hardware tests accumulated over launch seasons.
+
+### 2.0 · Parity+ baseline and safety hygiene
+
+Match or beat OpenRocket and RASAero on the core collegiate workflow while fixing unsafe baseline formulas:
+
+- **Formula hygiene and safety bounds:** Replace air's gas constant (`R = 287 J/(kg·K)`) in black-powder charge sizing (`src/recovery/charges.ts`) with standard 4F BP sizing constants and a mandatory ground-test warning; couple Saint-Robert pressure dependence (`r = a·Pc^n`) in grain regression (`src/propulsion/grainRegression.ts`) or restrict the UI panel to geometry-only (`K_n` and burn-area trace without a pressure curve); remove silent material fallbacks (such as unknown fin-flutter materials defaulting to plywood).
+- **Release-binary flight benchmark:** Re-score a living public/collegiate flight corpus plus fresh blind checks on the actual 2.0 release candidate so published accuracy reflects the shipped binary rather than mixed historical builds.
+- **Guardrails at point of use:** Surface contextual in-sim regime warnings (Mach > 2.0, steep boattails `L/ΔD < 3`, low-power black-powder flights, legacy drag fallback, high AoA) alongside the three-tier provenance label and clean mass/CG/Cd overrides.
+- **Core workflow parity:** Maintain `.ork`/`.rkt` fidelity, expand certified motor database coverage and deliver clean competition-ready flight profile exports.
+
+### 2.1 · Compute and wind-tunnel frontier
+
+Push past peer tools where compute and literature control the pace:
+
+- Expand SU2 RANS and wind-tunnel coverage to address ARCAS short-body transonic drag, supersonic axial force, transonic/supersonic CP travel and steep boattails.
+- Upgrade 6-DOF rotational dynamics from uniform-cylinder dry inertia and hardcoded roll/pitch damping constants to component-derived inertia tensors and physical aerodynamic damping.
+- Cross-check secondary engineering models against higher-order references (FEA for fin flutter and structural loads; OpenMotor/BurnSim for coupled grain ballistics).
+
+### 2.2+ · Flight-data and community frontier
+
+Expand end-to-end physical flight validation one axis at a time as real-world logs accumulate:
+
+- Phase-specific recovery validation (drogue descent, main descent and touchdown separately across canopy types) and GPS landing dispersion against measured winds aloft.
+- Dedicated blind flight cohorts for two-stage vehicles, motor clusters, airbrakes and Mach > 2.5 flights.
+- Refitted per-regime prediction intervals with audited individual-flight and airframe-level out-of-sample coverage.
+
+## Priority tracks
+
 ### Design iteration
 
 | Status | Work | How to verify progress |
@@ -127,27 +177,28 @@ Experiment notes belong to the project. Restoring a checkpoint leaves them in pl
 
 | Status | Work | How to verify progress |
 | --- | --- | --- |
-| Next | **Blind tests on new vehicles** | Freeze the released engine, inputs, eligibility rules and scorer before opening logs. Publish the first automated result, exclusions and corrections separately. |
+| Next | **Formula hygiene and safety bounds** | Fix `bpMass` 4F BP constants with ground-test warnings, couple or fence BATES `Pc` (`n = 0`), remove silent fallbacks and assign each calculation a provenance label. |
+| Next | **Release-binary flight benchmarks** | Freeze the release candidate, inputs, eligibility rules and scorer across a living public benchmark corpus plus blind checks on new vehicles; publish raw scores, exclusions and corrections separately. |
 | Next | **Time to apogee and descent rates** | Report errors for each flight phase, including missing observations. Break results down by engine version, airframe, source and flight type. |
-| Planned | **GPS landing dispersion checks** | Compare measured landing positions with predicted regions and report how often each region contains the landing. |
 | Planned | **Low-power and steep-boattail tests** | Track B25 and B26 as regression cases. Measure improvement on fresh vehicles in each group separately. |
-| Planned | **Independent verification** | Have an independent custodian hold the logs until predictions are frozen and reproduce the published scores. |
+| Planned | **GPS drift and independent checks** | Compare measured landing positions with predicted regions and have an independent custodian hold unseen logs until predictions are frozen. |
 
 ### Advanced flight simulation
 
 | Status | Work | How to verify progress |
 | --- | --- | --- |
+| Planned | **Component inertia and roll damping** | Replace uniform-cylinder inertia and hardcoded roll/pitch damping constants with component-derived inertia and physical aerodynamic damping, verified against analytical and cross-code cases. |
+| Planned | **CFD transonic and supersonic aero** | Compare SU2 RANS surrogates and wind-tunnel measurements for ARCAS short-body drag, supersonic axial force and transonic/supersonic CP travel. |
 | Planned | **Recovery and canopy dynamics** | Compare descent rates across canopy types and deployment phases using flights held out from calibration. |
 | Research | **Three or more stages** | Evaluate extended staging separately from the existing two-stage model. Publish flight comparisons for each supported configuration. |
-| Research | **High-altitude atmosphere** | Check atmospheric predictions against independent reference profiles and document the supported altitude range. |
-| Research | **Transonic and high-speed drag** | Compare drag and center-of-pressure movement with wind-tunnel measurements. Report high-Mach flight errors separately. |
-| Research | **Hybrid and liquid propulsion** | Document model assumptions and evaluate each propulsion type against its own flight records. |
+| Research | **High-altitude and hybrid motors** | Check high-altitude atmosphere predictions against reference profiles and evaluate hybrid/liquid propulsion against dedicated flight records. |
 
 ### Calibration & intelligence
 
 | Status | Work | How to verify progress |
 | --- | --- | --- |
 | Merged | **Prediction vs. flight summaries** | Extend the existing overlay with a phase-by-phase summary of errors and gaps in the log. |
+| Next | **Regime warnings and evidence tags** | Show contextual in-sim warnings when runs leave tested envelopes and display each result's provenance tier (`Benchmarked`, `Engineering model`, or `Labs`). |
 | Planned | **Automated design feedback** | Preview how a suggested change affects every check. Keep the original variant and make the change undoable. |
 | Planned | **Prediction interval refinement** | Report how often held-out flights fall inside the interval by flight type, alongside sample size, bias and interval width. |
 | Research | **Multi-flight calibration** | Compare single-flight and pooled calibration on an unseen flight of the same airframe. |
