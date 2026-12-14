@@ -180,7 +180,7 @@ describe('live size slider', () => {
     expect(useSizingPreview.getState().geometryPartIds).toEqual([]);
   });
 
-  it('keeps the pre-press window when the track is pressed away from the thumb', () => {
+  it('keeps the pre-press window when the track is pressed away from the thumb', async () => {
     select('nsl-bt2');
     const slider = screen.getByRole('slider', { name: 'Length slider' }) as HTMLInputElement;
     const beforeMin = slider.getAttribute('min');
@@ -198,6 +198,14 @@ describe('live size slider', () => {
     // (0.85 + 0.05 m) floors the tube. Previously the fins floored it at 1420.
     expect(beforeMin).toBe('900');
     expect(beforeMax).toBe('2900');
+
+    // Releasing must keep the window frozen through the same pointerup/mouseup
+    // turn so Firefox does not re-map the release position onto a shifted range.
+    fireEvent.pointerUp(slider);
+    expect(slider.getAttribute('min')).toBe(beforeMin);
+    expect(slider.getAttribute('max')).toBe(beforeMax);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(slider.getAttribute('min')).not.toBe(beforeMin);
   });
 
   it('steps mass sliders in grams, not whole kilograms', () => {

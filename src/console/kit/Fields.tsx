@@ -244,6 +244,8 @@ export function SliderField({ value, kind, min, max, step, digits, onChange, ari
   const fresh = sliderWindow(shown.value, hardLo, hardHi, minSpan);
   const [frozen, setFrozen] = useState<SliderWindow | null>(null);
   const frozenRef = useRef<SliderWindow | null>(null);
+  const unfreezeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const gestureActive = useRef(false);
   // Last window computed while no gesture was active. A press on the track can
   // change the value before React renders, so the freeze must use this window,
   // never one recomputed around the pressed value.
@@ -251,17 +253,46 @@ export function SliderField({ value, kind, min, max, step, digits, onChange, ari
   useLayoutEffect(() => {
     if (frozenRef.current === null) preGesture.current = fresh;
   });
-  const freeze = (): void => {
-    if (frozenRef.current !== null) return;
-    frozenRef.current = preGesture.current;
-    setFrozen(preGesture.current);
-    onGestureStart?.();
+  useEffect(() => () => clearTimeout(unfreezeTimer.current), []);
+  const clearFreeze = (): void => {
+    clearTimeout(unfreezeTimer.current);
+    unfreezeTimer.current = undefined;
+    if (frozenRef.current !== null) {
+      frozenRef.current = null;
+      setFrozen(null);
+    }
   };
-  const unfreeze = (): void => {
+  const freeze = (): void => {
+    if (unfreezeTimer.current !== undefined) {
+      clearTimeout(unfreezeTimer.current);
+      unfreezeTimer.current = undefined;
+      preGesture.current = fresh;
+      frozenRef.current = null;
+    }
+    if (frozenRef.current === null) {
+      frozenRef.current = preGesture.current;
+      setFrozen(preGesture.current);
+    }
+    if (!gestureActive.current) {
+      gestureActive.current = true;
+      onGestureStart?.();
+    }
+  };
+  const unfreeze = (deferWindow = false): void => {
+    if (gestureActive.current) {
+      gestureActive.current = false;
+      onGestureEnd?.();
+    }
     if (frozenRef.current === null) return;
-    frozenRef.current = null;
-    setFrozen(null);
-    onGestureEnd?.();
+    if (!deferWindow) {
+      clearFreeze();
+      return;
+    }
+    // Keep min/max frozen until after the browser's mouseup/click dispatch
+    // completes; Firefox otherwise re-maps the release coordinate against the
+    // newly re-centered window and jumps the value on pointer release.
+    clearTimeout(unfreezeTimer.current);
+    unfreezeTimer.current = setTimeout(clearFreeze, 0);
   };
   const inWindow = frozen !== null && shown.value >= frozen.lo - 1e-9 && shown.value <= frozen.hi + 1e-9;
   const view = inWindow ? frozen : fresh;
@@ -277,10 +308,10 @@ export function SliderField({ value, kind, min, max, step, digits, onChange, ari
       value={thumb}
       onChange={(value) => onChange(toSI(value, kind, units))}
       onFocus={freeze}
-      onBlur={unfreeze}
+      onBlur={() => unfreeze(false)}
       onPointerDown={freeze}
-      onPointerUp={unfreeze}
-      onPointerCancel={unfreeze}
+      onPointerUp={() => unfreeze(true)}
+      onPointerCancel={() => unfreeze(false)}
     />
   );
 }
