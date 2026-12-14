@@ -17,7 +17,9 @@ These changes are on `main`. The [desktop downloads](https://github.com/akhan157
 ### Reliability and privacy
 
 - The mass budget and stability card stay visible during sizing edits. Shorter windows can scroll to the Aero dock.
-- Large sessions can encode recovery snapshots in a background worker. Browser saves wait for recovery and explain how to reopen the explicit copy if recovery fails.
+- Unified top-bar Save, clearer stale-run freshness indicators, 1-to-1 Verify check totals in Essentials, and tighter inline UI copy with progressive disclosures for caveats.
+- Repaired STEP face planes, OpenRocket flag/entity round trips, and distinct `.zip` filenames for evidence bundles.
+- Large sessions can encode recovery snapshots in a background worker. Browser saves resume across reload without false stale rejections and require confirmation before replacing same-name library copies.
 - Library actions check for stale confirmations. Recovery preserves outgoing work during interrupted restores.
 - Changing a project or log clears flight-sharing consent. Share bundles omit unrelated evidence and team discussions. Review the selected log for private details before sharing.
 - Desktop release checks verify installer signatures and updater routes. The [desktop checklist](docs/desktop-release-checks.md) lists platform testing and signing gaps.
