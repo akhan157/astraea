@@ -106,15 +106,15 @@ const blueprintOf = (v: RocketVehicle, snapshot: ExportSnapshot, theme: 'light' 
   exportBlueprintSvg(v, { theme, ...snapshot.inputs.blueprint, exportedAt: new Date() });
 
 const FORMATS: Format[] = [
-  { id: 'project', purpose: 'keep', label: 'Save project file', ext: 'astraea.json', badges: ['2-stage', 'Freeform fins', 'Full state'], what: 'The whole design: parts, motors, launch settings and saved runs. Opens in Astraea on any computer.', make: (_v, _m, snapshot) => {
+  { id: 'project', purpose: 'keep', label: 'Save project file', ext: 'astraea.json', badges: ['2-stage', 'Freeform fins', 'Full state'], what: 'Full design, motors, settings, and saved runs for Astraea.', make: (_v, _m, snapshot) => {
     const text = writeProject(snapshot.project);
     const budget = projectArchiveBudget(text, projectFileName(snapshot.vehicle.name));
     if (!budget.ok) throw new Error(budget.message);
     return text;
   } },
-  { id: 'svg', purpose: 'drawing', label: 'Drawing (SVG)', ext: 'svg', badges: ['Freeform fins', 'Schematic'], what: 'Dimensioned side view in your units: part sizes, fin dimensions and positions, and CG/CP when the stability estimate is ready.', preview: (v) => describeBlueprintPreview(v, 'svg'), make: (v, _m, snapshot) => blueprintOf(v, snapshot, 'dark') },
-  { id: 'png', purpose: 'drawing', label: 'Drawing for printing (PNG)', ext: 'png', badges: ['Freeform fins', 'Schematic'], what: 'The same drawing on white, as an image for paper.', preview: (v) => describeBlueprintPreview(v, 'png'), make: async (v, _m, snapshot) => (await renderBlueprintPng(blueprintOf(v, snapshot, 'light'))).arrayBuffer() },
-  { id: 'stl-nose', purpose: 'print', label: 'Nose cone to print (STL)', ext: 'stl', suffix: '-nose-cone', badges: ['Exact nosecone', 'Hollow · mm'], what: 'Hollow nose cone with a shoulder that slips into the tube behind it, in millimetres.',
+  { id: 'svg', purpose: 'drawing', label: 'Drawing (SVG)', ext: 'svg', badges: ['Freeform fins', 'Schematic'], what: 'Dimensioned side view in your units with CG/CP marks.', preview: (v) => describeBlueprintPreview(v, 'svg'), make: (v, _m, snapshot) => blueprintOf(v, snapshot, 'dark') },
+  { id: 'png', purpose: 'drawing', label: 'Drawing for printing (PNG)', ext: 'png', badges: ['Freeform fins', 'Schematic'], what: 'Print-ready drawing on a white background.', preview: (v) => describeBlueprintPreview(v, 'png'), make: async (v, _m, snapshot) => (await renderBlueprintPng(blueprintOf(v, snapshot, 'light'))).arrayBuffer() },
+  { id: 'stl-nose', purpose: 'print', label: 'Nose cone to print (STL)', ext: 'stl', suffix: '-nose-cone', badges: ['Exact nosecone', 'Hollow · mm'], what: 'Hollow nose cone with shoulder, scaled in millimetres.',
     preview: (v, _m, inputs) => {
       const notes = describePrintableNose(v, inputs.shoulderLengthM ?? Number.NaN);
       return { title: 'Nose cone (STL)', filename: fileNameOf(v.name, { ext: 'stl', suffix: '-nose-cone' }), refused: notes.refused, omissions: notes.omissions, canExport: notes.refused.length === 0 };
@@ -123,13 +123,13 @@ const FORMATS: Format[] = [
       if (snapshot.inputs.shoulderLengthM === null) throw new Error('This design has no nose cone that can be printed.');
       return exportStlBinary([printableNoseSolid(v, { shoulderLengthM: snapshot.inputs.shoulderLengthM }).solid], { units: 'mm' });
     } },
-  { id: 'stl', purpose: 'print', label: 'Outer shape (STL)', ext: 'stl', badges: ['OML only', 'Exact nosecone', 'Freeform fins'], what: 'Solid outer shape of the whole rocket, for previews and renders. Not hollow, so not a part to print.', preview: (v) => describeStlPreview(v), make: (v) => exportStlBinary(tessellateVehicle(v).solids) },
-  { id: 'step', purpose: 'cad', label: 'CAD model (STEP)', ext: 'step', badges: ['OML only', 'Exact nosecone', 'Freeform fins'], what: 'Outer shape as faceted solids for CAD layout and fit checks.', preview: (v) => describeStepPreview(v), make: (v) => exportStep(tessellateVehicle(v).solids) },
+  { id: 'stl', purpose: 'print', label: 'Outer shape (STL)', ext: 'stl', badges: ['OML only', 'Exact nosecone', 'Freeform fins'], what: 'Solid outer shell for previews and renders (not hollow).', preview: (v) => describeStlPreview(v), make: (v) => exportStlBinary(tessellateVehicle(v).solids) },
+  { id: 'step', purpose: 'cad', label: 'CAD model (STEP)', ext: 'step', badges: ['OML only', 'Exact nosecone', 'Freeform fins'], what: 'Faceted outer-shape solids for CAD layout and fit checks.', preview: (v) => describeStepPreview(v), make: (v) => exportStep(tessellateVehicle(v).solids) },
   { id: 'ork', purpose: 'sim', label: 'OpenRocket', ext: 'ork', badges: ['Parametric', 'Freeform fins', '1-stage'], what: 'Parametric OpenRocket archive.', preview: (v) => describeOrkPreview(v), make: (v) => exportToOrk(v) },
-  { id: 'rkt', purpose: 'sim', label: 'RockSim', ext: 'rkt', badges: ['Parametric', '1-stage'], what: 'For RockSim and tools that read .rkt.', preview: (v) => describeRktPreview(v), make: (v) => exportRkt(v) },
-  { id: 'eng', purpose: 'motor', label: 'RASP motor file', ext: 'eng', badges: ['Thrust curve'], what: 'The motor in use, for other simulators.', preview: (_v, m) => describeEngPreview(m), make: (_v, m) => exportToEng(m) },
-  { id: 'rse', purpose: 'motor', label: 'RockSim motor file', ext: 'rse', badges: ['RockSim XML'], what: 'The motor in use, as RockSim XML.', preview: (_v, m) => describeRsePreview(m), make: (_v, m) => exportToRse(m) },
-  { id: 'kml', purpose: 'track', label: 'Flight track (KML)', ext: 'kml', badges: ['Local ENU'], what: 'The simulated flight path and touchdown, around a local origin.', make: (_v, _m, snapshot) => {
+  { id: 'rkt', purpose: 'sim', label: 'RockSim', ext: 'rkt', badges: ['Parametric', '1-stage'], what: 'RockSim vehicle file (.rkt).', preview: (v) => describeRktPreview(v), make: (v) => exportRkt(v) },
+  { id: 'eng', purpose: 'motor', label: 'RASP motor file', ext: 'eng', badges: ['Thrust curve'], what: 'Active motor thrust curve (.eng).', preview: (_v, m) => describeEngPreview(m), make: (_v, m) => exportToEng(m) },
+  { id: 'rse', purpose: 'motor', label: 'RockSim motor file', ext: 'rse', badges: ['RockSim XML'], what: 'Active motor in RockSim XML (.rse).', preview: (_v, m) => describeRsePreview(m), make: (_v, m) => exportToRse(m) },
+  { id: 'kml', purpose: 'track', label: 'Flight track (KML)', ext: 'kml', badges: ['Local ENU'], what: 'Simulated flight path and touchdown around a local origin.', make: (_v, _m, snapshot) => {
     const run = snapshot.run;
     if (!hasKmlNominalTouchdown(run)) throw new Error(NOMINAL_TOUCHDOWN_REQUIRED);
     const points = run.telemetry;
@@ -378,7 +378,7 @@ export function BuildStage() {
     <section ref={reviewRef} tabIndex={-1} aria-label="Reviewed export" className="ws-card col-span-full space-y-2 px-4 py-3 outline-none" style={{ borderColor: `color-mix(in srgb, ${C.accent} 45%, transparent)` }}>
       <h2 className="text-[13px] font-medium">{review.format.label} · {review.snapshot.vehicle.name}</h2>
       <p className="text-[12px]" style={{ color: C.muted }}>
-        Confirm writes this reviewed snapshot as {review.snapshot.trace ? 'a .zip with its evidence trace' : 'a plain file'}, even if you edit the design or change motors first.
+        Writes this reviewed snapshot as {review.snapshot.trace ? 'a .zip with its evidence trace' : 'a plain file'}, even if you edit the design first.
       </p>
       {review.snapshot.preview?.omissions.map((note) => <p key={note} className="text-[11px]" style={{ color: C.muted }}>{note}</p>)}
       {showInlineReviewError && done && (

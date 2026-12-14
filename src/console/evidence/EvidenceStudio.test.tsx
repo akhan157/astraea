@@ -244,7 +244,7 @@ describe('EvidenceStudio', () => {
 
     it('derives the coast from the log, fits it against the model, and shows every number it used', async () => {
       await importFile('cosmic-cargo-2986-coast.csv', coastCsv);
-      expect(screen.getByText(/assumes unpowered ascent/i)).toBeTruthy();
+      expect(screen.getByText(/assumes unpowered vertical coast/i)).toBeTruthy();
       const methodDetails = screen.getByText('Fit method and limits').closest('details');
       expect(methodDetails).not.toBeNull();
       expect(methodDetails!.open).toBe(false);
@@ -325,8 +325,8 @@ describe('EvidenceStudio', () => {
       expect(readKvValue('Log file')).toBe('legacy-unverified.csv');
       expect(readKvValue('Log SHA-256')).toBe('checksum unavailable');
       expect(document.querySelector('[data-drag-calibration-applied]')).not.toBeNull();
-      expect(screen.getByText(/Legacy adjustment retained.*eligibility.*unverified/i)).toBeTruthy();
-      expect(screen.getByText(/Calibrated means adjustment applied, not verified accuracy/i)).toBeTruthy();
+      expect(screen.getByText(/^Legacy adjustment — eligibility and provenance unverified\./i)).toBeTruthy();
+      expect(screen.getByText(/1-flight drag adjustment \(not model validation\)/i)).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: /remove calibration/i }));
       expect(useProjectStore.getState().project.dragCalibration).toBeUndefined();
       expect(document.querySelector('[data-drag-calibration-applied]')).toBeNull();

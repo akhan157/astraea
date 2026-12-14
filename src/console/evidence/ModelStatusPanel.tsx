@@ -19,18 +19,17 @@ import { useUnits } from '../hooks';
 import { show } from '../kit/units';
 import { useCurrentEngineIdentity } from './CalibrationChip';
 import { C } from '../kit/theme';
-import { Caveat } from '../kit/Caveat';
 import { Disclosure } from '../kit/Disclosure';
 import { AeroModelProvenanceButton } from './AeroModelProvenance';
 import { EMPIRICAL_MACH_LIMIT, transonicModelLabel } from '../stages/RulesetPanel';
 
 /** The honest attribution sentence for a result/current engine comparison. */
 export function engineAttribution(match: 'same' | 'different' | 'unknown', hasRun: boolean): string {
-  if (!hasRun) return 'Engine comparison needs a completed run.';
-  if (match === 'same') return 'The result was produced by the current engine bytes.';
+  if (!hasRun) return 'Run a simulation to compare engine identity.';
+  if (match === 'same') return 'Matches the current engine bytes.';
   return match === 'different'
-    ? 'The result used a different engine identity; differences cannot be attributed to the design alone.'
-    : 'Engine identity comparison unknown; differences cannot be attributed to the design alone.';
+    ? 'Different engine — differences may not be from the design alone.'
+    : 'Engine match unknown — differences may not be from the design alone.';
 }
 
 function Row({ label, children, ...rest }: { label: string; children: React.ReactNode } & React.HTMLAttributes<HTMLDivElement>): JSX.Element {
@@ -90,15 +89,13 @@ export function ModelStatusPanel(): JSX.Element {
     <section aria-label="Model and evidence status" data-model-status-panel className="space-y-1.5 rounded-md p-3.5"
       style={{ background: C.panel, border: `1px solid ${C.line}` }}>
       <h2 className="text-[13px] font-medium">Model &amp; evidence status</h2>
-      <Caveat summary="How these results were produced, and what the evidence does not establish.">
-        What produced these results and what the evidence does and does not establish. Read-only; nothing here re-runs a case.
-      </Caveat>
+      <p className="text-[11px]" style={{ color: C.dim }}>Read-only provenance for the active model, engine, and calibration.</p>
       <Row label="Flight model">
         <span data-model-id>{model.modelId}</span> · {model.environmentId} · {model.mechanicalModelId} · {model.calibrationPolicyId}
         <div style={{ color: candidateSelected ? C.warn : C.muted }}>
           {candidateSelected
-            ? 'Explicit experimental candidate selection. It is opt-in, unqualified and not a default or released flight model.'
-            : 'Resolved against the supported legacy model contract. These IDs name the model contract; they are not an executable checksum and not an accuracy claim.'}
+            ? 'Opt-in experimental candidate (unqualified).'
+            : 'Legacy model contract (contract ID only — not an executable checksum or accuracy claim).'}
         </div>
       </Row>
       {design.aeroModel === undefined ? null : (
@@ -125,25 +122,25 @@ export function ModelStatusPanel(): JSX.Element {
       </Row>
       <Row label="Drag calibration">
         {applicability.status === 'none'
-          ? <span>No calibration artifact on this project; runs use the model’s own drag.</span>
+          ? <span>None (using model drag).</span>
           : applicability.status === 'inactive'
             ? applicability.reason === 'flight-model'
-              ? <span data-calibration-binding="incompatible" style={{ color: C.warn }}>Inactive: the stored fit is bound to a different flight model. It is retained as history and does not affect runs.</span>
-              : <span data-calibration-binding="fit-inputs-changed" style={{ color: C.warn }}>Inactive: the fit-time design, motor, site or launch inputs differ from the current ones. The scale is retained as history and does not affect runs, run identity or the archive.</span>
+              ? <span data-calibration-binding="incompatible" style={{ color: C.warn }}>Inactive — bound to another flight model; does not affect runs.</span>
+              : <span data-calibration-binding="fit-inputs-changed" style={{ color: C.warn }}>Inactive — inputs changed since fit; does not affect runs.</span>
             : calibrationEngine === 'different' || calibrationEngine === 'unknown'
               ? <span data-calibration-binding={`${applicability.model}-engine-${calibrationEngine}`} style={{ color: C.warn }}>
                   {calibrationEngine === 'different'
-                    ? 'Input-compatible, but the recorded fit engine differs from this engine. Runs refuse the scale; refit on this engine or remove it.'
-                    : 'Input-compatible, but the recorded fit engine cannot be verified (a SHA-256 is unavailable). Runs refuse the scale; refit on a build with a known engine identity or remove it.'}
+                    ? 'Refused — fit engine differs from this engine. Refit or remove.'
+                    : 'Refused — fit engine cannot be verified (no SHA-256). Refit or remove.'}
                 </span>
               : <span data-calibration-binding={applicability.model}>
                   {applicability.model === 'bound'
-                    ? `Active: fit bound to ${applicability.calibration.fitProvenance!.flightModelBinding!.modelId}.`
-                    : 'Active legacy fit; model binding unverified.'}{' '}
-                  {calibrationEngine === 'same'
-                    ? 'Current WASM matches the recorded fit engine.'
-                    : 'No engine identity was recorded; engine compatibility is unverified.'}{' '}
-                  Adjustment from one flight of this rocket; not a validation of the model.
+                    ? `Active (${applicability.calibration.fitProvenance!.flightModelBinding!.modelId})`
+                    : 'Active legacy fit (binding unverified)'}
+                  {' · '}
+                  {calibrationEngine === 'same' ? 'engine verified' : 'engine unverified'}
+                  {' · '}
+                  1-flight adjustment, not a validation of the model.
                 </span>}
       </Row>
       {run !== undefined && run.physicsOptions !== undefined && (
@@ -197,10 +194,7 @@ export function ModelStatusPanel(): JSX.Element {
       </Row>
       <Row label="Validation scope">
         <div data-validation-claim>{ACCURACY_CLAIM}</div>
-        <Caveat summary="Software verification is separate from physical/numerical qualification.">
-          Software verification (tests, builds, journeys) is separate from physical/numerical qualification, which is
-          ongoing. Run-level gates and confidence are shown in the pre-export check below.
-        </Caveat>
+        <p className="text-[11px]" style={{ color: C.dim }}>Software checks are separate from physical qualification.</p>
         <span className="flex flex-wrap gap-x-4">
           <a href={ACCURACY_URL} target="_blank" rel="noreferrer" className="underline">How accurate is it?</a>
           <a href="../third-party-notices.txt" target="_blank" rel="noreferrer" className="underline">Third-party notices</a>

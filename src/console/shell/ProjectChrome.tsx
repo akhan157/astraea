@@ -494,7 +494,7 @@ export function SaveControl() {
               Download editable copy (.astraea.json)
             </button>
             <p className="mt-2 text-[11px] leading-snug" style={{ color: C.dim }}>
-              Reopening restores your design and saved runs. Undo history starts fresh in a new session.
+              Reopening restores your design and saved runs; Undo starts fresh.
             </p>
           </div>
           {status !== null && (
@@ -1049,8 +1049,7 @@ function ArchiveActions({ review, setReview }: {
   return (
     <section aria-label="Complete project archive" className="text-[11.5px]">
       <p className="px-2 py-1" style={{ color: C.warn }}>
-        Complete archives are unencrypted. The current project and past revisions may contain private notes, team names, comments,
-        raw flight logs and GPS coordinates, even after removal from the current design.
+        Complete archives are unencrypted; past revisions may contain private notes, team names, raw flight logs, and GPS coordinates.
       </p>
       {busy ? <p role="status" className="px-2">Processing archive…</p> : review ? (
         <div role="alertdialog" aria-label="Review project archive" className="space-y-2 break-words p-2">

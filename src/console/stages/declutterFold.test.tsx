@@ -143,7 +143,7 @@ describe('Verify Validation card', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     let panel = document.getElementById(toggle.getAttribute('aria-controls')!) as HTMLElement;
     expect(panel.hidden).toBe(true);
-    expect(screen.getByText(/Verification checks the design against requirements using the model/)).toBeTruthy();
+    expect(screen.getByText(/Compare predictions against a real altimeter or GPS log/)).toBeTruthy();
     expect(screen.getByLabelText('Flight log file')).toBeTruthy();
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');

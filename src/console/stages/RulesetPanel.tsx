@@ -17,6 +17,7 @@ import { useAnalysisStore } from '../../state/analysis';
 import { C } from '../kit/theme';
 import { Button, SelectField } from '../kit/Fields';
 import { Checkbox } from '../kit/Controls';
+import { InfoPopover } from '../kit/InfoPopover';
 import { RULESETS, evaluateRuleset, recoverySections, rulesetOf, type RecoverySection, type RuleCheck, type Ruleset, type RulesetId } from '../../application/rulesets';
 import { verificationReportHtml, verificationReportMarkdown, type ReportInputs, type ReportSection } from '../../application/verificationReport';
 import { apogeeBand, landingSpeedBand, padContainment } from '../../application/dispersionStats';
@@ -352,9 +353,9 @@ export function RulesetPanel({ details = false }: { details?: boolean } = {}) {
         </span>
       </div>}
       {!details && practice && <p role="note" data-practice-example className="text-[11.5px] leading-snug" style={{ color: C.muted }}>{practice.note}</p>}
-      {!details && <p className="text-[11px]" style={{ color: C.dim }}>{ruleset.source}. Confirm every threshold against your own year&apos;s handbook: rules change. Margin is the live value at liftoff with the motor loaded.</p>}
-      {!details && d.runStale && <p role="status" data-ruleset-stale style={{ color: C.changed }}>{d.runPending ? 'A run is in progress and the last completed run is from an earlier design' : 'The committed run is from an earlier design'}, so flight checks show “needs a run” and the summary leaves its results out.{d.runPending ? ' Export again when the run finishes.' : ' Run again to check this design.'}</p>}
-      {!details && d.ensembleStale && <p role="status" style={{ color: C.changed }}>The last Monte Carlo is from earlier inputs; the summary leaves its dispersion out until you rerun it.</p>}
+      {!details && <p className="text-[11px]" style={{ color: C.dim }}>{ruleset.source}. Confirm thresholds against your current handbook; margin is live at liftoff.</p>}
+      {!details && d.runStale && <p role="status" data-ruleset-stale style={{ color: C.changed }}>{d.runPending ? 'Run in progress; last run is out of date.' : 'Last run is out of date — run again to update flight checks.'}</p>}
+      {!details && d.ensembleStale && <p role="status" style={{ color: C.changed }}>Monte Carlo is out of date; dispersion is omitted until rerun.</p>}
       {ruleset.id === 'custom' && <CustomRules />}
       {!details && <table className="w-full text-left text-[12px]" aria-label="Ruleset checks">
         <thead><tr style={{ color: C.dim }}><th className="py-1 pr-2">Check</th><th className="px-2">Value</th><th className="px-2">Threshold</th><th className="pl-2">Status</th></tr></thead>
@@ -432,14 +433,19 @@ export function RulesetPanel({ details = false }: { details?: boolean } = {}) {
               ))}
             </div>
           )}
-          <p className="mt-1 text-[11px]" style={{ color: C.dim }}>
-            {d.isStaged
-              ? 'Each nose cone and body tube starts a section unless coupled. Sustainer S2 and Booster S1 each use their own spent motor case mass and stage landing speed.'
-              : 'Each nose cone and body tube starts a section unless coupled. Sections share the nominal landing speed; the spent motor case counts with its mount.'}
-          </p>
-          <p className="mt-1 text-[11px]" data-chute-cd-guidance style={{ color: C.warn }}>
-            Parachute Cd note: landing speed and kinetic energy use the nominal canopy Cd on flat circular area (π/4·D²) without porosity, spill-hole, or pendulum-swing losses. Real flights often descend 15–30 % faster than nominal catalog Cd (up to ~40 % higher kinetic energy); confirm margins near 75 ft·lbf or 35 ft/s with a conservative Cd or Monte Carlo parachute Cd σ.
-          </p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]" data-chute-cd-guidance style={{ color: C.warn }}>
+            <span>Uses nominal flat-circle Cd; real descents are often 15–30% faster.</span>
+            <InfoPopover title="Recovery sections & parachute Cd" label="Recovery and parachute Cd details">
+              <p>
+                {d.isStaged
+                  ? 'Each nose cone and body tube starts a section unless coupled. Sustainer S2 and Booster S1 each use their own spent motor case mass and stage landing speed.'
+                  : 'Each nose cone and body tube starts a section unless coupled. Sections share the nominal landing speed; the spent motor case counts with its mount.'}
+              </p>
+              <p>
+                Landing speed and kinetic energy use nominal canopy Cd on flat circular area (π/4·D²) without porosity, spill-hole, or pendulum-swing losses (up to ~40% higher kinetic energy in flight). Confirm margins near 75 ft·lbf or 35 ft/s with a conservative Cd or Monte Carlo parachute Cd σ.
+              </p>
+            </InfoPopover>
+          </div>
         </div>
       )}
     </section>

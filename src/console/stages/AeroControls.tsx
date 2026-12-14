@@ -6,6 +6,7 @@ import { usePreviewDesign, useStabilityOf } from '../hooks';
 import { C } from '../kit/theme';
 import { FieldRow, NumberField, SelectField } from '../kit/Fields';
 import { Checkbox } from '../kit/Controls';
+import { InfoPopover } from '../kit/InfoPopover';
 import { SURFACE_FINISH_NAMES, type TransonicBoattailModel } from '../../core/types';
 import { CANDIDATE_REFUSAL } from '../../application/candidate';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
@@ -154,7 +155,7 @@ export function AeroControls() {
   return <div className="p-4">
     <section className="mb-4" aria-label="Vehicle aero inputs">
       <div className="mb-1 text-[10.5px] tracking-[0.12em] uppercase" style={{ color: C.dim }}>Vehicle aero inputs</div>
-      <FieldRow label="Surface finish" hint="Surface roughness for friction drag. Method default is a smooth surface with zero roughness.">
+      <FieldRow label="Surface finish" hint="Surface roughness for skin friction (default: smooth).">
         <SelectField
           value={vehicle.surfaceFinish ?? ''}
           width={310}
@@ -169,7 +170,7 @@ export function AeroControls() {
           ]}
         />
       </FieldRow>
-      <FieldRow label="Force turbulent flow" hint="Force a turbulent boundary layer for friction drag. Absent uses the method's laminar default.">
+      <FieldRow label="Force turbulent flow" hint="Force a turbulent boundary layer (default: laminar).">
         <Checkbox
           ariaLabel="Force turbulent flow"
           checked={vehicle.forceTurbulentFlow === true}
@@ -181,7 +182,7 @@ export function AeroControls() {
       </FieldRow>
       <FieldRow
         label="Transonic & boattail model"
-        hint="Astraea 1.1 RANS-calibrated uses the Matrix A wall-resolved SU2 C¹ transonic S-curve (Mach 0.80–1.05) and juncture-aware Ackeret boattail wave-drag law (Mach ≥ 1.05). Classic Rogers/RASAero parity retains the legacy ramp (Mach 0.90–1.05) and original boattail correlation. Both are bit-for-bit identical for Mach ≤ 0.80."
+        hint="Astraea 1.1 uses SU2 transonic S-curve (M 0.80–1.05) and Ackeret boattail wave drag (M ≥ 1.05). Classic keeps the legacy ramp. Identical ≤ M 0.80."
         below={
           <p className="text-[11px]" style={{ color: C.dim }} data-aero-model-caption="true">
             Identical ≤ M 0.80 · differs M 0.80–1.05 transonic &amp; M ≥ 1.05 boattail
@@ -204,7 +205,7 @@ export function AeroControls() {
           ]}
         />
       </FieldRow>
-      <FieldRow label="Nozzle exit diameter" hint="Sustainer nozzle exit diameter in metres. Absent uses the method default of no nozzle exit. Must not exceed the aft body diameter. Assumes a sea-level thrust curve.">
+      <FieldRow label="Nozzle exit diameter" hint="Sustainer nozzle exit diameter (≤ aft body diameter, sea-level thrust curve).">
         {vehicle.nozzleExitDiameter === undefined
           ? <button
               aria-label="Add nozzle exit diameter"
@@ -232,9 +233,9 @@ export function AeroControls() {
       <FieldRow
         label="Nozzle back-pressure thrust"
         hint={vehicle.nozzleExitDiameter === undefined
-          ? 'Set a nozzle exit diameter above to use this.'
-          : 'Adds (101,325 Pa − ambient pressure) × nozzle exit area to thrust while the motor burns, using the diameter above. Off leaves flights unchanged.'
-            + (nozzleAuto ? ' On by default while a nozzle exit is set and built-up drag flies; untick it to turn it off.' : '')}
+          ? 'Set a nozzle exit diameter above first.'
+          : 'Adds (101,325 Pa − ambient) × nozzle exit area during burn.'
+            + (nozzleAuto ? ' On by default with built-up drag.' : '')}
       >
         <Checkbox
           ariaLabel="Nozzle back-pressure thrust"
@@ -259,16 +260,20 @@ export function AeroControls() {
       )}
     </section>
     {!showModelToggles && (
-      <p className="mb-3 text-[11.5px]" style={{ color: C.muted }} data-aero-default-model="true">
-        Flights use Astraea&apos;s built-up drag method at every Mach number, with Barrowman stability (CP). The table below is the
-        slender-body coefficient preview used for stability. A shape the built-up method cannot model flies on the slender-body
-        drag tables, and the run result says so. Sweep and drag tables extend to Mach 6.0; flight-validated empirical accuracy is
-        demonstrated across the corpus up to Mach 3.11 (collegiate 1.0 scope ends at Mach 2.5
-        {vehicle.transonicBoattailModel === 'classic_oracle'
-          ? '; Classic parity carries a known 13–15 % high-apogee bias on transonic Mach 0.9–1.2 designs with large fins near a boattail'
-          : '; Astraea 1.1 RANS-calibrated replaces the legacy transonic/boattail ramp to mitigate transonic boattail bias'}
-        ).
-      </p>
+      <div className="mb-3 flex flex-wrap items-center gap-1.5 text-[11.5px]" style={{ color: C.muted }} data-aero-default-model="true">
+        <span>
+          Built-up drag at every Mach with Barrowman CP. Tables extend to Mach 6.0; flight-validated accuracy covers up to Mach 3.11.
+        </span>
+        <InfoPopover title="Aero model scope" label="Aero model details">
+          <p>The table below previews slender-body coefficients used for stability. Unsupported shapes fall back to slender-body drag tables, which the run result reports.</p>
+          <p>
+            Collegiate 1.0 scope ends at Mach 2.5.{' '}
+            {vehicle.transonicBoattailModel === 'classic_oracle'
+              ? 'Classic parity carries a known 13–15% high-apogee bias on transonic Mach 0.9–1.2 designs with large fins near a boattail.'
+              : 'Astraea 1.1 RANS-calibrated replaces the legacy transonic/boattail ramp to mitigate transonic boattail bias.'}
+          </p>
+        </InfoPopover>
+      </div>
     )}
     {showModelToggles && <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
       <Checkbox
@@ -298,12 +303,7 @@ export function AeroControls() {
       )}
       {holdsCalibration && storedDragChoice === undefined && (
         <span className="basis-full text-[11px]" style={{ color: C.dim }} data-drag-calibration-legacy="true">
-          Flying legacy drag: this project&apos;s drag calibration is active, and it was fitted on the legacy tables. Tick the box to use built-up drag instead (it needs the built-up aero model), or remove the calibration.
-        </span>
-      )}
-      {showFlightDrag && (
-        <span className="basis-full text-[11px]" style={{ color: C.dim }}>
-          Flight drag then comes from the built-up method at every Mach number, without the legacy override over Mach 0.80-1.20; lift and stability in flight stay legacy. A shape the method cannot model flies on legacy drag, and the result says so. Not a validated model.
+          Flying legacy drag while calibration is active. Tick built-up drag above or remove the calibration to switch.
         </span>
       )}
       {flightDragRefusal !== null && (
@@ -311,12 +311,13 @@ export function AeroControls() {
           {flightDragRefusal}
         </p>
       )}
-      <span className="basis-full text-[11px]" style={{ color: C.dim }}>
-        Hybrid: the built-up method with Astraea&apos;s legacy drag override over Mach 0.80-1.20; the component breakdown is unavailable inside that band.
-      </span>
-      <span className="basis-full text-[11px]" style={{ color: C.dim }}>
-        Unset inputs use the method defaults (smooth surface, no forced turbulence, no rail hardware); fin cross-section &quot;airfoil&quot; maps to Subsonic NACA unless an explicit airfoil section is chosen.
-      </span>
+      <div className="flex basis-full items-center gap-1.5 text-[11px]" style={{ color: C.dim }}>
+        <span>Built-up flight drag applies at every Mach; lift and stability stay legacy.</span>
+        <InfoPopover title="Research aero options" label="Research aero model details">
+          <p>Unsupported shapes fall back to legacy drag and report so in the run result. Hybrid mode overrides drag with legacy tables across Mach 0.80–1.20 (no component breakdown in that band).</p>
+          <p>Unset inputs use method defaults (smooth surface, laminar flow, no rail hardware). Airfoil fins map to Subsonic NACA unless specified.</p>
+        </InfoPopover>
+      </div>
       {aeroModel !== undefined && (
         <p className="flex items-center gap-2 text-[11.5px]" style={{ color: C.muted }}>
           <span>
@@ -341,11 +342,11 @@ export function AeroControls() {
       )}
     </div>}
     <div className="space-y-2">
-      <p className="text-[11.5px] leading-relaxed" style={{ color: C.muted }}>
-        {aeroModel === undefined
-          ? 'Aerodynamics are derived from the vehicle geometry by one slender-body model with modeled transonic drag curves. Editing a part recomputes this preview.'
-          : `Hybrid aerodynamics: the built-up aero model (${aeroModel.modelId} ${aeroModel.modelVersion}) with Astraea's legacy drag override over Mach 0.80-1.20. Component breakdown unavailable inside the band.`}
-      </p>
+      {aeroModel !== undefined && (
+        <p className="text-[11.5px] leading-relaxed" style={{ color: C.muted }}>
+          Hybrid preview: {aeroModel.modelId} {aeroModel.modelVersion} with legacy drag override in Mach 0.80–1.20.
+        </p>
+      )}
       <div className="overflow-auto">
         {error ? <p role="alert" style={{ color: C.bad }}>Aero preview unavailable: {error}</p> : preview ? <div aria-busy={previewStale} data-aero-preview={previewStale ? 'updating' : 'current'}>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -374,7 +375,7 @@ export function AeroControls() {
           {!cpSupported && <p className="mb-2 text-[11.5px]" style={{ color: C.unknown }}>CP unavailable: {stability.breakdown?.cp.reason ?? stability.error ?? 'Geometry CP support has not been established.'}</p>}
           <AeroSweepCharts points={preview.sweep} cpSupported={cpSupported} stale={previewStale} />
           <table aria-label="Aerodynamic coefficient preview" className="mt-3 w-full text-left text-[12px]" style={{ opacity: previewStale ? 0.5 : 1 }}>
-            <caption className="mb-2 text-left text-[11px]" style={{ color: C.dim }}>{previewStale ? 'Previous geometry; updating.' : 'Pad coefficients on a sea-level standard day; in-flight Cd also varies with altitude.'}</caption>
+            <caption className="mb-2 text-left text-[11px]" style={{ color: C.dim }}>{previewStale ? 'Updating…' : 'Sea-level standard day; in-flight Cd also varies with altitude.'}</caption>
             <thead><tr>{['Mach', 'Cd off', 'Cd on', 'CP mm'].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead>
             <tbody>{preview.rows.map((row) => <tr key={row.mach} className="font-geist-mono"><td className="p-2">{row.mach.toFixed(2)}</td><td className="p-2">{row.off.toFixed(3)}</td><td className="p-2">{row.on.toFixed(3)}</td><td className="p-2">{cpSupported ? (row.cp * 1000).toFixed(0) : 'N/A'}</td></tr>)}</tbody>
           </table>

@@ -67,8 +67,8 @@ it('keeps edits on cancellation and replaces them only after confirmation', asyn
   act(openProjectDashboard);
   expect(screen.getByText('Unsaved edits')).toBeTruthy();
   fireEvent.click(await screen.findByText('Earlier'));
-  expect(screen.getByRole('alertdialog').textContent).toContain('discards your unsaved edits');
-  expect(screen.getByRole('alertdialog').textContent).toContain('can’t undo this replacement');
+  expect(screen.getByRole('alertdialog').textContent).toMatch(/discards your unsaved edits/i);
+  expect(screen.getByRole('alertdialog').textContent).toContain('clears Undo history');
   fireEvent.click(screen.getByText('Keep my design'));
   expect(useProjectStore.getState().project.vehicle.name).toBe('Working copy');
   fireEvent.click(screen.getByText('Earlier'));
@@ -83,7 +83,7 @@ it('warns that opening a library project from the Project menu clears Undo', asy
   render(<ProjectMenu />);
   fireEvent.click(screen.getByLabelText('Project menu'));
   fireEvent.click(await screen.findByText('Menu copy'));
-  expect(screen.getByRole('alertdialog').textContent).toContain('discards your unsaved edits and clears Undo history');
+  expect(screen.getByRole('alertdialog').textContent).toMatch(/discards your unsaved edits and clears Undo history/i);
   fireEvent.click(screen.getByText('Keep my design'));
   expect(useProjectStore.getState().project.vehicle.name).toBe('Working copy');
 });
