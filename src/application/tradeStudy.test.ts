@@ -8,7 +8,14 @@ import { previewFlight, simulateFlight } from '../tauri/bridge';
 import { stabilityOfVehicle } from '../console/data/adapter';
 import { PRESET_NASA_STUDENT_LAUNCH } from '../state/presets';
 import { CERTIFIED_MOTORS } from '../propulsion/motorDatabase';
-import { applyParam, compareMetrics, designMetrics, evaluateDesign, linspace, paramValue, rankMotors, solveForApogee, sweep, TRADE_BALLAST_ID, type TradeEngine } from './tradeStudy';
+import {
+  applyParam, compareMetrics, designMetrics, evaluateDesign, FLUTTER_MARGIN_MIN_PCT, linspace,
+  MULTI_STAGE_TRADE_ERROR, paramValue, rankMotors, solveForApogee, solveWarnings, sweep, TRADE_BALLAST_ID,
+  type TradeEngine,
+} from './tradeStudy';
+import { addBoosterStageToVehicle } from './staging';
+import type { SixDofSimulationResult } from '../sim/sixDofSimulator';
+import type { TrapezoidFinSetComponent } from '../core/types';
 
 const engine: TradeEngine = { preview: (v, m, o) => previewFlight(v, m, o), stability: (v) => stabilityOfVehicle(v) };
 const OPTIONS = { railLength: 3.66, railElevationDeg: 85, railAzimuthDeg: 0, windSpeedSurface: 3, windAzimuthDeg: 0, finCantAngleDeg: 0, mainDeployAltitudeAGL: 213 };
@@ -87,5 +94,75 @@ describe('trade studies', { timeout: 180_000 }, () => {
     const mass = rows.find((r) => r.key === 'liftoffMassKg')!;
     expect(mass.delta).toBeCloseTo(0.5, 6);
     expect(rows.find((r) => r.key === 'apogeeM')!.delta).toBeLessThan(0);
+  });
+
+  it('rejects non-PASS, out-of-envelope, and non-nominal touchdown runs in solveForApogee and sweep', async () => {
+    const baseFlight = await previewFlight(V, K550, OPTIONS);
+    const baseStab = await engine.stability(V);
+    const stubEngine = (override: Partial<SixDofSimulationResult>): TradeEngine => ({
+      preview: async () => ({ ...baseFlight, ...override }),
+      stability: async () => baseStab,
+    });
+
+    for (const [label, override] of [
+      ['FAIL validity', { validity: 'FAIL' as const }],
+      ['UNKNOWN validity', { validity: 'UNKNOWN' as const }],
+      ['out of envelope', { enveloped: false }],
+      ['non-nominal touchdown', { touchdownNominal: false }],
+    ] as const) {
+      const solved = await solveForApogee(stubEngine(override), V, K550, OPTIONS, 'ballastKg', baseFlight.apogeeAltitude, 0, 1);
+      expect(solved.ok, label).toBe(false);
+      expect(solved.metrics, label).toBeNull();
+      expect(solved.message, label).not.toMatch(/Converged/i);
+
+      const pts = await sweep(stubEngine(override), V, K550, OPTIONS, 'ballastKg', [0]);
+      expect(pts[0].metrics, label).toBeNull();
+      expect(pts[0].error, label).toBeTruthy();
+    }
+  });
+
+  it('blocks multi-stage rockets cleanly without running single-stage previews', async () => {
+    const { vehicle: staged } = addBoosterStageToVehicle(V, K550);
+    const previewSpy = vi.fn(engine.preview);
+    const stabilitySpy = vi.fn(engine.stability);
+    const spyEngine: TradeEngine = { preview: previewSpy, stability: stabilitySpy };
+
+    const solved = await solveForApogee(spyEngine, staged, K550, OPTIONS, 'ballastKg', 1000, 0, 1);
+    expect(solved.ok).toBe(false);
+    expect(solved.message).toBe(MULTI_STAGE_TRADE_ERROR);
+
+    const pts = await sweep(spyEngine, staged, K550, OPTIONS, 'ballastKg', [0, 0.5]);
+    expect(pts.every((p) => p.metrics === null && p.error === MULTI_STAGE_TRADE_ERROR)).toBe(true);
+
+    const ranked = await rankMotors(spyEngine, staged, OPTIONS, [K550], { apogeeM: 1000 });
+    expect(ranked[0].metrics).toBeNull();
+    expect(ranked[0].issues).toEqual([MULTI_STAGE_TRADE_ERROR]);
+    expect(previewSpy).not.toHaveBeenCalled();
+    expect(stabilitySpy).not.toHaveBeenCalled();
+  });
+
+  it('uses worst fin-flutter margin across all fin sets and warns below 50% (1.5x)', async () => {
+    const flight = await previewFlight(V, K550, OPTIONS);
+    const stab = await engine.stability(V);
+    const firstFin = V.components.find((c): c is TrapezoidFinSetComponent => c.type === 'trapezoidfinset')!;
+    const weakFin: TrapezoidFinSetComponent = {
+      ...firstFin,
+      id: 'weak-second-fins',
+      name: 'Weak Canards',
+      span: firstFin.span * 2.2,
+      thickness: firstFin.thickness * 0.45,
+      materialId: 'balsa',
+    };
+    const twoFinVehicle = { ...V, components: [...V.components, weakFin] };
+    const mSingle = designMetrics(flight, stab, V, K550);
+    const mTwo = designMetrics(flight, stab, twoFinVehicle, K550);
+    expect(mTwo.flutterMarginPct).toBeLessThan(mSingle.flutterMarginPct);
+
+    // 35% margin is >= 20% (old threshold) but < 50% (1.5x safety factor).
+    expect(FLUTTER_MARGIN_MIN_PCT).toBe(50);
+    const warnings = solveWarnings({ ...mSingle, flutterMarginPct: 35 });
+    expect(warnings.some((w) => w.includes('50 %') && w.includes('1.5×'))).toBe(true);
+    const cleanWarnings = solveWarnings({ ...mSingle, flutterMarginPct: 55 });
+    expect(cleanWarnings.some((w) => /flutter/i.test(w))).toBe(false);
   });
 });

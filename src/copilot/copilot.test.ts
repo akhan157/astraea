@@ -12,7 +12,9 @@ import { applyFix } from './apply';
 import { answer } from './assistant';
 import { bisect } from './bisect';
 import { boattailCheck, DEFAULT_CHECK_PROFILE, runChecks, type CheckProfile } from './checks';
-import type { CopilotEngine, FlightCase } from './engine';
+import { sixDofOptionsFor, type CopilotEngine, type FlightCase } from './engine';
+import { addBoosterStageToVehicle } from '../application/staging';
+import { CERTIFIED_MOTORS } from '../propulsion/motorDatabase';
 import { computeDescentFix, computeRailExitFix, computeStabilityFix, mainParachute } from './fixes';
 import { matchIntent } from './intents';
 
@@ -124,11 +126,57 @@ describe('copilot checks', () => {
     expect(byId['descent-rate'].status).toBe('not-evaluated');
   });
 
-  it('marks out-of-envelope and UNKNOWN runs as Extrapolated and Unknown', async () => {
-    const ext = await runChecks(vehicle, makeEngine({ enveloped: false }), FLIGHT_CASE);
-    expect(ext.results.find((r) => r.id === 'rail-exit')!.value?.confidence).toBe('Extrapolated');
-    const unk = await runChecks(vehicle, makeEngine({ validity: 'UNKNOWN' }), FLIGHT_CASE);
-    expect(unk.results.find((r) => r.id === 'rail-exit')!.value?.confidence).toBe('Unknown');
+  it('marks out-of-envelope and non-PASS runs as not-evaluated with Extrapolated/Unknown confidence', async () => {
+    const profile: CheckProfile = { ...DEFAULT_CHECK_PROFILE, targetApogeeM: 1000 };
+    const ext = await runChecks(vehicle, makeEngine({ enveloped: false }), FLIGHT_CASE, profile);
+    for (const id of ['rail-exit', 'descent-rate', 'apogee-target'] as const) {
+      const check = ext.results.find((r) => r.id === id)!;
+      expect(check.status, id).toBe('not-evaluated');
+      expect(check.value?.confidence, id).toBe('Extrapolated');
+    }
+
+    const unk = await runChecks(vehicle, makeEngine({ validity: 'UNKNOWN' }), FLIGHT_CASE, profile);
+    for (const id of ['rail-exit', 'descent-rate', 'apogee-target'] as const) {
+      const check = unk.results.find((r) => r.id === id)!;
+      expect(check.status, id).toBe('not-evaluated');
+      expect(check.value?.confidence, id).toBe('Unknown');
+    }
+
+    const failed = await runChecks(vehicle, makeEngine({ validity: 'FAIL' }), FLIGHT_CASE, profile);
+    for (const id of ['rail-exit', 'descent-rate', 'apogee-target'] as const) {
+      const check = failed.results.find((r) => r.id === id)!;
+      expect(check.status, id).toBe('not-evaluated');
+      expect(check.value, id).toBeUndefined();
+    }
+  });
+
+  it('forwards active windTable and dragCdScale to simulate and withholds staged vehicles', async () => {
+    const seen: SixDofOptions[] = [];
+    const spyEngine: CopilotEngine = {
+      stability: async (v) => computeRocketStability(v),
+      simulate: async (v, _m, o) => {
+        seen.push(o);
+        return fakeFlight(v, o);
+      },
+    };
+    const windTable: Array<[number, number, number]> = [[0, 3, 90], [1000, 12, 110]];
+    const richCase: FlightCase = { ...FLIGHT_CASE, dragCdScale: 0.92, windTable };
+    expect(sixDofOptionsFor(richCase.launch, richCase)).toMatchObject({ dragCdScale: 0.92, windTable });
+
+    await runChecks(vehicle, spyEngine, richCase);
+    expect(seen).toHaveLength(1);
+    expect(seen[0].dragCdScale).toBe(0.92);
+    expect(seen[0].windTable).toEqual(windTable);
+
+    // Multi-stage vehicle must not dispatch single-stage simulate.
+    const { vehicle: staged } = addBoosterStageToVehicle(vehicle, CERTIFIED_MOTORS.estes_c6);
+    const stagedRun = await runChecks(staged, spyEngine, richCase);
+    expect(seen).toHaveLength(1);
+    for (const id of ['rail-exit', 'descent-rate', 'apogee-target'] as const) {
+      const check = stagedRun.results.find((r) => r.id === id)!;
+      expect(check.status, id).toBe('not-evaluated');
+      expect(check.message, id).toMatch(/Multi-stage/i);
+    }
   });
 });
 
@@ -354,12 +402,18 @@ describe('boattail separation advisory', () => {
     expect(r.value?.value).toBeCloseTo(2.862, 2);
   });
 
-  it('flags a transition steeper than 10° and names it', () => {
+  it('flags a transition steeper than 10° and reflects v1.0.0 subsonic boattail separation wording', () => {
     // atan(0.03 / (2 * 0.05)) = 16.7°
-    const r = boattailCheck(withParts(transition('Shallow', 0.05, 0.04, 0.1), transition('Steep boattail', 0.06, 0.03, 0.05)));
+    const steep = withParts(transition('Shallow', 0.05, 0.04, 0.1), transition('Steep boattail', 0.06, 0.03, 0.05));
+    const r = boattailCheck(steep);
     expect(r.status).toBe('fail');
     expect(r.message).toMatch(/Steep boattail \(16\.7°\)/);
+    expect(r.message).toMatch(/subsonic steep-boattail separation/i);
     expect(r.value?.value).toBeCloseTo(16.699, 2);
+
+    const classic = boattailCheck({ ...steep, transonicBoattailModel: 'classic_oracle' });
+    expect(classic.status).toBe('fail');
+    expect(classic.message).toMatch(/Classic\/legacy drag omits subsonic/i);
   });
 
   it('is not evaluated when a transition has non-finite geometry', () => {

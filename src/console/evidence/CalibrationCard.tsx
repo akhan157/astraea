@@ -96,9 +96,13 @@ function AppliedCalibration(): JSX.Element | null {
   const dispatchable = active && !engineBlocked;
   const file = calibration.source.fileName ?? 'pasted log';
   const sha = calibration.source.sha256Hex === UNAVAILABLE_HASH ? 'checksum unavailable' : calibration.source.sha256Hex;
+  const isStaged = Boolean(design.vehicle.staging && design.vehicle.staging.stages.length > 1);
   return (
     <Well className="space-y-1.5" >
       <div data-drag-calibration-applied={calibration.scale.toFixed(3)} data-calibration-applicability={state} className="space-y-1.5">
+        {isStaged && (
+          <Note tone="warn" role="status">Multi-stage rocket: coast-phase drag calibration is single-stage only and should be removed or refit on a single-stage configuration.</Note>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <Subhead>{dispatchable ? 'Applied to this project'
             : active ? 'Input-compatible · engine verification required' : 'Retained on this project (inactive)'}</Subhead>
@@ -235,28 +239,37 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
   const alreadyApplied = shown !== null && applied !== undefined && eligibility?.status === 'conditional' && eligibility.evidence !== null
     && contentKeyOf(applied) === contentKeyOf(buildDragCalibration(shown.fit, shown.provenance, applied.appliedAt, shown.flightModel, eligibility.evidence, shown.modelKey, shown.normalizedLogKey, shown.engineIdentity));
 
+  const isStaged = Boolean(project.vehicle.staging && project.vehicle.staging.stages.length > 1);
   const builtUpBlocked = !isCandidateFlightModel(resolveFlightModel(project.flightModel))
+    && !isStaged
     && effectiveFlightDragSource(withResolvedDragChoice(project.vehicle, activeApplied)) !== undefined;
   const explicitlyLegacy = project.vehicle.flightDragSource === 'legacy';
 
   const blocked = isCandidateFlightModel(resolveFlightModel(project.flightModel))
     ? CANDIDATE_REFUSAL.calibration
-    : builtUpBlocked
-    ? 'Coast-phase calibration fits the legacy drag model only. Switch to legacy drag below to fit a log (undoable).'
-    : !engineIsAvailable()
-    ? 'The engine cannot run in this browser.'
-    : log === null
-      ? 'Import a flight log above to derive coast points from it.'
-      : draftPending
-        ? 'Apply or discard staged airframe edits first: the fit uses the committed design.'
-        : modelKey === null
-          ? 'The design fails preflight; repair the motor, mount or launch setup first.'
-          : null;
+    : isStaged
+      ? 'Coast-phase drag calibration supports single-stage rockets only; multi-stage vehicles cannot be fitted here.'
+      : builtUpBlocked
+        ? 'Coast-phase calibration fits the legacy drag model only. Switch to legacy drag below to fit a log (undoable).'
+        : !engineIsAvailable()
+          ? 'The engine cannot run in this browser.'
+          : log === null
+            ? 'Import a flight log above to derive coast points from it.'
+            : draftPending
+              ? 'Apply or discard staged airframe edits first: the fit uses the committed design.'
+              : modelKey === null
+                ? 'The design fails preflight; repair the motor, mount or launch setup first.'
+                : null;
 
   const handleFit = async () => {
     if (log === null || currentKey === null || modelKey === null || blocked !== null) return;
-    if (isCandidateFlightModel(resolveFlightModel(useProjectStore.getState().project.flightModel))) {
+    const latestProject = useProjectStore.getState().project;
+    if (isCandidateFlightModel(resolveFlightModel(latestProject.flightModel))) {
       setError(CANDIDATE_REFUSAL.calibration);
+      return;
+    }
+    if (latestProject.vehicle.staging && latestProject.vehicle.staging.stages.length > 1) {
+      setError('Coast-phase drag calibration supports single-stage rockets only; multi-stage vehicles cannot be fitted here.');
       return;
     }
     const mine = ++seq.current;
@@ -390,7 +403,7 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
       </div>
 
       {stale && (
-        <Note tone="warn" role="status">▲ The log, design, motor or site changed since the last fit — result is stale, fit again.</Note>
+        <Note tone="warn" role="status">▲ The log, design, motor, site or wind changed since the last fit — result is stale, fit again.</Note>
       )}
       {error !== null && <Notice tone="bad" role="alert">{error}</Notice>}
 

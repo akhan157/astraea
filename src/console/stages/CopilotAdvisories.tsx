@@ -8,9 +8,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, CircleHelp, Loader2, RefreshCw, Sparkles, XCircle } from 'lucide-react';
 import { answer, type CopilotAnswer } from '../../copilot/assistant';
-import { nativeEngine } from '../../copilot/engine';
+import { nativeEngine, type FlightCase } from '../../copilot/engine';
 import { applyFix } from '../../copilot/apply';
 import type { CheckResult } from '../../copilot/types';
+import { calibrationEngineStatus } from '../../application/calibrationApplicability';
+import { getEngineIdentity } from '../../engine';
 import { useProjectStore } from '../../state/project';
 import { currentRunKey, useWS } from '../store';
 import { C } from '../kit/theme';
@@ -45,6 +47,7 @@ export function CopilotAdvisories() {
   const [applied, setApplied] = useState<string | null>(null);
   const seq = useRef(0);
   const candidateSelected = isCandidateFlightModel(resolveFlightModel(design.flightModel));
+  const isStaged = Boolean(design.vehicle.staging && design.vehicle.staging.stages.length > 1);
   const evaluate = async () => {
     const mine = ++seq.current;
     setBusy(true); setError(null);
@@ -52,10 +55,32 @@ export function CopilotAdvisories() {
     try {
       const motor = s.motor();
       const launch = useProjectStore.getState().project.workspace.launch;
+      let flightCase: FlightCase | null = null;
+      if (motor && !isStaged) {
+        if (design.dragCalibration !== undefined) {
+          const calStatus = calibrationEngineStatus(design.dragCalibration, await getEngineIdentity());
+          if (calStatus === 'different' || calStatus === 'unknown') {
+            if (mine === seq.current) {
+              setError(
+                calStatus === 'different'
+                  ? 'Active drag calibration was fitted on a different engine; refit or remove it before running advisories.'
+                  : 'Active drag calibration fit engine cannot be verified; refit or remove it before running advisories.',
+              );
+            }
+            return;
+          }
+        }
+        flightCase = {
+          motor,
+          launch,
+          ...(design.options.dragCdScale === undefined ? {} : { dragCdScale: design.options.dragCdScale }),
+          ...(design.options.windTable === undefined ? {} : { windTable: design.options.windTable }),
+        };
+      }
       const value = await answer('check my rocket', {
         vehicle: design.vehicle,
         engine: withLiftoffStability(nativeEngine, motor, stabilityBreakdown),
-        flightCase: motor ? { motor, launch } : null,
+        flightCase,
         profile: copilotProfile(design.mission.targetApogeeM, s.units),
       });
       if (mine === seq.current) setReply({ value, inputKey });
@@ -84,6 +109,7 @@ export function CopilotAdvisories() {
         </button>
       </>}>
       {candidateSelected && <p className="text-[12px]" style={{ color: C.muted }}>Not evaluated for the experimental candidate model.</p>}
+      {!candidateSelected && isStaged && <p className="mb-1.5 text-[11.5px]" style={{ color: C.warn }}>Multi-stage flight advisories are not evaluated yet; stability and geometry checks still run.</p>}
       {!candidateSelected && !s.native && <p className="text-[12px]" style={{ color: C.muted }}>The engine is unavailable in this browser.</p>}
       {error && <p role="alert" className="text-[12px]" style={{ color: C.bad }}>{error}</p>}
       {!reply && !error && !candidateSelected && s.native && <p className="text-[12px]" style={{ color: C.dim }}>Evaluating the current design…</p>}
