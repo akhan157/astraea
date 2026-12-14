@@ -3,6 +3,22 @@ import { readFile } from 'node:fs/promises';
 
 const appVersion = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
 
+// The load event excludes lazy screenshots. Leaving while a worker fetch is
+// pending can produce a Firefox console error. Check the actual images before
+// navigation so broken assets fail here with their URL.
+export async function checkLandingScreenshots(page) {
+  const screenshots = page.locator('img[src*="/landing/"]');
+  assert.ok(await screenshots.count(), 'Expected landing screenshots');
+  await screenshots.evaluateAll(images => Promise.all(images.map(async image => {
+    image.loading = 'eager';
+    try {
+      await image.decode();
+    } catch {
+      throw new Error(`Could not decode landing screenshot ${image.src}`);
+    }
+  })));
+}
+
 export async function landingJourney(browser, origin) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors = [];

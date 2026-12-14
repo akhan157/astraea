@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { Tooltip } from 'radix-ui';
 import { useOnboardingStore } from '../shell/onboardingState';
 import { consoleJobStub, resetConsoleState, stubEngine } from '../testFixtures';
+import { useConsoleJobs } from '../store';
 import { requestDockTab } from './common';
 import { AeroStage } from './Aero';
 import { FlightStage } from './Flight';
@@ -53,6 +54,25 @@ describe('Essentials stage controls', () => {
     act(() => requestDockTab('flight', 'trade'));
     expect(tab('Trade study')?.getAttribute('aria-selected')).toBe('true');
     expect(button('Hide studies').getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('keeps studies open when the first flight completes', async () => {
+    render(<Tooltip.Provider><FlightStage /></Tooltip.Provider>);
+    fireEvent.click(button('Show studies'));
+    expect(tab('Trade study')).toBeTruthy();
+    await act(async () => { await useConsoleJobs.getState().run(); });
+    expect(tab('Results')).toBeTruthy();
+    expect(tab('Trade study')).toBeTruthy();
+    expect(tab('Timeline')?.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('keeps the selected study when the first flight completes', async () => {
+    render(<Tooltip.Provider><FlightStage /></Tooltip.Provider>);
+    act(() => requestDockTab('flight', 'trade'));
+    expect(tab('Trade study')?.getAttribute('aria-selected')).toBe('true');
+    await act(async () => { await useConsoleJobs.getState().run(); });
+    expect(tab('Results')).toBeTruthy();
+    expect(tab('Trade study')?.getAttribute('aria-selected')).toBe('true');
   });
 
   it('keeps the scorecard and validation available while report exports are folded', () => {

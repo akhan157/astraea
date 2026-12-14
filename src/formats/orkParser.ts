@@ -218,7 +218,7 @@ interface OrkParent {
  * files `<position type="…">`): the offset is measured from the parent's top
  * edge, its middle, or its bottom edge to the part's own top / middle /
  * bottom, or (`absolute`) from the nose tip to the part's top. A bare element
- * (Astraea's own exporter) means "top". `fallback` applies when the file
+ * (older Astraea exports) means "top". `fallback` applies when the file
  * carries no position at all.
  */
 function seatOffset(
@@ -663,6 +663,8 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
     // bodytube otherwise collapse into one bodytube list at its first
     // occurrence, silently reordering the axial chain).
     preserveOrder: true,
+    // OpenRocket escapes apostrophes as numeric XML references (e.g. &#39;).
+    htmlEntities: true,
     // OpenRocket never writes DOCTYPE entities. Keep the predefined XML
     // entities (&amp; etc.) but bound any DTD-declared ones tightly.
     processEntities: { enabled: true, maxEntityCount: 64, maxTotalExpansions: 10_000 },
@@ -909,6 +911,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           materialId: resolveMaterialId(sub, 'cardboard'),
           massOverride: ownMass,
         };
+        if (sub.motormount !== undefined) tube.isMotorMount = true;
         components.push(tube); stageOf[tube.id] = Math.max(0, currentStage);
         if (pendingShoulder) {
           components.push(pendingShoulder); stageOf[pendingShoulder.id] = Math.max(0, currentStage);
@@ -1629,6 +1632,11 @@ function escXmlAttr(value: unknown): string {
   return escXmlText(value).replace(/"/g, '&quot;');
 }
 
+function topOffset(value: number, depth: number): string {
+  // OpenRocket ignores bare offsets and falls back to its own placement.
+  return '  '.repeat(depth) + `<axialoffset method="top">${escXmlText(value)}</axialoffset>`;
+}
+
 /** Text-only element (`<tag>value</tag>`) rendered at an absolute depth. */
 function textEl(tag: string, value: unknown, depth: number): string {
   return '  '.repeat(depth) + `<${tag}>${escXmlText(value)}</${tag}>`;
@@ -1766,9 +1774,9 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
       const roles = recoveryChutes(vehicle.components);
       if (roles.drogue?.id === comp.id) kids.push(textEl('deployevent', 'apogee', 6));
       else if (roles.main?.id === comp.id) kids.push(textEl('deployevent', 'altitude', 6));
-      if (comp.axialOffset !== undefined) kids.push(textEl('axialoffset', comp.axialOffset, 6));
-      const mat = materialXml(comp.materialId, 6);
-      if (mat) kids.push(mat);
+      if (comp.axialOffset !== undefined) kids.push(topOffset(comp.axialOffset, 6));
+      // OpenRocket expects a surface material here. A bulk material has
+      // incompatible units. Keep the explicit mass and omit that material.
       placeInner({ tag: 'parachute', kids }, comp.name);
     } else if (comp.type === 'masscomponent') {
       const kids = [
@@ -1776,7 +1784,7 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
         textEl('mass', comp.mass, 6),
         textEl('length', comp.length, 6),
       ];
-      if (comp.axialOffset !== undefined) kids.push(textEl('axialoffset', comp.axialOffset, 6));
+      if (comp.axialOffset !== undefined) kids.push(topOffset(comp.axialOffset, 6));
       const mat = materialXml(comp.materialId, 6);
       if (mat) kids.push(mat);
       placeInner({ tag: 'masscomponent', kids }, comp.name);
@@ -1797,7 +1805,7 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
           kids.push(el('motormount', undefined, [textEl('ignitionevent', 'automatic', 7), textEl('ignitiondelay', 0, 7), textEl('overhang', 0, 7)], 6));
         }
       }
-      kids.push(textEl('axialoffset', comp.axialOffset, 6));
+      kids.push(topOffset(comp.axialOffset, 6));
       const mat = materialXml(comp.materialId, 6);
       if (mat) kids.push(mat);
       placeInner({ tag: comp.part, kids }, comp.name);
@@ -1820,7 +1828,7 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
             textEl('name', finSet.name, 8),
             textEl('fincount', finSet.finCount, 8),
             textEl('thickness', finSet.thickness, 8),
-            textEl('crosssection', finSet.crossSection.toUpperCase(), 8),
+            textEl('crosssection', finSet.crossSection.toLowerCase(), 8),
             '        <finpoints>',
             ...finSet.points.map((p) => `          <point x="${p.x}" y="${p.y}"/>`),
             '        </finpoints>',
@@ -1834,7 +1842,7 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
             textEl('height', finSet.span, 8),
             textEl('sweeplength', finSet.sweepLength, 8),
             textEl('thickness', finSet.thickness, 8),
-            textEl('crosssection', finSet.crossSection.toUpperCase(), 8),
+            textEl('crosssection', finSet.crossSection.toLowerCase(), 8),
           ]
         : [
             textEl('name', finSet.name, 8),
@@ -1847,7 +1855,7 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
     // importer restores it verbatim so the fin mass and aero surface do not
     // drift when the recomputed aft-seat default differs from the design.
     if (finSet.massOverride !== undefined) finKids.push(textEl('overridemass', finSet.massOverride, 8));
-    if (finSet.axialOffset !== undefined) finKids.push(textEl('axialoffset', finSet.axialOffset, 8));
+    if (finSet.axialOffset !== undefined) finKids.push(topOffset(finSet.axialOffset, 8));
     const finMat = materialXml(finSet.materialId, 8);
     if (finMat) finKids.push(finMat);
     const finTag = finSet.type;
