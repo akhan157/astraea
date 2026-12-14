@@ -100,7 +100,7 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
   const toneColor = status.tone === 'ok' ? C.ok : status.tone === 'changed' ? C.changed : status.tone === 'running' ? C.accent : status.tone === 'bad' ? C.bad : C.dim;
   const iconBtn = 'ws-icon-btn grid h-8 w-8 shrink-0 place-items-center rounded-md transition-colors disabled:opacity-30';
   return (
-    <header data-topbar className="thin-scroll flex h-12 shrink-0 items-center gap-2 overflow-x-auto overflow-y-hidden px-2.5" style={{ borderBottom: `1px solid ${C.line}`, background: 'var(--c-chrome)' }}>
+    <header data-topbar className="thin-scroll flex h-12 shrink-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden px-2 min-[900px]:gap-2 min-[900px]:px-2.5" style={{ borderBottom: `1px solid ${C.line}`, background: 'var(--c-chrome)' }}>
       {/* 1 · Brand + parts toggle */}
       <span className="flex shrink-0 items-center gap-1">
         <span className="flex items-center gap-2 pr-1.5 pl-1 text-[13.5px] font-semibold tracking-[-0.01em]" style={{ color: C.fg }}>
@@ -113,7 +113,7 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
       <span aria-hidden="true" className="h-5 w-px shrink-0" style={{ background: C.line }} />
 
       {/* 2 · Mission / vehicle breadcrumb + primary Save */}
-      <nav aria-label="Project" className="flex shrink-0 min-[720px]:min-w-[180px] min-[720px]:shrink lg:min-w-[240px] items-center gap-1.5 text-[12.5px]">
+      <nav aria-label="Project" className="flex shrink-0 items-center gap-1.5 text-[12.5px] min-[720px]:min-w-0 min-[720px]:shrink lg:min-w-[220px]">
         <span className="hidden min-w-0 items-center gap-1 xl:flex" style={{ color: C.dim }}>
           <InlineText value={s.design.mission.name} ariaLabel="Mission name" onCommit={(name) => s.setMission({ name }, 'Rename mission')} className="w-auto max-w-[200px] truncate py-0.5 text-[12.5px]" style={{ color: C.dim, fieldSizing: 'content' } as React.CSSProperties} />
           <ChevronRight size={12} aria-hidden="true" className="shrink-0" />
@@ -142,7 +142,7 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
 
       {/* 5 · Run freshness status + primary Run */}
       <WhyStale trigger={
-        <button data-run-status={status.tone} className="inline-flex h-6 max-w-[240px] shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] transition-colors hover:bg-[var(--c-hover)]" title={status.long}
+        <button data-run-status={status.tone} className="inline-flex h-6 max-w-[240px] shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] transition-colors hover:bg-[var(--c-hover)] min-[720px]:min-w-0 min-[720px]:max-w-[160px] min-[720px]:shrink min-[960px]:max-w-[240px]" title={status.long}
           style={{ color: status.tone === 'changed' ? C.changed : C.muted, border: `1px solid ${status.tone === 'changed' ? `color-mix(in srgb, ${C.changed} 40%, transparent)` : C.line}` }}>
           {status.tone === 'running' ? <Loader2 size={11} className="animate-spin" /> : <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: toneColor }} />}
           <span className="truncate">{status.text}</span>
@@ -187,7 +187,7 @@ export function HelpMenu() {
           style={{ border: `1px solid ${C.line}`, color: C.fg }}
         >
           <HelpCircle size={15} strokeWidth={1.7} color={C.muted} aria-hidden="true" />
-          <span className="hidden sm:inline">Help</span>
+          <span className="hidden min-[900px]:inline">Help</span>
           {tourStatus === 'in_progress' && (
             <span
               aria-hidden="true"
