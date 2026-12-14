@@ -177,8 +177,8 @@ export function transitionLatheGeometry(c: TransitionComponent, x0: number, len:
   return geo;
 }
 
-export function VehicleModel({ vehicle, layout, motor, look = {}, cg, cp, onPick, onHover, onContext }: {
-  vehicle: RocketVehicle; layout: Layout; motor?: MotorSpec; look?: Look; cg?: number; cp?: number; onPick?: (id: string) => void; onHover?: (id: string | null) => void;
+export function VehicleModel({ interactive = false, vehicle, layout, motor, look = {}, cg, cp, onPick, onHover, onContext }: {
+  interactive?: boolean; vehicle: RocketVehicle; layout: Layout; motor?: MotorSpec; look?: Look; cg?: number; cp?: number; onPick?: (id: string) => void; onHover?: (id: string | null) => void;
   /**
    * Right-button release over a part, with the pointer's client position. The
    * nearest part under the pointer gets it (propagation stops there). Whether
@@ -233,15 +233,15 @@ export function VehicleModel({ vehicle, layout, motor, look = {}, cg, cp, onPick
     <group>
       {vehicle.components.map((c) => {
         const p = layout.parts[c.id]; if (!p) return null;
-        if (c.type === 'nosecone') return <Lathe key={c.id} c={c} x0={p.start} len={c.length} L={L} {...ev(c.id)}>{mat(c)}</Lathe>;
-        if (c.type === 'bodytube') return <mesh key={c.id} position={[0, Y((p.start + p.end) / 2), 0]} {...ev(c.id)}><cylinderGeometry args={[c.outerDiameter / 2, c.outerDiameter / 2, c.length, BODY_RADIAL_SEGMENTS, 1, true]} />{mat(c)}</mesh>;
+        if (c.type === 'nosecone') return <Lathe interactive={interactive} key={c.id} c={c} x0={p.start} len={c.length} L={L} {...ev(c.id)}>{mat(c)}</Lathe>;
+        if (c.type === 'bodytube') return <mesh key={c.id} position={[0, Y((p.start + p.end) / 2), 0]} {...ev(c.id)}><cylinderGeometry args={[c.outerDiameter / 2, c.outerDiameter / 2, c.length, interactive ? 32 : BODY_RADIAL_SEGMENTS, 1, true]} />{mat(c)}</mesh>;
         if (c.type === 'transition') {
           if (c.shape && c.shape !== 'conical') {
-            return <TransitionLathe key={c.id} c={c} x0={p.start} len={c.length} L={L} {...ev(c.id)}>{mat(c)}</TransitionLathe>;
+            return <TransitionLathe interactive={interactive} key={c.id} c={c} x0={p.start} len={c.length} L={L} {...ev(c.id)}>{mat(c)}</TransitionLathe>;
           }
-          return <mesh key={c.id} position={[0, Y((p.start + p.end) / 2), 0]} {...ev(c.id)}><cylinderGeometry args={[c.foreDiameter / 2, c.aftDiameter / 2, c.length, BODY_RADIAL_SEGMENTS, 1, true]} />{mat(c)}</mesh>;
+          return <mesh key={c.id} position={[0, Y((p.start + p.end) / 2), 0]} {...ev(c.id)}><cylinderGeometry args={[c.foreDiameter / 2, c.aftDiameter / 2, c.length, interactive ? 32 : BODY_RADIAL_SEGMENTS, 1, true]} />{mat(c)}</mesh>;
         }
-        if (c.type === 'trapezoidfinset' || c.type === 'ellipticalfinset' || c.type === 'freeformfinset') return <Fins key={c.id} c={c} start={p.start} r={layout.radiusAt(p.start + 0.001)} Y={Y} ev={ev(c.id)}>{mat(c)}</Fins>;
+        if (c.type === 'trapezoidfinset' || c.type === 'ellipticalfinset' || c.type === 'freeformfinset') return <Fins interactive={interactive} key={c.id} c={c} start={p.start} r={layout.radiusAt(p.start + 0.001)} Y={Y} ev={ev(c.id)}>{mat(c)}</Fins>;
         if (c.type === 'internal') {
           if (!look.xray && look.selected !== c.id && look.hovered !== c.id) return null;
           const od = c.outerDiameter ?? layout.radiusAt(p.start) * 1.2;
@@ -258,7 +258,7 @@ export function VehicleModel({ vehicle, layout, motor, look = {}, cg, cp, onPick
       {/* A thin unlit ring at each section joint: where a part starts and ends. */}
       {seams.map((seam) => (
         <mesh key={`seam-${seam.station.toFixed(5)}`} position={[0, Y(seam.station), 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[seam.radius, seamThickness, 8, SEAM_TUBULAR_SEGMENTS]} />
+          <torusGeometry args={[seam.radius, seamThickness, interactive ? 4 : 8, interactive ? 32 : SEAM_TUBULAR_SEGMENTS]} />
           <meshBasicMaterial color={SEAM_COLOR} />
         </mesh>
       ))}
@@ -269,20 +269,28 @@ export function VehicleModel({ vehicle, layout, motor, look = {}, cg, cp, onPick
   );
 }
 
-function Lathe({ c, x0, len, L, children, ...rest }: { c: NoseconeComponent; x0: number; len: number; L: number; children: React.ReactNode } & Record<string, unknown>) {
-  const geo = useMemo(() => noseLatheGeometry(c, x0, len, L), [c, x0, len, L]);
+function Lathe({ interactive, c, x0, len, L, children, ...rest }: { interactive: boolean; c: NoseconeComponent; x0: number; len: number; L: number; children: React.ReactNode } & Record<string, unknown>) {
+  const geo = useMemo(() => interactive
+    ? new THREE.LatheGeometry(noseProfile(c, x0, len, L).filter((_, i) => i % 4 === 0), 32)
+    : noseLatheGeometry(c, x0, len, L), [c, x0, len, L, interactive]);
   useEffect(() => () => geo.dispose(), [geo]);
   return <mesh geometry={geo} {...rest}>{children}</mesh>;
 }
 
-function TransitionLathe({ c, x0, len, L, children, ...rest }: { c: TransitionComponent; x0: number; len: number; L: number; children: React.ReactNode } & Record<string, unknown>) {
-  const geo = useMemo(() => transitionLatheGeometry(c, x0, len, L), [c, x0, len, L]);
+function TransitionLathe({ interactive, c, x0, len, L, children, ...rest }: { interactive: boolean; c: TransitionComponent; x0: number; len: number; L: number; children: React.ReactNode } & Record<string, unknown>) {
+  const geo = useMemo(() => interactive
+    ? new THREE.LatheGeometry(transitionProfile(c, x0, len, L).filter((_, i) => i % 4 === 0), 32)
+    : transitionLatheGeometry(c, x0, len, L), [c, x0, len, L, interactive]);
   useEffect(() => () => geo.dispose(), [geo]);
   return <mesh geometry={geo} {...rest}>{children}</mesh>;
 }
 
-function Fins({ c, start, r, Y, ev, children }: { c: TrapezoidFinSetComponent | EllipticalFinSetComponent | FreeformFinSetComponent; start: number; r: number; Y: (x: number) => number; ev: Record<string, unknown>; children: React.ReactNode }) {
-  const geo = useMemo(() => finExtrudeGeometry(c, r), [c, r]);
+function Fins({ interactive, c, start, r, Y, ev, children }: { interactive: boolean; c: TrapezoidFinSetComponent | EllipticalFinSetComponent | FreeformFinSetComponent; start: number; r: number; Y: (x: number) => number; ev: Record<string, unknown>; children: React.ReactNode }) {
+  const geo = useMemo(() => {
+    if (!interactive) return finExtrudeGeometry(c, r);
+    const shape = new THREE.ExtrudeGeometry(finShape(c), { depth: c.thickness, bevelEnabled: false });
+    return shape.translate(r * 0.995, 0, -c.thickness / 2);
+  }, [c, r, interactive]);
   useEffect(() => () => geo.dispose(), [geo]);
   return (
     <group position={[0, Y(start), 0]}>

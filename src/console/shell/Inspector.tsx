@@ -3,7 +3,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { RocketComponent } from '../../core/types';
 import { STANDARD_MATERIALS, AIRFOIL_SECTION_NAMES } from '../../core/types';
 import { nextComponentId } from '../../state/componentOps';
-import { editProject, useWS } from '../store';
+import { useWS } from '../store';
+import { useSizingGesture } from './sizingGesture';
 import { useChanges, useCommittedStability, useStability, usePreviewDesign, useUnits } from '../hooks';
 import { C } from '../kit/theme';
 import { show, type Kind } from '../kit/units';
@@ -50,14 +51,13 @@ const TYPE_LABEL: Record<RocketComponent['type'], string> = { nosecone: 'Nose co
 
 export function PartInspector({ extra }: { extra?: ReactNode }) {
   const committed = useWS();
-  const preview = usePreviewDesign();
-  // Direct live edits: every field writes the project immediately. Repeated
-  // writes to one field within the merge window fold into a single undo step
-  // (key `edit:<part>:<field>`), so a slider drag or a scrub is one Ctrl+Z.
+  const design = usePreviewDesign();
+  const gesture = useSizingGesture(committed.selectedId);
+  const preview = gesture.preview ? { ...design, vehicle: gesture.preview } : design;
   const s = {
     ...committed, design: preview,
     setComponent: (id: string, patch: Partial<RocketComponent>, label: string): void => {
-      editProject(label, `edit:${id}:${Object.keys(patch).sort().join(',')}`, (project) => ({
+      gesture.update(label, `edit:${id}:${Object.keys(patch).sort().join(',')}`, (project) => ({
         ...project,
         vehicle: { ...project.vehicle, components: project.vehicle.components.map((x) => (x.id === id ? ({ ...x, ...patch } as RocketComponent) : x)) },
       }));
@@ -143,7 +143,7 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
     if (anchor === null) return;
     const patches = tubeLengthPatches(s.design.vehicle.components, componentIndex, anchor, next);
     const byId = new Map(patches.map((entry) => [entry.id, entry.patch]));
-    editProject(`${c.name} · Length`, `edit:${c.id}:length`, (project) => ({
+    gesture.update(`${c.name} · Length`, `edit:${c.id}:length`, (project) => ({
       ...project,
       vehicle: { ...project.vehicle, components: project.vehicle.components.map((x) => (byId.has(x.id) ? ({ ...x, ...byId.get(x.id) } as RocketComponent) : x)) },
     }));
@@ -263,7 +263,7 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
   const DEFAULT_INTERNAL_NAMES = new Set<string>([...Object.values(INTERNAL_PART_LABELS), 'Internal part']);
 
   return (
-    <div className="flex h-full flex-col overflow-auto thin-scroll" style={{ background: C.panel }}>
+    <div onPointerDownCapture={gesture.start} className="flex h-full flex-col overflow-auto thin-scroll" style={{ background: C.panel }}>
       <div className="flex items-center gap-3 px-4 py-3" style={{ borderBottom: `1px solid ${C.line}` }}>
         <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md" style={{ background: 'rgba(110,231,247,0.08)' }}><I size={15} color={C.accent} /></span>
         <div className="min-w-0 flex-1">

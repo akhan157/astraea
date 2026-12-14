@@ -20,6 +20,7 @@ import {
 } from './framing';
 import { viewcubeRect } from './overlays';
 import { ensureViewportRenderer, releaseViewportRenderer } from './viewportRenderer';
+import { useSizingPreview } from '../shell/sizingGesture';
 import { useSessionStore } from '../../state/session';
 import { canopyAnimationProfile, canopyGeometry, canopyPoints, type CanopyAnimationState, type OpenCanopy } from './canopy';
 import { CanopyModel, ExhaustPlume } from './FlightEffects';
@@ -588,27 +589,10 @@ export default function ViewportScene({
     watch();
     return () => query?.removeEventListener('change', onChange);
   }, []);
-  // Avoid supersampling every intermediate slider position. Restore full
-  // quality even if the pointer leaves the input or the window loses focus.
-  const [draggingRange, setDraggingRange] = useState(false);
-  useEffect(() => {
-    if (upright) return;
-    const start = (e: PointerEvent) => {
-      if (e.target instanceof HTMLInputElement && e.target.type === 'range') setDraggingRange(true);
-    };
-    const end = () => setDraggingRange(false);
-    window.addEventListener('pointerdown', start, true);
-    window.addEventListener('pointerup', end, true);
-    window.addEventListener('pointercancel', end, true);
-    window.addEventListener('blur', end);
-    return () => {
-      window.removeEventListener('pointerdown', start, true);
-      window.removeEventListener('pointerup', end, true);
-      window.removeEventListener('pointercancel', end, true);
-      window.removeEventListener('blur', end);
-    };
-  }, [upright]);
-  const dpr = renderDpr(draggingRange ? 0 : quality, native, cssArea);
+  // Track the actual edit, including unit-label scrubs. Unrelated sliders
+  // (camera, comparison opacity, playback) keep the normal rendering path.
+  const draggingRange = useSizingPreview(s => !upright && s.edit !== null);
+  const dpr = draggingRange ? 1 : renderDpr(quality, native, cssArea);
   const requestFrame = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -675,7 +659,7 @@ export default function ViewportScene({
             </group>
           ) : (
             <group rotation={[0, 0, -Math.PI / 2]} position={[-length / 2, 0, 0]}>
-              {snapshot && <VehicleModel vehicle={snapshot.vehicle} layout={snapshot.layout} motor={motor} look={look} cg={shownCg} cp={shownCp} onPick={onPick} onHover={onHover} onContext={onContext} />}
+              {snapshot && <VehicleModel interactive={draggingRange} vehicle={snapshot.vehicle} layout={snapshot.layout} motor={motor} look={look} cg={shownCg} cp={shownCp} onPick={onPick} onHover={onHover} onContext={onContext} />}
               {showGhost && ghost && <GhostVehicleModel length={length} vehicle={ghost} aeroModel={ghostAeroModel ?? aeroModel} look={{ ghost: true, opacity: ghostOpacity, changedParts: look?.changedParts }} />}
             </group>
           )}

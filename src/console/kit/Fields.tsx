@@ -66,7 +66,6 @@ export function NumberField({ value, kind, onChange, min, max, step, digits, wid
   const [feedback, setFeedback] = useState<string | null>(null);
   const feedbackId = useId();
   const cancelBlur = useRef(false);
-  useEffect(() => { if (!focus) setText(shown.text); }, [shown.text, focus]);
   const clamp = (v: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v));
   const commit = (t: string) => {
     const n = parseNumberInput(t);
@@ -87,14 +86,20 @@ export function NumberField({ value, kind, onChange, min, max, step, digits, wid
   };
   const dispStep = step ?? (kind === 'len' ? (units === 'metric' ? 1 : 0.05) : 1);
   const drag = useRef<{ x: number; v: number } | null>(null);
+  const endScrub = () => {
+    if (!drag.current) return;
+    drag.current = null;
+    onGestureEnd?.();
+  };
   return (
     <span className="relative flex items-center rounded" style={{ background: C.sunken, border: `1px solid ${focus ? `color-mix(in srgb, ${C.accent} 60%, transparent)` : C.line}`, width }}>
       <input
-        value={text}
+        // Avoid a second render to synchronize text on every slider movement.
+        value={focus ? text : shown.text}
         inputMode="decimal"
         aria-describedby={feedback ? feedbackId : undefined}
         aria-label={(ariaLabel ?? rowLabel) ? `${ariaLabel ?? rowLabel}${shown.unit ? ` (${shown.unit})` : ''}` : undefined}
-        onFocus={(e) => { setFocus(true); e.target.select(); }}
+        onFocus={(e) => { setText(shown.text); setFocus(true); e.target.select(); }}
         onBlur={() => { setFocus(false); if (cancelBlur.current) { cancelBlur.current = false; return; } commit(text); }}
         onChange={(e) => { setFeedback(null); setText(e.target.value); }}
         onKeyDown={(e) => {
@@ -117,13 +122,15 @@ export function NumberField({ value, kind, onChange, min, max, step, digits, wid
       {feedback && <span id={feedbackId} role="status" className="pointer-events-none absolute right-0 bottom-full z-10 max-w-[260px] rounded px-2 py-1 text-[10.5px] leading-snug" style={{ background: C.raised, color: C.fg, border: `1px solid ${C.lineStrong}` }}>{feedback}</span>}
       {shown.unit && (
         <span
-          className="cursor-ew-resize select-none pr-2 text-[10.5px]"
+          className="cursor-ew-resize touch-none select-none pr-2 text-[10.5px]"
           style={{ color: C.dim }}
+          data-scrub=""
           title="Drag to scrub"
-          onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); drag.current = { x: e.clientX, v: parseNumberInput(text) ?? shown.value }; onGestureStart?.(); }}
+          onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); drag.current = { x: e.clientX, v: focus ? parseNumberInput(text) ?? shown.value : shown.value }; onGestureStart?.(); }}
           onPointerMove={(e) => { if (!drag.current) return; const n = drag.current.v + Math.round((e.clientX - drag.current.x) / 4) * dispStep; onChange(clamp(toSI(n, kind, units))); }}
-          onPointerUp={() => { if (!drag.current) return; drag.current = null; onGestureEnd?.(); }}
-          onPointerCancel={() => { if (!drag.current) return; drag.current = null; onGestureEnd?.(); }}
+          onPointerUp={endScrub}
+          onPointerCancel={endScrub}
+          onLostPointerCapture={endScrub}
         >{shown.unit}</span>
       )}
     </span>

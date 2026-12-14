@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Box, Columns2, Flame, History, Scale, ScanEye, Umbrella } from 'lucide-react';
 import { useOnboardingStore } from '../shell/onboardingState';
+import { useSizingPreview } from '../shell/sizingGesture';
 import { useWS } from '../store';
 import { useCommittedStability, useCommittedLiftoffStability, designMotor, usePreviewDesign, useStabilityOf, useChanges, usePreviewVehicle, useUnits } from '../hooks';
 import { liftoffStability, stabilityAdvice } from '../data/liftoffStability';
@@ -31,7 +32,9 @@ import { LivePreview } from './LivePreview';
 function useSizingReadout() {
   const design = usePreviewDesign();
   const epoch = useProjectStore(s => s.projectEpoch);
-  const { vehicle, aeroModel } = design;
+  const sample = useSizingPreview(s => s.sample);
+  const { aeroModel } = design;
+  const vehicle = sample ?? design.vehicle;
   const motor = designMotor(design);
   const { breakdown, geometry, loading, geometryError } = useStabilityOf(vehicle, aeroModel);
   const waiting = loading || (breakdown?.parts.length === 0 && !geometry && !geometryError);
@@ -48,7 +51,8 @@ function useSizingReadout() {
   useLayoutEffect(() => { previous.current = display; }, [display]);
   // A fast response between pointer moves must not flash the verdict on and
   // off. Publish numbers immediately and settle the badge after a quiet frame burst.
-  const pending = waiting && display !== null;
+  const sizing = useSizingPreview(s => s.edit !== null);
+  const pending = (waiting || sizing) && display !== null;
   const [settling, setSettling] = useState(false);
   useEffect(() => {
     if (pending) { setSettling(true); return; }
@@ -165,6 +169,7 @@ export function DesignStage() {
   const [compareOpen, setCompareOpen] = useState(false);
   const [compareRevisionId, setCompareRevisionId] = useState<string | null>(null);
   const [blend, setBlend] = useState(50);
+  const sizingPart = useSizingPreview(s => s.partId);
   const changes = useChanges();
   const readout = useSizingReadout();
   const { display, updating } = readout;
@@ -191,6 +196,7 @@ export function DesignStage() {
   }, [compareRevisionId, revisionLedger.revisions]);
   const activeCompareGhost = compareSnapshotVehicle ?? checkpoint;
   const changedParts = new Set(changes.flatMap(c => c.input === 'geometry' && c.partId ? [c.partId] : []));
+  if (sizingPart) changedParts.add(sizingPart);
   const previousVehicle = s.committed?.design.vehicle;
   const hasOutline = previousVehicle?.components.some(c => changedParts.has(c.id));
   const ghost = compareOpen ? activeCompareGhost : showOutline && hasOutline ? previousVehicle : null;
@@ -232,7 +238,7 @@ export function DesignStage() {
   return (
     <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
       <StageHeader stage="design" title="Design" sub={summary}
-        info={<><p>The part tree is the source of truth: the 3D and 2D views are drawn from it, and every edit (slider, number, list) applies immediately and is one undo step.</p><p>Mass, motor and recovery live in the dock below the canvas, so a whole iteration happens in one place.</p></>}
+        info={<><p>The part tree is the source of truth: the 3D and 2D views are drawn from it, and drag a slider to preview a size and release to apply it as one undo step.</p><p>Mass, motor and recovery live in the dock below the canvas, so a whole iteration happens in one place.</p></>}
         right={<>
           {essentials && <button type="button" aria-expanded={more}
             className="ws-ghost h-7 rounded-md px-2 text-xs" onClick={() => setMore(!more)}>

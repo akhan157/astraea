@@ -7,6 +7,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { ContextMenu } from 'radix-ui';
+import { useSizingPreview } from '../shell/sizingGesture';
 import type { RocketVehicle } from '../../core/types';
 import type { MotorSpec } from '../../propulsion/motorDatabase';
 import type { AeroModelSelection } from '../../application/aeroModel';
@@ -129,7 +130,9 @@ export function Viewport({ vehicle, aeroModel, ghostAeroModel, motor, ghost, loo
   });
   const toggleReadout = () => setReadoutOpen((open) => { try { localStorage.setItem('ws.viewport.readout', open ? 'closed' : 'open'); } catch { /* storage unavailable */ } return !open; });
   const [fitNonce, setFitNonce] = useState(0);
-  const snapshot = useLayoutSnapshot(vehicle, aeroModel);
+  const sizingVehicle = useSizingPreview(s => s.edit?.project.vehicle);
+  const drawnVehicle = sizingVehicle?.id === vehicle.id ? sizingVehicle : vehicle;
+  const snapshot = useLayoutSnapshot(drawnVehicle, aeroModel);
   const upright = attitude !== undefined && attitude !== null;
   const hasCanopy = upright && canopy !== null;
   const menuEnabled = !upright && onPick !== undefined;
@@ -152,7 +155,7 @@ export function Viewport({ vehicle, aeroModel, ghostAeroModel, motor, ghost, loo
 
   const shownCg = markers ? snapshot?.breakdown.cg.value : undefined;
   const shownCp = markers ? snapshot?.breakdown.cp.value : undefined;
-  const layoutState = snapshot === null ? 'empty' : snapshot.vehicle === vehicle ? 'ready' : 'stale';
+  const layoutState = snapshot === null ? 'empty' : snapshot.vehicle === drawnVehicle ? 'ready' : 'stale';
   const markerState = markers ? (snapshot === null ? 'waiting' : 'present') : 'off';
 
   const shell = useRef<HTMLDivElement | null>(null);

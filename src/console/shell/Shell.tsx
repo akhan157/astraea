@@ -8,6 +8,7 @@ import {
   HelpCircle, BookOpen, AlertTriangle
 } from 'lucide-react';
 import type { RocketComponent } from '../../core/types';
+import { useSizingPreview } from './sizingGesture';
 import { useWS, STAGES, PRESETS, presetKeyOf, runName, currentCandidateReadiness, runPreflight, type StageId, type StageRef } from '../store';
 import { useProjectStore } from '../../state/project';
 import { saveProjectToLibrary } from '../../state/projectIo';
@@ -53,6 +54,8 @@ function useRunStatus(): { tone: 'ok' | 'changed' | 'idle' | 'running' | 'bad'; 
   const changes = useChanges();
   const flightFreshness = useFreshness('flight');
   const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
+  const sizing = useSizingPreview(state => state.edit !== null);
+  if (sizing) return { tone: 'changed', text: 'Resizing…', long: 'Previewing the new size. Release to apply.' };
   if (s.running) return { tone: 'running', text: 'Running…', long: 'Running the 6-DOF simulation' };
   if (s.runError) return { tone: 'bad', text: 'Run failed', long: `Run failed: ${s.runError}` };
   if (candidateSelected) {

@@ -180,7 +180,7 @@ describe('beta model keeps the full rocket', () => {
     }
     release();
     await waitFor(() => expect(massCalls).toBeGreaterThanOrEqual(1));
-    // Let the trailing dispatch (120 ms coalescing window) settle.
+    // Let the trailing dispatch settle.
     await new Promise((resolve) => setTimeout(resolve, 400));
     // Leading + trailing at most: the intermediate steps were dropped by the
     // pump, and each landed provider result asks for at most one rollup.

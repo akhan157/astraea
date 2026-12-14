@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { act } from 'react';
 import { Tooltip } from 'radix-ui';
+import { useSizingPreview } from './sizingGesture';
 import { PartInspector } from './Inspector';
 import { adoptProject, effectiveVehicle, useProjectStore } from '../../state/project';
 import { useAnalysisStore } from '../../state/analysis';
@@ -98,6 +99,57 @@ describe('live size slider', () => {
     expect(tube.length).toBeCloseTo(1.5);
     // The numeric field still shows the same value after the slider moves.
     expect(inputFor('Length').value).toContain('1,500');
+  });
+
+  it('previews a whole drag without publishing intermediate project edits', () => {
+    select('nsl-fins');
+    const slider = screen.getByRole('slider', { name: 'Root chord slider' });
+    const before = useProjectStore.getState();
+    fireEvent.pointerDown(slider);
+    for (const value of ['350', '375', '410']) fireEvent.change(slider, { target: { value } });
+    expect(inputFor('Root chord').value).toContain('410');
+    expect(useProjectStore.getState().project).toBe(before.project);
+    expect(useProjectStore.getState().past).toBe(before.past);
+    fireEvent.pointerUp(slider);
+    expect(useSizingPreview.getState().edit).toBeNull();
+    expect(byId<TrapezoidFinSetComponent>('nsl-fins').rootChord).toBeCloseTo(0.41);
+    expect(useProjectStore.getState().past).toHaveLength(before.past.length + 1);
+    act(() => useProjectStore.getState().undo());
+    expect(useProjectStore.getState().project).toBe(before.project);
+  });
+
+  it('preserves clean history when a drag returns to its start and separates consecutive gestures', () => {
+    select('nsl-fins');
+    const slider = screen.getByRole('slider', { name: 'Root chord slider' });
+    const before = useProjectStore.getState();
+    fireEvent.pointerDown(slider);
+    fireEvent.change(slider, { target: { value: '360' } });
+    fireEvent.change(slider, { target: { value: '320' } });
+    fireEvent.pointerUp(slider);
+    expect(useProjectStore.getState().project).toBe(before.project);
+    expect(useProjectStore.getState().past).toBe(before.past);
+    for (const value of ['330', '340']) {
+      fireEvent.pointerDown(slider);
+      fireEvent.change(slider, { target: { value } });
+      fireEvent.pointerUp(slider);
+    }
+    act(() => useProjectStore.getState().undo());
+    expect(byId<TrapezoidFinSetComponent>('nsl-fins').rootChord).toBeCloseTo(0.33);
+  });
+
+  it('flushes interrupted drags and never replays them onto a replacement project', () => {
+    select('nsl-fins');
+    const slider = screen.getByRole('slider', { name: 'Root chord slider' });
+    fireEvent.pointerDown(slider);
+    fireEvent.change(slider, { target: { value: '350' } });
+    fireEvent.blur(window);
+    expect(byId<TrapezoidFinSetComponent>('nsl-fins').rootChord).toBeCloseTo(0.35);
+    fireEvent.pointerDown(slider);
+    fireEvent.change(slider, { target: { value: '400' } });
+    act(() => useProjectStore.getState().loadPreset('nasaStudent'));
+    fireEvent.pointerUp(slider);
+    expect(byId<TrapezoidFinSetComponent>('nsl-fins').rootChord).toBeCloseTo(0.32);
+    expect(useSizingPreview.getState().edit).toBeNull();
   });
 
   it('keeps the pre-press window when the track is pressed away from the thumb', () => {
@@ -361,7 +413,7 @@ describe('fin airfoil inputs', () => {
 
 describe('aft-anchored fins', () => {
   const previewPart = (id: string): RocketComponent | undefined =>
-    effectiveVehicle('airframe').components.find((c) => c.id === id);
+    (useSizingPreview.getState().edit?.project.vehicle ?? effectiveVehicle('airframe')).components.find((c) => c.id === id);
   const previewLength = (id: string): number => {
     const part = previewPart(id);
     return part !== undefined && 'length' in part ? part.length : NaN;
