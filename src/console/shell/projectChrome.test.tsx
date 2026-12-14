@@ -481,6 +481,22 @@ describe('browser project library storage failures', () => {
     expect(useProjectStore.getState().file.kind).not.toBe('saved');
   });
 
+  it('retires deletion when switching to replacement and vice versa', async () => {
+    render(<App />);
+    openMenu();
+    await saveAs('First');
+    const remove = () => screen.getByLabelText('Delete First from browser library');
+    await waitFor(() => expect(remove()).toBeTruthy());
+    fireEvent.click(remove());
+    expect(screen.getByText('Confirm delete')).toBeTruthy();
+    await saveAs('First');
+    expect(screen.getByLabelText('Library name conflict')).toBeTruthy();
+    expect(screen.queryByText('Confirm delete')).toBeNull();
+    fireEvent.click(remove());
+    expect(screen.queryByLabelText('Library name conflict')).toBeNull();
+    expect(document.activeElement?.textContent).toBe('Cancel');
+  });
+
   it('surfaces a same-name save from another tab instead of overwriting it, then replaces on request', async () => {
     render(<App />);
     openMenu();
