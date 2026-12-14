@@ -125,10 +125,37 @@ function ContextContent({ research }: { research: boolean }) {
       </details>
     );
   }
+  const selectedPart = workspace.selectedId
+    ? workspace.design.vehicle.components.find((c) => c.id === workspace.selectedId)
+    : undefined;
+  const showPartReturn = !research && stage !== 'design' && !workspace.leftOpen;
   return (
-    <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 text-xs" style={{ borderColor: C.line, color: C.muted }}>
-      <div><strong role="status">{label}</strong> · {guidance}</div>
-      <button type="button" className="shrink-0 underline" style={{ color: C.accent }} onClick={() => openHelpCenter({ topicId: topic })}>Learn more</button>
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-xs" style={{ borderColor: C.line, color: C.muted }}>
+      <div className="min-w-0"><strong role="status">{label}</strong> · {guidance}</div>
+      <div className="flex shrink-0 items-center gap-3">
+        {showPartReturn && (
+          <span className="inline-flex items-center gap-2">
+            <button
+              type="button"
+              data-return-to-design=""
+              className="underline hover:opacity-80"
+              style={{ color: C.fg }}
+              onClick={() => set({ stage: 'design', ...(selectedPart ? { selectedId: selectedPart.id, rightOpen: true } : {}) })}
+            >
+              {selectedPart ? `Edit ${selectedPart.name}` : 'Edit in Design'}
+            </button>
+            <button
+              type="button"
+              className="underline hover:opacity-80"
+              style={{ color: C.dim }}
+              onClick={() => set({ leftOpen: true })}
+            >
+              Parts
+            </button>
+          </span>
+        )}
+        <button type="button" className="shrink-0 underline" style={{ color: C.accent }} onClick={() => openHelpCenter({ topicId: topic })}>Learn more</button>
+      </div>
     </div>
   );
 }

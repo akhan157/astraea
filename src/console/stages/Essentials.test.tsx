@@ -75,9 +75,20 @@ describe('Essentials stage controls', () => {
     expect(tab('Trade study')?.getAttribute('aria-selected')).toBe('true');
   });
 
-  it('keeps the scorecard and validation available while report exports are folded', () => {
+  it('keeps the unified scorecard and validation available while report exports are folded', async () => {
+    await act(async () => { await useConsoleJobs.getState().run(); });
     render(<Tooltip.Provider><VerifyStage /></Tooltip.Provider>);
-    expect(screen.getByRole('table', { name: 'Ruleset checks' })).toBeTruthy();
+    const table = screen.getByRole('table', { name: 'All checks' });
+    expect(table).toBeTruthy();
+    expect(document.querySelector('[data-ruleset-summary]')).toBeNull();
+    // Every counted outcome in the verdict tiles corresponds 1-to-1 to a visible row.
+    const countOf = (name: string) => Number(document.querySelector(`[data-verdict-count="${name}"]`)?.firstElementChild?.textContent ?? 0);
+    const totalCounted = countOf('pass') + countOf('fail') + countOf('caution') + countOf('pending') + countOf('unknown') + countOf('unverified');
+    expect(table.querySelectorAll('[data-score-row]').length).toBe(totalCounted);
+    // Expanding a row reveals its contributing rules and sources inline.
+    const firstRow = table.querySelector('[data-score-row]') as HTMLElement;
+    fireEvent.click(firstRow);
+    expect(table.querySelector('[data-score-details]')).not.toBeNull();
     expect(button(/Validation/)).toBeTruthy();
     expect(screen.queryByText('PDR/FRR report')).toBeNull();
     fireEvent.click(button('Show report exports'));

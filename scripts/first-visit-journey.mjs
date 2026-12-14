@@ -124,7 +124,8 @@ export async function firstVisitJourney(browser, origin) {
     await page.getByRole('banner').waitFor();
     assert.equal(await start.count(), 0);
     // The responsive suite uses a returning Engineering profile. Check the
-    // first-time Essentials controls here before switching to Research.
+    // first-time Essentials controls and unified 1-to-1 Verify checks here
+    // before switching to Research.
     const stages = page.getByRole('navigation', { name: 'Workspaces' });
     for (const [stage, label] of [
       ['Aero', 'aero tools'],
@@ -133,6 +134,16 @@ export async function firstVisitJourney(browser, origin) {
       ['Build', 'CAD, simulator, motor and flight track exports'],
     ]) {
       await stages.getByRole('button', { name: stage, exact: true }).click();
+      if (stage === 'Verify') {
+        const checksTable = page.getByRole('table', { name: 'All checks' });
+        await checksTable.waitFor();
+        const rowCount = await checksTable.locator('[data-score-row]').count();
+        const countedTotal = await page.evaluate(() => {
+          return Array.from(document.querySelectorAll('[data-verdict-count]'))
+            .reduce((sum, el) => sum + Number(el.firstElementChild?.textContent ?? 0), 0);
+        });
+        assert.equal(rowCount, countedTotal, 'Essentials Verify rows match verdict counts 1-to-1');
+      }
       const show = page.getByRole('button', { name: 'Show ' + label, exact: true });
       const hide = page.getByRole('button', { name: 'Hide ' + label, exact: true });
       await show.click();

@@ -10,21 +10,25 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { Tooltip } from 'radix-ui';
 import { StageRail, StatusBar, TopBar } from './Shell';
+import { useOnboardingStore } from './onboardingState';
 import { useProjectStore } from '../../state/project';
 import { useAnalysisStore } from '../../state/analysis';
 import { consoleJobStub, stubEngine } from '../testFixtures';
 
 let teardown: () => void;
+const initialMode = useOnboardingStore.getState().interfaceMode;
 beforeEach(() => {
   localStorage.clear();
   teardown = stubEngine().teardown;
   useProjectStore.getState().loadPreset('nasaStudent');
   useAnalysisStore.getState().reset();
+  useOnboardingStore.setState({ interfaceMode: 'essentials' });
   consoleJobStub();
 });
 afterEach(() => {
   cleanup();
   teardown();
+  useOnboardingStore.setState({ interfaceMode: initialMode });
 });
 
 const classes = (el: Element | null) => (el?.getAttribute('class') ?? '').split(/\s+/);
@@ -34,6 +38,7 @@ describe('responsive shell', () => {
     render(<Tooltip.Provider><StageRail /></Tooltip.Provider>);
     const rail = screen.getByRole('navigation', { name: 'Workspaces' });
     expect(classes(rail)).toEqual(expect.arrayContaining(['overflow-y-auto', 'min-h-0']));
+    // All five workspaces stay directly reachable on the rail in every mode.
     const items = rail.querySelectorAll('button');
     expect(items.length).toBe(5);
     for (const item of items) expect(classes(item)).toContain('shrink-0');

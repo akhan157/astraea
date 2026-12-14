@@ -203,7 +203,7 @@ export function FlightStage() {
   const resultLabels = resultEntries.map(([key]) => RESULT_LABEL[key] ?? key);
   return (
     <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <StageHeader stage="flight" title="Flight" inlineSub sub={fresh.state === 'current' ? <ValidityBadge v={run.summary.validity} enveloped={run.summary.enveloped} /> : <span style={{ color: C.changed }}>Stored validity: {run.summary.validity} · not current</span>}
+      <StageHeader stage="flight" title="Flight" inlineSub sub={fresh.state === 'current' ? <ValidityBadge v={run.summary.validity} enveloped={run.summary.enveloped} /> : <span style={{ color: C.changed }}>Earlier {runName(run)} ({run.summary.validity.toLowerCase()}) · out of date</span>}
         fill={<RunSummaryStrip run={run} stale={fresh.state === 'stale'} />}
         right={s.running ? <Button small onClick={s.cancelRun}>Cancel run</Button> : <ConfidenceSummary results={allResults} labels={resultLabels} />} />
       <FlightChrome compact={compactChrome} findings={false} />
@@ -217,7 +217,7 @@ export function FlightStage() {
         <div
           role="status"
           data-flight-stale-banner="true"
-          className="flex shrink-0 items-center justify-between gap-2 px-3 py-1 text-[11.5px]"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-[11.5px]"
           style={{
             color: C.changed,
             background: `color-mix(in srgb, ${C.changed} 9%, ${C.panel})`,
@@ -225,8 +225,11 @@ export function FlightStage() {
           }}
         >
           <span>
-            Showing the committed run. {fresh.reasons.length} input{fresh.reasons.length > 1 ? 's have' : ' has'} changed since; press {shortcutLabel('run')} to re-run.
+            Showing the committed run. {runName(run)} used earlier inputs ({fresh.reasons.length} change{fresh.reasons.length > 1 ? 's' : ''} since); press {shortcutLabel('run')} to update.
           </span>
+          {!s.running && s.native && runPreflight().runnable && (
+            <Button small primary onClick={() => void s.run()}>Run simulation</Button>
+          )}
         </div>
       )}
       {run.ignitionLockedOut === true && (
@@ -474,11 +477,8 @@ export function ResultsTable({ run, compact = false }: { run: FlightRun; compact
       return <span data-result-basis className="block break-words text-[11.5px] leading-snug" style={{ color: C.dim }} title={res.reason}>{res.reason}</span>;
     },
   });
-  return (
-    <div>
-      <DataTable rows={rows} rowKey={r => r.id} dense columns={columns} />
-      <StagingNotices run={run} />
-      <BoosterSummaryCard run={run} />
+  const modelDetails = (
+    <>
       <div className="px-3 pt-2 text-[11px]" data-results-transonic-model={transonic.isClassic ? 'classic_oracle' : 'rans_matrix_a'} style={{ color: C.muted }}>
         <span style={{ color: C.dim }}>Transonic &amp; boattail model</span>{' '}
         <span style={{ color: transonic.isClassic ? C.changed : C.fg }}>{transonic.label}</span>
@@ -494,6 +494,19 @@ export function ResultsTable({ run, compact = false }: { run: FlightRun; compact
           : ' Sample timing metadata is unavailable for this stored run.'}
         {' '}These sample statistics provide no continuous-peak magnitude or timing error bound, or structural-load qualification.
       </p>
+    </>
+  );
+  return (
+    <div>
+      <DataTable rows={rows} rowKey={r => r.id} dense columns={columns} />
+      <StagingNotices run={run} />
+      <BoosterSummaryCard run={run} />
+      {compact ? (
+        <details className="px-3 py-2 text-[11.5px]" style={{ color: C.dim }}>
+          <summary className="cursor-pointer py-0.5 hover:text-[var(--c-fg)]">Model &amp; telemetry details</summary>
+          <div className="mt-1 -mx-3">{modelDetails}</div>
+        </details>
+      ) : modelDetails}
     </div>
   );
 }

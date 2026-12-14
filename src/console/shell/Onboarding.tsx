@@ -381,17 +381,34 @@ export function Onboarding() {
   return (
     <AnimatePresence>
       {step !== null && currentStep && minimized && (
-        <button type="button" onClick={() => setMinimized(false)}
-          className="absolute bottom-3 left-3 z-20 rounded-lg px-3 py-2 text-xs shadow-lg"
-          style={{ color: C.fg, background: C.raised, border: `1px solid ${C.lineStrong}` }}>
-          Show guide · Step {step + 1} of {STEPS.length}
-        </button>
+        <div
+          data-guided-tour-minimized=""
+          className="flex shrink-0 items-center justify-between gap-2 px-3 py-1.5 text-xs"
+          style={{ background: C.raised, borderBottom: `1px solid ${C.lineStrong}`, color: C.fg }}
+        >
+          <span className="truncate" style={{ color: C.muted }}>
+            <span className="font-geist-mono font-medium" style={{ color: C.accent }}>Step {step + 1} / {STEPS.length}</span> · {currentStep.title}
+          </span>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMinimized(false)}
+              className="rounded px-2.5 py-1 text-xs font-medium hover:bg-[var(--c-hover)]"
+              style={{ color: C.fg, border: `1px solid ${C.lineStrong}` }}
+            >
+              Show guide · Step {step + 1} of {STEPS.length}
+            </button>
+            <button type="button" onClick={pause} className="text-[11.5px] hover:underline" style={{ color: C.muted }}>
+              Pause
+            </button>
+          </div>
+        </div>
       )}
       {step !== null && currentStep && !minimized && (
         <motion.div
-          initial={{ opacity: 0, y: 8 }}
+          initial={{ opacity: 0, y: -4 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 8 }}
+          exit={{ opacity: 0, y: -4 }}
           transition={{ duration: 0.15 }}
           role="dialog"
           data-guided-tour=""
@@ -402,18 +419,19 @@ export function Onboarding() {
               pause();
             }
           }}
-          className={`absolute inset-x-3 sm:inset-x-auto sm:left-3 ${step === 0 ? 'top-3' : 'bottom-3'} z-20 sm:w-[376px] max-h-[calc(100%-24px)] overflow-y-auto rounded-xl p-4 shadow-2xl thin-scroll`}
-          style={{ maxWidth: 'calc(100% - 24px)', background: C.raised, border: `1px solid ${C.lineStrong}`, color: C.fg }}
+          className="shrink-0 max-h-[42%] overflow-y-auto px-4 py-3 thin-scroll"
+          style={{ background: C.raised, borderBottom: `1px solid ${C.lineStrong}`, color: C.fg }}
         >
           {/* Screen-reader live region for task acknowledgements */}
           <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
 
+          <div className="mx-auto max-w-[1160px]">
           {/* Progress header */}
           <div className="mb-2 flex items-center gap-2">
             <span className="font-geist-mono text-[11px] font-medium" style={{ color: C.accent }}>
               Step {step + 1} / {STEPS.length}
             </span>
-            <div className="flex flex-1 gap-1" role="group" aria-label="Tour steps">
+            <div className="flex max-w-[260px] flex-1 gap-1" role="group" aria-label="Tour steps">
               {STEPS.map((st, i) => (
                 <button
                   key={st.id}
@@ -426,17 +444,23 @@ export function Onboarding() {
                 />
               ))}
             </div>
+            <span className="ml-auto" />
             <button type="button" onClick={() => setMinimized(true)}
-              className="rounded px-2 py-1 text-xs hover:bg-[var(--c-hover)]">Minimize</button>
+              className="rounded px-2 py-1 text-xs hover:bg-[var(--c-hover)]"
+              style={{ border: `1px solid ${C.line}`, color: C.muted }}>Minimize</button>
           </div>
 
+          <div className={step === 0 ? '' : 'grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(280px,440px)] lg:items-start'}>
+          <div>
           {/* Title & explanation */}
           <div className="text-[14px] font-semibold" style={{ color: C.fg }}>{step === 5 && !storagePersistent ? 'Download a copy' : currentStep.title}</div>
           <p className="mt-1 text-[12.5px] leading-relaxed" style={{ color: C.muted }}>{step === 5 && !storagePersistent ? 'Keep a copy on this device. Use Import a file to open it again.' : currentStep.body}</p>
+          </div>
 
+          <div>
           {/* Interactive step-specific tasks */}
           {step === 1 && (
-            <div className="mt-3 rounded-lg p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+            <div className="rounded-lg p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
               <div className="mb-1.5 text-[10.5px] font-medium tracking-wide uppercase" style={{ color: C.dim }}>Try it now</div>
               <ul className="space-y-1.5">
                 <TaskRow done={Boolean(completedTasks['select-part'] || selectedId)} label="Select a part (fin set is highlighted)" />
@@ -469,7 +493,7 @@ export function Onboarding() {
           )}
 
           {step === 2 && (
-            <div className="mt-3 space-y-2 rounded-lg p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+            <div className="space-y-2 rounded-lg p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
               <div className="flex items-center gap-2 text-[12px]">
                 {running ? (
                   <Loader2 size={12} className="animate-spin shrink-0" color={C.accent} aria-hidden="true" />
@@ -503,7 +527,7 @@ export function Onboarding() {
           )}
 
           {step === 3 && (
-            <div className="mt-3 rounded-lg p-2.5 text-[12px]" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+            <div className="rounded-lg p-2.5 text-[12px]" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
               <div className="flex items-center justify-between gap-2">
                 <span style={{ color: C.muted }}>Current liftoff stability:</span>
                 <span className="font-geist-mono font-medium" style={{ color: C.fg }}>
@@ -529,7 +553,7 @@ export function Onboarding() {
           )}
 
           {step === 4 && (
-            <div className="mt-3 space-y-2 rounded-lg p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+            <div className="space-y-2 rounded-lg p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
               <div className="text-[12px]" style={{ color: C.fg }}>
                 {verdict.title}
               </div>
@@ -557,7 +581,7 @@ export function Onboarding() {
           )}
 
           {step === 5 && (
-            <div className="mt-3 space-y-2.5 rounded-lg p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+            <div className="space-y-2.5 rounded-lg p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
               {!storagePersistent && (
                 <div
                   role="status"
@@ -645,6 +669,9 @@ export function Onboarding() {
             </div>
           )}
 
+          </div>
+          </div>
+
           {/* Contextual plain-language glossary chips */}
           {currentStep.glossaryIds.length > 0 && (
             <details key={currentStep.id} className="mt-2">
@@ -694,7 +721,7 @@ export function Onboarding() {
           )}
 
           {/* Navigation footer */}
-          <div className="mt-3.5 flex items-center gap-2 pt-2.5" style={{ borderTop: `1px solid ${C.line}` }}>
+          <div className="mt-2.5 flex items-center gap-2 pt-2" style={{ borderTop: `1px solid ${C.line}` }}>
             <button
               type="button"
               onClick={pause}
@@ -720,6 +747,7 @@ export function Onboarding() {
             ) : (
               <Button small primary={!taskPending} onClick={finish}>Done</Button>
             )}
+          </div>
           </div>
         </motion.div>
       )}
