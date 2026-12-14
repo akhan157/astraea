@@ -309,6 +309,40 @@ describe('durable browser slot', () => {
     } finally { controller.stop(); }
   });
 
+  it('continues the single-slot revision after reload and still rejects a newer writer', async ({ onTestFinished }) => {
+    const storage = createMemoryBackend();
+    const first = await startWorkingSession(storage, 60000);
+    onTestFinished(first.stop);
+    rename('First');
+    await saveProjectToSlot();
+    rename('Unsaved follow-up');
+    await first.flush();
+    first.stop();
+    resetProjectSlot();
+    const second = await startWorkingSession(storage, 60000);
+    onTestFinished(second.stop);
+    expect(exportableProject().vehicle.name).toBe('Unsaved follow-up');
+    expect((await saveProjectToSlot()).message).toContain('revision 2');
+    const newer = writeProject({ ...exportableProject(), revision: 3 });
+    localStorage.setItem(PROJECT_STORAGE_KEY, newer);
+    rename('Keep my edits');
+    expect((await saveProjectToSlot()).kind).toBe('error');
+    expect(localStorage.getItem(PROJECT_STORAGE_KEY)).toBe(newer);
+  });
+
+  it('does not trust a revision from a replacement document or cancelled open', async () => {
+    rename('Original');
+    await saveProjectToSlot();
+    const original = localStorage.getItem(PROJECT_STORAGE_KEY)!;
+    adoptProject({ ...exportableProject(), revision: 1 });
+    const opening = openProjectFromSlot();
+    rename('Unrelated edit');
+    await opening;
+    expect(exportableProject().vehicle.name).toBe('Unrelated edit');
+    expect((await saveProjectToSlot()).message).toContain('already has a copy');
+    expect(localStorage.getItem(PROJECT_STORAGE_KEY)).toBe(original);
+  });
+
   it('reports an empty slot as a message, not an error', async () => {
     // Neither a success nor an error: a neutral 'info' outcome.
     expect(await openProjectFromSlot()).toEqual({ kind: 'info', message: 'No project saved in this browser yet; nothing was opened.' });
@@ -386,6 +420,7 @@ describe('failed saves and opens leave a recoverable, explained state', () => {
 
   it('a save behind another tab names both ways forward', async () => {
     await openProjectFromSlot();
+    await saveProjectToSlot();
     const newer = writeProject(createProjectEnvelope({ vehicle: useProjectStore.getState().project.vehicle, revision: 7 }));
     localStorage.setItem(PROJECT_STORAGE_KEY, newer);
     rename('Mine');

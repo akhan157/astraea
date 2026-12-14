@@ -532,20 +532,40 @@ export function ProjectMenu() {
   // so a slot another tab created meanwhile is reported instead of replaced.
   const [listState, setListState] = useState<'loading' | 'ok' | 'unreadable' | 'error'>('loading');
   const [persistence, setPersistence] = useState<LibraryPersistence | null>(null);
-  const [conflict, setConflict] = useState<{ name: string; existing: SavedProjectSummary } | null>(null);
   const [libraryBusy, setLibraryBusy] = useState(false);
-  // Replacing a design with unsaved edits asks first, inline, so the outcome
-  // still lands in this menu once it runs.
-  const [pendingReplace, setPendingReplace] = useState<{ kind: 'project' | 'file'; label: string; run: () => void } | null>(null);
+  // A new decision retires the previous one, even in a different section of the menu.
+  const [prompt, setPrompt] = useState<
+    | { type: 'open'; kind: 'project' | 'file'; label: string; run: () => void }
+    | { type: 'overwrite'; name: string; existing: SavedProjectSummary }
+    | { type: 'delete'; entry: SavedProjectSummary }
+    | { type: 'archive'; review: ArchiveReview }
+    | null
+  >(null);
+  const pendingReplace = prompt?.type === 'open' ? prompt : null;
+  const conflict = prompt?.type === 'overwrite' ? prompt : null;
+  const openSource = useRef<HTMLElement | null>(null);
+  const libraryName = useRef<HTMLInputElement>(null);
+  const keepButton = useRef<HTMLButtonElement>(null);
   const askReplace = (label: string, run: () => void, kind: 'project' | 'file' = 'project'): void => {
+    setPrompt(null);
     if (!hasUnsavedEdits()) { run(); return; }
-    setPendingReplace({ kind, label, run });
+    openSource.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setPrompt({ type: 'open', kind, label, run });
   };
 
   useEffect(() => {
-    if (!menuOpen) return;
-    setSlotName(vehicleName);
+    setPrompt(null);
+    if (menuOpen) setSlotName(vehicleName);
   }, [menuOpen, vehicleName]);
+
+  // The prompt can appear above a scrolled library list. Put the safe action
+  // and its explanation in view, including when the user switches prompts.
+  useEffect(() => {
+    if (!menuOpen || (!pendingReplace && !conflict)) return;
+    const keep = keepButton.current;
+    keep?.focus();
+    keep?.closest('[role="alertdialog"]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [menuOpen, pendingReplace, conflict]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -564,21 +584,15 @@ export function ProjectMenu() {
     return () => { active = false; };
   }, [menuOpen, libraryVersion]);
 
-  const expectationFor = (name: string): LibrarySaveExpectation | undefined => {
-    // Without a list to compare against, fall back to update-by-name.
-    if (listState === 'error' || listState === 'unreadable') return undefined;
-    const key = librarySlotNameKey(name);
-    const shown = savedProjects.find((entry) => librarySlotNameKey(entry.name) === key);
-    return shown ?? null;
-  };
-
-  const runLibrarySave = async (name: string, expect: LibrarySaveExpectation | undefined): Promise<void> => {
+  const runLibrarySave = async (name: string, expect: LibrarySaveExpectation): Promise<void> => {
     if (libraryBusy) return;
     setLibraryBusy(true);
-    setConflict(null);
+    setPrompt(null);
     try {
-      const outcome = await saveProjectToLibrary(name, expect === undefined ? undefined : { expect });
-      if (outcome.conflict) setConflict({ name, existing: outcome.conflict });
+      const outcome = await saveProjectToLibrary(name, { expect });
+      if (outcome.conflict) {
+        setPrompt({ type: 'overwrite', name, existing: outcome.conflict });
+      }
       const saved = outcome.saved;
       if (saved) {
         setPersistence(saved.persistence);
@@ -591,7 +605,16 @@ export function ProjectMenu() {
     }
   };
 
-  const handleSaveToLibrary = (): Promise<void> => runLibrarySave(slotName, expectationFor(slotName));
+  const handleSaveToLibrary = async (): Promise<void> => {
+    setPrompt(null);
+    const shown = savedProjects.find(entry => librarySlotNameKey(entry.name) === librarySlotNameKey(slotName));
+    if (shown) {
+      setStatus(null);
+      setPrompt({ type: 'overwrite', name: slotName, existing: shown });
+      return;
+    }
+    await runLibrarySave(slotName, null);
+  };
 
   const handleOpenFromLibrary = async (entry: SavedProjectSummary): Promise<void> => {
     if (libraryBusy) return;
@@ -644,8 +667,12 @@ export function ProjectMenu() {
             <div role="alertdialog" aria-label="Replace the current design?" className="mb-2 rounded-md p-2.5 text-[12px]" style={{ border: `1px solid color-mix(in srgb, ${C.warn} 40%, transparent)`, background: `color-mix(in srgb, ${C.warn} 8%, transparent)` }}>
               <p>Replace your design with {pendingReplace.label}? {replacementWarning[pendingReplace.kind]}</p>
               <div className="mt-2 flex gap-2">
-                <button type="button" className="rounded px-2.5 py-1 text-[12px] font-medium" style={{ background: C.accent, color: C.accentFg }} onClick={() => { const run = pendingReplace.run; setPendingReplace(null); run(); }}>Replace</button>
-                <button type="button" className="rounded px-2.5 py-1 text-[12px]" style={{ border: `1px solid ${C.line}` }} onClick={() => setPendingReplace(null)}>Keep my design</button>
+                <button type="button" className="rounded px-2.5 py-1 text-[12px] font-medium" style={{ background: C.accent, color: C.accentFg }} onClick={() => { const run = pendingReplace.run; setPrompt(null); run(); }}>Replace</button>
+                <button type="button" className="rounded px-2.5 py-1 text-[12px]" style={{ border: `1px solid ${C.line}` }} ref={keepButton} onClick={() => {
+                  setPrompt(null);
+                  if (openSource.current?.isConnected && openSource.current !== document.body) openSource.current.focus();
+                  else libraryName.current?.focus();
+                }}>Keep my design</button>
               </div>
             </div>
           )}
@@ -718,25 +745,37 @@ export function ProjectMenu() {
                     )}
                     {conflict !== null && (
                       <div role="alertdialog" aria-label="Library name conflict" data-library-conflict="true" className="mb-1.5 rounded-md p-2 text-[11.5px]" style={{ border: `1px solid color-mix(in srgb, ${C.warn} 40%, transparent)`, background: `color-mix(in srgb, ${C.warn} 8%, transparent)` }}>
-                        <p>“{conflict.existing.name}” was saved by another tab or window. Replace it with your design, or pick another name.</p>
+                        <p>“{conflict.existing.name}” already contains “{conflict.existing.vehicleName}”. Replace it with your design, or pick another name.</p>
                         <div className="mt-1.5 flex gap-2">
-                          <button type="button" data-project="library-replace" disabled={libraryBusy} className="rounded px-2 py-0.5 text-[11.5px] font-medium disabled:opacity-50" style={{ background: C.accent, color: C.accentFg }} onClick={() => void runLibrarySave(conflict.name, conflict.existing)}>
+                          <button
+                            type="button"
+                            data-project="library-replace"
+                            disabled={libraryBusy}
+                            className="rounded px-2 py-0.5 text-[11.5px] font-medium disabled:opacity-50"
+                            style={{ background: C.accent, color: C.accentFg }}
+                            onClick={() => void runLibrarySave(conflict.name, conflict.existing)}
+                          >
                             Replace “{conflict.existing.name}”
                           </button>
-                          <button type="button" className="rounded px-2 py-0.5 text-[11.5px]" style={{ border: `1px solid ${C.line}` }} onClick={() => setConflict(null)}>
+                          <button type="button" className="rounded px-2 py-0.5 text-[11.5px]" style={{ border: `1px solid ${C.line}` }} ref={keepButton} onClick={() => { setPrompt(null); libraryName.current?.focus(); }}>
                             Keep it
                           </button>
                         </div>
                       </div>
                     )}
                     <form className="flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); void handleSaveToLibrary(); }}>
-                      <input type="text" aria-label="Library project name" placeholder="Subscale, Rev A, Full-scale…" value={slotName} onChange={(e) => setSlotName(e.target.value)} className="min-w-0 flex-1 rounded px-2 py-1 text-[12px] outline-none" style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.fg }} />
+                      <input type="text" ref={libraryName} aria-label="Library project name" placeholder="Subscale, Rev A, Full-scale…" value={slotName} onChange={(e) => { setPrompt(null); setSlotName(e.target.value); }} className="min-w-0 flex-1 rounded px-2 py-1 text-[12px] outline-none" style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.fg }} />
                       <button type="submit" disabled={libraryBusy} data-project="library-save" className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11.5px] font-medium hover:bg-[var(--c-hover)] disabled:opacity-50" style={{ border: `1px solid ${C.lineStrong}`, color: C.fg }}>
                         <Bookmark size={11} /> Save to library
                       </button>
                     </form>
                     {savedProjects.length > 0 && (
                       <ProjectList projects={savedProjects} busy={libraryBusy}
+                        deletion={{
+                          pending: prompt?.type === 'delete' ? prompt.entry : null,
+                          setPending: entry => setPrompt(current => entry ? { type: 'delete', entry }
+                            : current?.type === 'delete' ? null : current),
+                        }}
                         onOpen={entry => askReplace(`“${entry.name}” from the browser library`, () => void handleOpenFromLibrary(entry))}
                         onDelete={handleDeleteFromLibrary} />
                     )}
@@ -745,7 +784,8 @@ export function ProjectMenu() {
                   <MenuItem icon={<Save size={13} />} label={SAVE_IN_BROWSER} hint="Legacy single-slot browser copy, with revisions" hook="save" onClick={() => void saveProjectToSlot()} />
                   <MenuItem icon={<FolderOpen size={13} />} label={OPEN_FROM_BROWSER} hint="Replaces the open project with the legacy browser slot" hook="open" onClick={() => askReplace('the copy saved in this browser', () => void openProjectFromSlot())} />
                   <div className="my-1 h-px" style={{ background: C.line }} />
-                  <ArchiveActions onReview={() => setPendingReplace(null)} />
+                  <ArchiveActions review={prompt?.type === 'archive' ? prompt.review : null}
+                    setReview={review => setPrompt(review ? { type: 'archive', review } : null)} />
                   <div className="my-1 h-px" style={{ background: C.line }} />
                   <LabsToggle />
                 </div>
@@ -799,7 +839,7 @@ export function ProjectMenu() {
                 )}
                 {conflict !== null && (
                   <div role="alertdialog" aria-label="Library name conflict" data-library-conflict="true" className="mb-1.5 rounded-md p-2 text-[11.5px]" style={{ border: `1px solid color-mix(in srgb, ${C.warn} 40%, transparent)`, background: `color-mix(in srgb, ${C.warn} 8%, transparent)` }}>
-                    <p>“{conflict.existing.name}” was saved by another tab or window. Replace it with your design, or pick another name.</p>
+                    <p>“{conflict.existing.name}” already contains “{conflict.existing.vehicleName}”. Replace it with your design, or pick another name.</p>
                     <div className="mt-1.5 flex gap-2">
                       <button
                         type="button"
@@ -811,7 +851,7 @@ export function ProjectMenu() {
                       >
                         Replace “{conflict.existing.name}”
                       </button>
-                      <button type="button" className="rounded px-2 py-0.5 text-[11.5px]" style={{ border: `1px solid ${C.line}` }} onClick={() => setConflict(null)}>
+                      <button type="button" className="rounded px-2 py-0.5 text-[11.5px]" style={{ border: `1px solid ${C.line}` }} ref={keepButton} onClick={() => { setPrompt(null); libraryName.current?.focus(); }}>
                         Keep it
                       </button>
                     </div>
@@ -826,10 +866,11 @@ export function ProjectMenu() {
                 >
                   <input
                     type="text"
+                    ref={libraryName}
                     aria-label="Library project name"
                     placeholder="Subscale, Rev A, Full-scale…"
                     value={slotName}
-                    onChange={(e) => setSlotName(e.target.value)}
+                    onChange={(e) => { setPrompt(null); setSlotName(e.target.value); }}
                     className="min-w-0 flex-1 rounded px-2 py-1 text-[12px] outline-none"
                     style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.fg }}
                   />
@@ -849,6 +890,11 @@ export function ProjectMenu() {
                   </p>
                 ) : (
                   <ProjectList projects={savedProjects} busy={libraryBusy}
+                    deletion={{
+                      pending: prompt?.type === 'delete' ? prompt.entry : null,
+                      setPending: entry => setPrompt(current => entry ? { type: 'delete', entry }
+                        : current?.type === 'delete' ? null : current),
+                    }}
                     onOpen={entry => askReplace(`“${entry.name}” from the browser library`, () => void handleOpenFromLibrary(entry))}
                     onDelete={handleDeleteFromLibrary} />
                 )}
@@ -865,7 +911,8 @@ export function ProjectMenu() {
                 onClick={() => void saveProjectToFile()}
               />
               <div className="my-1 h-px" style={{ background: C.line }} />
-              <ArchiveActions onReview={() => setPendingReplace(null)} />
+              <ArchiveActions review={prompt?.type === 'archive' ? prompt.review : null}
+                setReview={review => setPrompt(review ? { type: 'archive', review } : null)} />
               <div className="my-1 h-px" style={{ background: C.line }} />
               <LabsToggle />
               <div className="my-1 h-px" style={{ background: C.line }} />
@@ -968,8 +1015,12 @@ function LabsToggle() {
   );
 }
 
-function ArchiveActions({ onReview }: { onReview: () => void }) {
-  const [review, setReview] = useState<Awaited<ReturnType<typeof reviewProjectArchive>>>(null);
+type ArchiveReview = Awaited<ReturnType<typeof reviewProjectArchive>>;
+
+function ArchiveActions({ review, setReview }: {
+  review: ArchiveReview;
+  setReview: (review: ArchiveReview) => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<ProjectStatus | null>(null);
 
@@ -979,7 +1030,7 @@ function ArchiveActions({ onReview }: { onReview: () => void }) {
     setMessage(null);
     try {
       if (action === 'review') {
-        onReview();
+        setReview(null);
         setReview(await reviewProjectArchive());
       } else if (action === 'download') {
         setMessage({ kind: 'info', message: await downloadProjectArchive() });
