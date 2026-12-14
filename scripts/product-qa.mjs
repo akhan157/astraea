@@ -29,8 +29,15 @@ try {
     await page.goto(new URL('app/', server.resolvedUrls.local[0]).href);
     const nav = page.getByRole('navigation', { name: 'Workspaces' });
     const main = page.getByRole('main');
+    const essentialsLabel = { Design: 'Design', Flight: 'Results', Verify: 'Checks' };
     const go = async name => {
-      await nav.getByRole('button', { name, exact: true }).click();
+      if (mode === 'essentials' && !(name in essentialsLabel)) {
+        await nav.getByRole('button', { name: 'More workspaces', exact: true }).click();
+        await page.getByRole('dialog', { name: 'More workspaces' }).getByRole('button', { name: new RegExp(`^${name}\\b`) }).click();
+      } else {
+        const label = mode === 'essentials' ? essentialsLabel[name] : name;
+        await nav.getByRole('button', { name: label, exact: true }).click();
+      }
       await expect(main).toHaveAttribute('aria-label', name);
     };
     await page.locator('[data-mass-budget][aria-busy=false]').waitFor();

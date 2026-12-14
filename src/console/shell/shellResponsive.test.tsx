@@ -6,25 +6,33 @@
  * jsdom has no layout, so these pin the overflow contract; the browser suite
  * measures the real geometry at 390×844 and 844×390.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Tooltip } from 'radix-ui';
 import { StageRail, StatusBar, TopBar } from './Shell';
+import { useOnboardingStore } from './onboardingState';
 import { useProjectStore } from '../../state/project';
 import { useAnalysisStore } from '../../state/analysis';
 import { consoleJobStub, stubEngine } from '../testFixtures';
 
+class ResizeObserverStub { observe(): void {} unobserve(): void {} disconnect(): void {} }
+
 let teardown: () => void;
+const initialMode = useOnboardingStore.getState().interfaceMode;
 beforeEach(() => {
   localStorage.clear();
+  vi.stubGlobal('ResizeObserver', ResizeObserverStub);
   teardown = stubEngine().teardown;
   useProjectStore.getState().loadPreset('nasaStudent');
   useAnalysisStore.getState().reset();
+  useOnboardingStore.setState({ interfaceMode: 'essentials' });
   consoleJobStub();
 });
 afterEach(() => {
   cleanup();
   teardown();
+  vi.unstubAllGlobals();
+  useOnboardingStore.setState({ interfaceMode: initialMode });
 });
 
 const classes = (el: Element | null) => (el?.getAttribute('class') ?? '').split(/\s+/);
@@ -34,6 +42,16 @@ describe('responsive shell', () => {
     render(<Tooltip.Provider><StageRail /></Tooltip.Provider>);
     const rail = screen.getByRole('navigation', { name: 'Workspaces' });
     expect(classes(rail)).toEqual(expect.arrayContaining(['overflow-y-auto', 'min-h-0']));
+    // Essentials shows Design, Results, Checks, and More (containing Aero & Build).
+    const essentialsItems = rail.querySelectorAll('button');
+    expect(essentialsItems.length).toBe(4);
+    for (const item of essentialsItems) expect(classes(item)).toContain('shrink-0');
+    fireEvent.click(screen.getByRole('button', { name: 'More workspaces' }));
+    expect(screen.getByRole('button', { name: /^Aero/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Build/ })).toBeTruthy();
+
+    // Engineering/Research keeps all five workspaces directly on the rail.
+    act(() => useOnboardingStore.setState({ interfaceMode: 'advanced' }));
     const items = rail.querySelectorAll('button');
     expect(items.length).toBe(5);
     for (const item of items) expect(classes(item)).toContain('shrink-0');

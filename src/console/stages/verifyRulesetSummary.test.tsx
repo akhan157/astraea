@@ -11,15 +11,18 @@ import { RULESETS, evaluateRuleset } from '../../application/rulesets';
 import { useProjectStore } from '../../state/project';
 import { useAnalysisStore } from '../../state/analysis';
 import { useSessionStore } from '../../state/session';
+import { useOnboardingStore } from '../shell/onboardingState';
 import { consoleActions, currentRunKey, designOf, type FlightPayload } from '../store';
 import { toFlightRun } from '../data/adapter';
 import { consoleJobStub, flightResult, resetConsoleState, stubEngine } from '../testFixtures';
 
 let teardown: () => void;
+const initialMode = useOnboardingStore.getState().interfaceMode;
 
 beforeEach(() => {
   teardown = stubEngine().teardown;
   resetConsoleState({ defaultFlightDrag: true });
+  useOnboardingStore.setState({ interfaceMode: 'advanced' });
   consoleJobStub();
   forgetLoadedLog();
 });
@@ -28,6 +31,7 @@ afterEach(() => {
   cleanup();
   forgetLoadedLog();
   teardown();
+  useOnboardingStore.setState({ interfaceMode: initialMode });
 });
 
 function commitRun(overrides: Parameters<typeof flightResult>[0] = {}): void {

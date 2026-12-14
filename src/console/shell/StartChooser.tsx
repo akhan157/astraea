@@ -231,7 +231,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
   return (
     <Dialog.Root open={open} onOpenChange={(o) => { if (!o) close(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
+        <Dialog.Overlay className="fixed inset-0 z-40 backdrop-blur-sm" style={{ background: `color-mix(in srgb, ${C.bg} 82%, transparent)` }} />
         <Dialog.Content
           onCloseAutoFocus={(event) => {
             const { returnFocus } = useStartChooser.getState();

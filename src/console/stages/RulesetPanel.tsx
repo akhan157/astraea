@@ -120,7 +120,9 @@ export function formatCheckValue(v: number, unit: RuleCheck['unit'], units: Unit
 
 export function formatCheckThreshold(c: Pick<RuleCheck, 'unit' | 'min' | 'max' | 'threshold'>, units: Units): string {
   const k = kindOf(c.unit);
-  const digits = c.unit === 'cal' ? 2 : c.unit === 'm' ? 0 : c.unit === 'J' || (c.unit === 'm/s' && units === 'imperial') ? 0 : 1;
+  const sample = c.max ?? c.min;
+  const needsHundredths = c.unit === 'm/s' && units === 'metric' && sample !== undefined && Math.abs(sample * 10 - Math.round(sample * 10)) > 1e-6;
+  const digits = c.unit === 'cal' || needsHundredths ? 2 : c.unit === 'm' ? 0 : c.unit === 'J' || (c.unit === 'm/s' && units === 'imperial') ? 0 : 1;
   if (c.min !== undefined && c.max !== undefined) {
     const lo = show(c.min, k, units, digits);
     const hi = show(c.max, k, units, digits);

@@ -5,7 +5,7 @@ import { Command } from 'cmdk';
 import {
   Target, Flame, Wind, Activity, ShieldCheck, Package, Undo2, Redo2, Search, Play, Loader2, PanelLeft, PanelRight, ChevronRight, ChevronDown,
   Rows3, CircleDot, Keyboard, LayoutTemplate, X, Sun, Moon, Layers, Bookmark, SlidersHorizontal, Compass, PencilRuler, FlaskConical, CloudSun,
-  HelpCircle, BookOpen, AlertTriangle
+  HelpCircle, BookOpen, AlertTriangle, MoreHorizontal
 } from 'lucide-react';
 import type { RocketComponent } from '../../core/types';
 import { useSizingPreview } from './sizingGesture';
@@ -23,7 +23,7 @@ import { show } from '../kit/units';
 import { InlineText, Kbd, Segmented } from '../kit/Fields';
 import { ResultValue, DeltaChip } from '../kit/Value';
 import { ValidityBadge } from '../kit/Status';
-import { ProjectMenu, VehicleNameField } from './ProjectChrome';
+import { ProjectMenu, SaveControl, VehicleNameField } from './ProjectChrome';
 import { useVerificationVerdict, VerificationCountsSummary } from '../stages/VerificationSummary';
 import { openStartChooser, replaceDesign } from './StartChooser';
 import { requestDockTab } from '../stages/common';
@@ -55,6 +55,7 @@ function useRunStatus(): { tone: 'ok' | 'changed' | 'idle' | 'running' | 'bad'; 
   const flightFreshness = useFreshness('flight');
   const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
   const sizing = useSizingPreview(state => state.edit !== null);
+  const essentials = useOnboardingStore((st) => st.interfaceMode === 'essentials');
   if (sizing) return { tone: 'changed', text: 'Resizing…', long: 'Previewing the new size. Release to apply.' };
   if (s.running) return { tone: 'running', text: 'Running…', long: 'Running the 6-DOF simulation' };
   if (s.runError) return { tone: 'bad', text: 'Run failed', long: `Run failed: ${s.runError}` };
@@ -68,7 +69,11 @@ function useRunStatus(): { tone: 'ok' | 'changed' | 'idle' | 'running' | 'bad'; 
   if (!s.committed || !run) return { tone: 'idle', text: 'Not run yet', long: 'Current design · not run yet' };
   const name = runName(run);
   if (changes.length) {
-    return { tone: 'changed', text: `${changes.length} change${changes.length > 1 ? 's' : ''} since ${name}`, long: `Current design: ${changes.length} change${changes.length > 1 ? 's' : ''} since ${name}` };
+    return {
+      tone: 'changed',
+      text: essentials ? `Design changed · ${name} out of date` : `${changes.length} change${changes.length > 1 ? 's' : ''} since ${name}`,
+      long: `Current design: ${changes.length} change${changes.length > 1 ? 's' : ''} since ${name}. Press Run simulation to update.`,
+    };
   }
   return { tone: 'ok', text: `${name} · current`, long: `${name} · matches current design` };
 }
@@ -107,26 +112,20 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
       </span>
       <span aria-hidden="true" className="h-5 w-px shrink-0" style={{ background: C.line }} />
 
-      {/* 2 · Mission / vehicle breadcrumb + status pill */}
-      <nav aria-label="Project" className="flex shrink-0 min-[720px]:min-w-[180px] min-[720px]:shrink lg:min-w-[240px] items-center gap-1 text-[12.5px]">
+      {/* 2 · Mission / vehicle breadcrumb + primary Save */}
+      <nav aria-label="Project" className="flex shrink-0 min-[720px]:min-w-[180px] min-[720px]:shrink lg:min-w-[240px] items-center gap-1.5 text-[12.5px]">
         <span className="hidden min-w-0 items-center gap-1 xl:flex" style={{ color: C.dim }}>
           <InlineText value={s.design.mission.name} ariaLabel="Mission name" onCommit={(name) => s.setMission({ name }, 'Rename mission')} className="w-auto max-w-[200px] truncate py-0.5 text-[12.5px]" style={{ color: C.dim, fieldSizing: 'content' } as React.CSSProperties} />
           <ChevronRight size={12} aria-hidden="true" className="shrink-0" />
         </span>
         <VehicleNameField />
+        <SaveControl />
         {copyOf && interfaceMode !== 'essentials' && <span className="hidden shrink-0 text-[11px] 2xl:inline" style={{ color: C.dim }} title={`This design started as an editable copy of the ${copyOf} example. Your edits don't change the example.`}>copy of {copyOf}</span>}
-        <WhyStale trigger={
-          <button data-run-status={status.tone} className="ml-1.5 inline-flex h-6 max-w-[220px] shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] transition-colors hover:bg-[var(--c-hover)]" title={status.long}
-            style={{ color: status.tone === 'changed' ? C.changed : C.muted, border: `1px solid ${status.tone === 'changed' ? `color-mix(in srgb, ${C.changed} 40%, transparent)` : C.line}` }}>
-            {status.tone === 'running' ? <Loader2 size={11} className="animate-spin" /> : <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: toneColor }} />}
-            <span className="truncate">{status.text}</span>
-          </button>
-        } />
       </nav>
 
       {/* 3 · Command palette */}
       <button onClick={onPalette} data-palette-trigger aria-label={`Command palette  ${shortcutLabel('search')}`} title={`Search, or type a value  ${shortcutLabel('search')}`}
-        className="mx-auto flex h-8 w-auto min-w-[36px] shrink-0 items-center gap-2 rounded-md px-2.5 text-[12px] transition-colors hover:border-[var(--c-line-strong)] xl:w-[min(300px,24vw)]"
+        className="mx-auto flex h-8 w-auto min-w-[36px] shrink-0 items-center gap-2 rounded-md px-2.5 text-[12px] transition-colors hover:border-[var(--c-line-strong)] xl:w-[min(280px,22vw)]"
         style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.dim }}>
         <Search size={13} className="shrink-0" /><span className="hidden truncate xl:inline">Search or type <span className="font-geist-mono" style={{ color: C.muted }}>span 200</span></span><span className="ml-auto hidden xl:inline"><Kbd>{shortcutLabel('search')}</Kbd></span>
       </button>
@@ -141,7 +140,14 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
         </span>
       </span>
 
-      {/* 5 · Primary: run */}
+      {/* 5 · Run freshness status + primary Run */}
+      <WhyStale trigger={
+        <button data-run-status={status.tone} className="inline-flex h-6 max-w-[240px] shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] transition-colors hover:bg-[var(--c-hover)]" title={status.long}
+          style={{ color: status.tone === 'changed' ? C.changed : C.muted, border: `1px solid ${status.tone === 'changed' ? `color-mix(in srgb, ${C.changed} 40%, transparent)` : C.line}` }}>
+          {status.tone === 'running' ? <Loader2 size={11} className="animate-spin" /> : <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: toneColor }} />}
+          <span className="truncate">{status.text}</span>
+        </button>
+      } />
       <span className="relative inline-flex shrink-0 flex-col items-end">
         <button onClick={() => { s.set({ stage: 'flight' }); void s.run(); }} disabled={s.running || !ready || !s.native} aria-describedby={blocker && !s.running ? 'run-blocker' : undefined}
           className="ws-primary inline-flex h-8 shrink-0 items-center gap-2 rounded-md px-3.5 text-[12.5px] font-semibold whitespace-nowrap disabled:opacity-40" title={runTitle}>
@@ -408,10 +414,92 @@ export function WhyStale({ trigger }: { trigger: ReactNode }) {
 
 /* ───────────── workspace rail ───────────── */
 
+const ESSENTIALS_RAIL_PRIMARY: readonly { id: StageId; label: string }[] = [
+  { id: 'design', label: 'Design' },
+  { id: 'flight', label: 'Results' },
+  { id: 'verify', label: 'Checks' },
+];
+const ESSENTIALS_RAIL_MORE: readonly StageId[] = ['aero', 'build'];
+
 export function StageRail({ inert }: { inert?: boolean }) {
   const { failing } = useVerificationVerdict();
   const stage = useWS((s) => s.stage);
   const set = useWS((s) => s.set);
+  const essentials = useOnboardingStore((st) => st.interfaceMode === 'essentials');
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  if (essentials) {
+    const moreActive = ESSENTIALS_RAIL_MORE.includes(stage);
+    const activeMoreStage = moreActive ? STAGES.find((st) => st.id === stage) : undefined;
+    return (
+      <nav inert={inert} aria-label="Workspaces" data-stage-rail className="thin-scroll flex min-h-0 w-[60px] shrink-0 flex-col items-stretch gap-0.5 overflow-x-hidden overflow-y-auto py-2" style={{ borderRight: `1px solid ${C.line}`, background: 'var(--c-chrome)' }}>
+        {ESSENTIALS_RAIL_PRIMARY.map(({ id, label }) => {
+          const st = STAGES.find((x) => x.id === id)!;
+          return <RailItem failing={id === 'verify' && failing} key={id} id={id} label={label} blurb={st.blurb} k={st.key} active={stage === id} onClick={() => set({ stage: id })} />;
+        })}
+        <span aria-hidden="true" className="mx-3 my-1.5 h-px shrink-0" style={{ background: C.line }} />
+        <Popover.Root open={moreOpen} onOpenChange={setMoreOpen}>
+          <Popover.Trigger asChild>
+            <button
+              type="button"
+              data-stage-more=""
+              aria-label="More workspaces"
+              aria-expanded={moreOpen}
+              aria-current={moreActive ? 'page' : undefined}
+              title={activeMoreStage ? `More workspaces (${activeMoreStage.label} active · Aero 2, Build 5)` : 'More workspaces (Aero 2, Build 5)'}
+              className="group relative mx-1.5 flex shrink-0 flex-col items-center gap-[5px] rounded-lg pt-2.5 pb-2 text-[10.5px] transition-colors hover:text-[var(--c-fg)]"
+              style={{ background: moreActive ? `color-mix(in srgb, ${C.accent} 11%, transparent)` : undefined, color: moreActive ? C.fg : C.dim, fontWeight: moreActive ? 500 : 400 }}
+            >
+              {moreActive && <span className="absolute top-2.5 bottom-2.5 -left-1.5 w-[2.5px] rounded-full" style={{ background: C.accent }} />}
+              <MoreHorizontal size={18} strokeWidth={moreActive ? 1.8 : 1.5} color={moreActive ? C.accent : undefined} aria-hidden="true" />
+              <span>{activeMoreStage ? activeMoreStage.label : 'More'}</span>
+            </button>
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content
+              aria-label="More workspaces"
+              side="right"
+              align="start"
+              sideOffset={8}
+              collisionPadding={8}
+              className="ws-pop z-50 w-[230px] rounded-xl p-1.5 shadow-2xl"
+              style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}
+            >
+              <div className="px-2.5 pt-1 pb-1 text-[10.5px] font-medium tracking-wide uppercase" style={{ color: C.dim }}>
+                More workspaces
+              </div>
+              {ESSENTIALS_RAIL_MORE.map((id) => {
+                const st = STAGES.find((x) => x.id === id)!;
+                const Icon = STAGE_ICON[id];
+                const active = stage === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    data-stage={id}
+                    aria-keyshortcuts={st.key}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => { set({ stage: id }); setMoreOpen(false); }}
+                    className="flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-[var(--c-hover)]"
+                    style={{ background: active ? `color-mix(in srgb, ${C.accent} 11%, transparent)` : undefined }}
+                  >
+                    <Icon size={15} className="mt-0.5 shrink-0" color={active ? C.accent : C.muted} aria-hidden="true" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[12.5px] font-medium" style={{ color: C.fg }}>{st.label}</span>
+                      <span className="block text-[11px]" style={{ color: C.dim }}>{st.blurb}</span>
+                    </span>
+                    <Kbd>{st.key}</Kbd>
+                  </button>
+                );
+              })}
+              <Popover.Arrow style={{ fill: C.panel }} />
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+      </nav>
+    );
+  }
+
   return (
     <nav inert={inert} aria-label="Workspaces" data-stage-rail className="thin-scroll flex min-h-0 w-[60px] shrink-0 flex-col items-stretch gap-0.5 overflow-x-hidden overflow-y-auto py-2" style={{ borderRight: `1px solid ${C.line}`, background: 'var(--c-chrome)' }}>
       {STAGES.map((st) => <RailItem failing={st.id === 'verify' && failing} key={st.id} id={st.id} label={st.label} blurb={st.blurb} k={st.key} active={stage === st.id} onClick={() => set({ stage: st.id })} />)}
@@ -458,8 +546,8 @@ export function StatusBar() {
   return (
     <footer data-statusbar className="flex h-7 shrink-0 items-center gap-2 overflow-hidden px-2 text-[11px] whitespace-nowrap sm:gap-3 sm:px-3 xl:gap-5" style={{ borderTop: `1px solid ${C.line}`, background: 'var(--c-chrome)', color: C.dim }}>
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden sm:gap-3 xl:gap-4">
-        {/* Essentials already shows routine run status beside the project name. */}
-        {(interfaceMode !== 'essentials' || candidate || s.running || changes.length > 0) && (
+        {/* Essentials already shows run status beside Run simulation in the top bar. */}
+        {(interfaceMode !== 'essentials' || candidate || s.running) && (
           <span className="flex min-w-0 shrink items-center gap-1.5" style={{ color: changes.length ? C.changed : C.muted }}>
             <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: s.running ? C.accent : changes.length ? C.changed : C.ok }} />
             <span className="truncate">{s.running ? 'Running 6-DOF…' : candidate ? 'Candidate result · experimental' : changes.length ? `Current design · ${run ? `differs from ${runName(run)}` : 'not run'}` : run ? `${runName(run)} · current` : 'Current design · not run'}</span>
@@ -488,7 +576,9 @@ export function StatusBar() {
           <span className="hidden sm:inline" style={{ color: C.muted }} title="The native stability command has not answered for this design">Stability unavailable</span>
         )}
         {run && <>
-          <span className="hidden items-center gap-1.5 md:flex" style={{ opacity: changes.length ? 0.55 : 1 }}>Apogee <ResultValue r={run.summary.apogee} size="sm" label="Apogee (committed run)" /></span>
+          <span className="hidden items-center gap-1.5 md:flex" style={{ opacity: changes.length ? 0.55 : 1 }} title={changes.length ? `From ${runName(run)} before your recent edits` : `From ${runName(run)}`}>
+            {changes.length ? `${runName(run)} apogee` : 'Apogee'} <ResultValue r={run.summary.apogee} size="sm" label="Apogee (committed run)" />
+          </span>
           {interfaceMode !== 'essentials' && (
             <>
               <span className="hidden items-center gap-1.5 xl:flex" style={{ opacity: changes.length ? 0.55 : 1 }}>Max <ResultValue r={run.summary.maxMach} size="sm" label="Max Mach" /></span>
@@ -496,7 +586,8 @@ export function StatusBar() {
             </>
           )}
           <button onClick={() => s.set({ stage: 'verify' })} className="hidden items-center gap-1.5 hover:text-[var(--c-fg)] md:flex">Checks <VerificationCountsSummary /></button>
-          <span className="hidden shrink-0 sm:inline-flex"><ValidityBadge v={run.summary.validity} enveloped={run.summary.enveloped} /></span>
+          {/* Never show a green "Valid run" badge next to outdated results; earlier validity stays inside Flight. */}
+          {changes.length === 0 && <span className="hidden shrink-0 sm:inline-flex"><ValidityBadge v={run.summary.validity} enveloped={run.summary.enveloped} /></span>}
         </>}
       </div>
       <span className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-3">
@@ -544,6 +635,7 @@ export function StatusBar() {
 
 export function Shortcuts({ open, setOpen, onCloseAutoFocus }: { open: boolean; setOpen: (o: boolean) => void; onCloseAutoFocus?: (event: Event) => void }) {
   const rows: [string, string][] = [
+    [shortcutLabel('save'), 'Save project'],
     [shortcutLabel('search'), 'Command palette and typed commands'],
     [shortcutLabel('run'), 'Run simulation and commit'],
     [`${shortcutLabel('undo')} / ${shortcutLabel('redo')}`, 'Undo / redo'],
