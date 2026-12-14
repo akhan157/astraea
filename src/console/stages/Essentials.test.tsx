@@ -61,9 +61,9 @@ describe('Essentials stage controls', () => {
     fireEvent.click(button('Show studies'));
     expect(tab('Trade study')).toBeTruthy();
     await act(async () => { await useConsoleJobs.getState().run(); });
-    expect(tab('Results')).toBeTruthy();
+    expect(tab('Timeline')).toBeTruthy();
     expect(tab('Trade study')).toBeTruthy();
-    expect(tab('Timeline')?.getAttribute('aria-selected')).toBe('true');
+    expect(tab('Results')?.getAttribute('aria-selected')).toBe('true');
   });
 
   it('keeps the selected study when the first flight completes', async () => {
