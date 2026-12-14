@@ -50,9 +50,9 @@ export { START_SEEN_KEY };
 
 type Replacement = 'example' | 'project' | 'file';
 export const replacementWarning: Record<Replacement, string> = {
-  example: 'Replacing this design discards your unsaved edits. Undo is available only in this session. Save a copy first to keep your edits.',
-  project: 'Opening this project discards your unsaved edits and clears Undo history. You can’t undo this replacement. Save a copy first to keep your edits.',
-  file: 'Opening a full project discards your unsaved edits and clears Undo history. Geometry imports can be undone only in this session. Save a copy first to keep your edits.',
+  example: 'Discards your unsaved edits; Undo is available only in this session. Save a copy first.',
+  project: 'Discards your unsaved edits and clears Undo history. Save a copy first.',
+  file: 'Discards your unsaved edits; full project files clear Undo history. Save a copy first.',
 };
 
 interface PendingReplace { kind: Replacement; label: string; run: () => void }
@@ -305,7 +305,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
                 >
                   <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
                   <span>
-                    Browser storage is temporary in this session. Save a copy as a file when you want to keep your rocket.
+                    Browser storage is temporary. Save a file copy to keep your rocket.
                   </span>
                 </div>
               )}

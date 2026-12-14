@@ -202,7 +202,7 @@ export async function previewJourneys(page, origin) {
   await stage('Flight');
   const readiness = page.getByLabel('Run inputs');
   await expect(readiness).toContainText('No parachute in this design.');
-  await expect(page.getByText(/Showing the committed run\./)).toBeVisible();
+  await expect(page.locator('[data-flight-stale-banner="true"]')).toContainText(/is out of date/);
   assert.equal(await runButton.isDisabled(), false, 'the no-parachute note must not block a run');
 
   await designTab('Recovery');
@@ -235,7 +235,7 @@ export async function previewJourneys(page, origin) {
   assert.deepEqual(restoredComponents, originalComponents, 'undo must restore the original component identities and order');
   await stage('Flight');
   await expect(page.getByLabel('Run inputs')).not.toContainText('No parachute in this design.');
-  await expect(page.getByText(/Showing the committed run\./)).toHaveCount(0);
+  await expect(page.locator('[data-flight-stale-banner="true"]')).toHaveCount(0);
   await expect(page.getByText(/not a current result/)).toHaveCount(0);
   await expect(page.getByRole('main').getByText('Valid run', { exact: true })).toBeVisible();
   pass('no-parachute note is current-design only, non-blocking, removed by a returning chute, and fully undone');

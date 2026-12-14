@@ -284,7 +284,7 @@ export function VerifyStage() {
     text: overall.title,
     tone: VERDICT_TONE[overall.kind],
     sub: overall.kind === 'stale' && s.committed?.run
-      ? `The design changed since ${runName(s.committed.run)}${verification.runPending ? '; a new run is in progress' : ''}. ${verification.runPending ? 'Results update when it finishes.' : `Press ${shortcutLabel('run')} to re-check.`}`
+      ? `Design changed since ${runName(s.committed.run)}. ${verification.runPending ? 'Updating…' : `Press ${shortcutLabel('run')} to re-check.`}`
       : overall.detail,
   };
   const setRuleset = (id: RulesetId) => consoleActions.setWorkspace({ ruleset: id }, `Ruleset: ${id}`);
@@ -315,7 +315,7 @@ export function VerifyStage() {
           {!candidateSelected && (
             <section className="ws-card @container flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4" data-verify-verdict={overall.kind}>
               <div className="min-w-[min(260px,100%)] flex-1">
-                <div className="ws-eyebrow">{ruleset.label} · All checks including safety screens</div>
+                <div className="ws-eyebrow">{ruleset.label}</div>
                 <div className="mt-1 flex items-center gap-2.5">
                   <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full" style={{ background: verdict.tone, boxShadow: `0 0 0 4px color-mix(in srgb, ${verdict.tone} 18%, transparent)` }} />
                   <span className="text-[20px] font-semibold tracking-[-0.015em]">{verdict.text}</span>
@@ -408,10 +408,10 @@ export function VerifyStage() {
             <button type="button" data-validation-toggle aria-expanded={validationOpen} aria-controls={validationId} onClick={() => setValidationOpen(!validationOpen)} className="flex w-full items-center gap-2 text-left">
               <ChevronRight size={12} aria-hidden="true" className={`shrink-0 transition-transform${validationOpen ? ' rotate-90' : ''}`} style={{ color: C.dim }} />
               <FlaskConical size={14} color={C.s3} /><span className="text-[13px] font-medium">Validation</span>
-              <span className="text-[12px]" style={{ color: C.dim }}>Compare against a real flight log, or calibrate drag to it</span>
+              <span className="text-[12px]" style={{ color: C.dim }}>Compare against a flight log or fit airframe drag</span>
             </button>
             <div id={validationId} hidden={!validationOpen} className="pt-3">
-              <p className="mb-3 max-w-[680px] text-[12px] leading-relaxed" style={{ color: C.muted }}>Verification checks the design against requirements using the model. Validation checks the model against a real flight: load an altimeter or GPS log and compare apogee, velocity and descent rate. A drag fit to your own log reads Calibrated: fitted to one flight of this rocket, not a validation of Astraea's model.</p>
+              <p className="mb-3 max-w-[680px] text-[12px] leading-relaxed" style={{ color: C.muted }}>Compare predictions against a real altimeter or GPS log, or fit airframe drag to one flight (a 1-flight adjustment, not model validation).</p>
               <EvidenceStudio />
             </div>
           </section>

@@ -189,7 +189,7 @@ export function FlightStage() {
         <EmptyState
           icon={<Activity size={22} />}
           title={s.running ? 'Running the 6-DOF simulation…' : 'No flight yet'}
-          body={s.native ? 'Run the simulation to see the events, the result summary and every check.' : 'The flight run needs the Astraea engine, and this browser cannot run it (it needs WebAssembly and Web Workers). There is no substitute engine.'}
+          body={s.native ? 'Run a simulation to see flight events, summary metrics, and checks.' : 'This browser cannot run WebAssembly Workers, so simulation is unavailable.'}
           action={s.running ? <Button onClick={s.cancelRun}>Cancel run</Button> : <Button primary disabled={!s.native || !runPreflight().runnable} onClick={() => void s.run()}>Run simulation</Button>}
         />
         } tabs={[{ id: 'mission', label: 'Mission & Weather', body: <MissionWeather /> }, { id: 'mc', secondary: !s.mc, label: 'Monte Carlo', body: <MonteCarlo /> }, { id: 'trade', secondary: true, label: 'Trade study', body: <TradeStudyPanel /> }]} />
@@ -203,7 +203,7 @@ export function FlightStage() {
   const resultLabels = resultEntries.map(([key]) => RESULT_LABEL[key] ?? key);
   return (
     <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <StageHeader stage="flight" title="Flight" inlineSub sub={fresh.state === 'current' ? <ValidityBadge v={run.summary.validity} enveloped={run.summary.enveloped} /> : <span style={{ color: C.changed }}>Earlier {runName(run)} ({run.summary.validity.toLowerCase()}) · out of date</span>}
+      <StageHeader stage="flight" title="Flight" inlineSub sub={fresh.state === 'current' ? <ValidityBadge v={run.summary.validity} enveloped={run.summary.enveloped} /> : <span style={{ color: C.changed }}>{runName(run)} · out of date</span>}
         fill={<RunSummaryStrip run={run} stale={fresh.state === 'stale'} />}
         right={s.running ? <Button small onClick={s.cancelRun}>Cancel run</Button> : <ConfidenceSummary results={allResults} labels={resultLabels} />} />
       <FlightChrome compact={compactChrome} findings={false} />
@@ -225,7 +225,7 @@ export function FlightStage() {
           }}
         >
           <span>
-            Showing the committed run. {runName(run)} used earlier inputs ({fresh.reasons.length} change{fresh.reasons.length > 1 ? 's' : ''} since); press {shortcutLabel('run')} to update.
+            {runName(run)} is out of date ({fresh.reasons.length} {fresh.reasons.length === 1 ? 'edit' : 'edits'} since). Press {shortcutLabel('run')} to update.
           </span>
           {!s.running && s.native && runPreflight().runnable && (
             <Button small primary onClick={() => void s.run()}>Run simulation</Button>
@@ -488,11 +488,11 @@ export function ResultsTable({ run, compact = false }: { run: FlightRun; compact
         : <AxialDragLine physics={run.physicsOptions} manifest={run.manifest} value={axialDragText(run.manifest.axialDrag) ?? ''} />}
       <EvidenceLine run={run} />
       <p className="px-3 py-2 text-[11.5px]" style={{ color: C.dim }}>
-        Sampled Max-Q uses bounded, rounded display telemetry after decimation.
+        Sampled Max-Q from display telemetry
         {run.sampledMaxQ
-          ? ` ${run.sampledMaxQ.validSampleCount} usable q/time samples of ${run.sampledMaxQ.sampleCount}; peak sample at ${run.sampledMaxQ.time.toFixed(3)} s. Maximum observed timestamp gap: ${run.sampledMaxQ.maxObservedGapS === undefined ? 'unavailable' : `${run.sampledMaxQ.maxObservedGapS.toFixed(3)} s`}.`
-          : ' Sample timing metadata is unavailable for this stored run.'}
-        {' '}These sample statistics provide no continuous-peak magnitude or timing error bound, or structural-load qualification.
+          ? ` (${run.sampledMaxQ.validSampleCount}/${run.sampledMaxQ.sampleCount} samples, peak at ${run.sampledMaxQ.time.toFixed(3)} s, max gap ${run.sampledMaxQ.maxObservedGapS === undefined ? 'unavailable' : `${run.sampledMaxQ.maxObservedGapS.toFixed(3)} s`}).`
+          : ' (timing metadata unavailable for this run).'}
+        {' '}Sampled estimate only — not a continuous-peak or structural bound.
       </p>
     </>
   );

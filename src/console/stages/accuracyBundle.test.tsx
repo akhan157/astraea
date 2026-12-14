@@ -233,7 +233,7 @@ describe('Aero controls and the flight-drag opt-in', () => {
     render(<AeroControls />);
     expect(screen.queryByLabelText('Use built-up drag in flights')).toBeNull();
     expect(screen.queryByText('Research: built-up panels (hybrid)')).toBeNull();
-    expect(document.querySelector('[data-aero-default-model]')?.textContent).toMatch(/built-up drag method at every Mach/);
+    expect(document.querySelector('[data-aero-default-model]')?.textContent).toMatch(/Built-up drag at every Mach/);
   });
 
   it('K3: the flight-drag checkbox is always shown and checked by default; unchecking is the explicit legacy choice', () => {
@@ -280,7 +280,7 @@ describe('Aero controls and the flight-drag opt-in', () => {
     render(<AeroControls />);
     const notice = document.querySelector('[data-drag-calibration-legacy]');
     // K3 review: the notice is about an ACTIVE calibration (a legacy artifact is always active); an inactive one is history.
-    expect(notice?.textContent).toMatch(/Flying legacy drag: this project's drag calibration is active/);
+    expect(notice?.textContent).toMatch(/Flying legacy drag while calibration is active/);
     const box = screen.getByLabelText('Use built-up drag in flights') as HTMLInputElement;
     expect(box.checked).toBe(false);
     expect(vehicle().flightDragSource).toBeUndefined(); // nothing was written into the project

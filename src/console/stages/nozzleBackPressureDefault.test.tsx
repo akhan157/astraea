@@ -54,8 +54,8 @@ describe('built-up default (no drag choice)', () => {
     render(<AeroControls />);
     expect(box().checked).toBe(true);
     expect(box().disabled).toBe(false);
-    expect(hint()).toMatch(/On by default while a nozzle exit is set and built-up drag flies; untick it to turn it off\./);
-    expect(hint()).toMatch(/Off leaves flights unchanged\./);
+    expect(hint()).toMatch(/On by default with built-up drag\./);
+    expect(hint()).toMatch(/Adds \(101,325 Pa/);
     expect((await flownOptions()).nozzleExitDiameter).toBe(0.05);
     expect(vehicle().nozzleBackPressureThrust).toBeUndefined();
   });

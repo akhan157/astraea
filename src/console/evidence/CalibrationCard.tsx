@@ -40,8 +40,7 @@ import { Card, KvRow, Note, Notice, PlainNumberField, Well, fmt, toNumber } from
 import { effectiveFlightDragSource, withResolvedDragChoice } from '../../application/caseResolver';
 
 const FIT_ASSUMPTIONS =
-  'Assumes unpowered ascent, approximately vertical motion, calm air, constant mass and no recovery deployment across the fitted points and smoothing support. ' +
-  'Source-attributed review is required for new application; density is assumed ISA. A preview alone establishes no physical eligibility.';
+  'Assumes unpowered vertical coast, calm air, constant mass, ISA density, and no recovery deployment.';
 
 const FIT_METHOD =
   'The velocity peak before the highest recorded altitude defines a heuristic window. These are proxies, not guaranteed motor burnout or apogee; a truncated log can put either at a boundary. Velocity and deceleration come from a local least-squares ' +
@@ -116,27 +115,27 @@ function AppliedCalibration(): JSX.Element | null {
         <KvRow label="Points" value={`${calibration.window.pointsUsed} used · ${calibration.window.pointsExcluded} excluded`} tone="muted" />
         <KvRow label="Recorded fit engine" value={describeEngineIdentity(calibration.fitProvenance?.engineIdentity)} tone="muted" />
         <KvRow label="Current engine" value={currentEngine === undefined ? 'identity unavailable or loading' : describeEngineIdentity(currentEngine)} tone="muted" />
-        {engine === 'different' && <Note tone="warn" role="status">The current engine differs from the recorded fit engine. The artifact is retained, but runs carrying its scale are refused on this engine; refit on this engine or remove it.</Note>}
-        {engine === 'unknown' && <Note tone="warn" role="status">The fit engine cannot be verified because a SHA-256 is unavailable. A recorded engine identity must match exactly, so runs carrying this scale are refused; refit on a build with a known engine identity or remove it.</Note>}
+        {engine === 'different' && <Note tone="warn" role="status">Fit engine differs from this engine — runs refuse this scale. Refit or remove.</Note>}
+        {engine === 'unknown' && <Note tone="warn" role="status">Fit engine cannot be verified (no SHA-256) — runs refuse this scale. Refit or remove.</Note>}
         <KvRow label="Applied" value={calibration.appliedAt} tone="muted" />
         {applicability.status === 'inactive' && applicability.reason === 'flight-model'
-          ? <Note tone="warn" role="status">Inactive: this fit is bound to a different flight model ({calibration.fitProvenance?.flightModelBinding?.modelId ?? 'unknown'}). Its scale is retained as history but not applied to runs.</Note>
+          ? <Note tone="warn" role="status">Inactive — bound to another flight model ({calibration.fitProvenance?.flightModelBinding?.modelId ?? 'unknown'}); retained as history only.</Note>
           : applicability.status === 'inactive'
             ? <Note tone="warn" role="status">
-                Inactive: the current design, motor, site or launch options differ from the fit-time inputs, so the scale is excluded from runs and run identity (and from the archive). Restore the exact inputs or refit.
-                <span className="font-geist-mono" style={{ color: C.dim }}> Fit inputs {applicability.recordedFitInputKey ?? 'unavailable'} · current {applicability.currentFitInputKey ?? 'unkeyable'}.</span>
+                Inactive — inputs changed since fit; excluded from runs. Restore fit inputs or refit.
+                <span className="font-geist-mono" style={{ color: C.dim }}> Fit {applicability.recordedFitInputKey ?? 'unavailable'} · current {applicability.currentFitInputKey ?? 'unkeyable'}.</span>
               </Note>
             : active && applicability.model === 'bound'
-              ? <Note>Model binding: bound to {calibration.fitProvenance!.flightModelBinding!.modelId}.</Note>
-              : active && <Note>Model binding: legacy fit; model binding unverified.</Note>}
+              ? <Note>Model binding: {calibration.fitProvenance!.flightModelBinding!.modelId}.</Note>
+              : active && <Note>Legacy fit — model binding unverified.</Note>}
         {calibration.fitProvenance !== undefined && <KvRow label="Stored selection policy" value={calibration.fitProvenance.selection?.policy ?? 'heuristic-v1 (original CAL-E1 selection)'} tone="muted" />}
         <Note tone={dispatchable ? undefined : 'warn'}>{calibration.fitProvenance === undefined
-          ? 'Legacy adjustment retained — physical eligibility and complete fit provenance are unverified.'
+          ? 'Legacy adjustment — eligibility and provenance unverified.'
           : dispatchable
-            ? 'Conditionally eligible from declared evidence for the fitted inputs — not independently verified.'
+            ? 'Conditionally eligible from declared evidence — not independently verified.'
             : active
-              ? 'Input-compatible and conditionally eligible, but the recorded fit engine is not verified for this dispatch; the scale is not sent to runs.'
-              : 'The stored scale is not part of the current run inputs. Refit for the current inputs to apply a new adjustment.'}</Note>
+              ? 'Fit engine unverified for dispatch — scale not sent to runs.'
+              : 'Not applied to current runs. Refit for current inputs to apply.'}</Note>
         {calibration.fitProvenance !== undefined && <Disclosure summary="Stored fit support and evidence" summaryClassName="text-[12px]">
           <div className="space-y-1.5 pt-2">
             {(['log', 'model'] as const).map((side) => {
@@ -155,14 +154,13 @@ function AppliedCalibration(): JSX.Element | null {
           </div>
         </Disclosure>}
         <Note>
-          {describeDragCalibration(calibration)}. The scale affects powered and coast airframe drag; a lower fitted Cd can raise apogee.
+          {describeDragCalibration(calibration)}.{' '}
           {dispatchable
-            ? 'Calibrated means adjustment applied, not verified accuracy. Run again to refresh results; remove it to restore scale 1.'
+            ? '1-flight drag adjustment (not model validation). Run again to refresh, or remove to restore scale 1.'
             : active
-              ? 'It is not applied to current runs because the fit engine is not verified to match; refit on this engine or remove it.'
-              : 'It is not applied to current runs; they use the model’s own drag. Restore the fit inputs, refit, or remove it.'}
+              ? 'Not applied — fit engine unverified. Refit on this engine or remove.'
+              : 'Not applied — runs use model drag. Restore fit inputs, refit, or remove.'}
         </Note>
-        <Note>{FIT_ASSUMPTIONS} Other speeds, attitudes and powered flight remain unverified.</Note>
       </div>
     </Well>
   );
@@ -244,7 +242,7 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
   const blocked = isCandidateFlightModel(resolveFlightModel(project.flightModel))
     ? CANDIDATE_REFUSAL.calibration
     : builtUpBlocked
-    ? 'Coast-phase drag calibration fits a scale against the legacy constant-scale drag model only. Switch this vehicle to legacy drag below to fit a flight log (undoable).'
+    ? 'Coast-phase calibration fits the legacy drag model only. Switch to legacy drag below to fit a log (undoable).'
     : !engineIsAvailable()
     ? 'The engine cannot run in this browser.'
     : log === null
@@ -353,6 +351,7 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
       <Note>{FIT_ASSUMPTIONS}</Note>
       <Disclosure summary="Fit method and limits" summaryClassName="text-[12px] font-medium" summaryStyle={{ color: C.muted }}>
         <div className="space-y-2 pt-2">
+          <Note>Source-attributed review is required before applying; a preview alone establishes no physical eligibility. Event refit never clips raw data, changes smoothing, or targets apogee.</Note>
           <Note>{FIT_METHOD}</Note>
           <Note>
             This effective vertical-coast fit does not match launch-to-apogee behavior or validate physical Cd. Mass, geometry and sensor errors remain confounded.
@@ -447,14 +446,14 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
           </div>
           {shown.fit.warning !== null && <Notice tone="warn" role="status">{shown.fit.warning}</Notice>}
           <Note>
-            Applying this scale affects powered and coast airframe drag. A lower fitted Cd can raise apogee; this fit does not verify whole-flight accuracy.
+            Applies to powered and coast airframe drag (a lower fitted Cd raises apogee). Does not verify whole-flight accuracy.
           </Note>
           <CalibrationReview values={review} onChange={setReview} />
           <div className="flex flex-wrap items-center gap-2">
             <Button disabled={eventReview?.evidence === null || eventReview === null} onClick={handleRefit}>Refit within reviewed events</Button>
             {eventReview?.error !== null && eventReview?.error !== undefined && <Note>{eventReview.error}</Note>}
           </div>
-          <Note>Event refit excludes whole original point neighborhoods that precede final burnout or touch recovery; it never clips the raw record, changes smoothing, searches for a better residual or targets apogee. A changed sample set changes its coefficient and residual; motion and mass review is still required to apply.</Note>
+          <Note>Excludes points overlapping burnout or recovery without altering raw samples or smoothing; motion and mass review is still required to apply.</Note>
           {eligibility !== null && <div data-calibration-eligibility={eligibility.status}><Notice tone="warn" role="status">
             {eligibility.status === 'conditional'
               ? 'Conditionally eligible from declared evidence — not independently verified.'
@@ -550,8 +549,7 @@ function ManualPoints(): JSX.Element {
     <Disclosure className="rounded-md" style={{ border: `1px solid ${C.line}` }} summary="Advanced · manual coast points" summaryClassName="px-3 py-2 text-[12px] font-medium" summaryStyle={{ color: C.muted }}>
       <div className="space-y-3 px-3 pt-1 pb-3">
         <Note>
-          Enter your own coast-phase points (v, ρ, m, A and the drag deceleration a, positive) for a quick Cd. This is an analysis-only candidate: it is not tied
-          to an imported log and cannot be applied to the project.
+          Enter coast points (v, ρ, m, A, drag deceleration a &gt; 0) for a quick Cd estimate. Analysis only — cannot be applied to the project.
         </Note>
         {rows.length === 0 && <Note>No points yet — add a row.</Note>}
         {rows.length > 0 && (
@@ -596,7 +594,7 @@ function ManualPoints(): JSX.Element {
         {error !== null && <Notice tone="bad" role="alert">{error}</Notice>}
         {result !== null && (
           <div role="status" aria-live="polite" className="space-y-2">
-            <Notice tone="warn">▲ Analysis-only candidate — these points are not tied to a flight log; this fit is not applied and never implies a calibrated Cd.</Notice>
+            <Notice tone="warn">▲ Analysis-only candidate — not tied to a flight log and not applied to the project.</Notice>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Well><KvRow label="Cd candidate" value={fmt(result.cdCalibrated, 4)} /></Well>
               <Well><KvRow label="Fit RMSE" value={`${fmt(result.rmse, 3)} N`} tone="ok" /></Well>

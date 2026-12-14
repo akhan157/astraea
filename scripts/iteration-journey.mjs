@@ -173,7 +173,7 @@ export async function iterationJourney(browser, origin) {
       const opened = clean.getByText(/Opened “Archive copy” from browser library/).first();
       await expect(replacement.or(opened).first()).toBeVisible();
       if (await replacement.isVisible()) {
-        await expect(replacement).toContainText('You can’t undo this replacement');
+        await expect(replacement).toContainText('clears Undo history');
         await replacement.getByRole('button', { name: 'Replace', exact: true }).click();
       }
       await expect(opened).toBeVisible();

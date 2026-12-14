@@ -25,19 +25,15 @@ afterEach(() => {
 });
 
 describe('workspace run guidance', () => {
-  it('routes a first visit to Flight without starting a run, then links current results to Verify', async () => {
+  it('stays hidden in steady state and stale states so TopBar and Flight/Verify own run freshness', async () => {
     render(<WorkspaceContext />);
-    expect(screen.getByRole('status').textContent).toBe('No saved result');
-    fireEvent.click(screen.getByRole('button', { name: 'Open Flight' }));
-    expect(useSessionStore.getState().stage).toBe('flight');
-    expect(useConsoleJobs.getState().jobs.running).toBe(false);
+    // Steady-state "no saved result" does not add a permanent strip above the workspace.
+    expect(screen.queryByRole('status')).toBeNull();
     await act(async () => { await useConsoleJobs.getState().run(); });
-    expect(screen.getByText('Current')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Open Verify' }));
-    expect(useSessionStore.getState().stage).toBe('verify');
-    expect(screen.queryByRole('button', { name: 'Open Flight' })).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+    // Stale freshness is owned by TopBar and Flight/Verify banners, not duplicated here.
     act(() => consoleActions.setOptions({ windSpeedSurface: 7 }, 'Surface wind'));
-    expect(screen.getByText(/saved result uses earlier inputs/)).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('distinguishes staged edits from a current result without applying them', async () => {
@@ -55,10 +51,10 @@ describe('workspace run guidance', () => {
     await useConsoleJobs.getState().run();
     render(<><WorkspaceContext /><RunReadiness /></>);
     act(() => { useConsoleJobs.setState({ jobs: { running: true, runError: null, mc: null } }); });
-    expect(screen.getByText(/from the previous run/)).toBeTruthy();
+    expect(screen.getByText(/Showing previous run/)).toBeTruthy();
     expect(screen.queryByText(/ready to simulate/)).toBeNull();
     act(() => { useConsoleJobs.setState({ jobs: { running: false, runError: 'Worker stopped', mc: null } }); });
-    expect(screen.getByText(/previous result is unchanged/)).toBeTruthy();
+    expect(screen.getByText(/Previous result unchanged/)).toBeTruthy();
     expect(screen.getByLabelText('Run inputs').textContent).toContain('Run simulation to retry');
     fireEvent.click(screen.getByRole('button', { name: 'Open Flight' }));
     expect(useConsoleJobs.getState().jobs.runError).toBe('Worker stopped');
@@ -67,7 +63,7 @@ describe('workspace run guidance', () => {
   it('keeps the technical diagnostic and repair action when inputs block a run', () => {
     consoleActions.setMotor('missing-catalog-entry');
     render(<><WorkspaceContext /><RunReadiness /></>);
-    expect(screen.getByText(/Review the flagged inputs/)).toBeTruthy();
+    expect(screen.getByText(/Fix the flagged inputs/)).toBeTruthy();
     expect(screen.getByLabelText('Run inputs').textContent).toContain('missing-catalog-entry');
     expect(screen.queryByText(/ready to simulate/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Repair motor assignment' }));
