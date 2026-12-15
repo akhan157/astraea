@@ -168,7 +168,7 @@ function Performance({ result }: { result: PropellantResult }) {
         <Stat label="γ (chamber)"><span className="font-geist-mono">{chamber.gamma.toFixed(4)}</span></Stat>
       </div>
       <div className="text-[10.5px]" style={{ color: C.dim }}>
-        Frozen expansion c* {frozen.cstar.toFixed(1)} m/s · exit Mach {exit.mach.toFixed(2)} · chamber density {result.density.toFixed(1)} kg/m³
+        Frozen expansion c* {frozen.cstar.toFixed(1)} m/s · Equilibrium exit Mach {exit.mach.toFixed(2)} · Ideal mixture density {result.density.toFixed(1)} kg/m³
       </div>
       <table role="table" aria-label="Product species" className="w-full text-left">
         <thead>

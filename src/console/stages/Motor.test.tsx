@@ -301,6 +301,7 @@ describe('Motor stage — chamber and nozzle (Labs)', () => {
     stubIpc();
     render(<MotorStage />);
     openTool('Chamber & nozzle');
+    expect(screen.getByText(/uses a fixed APCP formulation/)).toBeTruthy();
     await screen.findByTestId('nozzle-ispVac');
     const cells = ['ispVac', 'ispSea', 'cstar', 'cfVac', 'cfSea', 'exitMach'].map((k) => screen.getByTestId(`nozzle-${k}`).textContent ?? '');
     for (const cell of cells) expect(Number.isFinite(parseFloat(cell))).toBe(true);
@@ -370,6 +371,7 @@ describe('Motor stage — propellant recipe (Labs)', () => {
     stubIpc();
     render(<MotorStage />);
     openTool('Propellant recipe');
+    expect(screen.getByText(/Recipe results apply only to this panel/)).toBeTruthy();
     const picker = await screen.findByRole('combobox');
     fireEvent.change(picker, { target: { value: 'ap' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add line' }));
@@ -380,6 +382,7 @@ describe('Motor stage — propellant recipe (Labs)', () => {
     expect(screen.getByText('Tc').parentElement?.textContent).toMatch(/3300\.0/);
     expect(screen.getByText('Isp (equilibrium)').parentElement?.textContent).toMatch(/260\.00/);
     expect(screen.getByText('γ (chamber)').parentElement?.textContent).toMatch(/1\.1800/);
+    expect(screen.getByText(/Ideal mixture density 1800\.0 kg\/m³/)).toBeTruthy();
     expect(screen.getByRole('table', { name: 'Product species' })).toBeTruthy();
     expect(seen.some((s) => s.cmd === 'propellant_performance')).toBe(true);
   });

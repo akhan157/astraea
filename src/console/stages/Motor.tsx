@@ -301,7 +301,13 @@ export function MotorStage({ embedded = false }: { embedded?: boolean } = {}) {
             {embedded && <Button small onClick={() => setImportOpen(true)}><FileUp size={12} />Import .eng / .rse</Button>}
           </div>
           <div className={embedded ? 'min-h-0' : 'min-h-0 max-h-[46vh] overflow-auto thin-scroll'}>
-            {(tool === 'chamber' || tool === 'grain' || tool === 'recipe') && <p className="px-3 pt-2 text-[11px]" style={{ color: C.muted }}>These calculators do not change the selected motor.</p>}
+            {(tool === 'chamber' || tool === 'grain' || tool === 'recipe') && (
+              <p className="px-3 pt-2 text-[11px]" style={{ color: C.muted }}>
+                These calculators do not change the selected motor.
+                {tool === 'chamber' && ' Chamber & nozzle uses a fixed APCP formulation.'}
+                {tool === 'recipe' && ' Recipe results apply only to this panel.'}
+              </p>
+            )}
             {tool === 'thrustcurve' && <ThrustCurvePanel onImported={setPreview} />}
             {tool === 'editor' && (shown
               ? <CurveEditorPanel key={shown.id} base={shown} />
