@@ -40,7 +40,7 @@ export const RULE_TO_GATE: Readonly<Record<string, string>> = {
 };
 
 /** Gates judged live (no flight needed); every other gate comes from the committed run. */
-export const LIVE_GATE_IDS: ReadonlySet<string> = new Set(['static_margin']);
+export const LIVE_GATE_IDS: ReadonlySet<string> = new Set(['static_margin', 'geometry_sanity']);
 
 export interface RuleQualificationContext {
   /** A run of the current inputs is available. */

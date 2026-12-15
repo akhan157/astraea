@@ -11,6 +11,8 @@ import { ResultValue, DeltaChip, ConfidenceSummary, ValueUnit } from '../kit/Val
 import { LandingScatter } from '../kit/Charts';
 import { Button, FieldRow, InspectorSection, NumberField } from '../kit/Fields';
 import { Disclosure } from '../kit/Disclosure';
+import { InfoPopover } from '../kit/InfoPopover';
+import { ProvenancePill } from '../kit/ProvenancePill';
 import { EmptyState, JobProgress, ValidityBadge } from '../kit/Status';
 import { DataTable, PanelHeader, Stat, type Column } from '../kit/Table';
 import { WithDock, StageHeader } from './common';
@@ -40,7 +42,7 @@ import { Note } from '../evidence/studioKit';
 import { Checkbox } from '../kit/Controls';
 import { flightWindSource, flightWindTable } from '../../application/flightWind';
 import { ENGINEERING_SIGMA_KEYS, RECOMMENDED_ENGINEERING_SIGMAS, type EngineeringSigmaKey } from '../../application/workspace';
-import { apogeeBand, landingSpeedBand, padContainment } from '../../application/dispersionStats';
+import { apogeeBand, evaluateWaiverContainment, landingSpeedBand, padContainment } from '../../application/dispersionStats';
 import { flightEvidence } from '../data/evidenceLine';
 
 /** Model chooser rendered as a real control; `<details>` keeps the disclosure semantics. */
@@ -202,9 +204,10 @@ export function FlightStage() {
   const resultEntries = Object.entries(run.summary).filter((e): e is [string, Result] => typeof e[1] === 'object' && e[1] !== null);
   const allResults = resultEntries.map(([, r]) => r);
   const resultLabels = resultEntries.map(([key]) => RESULT_LABEL[key] ?? key);
+  const flightTier = expectedErrorLine(run).startsWith('Average') ? 'benchmarked' : 'engineering-model';
   return (
     <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <StageHeader stage="flight" title="Flight" inlineSub sub={fresh.state === 'current' ? <ValidityBadge v={run.summary.validity} enveloped={run.summary.enveloped} /> : <span style={{ color: C.changed }}>{runName(run)} · out of date</span>}
+      <StageHeader stage="flight" title="Flight" inlineSub sub={fresh.state === 'current' ? <span className="inline-flex items-center gap-2"><ValidityBadge v={run.summary.validity} enveloped={run.summary.enveloped} /><ProvenancePill tier={flightTier} /></span> : <span style={{ color: C.changed }}>{runName(run)} · out of date</span>}
         fill={<RunSummaryStrip run={run} stale={fresh.state === 'stale'} />}
         right={s.running ? <Button small onClick={s.cancelRun}>Cancel run</Button> : <ConfidenceSummary results={allResults} labels={resultLabels} />} />
       <FlightChrome compact={compactChrome} findings={false} />
@@ -559,12 +562,28 @@ function DispersionBands({ d, eligible, waiver }: { d: NonNullable<WSView['mc']>
           <Stat label="99% land within"><ValueUnit value={contain.p99} kind="dist" /></Stat>
         </div>
       )}
-      {contain && waiver !== undefined && waiverShown && (
-        <p role="status" data-waiver-verdict={contain.p99 <= waiver ? 'inside' : 'outside'} style={{ color: contain.p99 <= waiver ? C.ok : contain.p90 <= waiver ? C.warn : C.bad }}>
-          {contain.inside} of {contain.total} supported landings ({(contain.fraction * 100).toFixed(1)} %) inside the {waiverShown.text} {waiverShown.unit} boundary.
-          {' '}{contain.p99 <= waiver ? 'P99 is inside the boundary.' : contain.p90 <= waiver ? 'P90 is inside, P99 is not: review the wind limit or recovery settings.' : 'P90 lands outside the boundary.'}
-        </p>
-      )}
+      {contain && waiver !== undefined && waiverShown && (() => {
+        const verdict = evaluateWaiverContainment({
+          runs: d.runs,
+          eligiblePoints: eligible,
+          counts: d.counts,
+          waiverRadiusM: waiver,
+        });
+        const color = verdict.status === 'inside' ? C.ok : verdict.status === 'outside' ? C.bad : C.warn;
+        return (
+          <p role="status" data-waiver-verdict={verdict.status} style={{ color }}>
+            {verdict.summary}
+            {' '}
+            {verdict.status === 'inside'
+              ? `All ${verdict.requested} runs landed inside the ${waiverShown.text} ${waiverShown.unit} boundary.`
+              : verdict.status === 'incomplete'
+                ? 'Incomplete sample — review excluded runs before judging waiver containment.'
+                : verdict.status === 'partial'
+                  ? `P90 is inside ${waiverShown.text} ${waiverShown.unit}, but at least one run breached the boundary.`
+                  : `P90 lands outside the ${waiverShown.text} ${waiverShown.unit} boundary.`}
+          </p>
+        );
+      })()}
     </div>
   );
 }
@@ -597,7 +616,7 @@ function MonteCarlo() {
           : <EmptyState title={d ? 'No supported footprint' : 'No dispersion yet'} body={d ? 'The ledger has no supported nominal terminal samples, so no footprint is drawn. Every requested run stays counted below; scenario variation is not probability.' : 'Monte Carlo re-flies the current design many times with varied wind direction, rail angle and motor impulse, and shows where it lands.'} />}
       </div>
       <div className="min-h-0 space-y-3 p-3">
-        <PanelHeader title="Landing dispersion" sub="per-run-v2, seeded" />
+        <PanelHeader title="Landing dispersion" sub="per-run-v2, seeded" right={<ProvenancePill tier="engineering-model" />} />
         <div className="grid grid-cols-3 gap-2" data-mc-controls="true">
           {(['nRuns', 'seed', 'windAzimuthDegSigma', 'railAngleDegSigma', 'impulsePctSigma'] as const).map((field) => <label key={field} className="flex min-w-0 flex-col gap-0.5 text-[11px]"><span className="truncate" title={field}>{MC_FIELD_LABELS[field]}</span><input aria-label={`Monte Carlo ${field}`} type="number" min={field === 'nRuns' ? 1 : 0} max={field === 'nRuns' ? 1000 : undefined} value={config[field]} onChange={(e) => {
             if (!Number.isFinite(e.target.valueAsNumber)) return;
@@ -671,9 +690,15 @@ function MonteCarlo() {
             No supported nominal terminal sample: dispersion statistics are unavailable (not zero-filled). All requested runs remain in the outcome counts above.
           </p>
         )}
-        <div className="space-y-1.5 text-[11px] leading-relaxed" style={{ color: C.dim }}>
-          <p>Every σ above is sampled independently, with no correlation: wind direction (rotates a flown wind profile), rail elevation, one uniform thrust-curve scale, and — when set — wind speed (scales the whole profile), airframe drag Cd (model discrepancy), dry mass, parachute Cd, main-deploy altitude and drogue deployment delay (clamped ≥ 0 s after apogee). Everything else is fixed: atmosphere, CG/geometry, rail length and azimuth.</p>
-          <p>The sigmas are declared scenario assumptions, not measured distributions or certification tolerances; percentages and radii are sample fractions over supported nominal terminals only, not a landing-probability or coverage guarantee. Time-limit endpoints are not landings; unsupported, non-nominal and failed runs stay in the ledger; cancel discards the partial cloud and records a failed attempt.</p>
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: C.dim }}>
+          <span>Input dispersion only — declared scenario spreads, not landing probability.</span>
+          <InfoPopover title="Monte Carlo assumptions" label="Monte Carlo assumptions">
+            <ul className="list-disc space-y-1 pl-4">
+              <li>Each σ is sampled independently (wind, rail angle, thrust scale, drag, dry mass, chute Cd, deploy timing); geometry and atmosphere stay fixed.</li>
+              <li>Radii and percentages cover supported nominal landings only; timeouts, non-nominal impacts, and failures stay counted above.</li>
+              <li>Cancelling mid-run discards the partial cloud and records a failed attempt.</li>
+            </ul>
+          </InfoPopover>
         </div>
       </div>
     </div>

@@ -10,6 +10,7 @@ import { show } from '../kit/units';
 import { ResultValue } from '../kit/Value';
 import { Button, InspectorSection, SelectField } from '../kit/Fields';
 import { InfoPopover } from '../kit/InfoPopover';
+import { ProvenancePill } from '../kit/ProvenancePill';
 import { RULESETS, type RuleCheck, type RulesetId } from '../../application/rulesets';
 import { verificationReportHtml, verificationReportMarkdown } from '../../application/verificationReport';
 import { downloadText, projectFileName } from '../../io/files';
@@ -318,7 +319,10 @@ export function VerifyStage() {
           {!candidateSelected && (
             <section className="ws-card @container flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4" data-verify-verdict={overall.kind}>
               <div className="min-w-[min(260px,100%)] flex-1">
-                <div className="ws-eyebrow">{ruleset.label}</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="ws-eyebrow">{ruleset.label}</span>
+                  <ProvenancePill tier="engineering-model" />
+                </div>
                 <div className="mt-1 flex items-center gap-2.5">
                   <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full" style={{ background: verdict.tone, boxShadow: `0 0 0 4px color-mix(in srgb, ${verdict.tone} 18%, transparent)` }} />
                   <span className="text-[20px] font-semibold tracking-[-0.015em]">{verdict.text}</span>
@@ -431,6 +435,7 @@ export function VerifyStage() {
 }
 
 const FIX: Record<string, { stage: StageRef; hint: string }> = {
+  geometry_sanity: { stage: 'design', hint: 'Adjust the flagged part dimensions or motor fit in Design.' },
   static_margin: { stage: 'airframe', hint: 'Move mass forward, or change fin span or position.' },
   rail_exit: { stage: 'mission', hint: 'Use a longer rail, or a motor with more thrust at liftoff.' },
   flutter: { stage: 'aero', hint: 'Thicker fins, a stiffer material, a tested shear modulus, or less speed.' },

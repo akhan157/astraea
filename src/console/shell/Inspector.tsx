@@ -10,6 +10,7 @@ import { C } from '../kit/theme';
 import { show, type Kind } from '../kit/units';
 import { FieldRow, InspectorSection, NumberField, OptionalNumberField, Segmented, SelectField, SliderField } from '../kit/Fields';
 import { captureTubeAnchor, parentAxialBounds, tubeChildEnds, tubeLengthFloor, tubeLengthPatches, type TubeAnchor } from './partBounds';
+import { evaluateGeometrySanity, recommendedPartBounds } from '../../core/geometrySanity';
 import { ResultValue } from '../kit/Value';
 import { PART_ICON } from './Shell';
 import { FlutterInspector } from '../stages/FlutterInspector';
@@ -91,6 +92,14 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
   const tubeChildren = c.type === 'bodytube' ? tubeChildEnds(s.design.vehicle.components, componentIndex) : [];
   const tubeLengthMin = c.type === 'bodytube' ? tubeLengthFloor(s.design.vehicle.components, componentIndex) : 0;
   const tubeOverhang = c.type === 'bodytube' ? tubeChildren.filter((child) => child.end > c.length + 1e-9) : [];
+  const softBounds = recommendedPartBounds(c, s.design.vehicle);
+  const sanity = evaluateGeometrySanity(s.design.vehicle, s.motor());
+  const partSanityFindings = sanity.findings.filter((finding) => (
+    finding.componentId === c.id
+    || (finding.componentId === undefined && (c.type === 'bodytube' || c.type === 'nosecone' || c.type === 'transition'))
+  ));
+  const partSanityErrors = partSanityFindings.filter((f) => f.severity === 'error');
+  const partSanityWarnings = partSanityFindings.filter((f) => f.severity === 'warning');
   const fieldMin = (f: Spec): number | undefined => {
     if (c.type !== 'bodytube') return f.min;
     if (f.field === 'outerDiameter') return Math.max(f.min ?? 0.01, c.innerDiameter > 0 ? c.innerDiameter + 0.0005 : 0.01);
@@ -496,11 +505,45 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
         </InspectorSection>
       )}
 
+      {partSanityErrors.length > 0 && (
+        <div
+          role="alert"
+          data-geometry-sanity="error"
+          className="mx-3 mt-2 rounded px-2.5 py-2 text-[11.5px] leading-snug"
+          style={{ color: C.bad, background: `color-mix(in srgb, ${C.bad} 9%, ${C.panel})`, border: `1px solid color-mix(in srgb, ${C.bad} 35%, transparent)` }}
+        >
+          <div className="font-medium">Invalid part sizing</div>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4">
+            {partSanityErrors.map((f) => <li key={`${f.code}:${f.field ?? ''}:${f.message}`}>{f.message}</li>)}
+          </ul>
+        </div>
+      )}
+      {partSanityWarnings.length > 0 && (
+        <div
+          role="status"
+          data-geometry-sanity="warning"
+          className="mx-3 mt-2 rounded px-2.5 py-2 text-[11.5px] leading-snug"
+          style={{ color: C.warn, background: `color-mix(in srgb, ${C.warn} 8%, ${C.panel})`, border: `1px solid color-mix(in srgb, ${C.warn} 32%, transparent)` }}
+        >
+          <div className="font-medium">Outside realistic proportions</div>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4">
+            {partSanityWarnings.map((f) => <li key={`${f.code}:${f.field ?? ''}:${f.message}`}>{f.message}</li>)}
+          </ul>
+        </div>
+      )}
       {SPECS[c.type].map((sec) => (
         <InspectorSection key={sec.title} title={sec.title}>
           {sec.fields.map((f) => {
             const min = fieldMin(f) ?? 0;
             const max = fieldMax(f) ?? 1;
+            const currentVal = Number(rec[f.field] ?? 0);
+            const soft = softBounds[f.field];
+            const sliderMin = soft
+              ? Math.max(min, Math.min(soft.min, Number.isFinite(currentVal) ? currentVal : soft.min))
+              : min;
+            const sliderMax = soft
+              ? Math.min(max, Math.max(soft.max, Number.isFinite(currentVal) ? currentVal : soft.max))
+              : max;
             const anchored = c.type === 'bodytube' && f.field === 'length';
             const stage = anchored
               ? stageTubeLength
@@ -511,9 +554,9 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
                 label={f.label}
                 changed={isChanged(f.field)}
                 onRevert={() => revert(f.field)}
-                below={<SliderField value={Number(rec[f.field] ?? 0)} kind={f.kind} min={min} max={max} step={sliderStepFor(f)} digits={f.digits} ariaLabel={`${f.label} slider`} onChange={stage} {...(anchored ? lengthGesture : {})} />}
+                below={<SliderField value={currentVal} kind={f.kind} min={sliderMin} max={sliderMax} step={sliderStepFor(f)} digits={f.digits} ariaLabel={`${f.label} slider`} onChange={stage} {...(anchored ? lengthGesture : {})} />}
               >
-                <NumberField value={Number(rec[f.field] ?? 0)} kind={f.kind} min={min} max={max} digits={f.digits} step={f.step} onChange={stage} minReason={minReasonFor(f)} maxReason={maxReasonFor(f)} {...(anchored ? lengthGesture : {})} />
+                <NumberField value={currentVal} kind={f.kind} min={min} max={max} digits={f.digits} step={f.step} onChange={stage} minReason={minReasonFor(f)} maxReason={maxReasonFor(f)} {...(anchored ? lengthGesture : {})} />
               </FieldRow>
             );
           })}

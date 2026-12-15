@@ -5,6 +5,7 @@ import { useWS } from '../store';
 import { useFreshness } from '../hooks';
 import { C } from '../kit/theme';
 import { InfoPopover } from '../kit/InfoPopover';
+import { ProvenancePill } from '../kit/ProvenancePill';
 import { ResultValue, ValueUnit } from '../kit/Value';
 import { EmptyState, GateRow } from '../kit/Status';
 import { DataTable, Stat } from '../kit/Table';
@@ -30,7 +31,7 @@ export function RecoveryStage({ embedded = false }: { embedded?: boolean } = {})
   const run = s.committed?.run;
   const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
   const fresh = useFreshness('recovery');
-  const header = (sub?: string) => embedded ? null : <StageHeader stage="recovery" title="Recovery" sub={sub} />;
+  const header = (sub?: string) => embedded ? null : <StageHeader stage="recovery" title="Recovery" sub={sub} right={<ProvenancePill tier="engineering-model" />} />;
   const chutes = s.design.vehicle.components.filter((c): c is ParachuteComponent => c.type === 'parachute');
   // Point the inspector at a parachute when arriving here.
   useEffect(() => {

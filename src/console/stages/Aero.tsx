@@ -9,6 +9,7 @@ import { C } from '../kit/theme';
 import { ResultValue, DeltaChip } from '../kit/Value';
 import { Segmented } from '../kit/Fields';
 import { InfoPopover } from '../kit/InfoPopover';
+import { ProvenancePill } from '../kit/ProvenancePill';
 import { MachChart } from '../kit/MachChart';
 import { saveProjectTo } from '../../io/files';
 import { aeroSweepCsvFilename, flightCnaSamples, formatAeroSweepCsv } from './aeroSweep';
@@ -111,6 +112,7 @@ export function AeroStage() {
           {s.design.aeroModel !== undefined && <p>Built-up aero model {s.design.aeroModel.modelId} {s.design.aeroModel.modelVersion} (hybrid: legacy drag override M 0.80–1.20).</p>}
         </>}
         right={<>
+          <ProvenancePill tier={sweep?.fallbackToLegacy || vehicle.flightDragSource === 'legacy' ? 'engineering-model' : 'benchmarked'} />
           {model}
           <button type="button" className="ws-ghost inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] whitespace-nowrap" aria-pressed={show3d} onClick={() => setShow3d(!show3d)} data-aero-3d-toggle>
             <Box size={12} aria-hidden="true" />{show3d ? 'Hide 3D view' : 'Show 3D view'}
@@ -141,6 +143,16 @@ export function AeroStage() {
               </div>
             )}
             {error && <p role="alert" className="mb-3 text-[12px]" style={{ color: C.bad }}>Aero preview unavailable: {error}</p>}
+            {sweep?.fallbackToLegacy && (
+              <p
+                role="status"
+                data-aero-legacy-fallback="true"
+                className="mb-3 rounded px-2.5 py-1.5 text-[11.5px]"
+                style={{ color: C.warn, background: `color-mix(in srgb, ${C.warn} 9%, ${C.panel})`, border: `1px solid color-mix(in srgb, ${C.warn} 35%, transparent)` }}
+              >
+                Built-up drag refused this shape; showing legacy drag sweep.
+              </p>
+            )}
             <div className="grid grid-cols-1 gap-3 xl:grid-cols-2" data-aero-charts>
               <Card title="CD(M) · power off / on" info={<p>Total drag coefficient across Mach. Power-on removes base drag while the motor burns. Hover any chart to read every chart at the same Mach.</p>}>
                 <MachChart height={142} ariaLabel="Drag coefficient CD versus Mach, power-off and power-on" hoverMach={hoverMach} onHoverMach={setHoverMach} stale={stale} flownMach={maxMach} yFloor={0} yDigits={3}
@@ -157,6 +169,9 @@ export function AeroStage() {
                     { id: 'cp', label: 'CP', color: C.cp, points: pts.map((p) => ({ x: p.mach, y: p.cp * lenFactor })) },
                     ...(loadedCg !== undefined && Number.isFinite(loadedCg) ? [{ id: 'cg', label: 'CG at liftoff', color: C.cg, dash: true, points: [{ x: 0, y: loadedCg * lenFactor }, { x: 6, y: loadedCg * lenFactor }] }] : []),
                   ] : []} />
+                <p data-cp-sweep-caption className="mt-1 text-[10.5px]" style={{ color: C.dim }}>
+                  Slender-body Barrowman CP sweep; 6-DOF supersonic flight CP can differ.
+                </p>
               </Card>
               <Card title="Static margin(M) · cal" info={<p><strong>Airframe</strong> is the engine's static margin without the motor. <strong>With motor at liftoff</strong> uses the loaded CG, so it is the margin the rocket leaves the rail with if it were at that Mach. Powered-flight margin over time is in Flight → <strong>Stability Margin(t)</strong>.</p>}>
                 <MachChart height={142} ariaLabel="Static margin in calibers versus Mach" hoverMach={hoverMach} onHoverMach={setHoverMach} stale={stale} flownMach={maxMach} yDigits={2} yUnit="cal"
@@ -230,7 +245,10 @@ function Breakdown() {
   return (
     <div>
       <div className="px-3 pt-2 pb-2" data-aero-plain-words style={{ borderBottom: `1px solid ${C.line}` }}>
-        <div className="mb-1.5 text-[10.5px] tracking-wide uppercase" style={{ color: C.dim }}>Airframe only · motor excluded</div>
+        <div className="mb-1.5 flex items-center justify-between gap-2 text-[10.5px] tracking-wide uppercase" style={{ color: C.dim }}>
+          <span>Airframe only · motor excluded</span>
+          <ProvenancePill tier="engineering-model" />
+        </div>
         <ul className="grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-x-6 gap-y-1.5 text-[12.5px] leading-relaxed">
           {stab.notes.map((n) => <li key={n} className="flex gap-2"><span className="mt-[7px] h-1 w-1 shrink-0 rounded-full" style={{ background: n.startsWith('Overstable') || n.startsWith('Understable') ? C.warn : C.dim }} />{n}</li>)}
         </ul>
@@ -342,8 +360,9 @@ function FlutterPanel() {
             })}
           </div>
         )}
-        <div className="flex items-center gap-2 px-3 pb-1 text-[11.5px]" style={{ color: C.muted }}>
-          Flutter margin at native display samples, {active.finSetName}
+        <div className="flex items-center justify-between gap-2 px-3 pb-1 text-[11.5px]" style={{ color: C.muted }}>
+          <span>Flutter margin at native display samples, {active.finSetName}</span>
+          <ProvenancePill tier="engineering-model" />
         </div>
         <DataTable rows={active.points} rowKey={(p) => String(p.t)} dense
           columns={[

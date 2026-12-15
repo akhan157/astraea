@@ -329,23 +329,25 @@ describe('Motor stage — BATES grain (Labs)', () => {
   beforeEach(() => { useSessionStore.getState().setLabsMode(true); });
   afterEach(() => { useSessionStore.getState().setLabsMode(false); });
 
-  it('regenerates the burn-area trace and peak chamber pressure when a grain input changes', async () => {
+  it('regenerates the geometry-only burn-area trace without a fake n=0 Pc readout', async () => {
     stubIpc();
     render(<MotorStage />);
     openTool('BATES grain');
     const spark = await screen.findByTestId('burn-area-sparkline');
     const before = spark.getAttribute('points') ?? '';
     expect(before.length).toBeGreaterThan(0);
-    const pcBefore = screen.getByTestId('peak-chamber-pressure').textContent ?? '';
-    expect(parseFloat(pcBefore)).toBeGreaterThan(0);
+    const areaBefore = screen.getByTestId('peak-burn-area').textContent ?? '';
+    expect(parseFloat(areaBefore)).toBeGreaterThan(0);
+    expect(screen.queryByTestId('peak-chamber-pressure')).toBeNull();
+    expect(screen.getByText('Labs').getAttribute('data-provenance-tier')).toBe('labs');
 
     fireEvent.change(screen.getByLabelText('Grain outer diameter (mm)'), { target: { value: '70' } });
     await waitFor(() => {
       expect(screen.getByTestId('burn-area-sparkline').getAttribute('points')).not.toBe(before);
     });
-    const pcAfter = screen.getByTestId('peak-chamber-pressure').textContent ?? '';
-    expect(parseFloat(pcAfter)).toBeGreaterThan(0);
-    expect(pcAfter).not.toBe(pcBefore);
+    const areaAfter = screen.getByTestId('peak-burn-area').textContent ?? '';
+    expect(parseFloat(areaAfter)).toBeGreaterThan(0);
+    expect(areaAfter).not.toBe(areaBefore);
   });
 
   it('degrades to a visible error on degenerate grain geometry', async () => {

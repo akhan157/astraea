@@ -33,6 +33,7 @@ import { consoleActions, contentKeyOf, designOf, engineIsAvailable, motorOfId, u
 import { C } from '../kit/theme';
 import { Button } from '../kit/Fields';
 import { Disclosure } from '../kit/Disclosure';
+import { ProvenancePill } from '../kit/ProvenancePill';
 import type { ImportedLog } from './AltimetryCard';
 import { DragCalibrationChip, useCurrentEngineIdentity } from './CalibrationChip';
 import { compareEngineIdentity, describeEngineIdentity, type EngineIdentity } from '../../engine/identity';
@@ -40,15 +41,7 @@ import { Card, KvRow, Note, Notice, PlainNumberField, Well, fmt, toNumber } from
 import { effectiveFlightDragSource, withResolvedDragChoice } from '../../application/caseResolver';
 
 const FIT_ASSUMPTIONS =
-  'Assumes unpowered vertical coast, calm air, constant mass, ISA density, and no recovery deployment.';
-
-const FIT_METHOD =
-  'The velocity peak before the highest recorded altitude defines a heuristic window. These are proxies, not guaranteed motor burnout or apogee; a truncated log can put either at a boundary. Velocity and deceleration come from a local least-squares ' +
-  `fit over a sliding window: a straight line through the logged velocity (±${WINDOW_HALF_WIDTH_VELOCITY_S} s), or, when the log has no velocity ` +
-  `column, a parabola through altitude (±${WINDOW_HALF_WIDTH_ALTITUDE_S} s). Drag deceleration = −dv/dt − g, density is ISA at site elevation + altitude, ` +
-  `mass is the committed design dry mass + motor casing, and area comes from the reference diameter. Points under ${MIN_VELOCITY_MS} m/s are excluded; ` +
-  'noisy points with a non-positive deceleration are kept as signed values, because dropping them biases Cd high. The model’s own coast Cd comes from ' +
-  'the same procedure on the model’s flight of this design with no calibration. Sparse samples widen the smoothing window; different sampling and support can bias the ratio.';
+  'Vertical coast fit in calm air (ISA density, constant mass, no chutes).';
 
 /** A completed fit, with the exact inputs it was made from. */
 interface FitState {
@@ -360,19 +353,17 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
 
   return (
     <div className="space-y-3">
-      <Subhead>Effective vertical-coast drag fit</Subhead>
+      <div className="flex items-center justify-between gap-2">
+        <Subhead>Effective vertical-coast drag fit</Subhead>
+        <ProvenancePill tier="engineering-model" />
+      </div>
       <Note>{FIT_ASSUMPTIONS}</Note>
       <Disclosure summary="Fit method and limits" summaryClassName="text-[12px] font-medium" summaryStyle={{ color: C.muted }}>
-        <div className="space-y-2 pt-2">
-          <Note>Source-attributed review is required before applying; a preview alone establishes no physical eligibility. Event refit never clips raw data, changes smoothing, or targets apogee.</Note>
-          <Note>{FIT_METHOD}</Note>
-          <Note>
-            This effective vertical-coast fit does not match launch-to-apogee behavior or validate physical Cd. Mass, geometry and sensor errors remain confounded.
-            Common assumed mass cancels only for fixed input trajectories; modeled mass still changes the trajectory.
-            Approximately vertical air-relative motion requires negligible wind and lateral aerodynamic effects. Applicability outside the fitted speed, Mach and attitude range is unestablished.
-            The scale stays within {DRAG_SCALE_MIN}–{DRAG_SCALE_MAX}.
-          </Note>
-        </div>
+        <ul className="list-disc space-y-1.5 pt-2 pl-4 text-[11px] leading-relaxed" style={{ color: C.dim }}>
+          <li>Uses local least-squares deceleration during unpowered coast (points &ge; {MIN_VELOCITY_MS} m/s; &plusmn;{WINDOW_HALF_WIDTH_VELOCITY_S} s velocity or &plusmn;{WINDOW_HALF_WIDTH_ALTITUDE_S} s altitude window) matched against the uncalibrated model run.</li>
+          <li>One-flight adjustment only (scale {DRAG_SCALE_MIN}–{DRAG_SCALE_MAX}) — absorbs mass, geometry, wind, and sensor errors and does not validate physical Cd.</li>
+          <li>Review burnout/apogee events before applying; applicability outside the fitted regime is unestablished.</li>
+        </ul>
       </Disclosure>
       <div className="flex flex-wrap items-center gap-2">
         <Button primary disabled={blocked !== null || busy} onClick={() => void handleFit()} title={blocked ?? undefined}>

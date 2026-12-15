@@ -12,6 +12,7 @@ import { Package } from 'lucide-react';
 import { useProjectStore } from '../../state/project';
 import { setConsoleState } from '../hooks';
 import { C } from '../kit/theme';
+import { ProvenancePill } from '../kit/ProvenancePill';
 import { Select } from '../kit/Controls';
 import {
   bayVolume,
@@ -337,7 +338,10 @@ export function RecoveryCard(): React.JSX.Element {
 
         {/* Separation charge */}
         <Well className="space-y-2.5 p-3">
-          <div className="text-[10.5px] font-medium tracking-[0.12em] uppercase" style={{ color: C.dim }}>Separation charge</div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10.5px] font-medium tracking-[0.12em] uppercase" style={{ color: C.dim }}>Separation charge</span>
+            <ProvenancePill tier="engineering-model" />
+          </div>
           {selectedBay === null && <Note>Bulkhead ⌀ = manual bay ⌀.</Note>}
           {selectedBay !== null && (
             <DimRow label="Bulkhead bore" text={bore.value === null ? '—' : `⌀${(bore.value * 1000).toFixed(1)} mm`} provenance={bore.provenance} />
