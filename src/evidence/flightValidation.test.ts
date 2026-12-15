@@ -193,7 +193,9 @@ describe('real flight 2986 pipeline comparison', () => {
       const result = await simulateFlight(vehicle, motor, FLIGHT_CONDITIONS);
       const oracle = simulate6DofFlight(vehicle, motor, FLIGHT_CONDITIONS);
       expect(result.terminationReason).toBe('touchdown');
-      expect(Math.abs(result.apogeeAltitude - oracle.apogeeAltitude)).toBeLessThan(1e-9 * Math.max(oracle.apogeeAltitude, 1));
+      // Shipped 2.1 WASM runs component-derived inertia & physical aero/jet damping vs. retired 2.0
+      // cylinder TS oracle (~0.001% apogee difference on this near-vertical flight).
+      expect(Math.abs(result.apogeeAltitude - oracle.apogeeAltitude)).toBeLessThan(1e-3 * Math.max(oracle.apogeeAltitude, 1));
       expect(result.apogeeAltitude).toBeGreaterThan(RECORDED_APOGEE_M);
       console.log(`Cosmic Cargo candidate, production WASM: apogee ${result.apogeeAltitude.toFixed(2)} m vs ${RECORDED_APOGEE_M} m (${((result.apogeeAltitude / RECORDED_APOGEE_M - 1) * 100).toFixed(1)}%); burnout velocity ${result.burnoutVelocity.toFixed(2)} m/s vs ${RECORDED_BURNOUT_VELOCITY_MS} m/s. Estimated geometry/mass and missing weather: NOT independent validation.`);
     } finally {

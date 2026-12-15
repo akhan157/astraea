@@ -146,7 +146,7 @@ pub fn to_dto(result: &SimulationResult, vehicle: &Vehicle) -> Result<MomentArmH
         normal_law_id: result.normal_law_id,
         boattail_policy: result.boattail_policy,
         fin_interference_id: result.fin_interference_id,
-        mechanical_model_id: "legacy-primitive-mass-inertia/1.0.0",
+        mechanical_model_id: astraea_core::flight_provider::MECHANICAL_MODEL_ID,
         body_frame: "right-handed-+Y-noseward; rates=pitch,roll,yaw",
         station_datum: "meters-aft-of-nose; moments-about-instantaneous-combined-CG",
         sampling: "committed-macro-through-motor-burn-time-plus-initial",

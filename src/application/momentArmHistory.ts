@@ -9,7 +9,12 @@ import {
 
 export const MOMENT_ARM_SCHEMA = 'astraea-flight-moment-arm-history/1.0.0';
 export const MOMENT_ARM_MODEL = 'flight-signed-normal-plus-wind-drag-v1';
-export const MOMENT_ARM_MECHANICS = 'legacy-primitive-mass-inertia/1.0.0';
+export const MOMENT_ARM_MECHANICS = 'component-dry-motor-inertia/2.0.0';
+export const MOMENT_ARM_MECHANICS_IDS = [
+  MOMENT_ARM_MECHANICS,
+  'legacy-primitive-mass-inertia/1.0.0',
+] as const;
+export type MomentArmMechanicsId = (typeof MOMENT_ARM_MECHANICS_IDS)[number];
 export const MOMENT_ARM_BODY_FRAME = 'right-handed-+Y-noseward; rates=pitch,roll,yaw';
 export const MOMENT_ARM_DATUM = 'meters-aft-of-nose; moments-about-instantaneous-combined-CG';
 export const MOMENT_ARM_SAMPLING = 'committed-macro-through-motor-burn-time-plus-initial';
@@ -34,7 +39,7 @@ export interface MomentArmPoint {
 }
 export interface MomentArmHistory {
   schemaId: typeof MOMENT_ARM_SCHEMA; reportMomentArmHistory: true;
-  modelId: typeof MOMENT_ARM_MODEL; mechanicalModelId: typeof MOMENT_ARM_MECHANICS;
+  modelId: typeof MOMENT_ARM_MODEL; mechanicalModelId: MomentArmMechanicsId;
   /** Present on runs written after the published normal law; absent on older archives. */
   normalLawId?: NormalLawId;
   boattailPolicy?: BoattailPolicy;
@@ -90,9 +95,12 @@ export function parseMomentArmHistory(value: unknown): MomentArmHistory {
   if (declaresFinStation) keys.push('finInterferenceId');
   const h = object(value, keys);
   for (const [key, expected] of Object.entries({ schemaId: MOMENT_ARM_SCHEMA,
-    reportMomentArmHistory: true, modelId: MOMENT_ARM_MODEL, mechanicalModelId: MOMENT_ARM_MECHANICS,
+    reportMomentArmHistory: true, modelId: MOMENT_ARM_MODEL,
     bodyFrame: MOMENT_ARM_BODY_FRAME, stationDatum: MOMENT_ARM_DATUM, sampling: MOMENT_ARM_SAMPLING,
   })) equal(h[key], expected, key);
+  if (!(MOMENT_ARM_MECHANICS_IDS as readonly string[]).includes(h.mechanicalModelId as string)) {
+    fail('unknown mechanicalModelId');
+  }
   if (declaresNormalLaw) {
     if (typeof h.normalLawId !== 'string'
       || !['legacy-finsonly-degrade-v1', 'published-supersonic-normal-v1'].includes(h.normalLawId)) {

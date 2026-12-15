@@ -157,7 +157,7 @@
         "maxPanels": 4096
       }
     },
-    "mechanicalSourceId": "astraea-project-mass-rollup|legacy-primitive-mass-inertia/1.0.0",
+    "mechanicalSourceId": "astraea-project-mass-rollup|component-dry-motor-inertia/2.0.0",
     "environmentSourceId": "astraea-project-site|legacy-isa1976-powerlaw-wind/1.0.0",
     "axial": {
       "ca0": 0.35,

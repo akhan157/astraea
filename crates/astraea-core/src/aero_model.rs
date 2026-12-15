@@ -147,6 +147,15 @@ fn converted_fin_note(id: &str, kind: &str, t: &EquivalentTrapezoid) -> String {
     )
 }
 
+/// Assumption line the support surface shows for a strip-integrated freeform fin set.
+fn freeform_fin_note(id: &str, p: &FreeformPlanform) -> String {
+    format!(
+        "fin set '{id}' (freeform) modelled via strip-integrated polygon planform \
+         (root {:.4} m, tip {:.4} m, span {:.4} m, area {:.4} m²)",
+        p.root_chord, p.tip_chord, p.span, p.area
+    )
+}
+
 fn planform_error(id: &str, msg: String) -> CalibratedError {
     CalibratedError::Unsupported(format!("fin set '{id}': {msg}"))
 }
@@ -277,16 +286,20 @@ fn component_input(
         }
         Component::FreeformFin { fin_count, points, thickness, cross_section, axial_offset, .. } => {
             let planform = analyze_freeform_planform(points).map_err(|m| planform_error(&id, m))?;
-            let t = equivalent_trapezoid(&planform);
-            trapezoid_input(
+            ComponentInput::FreeformFinSet {
                 id,
-                *fin_count,
-                &t,
-                *thickness,
-                fin_cross_section_name(*cross_section),
-                *axial_offset,
-                design,
-            )
+                fin_count: f64::from(*fin_count),
+                points: points.clone(),
+                thickness: Some(*thickness),
+                cross_section: fin_cross_section_name(*cross_section).to_string(),
+                axial_offset: *axial_offset,
+                airfoil_section: design.and_then(|d| d.airfoil_section.clone()),
+                leading_edge_bevel: design.and_then(|d| d.leading_edge_bevel)
+                    .or(double_wedge_default(*cross_section, planform.root_chord)),
+                trailing_edge_bevel: design.and_then(|d| d.trailing_edge_bevel)
+                    .or(double_wedge_default(*cross_section, planform.root_chord)),
+                leading_edge_radius: design.and_then(|d| d.leading_edge_radius),
+            }
         }
         Component::MassComp { .. } | Component::Parachute { .. } => ComponentInput::Internal,
         Component::Unknown { kind } => ComponentInput::Other {
@@ -397,17 +410,16 @@ pub fn fin_conversions(vehicle: &Vehicle) -> Vec<String> {
             }
             Component::FreeformFin { fin_count, points, cross_section, .. } => {
                 if let Ok(p) = analyze_freeform_planform(points) {
-                    let t = equivalent_trapezoid(&p);
-                    if is_small_non_structural_shroud(f64::from(*fin_count), Some(t.span), Some(t.root_chord), running_dia_m) {
+                    if is_small_non_structural_shroud(f64::from(*fin_count), Some(p.span), Some(p.root_chord), running_dia_m) {
                         notes.push(format!(
                             "small protuberance shroud '{}' ({}x, span {:.1} mm) omitted from calibrated fin drag (preserved in mass and stability)",
                             vc.id,
                             fin_count,
-                            t.span * 1000.0,
+                            p.span * 1000.0,
                         ));
                         continue;
                     }
-                    notes.push(converted_fin_note(&vc.id, "freeform", &t));
+                    notes.push(freeform_fin_note(&vc.id, &p));
                 }
                 let given = vehicle.design_inputs.as_ref().and_then(|i| i.components.get(&vc.id))
                     .map_or(false, |d| d.leading_edge_bevel.is_some() || d.trailing_edge_bevel.is_some());

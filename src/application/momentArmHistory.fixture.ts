@@ -4,7 +4,7 @@ import type { MomentArmHistory } from './momentArmHistory';
 export function momentArmHistoryFixture(burnoutTimeS = 1.86): MomentArmHistory {
   return {
     schemaId: 'astraea-flight-moment-arm-history/1.0.0', reportMomentArmHistory: true,
-    modelId: 'flight-signed-normal-plus-wind-drag-v1', mechanicalModelId: 'legacy-primitive-mass-inertia/1.0.0',
+    modelId: 'flight-signed-normal-plus-wind-drag-v1', mechanicalModelId: 'component-dry-motor-inertia/2.0.0',
     bodyFrame: 'right-handed-+Y-noseward; rates=pitch,roll,yaw',
     stationDatum: 'meters-aft-of-nose; moments-about-instantaneous-combined-CG',
     sampling: 'committed-macro-through-motor-burn-time-plus-initial',

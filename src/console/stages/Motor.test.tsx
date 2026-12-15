@@ -330,16 +330,19 @@ describe('Motor stage — BATES grain (Labs)', () => {
   beforeEach(() => { useSessionStore.getState().setLabsMode(true); });
   afterEach(() => { useSessionStore.getState().setLabsMode(false); });
 
-  it('regenerates the geometry-only burn-area trace without a fake n=0 Pc readout', async () => {
+  it('regenerates the coupled Saint-Robert BATES burn-area and chamber-pressure trace', async () => {
     stubIpc();
     render(<MotorStage />);
     openTool('BATES grain');
     const spark = await screen.findByTestId('burn-area-sparkline');
+    const pcSpark = screen.getByTestId('pressure-sparkline');
     const before = spark.getAttribute('points') ?? '';
     expect(before.length).toBeGreaterThan(0);
+    expect((pcSpark.getAttribute('points') ?? '').length).toBeGreaterThan(0);
     const areaBefore = screen.getByTestId('peak-burn-area').textContent ?? '';
+    const pcBefore = screen.getByTestId('peak-chamber-pressure').textContent ?? '';
     expect(parseFloat(areaBefore)).toBeGreaterThan(0);
-    expect(screen.queryByTestId('peak-chamber-pressure')).toBeNull();
+    expect(parseFloat(pcBefore)).toBeGreaterThan(0);
     expect(screen.getByText('Labs').getAttribute('data-provenance-tier')).toBe('labs');
 
     fireEvent.change(screen.getByLabelText('Grain outer diameter (mm)'), { target: { value: '70' } });

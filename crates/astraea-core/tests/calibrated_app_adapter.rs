@@ -165,7 +165,7 @@ fn freeform_fins_convert_to_the_equivalent_trapezoid() {
     if let Err(e) = design_from_app_vehicle(&vehicle) { panic!("{e:?}"); }
     let s = support(&vehicle);
     assert_eq!(s.status, AeroSupportStatus::Supported);
-    assert!(s.assumptions.iter().any(|a| a.contains("'s1-fins' (freeform)") && a.contains("equivalent trapezoid")), "{:?}", s.assumptions);
+    assert!(s.assumptions.iter().any(|a| a.contains("'s1-fins' (freeform)") && a.contains("strip-integrated polygon planform")), "{:?}", s.assumptions);
 }
 
 #[test]
