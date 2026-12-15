@@ -175,6 +175,8 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   // Never cache the service worker script itself.
   if (url.pathname.endsWith('/sw.js')) return;
+  // Never intercept ranged media requests or large video assets (206 responses cannot be cached).
+  if (request.headers.has('range') || url.pathname.endsWith('.mp4')) return;
 
   if (isHashedAsset(url.pathname)) {
     event.respondWith(cacheFirst(request));

@@ -15,6 +15,7 @@
 
 <p align="center">
   <a href="https://astraea-5e2.pages.dev/app/"><strong>Open in your browser</strong></a> ·
+  <a href="https://astraea-5e2.pages.dev/#demo">Watch 60 s demo</a> ·
   <a href="https://astraea-5e2.pages.dev/">Website</a> ·
   <a href="https://github.com/akhan157/astraea/releases/tag/v1.0.0">Desktop downloads</a>
 </p>
@@ -22,6 +23,12 @@
 [First five minutes](docs/workstation-guide.md) · [Roadmap](docs/roadmap.md) · [Flight evidence and limits](docs/accuracy.md) · [Changelog](CHANGELOG.md)
 
 ![Astraea Design workspace with the project tree, 3D view, stability card and mass budget](docs/screenshots/design.webp)
+
+## 60-second walkthrough
+
+[![Watch the 60-second Astraea walkthrough (Design, 6-DOF Fly, Monte Carlo Landings, Check, Build)](public/landing/astraea-demo-poster.webp)](https://astraea-5e2.pages.dev/#demo)
+
+[Watch on the website](https://astraea-5e2.pages.dev/#demo) · [Direct MP4 (1080p60, 18.8 MB)](https://astraea-5e2.pages.dev/landing/astraea-demo.mp4)
 
 ## What’s on main
 

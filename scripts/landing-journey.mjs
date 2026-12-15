@@ -45,6 +45,38 @@ export async function landingJourney(browser, origin) {
     assert.equal(await selected(), 'build');
     await page.locator('[data-hero-theme="light"]').click();
     assert.match(await page.locator('[data-hero-img]').getAttribute('src'), /hero-light/);
+    const demoVideo = page.locator('#demo video.demo-video');
+    assert.equal(await demoVideo.count(), 1, 'Landing page must include the demo video player');
+    const posterUrl = await demoVideo.getAttribute('poster');
+    const sourceUrl = await demoVideo.locator('source').getAttribute('src');
+    assert.match(posterUrl, /astraea-demo-poster\.webp$/);
+    assert.match(sourceUrl, /astraea-demo\.mp4$/);
+    const assetCheck = await page.evaluate(async ({ poster, src }) => {
+      const posterImg = new Image();
+      posterImg.src = poster;
+      await posterImg.decode();
+      const res = await fetch(src, { headers: { Range: 'bytes=0-31' } });
+      const buf = new Uint8Array(await res.arrayBuffer());
+      const box = String.fromCharCode(buf[4] ?? 0, buf[5] ?? 0, buf[6] ?? 0, buf[7] ?? 0);
+      return { posterW: posterImg.naturalWidth, posterH: posterImg.naturalHeight, status: res.status, box };
+    }, { poster: posterUrl, src: sourceUrl });
+    assert.equal(assetCheck.posterW, 1920, `Expected 1920px demo poster width, got ${assetCheck.posterW}`);
+    assert.equal(assetCheck.posterH, 1080, `Expected 1080px demo poster height, got ${assetCheck.posterH}`);
+    assert.ok(assetCheck.status === 200 || assetCheck.status === 206, `Expected 200/206 for demo MP4, got ${assetCheck.status}`);
+    assert.equal(assetCheck.box, 'ftyp', `Expected MP4 ftyp header, got ${assetCheck.box}`);
+    const canPlay = await demoVideo.evaluate((el) => el.canPlayType('video/mp4; codecs="avc1.64002a, mp4a.40.2"'));
+    if (canPlay) {
+      const demoMeta = await demoVideo.evaluate((el) => new Promise((resolve, reject) => {
+        const done = () => resolve({ w: el.videoWidth, h: el.videoHeight, readyState: el.readyState });
+        if (el.readyState >= 1) return done();
+        el.addEventListener('loadedmetadata', done, { once: true });
+        el.addEventListener('error', () => reject(new Error('Demo video failed to load metadata')), { once: true });
+        el.preload = 'metadata';
+        el.load();
+      }));
+      assert.equal(demoMeta.w, 1920, `Expected 1920px demo video width, got ${demoMeta.w}`);
+      assert.equal(demoMeta.h, 1080, `Expected 1080px demo video height, got ${demoMeta.h}`);
+    }
     const coverage = page.locator('#validation');
     assert.deepEqual(await coverage.locator('.coverage-total .mono').allTextContents(),
       ['32 of 37', '31 of 37', '24 of 37', '12 of 37']);
