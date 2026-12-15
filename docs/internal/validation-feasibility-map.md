@@ -42,6 +42,16 @@ Before tagging `2.0.0`:
 2. Run the full living flight-validation corpus (`corepack pnpm validate:round2`, `corepack pnpm validate:mini-dx3`, and `corepack pnpm benchmark:flight` where external raw logs are mounted) against that exact binary.
 3. Publish raw scores, exclusions, and audited corrections separately in [docs/accuracy.md](../accuracy.md) and [docs/flight-validation/coverage.md](../flight-validation/coverage.md), syncing generated claims with `corepack pnpm evidence:sync`.
 
-### Current 2.0 RC Smoke Baseline (2026-12-14)
-- **WASM SHA-256:** `686a4dc686da97fc5748542a7bf90fe9bf18bfef5de6cdf310b5e4901824a044`
-- **`validate:mini-dx3` + `round2-validation`:** 2/2 suites passed (3/3 pre-registered validation tests, 274 s), confirming zero physics regression across Mini DX3 development/holdout groups and the Round 2 vehicle cohort.
+### Frozen 2.0.0 Release-Candidate Benchmark Results (2026-12-15)
+- **Commit / PR:** `658d7e9` (merged as `0b79278` via PR #102)
+- **Frozen WASM SHA-256:** `4c6ab6bf986b5f9bd493c886a63d8bf37a21be9efdf8f490b10e697c3ccb0dcd`
+- **Pre-registered flight validation (`validate:mini-dx3` + `round2-validation`):** 2/2 files, 3/3 suites passed (436 s) — all 5 Mini DX3 flights (`G69N × 2`, `G77R/L`, `G79W/L`, `H128W`) and all 10 Round 2 vehicles (`bella-lui`, `andromeda`, `astra`, `cavour`, `erebus-11`, `genesis`, `lince`, `prometheus`, `juno-iii`, `valkyrie`) completed with zero regressions.
+- **External development flight corpus (`benchmark:flight` against `/home/ak/rocketry-data/bench-root`):**
+  - `adventurer-j510w-2021-04-17`: apogee signed error `+120.01 m` (baseline `-156.92 m`), RMSE `908.60 m` (baseline `994.33 m`, 1072 residuals)
+  - `cosmic-cargo-2986`: apogee signed error `+71.72 m` (baseline `+71.72 m`), RMSE `137.81 m` (baseline `137.81 m`, 9591 residuals)
+  - `mini-dx3-g69n-2017-06-30`: apogee signed error `+292.37 m` (baseline `+292.39 m`), RMSE `282.33 m` (baseline `282.34 m`, 647 residuals)
+  - `top-shot-e12-2017-12-14`: apogee signed error `-13.40 m` (baseline `-7.65 m`), RMSE `92.32 m` (baseline `91.20 m`, 343 residuals)
+- **Wind-tunnel benchmarks (`benchmark:arcas`):**
+  - ARCAS non-base CA: subsonic short `11.2%` / long `4.9%`, transonic long `13.8%` (all `< 15%`), transonic short `15.72%` (known 2.1 target above).
+  - NASA/TM-2005-213541 config 3 (`n=7`, M 0.60–3.95): relative MAE `16.3%` (`-2.5%` to `+1.7%` supersonic M 1.70–3.95).
+- **Evidence sync (`src/evidence/publishedClaims.test.ts`):** 11/11 tests passed (`docs/accuracy.md`, `README.md`, and `index.html` synced with zero drift).
