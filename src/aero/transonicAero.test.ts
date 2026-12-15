@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   computeCompressibleSkinFriction,
   computeNoseconeWaveDrag,
+  computeFinWaveDrag,
   computeBaseDrag,
   computeAerodynamicCurves,
 } from './transonicAero';
@@ -260,6 +261,16 @@ describe('Transonic & Supersonic Aerodynamics Engine', () => {
     // Nose geometry must still influence its separate pressure-drag path.
     expect(shorter.dragCurves[12].waveCd).toBeGreaterThan(standard.dragCurves[12].waveCd);
   });
+  it('joins double-wedge wave drag continuously to Ackeret at Mach 1.1', () => {
+    const fin = ARCAS_SHORT.components.find((c) => c.type === 'trapezoidfinset')!;
+    const area = (fin.rootChord + fin.tipChord) * fin.span * fin.finCount / 2;
+    const wave = (mach: number) => computeFinWaveDrag(fin, mach, area);
+    expect(wave(0.8)).toBe(0);
+    expect(wave(1.1)).toBeCloseTo(4 * (fin.thickness / fin.rootChord) ** 2 / Math.sqrt(0.21), 12);
+    expect(wave(1.1 + 1e-9)).toBeCloseTo(wave(1.1), 9);
+    expect(wave(1.1 - 1e-9)).toBeCloseTo(wave(1.1), 9);
+  });
+
   it('applies the sourced ARCAS trailing-root rake and Mach-dependent fin lift slope', () => {
     const unrakedVehicle = {
       ...ARCAS_SHORT,
@@ -276,11 +287,15 @@ describe('Transonic & Supersonic Aerodynamics Engine', () => {
     expect(raked.dragCurves[10].waveCd).toBeLessThan(unraked.dragCurves[10].waveCd);
     expect(raked.dragCurves[10].cp).toBeGreaterThan(raked.dragCurves[9].cp);
 
+    expect(raked.dragCurves[12].cp).toBeGreaterThan(raked.dragCurves[10].cp);
+    expect(raked.dragCurves[40].cp).toBeLessThan(raked.dragCurves[20].cp);
+
     const withoutFins = computeAerodynamicCurves(
       { ...ARCAS_SHORT, components: ARCAS_SHORT.components.filter((component) => component.type !== 'trapezoidfinset') },
       false,
       41,
     );
+    expect(withoutFins.dragCurves[40].cp).toBeCloseTo(withoutFins.dragCurves[0].cp, 12);
     expect(withoutFins.dragCurves[10].cp).toBeCloseTo(withoutFins.dragCurves[9].cp, 12);
   });
 
