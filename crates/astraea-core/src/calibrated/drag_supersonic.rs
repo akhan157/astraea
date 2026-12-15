@@ -6,7 +6,7 @@
 use super::atmosphere::Site;
 use super::design::{Airfoil, Design, NoseShape, PartKind, TransonicBoattailModel};
 use super::drag_subsonic::{
-    adjusted_fin_areas, equivalent_diameter, frustum_wetted_ratio, nose_wetted_ratio_with_params,
+    fin_areas, equivalent_diameter, frustum_wetted_ratio, nose_wetted_ratio_with_params,
 };
 use super::friction::skin_friction;
 use super::rans_surrogate::{self, BoattailJuncture};
@@ -665,19 +665,13 @@ pub fn evaluate_drag_supersonic(
             let span = fin.span;
             let t = fin.thickness;
             let n = fin.count;
-            let airfoil = fin.airfoil;
+            let airfoil = fin.section();
             let h_front = body_d;
             let h_rear = fin.rear_diameter;
 
-            let num_f = sd + ct - cr;
-            let k = (sd / 2.0 + num_f / 2.0 + (ct - num_f)) * span;
-            let l = k
-                + ((sd / span) * (h_front / 2.0) / 2.0 - (num_f / span) * (h_front / 2.0) / 2.0
-                    + cr)
-                    * (h_front / 2.0);
             let overhang = (cr - fin.location).max(0.0);
             let ai = equivalent_diameter(h_front, h_rear, cr, overhang);
-            let adj = adjusted_fin_areas(sd, ct, cr, span, h_front, ai, num_f, k, fin.leading_edge);
+            let (k, l, adj) = fin_areas(fin, h_front, ai);
             let am = adj.am;
             let aj_mean = adj.aj;
 
@@ -723,10 +717,11 @@ pub fn evaluate_drag_supersonic(
                 if airfoil == Airfoil::Square {
                     // Model the blunt front face once. The fin-face term above is skin friction.
                     let projected_area = t * ah_d * n as f64;
-                    fin_rise += square_fin_leading_edge_pressure(mach) * m_sw.cos().powi(2)
+                    let cos2 = fin.freeform().map_or(m_sw.cos().powi(2), |f| f.geometry.cos_leading_edge_squared);
+                    fin_rise += square_fin_leading_edge_pressure(mach) * cos2
                         * projected_area / ce;
                 } else {
-                    let d2s = fin_sweep_factor(airfoil, fin.fx1, cr, ct);
+                    let d2s = fin_sweep_factor(airfoil.clone(), fin.fx1, cr, ct);
                     let n_sw = ((sd + d2s * ct - d2s * cr) / span).atan();
                     let aa = if m_sw == 0.0 {
                         1.0
@@ -735,11 +730,25 @@ pub fn evaluate_drag_supersonic(
                     };
                     let am_d = if tapered { am } else { k };
                     let mean_chord = k / span;
-                    let bev = fin_bevel(airfoil, mean_chord, fin.fx1, fin.fx3);
-                    fin_rise += fin_rise_term(
-                        mach, m_sw, n_sw, aa, r, t, span, k, am_d, ah_d, bev.s, bev.x,
-                        fin.le_radius, n as f64, ce, airfoil,
-                    ).w;
+                    let bev = fin_bevel(airfoil.clone(), mean_chord, fin.fx1, fin.fx3);
+                    if let Some(f) = fin.freeform() {
+                        let d = fin_sweep_factor(airfoil.clone(), fin.fx1, mean_chord, mean_chord);
+                        for strip in &f.strips {
+                            let m = strip.le_slope.atan();
+                            let corrected = (strip.le_slope + d * strip.chord_slope).atan();
+                            let area = strip.area();
+                            fin_rise += fin_rise_term(
+                                mach, m, corrected, 1.0 / m.cos(), r, t, strip.height, area,
+                                am_d * area / k, ah_d * strip.height / span, bev.s, bev.x,
+                                fin.le_radius, n as f64, ce, airfoil.clone(),
+                            ).w;
+                        }
+                    } else {
+                        fin_rise += fin_rise_term(
+                            mach, m_sw, n_sw, aa, r, t, span, k, am_d, ah_d, bev.s, bev.x,
+                            fin.le_radius, n as f64, ce, airfoil.clone(),
+                        ).w;
+                    }
                 }
             }
             if matches!(

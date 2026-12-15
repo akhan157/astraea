@@ -44,12 +44,40 @@ describe('fetchEffectiveAeroCurves & useAeroSweep fallback flag', () => {
     expect(on).toBe(res.on);
   });
 
+  it('forwards the freeform polygon to the built-up pair without a legacy retry', async () => {
+    const points = [
+      { x: 0, y: 0 }, { x: 0.06, y: 0.12 }, { x: 0.18, y: 0.18 },
+      { x: 0.30, y: 0.18 }, { x: 0.32, y: 0 },
+    ];
+    const vehicle = {
+      ...PRESET_NASA_STUDENT_LAUNCH,
+      components: PRESET_NASA_STUDENT_LAUNCH.components.map(c =>
+        c.type === 'trapezoidfinset' ? {
+          type: 'freeformfinset' as const, id: c.id, name: c.name, materialId: c.materialId,
+          points, finCount: c.finCount, thickness: c.thickness,
+          crossSection: c.crossSection, axialOffset: c.axialOffset,
+        } : c),
+    };
+    const calls: string[] = [];
+    teardown = installTestEngine(async (cmd, args) => {
+      calls.push(cmd);
+      expect(args?.aeroModel).toEqual(CALIBRATED_SWEEP_MODEL);
+      expect(args?.vehicle).toMatchObject({
+        components: expect.arrayContaining([expect.objectContaining({ type: 'freeformfinset', points })]),
+      });
+      return [SAMPLE_CURVE, SAMPLE_CURVE];
+    }).teardown;
+    const result = await fetchEffectiveAeroCurves(vehicle, undefined);
+    expect(result.fallbackToLegacy).toBe(false);
+    expect(calls).toEqual(['aero_curves_pair']);
+  });
+
   it('returns fallbackToLegacy=true and exposes it on AeroSweep when built-up sweep refuses a shape', async () => {
     const seen: unknown[] = [];
     teardown = installTestEngine(async (cmd, args) => {
       if (cmd === 'aero_curves_pair') {
         seen.push(args?.aeroModel);
-        throw new Error('calibrated unsupported feature: freeformfinset');
+        throw new Error('calibrated unsupported feature: unsupported component');
       }
       if (cmd === 'aero_curves') {
         seen.push(args?.aeroModel);
