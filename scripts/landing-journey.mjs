@@ -71,6 +71,7 @@ export async function landingJourney(browser, origin) {
         if (el.readyState >= 1) return done();
         el.addEventListener('loadedmetadata', done, { once: true });
         el.addEventListener('error', () => reject(new Error('Demo video failed to load metadata')), { once: true });
+        el.preload = 'metadata';
         el.load();
       }));
       assert.equal(demoMeta.w, 1920, `Expected 1920px demo video width, got ${demoMeta.w}`);
