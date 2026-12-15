@@ -46,6 +46,8 @@
 //!   the series empty).
 
 use astraea_engine::{commands, models};
+#[path = "support/ts_dynamics.rs"]
+mod ts_dynamics;
 
 const POINT_FIELDS: usize = 26;
 
@@ -268,40 +270,46 @@ fn full_native_series_matches_ts_and_the_wire_series_is_bounded() {
             assert_eq!(a.time, b.time, "{label}: recording moved event {}", a.name);
         }
 
+        // Preserve pointwise TS checks with its original dynamics. The
+        // recording and wire contracts use the current production model.
+        let mut oracle_vehicle = prepared.clone();
+        ts_dynamics::apply(&mut oracle_vehicle);
+        let oracle_run = astraea_core::six_dof::simulate_flight(
+            &oracle_vehicle, &core_motor, &core_options(&options)).unwrap();
         // ---- oracle metrics ----------------------------------------------
         let want_apogee = case["tsApogeeAltitude"].as_f64().expect("ts apogee");
         let want_duration = case["tsFlightDuration"].as_f64().expect("ts duration");
         assert_eq!(
-            full.terminated,
+            oracle_run.terminated,
             case["tsTerminated"].as_bool().expect("terminated"),
             "{label}"
         );
-        let rel_apogee = (full.apogee_altitude - want_apogee).abs() / want_apogee;
+        let rel_apogee = (oracle_run.apogee_altitude - want_apogee).abs() / want_apogee;
         // The reported event time is the C3 midpoint of a 1e-7 s bracket. The
         // two kernels agree on the trajectory to ~1e-15, but their root
         // estimates may differ by up to the declared numerical root width;
         // the trajectory (apogee) remains at the 1e-12 parity bound.
-        let duration_gap = (full.flight_time - want_duration).abs();
+        let duration_gap = (oracle_run.flight_time - want_duration).abs();
         assert!(
             rel_apogee <= 1e-12,
             "{label}: apogee {} vs TS {want_apogee} (rel {rel_apogee:e})",
-            full.apogee_altitude
+            oracle_run.apogee_altitude
         );
         assert!(
             duration_gap <= astraea_core::six_dof::EVENT_ROOT_WIDTH_S,
             "{label}: duration {} vs TS {want_duration} (gap {duration_gap:e} s)",
-            full.flight_time
+            oracle_run.flight_time
         );
 
         // ---- FULL series, point for point ---------------------------------
         assert_eq!(
-            full.telemetry.len(),
+            oracle_run.telemetry.len(),
             want_count,
             "{label}: native full series has {} points, TS has {want_count}",
-            full.telemetry.len()
+            oracle_run.telemetry.len()
         );
         let mut lock_exempted_angles = 0usize;
-        for (i, native_point) in full.telemetry.iter().enumerate() {
+        for (i, native_point) in oracle_run.telemetry.iter().enumerate() {
             let got = row_of_native(native_point);
             let want: Vec<f64> = want_points[i]
                 .as_array()
@@ -338,7 +346,7 @@ fn full_native_series_matches_ts_and_the_wire_series_is_bounded() {
                     }
                     continue;
                 }
-                let is_terminal = i + 1 == full.telemetry.len();
+                let is_terminal = i + 1 == oracle_run.telemetry.len();
                 let ok = if is_terminal {
                     // The terminal touchdown point is evaluated unrounded at the
                     // C3 bisected root (width EVENT_ROOT_WIDTH_S = 1e-7 s), so a
@@ -363,8 +371,8 @@ fn full_native_series_matches_ts_and_the_wire_series_is_bounded() {
         );
 
         // Event times agree between the two engines (they drive decimation).
-        assert_eq!(full.events.len(), want_event_times.len(), "{label}: event count");
-        for (e, want_t) in full.events.iter().zip(want_event_times.iter()) {
+        assert_eq!(oracle_run.events.len(), want_event_times.len(), "{label}: event count");
+        for (e, want_t) in oracle_run.events.iter().zip(want_event_times.iter()) {
             assert!(
                 spacing_ok(e.time, *want_t),
                 "{label}: event {} at {} vs TS {want_t}",
@@ -394,7 +402,7 @@ fn full_native_series_matches_ts_and_the_wire_series_is_bounded() {
         let full_last = row_of_native(full.telemetry.last().expect("last"));
         assert_eq!(last, full_last, "{label}: wire series must keep the terminal sample");
         // Every event time has its nearest sample kept.
-        for want_t in &want_event_times {
+        for want_t in full.events.iter().map(|e| e.time) {
             let nearest = full
                 .telemetry
                 .iter()

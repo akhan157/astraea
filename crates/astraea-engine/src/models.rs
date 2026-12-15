@@ -1046,12 +1046,25 @@ fn drag_table(vehicle: &astraea_core::aero::Vehicle, powered: bool) -> Result<Ve
     Ok(curves.drag_curves.iter().map(|d| d.total_cd).collect())
 }
 
+pub(crate) fn mass_rollup(fv: &FrontendVehicle) -> Result<astraea_core::mass::VehicleMassRollup, String> {
+    let vehicle = to_mass_vehicle(fv)?;
+    astraea_core::mass::aggregate_mass_with_annuli(&vehicle, |id| {
+        let c = fv.components.iter().find(|c| c.id == id && c.kind == "internal")?;
+        let outer = c.outer_diameter? / 2.0;
+        let inner = c.inner_diameter.unwrap_or(0.0) / 2.0;
+        (outer > inner && inner >= 0.0).then_some((outer, inner))
+    })
+}
+
+pub(crate) fn dry_inertia(rollup: &astraea_core::mass::VehicleMassRollup) -> astraea_core::six_dof::Vec3 {
+    astraea_core::six_dof::Vec3 { x: rollup.iyy_dry, y: rollup.ixx_dry, z: rollup.izz_dry }
+}
+
 pub fn prepare_flight_vehicle(
     fv: &FrontendVehicle,
     fm: &FrontendMotor,
 ) -> Result<astraea_core::six_dof::Vehicle, String> {
-    let mass_v = to_mass_vehicle(fv)?;
-    let rollup = astraea_core::mass::aggregate_mass(&mass_v)?;
+    let rollup = mass_rollup(fv)?;
     let aero_v = to_aero_vehicle(fv)?;
     let stab = astraea_core::aero::stability(&aero_v)?;
 
@@ -1070,7 +1083,13 @@ pub fn prepare_flight_vehicle(
     let mut body_positive_cna = 0.0;
     let mut body_positive_moment = 0.0;
     let mut body_positive_abs_cna = 0.0;
+    let mut damping = astraea_core::six_dof::DampingGeometry::default();
     for s in &stab.contributions {
+        if let (Some(cna), Some(cp)) = (s.cna, s.cp) {
+            let radius_sq = rollup.components.iter().find(|r| r.id == s.id)
+                .and_then(|r| r.fin_radius_sq);
+            damping.add(cna, cp, radius_sq);
+        }
         if is_fin_kind(&s.kind) {
             add_normal_contribution(s.cna, s.cp, &s.id,
                 &mut cna_fins, &mut cp_fins_moment, &mut fin_abs_cna)?;
@@ -1242,6 +1261,8 @@ pub fn prepare_flight_vehicle(
     let main_chute = main_component.and_then(to_chute);
 
     Ok(astraea_core::six_dof::Vehicle {
+        dry_inertia_b: Some(dry_inertia(&rollup)),
+        damping,
         dry_mass: rollup.total_mass,
         cg_from_nose: rollup.cg,
         total_length: rollup.total_length,
@@ -2858,6 +2879,10 @@ mod dto_tests {
     fn alpha_prepare_flight_oracle() {
         let fv: FrontendVehicle = serde_json::from_value(alpha_vehicle_json()).unwrap();
         let v = prepare_flight_vehicle(&fv, &c6_motor()).unwrap();
+        let inertia = v.dry_inertia_b.expect("prepared airframe moments");
+        assert!((inertia.x - 0.0011977922419799945).abs() < 1e-14);
+        assert!((inertia.y - 2.863915961320702e-5).abs() < 1e-15);
+        assert_eq!(inertia.x, inertia.z);
         assert!((v.dry_mass - 0.04573508529158387).abs() / 0.04573508529158387 < 1e-9);
         assert!((v.cg_from_nose - 0.2871437204338452).abs() / 0.2871437204338452 < 1e-9);
         assert!((v.total_length - 0.476).abs() < 1e-12);

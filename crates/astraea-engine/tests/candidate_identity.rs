@@ -235,11 +235,11 @@ fn absent_controls_pin_the_current_policy_identity_digests() {
     // The pre-change RMP07a digests remain in
     // docs/internal/execution-runs/RMP07-content-identity/native-checks.json.
     // They are historical identities, inactive by design after the approved
-    // numerical-policy change; these are the current-policy digests.
+    // numerical-policy change; these include the 2.1 rate and inertia model IDs.
     let native = run(&native_input());
     assert_eq!(native["contentIdentity"]["sha256"],
-        "80c447b8426ef64fa93509dbc07e75bba1859c01bbdfa586f0e7da8b9ffdb1b4");
+        "3bdcd9874168814e43d89449592b78a0eaf1d655bc5d7b902f301c9425c86b2a");
     let profile = profile_candidate::evaluate(&profile_input()).unwrap();
     assert_eq!(profile["contentIdentity"]["sha256"],
-        "5e07b4b7cbfbee2e56a17d34e4c2707543a34f41b38cddc7d5534e3518524769");
+        "1f8d9583dc402fe34bd6fcfdac450138e10f11c13ddecc7c6fbc138700ee47b0");
 }

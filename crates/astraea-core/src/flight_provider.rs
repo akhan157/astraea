@@ -1,5 +1,5 @@
 //! Bounded candidate composition: prepared SB1 static provider, explicit
-//! inherited rate couple, explicit mechanical carrier, shared flight driver.
+//! component rate couple, explicit mechanical carrier, shared flight driver.
 //!
 //! Status: experimental, unqualified candidate provider. It is **not** an
 //! empirical qualification, an as-flown model, a default flight model or a
@@ -14,8 +14,8 @@
 //! Frozen semantics come from `docs/internal/accuracy-program/first-batch-2026-10-26/P0-contract.md`
 //! and `docs/internal/execution-package/INTERFACES.md`. The static coefficient law
 //! is `aero_coefficients::evaluate_static` (P0 §1–5); this module composes it and
-//! never re-implements it. The rate couple is the explicitly selected inherited
-//! `legacy-dimensional-rate-couple/1.0.0`, shared with the legacy assembly.
+//! never re-implements it. The rate couple is the explicitly selected
+//! `component-aero-jet-rate-couple/2.0.0`, shared with the legacy assembly.
 //!
 //! Deliberate absences: no CP denominator guard gates the wrench, no legacy drag
 //! table, no legacy normal-slope preparation, no historical calibration, no
@@ -23,7 +23,7 @@
 
 use crate::aero_coefficients as ac;
 use crate::six_dof::{
-    axial_drag_body_force, drive_candidate, legacy_dimensional_rate_couple, live_canopy,
+    axial_drag_body_force, drive_candidate, dimensional_rate_couple, live_canopy,
     recovered_rate_moment, stage_mechanics, validate_motor_spec,
     DriverFlags, DriverLoads, LiveCanopy, LoadContext, LoadPhase, Loads, MotorSpec, Parachute,
     RigidState, SimEvent, SixDofOptions, StageMechanics, StageValidity, Vec3, Vehicle, G0,
@@ -35,20 +35,18 @@ pub use profile::{CandidateProfileEnvironment, CandidateProfileObservation};
 
 pub const COMPOSITION_ID: &str = "candidate-static-rate-composition/1.0.0";
 pub const STATIC_PROVIDER_ID: &str = ac::PROVIDER_ID;
-/// Explicitly selected inherited rate model.
+/// Explicitly selected rate model.
 ///
 /// Body rate order is `(q_pitch, p_roll, r_yaw)` about body X, Y, Z. The static
 /// input velocity is the air-relative velocity **at the CG**. When the static
 /// provider reports reduced rates they are `omega * Lref / (2V)`; the rate
 /// increment is defined by subtracting the provider's zero-rate evaluation at
-/// the same flow/geometry/power state. This inherited model is instead a
-/// **dimensional pure couple** using vehicle length and body radius, not the SB1
-/// reference length `D` and not a source-normalised derivative matrix. It adds
-/// no force, is datum-invariant, and is reported separately from the static
-/// wrench; its formula does not establish real damping or empirical support.
-pub const RATE_MODEL_ID: &str = "legacy-dimensional-rate-couple/1.0.0";
+/// the same flow/geometry/power state. The dimensional pure couple uses component
+/// arms about the current CG and nozzle mass flux. It adds no force and
+/// is reported separately from the static wrench. Empirically unqualified.
+pub const RATE_MODEL_ID: &str = "component-aero-jet-rate-couple/2.0.0";
 pub const ENVIRONMENT_MODEL_ID: &str = "legacy-isa1976-powerlaw-wind/1.0.0";
-pub const MECHANICAL_MODEL_ID: &str = "legacy-primitive-mass-inertia/1.0.0";
+pub const MECHANICAL_MODEL_ID: &str = "component-dry-motor-inertia/2.0.0";
 pub const RESULT_SCHEMA_ID: &str = "astraea-bounded-candidate-result/1.0.0";
 pub const SUPPORT_POLICY_ID: &str = "sb1-candidate-support/1.0.0";
 pub const PREFIX_POLICY_ID: &str = "committed-macro-samples/1.0.0";
@@ -112,9 +110,9 @@ pub const REPORT_SAMPLE_POLICY_ID: &str = "candidate-archive-display-samples/1.0
 pub const REPORT_SAMPLE_CAP: usize = 5_000;
 
 pub const LIMITATIONS: &[&str] = &[
-    "SB1 is a small-angle static method composed with an inherited dimensional rate couple; it is not empirically qualified.",
+    "SB1 is a small-angle static method composed with a component rate couple. Empirical qualification is pending.",
     "Composite dynamics qualification is UNKNOWN even for a numerically complete trajectory.",
-    "The mechanical carrier is the legacy primitive mass/CG/inertia model, not measured vehicle data.",
+    "The mechanical carrier combines declared dry properties with a cylindrical motor.",
     "The retained legacy ISA-1976 atmosphere and power-law wind are identified assumptions, not qualified weather.",
     "Canopy recovery uses the declared constant canopy Cd; recovery deployment/qualification remain outside this packet.",
     "A time-limited prefix has no landing and its highest committed sample is not a predicted apogee.",
@@ -683,6 +681,12 @@ impl PreparedCandidate {
             return Err(CandidateLoadError { kind: CandidateFailureKind::InvalidInput,
                 reason: "mechanical carrier requires finite positive dry mass, total length, reference diameter, CG and motor station".to_string() });
         }
+        if let Some(i) = vehicle.dry_inertia_b {
+            if ![i.x, i.y, i.z].iter().all(|v| v.is_finite() && *v > 0.0) {
+                return Err(CandidateLoadError { kind: CandidateFailureKind::InvalidInput,
+                    reason: "dry principal moments must be finite and positive".to_string() });
+            }
+        }
         if vehicle.cg_from_nose < 0.0 || vehicle.cg_from_nose > vehicle.total_length {
             return Err(CandidateLoadError { kind: CandidateFailureKind::InvalidInput,
                 reason: format!("mechanical CG station {} m lies outside the declared vehicle length {} m",
@@ -736,6 +740,20 @@ impl PreparedCandidate {
                 reason: format!("mechanical carrier reference diameter {} m does not match adapted geometry reference diameter {} m",
                     vehicle.ref_diameter, input.references.diameter_m) });
         }
+        // Resolve the candidate's own slopes independently of legacy tables.
+        vehicle.damping = Default::default();
+        for interval in &input.geometry.body {
+            let part = interval.contribution(input.references).map_err(map_aero)?;
+            if part.c_per_rad != 0.0 {
+                vehicle.damping.add(part.c_per_rad, part.j_m_per_rad / part.c_per_rad, None);
+            }
+        }
+        let fins = input.geometry.fins;
+        let part = fins.contribution(0.0, input.references).map_err(map_aero)?;
+        let r2 = crate::mass::trapezoid_radius_sq(fins.root_chord_m, fins.tip_chord_m,
+            fins.exposed_semispan_m, fins.local_body_radius_m);
+        vehicle.damping.add(part.c_per_rad, part.j_m_per_rad / part.c_per_rad, Some(r2));
+
         // Poison every legacy slope/CP/drag carrier. The candidate must never
         // consult them; a consultation yields NaN loads instead of a plausible
         // legacy number, so tests cannot pass by accident.
@@ -811,6 +829,11 @@ fn normalize_candidate_attitude(state: &RigidState) -> Result<RigidState, Candid
     if (norm - 1.0).abs() > ATTITUDE_NORM_TOLERANCE {
         return Err(CandidateLoadError { kind: CandidateFailureKind::InvalidInput,
             reason: format!("attitude quaternion norm {norm} is outside {ATTITUDE_POLICY_ID} (|q|-1 <= {ATTITUDE_NORM_TOLERANCE}); refusing a nonorthogonal frame") });
+    }
+    // A committed unit quaternion may be one rounding step from norm 1.
+    // Renormalizing it again changes the bits of a same-state replay.
+    if (norm - 1.0).abs() <= 4.0 * f64::EPSILON {
+        return Ok(*state);
     }
     let inv = 1.0 / norm;
     let mut out = *state;
@@ -967,7 +990,7 @@ fn compose(
             } else if out.flow_angles.is_some() {
                 // Rate support never follows from a static provider alone.
                 unavailable.push(CandidateUnavailable { quantity: "static_provider_rate_model",
-                    reason: "SB1 is static; the returned rate couple is the separately selected inherited model" });
+                    reason: "SB1 is static; the returned rate couple is the separately selected component model" });
             }
             let status = if out.status == ac::ComputationalStatus::ZeroSpeedStaticLoadsOnly {
                 CandidateComputationalStatus::ZeroSpeedStaticLoadsOnly
@@ -998,9 +1021,7 @@ fn compose(
         Some(out) => (to_driver(out.static_loads_at_cg.force_b_n), to_driver(out.static_loads_at_cg.moment_b_nm)),
         None => (Vec3::zero(), Vec3::zero()),
     };
-    let rate_moment = recovered_rate_moment(&legacy_dimensional_rate_couple(mech.density,
-        mech.airspeed, prepared.vehicle.ref_area(), prepared.vehicle.total_length,
-        prepared.vehicle.r_body(), &state.w));
+    let rate_moment = recovered_rate_moment(&dimensional_rate_couple(&prepared.vehicle, &mech, &state.w));
     let (canopy_force_body, canopy_drag_force) = match canopy_force {
         Some(force) => (force, Some(force)),
         None => (Vec3::zero(), None),
@@ -1599,6 +1620,8 @@ mod tests {
 
     fn carrier() -> Vehicle {
         Vehicle {
+            dry_inertia_b: None,
+            damping: Default::default(),
             dry_mass: 0.5,
             cg_from_nose: 0.55,
             total_length: 1.0,
@@ -1959,15 +1982,22 @@ mod tests {
             CandidateFlags { drogue_deployed: false, main_deployed: false, rail_bound: false }).unwrap();
         let static_only = query(&prepared, 0.4, &state_at(Vec3 { x: 0.0, y: 90.0, z: 1.0 }, Vec3::zero()),
             CandidateFlags { drogue_deployed: false, main_deployed: false, rail_bound: false }).unwrap();
-        // Independent recomputation from the documented inherited expression.
-        let rho = with_rates.mechanics.density_kg_m3;
-        let v = with_rates.mechanics.airspeed_mps;
+        // Independent cone CP and quarter-MAC fin arm. The RocketPy
+        // trapezoid roll constant integrates chord times radius squared.
+        let cg = with_rates.mechanics.cg_from_nose_m;
+        let qv = 0.5 * with_rates.mechanics.density_kg_m3 * with_rates.mechanics.airspeed_mps;
         let area = with_rates.mechanics.reference_area_m2;
-        let length = with_rates.mechanics.reference_length_m;
-        let radius = with_rates.mechanics.body_radius_m;
-        let pitch = 0.5 * rho * v * area * length * length * 1.5 * omega.x;
-        let yaw = 0.5 * rho * v * area * length * length * 1.5 * omega.z;
-        let roll = 0.25 * rho * v * area * radius * radius * 4.0 * omega.y;
+        let fin = geometry().fins.contribution(0.0, references()).unwrap().c_per_rad;
+        let cp = 0.7 + 0.05 * 4.0 / 9.0 + (0.3 - 0.02 / 0.3) / 6.0;
+        let impulse = 0.45 + 0.85 * 15.0 + 0.6;
+        let flow = 0.02 * (18.0 - 6.0 * 0.35 / 0.85) / impulse;
+        let transverse = qv * area * (2.0 * (0.2 - cg).powi(2) + fin * (cp - cg).powi(2))
+            + flow * (1.0 - cg).powi(2);
+        let pitch = transverse * omega.x;
+        let yaw = transverse * omega.z;
+        let integral = (0.5 * 0.08_f64.powi(3) + 4.0 * 0.4 * 0.05 * 0.08_f64.powi(2)
+            + 6.0 * 0.3 * 0.08 * 0.05_f64.powi(2)) / 12.0;
+        let roll = qv * area * 2.0 * fin * integral / 0.012 * omega.y;
         near(with_rates.rate_moment_body_nm.x, -pitch);
         near(with_rates.rate_moment_body_nm.y, -roll);
         near(with_rates.rate_moment_body_nm.z, -yaw);
@@ -2022,7 +2052,7 @@ mod tests {
             b.static_coefficients_at_datum.unwrap().cm_b.x.to_bits());
         // The CP station is a nose-station diagnostic, independent of the datum.
         near(a.cp.unwrap().station_from_nose_m.unwrap(), b.cp.unwrap().station_from_nose_m.unwrap());
-        // The inherited rate couple is an independent pure couple: force-free,
+        // The component rate couple is an independent pure couple: force-free,
         // datum-invariant, and unaffected by any CP availability.
         vector_near(a.rate_moment_body_nm, b.rate_moment_body_nm);
         vector_near(a.aero_force_body_n, a.static_force_body_n);
@@ -2217,7 +2247,7 @@ mod tests {
         let speed = under.mechanics.airspeed_mps;
         let dir = Vec3 { x: state.v.x / speed, y: state.v.y / speed, z: state.v.z / speed };
         vector_near(canopy_force, Vec3 { x: -expected * dir.x, y: -expected * dir.y, z: -expected * dir.z });
-        // The inherited rate couple is retained under a canopy.
+        // The component rate couple is retained under a canopy.
         vector_near(under.rate_moment_body_nm, air.rate_moment_body_nm);
         assert!(under.aero_moment_cg_body_nm.x < 0.0);
         // Immature canopy support refuses an extrapolation instead of using it.
