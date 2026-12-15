@@ -48,17 +48,17 @@ describe('Essentials stage controls', () => {
     expect(button('Run simulation')).toBeTruthy();
     expect(tab('Mission & Weather')).toBeTruthy();
     expect(tab('Trade study')).toBeNull();
-    fireEvent.click(button('Show studies'));
+    fireEvent.click(button('Show studies · Monte Carlo'));
     expect(tab('Monte Carlo')).toBeTruthy();
-    fireEvent.click(button('Hide studies'));
+    fireEvent.click(button('Hide studies · Monte Carlo'));
     act(() => requestDockTab('flight', 'trade'));
     expect(tab('Trade study')?.getAttribute('aria-selected')).toBe('true');
-    expect(button('Hide studies').getAttribute('aria-expanded')).toBe('true');
+    expect(button('Hide studies · Monte Carlo').getAttribute('aria-expanded')).toBe('true');
   });
 
   it('keeps studies open when the first flight completes', async () => {
     render(<Tooltip.Provider><FlightStage /></Tooltip.Provider>);
-    fireEvent.click(button('Show studies'));
+    fireEvent.click(button('Show studies · Monte Carlo'));
     expect(tab('Trade study')).toBeTruthy();
     await act(async () => { await useConsoleJobs.getState().run(); });
     expect(tab('Timeline')).toBeTruthy();
@@ -116,6 +116,6 @@ describe('Essentials stage controls', () => {
     act(() => useOnboardingStore.setState({ interfaceMode }));
     expect(tab('Trade study')).toBeTruthy();
     expect(tab('Monte Carlo')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Show studies' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Show studies/ })).toBeNull();
   });
 });

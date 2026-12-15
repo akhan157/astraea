@@ -417,7 +417,7 @@ export function VerifyStage() {
             </div>
           )}
           {/* Validation is a different question from verification, so it looks different: model vs reality, not design vs requirement. */}
-          <section className="ws-card px-4 py-3">
+          <section className="ws-card px-4 py-3" data-tour-target="verify-validation">
             <button type="button" data-validation-toggle aria-expanded={validationOpen} aria-controls={validationId} onClick={() => setValidationOpen(!validationOpen)} className="flex w-full items-center gap-2 text-left">
               <ChevronRight size={12} aria-hidden="true" className={`shrink-0 transition-transform${validationOpen ? ' rotate-90' : ''}`} style={{ color: C.dim }} />
               <FlaskConical size={14} color={C.s3} /><span className="text-[13px] font-medium">Validation</span>

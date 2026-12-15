@@ -56,6 +56,23 @@ export const ONBOARDING_STATE_KEY = 'astraea.onboarding.v1';
 
 export type TourStatus = 'not_started' | 'in_progress' | 'completed' | 'dismissed';
 export type InterfaceMode = 'essentials' | 'advanced' | 'research';
+export type FeatureChapterId = 'modes' | 'motor' | 'revisions' | 'studies' | 'evidence';
+
+interface FeatureExplorerState {
+  chapter: FeatureChapterId | null;
+}
+
+export const useFeatureExplorer = create<FeatureExplorerState>(() => ({
+  chapter: null,
+}));
+
+export function openFeatureExplorer(chapter: FeatureChapterId = 'modes'): void {
+  useFeatureExplorer.setState({ chapter });
+}
+
+export function closeFeatureExplorer(): void {
+  useFeatureExplorer.setState({ chapter: null });
+}
 
 export interface PersistedOnboardingData {
   version: 1;
@@ -324,4 +341,5 @@ export function resetOnboardingState(clearStorage = false): void {
     interfaceMode: fresh.data.interfaceMode,
     storagePersistent: fresh.persistent,
   });
+  useFeatureExplorer.setState({ chapter: null });
 }

@@ -236,7 +236,7 @@ export function MotorStage({ embedded = false }: { embedded?: boolean } = {}) {
               <div className="text-[12.5px]" style={{ color: C.muted }}>No motor in the catalog matches this project's motor reference.</div>
             ) : (
               <>
-                <div className="flex flex-wrap items-baseline gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="font-geist-mono text-[16px]">{shown.designation}</span>
                   <span className="text-[12px]" style={{ color: C.muted }}>{shown.manufacturer}</span>
                   {shown.massTable && shown.massTable.length > 0 && (
@@ -249,7 +249,12 @@ export function MotorStage({ embedded = false }: { embedded?: boolean } = {}) {
                       Moving CG · {shown.massTable.length} pts
                     </span>
                   )}
-                  {motorLevel !== null && <span className="ml-auto inline-flex items-center gap-1.5 text-[11px]" style={{ color: C.muted }} title={motorLevel.reason}><ConfidenceGlyph c={motorLevel.confidence} />{motorLevel.confidence === 'measured' ? 'Certified curve' : 'Working curve'}</span>}
+                  <span className="ml-auto flex items-center gap-2">
+                    {motorLevel !== null && <span className="hidden items-center gap-1.5 text-[11px] sm:inline-flex" style={{ color: C.muted }} title={motorLevel.reason}><ConfidenceGlyph c={motorLevel.confidence} />{motorLevel.confidence === 'measured' ? 'Certified curve' : 'Working curve'}</span>}
+                    {shown.id === activeMotorId
+                      ? <span className="rounded px-2 py-0.5 text-[11.5px] font-medium" style={{ color: C.ok, background: `color-mix(in srgb, ${C.ok} 12%, transparent)`, border: `1px solid color-mix(in srgb, ${C.ok} 32%, transparent)` }}>In use{isStaged ? ` (${stagePillLabel(activeStageIdx)})` : ''}</span>
+                      : <Button primary small disabled={!shownFit.fits} title={shownFit.fits ? `Use ${shown.designation}${isStaged ? ` for ${stagePillLabel(activeStageIdx)}` : ''}` : shownFit.title} onClick={() => assignToActiveStage(shown)}>Use {shown.designation}{isStaged && !editingBooster ? ` (${stagePillLabel(activeStageIdx)})` : ''}</Button>}
+                  </span>
                 </div>
                 <div className="-mx-1 mt-2">
                   <TimeStack t={shown.thrustCurve.map((p) => p.time)} panes={[{ id: 'thrust', label: 'Thrust', kind: 'force', values: shown.thrustCurve.map((p) => p.thrust), color: C.s2 }]} cursor={null} onCursor={() => undefined} paneHeight={150} />
@@ -264,11 +269,6 @@ export function MotorStage({ embedded = false }: { embedded?: boolean } = {}) {
                 </div>
                 <div className="mt-2 text-[11.5px]" style={{ color: shownFit.fits ? C.muted : C.bad }} title={shownFit.title} data-motor-fit-detail>
                   Mount{isStaged ? ` (${stagePillLabel(activeStageIdx)})` : ''}: <strong className="font-medium">{shownFit.label}{shownFit.detail ? ` · ${shownFit.detail}` : ''}</strong> — {shownFit.title}
-                </div>
-                <div className="mt-3">
-                  {shown.id === activeMotorId
-                    ? <span className="text-[12px]" style={{ color: C.muted }}>In use{isStaged ? ` for ${stagePillLabel(activeStageIdx)}` : ''}.</span>
-                    : <Button primary small disabled={!shownFit.fits} title={shownFit.fits ? `Use ${shown.designation}${isStaged ? ` for ${stagePillLabel(activeStageIdx)}` : ''}` : shownFit.title} onClick={() => assignToActiveStage(shown)}>Use {shown.designation}{isStaged && !editingBooster ? ` (${stagePillLabel(activeStageIdx)})` : ''}</Button>}
                 </div>
               </>
             )}

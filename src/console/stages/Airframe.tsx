@@ -265,9 +265,11 @@ export function DesignStage() {
       )}
       <WithDock storageKey="design" initial={designDockDefault} onTabChange={(id) => setTab(id as DesignTab)}
         main={
-          view === '3d' ? vp
-            : view === '2d' ? <div className="h-full p-4" style={{ background: C.bg }}><Drawing2D vehicle={vehicle} aeroModel={s.design.aeroModel} selectedId={s.selectedId} onPick={(id) => s.set({ selectedId: id })} /></div>
-              : <div className="grid h-full grid-rows-2"><div className="min-h-0">{vp}</div><div className="min-h-0 p-3" style={{ borderTop: `1px solid ${C.line}`, background: C.bg }}><Drawing2D vehicle={vehicle} aeroModel={s.design.aeroModel} selectedId={s.selectedId} onPick={(id) => s.set({ selectedId: id })} /></div></div>
+          <div className="h-full" data-tour-target="design-viewport">
+            {view === '3d' ? vp
+              : view === '2d' ? <div className="h-full p-4" style={{ background: C.bg }}><Drawing2D vehicle={vehicle} aeroModel={s.design.aeroModel} selectedId={s.selectedId} onPick={(id) => s.set({ selectedId: id })} /></div>
+                : <div className="grid h-full grid-rows-2"><div className="min-h-0">{vp}</div><div className="min-h-0 p-3" style={{ borderTop: `1px solid ${C.line}`, background: C.bg }}><Drawing2D vehicle={vehicle} aeroModel={s.design.aeroModel} selectedId={s.selectedId} onPick={(id) => s.set({ selectedId: id })} /></div></div>}
+          </div>
         }
         tabBarRight={tab === 'mass' && updating ? <span className="mr-2 text-[11px]" style={{ color: C.muted }}>Updating…</span> : tab === 'motor' && motor ? <span className="mr-2 hidden font-geist-mono text-[11px] lg:inline" style={{ color: C.dim }}>In use: <span style={{ color: C.fg }}>{motor.designation}</span></span> : undefined}
         tabs={[

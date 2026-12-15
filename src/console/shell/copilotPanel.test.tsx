@@ -64,7 +64,8 @@ describe('CopilotPanel console integration', () => {
     const submit = screen.getByRole('button', { name: 'Ask copilot' });
     fireEvent.click(submit);
     expect(await screen.findByText(/Checks: .* passed/i)).toBeTruthy();
-    expect(screen.getAllByText(/Stability margin too/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/(Minimum|Maximum) stability margin/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Stability margin too/i)).toBeNull();
   });
 
   it('applies a computed vehicle fix as one undoable edit', async () => {
