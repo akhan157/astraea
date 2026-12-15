@@ -17,7 +17,7 @@ import { TimeStack } from '../kit/Charts';
 import { StageHeader } from './common';
 import { useChamberState } from './motor/ChamberNozzlePanel';
 import { ChamberNozzlePanel } from './motor/ChamberNozzlePanel';
-import { BatesPanel } from './motor/BatesPanel';
+import { BatesPanel, type RecipeThermoFeed } from './motor/BatesPanel';
 import { PropellantRecipePanel } from './motor/PropellantRecipePanel';
 import { ThrustCurvePanel } from './motor/ThrustCurvePanel';
 import { CurveEditorPanel } from './motor/CurveEditorPanel';
@@ -90,6 +90,7 @@ export function MotorStage({ embedded = false }: { embedded?: boolean } = {}) {
   const [pcMPa, setPcMPa] = useState(String(APCP_REFERENCE_PRESSURE_BAR / 10));
   const [peKPa, setPeKPa] = useState('101');
   const [paKPa, setPaKPa] = useState('101');
+  const [recipeThermo, setRecipeThermo] = useState<RecipeThermoFeed | null>(null);
 
   const stages = s.design.vehicle.staging?.stages;
   const isStaged = stages !== undefined && stages.length >= 2;
@@ -316,8 +317,16 @@ export function MotorStage({ embedded = false }: { embedded?: boolean } = {}) {
               ? <ClusterPanel key={shown.id} base={shown} />
               : <p className="p-3 text-[12px]" style={{ color: C.muted }}>Select a motor in the catalog to cluster copies of it.</p>)}
             {tool === 'chamber' && <ChamberNozzlePanel chamber={chamber} inputs={{ pcMPa, peKPa, paKPa, setPcMPa, setPeKPa, setPaKPa }} />}
-            {tool === 'grain' && <BatesPanel chamber={chamber} />}
-            {tool === 'recipe' && <PropellantRecipePanel offline={offline} />}
+            {tool === 'grain' && <BatesPanel chamber={chamber} recipeThermo={recipeThermo} />}
+            {tool === 'recipe' && (
+              <PropellantRecipePanel
+                offline={offline}
+                onSendToBates={(thermo) => {
+                  setRecipeThermo(thermo);
+                  setTool('grain');
+                }}
+              />
+            )}
           </div>
         </div>
       </div>
