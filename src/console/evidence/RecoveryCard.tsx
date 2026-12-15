@@ -12,6 +12,7 @@ import { Package } from 'lucide-react';
 import { useProjectStore } from '../../state/project';
 import { setConsoleState } from '../hooks';
 import { C } from '../kit/theme';
+import { ProvenancePill } from '../kit/ProvenancePill';
 import { Select } from '../kit/Controls';
 import {
   bayVolume,
@@ -25,7 +26,15 @@ import {
   DerivedProvenance,
   PackItem,
 } from '../../recovery/packing';
-import { PIN_2_56, PIN_4_40, targetPressure, bpMass } from '../../recovery/charges';
+import {
+  BP_4F_COMBUSTION_TEMP_K,
+  BP_4F_GAS_CONSTANT,
+  CHARGE_MASS_MARGIN,
+  PIN_2_56,
+  PIN_4_40,
+  targetPressure,
+  bpMass,
+} from '../../recovery/charges';
 import { Card, FIELD_STYLE, KvRow, Note, PlainNumberField, Well, fmt, toNumber, toneColor, type Tone } from './studioKit';
 
 const ADVISORY_META: Record<PackAdvisory, { label: string; tone: Tone; hint: string }> = {
@@ -329,7 +338,10 @@ export function RecoveryCard(): React.JSX.Element {
 
         {/* Separation charge */}
         <Well className="space-y-2.5 p-3">
-          <div className="text-[10.5px] font-medium tracking-[0.12em] uppercase" style={{ color: C.dim }}>Separation charge</div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10.5px] font-medium tracking-[0.12em] uppercase" style={{ color: C.dim }}>Separation charge</span>
+            <ProvenancePill tier="engineering-model" />
+          </div>
           {selectedBay === null && <Note>Bulkhead ⌀ = manual bay ⌀.</Note>}
           {selectedBay !== null && (
             <DimRow label="Bulkhead bore" text={bore.value === null ? '—' : `⌀${(bore.value * 1000).toFixed(1)} mm`} provenance={bore.provenance} />
@@ -368,7 +380,13 @@ export function RecoveryCard(): React.JSX.Element {
           <div className="space-y-1 pt-2" style={{ borderTop: `1px solid ${C.line}` }}>
             <KvRow label="Target pressure" value={fmt(targetPressurePa !== null ? targetPressurePa / 1000 : null, 1)} unit="kPa" />
             <KvRow label="BP mass" value={fmt(bpMassG, 2)} unit="g" />
-            <Note>2× shear safety · ideal-gas +{Math.round((1.20 - 1) * 100)}% charge margin · R 287 J/kg·K · 2000 K</Note>
+            <Note>
+              2× shear safety · 4F BP +{Math.round((CHARGE_MASS_MARGIN - 1) * 100)}% charge margin · R {BP_4F_GAS_CONSTANT} J/kg·K · {BP_4F_COMBUSTION_TEMP_K} K
+            </Note>
+            {selectedBay !== null && (
+              <Note>Derived bay volume uses the full body-tube length (bulkheads not modeled); enter actual pressurized bay length in Manual entry if shorter.</Note>
+            )}
+            <Note>Ground-test every ejection charge before flight; verify actual shear-pin break force and bay volume.</Note>
           </div>
         </Well>
       </div>

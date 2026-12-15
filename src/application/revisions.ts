@@ -10,6 +10,7 @@
 
 import { hashHex, stableStringify } from './caseResolver';
 import { describeDragCalibration } from './dragCalibration';
+import { boosterLandingAvailability, landingAvailability } from './flightLanding';
 import { isCandidateFlightModel, resolveFlightModel } from './flightModel';
 import {
   evaluateRuleset,
@@ -342,7 +343,10 @@ function computeMaxSectionEnergyJ(
     return mountComp?.id;
   };
   const motor = design.motors?.[normalizeMotorId(design.motorId)] ?? null;
-  const landing = run.summary.landingSpeed.value;
+  const landingAvail = landingAvailability(run);
+  const landing = landingAvail.available ? run.summary.landingSpeed.value : undefined;
+  const boosterAvail = boosterLandingAvailability(run.boosterTrajectory);
+  const boosterLanding = boosterAvail.available ? run.boosterTrajectory?.landingVelocity : undefined;
   const stages = project.vehicle.staging?.stages;
   const isStaged = stages !== undefined && stages.length > 1;
   let sections: { energyJ: number | null }[] = [];
@@ -353,7 +357,7 @@ function computeMaxSectionEnergyJ(
       const idSet = new Set(st.componentIds);
       const stageParts = parts.filter((p) => idSet.has(p.id));
       const stageMotorDry = isBottom ? (motor?.dryMass ?? 0) : (st.motor?.dryMass ?? 0);
-      const stageLanding = isTop ? landing : isBottom ? run.boosterTrajectory?.landingVelocity : undefined;
+      const stageLanding = isTop ? landing : isBottom ? boosterLanding : undefined;
       sections.push(...recoverySections(stageParts, joins, stageMotorDry, findMountIn(idSet), stageLanding));
     });
   } else {
@@ -362,7 +366,7 @@ function computeMaxSectionEnergyJ(
   const finiteEnergies = sections
     .map((x) => x.energyJ)
     .filter((v): v is number => v !== null && Number.isFinite(v));
-  if (finiteEnergies.length > 0 && (!isStaged ? finiteEnergies.length === sections.length : true)) {
+  if (finiteEnergies.length > 0 && finiteEnergies.length === sections.length) {
     return Math.max(...finiteEnergies);
   }
   return null;
@@ -409,13 +413,14 @@ function captureVerification(params: {
   const hasRun = run !== undefined;
   const outdated = freshness === 'stale';
   const summary = run?.summary;
+  const landingAvail = run ? landingAvailability(run) : null;
 
   const rawRuleChecks = evaluateRuleset(ruleset, {
     railExitMps: summary?.railExitSpeed.value,
     marginAtRailExitCal: liftoffStability?.margin.value,
-    driftM: summary?.drift.value,
-    descentTimeS: descentTimeS ?? undefined,
-    landingSpeedMps: summary?.landingSpeed.value,
+    driftM: landingAvail?.available ? summary?.drift.value : undefined,
+    descentTimeS: landingAvail?.available ? (descentTimeS ?? undefined) : undefined,
+    landingSpeedMps: landingAvail?.available ? summary?.landingSpeed.value : undefined,
     maxSectionEnergyJ: maxSectionEnergyJ ?? undefined,
     apogeeM: summary?.apogee.value,
   });
@@ -423,6 +428,7 @@ function captureVerification(params: {
   const qualifiedRules = qualifyRuleChecks(rawRuleChecks, {
     hasRun,
     validity: summary?.validity,
+    rulesetId: ruleset.id,
   });
 
   const rawGates: Gate[] = [
@@ -438,7 +444,8 @@ function captureVerification(params: {
     qualifiedRules,
   );
   const counts = countVerdict(entries);
-  const verdict = overallVerdict(counts, { hasRun, outdated });
+  const apogeeOutOfBand = qualifiedRules.some((c) => c.id === 'apogee' && c.status === 'info');
+  const verdict = overallVerdict(counts, { hasRun, outdated, apogeeOutOfBand });
 
   return {
     rulesetId: ruleset.id,
@@ -491,13 +498,14 @@ export function captureMetricsAndEvidence(
     ? finiteOrNull(liftoffStability.margin.value)
     : finiteOrNull(gateMargin);
 
-  const rawDescentTime = runSummary && Number.isFinite(runSummary.flightTime.value) && Number.isFinite(runSummary.apogeeTime.value)
+  const landingAvail = currentRun ? landingAvailability(currentRun) : null;
+  const rawDescentTime = landingAvail?.available && runSummary && Number.isFinite(runSummary.flightTime.value) && Number.isFinite(runSummary.apogeeTime.value)
     ? runSummary.flightTime.value - runSummary.apogeeTime.value
     : undefined;
   const descentTimeS = rawDescentTime !== undefined && Number.isFinite(rawDescentTime) && rawDescentTime >= 0
     ? rawDescentTime
     : null;
-  const driftM = runSummary ? finiteOrNull(runSummary.drift.value) : null;
+  const driftM = landingAvail?.available && runSummary ? finiteOrNull(runSummary.drift.value) : null;
   const maxSectionEnergyJ = computeMaxSectionEnergyJ(project, design, currentRun, stabilityBreakdown);
 
   const metrics: SnapshotMetrics = {
@@ -508,7 +516,7 @@ export function captureMetricsAndEvidence(
     apogeeM: runSummary ? finiteOrNull(runSummary.apogee.value) : null,
     maxMach: runSummary ? finiteOrNull(runSummary.maxMach.value) : null,
     railExitSpeedMps: runSummary ? finiteOrNull(runSummary.railExitSpeed.value) : null,
-    landingSpeedMps: runSummary && runSummary.landingNominal ? finiteOrNull(runSummary.landingSpeed.value) : null,
+    landingSpeedMps: landingAvail?.available && runSummary ? finiteOrNull(runSummary.landingSpeed.value) : null,
     landingNominal: runSummary ? runSummary.landingNominal : null,
     staticMarginCal,
     descentTimeS,

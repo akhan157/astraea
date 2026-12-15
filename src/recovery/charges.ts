@@ -16,19 +16,22 @@
  *     P_target = F_total / A                       [Pa]
  *
  * Charge mass model:
- *   Ideal-gas expansion of the combustion products into the bay volume,
- *   m = P*V / (R_specific * T), with the specific gas constant approximated
- *   by that of air, R_specific = 287 J/(kg*K). This is documented as an
- *   ideal-gas approximation (combustion products are hot, multi-species
- *   gases; 287 is a standard engineering stand-in). A +20% margin
+ *   Ideal-gas expansion of 4F black-powder combustion products into the bay
+ *   volume, m = P*V / (R_eff * T), using standard empirical rocketry constants
+ *   for 4F black powder: R_eff = 119.2 J/(kg*K) (22.16 ft*lbf/(lbm*degR)) and
+ *   T = 1837 K (3307 degR). Because black powder leaves ~55-57% solid residue
+ *   by mass, R_eff is much smaller than pure air (287 J/(kg*K)). A +20% margin
  *   (CHARGE_MASS_MARGIN) covers real losses: seal leakage, incomplete burn,
  *   and heat transfer to the bay walls before full expansion.
- *     m_kg    = P * V / (R_specific * T)
+ *     m_kg    = P * V / (R_eff * T)
  *     m_grams = m_kg * 1000 * CHARGE_MASS_MARGIN
  */
 
-/** Specific gas constant (J/(kg*K)) approximated for BP combustion products. */
-export const GAS_SPECIFIC_CONSTANT_AIR = 287.0;
+/** Effective specific gas constant (J/(kg*K)) for 4F black-powder products (~22.16 ft*lbf/(lbm*degR)). */
+export const BP_4F_GAS_CONSTANT = 119.2;
+
+/** Effective combustion temperature (K) for 4F black powder (~3307 degR). */
+export const BP_4F_COMBUSTION_TEMP_K = 1837;
 
 /** Mass margin over the ideal-gas estimate to cover real expansion losses. */
 export const CHARGE_MASS_MARGIN = 1.20;
@@ -92,18 +95,18 @@ export function targetPressure(
 }
 
 /**
- * Black-powder charge mass (grams) for a target bay pressure:
- * m = 1.2 * (P * V / (R_specific * T_combustion)) * 1000.
- * Default combustion temperature 2000 K (typical BP burn temperature).
+ * 4F black-powder charge mass (grams) for a target bay pressure:
+ * m = 1.2 * (P * V / (BP_4F_GAS_CONSTANT * T_combustion)) * 1000.
+ * Default combustion temperature 1837 K (BP_4F_COMBUSTION_TEMP_K).
  */
 export function bpMass(
   targetPressurePa: number,
   bayVolumeM3: number,
-  combustionTK: number = 2000,
+  combustionTK: number = BP_4F_COMBUSTION_TEMP_K,
 ): number {
   assertPositive(targetPressurePa, 'targetPressurePa');
   assertPositive(bayVolumeM3, 'bayVolumeM3');
   assertPositive(combustionTK, 'combustionTK');
-  const massKg = (targetPressurePa * bayVolumeM3) / (GAS_SPECIFIC_CONSTANT_AIR * combustionTK);
+  const massKg = (targetPressurePa * bayVolumeM3) / (BP_4F_GAS_CONSTANT * combustionTK);
   return massKg * 1000 * CHARGE_MASS_MARGIN;
 }

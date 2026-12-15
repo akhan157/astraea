@@ -96,4 +96,43 @@ describe('Aeroelasticity: NACA TN 4197 Fin Flutter Analysis', () => {
     expect(res.flutterVelocity).toBeGreaterThan(50);
     expect(res.safeVelocity150).toBeCloseTo(res.flutterVelocity / 1.5, 1);
   });
+
+  it('refuses unknown materials instead of silently falling back to plywood', () => {
+    const unknownTrap: TrapezoidFinSetComponent = {
+      id: 'fin-unk',
+      name: 'Mystery Fin',
+      type: 'trapezoidfinset',
+      finCount: 3,
+      rootChord: 0.15,
+      tipChord: 0.05,
+      span: 0.08,
+      sweepLength: 0.05,
+      thickness: 0.003,
+      crossSection: 'rounded',
+      axialOffset: 0.5,
+      materialId: 'unobtainium',
+    };
+    const res = computeTrapezoidFinFlutter(unknownTrap);
+    expect(Number.isNaN(res.shearModulus)).toBe(true);
+    expect(Number.isNaN(res.flutterVelocity)).toBe(true);
+    expect(res.disclaimer).toMatch(/Unknown fin material/i);
+
+    // Explicit custom shear modulus still evaluates cleanly on unknown materials.
+    const withCustom = computeTrapezoidFinFlutter(unknownTrap, 4.1e9);
+    expect(withCustom.shearModulus).toBe(4.1e9);
+    expect(Number.isFinite(withCustom.flutterVelocity)).toBe(true);
+
+    const unknownEll: EllipticalFinSetComponent = {
+      id: 'fin-unk-ell',
+      name: 'Mystery Elliptical',
+      type: 'ellipticalfinset',
+      finCount: 3,
+      rootChord: 0.15,
+      span: 0.08,
+      thickness: 0.003,
+      axialOffset: 0.5,
+      materialId: 'unobtainium',
+    };
+    expect(Number.isNaN(computeEllipticalFinFlutter(unknownEll).flutterVelocity)).toBe(true);
+  });
 });

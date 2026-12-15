@@ -244,11 +244,11 @@ describe('EvidenceStudio', () => {
 
     it('derives the coast from the log, fits it against the model, and shows every number it used', async () => {
       await importFile('cosmic-cargo-2986-coast.csv', coastCsv);
-      expect(screen.getByText(/assumes unpowered vertical coast/i)).toBeTruthy();
+      expect(screen.getByText(/vertical coast fit in calm air/i)).toBeTruthy();
       const methodDetails = screen.getByText('Fit method and limits').closest('details');
       expect(methodDetails).not.toBeNull();
       expect(methodDetails!.open).toBe(false);
-      expect(methodDetails!.textContent).toMatch(/Common assumed mass cancels only for fixed input trajectories/);
+      expect(methodDetails!.textContent).toMatch(/does not validate physical Cd/i);
       await fit();
       expect(readKvValue('Velocity peak → highest recorded altitude')).toMatch(/^2\.20 s → 7\.44 s$/);
       expect(readKvValue('Smoothing half-width')).toBe('±0.10 s');

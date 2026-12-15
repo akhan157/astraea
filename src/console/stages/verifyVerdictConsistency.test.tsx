@@ -9,6 +9,7 @@ import { act, cleanup, render, renderHook, screen } from '@testing-library/react
 import { Tooltip } from 'radix-ui';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { VerifyStage } from './Verify';
+import { RunSummaryStrip } from './RunSummary';
 import { buildReportInputs, useVerificationData } from './RulesetPanel';
 import { useVerificationVerdict } from './VerificationSummary';
 import { useFreshness } from '../hooks';
@@ -129,6 +130,54 @@ describe('Verify verdict consistency', () => {
     expect(rail?.getAttribute('data-check-status')).toBe('fail');
     const firstStatus = rows[0]?.querySelector('[data-check-status]')?.getAttribute('data-check-status');
     expect(firstStatus).toBe('fail');
+  });
+
+  it('drives RunSummaryStrip from the same qualified verdict as Verify so a failing competition rule never reads All checks passed', () => {
+    act(() => consoleActions.setWorkspace({ ruleset: 'irec-10k' }, 'IREC 10k'));
+    // 27.5 m/s clears the generic rail_exit screen (15 m/s) but fails IREC (30.5 m/s).
+    act(() => { commitRun({ railExitVelocity: 27.5 }); });
+    const payload = useAnalysisStore.getState().completed.flight!.payload as FlightPayload;
+    if (!('run' in payload)) throw new Error('expected legacy FlightRun payload');
+    render(<Tooltip.Provider><RunSummaryStrip run={payload.run} stale={false} /></Tooltip.Provider>);
+    expect(screen.queryByText(/All \d+ checks passed/i)).toBeNull();
+    expect(document.querySelector('[data-first-finding="rail_exit"]')).not.toBeNull();
+    expect(document.querySelector('[data-gate-status="fail"]')).not.toBeNull();
+  });
+
+  it('fails closed on staged section kinetic energy when booster did not terminate', () => {
+    act(() => {
+      consoleActions.addBoosterStage();
+      consoleActions.setWorkspace({ ruleset: 'nasa-sl' }, 'NASA SL');
+    });
+    act(() => {
+      commitRun({
+        landingVelocity: 5.0,
+        boosterTrajectory: {
+          separationTime: 2.0,
+          separationAltitude: 150,
+          apogeeAltitude: 220,
+          apogeeTime: 4.5,
+          landingPosition: { x: 40, y: 10, z: 120 },
+          landingDistance: 41.2,
+          landingVelocity: 4.5,
+          impactTime: 3602,
+          descentTime: 3600,
+          boosterMass: 0.4,
+          hasRecovery: true,
+          terminated: false,
+          points: [
+            { time: 2.0, x: 5, y: 2, altitude: 150, speed: 90 },
+            { time: 3602, x: 40, y: 10, altitude: 120, speed: 4.5 },
+          ],
+        },
+      });
+    });
+    const inputs = report();
+    const energyCheck = inputs.checks.find((c) => c.id === 'sectionEnergyMaxJ');
+    expect(energyCheck?.status).toBe('unknown');
+    expect(energyCheck?.value).toBeNull();
+    const md = verificationReportMarkdown(inputs);
+    expect(md).toMatch(/Jettisoned booster landing: unavailable/);
   });
 });
 

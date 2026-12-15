@@ -7,6 +7,7 @@ superseded. For what Astraea can do and how accurate it is, start with the
 [README](../../README.md) and [accuracy](../accuracy.md) pages.
 
 - [Project status](project-status.md) · [Release readiness](preview-readiness.md)
+- [2.0 validation realignment & execution handoff](2.0-validation-realignment-plan.md) · [Step 0 validation feasibility map](validation-feasibility-map.md)
 - [Desktop acceptance checklist](desktop-acceptance-checklist.md) · [Hosting and releases](hosting.md)
 - [Physical contract](astraea-normative-physical-contract.md) · [Aero provenance](aero-provenance.md)
 - [File adapter matrix](adapter-matrix.md)

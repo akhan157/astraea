@@ -1,7 +1,7 @@
 /**
  * One coefficient-versus-Mach chart for the Aero workbench (RASAero-style):
  * a Mach axis fitted to the series, with optional fixed bounds, the
- * empirical-validation boundary at M 3.11 drawn as a hatched band, an
+ * empirical-validation boundary at DEV_EMPIRICAL_MACH_MAX drawn as a hatched band, an
  * optional flown-Mach band, and a synchronized hover crosshair whose Mach is
  * shared across every chart in the workbench (`hoverMach` / `onHoverMach`).
  *
@@ -10,6 +10,7 @@
  */
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { C } from './theme';
+import { DEV_EMPIRICAL_MACH_MAX } from '../evidenceClaims';
 
 export interface MachSeries {
   id: string;
@@ -25,7 +26,7 @@ export interface MachSeries {
 export interface MachRefLine { y: number; label: string; color?: string }
 
 const PAD = { l: 44, r: 12, t: 10, b: 22 };
-const EMPIRICAL_MACH = 3.11;
+const EMPIRICAL_MACH = DEV_EMPIRICAL_MACH_MAX;
 const mono = "'Geist Mono', ui-monospace, Menlo, monospace";
 
 function niceTicks(min: number, max: number, count = 4): number[] {
@@ -130,7 +131,7 @@ export function MachChart({
           {xMax > EMPIRICAL_MACH && <g>
             <rect x={X(EMPIRICAL_MACH)} y={PAD.t} width={X(xMax) - X(EMPIRICAL_MACH)} height={ih} fill={`url(#${clip}-hatch)`} opacity={0.55} />
             <line x1={X(EMPIRICAL_MACH)} x2={X(EMPIRICAL_MACH)} y1={PAD.t} y2={PAD.t + ih} stroke={C.warn} strokeOpacity={0.55} strokeDasharray="3 3" />
-            <text x={Math.min(X(EMPIRICAL_MACH) + 4, w - 48)} y={PAD.t + 10} style={{ fontSize: 9, fontFamily: mono, fill: C.warn }}>M 3.11</text>
+            <text x={Math.min(X(EMPIRICAL_MACH) + 4, w - 48)} y={PAD.t + 10} style={{ fontSize: 9, fontFamily: mono, fill: C.warn }}>M {EMPIRICAL_MACH.toFixed(2)}</text>
           </g>}
           {(() => {
             const step = geom.ticks.length >= 2 ? Math.abs(geom.ticks[1] - geom.ticks[0]) : 1;

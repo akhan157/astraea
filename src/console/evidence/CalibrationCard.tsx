@@ -33,6 +33,7 @@ import { consoleActions, contentKeyOf, designOf, engineIsAvailable, motorOfId, u
 import { C } from '../kit/theme';
 import { Button } from '../kit/Fields';
 import { Disclosure } from '../kit/Disclosure';
+import { ProvenancePill } from '../kit/ProvenancePill';
 import type { ImportedLog } from './AltimetryCard';
 import { DragCalibrationChip, useCurrentEngineIdentity } from './CalibrationChip';
 import { compareEngineIdentity, describeEngineIdentity, type EngineIdentity } from '../../engine/identity';
@@ -40,15 +41,7 @@ import { Card, KvRow, Note, Notice, PlainNumberField, Well, fmt, toNumber } from
 import { effectiveFlightDragSource, withResolvedDragChoice } from '../../application/caseResolver';
 
 const FIT_ASSUMPTIONS =
-  'Assumes unpowered vertical coast, calm air, constant mass, ISA density, and no recovery deployment.';
-
-const FIT_METHOD =
-  'The velocity peak before the highest recorded altitude defines a heuristic window. These are proxies, not guaranteed motor burnout or apogee; a truncated log can put either at a boundary. Velocity and deceleration come from a local least-squares ' +
-  `fit over a sliding window: a straight line through the logged velocity (±${WINDOW_HALF_WIDTH_VELOCITY_S} s), or, when the log has no velocity ` +
-  `column, a parabola through altitude (±${WINDOW_HALF_WIDTH_ALTITUDE_S} s). Drag deceleration = −dv/dt − g, density is ISA at site elevation + altitude, ` +
-  `mass is the committed design dry mass + motor casing, and area comes from the reference diameter. Points under ${MIN_VELOCITY_MS} m/s are excluded; ` +
-  'noisy points with a non-positive deceleration are kept as signed values, because dropping them biases Cd high. The model’s own coast Cd comes from ' +
-  'the same procedure on the model’s flight of this design with no calibration. Sparse samples widen the smoothing window; different sampling and support can bias the ratio.';
+  'Vertical coast fit in calm air (ISA density, constant mass, no chutes).';
 
 /** A completed fit, with the exact inputs it was made from. */
 interface FitState {
@@ -96,9 +89,13 @@ function AppliedCalibration(): JSX.Element | null {
   const dispatchable = active && !engineBlocked;
   const file = calibration.source.fileName ?? 'pasted log';
   const sha = calibration.source.sha256Hex === UNAVAILABLE_HASH ? 'checksum unavailable' : calibration.source.sha256Hex;
+  const isStaged = Boolean(design.vehicle.staging && design.vehicle.staging.stages.length > 1);
   return (
     <Well className="space-y-1.5" >
       <div data-drag-calibration-applied={calibration.scale.toFixed(3)} data-calibration-applicability={state} className="space-y-1.5">
+        {isStaged && (
+          <Note tone="warn" role="status">Multi-stage rocket: coast-phase drag calibration is single-stage only and should be removed or refit on a single-stage configuration.</Note>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <Subhead>{dispatchable ? 'Applied to this project'
             : active ? 'Input-compatible · engine verification required' : 'Retained on this project (inactive)'}</Subhead>
@@ -235,28 +232,37 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
   const alreadyApplied = shown !== null && applied !== undefined && eligibility?.status === 'conditional' && eligibility.evidence !== null
     && contentKeyOf(applied) === contentKeyOf(buildDragCalibration(shown.fit, shown.provenance, applied.appliedAt, shown.flightModel, eligibility.evidence, shown.modelKey, shown.normalizedLogKey, shown.engineIdentity));
 
+  const isStaged = Boolean(project.vehicle.staging && project.vehicle.staging.stages.length > 1);
   const builtUpBlocked = !isCandidateFlightModel(resolveFlightModel(project.flightModel))
+    && !isStaged
     && effectiveFlightDragSource(withResolvedDragChoice(project.vehicle, activeApplied)) !== undefined;
   const explicitlyLegacy = project.vehicle.flightDragSource === 'legacy';
 
   const blocked = isCandidateFlightModel(resolveFlightModel(project.flightModel))
     ? CANDIDATE_REFUSAL.calibration
-    : builtUpBlocked
-    ? 'Coast-phase calibration fits the legacy drag model only. Switch to legacy drag below to fit a log (undoable).'
-    : !engineIsAvailable()
-    ? 'The engine cannot run in this browser.'
-    : log === null
-      ? 'Import a flight log above to derive coast points from it.'
-      : draftPending
-        ? 'Apply or discard staged airframe edits first: the fit uses the committed design.'
-        : modelKey === null
-          ? 'The design fails preflight; repair the motor, mount or launch setup first.'
-          : null;
+    : isStaged
+      ? 'Coast-phase drag calibration supports single-stage rockets only; multi-stage vehicles cannot be fitted here.'
+      : builtUpBlocked
+        ? 'Coast-phase calibration fits the legacy drag model only. Switch to legacy drag below to fit a log (undoable).'
+        : !engineIsAvailable()
+          ? 'The engine cannot run in this browser.'
+          : log === null
+            ? 'Import a flight log above to derive coast points from it.'
+            : draftPending
+              ? 'Apply or discard staged airframe edits first: the fit uses the committed design.'
+              : modelKey === null
+                ? 'The design fails preflight; repair the motor, mount or launch setup first.'
+                : null;
 
   const handleFit = async () => {
     if (log === null || currentKey === null || modelKey === null || blocked !== null) return;
-    if (isCandidateFlightModel(resolveFlightModel(useProjectStore.getState().project.flightModel))) {
+    const latestProject = useProjectStore.getState().project;
+    if (isCandidateFlightModel(resolveFlightModel(latestProject.flightModel))) {
       setError(CANDIDATE_REFUSAL.calibration);
+      return;
+    }
+    if (latestProject.vehicle.staging && latestProject.vehicle.staging.stages.length > 1) {
+      setError('Coast-phase drag calibration supports single-stage rockets only; multi-stage vehicles cannot be fitted here.');
       return;
     }
     const mine = ++seq.current;
@@ -347,19 +353,17 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
 
   return (
     <div className="space-y-3">
-      <Subhead>Effective vertical-coast drag fit</Subhead>
+      <div className="flex items-center justify-between gap-2">
+        <Subhead>Effective vertical-coast drag fit</Subhead>
+        <ProvenancePill tier="engineering-model" />
+      </div>
       <Note>{FIT_ASSUMPTIONS}</Note>
       <Disclosure summary="Fit method and limits" summaryClassName="text-[12px] font-medium" summaryStyle={{ color: C.muted }}>
-        <div className="space-y-2 pt-2">
-          <Note>Source-attributed review is required before applying; a preview alone establishes no physical eligibility. Event refit never clips raw data, changes smoothing, or targets apogee.</Note>
-          <Note>{FIT_METHOD}</Note>
-          <Note>
-            This effective vertical-coast fit does not match launch-to-apogee behavior or validate physical Cd. Mass, geometry and sensor errors remain confounded.
-            Common assumed mass cancels only for fixed input trajectories; modeled mass still changes the trajectory.
-            Approximately vertical air-relative motion requires negligible wind and lateral aerodynamic effects. Applicability outside the fitted speed, Mach and attitude range is unestablished.
-            The scale stays within {DRAG_SCALE_MIN}–{DRAG_SCALE_MAX}.
-          </Note>
-        </div>
+        <ul className="list-disc space-y-1.5 pt-2 pl-4 text-[11px] leading-relaxed" style={{ color: C.dim }}>
+          <li>Uses local least-squares deceleration during unpowered coast (points &ge; {MIN_VELOCITY_MS} m/s; &plusmn;{WINDOW_HALF_WIDTH_VELOCITY_S} s velocity or &plusmn;{WINDOW_HALF_WIDTH_ALTITUDE_S} s altitude window) matched against the uncalibrated model run.</li>
+          <li>One-flight adjustment only (scale {DRAG_SCALE_MIN}–{DRAG_SCALE_MAX}) — absorbs mass, geometry, wind, and sensor errors and does not validate physical Cd.</li>
+          <li>Review burnout/apogee events before applying; applicability outside the fitted regime is unestablished.</li>
+        </ul>
       </Disclosure>
       <div className="flex flex-wrap items-center gap-2">
         <Button primary disabled={blocked !== null || busy} onClick={() => void handleFit()} title={blocked ?? undefined}>
@@ -390,7 +394,7 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
       </div>
 
       {stale && (
-        <Note tone="warn" role="status">▲ The log, design, motor or site changed since the last fit — result is stale, fit again.</Note>
+        <Note tone="warn" role="status">▲ The log, design, motor, site or wind changed since the last fit — result is stale, fit again.</Note>
       )}
       {error !== null && <Notice tone="bad" role="alert">{error}</Notice>}
 

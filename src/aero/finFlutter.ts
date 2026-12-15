@@ -67,9 +67,8 @@ export function computeTrapezoidFinFlutter(
   const s = Math.max(0.005, comp.span);
   const t = Math.max(0.0005, comp.thickness);
 
-  const G = customShearModulus && customShearModulus > 0
-    ? customShearModulus
-    : MATERIAL_SHEAR_MODULI[comp.materialId] || MATERIAL_SHEAR_MODULI.plywood;
+  const hasCustom = typeof customShearModulus === 'number' && Number.isFinite(customShearModulus) && customShearModulus > 0;
+  const G = hasCustom ? customShearModulus : MATERIAL_SHEAR_MODULI[comp.materialId];
 
   // Aspect Ratio: AR = s^2 / A_fin = 2*s / (cr + ct)
   const chordSum = cr + ct;
@@ -80,6 +79,21 @@ export function computeTrapezoidFinFlutter(
 
   // Thickness to chord ratio: t / cr
   const tOverC = t / cr;
+
+  if (G === undefined || !Number.isFinite(G) || G <= 0) {
+    return {
+      flutterVelocity: NaN,
+      flutterMach: NaN,
+      aspectRatio: AR,
+      taperRatio: lambda,
+      shearModulus: NaN,
+      thicknessToChord: tOverC,
+      isFlutterRiskSubsonic: false,
+      safeVelocity125: NaN,
+      safeVelocity150: NaN,
+      disclaimer: `Unknown fin material '${comp.materialId}' has no shear modulus in the catalog; enter a tested shear modulus G to evaluate NACA TN-4197 fin flutter.`,
+    };
+  }
 
   // Dimensionally consistent NACA TN 4197 Equation 18
   // Numerator has units of Pa (G), Denominator has units of Pa (ambientPressure) -> Dimensionless inside sqrt
@@ -121,15 +135,29 @@ export function computeEllipticalFinFlutter(
   const s = Math.max(0.005, comp.span);
   const t = Math.max(0.0005, comp.thickness);
 
-  const G = customShearModulus && customShearModulus > 0
-    ? customShearModulus
-    : MATERIAL_SHEAR_MODULI[comp.materialId] || MATERIAL_SHEAR_MODULI.plywood;
+  const hasCustom = typeof customShearModulus === 'number' && Number.isFinite(customShearModulus) && customShearModulus > 0;
+  const G = hasCustom ? customShearModulus : MATERIAL_SHEAR_MODULI[comp.materialId];
 
   // Quarter-ellipse aspect ratio: AR = s^2 / ((pi/4) * cr * s) = (4 / pi) * (s / cr)
   const AR = (4.0 / Math.PI) * (s / cr);
   // Elliptical effective taper ratio ~ 0.05
   const lambda = 0.05;
   const tOverC = t / cr;
+
+  if (G === undefined || !Number.isFinite(G) || G <= 0) {
+    return {
+      flutterVelocity: NaN,
+      flutterMach: NaN,
+      aspectRatio: AR,
+      taperRatio: lambda,
+      shearModulus: NaN,
+      thicknessToChord: tOverC,
+      isFlutterRiskSubsonic: false,
+      safeVelocity125: NaN,
+      safeVelocity150: NaN,
+      disclaimer: `Unknown fin material '${comp.materialId}' has no shear modulus in the catalog; enter a tested shear modulus G to evaluate NACA TN-4197 fin flutter.`,
+    };
+  }
 
   const numerator = 2.0 * G * Math.pow(tOverC, 3) * (AR + 2.0);
   const denominator = 1.337 * Math.pow(AR, 3) * Math.max(100, ambientPressure) * (lambda + 1.0);

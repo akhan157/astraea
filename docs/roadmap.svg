@@ -65,29 +65,30 @@
     <rect width="466" height="226" rx="12" fill="#111317" stroke="#30343a"/>
     <text x="22" y="38" class="heading">Accuracy &amp; validation</text>
     <path d="M22 55H444" stroke="#30343a"/>
-    <text x="22" y="85" class="label blue">NEXT</text><text x="119" y="85" class="item">Blind tests on new vehicles</text>
-    <text x="22" y="115" class="label blue">NEXT</text><text x="119" y="115" class="item">Time to apogee and descent rates</text>
-    <text x="22" y="145" class="label gold">PLANNED</text><text x="119" y="145" class="item">GPS landing dispersion checks</text>
+    <text x="22" y="85" class="label blue">NEXT</text><text x="119" y="85" class="item">Formula hygiene and safety bounds</text>
+    <text x="22" y="115" class="label blue">NEXT</text><text x="119" y="115" class="item">Release-binary flight benchmarks</text>
+    <text x="22" y="145" class="label blue">NEXT</text><text x="119" y="145" class="item">Time to apogee and descent rates</text>
     <text x="22" y="175" class="label gold">PLANNED</text><text x="119" y="175" class="item">Low-power and steep-boattail tests</text>
-    <text x="22" y="205" class="label gold">PLANNED</text><text x="119" y="205" class="item">Independent verification</text>
+    <text x="22" y="205" class="label gold">PLANNED</text><text x="119" y="205" class="item">GPS drift and independent checks</text>
   </g>
   <g transform="translate(34 501)">
     <rect width="466" height="226" rx="12" fill="#111317" stroke="#30343a"/>
     <text x="22" y="38" class="heading">Advanced flight simulation</text>
     <path d="M22 55H444" stroke="#30343a"/>
-    <text x="22" y="85" class="label gold">PLANNED</text><text x="119" y="85" class="item">Recovery and canopy dynamics</text>
-    <text x="22" y="115" class="label purple">RESEARCH</text><text x="119" y="115" class="item">Three or more stages</text>
-    <text x="22" y="145" class="label purple">RESEARCH</text><text x="119" y="145" class="item">High-altitude atmosphere</text>
-    <text x="22" y="175" class="label purple">RESEARCH</text><text x="119" y="175" class="item">Transonic and high-speed drag</text>
-    <text x="22" y="205" class="label purple">RESEARCH</text><text x="119" y="205" class="item">Hybrid and liquid propulsion</text>
+    <text x="22" y="85" class="label gold">PLANNED</text><text x="119" y="85" class="item">Component inertia and roll damping</text>
+    <text x="22" y="115" class="label gold">PLANNED</text><text x="119" y="115" class="item">CFD transonic and supersonic aero</text>
+    <text x="22" y="145" class="label gold">PLANNED</text><text x="119" y="145" class="item">Recovery and canopy dynamics</text>
+    <text x="22" y="175" class="label purple">RESEARCH</text><text x="119" y="175" class="item">Three or more stages</text>
+    <text x="22" y="205" class="label purple">RESEARCH</text><text x="119" y="205" class="item">High-altitude and hybrid motors</text>
   </g>
   <g transform="translate(520 501)">
     <rect width="466" height="226" rx="12" fill="#111317" stroke="#30343a"/>
     <text x="22" y="38" class="heading">Calibration &amp; intelligence</text>
     <path d="M22 55H444" stroke="#30343a"/>
     <text x="22" y="85" class="label green">MERGED</text><text x="119" y="85" class="item">Prediction vs. flight summaries</text>
-    <text x="22" y="115" class="label gold">PLANNED</text><text x="119" y="115" class="item">Automated design feedback</text>
-    <text x="22" y="145" class="label gold">PLANNED</text><text x="119" y="145" class="item">Prediction interval refinement</text>
-    <text x="22" y="175" class="label purple">RESEARCH</text><text x="119" y="175" class="item">Multi-flight calibration</text>
+    <text x="22" y="115" class="label blue">NEXT</text><text x="119" y="115" class="item">Regime warnings and evidence tags</text>
+    <text x="22" y="145" class="label gold">PLANNED</text><text x="119" y="145" class="item">Automated design feedback</text>
+    <text x="22" y="175" class="label gold">PLANNED</text><text x="119" y="175" class="item">Prediction interval refinement</text>
+    <text x="22" y="205" class="label purple">RESEARCH</text><text x="119" y="205" class="item">Multi-flight calibration</text>
   </g>
 </svg>

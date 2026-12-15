@@ -48,6 +48,10 @@ describe('RecoveryCard', () => {
     expect(screen.getByText(/under-packed/)).toBeTruthy();
     const bp = Number.parseFloat(readKvValue('BP mass'));
     expect(bp).toBeGreaterThan(0);
+    // 4F BP empirical constants, full body-tube assumption disclosure, and ground-test warning.
+    expect(screen.getByText(/R 119\.2 J\/kg·K · 1837 K/)).toBeTruthy();
+    expect(screen.getByText(/full body-tube length/i)).toBeTruthy();
+    expect(screen.getByText(/Ground-test every ejection charge before flight/i)).toBeTruthy();
     // Chute has no packed length: the fit is unknown, never "FITS" on an
     // empty stack, and the missing input is named with a way to enter it.
     expect(readKvValue('Clearance')).toBe('UNKNOWN · 1 packed length missing');

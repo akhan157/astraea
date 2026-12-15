@@ -55,7 +55,7 @@ export async function v014Journeys(browser, origin) {
     if (await applyBtn.isVisible()) await applyBtn.click();
     console.log('v0.14 journey passed: PowerLaw (n=0.65), SecantOgive (k=1.8), and LvHaack nose shapes');
 
-    // 1b. Mach 6.0 Aero sweep chart + honest M <= 3.11 validation scope note + CSV export
+    // 1b. Mach 6.0 Aero sweep chart + honest M <= 1.79 blind / M <= 2.50 dev validation scope note + CSV export
     await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Aero', exact: true }).click();
     await page.getByRole('tab', { name: /Aerodynamic inputs/i }).click();
     const aeroExportBtn = page.getByRole('button', { name: /Export aero CSV/i });
@@ -63,7 +63,7 @@ export async function v014Journeys(browser, origin) {
     await page.waitForFunction(() => !document.querySelector('[data-aero-preview="updating"]'), { timeout: 30_000 });
 
     const scopeNote = await page.locator('[data-aero-default-model="true"]').textContent();
-    assert.ok(scopeNote?.includes('Mach 6.0') && scopeNote?.includes('Mach 3.11'), `Aero default note must state Mach 6.0 ceiling and Mach 3.11 empirical scope (got: ${scopeNote})`);
+    assert.ok(scopeNote?.includes('Mach 6.0') && scopeNote?.includes('M 1.79') && scopeNote?.includes('M 2.50'), `Aero default note must state Mach 6.0 ceiling and M 1.79 blind / M 2.50 dev scope (got: ${scopeNote})`);
     const sweepCaption = await page.locator('[data-aero-sweep-charts]').textContent();
     assert.ok(sweepCaption?.includes('61 points') && sweepCaption?.includes('6.0'), `Aero sweep chart must show 61 points to Mach 6.0 (got: ${sweepCaption})`);
 
@@ -76,7 +76,7 @@ export async function v014Journeys(browser, origin) {
     const aeroLines = (await readFile(aeroCsvPath, 'utf8')).trim().split(/\r?\n/);
     assert.equal(aeroLines.length, 62, `Aero CSV must export 61 Mach rows + header (got ${aeroLines.length})`);
     assert.ok(aeroLines[61].startsWith('6.000,'), `Last Aero CSV row must be Mach 6.000 (got ${aeroLines[61]})`);
-    console.log('v0.14 journey passed: Mach 6.0 Aero sweep chart, M <= 3.11 scope note, and 61-row CSV export');
+    console.log('v0.14 journey passed: Mach 6.0 Aero sweep chart, M <= 1.79 blind / M <= 2.50 dev scope note, and 61-row CSV export');
 
     // 2. Native 2-stage creation + Forward canards + tilt-lockout control
     await page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Design', exact: true }).click();

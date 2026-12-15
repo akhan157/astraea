@@ -11,12 +11,13 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSessionStore } from '../../state/session';
 import { C } from '../kit/theme';
 import { show } from '../kit/units';
+import { BLIND_VALIDATED_MACH_MAX, DEV_EMPIRICAL_MACH_MAX } from '../evidenceClaims';
 import type { AeroSweepPoint } from './aeroSweep';
 
 const PAD = { l: 48, r: 14, t: 28, b: 24 };
 const CHART_H = 160;
 const DEFAULT_W = 460;
-const EMPIRICAL_SCOPE_MACH = 3.11;
+const EMPIRICAL_SCOPE_MACH = DEV_EMPIRICAL_MACH_MAX;
 const axisText = { fontSize: 10, fontFamily: "'Geist Mono', ui-monospace, Menlo, monospace", fill: C.dim } as const;
 
 function niceTicks(min: number, max: number, count = 4): number[] {
@@ -192,7 +193,7 @@ export function AeroSweepCharts({
                 <rect x={empiricalX} y={PAD.t} width={extrapWidth} height={innerH} fill={C.changed} fillOpacity={0.07} />
                 <line x1={empiricalX} x2={empiricalX} y1={PAD.t} y2={CHART_H - PAD.b} stroke={C.changed} strokeOpacity={0.75} strokeDasharray="3 3" />
                 <text x={empiricalX + 3} y={PAD.t - 5} style={{ ...axisText, fill: C.changed }}>
-                  {extrapWidth >= 132 ? 'M 3.11 · extrapolated' : 'M 3.11'}
+                  {extrapWidth >= 132 ? `M ${EMPIRICAL_SCOPE_MACH.toFixed(2)} · extrapolated` : `M ${EMPIRICAL_SCOPE_MACH.toFixed(2)}`}
                 </text>
               </g>
             )}
@@ -244,7 +245,7 @@ export function AeroSweepCharts({
                   <rect x={empiricalX} y={PAD.t} width={extrapWidth} height={innerH} fill={C.changed} fillOpacity={0.07} />
                   <line x1={empiricalX} x2={empiricalX} y1={PAD.t} y2={CHART_H - PAD.b} stroke={C.changed} strokeOpacity={0.75} strokeDasharray="3 3" />
                   <text x={empiricalX + 3} y={PAD.t - 5} style={{ ...axisText, fill: C.changed }}>
-                    {extrapWidth >= 132 ? 'M 3.11 · extrapolated' : 'M 3.11'}
+                    {extrapWidth >= 132 ? `M ${EMPIRICAL_SCOPE_MACH.toFixed(2)} · extrapolated` : `M ${EMPIRICAL_SCOPE_MACH.toFixed(2)}`}
                   </text>
                 </g>
               )}
@@ -284,7 +285,7 @@ export function AeroSweepCharts({
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]" style={{ color: C.dim }} data-atmosphere-note="true">
         <span>US76 atmosphere (0–86 km)</span>
-        {hasEmpiricalBound && <span>Empirical validation corpus ends at Mach 3.11; shaded region (&gt; M 3.11) is extrapolated.</span>}
+        {hasEmpiricalBound && <span>Blind flight validation ends at M {BLIND_VALIDATED_MACH_MAX.toFixed(2)}; dev empirical scope ends at M {EMPIRICAL_SCOPE_MACH.toFixed(2)}; shaded region (&gt; M {EMPIRICAL_SCOPE_MACH.toFixed(2)}) is extrapolated.</span>}
       </div>
     </div>
   );

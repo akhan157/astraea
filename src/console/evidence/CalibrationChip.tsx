@@ -25,10 +25,10 @@ export function useCurrentEngineIdentity(): EngineIdentity | undefined {
 export function DragCalibrationChip({ calibration, compact }: { calibration: DragCalibration; compact?: boolean }): JSX.Element {
   const current = useCurrentEngineIdentity();
   const comparison = calibrationEngineStatus(calibration, current);
-  const engineNote = comparison === 'different' ? 'Current engine differs from the recorded fit engine; this run is refused rather than attributed to a different engine.'
-    : comparison === 'same' ? 'Current WASM matches the recorded fit engine.'
-      : comparison === 'legacy' ? 'Legacy fit; no engine identity was recorded.' : 'Fit/current engine match is unknown; missing hashes never establish a match.';
-  const detail = `${describeDragCalibration(calibration)}. Adjustment applied from one flight; not a validation of the model. Fit-time eligibility does not establish applicability after inputs change or outside the fitted regime. ${engineNote}`;
+  const engineNote = comparison === 'different' ? 'Current engine differs from fit engine (refused).'
+    : comparison === 'same' ? 'Engine matches fit.'
+      : comparison === 'legacy' ? 'Legacy fit (no engine hash).' : 'Engine match unknown.';
+  const detail = `${describeDragCalibration(calibration)} · 1-flight adjustment, not a validation of the model. ${engineNote}`;
   return (
     <span
       className="inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 text-[11px]"

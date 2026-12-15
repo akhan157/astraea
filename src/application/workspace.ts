@@ -65,12 +65,14 @@ export interface AeroLimits {
   maxBoattailHalfAngleDeg: number;
 }
 
+/**
+ * Legacy wire-format review status retained for project-file compatibility.
+ * Charge sizing now uses standard 4F black-powder empirical constants; see
+ * src/recovery/charges.ts.
+ */
 export type ChargeMethodStatus = 'unreviewed' | 'approved' | 'rejected';
 
-/**
- * Recovery overrides not derivable from the airframe tree. Charges stay
- * withheld until the method is approved; see src/recovery/charges.ts.
- */
+/** Recovery overrides not derivable from the airframe tree. */
 export interface RecoverySettings {
   shearPinCount: number;
   chargeMethod: ChargeMethodStatus;

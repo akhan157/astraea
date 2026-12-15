@@ -93,9 +93,9 @@ export async function firstVisitJourney(browser, origin) {
     await guide.getByText(/Correct. Speed increases/).waitFor();
     const slope = page.getByRole('img', { name: /Normal force slope/ });
     await slope.getByText('Mach', { exact: true }).waitFor();
-    assert.equal(await slope.getByText('M 3.11').count(), 0);
+    assert.equal(await slope.getByText('M 2.50').count(), 0);
     await page.getByRole('button', { name: 'Full range', exact: true }).click();
-    await slope.getByText('M 3.11').waitFor();
+    await slope.getByText('M 2.50').waitFor();
     await page.getByRole('button', { name: 'Fit data', exact: true }).click();
     await next();
     await guide.getByRole('button', { name: /^Inspect / }).click();

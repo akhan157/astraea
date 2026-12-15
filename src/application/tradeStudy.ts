@@ -34,21 +34,68 @@ export interface DesignMetrics {
 
 export interface TradePoint { x: number; metrics: DesignMetrics | null; error?: string }
 
+/** Fin flutter safety-factor warning threshold: 1.5× corresponds to 50 % margin ((Vf - Vmax) / Vmax * 100). */
+export const FLUTTER_MARGIN_MIN_PCT = 50;
+
+export const MULTI_STAGE_TRADE_ERROR =
+  'Trade studies support single-stage rockets only; multi-stage vehicles require staged flight simulation.';
+
+/** True when the vehicle defines serial stages (2+ stages). */
+export function isMultiStageVehicle(vehicle: Pick<RocketVehicle, 'staging'>): boolean {
+  return Boolean(vehicle.staging && vehicle.staging.stages.length > 1);
+}
+
+/**
+ * Qualification check for trade-study and solver evaluations: non-PASS,
+ * out-of-envelope, or non-nominal touchdown trajectories are rejected so
+ * sweeps, motor rankings and apogee bisection never endorse a tumbling or
+ * failed flight.
+ */
+export function flightDisqualificationReason(
+  flight: Pick<SixDofSimulationResult, 'validity' | 'enveloped' | 'touchdownNominal' | 'terminated' | 'terminationReason'>,
+): string | null {
+  if (flight.validity !== 'PASS') {
+    if (flight.validity === 'FAIL') {
+      return flight.terminationReason === 'timeout'
+        ? 'Flight timed out before touchdown (validity FAIL).'
+        : 'Flight failed to complete validly (validity FAIL).';
+    }
+    return `Flight validity is ${flight.validity} (requires PASS).`;
+  }
+  if (!flight.enveloped) {
+    return 'Flight left the modeled Mach/AoA envelope (extrapolated or tumbling trajectory).';
+  }
+  if (!flight.terminated || !flight.touchdownNominal) {
+    return 'Flight did not end in a nominal touchdown under recovery.';
+  }
+  return null;
+}
+
 export async function evaluateDesign(engine: TradeEngine, vehicle: RocketVehicle, motor: MotorSpec, options: SixDofOptions, shearPa?: number): Promise<DesignMetrics> {
+  if (isMultiStageVehicle(vehicle)) throw new Error(MULTI_STAGE_TRADE_ERROR);
   const [flight, stab] = await Promise.all([engine.preview(vehicle, motor, options), engine.stability(vehicle)]);
+  const disqualified = flightDisqualificationReason(flight);
+  if (disqualified !== null) throw new Error(disqualified);
   return designMetrics(flight, stab, vehicle, motor, shearPa);
 }
 
 /** A comparison already has the full flight for its plots. Reuse its summary fields. */
 export function designMetrics(flight: SixDofSimulationResult, stab: StabilityBreakdown, vehicle: RocketVehicle, motor: MotorSpec, shearPa?: number): DesignMetrics {
   const liftoff = liftoffStability(stab, vehicle, motor);
-  const fin = vehicle.components.find((c): c is TrapezoidFinSetComponent | EllipticalFinSetComponent => c.type === 'trapezoidfinset' || c.type === 'ellipticalfinset');
   let flutterMarginPct = NaN;
-  if (fin) {
-    try {
-      const f = fin.type === 'trapezoidfinset' ? computeTrapezoidFinFlutter(fin, shearPa) : computeEllipticalFinFlutter(fin, shearPa);
-      if (Number.isFinite(f.flutterVelocity) && flight.maxVelocity > 0) flutterMarginPct = ((f.flutterVelocity - flight.maxVelocity) / flight.maxVelocity) * 100;
-    } catch { /* no flutter estimate for this fin */ }
+  if (flight.maxVelocity > 0) {
+    for (const fin of vehicle.components) {
+      if (fin.type !== 'trapezoidfinset' && fin.type !== 'ellipticalfinset') continue;
+      try {
+        const f = fin.type === 'trapezoidfinset' ? computeTrapezoidFinFlutter(fin, shearPa) : computeEllipticalFinFlutter(fin, shearPa);
+        if (Number.isFinite(f.flutterVelocity)) {
+          const margin = ((f.flutterVelocity - flight.maxVelocity) / flight.maxVelocity) * 100;
+          if (!Number.isFinite(flutterMarginPct) || margin < flutterMarginPct) {
+            flutterMarginPct = margin;
+          }
+        }
+      } catch { /* no flutter estimate for this fin */ }
+    }
   }
   return {
     apogeeM: flight.apogeeAltitude,
@@ -167,6 +214,9 @@ function shareStability(engine: TradeEngine, vehicle: RocketVehicle): TradeEngin
 }
 
 export async function sweep(engine: TradeEngine, vehicle: RocketVehicle, motor: MotorSpec, options: SixDofOptions, param: SweepParam, values: readonly number[], shearPa?: number, ballastTarget: BallastTarget = 'nose'): Promise<TradePoint[]> {
+  if (isMultiStageVehicle(vehicle)) {
+    return values.map((x) => ({ x, metrics: null, error: MULTI_STAGE_TRADE_ERROR }));
+  }
   const batch = shareStability(engine, vehicle);
   return Promise.all(values.map(async (x) => {
     try {
@@ -201,10 +251,10 @@ export function solveWarnings(metrics: DesignMetrics, ruleset?: Ruleset): string
   if (maxMargin !== undefined && Number.isFinite(metrics.marginCal) && metrics.marginCal > maxMargin) {
     warnings.push(`Liftoff static margin ${metrics.marginCal.toFixed(2)} cal exceeds ${maxMargin} cal (weathercocking risk).`);
   }
-  if (Number.isFinite(metrics.flutterMarginPct) && metrics.flutterMarginPct < 20) {
+  if (Number.isFinite(metrics.flutterMarginPct) && metrics.flutterMarginPct < FLUTTER_MARGIN_MIN_PCT) {
     warnings.push(metrics.flutterMarginPct < 0
       ? `Fin flutter margin is negative (${metrics.flutterMarginPct.toFixed(0)} %): peak speed exceeds flutter speed.`
-      : `Fin flutter margin is tight (${metrics.flutterMarginPct.toFixed(0)} % < 20 %).`);
+      : `Fin flutter margin is below ${FLUTTER_MARGIN_MIN_PCT} % (1.5× safety factor): ${metrics.flutterMarginPct.toFixed(0)} %.`);
   }
   return warnings;
 }
@@ -213,12 +263,23 @@ export function solveWarnings(metrics: DesignMetrics, ruleset?: Ruleset): string
  * Bisection for the parameter value that gives a target apogee within `tolM`.
  * The bracket [lo, hi] must straddle the target (apogee is monotone in ballast
  * and fin size over a sensible range); otherwise it says which end falls short.
+ * Non-PASS, out-of-envelope, or non-nominal touchdown trajectories are rejected
+ * so bisection never reports convergence on a tumbling or failed flight.
  */
 export async function solveForApogee(engine: TradeEngine, vehicle: RocketVehicle, motor: MotorSpec, options: SixDofOptions, param: SweepParam, targetM: number, lo: number, hi: number, tolM = 1, maxIter = 30, shearPa?: number, ballastTarget: BallastTarget = 'nose'): Promise<SolveResult> {
+  if (isMultiStageVehicle(vehicle)) {
+    return { ok: false, value: NaN, metrics: null, iterations: 0, message: MULTI_STAGE_TRADE_ERROR };
+  }
   const batch = shareStability(engine, vehicle);
   const at = async (x: number) => { const d = applyParam(vehicle, options, param, x, ballastTarget); return evaluateDesign(batch, d.vehicle, motor, d.options, shearPa); };
   let a = lo, b = hi;
-  let [fa, fb] = await Promise.all([at(a), at(b)]);
+  let fa: DesignMetrics;
+  let fb: DesignMetrics;
+  try {
+    [fa, fb] = await Promise.all([at(a), at(b)]);
+  } catch (err) {
+    return { ok: false, value: NaN, metrics: null, iterations: 0, message: `Cannot solve: ${err instanceof Error ? err.message : String(err)}` };
+  }
   const ga = fa.apogeeM - targetM, gb = fb.apogeeM - targetM;
   if (Math.abs(ga) <= tolM) return { ok: true, value: a, metrics: fa, iterations: 0, message: 'Target met at the lower bound.' };
   if (Math.abs(gb) <= tolM) return { ok: true, value: b, metrics: fb, iterations: 0, message: 'Target met at the upper bound.' };
@@ -227,7 +288,12 @@ export async function solveForApogee(engine: TradeEngine, vehicle: RocketVehicle
   }
   for (let i = 1; i <= maxIter; i++) {
     const m = (a + b) / 2;
-    const fm = await at(m);
+    let fm: DesignMetrics;
+    try {
+      fm = await at(m);
+    } catch (err) {
+      return { ok: false, value: m, metrics: null, iterations: i, message: `Stopped at iteration ${i}: ${err instanceof Error ? err.message : String(err)}` };
+    }
     const gm = fm.apogeeM - targetM;
     if (Math.abs(gm) <= tolM || Math.abs(b - a) < 1e-6) return { ok: true, value: m, metrics: fm, iterations: i, message: `Converged in ${i} engine runs.` };
     if (Math.sign(gm) === Math.sign(fa.apogeeM - targetM)) { a = m; fa = fm; } else { b = m; fb = fm; }
@@ -249,6 +315,9 @@ export interface MotorRow {
 }
 
 export async function rankMotors(engine: TradeEngine, vehicle: RocketVehicle, options: SixDofOptions, motors: readonly MotorSpec[], targets: MotorTargets, shearPa?: number): Promise<MotorRow[]> {
+  if (isMultiStageVehicle(vehicle)) {
+    return motors.map((motor) => ({ motor, metrics: null, issues: [MULTI_STAGE_TRADE_ERROR], apogeeError: Infinity }));
+  }
   const mounts = assessMounts(vehicle);
   const batch = shareStability(engine, vehicle);
   const rows = await Promise.all(motors.map(async (motor): Promise<MotorRow> => {

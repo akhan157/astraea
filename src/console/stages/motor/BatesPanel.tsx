@@ -1,28 +1,22 @@
 /**
- * BATES grain regression and peak chamber pressure.
+ * BATES grain geometry regression (Labs).
  *
- * Geometry is a local lane, not a native engine: `propulsion/grainRegression`
- * (`regressBates`, `chamberPressure`) runs in TypeScript exactly as the legacy
- * Propulsion Studio ran it. The c* the quasi-steady balance needs comes from
- * the native chamber equilibrium state the stage already loaded, so nothing is
- * invented when the core is unavailable. A degenerate grain (core >= outer)
- * surfaces the throwing geometry error in a visible `role="alert"`, and the
- * trace is withheld.
- *
- * Disclosed fixed constants, unchanged from the legacy standalone lane:
- * constant linear burn rate 4 mm/s (Saint-Robert n = 0), APCP density
- * 1800 kg/m³, nozzle throat area 1e-4 m², uninhibited end faces.
+ * Geometry-only lane in 2.0: computes burn area vs. burned web, full web
+ * thickness, and burn-area progressivity (`max / initial Ab`) via
+ * `propulsion/grainRegression` (`regressBates`). The unphysical `n = 0` /
+ * hardcoded-throat chamber-pressure readout was removed in 2.0; full
+ * pressure-coupled Saint-Robert (`r = a·Pc^n`) ballistics is scheduled for 2.1.
  */
 import { useMemo, useState } from 'react';
-import { chamberPressure, regressBates, type GrainRegressionTrace } from '../../../propulsion/grainRegression';
+import { regressBates, type GrainRegressionTrace } from '../../../propulsion/grainRegression';
 import { C } from '../../kit/theme';
+import { ProvenancePill } from '../../kit/ProvenancePill';
 import { Stat } from '../../kit/Table';
 import type { ChamberState } from './ChamberNozzlePanel';
 
 const MM = 1e-3;
-const BURN_RATE_M_S = 0.004;
-const PROPELLANT_DENSITY_KG_M3 = 1800;
-const THROAT_AREA_M2 = 1e-4;
+// Time-axis placeholder only; regressBates geometry depends solely on burned web depth.
+const GEOMETRY_WEB_RATE_M_S = 0.004;
 
 /** Normalized viewBox points for the burn-area-vs-web sparkline polyline. */
 function burnAreaPolyline(trace: GrainRegressionTrace): string {
@@ -38,13 +32,20 @@ function burnAreaPolyline(trace: GrainRegressionTrace): string {
 }
 
 type GrainResult =
-  | { ok: true; trace: GrainRegressionTrace; peakBurnArea: number; peakPcPa: number }
+  | {
+    ok: true;
+    trace: GrainRegressionTrace;
+    initialBurnArea: number;
+    peakBurnArea: number;
+    fullWebMm: number;
+    progressivity: number;
+  }
   | { ok: false; message: string };
 
 const FIELD = 'w-[86px] rounded px-2 py-1 font-geist-mono text-[12.5px] outline-none';
 const FIELD_STYLE = { background: C.sunken, border: `1px solid ${C.line}`, color: C.fg } as const;
 
-export function BatesPanel({ chamber }: { chamber: ChamberState }) {
+export function BatesPanel({ chamber: _chamber }: { chamber?: ChamberState } = {}) {
   const [outerDmm, setOuterDmm] = useState('54');
   const [coreDmm, setCoreDmm] = useState('18');
   const [lengthMm, setLengthMm] = useState('300');
@@ -60,34 +61,30 @@ export function BatesPanel({ chamber }: { chamber: ChamberState }) {
       }
       const trace = regressBates(
         {
-          outerDiameter: parseFloat(outerDmm) * MM,
-          coreDiameter: parseFloat(coreDmm) * MM,
+          outerDiameter: outer * MM,
+          coreDiameter: core * MM,
           length: parseFloat(lengthMm) * MM,
           inhibitedEnds: false,
         },
-        parseFloat(webStepMm) * MM,
-        BURN_RATE_M_S,
+        step * MM,
+        GEOMETRY_WEB_RATE_M_S,
       );
+      const initialBurnArea = trace.burnArea[0] ?? 0;
       const peakBurnArea = Math.max(...trace.burnArea);
-      if (chamber.kind === 'loading') return { ok: false, message: 'Chamber equilibrium loading from the engine…' };
-      if (chamber.kind === 'error') return { ok: false, message: chamber.message ?? 'Chamber equilibrium unavailable.' };
-      const cstar = chamber.vac?.cstar;
-      if (cstar === undefined || !Number.isFinite(cstar)) {
-        return { ok: false, message: 'Nozzle c* is not finite; the chamber pressure cannot be computed.' };
-      }
-      return {
-        ok: true,
-        trace,
-        peakBurnArea,
-        peakPcPa: chamberPressure(peakBurnArea, BURN_RATE_M_S, PROPELLANT_DENSITY_KG_M3, cstar, THROAT_AREA_M2),
-      };
+      const fullWebMm = (outer - core) / 2;
+      const progressivity = initialBurnArea > 0 ? peakBurnArea / initialBurnArea : NaN;
+      return { ok: true, trace, initialBurnArea, peakBurnArea, fullWebMm, progressivity };
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
     }
-  }, [outerDmm, coreDmm, lengthMm, webStepMm, chamber]);
+  }, [outerDmm, coreDmm, lengthMm, webStepMm]);
 
   return (
     <div className="flex flex-col gap-3 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] font-medium" style={{ color: C.muted }}>BATES grain geometry (uninhibited ends)</span>
+        <ProvenancePill tier="labs" detail="Geometry-only burn-area regression; coupled pressure ballistics is planned for 2.1." />
+      </div>
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-[11px]" style={{ color: C.muted }}>
           Outer diameter (mm)
@@ -109,15 +106,19 @@ export function BatesPanel({ chamber }: { chamber: ChamberState }) {
 
       {grain.ok ? (
         <>
-          <div className="grid grid-cols-4 gap-3">
-            <Stat label="Peak burn area"><span className="font-geist-mono">{grain.peakBurnArea.toFixed(4)} m²</span></Stat>
-            <Stat label="Pc @ peak burn area">
-              <span data-testid="peak-chamber-pressure" className="font-geist-mono">
-                {(grain.peakPcPa / 1e6).toFixed(3)} MPa
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Stat label="Peak burn area">
+              <span data-testid="peak-burn-area" className="font-geist-mono">{grain.peakBurnArea.toFixed(4)} m²</span>
+            </Stat>
+            <Stat label="Full web">
+              <span data-testid="full-web" className="font-geist-mono">{grain.fullWebMm.toFixed(1)} mm</span>
+            </Stat>
+            <Stat label="Progressivity (max/init Ab)">
+              <span data-testid="burn-progressivity" className="font-geist-mono">
+                {Number.isFinite(grain.progressivity) ? `${grain.progressivity.toFixed(2)}×` : '—'}
               </span>
             </Stat>
             <Stat label="Regression samples"><span className="font-geist-mono">{grain.trace.webBurned.length}</span></Stat>
-            <Stat label="Linear burn rate"><span className="font-geist-mono">{(BURN_RATE_M_S * 1000).toFixed(1)} mm/s</span></Stat>
           </div>
           <div className="rounded p-2" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
             <div className="mb-1 flex items-baseline justify-between text-[10.5px]" style={{ color: C.dim }}>
@@ -126,11 +127,10 @@ export function BatesPanel({ chamber }: { chamber: ChamberState }) {
             </div>
             <svg viewBox="0 0 240 48" preserveAspectRatio="none" role="img" aria-label="Burn area versus burned web sparkline" className="h-16 w-full">
               <polyline data-testid="burn-area-sparkline" points={burnAreaPolyline(grain.trace)} fill="none" stroke={C.accent} strokeWidth="1.5" strokeLinejoin="round" />
-
             </svg>
           </div>
           <div className="text-[10.5px]" style={{ color: C.dim }}>
-            Fixed constants: 4 mm/s burn rate, 1800 kg/m³ propellant, 1e-4 m² throat, uninhibited ends. c* from the native APCP equilibrium.
+            Geometry-only trace (burn area and web). Chamber pressure requires pressure-coupled burn rate (r = a·Pc^n), scheduled for 2.1.
           </div>
         </>
       ) : (

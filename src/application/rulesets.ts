@@ -9,6 +9,9 @@
 
 export type RulesetId = 'generic' | 'nasa-sl' | 'irec-10k' | 'irec-30k' | 'tripoli-l1' | 'tripoli-l2' | 'tripoli-l3' | 'custom';
 
+/** Rulesets whose minimum static-margin requirement is specified at rail exit / departure. */
+export const RAIL_EXIT_MARGIN_RULESETS: ReadonlySet<RulesetId> = new Set(['nasa-sl', 'irec-10k', 'irec-30k']);
+
 export interface RulesetThresholds {
   /** Minimum speed at rail departure, m/s. */
   railExitMinMps?: number;
@@ -64,7 +67,7 @@ export const RULESETS: Readonly<Record<Exclude<RulesetId, 'custom'>, Ruleset>> =
     },
     citations: {
       railExitMinMps: 'Velocity at rail exit of at least 52 ft/s.',
-      marginMinCal: 'Static stability margin of at least 2.0 at rail exit.',
+      marginMinCal: 'Static stability margin of at least 2.0 at rail exit (evaluated from loaded liftoff margin as proxy; confirm rail-exit depletion).',
       driftMaxM: 'Recovery area: drift no more than 2,500 ft from the pad.',
       descentTimeMaxS: 'Descent time from apogee to landing no more than 90 s.',
       sectionEnergyMaxJ: 'Each independent or tethered section lands with no more than 75 ft-lbf of kinetic energy.',
@@ -78,7 +81,7 @@ export const RULESETS: Readonly<Record<Exclude<RulesetId, 'custom'>, Ruleset>> =
     thresholds: { railExitMinMps: 100 * FT, marginMinCal: 1.5, landingSpeedMaxMps: 30 * FT, apogeeMinM: 8000 * FT, apogeeMaxM: 12000 * FT },
     citations: {
       railExitMinMps: 'Launch rail departure velocity of at least 100 ft/s.',
-      marginMinCal: 'Static margin of at least 1.5 calibers at rail departure.',
+      marginMinCal: 'Static margin of at least 1.5 calibers at rail departure (evaluated from loaded liftoff margin as proxy; confirm rail-exit depletion).',
       landingSpeedMaxMps: 'Main parachute descent rate below 30 ft/s.',
       apogeeMinM: '10,000 ft AGL category target (scoring is relative to the target, not a pass/fail band).',
     },
@@ -90,7 +93,7 @@ export const RULESETS: Readonly<Record<Exclude<RulesetId, 'custom'>, Ruleset>> =
     thresholds: { railExitMinMps: 100 * FT, marginMinCal: 1.5, landingSpeedMaxMps: 30 * FT, apogeeMinM: 25000 * FT, apogeeMaxM: 35000 * FT },
     citations: {
       railExitMinMps: 'Launch rail departure velocity of at least 100 ft/s.',
-      marginMinCal: 'Static margin of at least 1.5 calibers at rail departure.',
+      marginMinCal: 'Static margin of at least 1.5 calibers at rail departure (evaluated from loaded liftoff margin as proxy; confirm rail-exit depletion).',
       landingSpeedMaxMps: 'Main parachute descent rate below 30 ft/s.',
       apogeeMinM: '30,000 ft AGL category target (scoring is relative to the target, not a pass/fail band).',
     },
@@ -174,7 +177,10 @@ export function evaluateRuleset(rs: Ruleset, x: RuleInputs): RuleCheck[] {
     out.push({ id, label, value: finite(v) ? v : null, unit, threshold: `≤ ${max.toFixed(unit === 'cal' ? 2 : 1)} ${unit}`, max, status: !finite(v) ? 'unknown' : v <= max ? 'pass' : over, citation: rs.citations[id] });
   };
   atLeast('railExitMinMps', 'Rail exit speed', x.railExitMps, t.railExitMinMps, 'm/s');
-  atLeast('marginMinCal', 'Static margin (liftoff, motor loaded)', x.marginAtRailExitCal, t.marginMinCal, 'cal');
+  const marginMinLabel = RAIL_EXIT_MARGIN_RULESETS.has(rs.id)
+    ? 'Static margin (liftoff proxy; rule is rail exit)'
+    : 'Static margin (liftoff, motor loaded)';
+  atLeast('marginMinCal', marginMinLabel, x.marginAtRailExitCal, t.marginMinCal, 'cal');
   // Over-stable is a screen, not a rule: safe to fly, so caution (as the Verify stability gate says), never fail.
   atMost('marginMaxCal', 'Static margin, over-stable screen (liftoff)', x.marginAtRailExitCal, t.marginMaxCal, 'cal', 'caution');
   atMost('driftMaxM', 'Drift from pad', x.driftM, t.driftMaxM, 'm');

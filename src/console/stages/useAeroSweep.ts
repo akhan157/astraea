@@ -6,6 +6,7 @@
  */
 import { useEffect, useState } from 'react';
 import { aeroCurvePairOf, aeroCurvesOf } from '../../tauri/bridge';
+type AeroCurves = Awaited<ReturnType<typeof aeroCurvesOf>>;
 import type { RocketVehicle } from '../../core/types';
 import { AERO_MODEL_VERSION_METHOD_ONLY, type AeroModelSelection } from '../../application/aeroModel';
 import { aeroModelDefect } from '../../application/aeroModel';
@@ -20,23 +21,47 @@ export const CALIBRATED_SWEEP_MODEL: AeroModelSelection = {
 };
 
 /**
+ * Result of `fetchEffectiveAeroCurves`: tuple-compatible (`[off, on]`) AND
+ * carries named `{ off, on, fallbackToLegacy }` fields so both destructuring
+ * styles work and callers can surface an active fallback badge when the
+ * built-up provider refuses a shape.
+ */
+export type EffectiveAeroCurvesResult = [AeroCurves, AeroCurves] & {
+  off: AeroCurves;
+  on: AeroCurves;
+  fallbackToLegacy: boolean;
+};
+
+function curvesResult(off: AeroCurves, on: AeroCurves, fallbackToLegacy: boolean): EffectiveAeroCurvesResult {
+  return Object.assign([off, on] as [AeroCurves, AeroCurves], { off, on, fallbackToLegacy });
+}
+
+/**
  * Fetch power-off and power-on drag curves matching the vehicle's active flight
  * drag model: when no explicit research `aeroModel` is selected and the vehicle
  * uses calibrated built-up drag (the K3 default), query the built-up provider so
  * `transonicBoattailModel` (RANS-calibrated vs Classic) updates Aero live, and
- * gracefully fall back to legacy curves on shapes the built-up provider refuses.
+ * gracefully fall back to legacy curves on shapes the built-up provider refuses,
+ * flagging `fallbackToLegacy: true` when that fallback occurs.
  */
 export async function fetchEffectiveAeroCurves(
   vehicle: RocketVehicle,
   aeroModel: AeroModelSelection | undefined,
-) {
-  if (aeroModel !== undefined) return aeroCurvePairOf(vehicle, aeroModel);
-  const legacy = () => Promise.all([aeroCurvesOf(vehicle, false), aeroCurvesOf(vehicle, true)]);
-  if (vehicle.flightDragSource === 'legacy') return legacy();
+): Promise<EffectiveAeroCurvesResult> {
+  if (aeroModel !== undefined) {
+    const [off, on] = await aeroCurvePairOf(vehicle, aeroModel);
+    return curvesResult(off, on, false);
+  }
+  const legacy = async (fallback: boolean): Promise<EffectiveAeroCurvesResult> => {
+    const [off, on] = await Promise.all([aeroCurvesOf(vehicle, false), aeroCurvesOf(vehicle, true)]);
+    return curvesResult(off, on, fallback);
+  };
+  if (vehicle.flightDragSource === 'legacy') return legacy(false);
   try {
-    return await aeroCurvePairOf(vehicle, CALIBRATED_SWEEP_MODEL);
+    const [off, on] = await aeroCurvePairOf(vehicle, CALIBRATED_SWEEP_MODEL);
+    return curvesResult(off, on, false);
   } catch {
-    return legacy();
+    return legacy(true);
   }
 }
 
@@ -69,6 +94,8 @@ export interface AeroSweep {
   subsonicCd: number;
   supersonicCdMach2: number;
   breakdownUnavailable: boolean;
+  /** True when the built-up calibrated sweep refused the shape and fell back to legacy curves. */
+  fallbackToLegacy: boolean;
 }
 
 export function useAeroSweep(vehicle: RocketVehicle, aeroModel: AeroModelSelection | undefined, refused: boolean): {
@@ -85,7 +112,7 @@ export function useAeroSweep(vehicle: RocketVehicle, aeroModel: AeroModelSelecti
     const timer = setTimeout(() => {
       void (async () => {
         try {
-          const [off, on] = await fetchEffectiveAeroCurves(vehicle, aeroModel);
+          const { off, on, fallbackToLegacy } = await fetchEffectiveAeroCurves(vehicle, aeroModel);
           const points: AeroSweepPoint[] = off.dragCurves.map((p, i) => ({
             mach: p.mach, off: p.totalCd, on: on.dragCurves[i]?.totalCd ?? NaN, cp: p.cp, margin: p.staticMarginCalibers,
           }));
@@ -94,6 +121,7 @@ export function useAeroSweep(vehicle: RocketVehicle, aeroModel: AeroModelSelecti
             vehicle, points,
             maxTransonicCd: peak.cd, machAtMaxCd: peak.mach, subsonicCd: off.subsonicCd, supersonicCdMach2: off.supersonicCdMach2,
             breakdownUnavailable: off.breakdownUnavailable === true || on.breakdownUnavailable === true,
+            fallbackToLegacy,
           });
         } catch (err) {
           if (live) setError(err instanceof Error ? err.message : String(err));

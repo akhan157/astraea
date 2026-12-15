@@ -19,7 +19,8 @@ import { show, toSI, type Kind } from '../kit/units';
 import { previewFlight, simulateFlight } from '../../tauri/bridge';
 import { sixDofOptions, stabilityOfVehicle } from '../data/adapter';
 import {
-  applyParam, ballastTargetOptions, compareMetrics, designMetrics, linspace, paramValue, rankMotors, solveForApogee, solveWarnings, sweep,
+  applyParam, ballastTargetOptions, compareMetrics, designMetrics, flightDisqualificationReason,
+  isMultiStageVehicle, linspace, MULTI_STAGE_TRADE_ERROR, paramValue, rankMotors, solveForApogee, solveWarnings, sweep,
   SWEEP_LABELS, type DesignMetrics, type SweepParam, type TradeEngine, type TradePoint,
 } from '../../application/tradeStudy';
 import { rulesetOf } from '../../application/rulesets';
@@ -78,15 +79,25 @@ function useBase() {
   const project = useProjectStore((st) => st.project);
   const motor = s.motor();
   const options = sixDofOptions(s.design.options);
-  return { s, units, project, motor, options, vehicle: s.design.vehicle };
+  const vehicle = s.design.vehicle;
+  const isStaged = isMultiStageVehicle(vehicle);
+  return { s, units, project, motor, options, vehicle, isStaged };
 }
 
 export function TradeStudyPanel() {
+  const isStaged = useWS((s) => isMultiStageVehicle(s.design.vehicle));
   return (
-    <div className="grid h-full min-h-0 grid-cols-1 gap-3 overflow-auto p-3 thin-scroll xl:grid-cols-2 2xl:grid-cols-3" data-trade-study>
-      <SweepCard />
-      <MotorFinderCard />
-      <CompareCard />
+    <div className="flex h-full min-h-0 flex-col gap-3 overflow-auto p-3 thin-scroll" data-trade-study>
+      {isStaged && (
+        <div role="status" data-trade-staged-notice className="rounded-md px-3 py-2 text-[12px]" style={{ background: C.panel, border: `1px solid ${C.warn}`, color: C.warn }}>
+          {MULTI_STAGE_TRADE_ERROR}
+        </div>
+      )}
+      <div className="grid min-h-0 grid-cols-1 gap-3 xl:grid-cols-2 2xl:grid-cols-3">
+        <SweepCard />
+        <MotorFinderCard />
+        <CompareCard />
+      </div>
     </div>
   );
 }
@@ -104,7 +115,7 @@ const PARAMS: SweepParam[] = ['ballastKg', 'finSpanM', 'finRootChordM', 'mainDep
 const DEFAULT_RANGE: Record<SweepParam, [number, number]> = { ballastKg: [0, 1], finSpanM: [0.05, 0.2], finRootChordM: [0.08, 0.3], mainDeployM: [120, 400] };
 
 function SweepCard() {
-  const { s, units, project, motor, options, vehicle } = useBase();
+  const { s, units, project, motor, options, vehicle, isStaged } = useBase();
   const ts = useSessionStore((st) => st.tradeStudy);
   const setTS = useSessionStore((st) => st.setTradeStudy);
   const [busy, setBusy] = useState(false);
@@ -162,7 +173,7 @@ function SweepCard() {
         <label className="flex w-20 flex-col gap-0.5">To ({pUnit})
           <input aria-label="Sweep to" type="number" step="any" value={fmtNum(fromSI(hi, pKind, units), 3)} onChange={(e) => { if (Number.isFinite(e.target.valueAsNumber)) setTS({ hi: toSI(e.target.valueAsNumber, pKind, units) }); }} className="rounded p-1" style={{ background: C.sunken, border: `1px solid ${C.lineStrong}`, color: C.fg }} />
         </label>
-        <Button small disabled={busy || !motor || !s.native} onClick={() => void run(async () => setTS({ points: await sweep(BATCH, vehicle, motor!, options, param, linspace(lo, hi, 7), project.finShearModulusPa, ballastTarget) }))}>Sweep 7 points</Button>
+        <Button small disabled={busy || !motor || !s.native || isStaged} onClick={() => void run(async () => setTS({ points: await sweep(BATCH, vehicle, motor!, options, param, linspace(lo, hi, 7), project.finShearModulusPa, ballastTarget) }))}>Sweep 7 points</Button>
       </div>
       <p style={{ color: C.dim }}>Current value: {show(current, pKind, units).text} {pUnit}.</p>
       {points && <SweepChart points={points} param={param} units={units} />}
@@ -201,7 +212,7 @@ function SweepCard() {
           <label className="flex w-28 flex-col gap-0.5">Target apogee ({distUnit})
             <input aria-label="Target apogee" type="number" value={fmtNum(fromSI(targetM, 'dist', units), 0)} onChange={(e) => { if (Number.isFinite(e.target.valueAsNumber)) setTS({ targetApogeeM: toSI(e.target.valueAsNumber, 'dist', units) }); }} className="rounded p-1" style={{ background: C.sunken, border: `1px solid ${C.lineStrong}`, color: C.fg }} />
           </label>
-          <Button small primary disabled={busy || !motor || !s.native || !Number.isFinite(targetM)} onClick={() => void run(async () => setTS({ solved: await solveForApogee(BATCH, vehicle, motor!, options, param, targetM, lo, hi, 1, 30, project.finShearModulusPa, ballastTarget) }))}>Solve {SWEEP_LABELS[param].label.toLowerCase()} for target</Button>
+          <Button small primary disabled={busy || !motor || !s.native || isStaged || !Number.isFinite(targetM)} onClick={() => void run(async () => setTS({ solved: await solveForApogee(BATCH, vehicle, motor!, options, param, targetM, lo, hi, 1, 30, project.finShearModulusPa, ballastTarget) }))}>Solve {SWEEP_LABELS[param].label.toLowerCase()} for target</Button>
         </div>
       )}
       {solved && (
@@ -281,7 +292,7 @@ function SweepChart({ points, param, units }: { points: TradePoint[]; param: Swe
 }
 
 function MotorFinderCard() {
-  const { s, units, project, options, vehicle } = useBase();
+  const { s, units, project, options, vehicle, isStaged } = useBase();
   const ts = useSessionStore((st) => st.tradeStudy);
   const setTS = useSessionStore((st) => st.setTradeStudy);
   const ruleset = rulesetOf(project.workspace.ruleset, project.workspace.customRules);
@@ -306,7 +317,7 @@ function MotorFinderCard() {
         <label className="flex w-24 flex-col gap-0.5">Margin ≥ cal
           <input aria-label="Finder margin" type="number" step="0.1" value={margin} onChange={(e) => setMargin(e.target.valueAsNumber)} className="rounded p-1" style={{ background: C.sunken, border: `1px solid ${C.lineStrong}`, color: C.fg }} />
         </label>
-        <Button small primary disabled={busy || !s.native} onClick={() => { setBusy(true); void rankMotors(BATCH, vehicle, options, motors, { apogeeM: targetM, railExitMinMps: railMps, marginMinCal: margin }, project.finShearModulusPa).then((r) => setTS({ motorRows: r })).finally(() => setBusy(false)); }}>Rank motors</Button>
+        <Button small primary disabled={busy || !s.native || isStaged} onClick={() => { setBusy(true); void rankMotors(BATCH, vehicle, options, motors, { apogeeM: targetM, railExitMinMps: railMps, marginMinCal: margin }, project.finShearModulusPa).then((r) => setTS({ motorRows: r })).finally(() => setBusy(false)); }}>Rank motors</Button>
       </div>
       {busy && <p role="status" style={{ color: C.muted }}>Flying each motor…</p>}
       {rows && (
@@ -343,7 +354,10 @@ function MotorFinderCard() {
 }
 
 async function variantOf(name: string, vehicle: RocketVehicle, motor: MotorSpec, options: SixDofOptions, shearPa?: number): Promise<TradeVariant> {
+  if (isMultiStageVehicle(vehicle)) throw new Error(MULTI_STAGE_TRADE_ERROR);
   const [flight, stability] = await Promise.all([simulateFlight(vehicle, motor, options), stabilityOfVehicle(vehicle)]);
+  const disqualified = flightDisqualificationReason(flight);
+  if (disqualified !== null) throw new Error(disqualified);
   const metrics = designMetrics(flight, stability, vehicle, motor, shearPa);
   const altitude = flight.telemetry.map((p): [number, number] => [p.time, p.position.z]);
   const velocity = flight.telemetry.map((p): [number, number] => [p.time, Math.hypot(p.velocity.x, p.velocity.y, p.velocity.z)]);
@@ -352,7 +366,7 @@ async function variantOf(name: string, vehicle: RocketVehicle, motor: MotorSpec,
 }
 
 function CompareCard() {
-  const { s, units, project, motor, options, vehicle } = useBase();
+  const { s, units, project, motor, options, vehicle, isStaged } = useBase();
   const ts = useSessionStore((st) => st.tradeStudy);
   const setTS = useSessionStore((st) => st.setTradeStudy);
   const [busy, setBusy] = useState(false);
@@ -365,8 +379,8 @@ function CompareCard() {
   return (
     <Card title="Design A vs B" sub="Pin the current design as A, edit it in Airframe or Motor, then return and compare.">
       <div className="flex flex-wrap gap-2">
-        <Button small disabled={busy || !motor || !s.native} onClick={() => go(async () => { const va = await variantOf(`A · ${vehicle.name} · ${motor!.designation}`, vehicle, motor!, options, project.finShearModulusPa); setTS({ variantA: va, variantB: null }); })}>Pin current as A</Button>
-        <Button small primary disabled={busy || !a || !motor || !s.native} onClick={() => go(async () => setTS({ variantB: await variantOf(`B · ${vehicle.name} · ${motor!.designation}`, vehicle, motor!, options, project.finShearModulusPa) }))}>Compare current as B</Button>
+        <Button small disabled={busy || !motor || !s.native || isStaged} onClick={() => go(async () => { const va = await variantOf(`A · ${vehicle.name} · ${motor!.designation}`, vehicle, motor!, options, project.finShearModulusPa); setTS({ variantA: va, variantB: null }); })}>Pin current as A</Button>
+        <Button small primary disabled={busy || !a || !motor || !s.native || isStaged} onClick={() => go(async () => setTS({ variantB: await variantOf(`B · ${vehicle.name} · ${motor!.designation}`, vehicle, motor!, options, project.finShearModulusPa) }))}>Compare current as B</Button>
       </div>
       {a && <p style={{ color: C.dim }}>{a.name}{b ? ` vs ${b.name}` : ' pinned; edit the design, then compare.'}</p>}
       {a && b && (

@@ -31,7 +31,7 @@ function vehicleWithCanardsAndMainFins(): { vehicle: RocketVehicle; canardId: st
     sweepLength: 0.02,
     thickness: 0.004,
     crossSection: 'rounded',
-    materialId: 'carbon_fiber',
+    materialId: 'carbonfiber',
     axialOffset: 0.45,
   };
   // Place canards BEFORE main fins in components[] (the exact bug trigger for .find()).
@@ -65,6 +65,61 @@ describe('multi-fin flutter evaluation', () => {
     expect(run.flutter?.finSetId).toBe(mainFinId);
     const gate = run.gates.find((g) => g.id === 'flutter')!;
     expect(gate.reason).toContain(mainHist.finSetName);
+  });
+
+  it('emits unknown flutter gate for freeform-only fins instead of n/a', () => {
+    const vehicle = structuredClone(useProjectStore.getState().project.vehicle);
+    vehicle.components = vehicle.components.filter((c) => c.type !== 'trapezoidfinset' && c.type !== 'ellipticalfinset');
+    vehicle.components.push({
+      id: 'freeform-1',
+      name: 'Custom Freeform',
+      type: 'freeformfinset',
+      finCount: 3,
+      points: [{ x: 0, y: 0 }, { x: 0.08, y: 0.06 }, { x: 0.15, y: 0 }],
+      thickness: 0.003,
+      crossSection: 'rounded',
+      axialOffset: 0.5,
+      materialId: 'fiberglass',
+    });
+    const run = toFlightRun(flightResult(), vehicle, 'certified', 'freeform-key', 1, 5);
+    const gate = run.gates.find((g) => g.id === 'flutter')!;
+    expect(gate.status).toBe('unknown');
+    expect(gate.reason).toBe('Freeform fins: NACA TN-4197 flutter not evaluated');
+  });
+
+  it('emits unknown flutter gate for unknown fin material instead of falling back to plywood', () => {
+    const vehicle = structuredClone(useProjectStore.getState().project.vehicle);
+    const fin = vehicle.components.find((c): c is TrapezoidFinSetComponent => c.type === 'trapezoidfinset')!;
+    fin.materialId = 'unobtainium';
+    const run = toFlightRun(flightResult(), vehicle, 'certified', 'unknown-mat-key', 1, 5);
+    const gate = run.gates.find((g) => g.id === 'flutter')!;
+    expect(gate.status).toBe('unknown');
+    expect(Number.isNaN(gate.value.value)).toBe(true);
+    expect(gate.reason).toMatch(/unobtainium/);
+  });
+
+  it('labels calculated flutter margin as modeled (not measured) when custom shear modulus G is entered', () => {
+    const vehicle = structuredClone(useProjectStore.getState().project.vehicle);
+    const run = toFlightRun(flightResult(), vehicle, 'certified', 'custom-g-key', 1, 5, 18.0e9);
+    expect(run.flutter?.shearModulus.confidence).toBe('measured');
+    expect(run.flutter?.worst.margin.confidence).toBe('modeled');
+    expect(run.flutter?.seaLevelFlutterSpeed.confidence).toBe('modeled');
+  });
+
+  it('reports layered wind profile in drift basis instead of surface-wind-only when windTable is active', () => {
+    const vehicle = structuredClone(useProjectStore.getState().project.vehicle);
+    const run = toFlightRun(flightResult(), vehicle, 'certified', 'layered-wind-key', 1, 5, undefined, undefined, {
+      railLength: 3,
+      railElevationDeg: 85,
+      railAzimuthDeg: 0,
+      windSpeedSurface: 3,
+      windAzimuthDeg: 0,
+      finCantAngleDeg: 0,
+      mainDeployAltitudeAGL: 300,
+      windTable: [[0, 3, 90], [1000, 12, 120]],
+    });
+    expect(run.summary.drift.reason).not.toMatch(/surface wind shear only/i);
+    expect(run.summary.drift.reason).toMatch(/layered wind profile/i);
   });
 });
 

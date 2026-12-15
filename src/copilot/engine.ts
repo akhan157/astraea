@@ -32,10 +32,17 @@ export const nativeEngine: CopilotEngine = {
 export interface FlightCase {
   motor: MotorSpec;
   launch: LaunchOptions;
+  /** Active drag calibration scale from the committed design; absent = model drag. */
+  dragCdScale?: number;
+  /** Active layered wind profile; absent = surface wind with power-law shear. */
+  windTable?: Array<[number, number, number]>;
 }
 
-/** Same option mapping FlightSimulationTab passes to `simulate_flight`. */
-export function sixDofOptionsFor(launch: LaunchOptions): SixDofOptions {
+/** Same option mapping committed runs pass to `simulate_flight`, including active calibration and wind table. */
+export function sixDofOptionsFor(
+  launch: LaunchOptions,
+  extras?: Pick<FlightCase, 'dragCdScale' | 'windTable'>,
+): SixDofOptions {
   return {
     railLength: launch.railLengthM,
     railElevationDeg: launch.railElevationDeg,
@@ -44,6 +51,10 @@ export function sixDofOptionsFor(launch: LaunchOptions): SixDofOptions {
     windAzimuthDeg: launch.windAzimuthDeg,
     finCantAngleDeg: launch.finCantDeg,
     mainDeployAltitudeAGL: launch.mainDeployAltitudeM,
+    ...(extras?.dragCdScale === undefined ? {} : { dragCdScale: extras.dragCdScale }),
+    ...(extras?.windTable === undefined
+      ? {}
+      : { windTable: extras.windTable.map((row) => [...row] as [number, number, number]) }),
   };
 }
 
@@ -73,13 +84,16 @@ export function stabilityQuantity(value: number, unit: string, unavailableReason
  * from a simulation is Measured or Calibrated until the evidence loop exists.
  */
 export function flightQuantity(result: SixDofSimulationResult, value: number, unit: string): Quantity {
-  if (result.validity === 'UNKNOWN') {
+  if (result.validity !== 'PASS') {
     return {
       value,
       unit,
       confidence: 'Unknown',
       source: 'simulate_flight',
-      confidenceReason: 'The run reported validity UNKNOWN (an unsupported flight segment).',
+      confidenceReason:
+        result.validity === 'UNKNOWN'
+          ? 'The run reported validity UNKNOWN (an unsupported flight segment).'
+          : `The run reported validity ${result.validity}.`,
     };
   }
   if (!result.enveloped) {

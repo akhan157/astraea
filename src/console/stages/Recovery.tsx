@@ -5,6 +5,7 @@ import { useWS } from '../store';
 import { useFreshness } from '../hooks';
 import { C } from '../kit/theme';
 import { InfoPopover } from '../kit/InfoPopover';
+import { ProvenancePill } from '../kit/ProvenancePill';
 import { ResultValue, ValueUnit } from '../kit/Value';
 import { EmptyState, GateRow } from '../kit/Status';
 import { DataTable, Stat } from '../kit/Table';
@@ -16,7 +17,7 @@ import { NoParachuteNote } from '../shell/NoParachuteNote';
 import { FlightTimeline } from './FlightTimeline';
 import { RecoveryCard } from '../evidence/RecoveryCard';
 import { recordedDescentInterval } from '../data/recoveryResults';
-import { landingAvailability } from '../../application/flightLanding';
+import { boosterLandingAvailability, landingAvailability } from '../../application/flightLanding';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { CANDIDATE_REFUSAL } from '../../application/candidate';
 import { CandidateRefusalNotice } from './Candidate';
@@ -30,7 +31,7 @@ export function RecoveryStage({ embedded = false }: { embedded?: boolean } = {})
   const run = s.committed?.run;
   const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
   const fresh = useFreshness('recovery');
-  const header = (sub?: string) => embedded ? null : <StageHeader stage="recovery" title="Recovery" sub={sub} />;
+  const header = (sub?: string) => embedded ? null : <StageHeader stage="recovery" title="Recovery" sub={sub} right={<ProvenancePill tier="engineering-model" />} />;
   const chutes = s.design.vehicle.components.filter((c): c is ParachuteComponent => c.type === 'parachute');
   // Point the inspector at a parachute when arriving here.
   useEffect(() => {
@@ -42,6 +43,7 @@ export function RecoveryStage({ embedded = false }: { embedded?: boolean } = {})
   if (!run) return <div className={embedded ? "flex min-h-0 flex-col" : "flex min-h-0 flex-1 flex-col"}>{header()}<NoParachuteNote components={s.design.vehicle.components} className="shrink-0 px-4 pt-3" /><div className="min-h-0 flex-1 overflow-auto"><EmptyState icon={<Umbrella size={22} />} title="No flight yet" action={<Button primary onClick={() => void s.run()}>Run simulation</Button>} /><RecoveryCard /></div></div>;
   const descent = recordedDescentInterval(run);
   const landing = landingAvailability(run);
+  const boosterAvail = run.boosterTrajectory ? boosterLandingAvailability(run.boosterTrajectory) : null;
   const main = run.events.find((e) => e.kind === 'main');
   const gates = run.gates.filter((g) => g.stage === 'recovery');
   const stale = fresh.state === 'stale';
@@ -72,7 +74,7 @@ export function RecoveryStage({ embedded = false }: { embedded?: boolean } = {})
           >
             {landing.available ? <ResultValue r={run.summary.landingEnergy} size="lg" label="Landing energy" /> : `N/A — ${landing.reason}`}
           </Stat>
-          <Stat label="Drift from pad"><ResultValue r={run.summary.drift} size="lg" label="Drift" /></Stat>
+          <Stat label="Drift from pad">{landing.available ? <ResultValue r={run.summary.drift} size="lg" label="Drift" /> : `N/A — ${landing.reason}`}</Stat>
           <Stat label="Apogee → touchdown" sub={<span className="inline-flex items-center gap-1 text-[11px]" style={{ color: C.dim }}>recorded<InfoPopover title="Apogee → touchdown">Recorded apogee time to recorded touchdown time, not deployment-to-touchdown.</InfoPopover></span>}>{descent.available ? <ValueUnit value={descent.seconds} kind="time" size="lg" /> : `N/A — ${descent.reason}`}</Stat>
           <Stat label="Main opens at"><ValueUnit value={main?.altitude ?? NaN} kind="dist" size="lg" /></Stat>
         </div>
@@ -81,15 +83,16 @@ export function RecoveryStage({ embedded = false }: { embedded?: boolean } = {})
           <div className="rounded-md p-3.5" data-booster-recovery-card="true" style={{ background: C.panel, border: `1px solid ${C.line}` }}>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <span className="text-[10.5px] tracking-wide uppercase" style={{ color: C.dim }}>Booster recovery</span>
-              <span className="text-[11px]" style={{ color: run.boosterTrajectory.hasRecovery ? C.ok : C.changed }}>
+              <span className="text-[11px]" style={{ color: !boosterAvail?.available ? C.warn : run.boosterTrajectory.hasRecovery ? C.ok : C.changed }}>
                 {run.boosterTrajectory.hasRecovery ? 'Booster parachute recovery' : 'Ballistic / tumble descent'} · separated at T+{run.boosterTrajectory.separationTime.toFixed(2)} s
+                {!boosterAvail?.available ? ` · ${boosterAvail?.reason ?? 'did not reach ground'}` : ''}
               </span>
             </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <Stat label="Booster apogee"><ValueUnit value={run.boosterTrajectory.apogeeAltitude} kind="dist" /></Stat>
-              <Stat label="Landing distance"><ValueUnit value={run.boosterTrajectory.landingDistance} kind="dist" /></Stat>
-              <Stat label="Impact time (T+)"><span className="font-geist-mono tnum" style={{ color: C.fg }}>{run.boosterTrajectory.impactTime.toFixed(1)} s</span></Stat>
-              <Stat label="Impact speed"><ValueUnit value={run.boosterTrajectory.landingVelocity} kind="speed" /></Stat>
+              <Stat label="Landing distance">{boosterAvail?.available ? <ValueUnit value={run.boosterTrajectory.landingDistance} kind="dist" /> : `N/A — ${boosterAvail?.reason ?? 'did not reach ground'}`}</Stat>
+              <Stat label="Impact time (T+)">{boosterAvail?.available ? <span className="font-geist-mono tnum" style={{ color: C.fg }}>{run.boosterTrajectory.impactTime.toFixed(1)} s</span> : `N/A — ${boosterAvail?.reason ?? 'did not reach ground'}`}</Stat>
+              <Stat label="Impact speed">{boosterAvail?.available ? <ValueUnit value={run.boosterTrajectory.landingVelocity} kind="speed" /> : `N/A — ${boosterAvail?.reason ?? 'did not reach ground'}`}</Stat>
             </div>
           </div>
         )}

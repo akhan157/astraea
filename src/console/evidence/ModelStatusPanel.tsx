@@ -10,7 +10,8 @@ import { isCandidateFlightModel, resolveFlightModel } from '../../application/fl
 import { calibrationEngineStatus } from '../../application/calibrationApplicability';
 import { compareEngineIdentity, describeEngineIdentity, type EngineIdentity } from '../../engine/identity';
 import { ACCURACY_URL } from '../../lib/links';
-import { ACCURACY_CLAIM } from '../evidenceClaims';
+import { ACCURACY_CLAIM, BLIND_VALIDATED_MACH_MAX, DEV_EMPIRICAL_MACH_MAX } from '../evidenceClaims';
+import { boosterLandingAvailability } from '../../application/flightLanding';
 import { useAnalysisStore } from '../../state/analysis';
 import type { Dispersion, FlightRun } from '../data/contract';
 import { BUILT_UP_DRAG_REFUSED, axialDragText, builtUpDragWasRefused } from '../data/builtUpDrag';
@@ -21,7 +22,7 @@ import { useCurrentEngineIdentity } from './CalibrationChip';
 import { C } from '../kit/theme';
 import { Disclosure } from '../kit/Disclosure';
 import { AeroModelProvenanceButton } from './AeroModelProvenance';
-import { EMPIRICAL_MACH_LIMIT, transonicModelLabel } from '../stages/RulesetPanel';
+import { transonicModelLabel } from '../stages/RulesetPanel';
 
 /** The honest attribution sentence for a result/current engine comparison. */
 export function engineAttribution(match: 'same' | 'different' | 'unknown', hasRun: boolean): string {
@@ -82,9 +83,10 @@ export function ModelStatusPanel(): JSX.Element {
   const hasResult = run !== undefined || candidate !== undefined;
   const units = useUnits();
   const maxMach = run?.summary.maxMach.value;
-  const aboveMachScope = maxMach !== undefined && Number.isFinite(maxMach) && maxMach > EMPIRICAL_MACH_LIMIT;
+  const aboveMachScope = maxMach !== undefined && Number.isFinite(maxMach) && maxMach > DEV_EMPIRICAL_MACH_MAX;
   const isStaged = (project.vehicle.staging?.stages.length ?? 0) > 1;
   const booster = run?.boosterTrajectory;
+  const boosterAvail = booster ? boosterLandingAvailability(booster) : null;
   return (
     <section aria-label="Model and evidence status" data-model-status-panel className="space-y-1.5 rounded-md p-3.5"
       style={{ background: C.panel, border: `1px solid ${C.line}` }}>
@@ -165,11 +167,11 @@ export function ModelStatusPanel(): JSX.Element {
       )}
       <Row label="Transonic & scope" data-row="run-provenance">
         <div>
-          Transonic / boattail: <strong>{transonicModelLabel(project.vehicle)}</strong> · US76 atmosphere (0–86 km) · empirical scope M ≤ {EMPIRICAL_MACH_LIMIT}
+          Transonic / boattail: <strong>{transonicModelLabel(project.vehicle)}</strong> · US76 atmosphere (0–86 km) · blind validation M ≤ {BLIND_VALIDATED_MACH_MAX.toFixed(2)} · dev empirical scope M ≤ {DEV_EMPIRICAL_MACH_MAX.toFixed(2)}
         </div>
         {aboveMachScope && (
           <div style={{ color: C.warn }}>
-            Caution: peak Mach {maxMach.toFixed(2)} exceeds the M ≤ {EMPIRICAL_MACH_LIMIT} empirical scope; higher-Mach drag is extrapolated.
+            Caution: peak Mach {maxMach.toFixed(2)} exceeds the M ≤ {DEV_EMPIRICAL_MACH_MAX.toFixed(2)} dev empirical scope (blind validation ≤ M {BLIND_VALIDATED_MACH_MAX.toFixed(2)}); higher-Mach drag is extrapolated.
           </div>
         )}
         {isStaged && (
@@ -181,13 +183,20 @@ export function ModelStatusPanel(): JSX.Element {
                 ? `locked out (${run.ignitionTiltDeg?.toFixed(1) ?? '?'}°${run.lockoutReason ? ` · ${run.lockoutReason}` : ''})`
                 : `armed${run.ignitionTiltDeg !== undefined ? ` (${run.ignitionTiltDeg.toFixed(1)}°)` : ''}`}
             {booster && (
-              <>
-                {' · '}Jettisoned booster landing:{' '}
-                {show(booster.landingVelocity, 'speed', units, 1).text} {show(booster.landingVelocity, 'speed', units, 1).unit}
-                {' · drift '}
-                {show(booster.landingDistance, 'dist', units, 0).text} {show(booster.landingDistance, 'dist', units, 0).unit}
-                {!booster.hasRecovery ? ' (ballistic)' : ''}
-              </>
+              boosterAvail?.available ? (
+                <>
+                  {' · '}Jettisoned booster landing:{' '}
+                  {show(booster.landingVelocity, 'speed', units, 1).text} {show(booster.landingVelocity, 'speed', units, 1).unit}
+                  {' · drift '}
+                  {show(booster.landingDistance, 'dist', units, 0).text} {show(booster.landingDistance, 'dist', units, 0).unit}
+                  {!booster.hasRecovery ? ' (ballistic)' : ''}
+                </>
+              ) : (
+                <>
+                  {' · '}Jettisoned booster landing: unavailable ({boosterAvail?.reason ?? 'did not reach ground'})
+                  {!booster.hasRecovery ? ' (ballistic)' : ''}
+                </>
+              )
             )}
           </div>
         )}

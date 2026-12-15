@@ -3,12 +3,17 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { useProjectStore } from '../state/project';
 import { flightResult, installTestEngine, resetConsoleState, stabilityAnalysis } from './testFixtures';
-import { thrustToWeight, useFlightPreview } from './livePreview';
+import { MULTI_STAGE_PREVIEW_UNAVAILABLE, thrustToWeight, useFlightPreview, worstSeaLevelFinFlutter } from './livePreview';
+import { addBoosterStageToVehicle } from '../application/staging';
+import { CERTIFIED_MOTORS } from '../propulsion/motorDatabase';
+import type { TrapezoidFinSetComponent } from '../core/types';
 import { LivePreview } from './stages/LivePreview';
+import { CalibrationCard } from './evidence/CalibrationCard';
 import { CancelledError } from '../engine';
 import { designOf } from './store';
 import type { DragCalibration } from '../application/dragCalibration';
 import { LEGACY_FLIGHT_MODEL } from '../application/flightModel';
+import { WEATHER_SNAPSHOT_IDS } from '../application/weatherSnapshots';
 
 type Call = { cmd: string; signal?: AbortSignal };
 
@@ -182,5 +187,112 @@ describe('flight preview', () => {
     const { result } = renderHook(() => useFlightPreview(10));
     await waitFor(() => expect(result.current.status).toBe('invalid'));
     expect(e.calls.some((c) => c.cmd === 'flight_summary')).toBe(false);
+  });
+
+  it('withholds single-stage flight_summary on multi-stage rockets', async () => {
+    const e = engine();
+    teardown = e.teardown;
+    const store = useProjectStore.getState();
+    const { vehicle: staged } = addBoosterStageToVehicle(store.project.vehicle, CERTIFIED_MOTORS.estes_c6);
+    store.editProject({ label: 'Add booster', key: 'stage', project: { ...store.project, vehicle: staged } });
+    const { result } = renderHook(() => useFlightPreview(10));
+    await waitFor(() => expect(result.current.status).toBe('unavailable'));
+    expect(result.current.message).toBe(MULTI_STAGE_PREVIEW_UNAVAILABLE);
+    expect(result.current.result).toBeNull();
+    expect(e.calls.some((c) => c.cmd === 'flight_summary')).toBe(false);
+  });
+
+  it('surfaces warning badges when preview validity is not PASS or outside envelope', async () => {
+    const e = engine(async () => ({ ...flightResult({ validity: 'UNKNOWN', enveloped: false }), telemetry: [] }));
+    teardown = e.teardown;
+    render(<LivePreview />);
+    await waitFor(() => expect(screen.getByLabelText('Live flight preview').getAttribute('data-preview-status')).toBe('ready'));
+    expect(screen.getByLabelText('Live flight preview').getAttribute('data-preview-warning')).toBe('outside envelope');
+    expect(screen.getByRole('alert').textContent).toMatch(/outside|envelope|extrapolated/i);
+
+    cleanup();
+    teardown();
+    const eFail = engine(async () => ({ ...flightResult({ validity: 'FAIL', enveloped: true, touchdownNominal: false }), telemetry: [] }));
+    teardown = eFail.teardown;
+    render(<LivePreview />);
+    await waitFor(() => expect(screen.getByLabelText('Live flight preview').getAttribute('data-preview-status')).toBe('ready'));
+    expect(screen.getByLabelText('Live flight preview').getAttribute('data-preview-warning')).toBe('invalid run');
+    expect(screen.getByRole('alert').textContent).toMatch(/failed|timed out|not valid/i);
+  });
+
+  it('computes worst fin-flutter speed across all fin sets, not only the first', () => {
+    const baseVehicle = useProjectStore.getState().project.vehicle;
+    const firstFin = baseVehicle.components.find((c): c is TrapezoidFinSetComponent => c.type === 'trapezoidfinset')!;
+    // Add a thin, long-span second fin set with a dramatically lower flutter velocity.
+    const weakFin: TrapezoidFinSetComponent = {
+      ...firstFin,
+      id: 'weak-aft-fins',
+      name: 'Weak Aft Fins',
+      span: firstFin.span * 2.5,
+      thickness: firstFin.thickness * 0.4,
+      materialId: 'balsa',
+    };
+    const twoFinVehicle = { ...baseVehicle, components: [...baseVehicle.components, weakFin] };
+    const worst = worstSeaLevelFinFlutter(twoFinVehicle);
+    const firstOnly = worstSeaLevelFinFlutter(baseVehicle);
+    expect(worst).not.toBeNull();
+    expect(firstOnly).not.toBeNull();
+    expect(worst!.finName).toBe('Weak Aft Fins');
+    expect(worst!.flutterSpeed).toBeLessThan(firstOnly!.flutterSpeed);
+  });
+});
+
+describe('calibration wind-table applicability and multi-stage guard', () => {
+  it('changes calibrationFitInputKey when layered windTable changes and invalidates a retained fit', () => {
+    const store = useProjectStore.getState();
+    const baseDesign = designOf(store.project, store.mission);
+    const surfaceKey = baseDesign.calibrationFitInputKey!;
+
+    const withWind = (speedMs: number) => ({
+      ...store.project,
+      workspace: { ...store.project.workspace, windModel: 'profile' as const },
+      snapshots: [
+        {
+          id: WEATHER_SNAPSHOT_IDS.manual,
+          kind: 'weather' as const,
+          label: 'Manual wind',
+          createdAt: '2026-12-14T00:00:00.000Z',
+          source: 'manual',
+          data: [
+            { altitudeM: 0, speedMs, directionFromDeg: 90, tempC: 15, pressureHpa: 1013 },
+            { altitudeM: 1000, speedMs: speedMs + 5, directionFromDeg: 110, tempC: 8.5, pressureHpa: 899 },
+          ],
+        },
+      ],
+    });
+
+    const windA = designOf(withWind(4), store.mission);
+    const windB = designOf(withWind(10), store.mission);
+    expect(windA.calibrationFitInputKey).not.toBe(surfaceKey);
+    expect(windB.calibrationFitInputKey).not.toBe(windA.calibrationFitInputKey);
+
+    const cal = {
+      scale: 0.9, fittedCd: 0.45, modelCd: 0.5, rmseN: 0.1, coastMassKg: 0.05,
+      source: { fileName: 'synthetic.csv', sha256Hex: 'f'.repeat(64), rowCount: 10 },
+      window: { startS: 1, endS: 2, method: 'velocity-column' as const, pointsUsed: 5, pointsExcluded: 0 },
+      appliedAt: '2026-10-28T00:00:00.000Z',
+      fitProvenance: { flightModelBinding: { ...LEGACY_FLIGHT_MODEL }, uncalibratedRunKey: windA.calibrationFitInputKey! },
+    } as DragCalibration;
+
+    expect(designOf({ ...withWind(4), dragCalibration: cal }, store.mission).calibrationApplicability).toMatchObject({ status: 'active' });
+    expect(designOf({ ...withWind(10), dragCalibration: cal }, store.mission).calibrationApplicability).toMatchObject({ status: 'inactive', reason: 'fit-inputs' });
+    expect(designOf({ ...store.project, dragCalibration: cal }, store.mission).calibrationApplicability).toMatchObject({ status: 'inactive', reason: 'fit-inputs' });
+  });
+
+  it('blocks multi-stage drag calibration in CalibrationCard', () => {
+    const e = engine();
+    teardown = e.teardown;
+    const store = useProjectStore.getState();
+    const { vehicle: staged } = addBoosterStageToVehicle(store.project.vehicle, CERTIFIED_MOTORS.estes_c6);
+    useProjectStore.setState({ project: { ...store.project, vehicle: staged } });
+    render(<CalibrationCard log={null} />);
+    expect(screen.getByText(/single-stage rockets only/i)).toBeTruthy();
+    const fitBtn = screen.getByRole('button', { name: /fit drag to this log/i }) as HTMLButtonElement;
+    expect(fitBtn.disabled).toBe(true);
   });
 });
