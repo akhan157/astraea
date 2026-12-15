@@ -1,91 +1,185 @@
 /**
- * BATES grain geometry regression (Labs).
+ * Pressure-coupled Saint-Robert BATES grain ballistics (Labs).
  *
- * Geometry-only lane in 2.0: computes burn area vs. burned web, full web
- * thickness, and burn-area progressivity (`max / initial Ab`) via
- * `propulsion/grainRegression` (`regressBates`). The unphysical `n = 0` /
- * hardcoded-throat chamber-pressure readout was removed in 2.0; full
- * pressure-coupled Saint-Robert (`r = a·Pc^n`) ballistics is scheduled for 2.1.
+ * Implements quasi-steady equilibrium mass balance coupled to Saint-Robert's
+ * burn-rate law `r = a * Pc^n` (0 <= n < 1) across N stacked BATES segments,
+ * plus 1D isentropic nozzle expansion (`Cf`, `F(t)`, total impulse, delivered Isp)
+ * via `propulsion/grainRegression` (`simulateCoupledBates`).
  */
 import { useMemo, useState } from 'react';
-import { regressBates, type GrainRegressionTrace } from '../../../propulsion/grainRegression';
+import {
+  COUPLED_BATES_PRESETS,
+  saintRobertSiFromMmPerSecMpaN,
+  simulateCoupledBates,
+  type CoupledBatesPropellantPreset,
+  type CoupledBatesResult,
+} from '../../../propulsion/grainRegression';
 import { C } from '../../kit/theme';
+import { Button } from '../../kit/Fields';
 import { ProvenancePill } from '../../kit/ProvenancePill';
 import { Stat } from '../../kit/Table';
 import type { ChamberState } from './ChamberNozzlePanel';
 
-const MM = 1e-3;
-// Time-axis placeholder only; regressBates geometry depends solely on burned web depth.
-const GEOMETRY_WEB_RATE_M_S = 0.004;
+export interface RecipeThermoFeed {
+  cstar: number; // m/s (equilibrium)
+  gamma: number; // chamber specific heat ratio
+  density: number; // kg/m^3 (ideal mixture density)
+}
 
-/** Normalized viewBox points for the burn-area-vs-web sparkline polyline. */
-function burnAreaPolyline(trace: GrainRegressionTrace): string {
+const MM = 1e-3;
+const MPA = 1e6;
+
+/** Normalized viewBox points for a generic (x, y) sparkline polyline. */
+function sparklinePolyline(xs: number[], ys: number[]): string {
   const W = 240;
   const H = 48;
   const PAD = 2;
-  const maxWeb = Math.max(...trace.webBurned);
-  const maxArea = Math.max(...trace.burnArea);
-  if (!(maxWeb > 0) || !(maxArea > 0)) return '';
-  const x = (web: number): number => PAD + (web / maxWeb) * (W - 2 * PAD);
-  const y = (area: number): number => H - PAD - (area / maxArea) * (H - 2 * PAD);
-  return trace.webBurned.map((web, i) => `${x(web).toFixed(2)},${y(trace.burnArea[i]).toFixed(2)}`).join(' ');
+  const maxX = Math.max(...xs);
+  const maxY = Math.max(...ys);
+  if (!(maxX > 0) || !(maxY > 0)) return '';
+  const px = (v: number): number => PAD + (v / maxX) * (W - 2 * PAD);
+  const py = (v: number): number => H - PAD - (v / maxY) * (H - 2 * PAD);
+  return xs.map((xVal, i) => `${px(xVal).toFixed(2)},${py(ys[i]).toFixed(2)}`).join(' ');
 }
 
-type GrainResult =
-  | {
-    ok: true;
-    trace: GrainRegressionTrace;
-    initialBurnArea: number;
-    peakBurnArea: number;
-    fullWebMm: number;
-    progressivity: number;
-  }
-  | { ok: false; message: string };
+type GrainResult = { ok: true; sim: CoupledBatesResult } | { ok: false; message: string };
 
-const FIELD = 'w-[86px] rounded px-2 py-1 font-geist-mono text-[12.5px] outline-none';
+const FIELD = 'w-[82px] rounded px-2 py-1 font-geist-mono text-[12.5px] outline-none';
 const FIELD_STYLE = { background: C.sunken, border: `1px solid ${C.line}`, color: C.fg } as const;
 
-export function BatesPanel({ chamber: _chamber }: { chamber?: ChamberState } = {}) {
+const DEFAULT_PRESET = COUPLED_BATES_PRESETS.apcp_standard;
+
+export function BatesPanel({
+  chamber: _chamber,
+  recipeThermo,
+}: {
+  chamber?: ChamberState;
+  recipeThermo?: RecipeThermoFeed | null;
+} = {}) {
+  const [presetId, setPresetId] = useState<CoupledBatesPropellantPreset['id'] | 'custom'>('apcp_standard');
   const [outerDmm, setOuterDmm] = useState('54');
   const [coreDmm, setCoreDmm] = useState('18');
-  const [lengthMm, setLengthMm] = useState('300');
-  const [webStepMm, setWebStepMm] = useState('1');
+  const [lengthMm, setLengthMm] = useState('100');
+  const [grainCountStr, setGrainCountStr] = useState('3');
+  const [throatDmm, setThroatDmm] = useState('13.5');
+  const [expansionRatioStr, setExpansionRatioStr] = useState('8');
+  const [webStepMm, setWebStepMm] = useState('0.5');
+
+  const [aMmMpaStr, setAMmMpaStr] = useState(String(DEFAULT_PRESET.burnRateCoeffMmMpa));
+  const [nStr, setNStr] = useState(String(DEFAULT_PRESET.burnRateExponent));
+  const [cstarStr, setCstarStr] = useState(String(DEFAULT_PRESET.cstar));
+  const [gammaStr, setGammaStr] = useState(String(DEFAULT_PRESET.gamma));
+  const [rhoStr, setRhoStr] = useState(String(DEFAULT_PRESET.propDensity));
+
+  const applyPreset = (id: CoupledBatesPropellantPreset['id']): void => {
+    const p = COUPLED_BATES_PRESETS[id];
+    setPresetId(id);
+    setAMmMpaStr(String(p.burnRateCoeffMmMpa));
+    setNStr(String(p.burnRateExponent));
+    setCstarStr(String(p.cstar));
+    setGammaStr(String(p.gamma));
+    setRhoStr(String(p.propDensity));
+  };
+
+  const applyRecipe = (): void => {
+    if (!recipeThermo) return;
+    setPresetId('custom');
+    setCstarStr(recipeThermo.cstar.toFixed(1));
+    setGammaStr(recipeThermo.gamma.toFixed(4));
+    setRhoStr(recipeThermo.density.toFixed(0));
+  };
 
   const grain: GrainResult = useMemo(() => {
     try {
       const outer = parseFloat(outerDmm);
       const core = parseFloat(coreDmm);
+      const length = parseFloat(lengthMm);
+      const grainCount = Number(grainCountStr);
+      const throat = parseFloat(throatDmm);
+      const expansionRatio = parseFloat(expansionRatioStr);
       const step = parseFloat(webStepMm);
+      const aMmMpa = parseFloat(aMmMpaStr);
+      const n = parseFloat(nStr);
+      const cstar = parseFloat(cstarStr);
+      const gamma = parseFloat(gammaStr);
+      const propDensity = parseFloat(rhoStr);
+
       if (step > 0 && (outer - core) / (2 * step) > 10000) {
         throw new RangeError('Too many grain samples; increase the web step or reduce the grain diameter.');
       }
-      const trace = regressBates(
-        {
+      const burnRateCoeffSi = saintRobertSiFromMmPerSecMpaN(aMmMpa, n);
+      const preset = presetId !== 'custom' ? COUPLED_BATES_PRESETS[presetId] : DEFAULT_PRESET;
+      const sim = simulateCoupledBates({
+        grain: {
           outerDiameter: outer * MM,
           coreDiameter: core * MM,
-          length: parseFloat(lengthMm) * MM,
+          length: length * MM,
           inhibitedEnds: false,
         },
-        step * MM,
-        GEOMETRY_WEB_RATE_M_S,
-      );
-      const initialBurnArea = trace.burnArea[0] ?? 0;
-      const peakBurnArea = Math.max(...trace.burnArea);
-      const fullWebMm = (outer - core) / 2;
-      const progressivity = initialBurnArea > 0 ? peakBurnArea / initialBurnArea : NaN;
-      return { ok: true, trace, initialBurnArea, peakBurnArea, fullWebMm, progressivity };
+        grainCount,
+        webStep: step * MM,
+        throatDiameter: throat * MM,
+        expansionRatio,
+        burnRateCoeffSi,
+        burnRateExponent: n,
+        propDensity,
+        cstar,
+        gamma,
+        cstarEfficiency: preset.cstarEfficiency,
+        cfEfficiency: preset.cfEfficiency,
+      });
+      return { ok: true, sim };
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
     }
-  }, [outerDmm, coreDmm, lengthMm, webStepMm]);
+  }, [
+    outerDmm,
+    coreDmm,
+    lengthMm,
+    grainCountStr,
+    throatDmm,
+    expansionRatioStr,
+    webStepMm,
+    aMmMpaStr,
+    nStr,
+    cstarStr,
+    gammaStr,
+    rhoStr,
+    presetId,
+  ]);
 
   return (
     <div className="flex flex-col gap-3 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11px] font-medium" style={{ color: C.muted }}>BATES grain geometry (uninhibited ends)</span>
-        <ProvenancePill tier="labs" detail="Geometry-only burn-area regression; coupled pressure ballistics is planned for 2.1." />
+        <span className="text-[11px] font-medium" style={{ color: C.muted }}>
+          BATES coupled Saint-Robert ballistics (r = a·Pcⁿ, uninhibited ends)
+        </span>
+        <ProvenancePill
+          tier="labs"
+          detail="Quasi-steady coupled Saint-Robert (r = a·Pc^n) BATES ballistics with 1D isentropic nozzle expansion; cross-checked against OpenMotor/Nakka benchmarks. Neglects erosive burning, ignition transients, and nozzle erosion."
+        />
       </div>
-      <div className="flex flex-wrap items-end gap-3">
+
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[11px]" style={{ color: C.muted }}>Preset:</span>
+        {(Object.keys(COUPLED_BATES_PRESETS) as CoupledBatesPropellantPreset['id'][]).map((id) => (
+          <Button
+            key={id}
+            small
+            primary={presetId === id}
+            onClick={() => applyPreset(id)}
+          >
+            {COUPLED_BATES_PRESETS[id].label}
+          </Button>
+        ))}
+        {recipeThermo && (
+          <Button small onClick={applyRecipe}>
+            Use recipe c*/γ ({recipeThermo.cstar.toFixed(0)} m/s)
+          </Button>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-end gap-2.5">
         <label className="flex flex-col gap-1 text-[11px]" style={{ color: C.muted }}>
           Outer diameter (mm)
           <input aria-label="Grain outer diameter (mm)" value={outerDmm} onChange={(e) => setOuterDmm(e.target.value)} className={FIELD} style={FIELD_STYLE} />
@@ -99,6 +193,38 @@ export function BatesPanel({ chamber: _chamber }: { chamber?: ChamberState } = {
           <input aria-label="Grain length (mm)" value={lengthMm} onChange={(e) => setLengthMm(e.target.value)} className={FIELD} style={FIELD_STYLE} />
         </label>
         <label className="flex flex-col gap-1 text-[11px]" style={{ color: C.muted }}>
+          Grains
+          <input aria-label="Grain count" value={grainCountStr} onChange={(e) => setGrainCountStr(e.target.value)} className={FIELD} style={FIELD_STYLE} />
+        </label>
+        <label className="flex flex-col gap-1 text-[11px]" style={{ color: C.muted }}>
+          Throat dia (mm)
+          <input aria-label="Nozzle throat diameter (mm)" value={throatDmm} onChange={(e) => setThroatDmm(e.target.value)} className={FIELD} style={FIELD_STYLE} />
+        </label>
+        <label className="flex flex-col gap-1 text-[11px]" style={{ color: C.muted }}>
+          Ae / At
+          <input aria-label="Nozzle expansion ratio" value={expansionRatioStr} onChange={(e) => setExpansionRatioStr(e.target.value)} className={FIELD} style={FIELD_STYLE} />
+        </label>
+        <label className="flex flex-col gap-1 text-[11px]" style={{ color: C.muted }}>
+          a (mm/s·MPaⁿ)
+          <input aria-label="Burn rate coefficient a (mm/s·MPa^n)" value={aMmMpaStr} onChange={(e) => { setPresetId('custom'); setAMmMpaStr(e.target.value); }} className={FIELD} style={FIELD_STYLE} />
+        </label>
+        <label className="flex flex-col gap-1 text-[11px]" style={{ color: C.muted }}>
+          Exponent n
+          <input aria-label="Saint-Robert exponent n" value={nStr} onChange={(e) => { setPresetId('custom'); setNStr(e.target.value); }} className={FIELD} style={FIELD_STYLE} />
+        </label>
+        <label className="flex flex-col gap-1 text-[11px]" style={{ color: C.muted }}>
+          c* (m/s)
+          <input aria-label="Characteristic velocity c* (m/s)" value={cstarStr} onChange={(e) => { setPresetId('custom'); setCstarStr(e.target.value); }} className={FIELD} style={FIELD_STYLE} />
+        </label>
+        <label className="flex flex-col gap-1 text-[11px]" style={{ color: C.muted }}>
+          γ
+          <input aria-label="Specific heat ratio gamma" value={gammaStr} onChange={(e) => { setPresetId('custom'); setGammaStr(e.target.value); }} className={FIELD} style={FIELD_STYLE} />
+        </label>
+        <label className="flex flex-col gap-1 text-[11px]" style={{ color: C.muted }}>
+          Density (kg/m³)
+          <input aria-label="Propellant density (kg/m^3)" value={rhoStr} onChange={(e) => { setPresetId('custom'); setRhoStr(e.target.value); }} className={FIELD} style={FIELD_STYLE} />
+        </label>
+        <label className="flex flex-col gap-1 text-[11px]" style={{ color: C.muted }}>
           Web step (mm)
           <input aria-label="Grain web step (mm)" value={webStepMm} onChange={(e) => setWebStepMm(e.target.value)} className={FIELD} style={FIELD_STYLE} />
         </label>
@@ -107,35 +233,106 @@ export function BatesPanel({ chamber: _chamber }: { chamber?: ChamberState } = {
       {grain.ok ? (
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Stat label="Peak Pc">
+              <span data-testid="peak-chamber-pressure" className="font-geist-mono">
+                {(grain.sim.peakPressurePa / MPA).toFixed(2)} MPa
+              </span>
+            </Stat>
+            <Stat label="Burn time">
+              <span data-testid="burn-time" className="font-geist-mono">
+                {grain.sim.burnTimeS.toFixed(2)} s
+              </span>
+            </Stat>
+            <Stat label="Total impulse">
+              <span data-testid="total-impulse" className="font-geist-mono">
+                {grain.sim.totalImpulseNs.toFixed(0)} N·s
+              </span>
+            </Stat>
+            <Stat label="Delivered Isp">
+              <span data-testid="delivered-isp" className="font-geist-mono">
+                {grain.sim.deliveredIspS.toFixed(1)} s
+              </span>
+            </Stat>
+            <Stat label="Peak Kn">
+              <span data-testid="peak-kn" className="font-geist-mono">
+                {grain.sim.peakKn.toFixed(0)}
+              </span>
+            </Stat>
             <Stat label="Peak burn area">
-              <span data-testid="peak-burn-area" className="font-geist-mono">{grain.peakBurnArea.toFixed(4)} m²</span>
+              <span data-testid="peak-burn-area" className="font-geist-mono">
+                {Math.max(...grain.sim.burnAreaM2).toFixed(4)} m²
+              </span>
             </Stat>
             <Stat label="Full web">
-              <span data-testid="full-web" className="font-geist-mono">{grain.fullWebMm.toFixed(1)} mm</span>
+              <span data-testid="full-web" className="font-geist-mono">
+                {(grain.sim.fullWebM / MM).toFixed(1)} mm
+              </span>
             </Stat>
             <Stat label="Progressivity (max/init Ab)">
               <span data-testid="burn-progressivity" className="font-geist-mono">
-                {Number.isFinite(grain.progressivity) ? `${grain.progressivity.toFixed(2)}×` : '—'}
+                {Number.isFinite(grain.sim.progressivity) ? `${grain.sim.progressivity.toFixed(2)}×` : '—'}
               </span>
             </Stat>
-            <Stat label="Regression samples"><span className="font-geist-mono">{grain.trace.webBurned.length}</span></Stat>
           </div>
-          <div className="rounded p-2" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
-            <div className="mb-1 flex items-baseline justify-between text-[10.5px]" style={{ color: C.dim }}>
-              <span className="uppercase">Burn area vs web burned</span>
-              <span className="font-geist-mono">peak @ {(grain.trace.webBurned[grain.trace.burnArea.indexOf(grain.peakBurnArea)] * 1000).toFixed(1)} mm web</span>
+
+          {grain.sim.flowSeparationAtAveragePc && (
+            <div
+              role="status"
+              data-testid="nozzle-separation-warning"
+              className="rounded p-2 text-[11.5px]"
+              style={{ background: 'rgba(245,158,11,.10)', border: '1px solid rgba(245,158,11,.35)', color: C.warn }}
+            >
+              Overexpanded nozzle (Pe &lt; 0.4·Pa at average Pc): Summerfield flow separation risk; reduce Ae/At or throat diameter.
             </div>
-            <svg viewBox="0 0 240 48" preserveAspectRatio="none" role="img" aria-label="Burn area versus burned web sparkline" className="h-16 w-full">
-              <polyline data-testid="burn-area-sparkline" points={burnAreaPolyline(grain.trace)} fill="none" stroke={C.accent} strokeWidth="1.5" strokeLinejoin="round" />
-            </svg>
+          )}
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="rounded p-2" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+              <div className="mb-1 flex items-baseline justify-between text-[10.5px]" style={{ color: C.dim }}>
+                <span className="uppercase">Chamber pressure Pc(t)</span>
+                <span className="font-geist-mono">
+                  avg {(grain.sim.averagePressurePa / MPA).toFixed(2)} MPa · peak thrust {grain.sim.peakThrustN.toFixed(0)} N
+                </span>
+              </div>
+              <svg viewBox="0 0 240 48" preserveAspectRatio="none" role="img" aria-label="Chamber pressure versus time sparkline" className="h-16 w-full">
+                <polyline
+                  data-testid="pressure-sparkline"
+                  points={sparklinePolyline(grain.sim.timeS, grain.sim.chamberPressurePa)}
+                  fill="none"
+                  stroke={C.s2}
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+
+            <div className="rounded p-2" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+              <div className="mb-1 flex items-baseline justify-between text-[10.5px]" style={{ color: C.dim }}>
+                <span className="uppercase">Burn area vs web burned</span>
+                <span className="font-geist-mono">
+                  prop {(grain.sim.propellantMassKg * 1000).toFixed(0)} g · Me {grain.sim.exitMach.toFixed(2)}
+                </span>
+              </div>
+              <svg viewBox="0 0 240 48" preserveAspectRatio="none" role="img" aria-label="Burn area versus burned web sparkline" className="h-16 w-full">
+                <polyline
+                  data-testid="burn-area-sparkline"
+                  points={sparklinePolyline(grain.sim.webBurnedM, grain.sim.burnAreaM2)}
+                  fill="none"
+                  stroke={C.accent}
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
           </div>
+
           <div className="text-[10.5px]" style={{ color: C.dim }}>
-            Geometry-only trace (burn area and web). Chamber pressure requires pressure-coupled burn rate (r = a·Pc^n), scheduled for 2.1.
+            Quasi-steady Saint-Robert coupling (Pc = (a·ρ·Kn·ηc*·c*)^(1/(1−n))), 1D isentropic nozzle expansion. Does not model erosive burning, ignition pressurization, or throat erosion; static-test all SRAD hardware.
           </div>
         </>
       ) : (
         <div role="alert" className="rounded p-2 text-[12px]" style={{ background: 'rgba(248,113,133,.08)', border: '1px solid rgba(248,113,133,.35)', color: C.bad }}>
-          Grain trace unavailable: {grain.message}
+          Grain ballistics unavailable: {grain.message}
         </div>
       )}
     </div>

@@ -49,7 +49,7 @@ fn actual_dto_drives_a_finite_bounded_ascent_query_and_curves() {
     assert!(report["identities"]["axialProviderId"].as_str().unwrap().contains("prescribed-CA0"));
     assert!(report["identities"]["calibrationPolicyId"].as_str().unwrap().contains("no-historical-calibration"));
     assert_eq!(report["identities"]["staticProviderId"], "static-body-total-SB1/1.0.0");
-    assert_eq!(report["identities"]["rateModelId"], "legacy-dimensional-rate-couple/1.0.0");
+    assert_eq!(report["identities"]["rateModelId"], "component-aero-jet-rate-couple/2.0.0");
     // The real DTO components became the declared adapter roles.
     let roles = report["adapter"]["components"].as_array().unwrap();
     assert!(roles.iter().any(|c| c["role"] == "external-body-profile"));

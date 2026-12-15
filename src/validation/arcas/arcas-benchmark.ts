@@ -130,6 +130,7 @@ describe('ARCAS research benchmark (per-band CA gates against the inherited 15% 
     const rows = MEASURED.filter((r) => r.quantity === 'CAcorr' && r.mach <= 1.2);
 
     const summary: string[] = [];
+    const pooled: number[] = [];
     const scored: { label: string; mae: number }[] = [];
     for (const band of ['subsonic', 'transonic'] as const) {
       for (const model of ['ARCAS-short', 'ARCAS-long'] as const) {
@@ -142,18 +143,18 @@ describe('ARCAS research benchmark (per-band CA gates against the inherited 15% 
           expect(curve, `M=${row.mach} is within sweep — should not be null`).not.toBeNull();
           errors.push(signedPercent(curve!.coefficient, row.measured));
         }
+        pooled.push(...errors);
         const mae = meanAbs(errors);
         const label = `CA ${band} ${model}`;
         summary.push(
-          `${label}: n=${errors.length}, MAE ${mae.toFixed(1)}%, ` +
+          `${label}: n=${errors.length}, MAE ${mae.toFixed(6)}%, ` +
             `scored M ${Math.min(...bandRows.map((r) => r.mach)).toFixed(2)}–${Math.max(...bandRows.map((r) => r.mach)).toFixed(2)}`,
         );
         scored.push({ label, mae });
       }
     }
-    // Log before asserting: this gate is intentionally red, so its summary is
-    // the deliverable and must survive the failure. `expect.soft` keeps later
-    // bands under test so a second regression cannot hide behind a known red.
+    // Pool individual points for reporting only. Each band still gates independently.
+    summary.push(`CA combined: n=${pooled.length}, MAE ${meanAbs(pooled).toFixed(6)}%`);
     console.log('ARCAS per-band CA summary:\n  ' + summary.join('\n  '));
     for (const { label, mae } of scored) {
       expect.soft(
@@ -184,6 +185,7 @@ describe('ARCAS research benchmark (per-band CA gates against the inherited 15% 
     // per-band structure that a pooled MAE conceals.
     const cpRows = MEASURED.filter((r) => r.quantity === 'CP');
     const summary: string[] = [];
+    const pooled: number[] = [];
     let outsideSweep = 0;
     for (const band of Object.keys(BANDS) as Band[]) {
       for (const model of ['ARCAS-short', 'ARCAS-long'] as const) {
@@ -206,6 +208,7 @@ describe('ARCAS research benchmark (per-band CA gates against the inherited 15% 
           residuals.push((cpMeters / (bodyLengthIn * 0.0254)) * 100 - row.measured);
         }
         if (residuals.length === 0) continue;
+        pooled.push(...residuals);
         const bias = residuals.reduce((sum, v) => sum + v, 0) / residuals.length;
         summary.push(
           `CP ${band} ${model}: n=${residuals.length}, MAE ${meanAbs(residuals).toFixed(1)} pp, bias ${bias.toFixed(1)} pp`,
@@ -217,6 +220,7 @@ describe('ARCAS research benchmark (per-band CA gates against the inherited 15% 
     console.log(
       'ARCAS per-band CP residual summary (model − measured, percentage points):\n  ' +
         summary.join('\n  ') +
+        `\n  CP combined: n=${pooled.length}, MAE ${meanAbs(pooled).toFixed(6)} pp` +
         `\n  quarantined n=${quarantinedCpCount}; outside model sweep n=${outsideSweep}.`,
     );
     // Report-only is not assertion-free: every band with comparable data must

@@ -161,8 +161,8 @@ export function candidateReport(): Record<string, unknown> {
       environmentSourceId: request.environmentSourceId },
     identities: {
       compositionId: 'candidate-static-rate-composition/1.0.0', staticProviderId: 'static-body-total-SB1/1.0.0',
-      rateModelId: 'legacy-dimensional-rate-couple/1.0.0', environmentModelId: 'legacy-isa1976-powerlaw-wind/1.0.0',
-      mechanicalModelId: 'legacy-primitive-mass-inertia/1.0.0', supportPolicyId: 'sb1-candidate-support/1.0.0',
+      rateModelId: 'component-aero-jet-rate-couple/2.0.0', environmentModelId: 'legacy-isa1976-powerlaw-wind/1.0.0',
+      mechanicalModelId: 'component-dry-motor-inertia/2.0.0', supportPolicyId: 'sb1-candidate-support/1.0.0',
       calibrationPolicyId: 'no-historical-calibration/1.0.0', canopyModelId: 'declared-constant-canopy-drag/1.0.0',
       adapterId: 'frontend-external-profile-SB1/1.0.0', callerSourceIdentity: request.adapter.sourceIdentity,
       geometryIdentity: `frontend-external-profile-SB1/1.0.0:${request.adapter.sourceIdentity}`,

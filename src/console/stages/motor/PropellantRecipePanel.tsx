@@ -19,7 +19,13 @@ type PerfState = { kind: 'idle' | 'running' | 'error'; message?: string; result?
 const FIELD = 'w-24 rounded px-2 py-1 font-geist-mono text-[12.5px] outline-none';
 const FIELD_STYLE = { background: C.sunken, border: `1px solid ${C.line}`, color: C.fg } as const;
 
-export function PropellantRecipePanel({ offline }: { offline: boolean }) {
+export function PropellantRecipePanel({
+  offline,
+  onSendToBates,
+}: {
+  offline: boolean;
+  onSendToBates?: (thermo: { cstar: number; gamma: number; density: number }) => void;
+}) {
   const [library, setLibrary] = useState<PropellantIngredient[] | null>(null);
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [lines, setLines] = useState<RecipeLine[]>([]);
@@ -150,13 +156,21 @@ export function PropellantRecipePanel({ offline }: { offline: boolean }) {
           Propellant performance unavailable: {perf.message}
         </div>
       )}
-      {perf.kind === 'idle' && perf.result !== undefined && <Performance result={perf.result} />}
+      {perf.kind === 'idle' && perf.result !== undefined && (
+        <Performance result={perf.result} onSendToBates={onSendToBates} />
+      )}
     </div>
   );
 }
 
 /** The four headline results plus the chamber/exit product composition. */
-function Performance({ result }: { result: PropellantResult }) {
+function Performance({
+  result,
+  onSendToBates,
+}: {
+  result: PropellantResult;
+  onSendToBates?: (thermo: { cstar: number; gamma: number; density: number }) => void;
+}) {
   const { chamber, exit } = result.equilibrium;
   const frozen = result.frozen;
   return (
@@ -167,8 +181,24 @@ function Performance({ result }: { result: PropellantResult }) {
         <Stat label="Isp (equilibrium)"><span className="font-geist-mono">{result.equilibrium.isp.toFixed(2)} s</span></Stat>
         <Stat label="γ (chamber)"><span className="font-geist-mono">{chamber.gamma.toFixed(4)}</span></Stat>
       </div>
-      <div className="text-[10.5px]" style={{ color: C.dim }}>
-        Frozen expansion c* {frozen.cstar.toFixed(1)} m/s · exit Mach {exit.mach.toFixed(2)} · chamber density {result.density.toFixed(1)} kg/m³
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]" style={{ color: C.dim }}>
+        <span>
+          Frozen expansion c* {frozen.cstar.toFixed(1)} m/s · Equilibrium exit Mach {exit.mach.toFixed(2)} · Ideal mixture density {result.density.toFixed(1)} kg/m³
+        </span>
+        {onSendToBates && (
+          <Button
+            small
+            onClick={() =>
+              onSendToBates({
+                cstar: result.equilibrium.cstar,
+                gamma: chamber.gamma,
+                density: result.density,
+              })
+            }
+          >
+            Send c*/γ to BATES
+          </Button>
+        )}
       </div>
       <table role="table" aria-label="Product species" className="w-full text-left">
         <thead>

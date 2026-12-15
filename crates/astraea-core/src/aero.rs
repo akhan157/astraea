@@ -25,7 +25,7 @@
 //! record: `accuracy/integration` @ a10a82d, R32). Every other fitted
 //! coefficient mirrored here — nosecone shape factors 0.55/0.72/0.85/1.25,
 //! the historical boattail base-drag fit 0.12 / 0.13 / 0.38 peak / `M^-1.2`
-//! decay, the 0.38 plume factor, the 0.45-caliber CP shift, and the 0.45·cr
+//! decay, the 0.38 plume factor, and the 0.45·cr
 //! body-lift station — has no located primary source and is unvalidated; each
 //! site is marked below.
 //!
@@ -1982,9 +1982,8 @@ fn freeform_fin_planform_data(planform: &FreeformPlanform) -> FinPlanformData {
 /// uses Prandtl–Glauert `2π/(β + 2/AR)` below Mn = 1 and Ackeret
 /// `4/(β + 4/(πAR))` above it, then divides by the incompressible
 /// `2π/(1 + 2/AR)`. The two branches meet at πAR at Mn = 1, so no fitted sonic
-/// cap is introduced. This is the **unclamped** ratio used by the flight
-/// normal law; the Aero Plots curve keeps its own `max(1, …)` floor because
-/// that curve leaves high-Mach CP migration to a separate heuristic.
+/// cap is introduced. This is the flight normal law. Aero Plots separately
+/// uses the low-aspect-ratio correction for its Barrowman baseline.
 ///
 /// Sources: Prandtl, NACA Report 116 (1923); Ackeret, NACA TM 317 (1925);
 /// Glauert, "The Effect of Compressibility on the Lift of an Aerofoil" (1927).
@@ -2069,12 +2068,14 @@ pub fn published_fin_lift_slope_ratio_derivative(
     slope
 }
 
-/// Aero Plots curve variant: only the added fin term is modelled there; the
-/// existing supersonic CP migration remains responsible for high-Mach
-/// degradation, so the ratio is floored at 1.
+/// Helmbold finite-wing ratio for Aero Plots. See transonicAero.ts for
+/// the inverse section slope substitution and its sonic limitation.
 fn transonic_fin_lift_slope_ratio(mach: f64, planform: FinPlanformData) -> f64 {
-    published_fin_lift_slope_ratio(mach, planform.aspect_ratio, planform.leading_edge_cos)
-        .max(1.0)
+    let half_ar = planform.aspect_ratio / 2.0;
+    let normal_mach = mach * planform.leading_edge_cos;
+    let beta = (1.0 - normal_mach * normal_mach).abs().sqrt();
+    let inverse_slope = if normal_mach < 1.0 { beta } else { PI * beta / 2.0 };
+    (1.0 + 1.0_f64.hypot(half_ar)) / (1.0 + 1.0_f64.hypot(half_ar * inverse_slope))
 }
 
 /// Published normal-law planform inputs for a trapezoidal fin set:
@@ -2237,7 +2238,12 @@ fn fin_wave_drag_from_planform(
 
     if (0.8..=1.1).contains(&mach) {
         let t = (mach - 0.8) / 0.3;
-        let peak = cross_section_factor * t_over_c.powi(2) * area_ratio * 0.4;
+        // Match the sharp wedge to the capped Ackeret branch at the join.
+        let scale = cross_section_factor * t_over_c.powi(2) * area_ratio;
+        let peak = match cross_section {
+            FinCrossSection::DoubleWedge => (scale / (1.1_f64 * 1.1 - 1.0).sqrt()).min(0.8),
+            _ => scale * 0.4,
+        };
         return peak * (3.0 * t * t - 2.0 * t * t * t);
     }
 
@@ -2648,7 +2654,6 @@ fn compute_mach_dependent_cp(
     fin: Option<&ComponentContribution>,
     planform: Option<FinPlanformData>,
     mach: f64,
-    ref_diameter: f64,
 ) -> f64 {
     let fin_cna = fin.and_then(|contribution| contribution.cna).unwrap_or(0.0);
     let fin_cp = fin.and_then(|contribution| contribution.cp).unwrap_or(stability.cp);
@@ -2674,15 +2679,6 @@ fn compute_mach_dependent_cp(
         }
     }
 
-    // PROVENANCE: the 0.45-caliber coefficient and the 0.8-caliber cap are a
-    // project-authored heuristic with no located primary source. The repo's own
-    // ARCAS digitization of NASA TN D-4013 (docs/internal/validation/arcas/
-    // transonic-cp-findings.md) records measured CP moving AFT through this
-    // range, so the forward shift is unvalidated in sign and magnitude.
-    if mach > 1.0 {
-        let shift_calibers = (0.45 * (1.0 - 1.0 / (mach * mach).sqrt())).min(0.8);
-        cp = (cp - shift_calibers * ref_diameter).max(0.1);
-    }
     cp
 }
 
@@ -2975,7 +2971,6 @@ fn compute_aerodynamic_curves_inner(
             fin_contribution,
             fin_planform,
             mach,
-            ref_diameter,
         );
 
         let static_margin_calibers = if ref_diameter > 0.0 {

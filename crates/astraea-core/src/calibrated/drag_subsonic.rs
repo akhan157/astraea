@@ -173,6 +173,30 @@ pub fn adjusted_fin_areas(
     AdjustedFinAreas { am, aj: am / ah, ad: leading_edge - num2 }
 }
 
+/// Exposed, body-extended and taper-adjusted areas for both drag passes.
+pub(super) fn fin_areas(fin: &Fin, front: f64, equiv: f64) -> (f64, f64, AdjustedFinAreas) {
+    let radius = front / 2.0;
+    if let Some(f) = fin.freeform() {
+        let p = f.geometry;
+        let delta = (front - equiv) / 2.0;
+        let am = p.area + f.extension(delta);
+        return (
+            p.area,
+            p.area + f.extension(radius),
+            AdjustedFinAreas {
+                am,
+                aj: am / (p.span + delta),
+                ad: fin.leading_edge - delta * p.root_le_slope,
+            },
+        );
+    }
+    let (sd, ct, cr, span) = (fin.sweep, fin.tip, fin.chord, fin.span);
+    let num = sd + ct - cr;
+    let k = (sd / 2.0 + num / 2.0 + (ct - num)) * span;
+    let l = k + ((sd / span) * radius / 2.0 - (num / span) * radius / 2.0 + cr) * radius;
+    (k, l, adjusted_fin_areas(sd, ct, cr, span, front, equiv, num, k, fin.leading_edge))
+}
+
 /// Subsonic fin friction+pressure, interference and base terms.
 pub struct FinComponents {
     pub friction_pressure: f64,
@@ -196,22 +220,17 @@ pub fn fin_components(
     let span = fin.span;
     let t = fin.thickness;
     let n = fin.count;
-    let airfoil = fin.airfoil;
+    let airfoil = fin.section();
     let h_front = body_d;
     let h_rear = fin.rear_diameter;
 
-    let num = sd + ct - cr;
-    let k = (sd / 2.0 + num / 2.0 + (ct - num)) * span;
-    let l = k + ((sd / span) * (h_front / 2.0) / 2.0 - (num / span) * (h_front / 2.0) / 2.0 + cr) * (h_front / 2.0);
-
     let overhang = (cr - fin.location).max(0.0);
     let ai = equivalent_diameter(h_front, h_rear, cr, overhang);
-
-    let adj = adjusted_fin_areas(sd, ct, cr, span, h_front, ai, num, k, fin.leading_edge);
+    let (k, l, adj) = fin_areas(fin, h_front, ai);
     let am = adj.am;
     let aj_mean = adj.aj;
 
-    let d2 = sweep_thickness_factor(airfoil, fin.fx1, cr, ct);
+    let d2 = sweep_thickness_factor(airfoil.clone(), fin.fx1, cr, ct);
 
     let nang = ((sd + d2 * ct - d2 * cr) / span).atan();
     let mean_chord = k / span;
@@ -220,13 +239,21 @@ pub fn fin_components(
     let re_f = (re_body * aj_mean / be).max(1e4 * aj_mean / be);
     let cf = skin_friction(re_f, if rough_in != 0.0 { aj_mean / rough_in } else { 0.0 }, m, rough_in, forced_turb);
 
+    let sweep_weight = if let Some(f) = fin.freeform() {
+        let d = sweep_thickness_factor(airfoil.clone(), fin.fx1, mean_chord, mean_chord);
+        f.strips.iter().map(|s| {
+            s.area() * (s.le_slope + d * s.chord_slope).atan().cos().powf(0.28)
+        }).sum::<f64>() / k
+    } else {
+        nang.cos().powf(0.28)
+    };
     let mach_mult: f64;
     if m <= 0.25 {
-        mach_mult = 1.044 * nang.cos().powf(0.28);
+        mach_mult = 1.044 * sweep_weight;
     } else if m <= 0.6 {
-        mach_mult = (1.044 + 0.231 * (m - 0.25)) * nang.cos().powf(0.28);
+        mach_mult = (1.044 + 0.231 * (m - 0.25)) * sweep_weight;
     } else if m <= 0.9 {
-        mach_mult = (1.125 + 0.634 * (m - 0.6)) * nang.cos().powf(0.28);
+        mach_mult = (1.125 + 0.634 * (m - 0.6)) * sweep_weight;
     } else {
         mach_mult = 1.0;
     }

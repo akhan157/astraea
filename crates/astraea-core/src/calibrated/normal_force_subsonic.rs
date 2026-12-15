@@ -229,7 +229,17 @@ fn fin_coeffs(fin: &Fin, cc: f64, ce: f64, rogers: bool) -> FinSlots {
         ad = fin.leading_edge - num2;
     }
     let num = crate::v8_math::js_hypot(ag + 0.5 * af - 0.5 * ae, ah);
-    let slope = (1.0 + (2.0 * num / (ae + af)).powf(2.0)).sqrt();
+    let slope = if let Some(f) = fin.freeform() {
+        let p = f.geometry;
+        let extension = ah - span;
+        let area = p.area + f.extension(extension);
+        let root_mid = p.root_le_slope + 0.5 * p.root_chord_slope;
+        let cos_integral = span * span / p.mid_chord_length + extension / root_mid.hypot(1.0);
+        let mid_length = ah * ah / cos_integral;
+        (1.0 + (mid_length * ah / area).powi(2)).sqrt()
+    } else {
+        (1.0 + (2.0 * num / (ae + af)).powf(2.0)).sqrt()
+    };
     let chord_area_ratio = PI_ENG * (cc / 2.0).powf(2.0) / ce;
 
     let fin_p: f64;
@@ -253,7 +263,9 @@ fn fin_coeffs(fin: &Fin, cc: f64, ce: f64, rogers: bool) -> FinSlots {
 
     let cp_offset =
         ag * (ae + 2.0 * af) / (3.0 * (ae + af)) + (ae + af - ae * af / (ae + af)) / 6.0;
-    let fin_s = ad + cp_offset;
+    let fin_s = fin.freeform().map_or(ad + cp_offset, |f| {
+        fin.leading_edge + f.geometry.mac_lead + 0.25 * f.geometry.mac_length
+    });
     let fin_t = if rogers { ad + 0.25 * ae } else { 0.0 };
     FinSlots {
         p: fin_p,

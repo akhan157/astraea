@@ -301,6 +301,7 @@ describe('Motor stage — chamber and nozzle (Labs)', () => {
     stubIpc();
     render(<MotorStage />);
     openTool('Chamber & nozzle');
+    expect(screen.getByText(/uses a fixed APCP formulation/)).toBeTruthy();
     await screen.findByTestId('nozzle-ispVac');
     const cells = ['ispVac', 'ispSea', 'cstar', 'cfVac', 'cfSea', 'exitMach'].map((k) => screen.getByTestId(`nozzle-${k}`).textContent ?? '');
     for (const cell of cells) expect(Number.isFinite(parseFloat(cell))).toBe(true);
@@ -329,16 +330,19 @@ describe('Motor stage — BATES grain (Labs)', () => {
   beforeEach(() => { useSessionStore.getState().setLabsMode(true); });
   afterEach(() => { useSessionStore.getState().setLabsMode(false); });
 
-  it('regenerates the geometry-only burn-area trace without a fake n=0 Pc readout', async () => {
+  it('regenerates the coupled Saint-Robert BATES burn-area and chamber-pressure trace', async () => {
     stubIpc();
     render(<MotorStage />);
     openTool('BATES grain');
     const spark = await screen.findByTestId('burn-area-sparkline');
+    const pcSpark = screen.getByTestId('pressure-sparkline');
     const before = spark.getAttribute('points') ?? '';
     expect(before.length).toBeGreaterThan(0);
+    expect((pcSpark.getAttribute('points') ?? '').length).toBeGreaterThan(0);
     const areaBefore = screen.getByTestId('peak-burn-area').textContent ?? '';
+    const pcBefore = screen.getByTestId('peak-chamber-pressure').textContent ?? '';
     expect(parseFloat(areaBefore)).toBeGreaterThan(0);
-    expect(screen.queryByTestId('peak-chamber-pressure')).toBeNull();
+    expect(parseFloat(pcBefore)).toBeGreaterThan(0);
     expect(screen.getByText('Labs').getAttribute('data-provenance-tier')).toBe('labs');
 
     fireEvent.change(screen.getByLabelText('Grain outer diameter (mm)'), { target: { value: '70' } });
@@ -370,6 +374,7 @@ describe('Motor stage — propellant recipe (Labs)', () => {
     stubIpc();
     render(<MotorStage />);
     openTool('Propellant recipe');
+    expect(screen.getByText(/Recipe results apply only to this panel/)).toBeTruthy();
     const picker = await screen.findByRole('combobox');
     fireEvent.change(picker, { target: { value: 'ap' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add line' }));
@@ -380,6 +385,7 @@ describe('Motor stage — propellant recipe (Labs)', () => {
     expect(screen.getByText('Tc').parentElement?.textContent).toMatch(/3300\.0/);
     expect(screen.getByText('Isp (equilibrium)').parentElement?.textContent).toMatch(/260\.00/);
     expect(screen.getByText('γ (chamber)').parentElement?.textContent).toMatch(/1\.1800/);
+    expect(screen.getByText(/Ideal mixture density 1800\.0 kg\/m³/)).toBeTruthy();
     expect(screen.getByRole('table', { name: 'Product species' })).toBeTruthy();
     expect(seen.some((s) => s.cmd === 'propellant_performance')).toBe(true);
   });

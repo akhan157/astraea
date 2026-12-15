@@ -7,7 +7,8 @@
 //! `selected_prereqs_met`, `clamp_rail_base_contact`), the rail-constraint
 //! policy, the ISA atmosphere, wind shear, motor interpolation/depletion,
 //! and the full `compute_flight_loads` force/moment/validity assembly are
-//! implemented inline with the same formulas as TS.
+//! implemented inline. Component inertia and rate moments diverge from the
+//! original TS model as of 2.1.
 //!
 //! Documented simplifications (coarse-grained API, no per-step IPC):
 //! * `Vehicle` carries **precomputed** geometry/aerodynamics (dry mass, CG,
@@ -1478,6 +1479,9 @@ impl SupersonicNormal {
 
 #[derive(Clone, Debug)]
 pub struct Vehicle {
+    /// At dry CG, in body (pitch, roll, yaw) order. None for geometry-free fixtures.
+    pub dry_inertia_b: Option<Vec3>,
+    pub damping: DampingGeometry,
     pub dry_mass: f64,
     pub cg_from_nose: f64,
     pub total_length: f64,
@@ -1646,6 +1650,8 @@ impl Vehicle {
 /// transonic drag tables (25-pt, from `computeAerodynamicCurves` via node).
 pub fn estes_alpha_vehicle() -> Vehicle {
     Vehicle {
+        dry_inertia_b: None,
+        damping: DampingGeometry::default(),
         dry_mass: 0.04573508529158387,
         cg_from_nose: 0.2871437204338452,
         total_length: 0.476,
@@ -2118,10 +2124,10 @@ fn domain_worst(a: Option<StageValidity>, b: Option<StageValidity>) -> Option<St
 }
 
 /// Mechanical/flow state shared by the legacy assembly and the native candidate
-/// provider. Arithmetic-preserving extraction: every expression keeps its
-/// original form and evaluation order, so legacy output stays bit-identical.
+/// provider. The dry tensor is constant and motor properties vary over time.
 /// It contains no aerodynamic coefficient law, no CP and no calibration.
 pub(crate) struct StageMechanics {
+    pub(crate) jet_damping: f64,
     pub(crate) alt_asl: f64,
     pub(crate) density: f64,
     pub(crate) speed_of_sound: f64,
@@ -2580,11 +2586,14 @@ pub(crate) fn stage_mechanics_with_flow(
     let ixx_mot_c = 0.5 * m_mot * m_rad * m_rad;
     let iyy_mot_c = m_mot * (3.0 * m_rad * m_rad + m_len * m_len) / 12.0;
     let r_body = vehicle.r_body();
-    let ixx_dry = 0.5 * m_dry * r_body * r_body;
-    let iyy_dry = m_dry * (3.0 * r_body * r_body + vehicle.total_length * vehicle.total_length) / 12.0;
-    let ixx = ixx_dry + ixx_mot_c;
-    let iyy = iyy_dry + m_dry * d_dry * d_dry + iyy_mot_c + m_mot * d_mot * d_mot;
-    let izz = iyy;
+    let dry = vehicle.dry_inertia_b.unwrap_or_else(|| {
+        let transverse = m_dry * (3.0 * r_body * r_body + vehicle.total_length.powi(2)) / 12.0;
+        Vec3 { x: transverse, y: 0.5 * m_dry * r_body * r_body, z: transverse }
+    });
+    let ixx = dry.y + ixx_mot_c;
+    let transverse = |i| i + m_dry * d_dry * d_dry + iyy_mot_c + m_mot * d_mot * d_mot;
+    let iyy = transverse(dry.x);
+    let izz = transverse(dry.z);
 
     let dm_dt = motor_mass_flow_at(motor, t_stage);
     let diyy_mot_c_dt = ((3.0 * m_rad * m_rad + m_len * m_len) / 12.0) * dm_dt;
@@ -2617,6 +2626,7 @@ pub(crate) fn stage_mechanics_with_flow(
         alt_asl, density, speed_of_sound: sos, powered, thrust, mass,
         inertia_b: Vec3 { x: iyy, y: ixx, z: izz }, inertia_dot_b, r_nb: r_mat,
         wind_n: wind, rel_body, airspeed, mach, q_inf, alpha_total, lat_speed,
+        jet_damping: (-dm_dt).max(0.0) * (vehicle.motor_aft_station_from_nose - x_c).powi(2),
         cg_from_nose: x_c,
     }
 }
@@ -2647,7 +2657,7 @@ pub(crate) fn live_canopy(
     None
 }
 
-/// Positive damping magnitudes of the inherited dimensional rate couple.
+/// Signed damping terms, subtracted from the applied body moments.
 /// Body order `(pitch, roll, yaw)`; vehicle length for pitch/yaw, body radius
 /// for roll. Sharing this expression with the candidate keeps one rate law.
 pub(crate) struct RateCouple {
@@ -2676,32 +2686,71 @@ pub(crate) fn axial_drag_body_force(
     }
 }
 
-pub(crate) fn legacy_dimensional_rate_couple(
-    density: f64, airspeed: f64, ref_area: f64, total_length: f64,
-    body_radius: f64, omega_b: &Vec3,
+/// Zero-Mach Barrowman slopes and stations. Keep the individual arms:
+/// the square of a combined CP arm loses the within-group second moment.
+#[derive(Clone, Debug, Default)]
+pub struct DampingGeometry {
+    stations: Vec<(f64, f64)>,
+    /// Optional independent reference law for cross-model regression runs.
+    /// Inputs are density and speed. Outputs are transverse and roll N m s.
+    reference_law: Option<fn(&Vehicle, f64, f64) -> (f64, f64)>,
+    roll_radius_moment: f64,
+}
+
+impl DampingGeometry {
+    /// Replace the complete rate couple for a reference-model comparison.
+    /// Neither flight preparation path installs a reference law.
+    #[doc(hidden)]
+    pub fn reference(law: fn(&Vehicle, f64, f64) -> (f64, f64)) -> Self {
+        Self { reference_law: Some(law), ..Self::default() }
+    }
+
+    pub fn add(&mut self, slope: f64, station: f64, fin_radius_sq: Option<f64>) {
+        if slope != 0.0 {
+            self.stations.push((slope, station));
+            // Normal force projects the evenly spaced fins by mean cos² = 1/2.
+            // In roll every strip contributes its full lift at local speed p*r.
+            if let Some(r2) = fin_radius_sq {
+                self.roll_radius_moment += 2.0 * slope * r2;
+            }
+        }
+    }
+}
+
+pub(crate) fn dimensional_rate_couple(
+    vehicle: &Vehicle, mech: &StageMechanics, omega_b: &Vec3,
 ) -> RateCouple {
-    let roll = omega_b.y;
-    let pitch = omega_b.x;
-    let yaw = omega_b.z;
-    let pitch_damp = 0.5
-        * density
-        * airspeed
-        * ref_area
-        * total_length
-        * total_length
-        * 1.5
-        * pitch;
-    let yaw_damp = 0.5
-        * density
-        * airspeed
-        * ref_area
-        * total_length
-        * total_length
-        * 1.5
-        * yaw;
-    let clp = 4.0;
-    let roll_damp = 0.25 * density * airspeed * ref_area * body_radius * body_radius * clp * roll;
-    RateCouple { pitch_damp, roll_damp, yaw_damp }
+    let cg = mech.cg_from_nose;
+    let geometry = &vehicle.damping;
+    if let Some(law) = geometry.reference_law {
+        let (pitch, roll) = law(vehicle, mech.density, mech.airspeed);
+        return RateCouple { pitch_damp: pitch * omega_b.x, roll_damp: roll * omega_b.y,
+            yaw_damp: pitch * omega_b.z };
+    }
+    let mut pitch_area = 0.0;
+    for &(slope, station) in &geometry.stations {
+        pitch_area += slope * (station - cg).powi(2);
+    }
+    if geometry.stations.is_empty() {
+        // Minimal fixtures expose only two lumped normal-force groups.
+        for (c, j) in [(vehicle.cna_body, vehicle.body_first_moment),
+                       (vehicle.cna_fins, vehicle.fin_first_moment)] {
+            if c != 0.0 { pitch_area += c * (j / c - cg).powi(2); }
+        }
+    }
+    let q_over_v = 0.5 * mech.density * mech.airspeed;
+    let pitch = q_over_v * vehicle.ref_area() * pitch_area.max(0.0) + mech.jet_damping;
+    let roll = if geometry.roll_radius_moment > 0.0 {
+        q_over_v * vehicle.ref_area() * geometry.roll_radius_moment
+    } else {
+        // Smooth flat-plate skin friction on a cylindrical wetted area.
+        let r = vehicle.r_body();
+        let re = mech.density * mech.airspeed * vehicle.total_length / 1.81e-5;
+        let cf = 0.074 / re.max(1.0).powf(0.2);
+        q_over_v * cf * 2.0 * PI * r.powi(3) * vehicle.total_length
+    };
+    RateCouple { pitch_damp: pitch * omega_b.x, roll_damp: roll * omega_b.y,
+        yaw_damp: pitch * omega_b.z }
 }
 
 pub(crate) fn recovered_rate_moment(couple: &RateCouple) -> Vec3 {
@@ -2881,8 +2930,7 @@ fn compute_flight_loads_with_terms(
     force_n.z -= mass * G0;
 
     let d_static = if recovery { 0.0 } else { cp - mech.cg_from_nose };
-    let rate = legacy_dimensional_rate_couple(density, airspeed, vehicle.ref_area(),
-        vehicle.total_length, r_body, &st.w);
+    let rate = dimensional_rate_couple(vehicle, &mech, &st.w);
     let pitch_damp = rate.pitch_damp;
     let roll_damp = rate.roll_damp;
     let yaw_damp = rate.yaw_damp;
@@ -6387,9 +6435,8 @@ mod signed_normal_tests {
     }
 }
 
-/// RMP09-C01 analytic invariants of the legacy primitive mass/inertia model
-/// (`legacy-primitive-mass-inertia/1.0.0`): declared inputs only, no measured
-/// inertia. Checks the shared assembly against independent formulas.
+/// RMP09-C01 retains the synthetic cylinder contracts. Component cases also
+/// check the body axis mapping, motor shift and dimensional rate law.
 #[cfg(test)]
 mod mechanics_invariant_tests {
     use super::*;
@@ -6412,6 +6459,90 @@ mod mechanics_invariant_tests {
     }
 
     fn rel(a: f64, b: f64) -> f64 { (a - b).abs() / b.abs().max(1e-300) }
+
+    #[test]
+    fn component_tensor_and_rocketpy_motor_parallel_axis() {
+        let (mut v, m) = (estes_alpha_vehicle(), triangle_motor());
+        // RocketPy e1,e2 transverse and e3 roll. Use the Camões declared
+        // airframe tensor with an isolated synthetic motor for the axis check.
+        v.dry_mass = 22.8;
+        v.dry_inertia_b = Some(Vec3 {
+            x: 16.2,
+            y: 0.066,
+            z: 16.2,
+        });
+        let mech = at(2.0, &v, &m);
+        let mr = m.dry_mass * m.diameter.powi(2) / 8.0;
+        let mp = mr / 2.0 + m.dry_mass * m.length.powi(2) / 12.0;
+        let separation = v.motor_aft_station_from_nose - m.length / 2.0 - v.cg_from_nose;
+        let reduced_mass = m.dry_mass * v.dry_mass / (m.dry_mass + v.dry_mass);
+        assert!(rel(mech.inertia_b.y, 0.066 + mr) < 1e-13);
+        assert!(
+            rel(
+                mech.inertia_b.x,
+                16.2 + mp + reduced_mass * separation.powi(2)
+            ) < 1e-13
+        );
+        assert_eq!(mech.inertia_b.x, mech.inertia_b.z);
+    }
+
+    #[test]
+    fn jet_damping_is_powered_transverse_only_and_finless_skin_opposes_roll() {
+        let (v, m) = (estes_alpha_vehicle(), triangle_motor());
+        let w = Vec3 {
+            x: 1.0,
+            y: -2.0,
+            z: -3.0,
+        };
+        let mut mech = at(1.0, &v, &m);
+        let jet = 0.01 * (v.motor_aft_station_from_nose - mech.cg_from_nose).powi(2);
+        mech.airspeed = 0.0;
+        let moment = recovered_rate_moment(&dimensional_rate_couple(&v, &mech, &w));
+        assert!(rel(moment.x, -jet) < 1e-13);
+        assert!(rel(moment.z, 3.0 * jet) < 1e-13);
+        assert_eq!(moment.y, 0.0);
+        let coast = at(2.0, &v, &m);
+        assert_eq!(coast.jet_damping, 0.0);
+        assert!(recovered_rate_moment(&dimensional_rate_couple(&v, &coast, &w)).y > 0.0);
+    }
+
+    #[test]
+    fn alpha_linear_pitch_mode_and_roll_strip_scaling() {
+        let mut v = estes_alpha_vehicle();
+        v.damping.add(2.0, 0.07689, None);
+        v.damping.add(
+            v.cna_fins,
+            0.4355970197602852,
+            Some(crate::mass::trapezoid_radius_sq(
+                0.070, 0.028, 0.051, 0.0124,
+            )),
+        );
+        let mut mech = at(2.0, &v, &triangle_motor());
+        mech.cg_from_nose = v.cg_from_nose;
+        mech.density = 1.225;
+        mech.airspeed = 50.0;
+        let w = Vec3 {
+            x: 1.0,
+            y: 1.0,
+            z: 1.0,
+        };
+        let rates = dimensional_rate_couple(&v, &mech, &w);
+        let stiffness = 0.5
+            * mech.density
+            * mech.airspeed.powi(2)
+            * v.ref_area()
+            * (v.body_first_moment + v.fin_first_moment - (v.cna_body + v.cna_fins) * v.cg_from_nose);
+        let inertia = 0.0011977922419799945;
+        let natural = (stiffness / inertia).sqrt();
+        let ratio = rates.pitch_damp / (2.0 * natural * inertia);
+        assert!(rel(natural, 42.26464631912422) < 1e-12);
+        assert!(rel(ratio, 0.08478237790077624) < 1e-12);
+        assert!(rel(rates.roll_damp, 0.0009092766839482869) < 1e-12);
+        mech.airspeed *= 2.0;
+        let fast = dimensional_rate_couple(&v, &mech, &w);
+        assert_eq!(fast.pitch_damp, 2.0 * rates.pitch_damp);
+        assert_eq!(fast.roll_damp, 2.0 * rates.roll_damp);
+    }
 
     #[test]
     fn depletion_limits_are_wet_then_dry_with_zero_rates_outside_the_burn() {

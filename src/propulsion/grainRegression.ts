@@ -101,7 +101,8 @@ export function regressBates(
 
   const outerR = grain.outerDiameter / 2;
   const coreR = grain.coreDiameter / 2;
-  const maxWeb = outerR - coreR;
+  const radialWeb = outerR - coreR;
+  const maxWeb = grain.inhibitedEnds ? radialWeb : Math.min(radialWeb, grain.length / 2);
   const ws = webSamples(maxWeb, webStep);
   const count = ws.length;
 
@@ -112,14 +113,19 @@ export function regressBates(
 
   for (let i = 0; i < count; i++) {
     const w = ws[i];
-    const coreRw = coreR + w;
+    const coreRw = Math.min(outerR, coreR + w);
     const portR2 = coreRw * coreRw;
-    const annulusArea = Math.PI * (outerR * outerR - portR2);
+    const annulusArea = Math.max(0, Math.PI * (outerR * outerR - portR2));
+    const currentLen = grain.inhibitedEnds ? grain.length : Math.max(0, grain.length - 2 * w);
     webBurned[i] = w;
     portArea[i] = Math.PI * portR2;
-    burnArea[i] = 2 * Math.PI * coreRw * grain.length + (grain.inhibitedEnds ? 0 : 2 * annulusArea);
-    volumeRemaining[i] = annulusArea * grain.length;
+    burnArea[i] =
+      currentLen > 0
+        ? 2 * Math.PI * coreRw * currentLen + (grain.inhibitedEnds ? 0 : 2 * annulusArea)
+        : 0;
+    volumeRemaining[i] = annulusArea * currentLen;
   }
+  volumeRemaining[count - 1] = 0;
 
   return { webBurned, portArea, burnArea, volumeRemaining };
 }
@@ -537,4 +543,451 @@ export function chamberPressure(
     );
   }
   return pc;
+}
+
+// ---------------------------------------------------------------------------
+// 2.1 Pressure-coupled Saint-Robert BATES ballistics (r = a * Pc^n)
+// ---------------------------------------------------------------------------
+
+const INCH_TO_M = 0.0254;
+const PSI_TO_PA = 6894.757293168;
+const STANDARD_GRAVITY = 9.80665;
+const DEFAULT_AMBIENT_PRESSURE_PA = 101325;
+
+/**
+ * Convert a Saint-Robert burn-rate coefficient from mm/(s·MPa^n) to SI m/(s·Pa^n).
+ */
+export function saintRobertSiFromMmPerSecMpaN(aMmPerSecMpaN: number, exponentN: number): number {
+  requirePositive(aMmPerSecMpaN, 'aMmPerSecMpaN');
+  requireSaintRobertExponent(exponentN);
+  return aMmPerSecMpaN * 1e-3 * Math.pow(1e-6, exponentN);
+}
+
+/**
+ * Convert a Saint-Robert burn-rate coefficient from in/(s·psi^n) to SI m/(s·Pa^n).
+ */
+export function saintRobertSiFromImperial(aInPerSecPsiN: number, exponentN: number): number {
+  requirePositive(aInPerSecPsiN, 'aInPerSecPsiN');
+  requireSaintRobertExponent(exponentN);
+  return aInPerSecPsiN * INCH_TO_M * Math.pow(PSI_TO_PA, -exponentN);
+}
+
+function requireSaintRobertExponent(n: number): void {
+  if (!Number.isFinite(n) || n < 0 || n >= 1) {
+    throw new RangeError(
+      `grain regression: Saint-Robert burnRateExponent n must satisfy 0 <= n < 1 for stable pressure equilibrium, got ${n}`,
+    );
+  }
+}
+
+function requireUnitEfficiency(value: number, name: string): void {
+  if (!Number.isFinite(value) || value <= 0 || value > 1) {
+    throw new RangeError(`grain regression: ${name} must be finite in (0, 1], got ${value}`);
+  }
+}
+
+/**
+ * Quasi-steady equilibrium chamber pressure (Pa) for Saint-Robert's burn-rate law
+ * `r = a * Pc^n` coupled to choked nozzle mass balance:
+ *
+ *   rho_p * A_b * a * Pc^n = Pc * A_t / (eta_cstar * c*)
+ *   => Pc = (a * rho_p * (A_b / A_t) * eta_cstar * c*)^(1 / (1 - n))
+ *
+ * Strictly requires `0 <= n < 1` (n >= 1 is dynamically unstable in a fixed-throat
+ * solid rocket motor and fails closed with RangeError).
+ */
+export function coupledChamberPressure(
+  burnArea: number,
+  throatArea: number,
+  propDensity: number,
+  cstar: number,
+  burnRateCoeffSi: number,
+  burnRateExponent: number,
+  cstarEfficiency: number = 1.0,
+): number {
+  requirePositive(burnArea, 'burnArea');
+  requirePositive(throatArea, 'throatArea');
+  requirePositive(propDensity, 'propDensity');
+  requirePositive(cstar, 'cstar');
+  requirePositive(burnRateCoeffSi, 'burnRateCoeffSi');
+  requireSaintRobertExponent(burnRateExponent);
+  requireUnitEfficiency(cstarEfficiency, 'cstarEfficiency');
+
+  const kn = burnArea / throatArea;
+  const base = burnRateCoeffSi * propDensity * kn * cstar * cstarEfficiency;
+  const pc = Math.pow(base, 1 / (1 - burnRateExponent));
+  if (!Number.isFinite(pc) || pc <= 0) {
+    throw new RangeError(
+      `grain regression: coupledChamberPressure produced a non-finite or non-positive result (${pc} Pa)`,
+    );
+  }
+  return pc;
+}
+
+export interface NozzleExpansionResult {
+  exitMach: number;
+  exitPressurePa: number;
+  cfIdeal: number;
+  cfVacuum: number;
+  flowSeparationRisk: boolean; // Summerfield criterion: Pe < 0.4 * Pa
+}
+
+/**
+ * Supersonic 1D isentropic nozzle expansion solution for a given specific heat
+ * ratio `gamma > 1` and expansion ratio `Ae / At >= 1`.
+ */
+export function isentropicNozzleExpansion(
+  gamma: number,
+  expansionRatio: number,
+  chamberPressurePa: number,
+  ambientPressurePa: number = DEFAULT_AMBIENT_PRESSURE_PA,
+): NozzleExpansionResult {
+  if (!Number.isFinite(gamma) || gamma <= 1) {
+    throw new RangeError(`grain regression: gamma must be finite and > 1, got ${gamma}`);
+  }
+  if (!Number.isFinite(expansionRatio) || expansionRatio < 1) {
+    throw new RangeError(
+      `grain regression: expansionRatio must be finite and >= 1, got ${expansionRatio}`,
+    );
+  }
+  requirePositive(chamberPressurePa, 'chamberPressurePa');
+  if (!Number.isFinite(ambientPressurePa) || ambientPressurePa < 0) {
+    throw new RangeError(
+      `grain regression: ambientPressurePa must be finite and >= 0, got ${ambientPressurePa}`,
+    );
+  }
+
+  const gp1 = gamma + 1;
+  const gm1 = gamma - 1;
+  const areaExp = gp1 / (2 * gm1);
+
+  const areaRatioAtMach = (m: number): number =>
+    (1 / m) * Math.pow((2 / gp1) * (1 + 0.5 * gm1 * m * m), areaExp);
+
+  let exitMach = 1.0;
+  if (expansionRatio > 1 + 1e-12) {
+    let lo = 1.0;
+    let hi = 2.0;
+    while (areaRatioAtMach(hi) < expansionRatio && hi < 200) {
+      hi *= 2;
+    }
+    if (areaRatioAtMach(hi) < expansionRatio) {
+      throw new RangeError(
+        `grain regression: expansionRatio ${expansionRatio} exceeds supersonic Mach bracket`,
+      );
+    }
+    for (let iter = 0; iter < 100; iter++) {
+      const mid = 0.5 * (lo + hi);
+      const ar = areaRatioAtMach(mid);
+      if (Math.abs(ar - expansionRatio) <= 1e-12 * expansionRatio) {
+        exitMach = mid;
+        break;
+      }
+      if (ar < expansionRatio) lo = mid;
+      else hi = mid;
+      exitMach = mid;
+    }
+  }
+
+  const peOverPc = Math.pow(1 + 0.5 * gm1 * exitMach * exitMach, -gamma / gm1);
+  const exitPressurePa = chamberPressurePa * peOverPc;
+  const gammaFactor =
+    ((2 * gamma * gamma) / gm1) * Math.pow(2 / gp1, gp1 / gm1);
+  const momentumTerm = Math.sqrt(Math.max(0, gammaFactor * (1 - Math.pow(peOverPc, gm1 / gamma))));
+  const cfVacuum = momentumTerm + peOverPc * expansionRatio;
+  const cfIdeal = Math.max(0, momentumTerm + ((exitPressurePa - ambientPressurePa) / chamberPressurePa) * expansionRatio);
+
+  return {
+    exitMach,
+    exitPressurePa,
+    cfIdeal,
+    cfVacuum,
+    flowSeparationRisk: ambientPressurePa > 0 && exitPressurePa < 0.4 * ambientPressurePa,
+  };
+}
+
+export interface CoupledBatesPropellantPreset {
+  id: 'apcp_standard' | 'knsu' | 'kndx';
+  label: string;
+  source: string;
+  burnRateCoeffSi: number; // m / (s * Pa^n)
+  burnRateCoeffMmMpa: number; // mm / (s * MPa^n) for human display/input
+  burnRateExponent: number; // dimensionless n in [0, 1)
+  propDensity: number; // kg/m^3
+  cstar: number; // m/s (theoretical)
+  gamma: number; // chamber/effective specific heat ratio
+  cstarEfficiency: number; // typical combustion efficiency eta_c*
+  cfEfficiency: number; // typical nozzle efficiency eta_Cf
+}
+
+/**
+ * Curated solid-propellant presets sourced from OpenMotor and Richard Nakka's
+ * experimental solid rocket propellant characterization (2.1 Labs cross-check).
+ */
+export const COUPLED_BATES_PRESETS: Record<
+  CoupledBatesPropellantPreset['id'],
+  CoupledBatesPropellantPreset
+> = {
+  apcp_standard: {
+    id: 'apcp_standard',
+    label: 'APCP Composite (68/18/14)',
+    source: 'Standard AP/Al/HTPB composite (OpenMotor / BurnSim baseline)',
+    burnRateCoeffMmMpa: 6.49, // ~0.036 in/(s*psi^0.35)
+    burnRateCoeffSi: saintRobertSiFromMmPerSecMpaN(6.49, 0.35),
+    burnRateExponent: 0.35,
+    propDensity: 1750,
+    cstar: 1545,
+    gamma: 1.18,
+    cstarEfficiency: 0.95,
+    cfEfficiency: 0.94,
+  },
+  knsu: {
+    id: 'knsu',
+    label: 'KNSU (65/35 Sucrose)',
+    source: 'Nakka KNSU characterization (0.1–10 MPa) / OpenMotor KNSU',
+    burnRateCoeffMmMpa: 8.26,
+    burnRateCoeffSi: saintRobertSiFromMmPerSecMpaN(8.26, 0.319),
+    burnRateExponent: 0.319,
+    propDensity: 1795, // 95% of 1889 kg/m^3 TMD
+    cstar: 918,
+    gamma: 1.133,
+    cstarEfficiency: 0.95,
+    cfEfficiency: 0.95,
+  },
+  kndx: {
+    id: 'kndx',
+    label: 'KNDX (65/35 Dextrose)',
+    source: 'Nakka KNDX characterization / OpenMotor KNDX',
+    burnRateCoeffMmMpa: 5.13,
+    burnRateCoeffSi: saintRobertSiFromMmPerSecMpaN(5.13, 0.222),
+    burnRateExponent: 0.222,
+    propDensity: 1785, // 95% of 1879 kg/m^3 TMD
+    cstar: 912,
+    gamma: 1.131,
+    cstarEfficiency: 0.95,
+    cfEfficiency: 0.95,
+  },
+};
+
+export interface CoupledBatesSpec {
+  grain: BatesGrain;
+  grainCount: number; // integer >= 1 (identical stacked BATES segments)
+  webStep: number; // m
+  throatDiameter: number; // m
+  expansionRatio: number; // Ae / At >= 1
+  burnRateCoeffSi: number; // a in m/(s * Pa^n)
+  burnRateExponent: number; // n in [0, 1)
+  propDensity: number; // kg/m^3
+  cstar: number; // m/s
+  gamma: number; // > 1
+  cstarEfficiency?: number; // default 0.95
+  cfEfficiency?: number; // default 0.94
+  ambientPressurePa?: number; // default 101325
+}
+
+export interface CoupledBatesResult {
+  timeS: number[];
+  webBurnedM: number[];
+  burnAreaM2: number[];
+  kn: number[];
+  chamberPressurePa: number[];
+  burnRateMps: number[];
+  massFlowKgps: number[];
+  thrustN: number[];
+  volumeRemainingM3: number[];
+  /** Summary metrics */
+  fullWebM: number;
+  throatAreaM2: number;
+  propellantMassKg: number;
+  integratedPropellantMassKg: number;
+  burnTimeS: number;
+  initialKn: number;
+  peakKn: number;
+  averagePressurePa: number;
+  peakPressurePa: number;
+  averageThrustN: number;
+  peakThrustN: number;
+  totalImpulseNs: number;
+  deliveredIspS: number;
+  exitMach: number;
+  flowSeparationAtAveragePc: boolean;
+  progressivity: number;
+}
+
+/**
+ * Quasi-steady pressure-coupled Saint-Robert BATES ballistics simulation.
+ *
+ * Stacks `grainCount` identical BATES segments (summing total burning surface
+ * and remaining propellant volume), solves `Pc = (a * rho_p * Kn * eta_c* * c*)^(1/(1-n))`
+ * at each web depth, marches wall-clock time via midpoint/trapezoidal web
+ * integration (`dt = dw / r_mid`), and computes thrust via 1D isentropic nozzle
+ * expansion (`F = eta_Cf * Cf * Pc * At`).
+ */
+export function simulateCoupledBates(spec: CoupledBatesSpec): CoupledBatesResult {
+  if (!Number.isInteger(spec.grainCount) || spec.grainCount < 1) {
+    throw new RangeError(
+      `grain regression: grainCount must be an integer >= 1, got ${spec.grainCount}`,
+    );
+  }
+  requirePositive(spec.throatDiameter, 'throatDiameter');
+  requirePositive(spec.burnRateCoeffSi, 'burnRateCoeffSi');
+  requireSaintRobertExponent(spec.burnRateExponent);
+  requirePositive(spec.propDensity, 'propDensity');
+  requirePositive(spec.cstar, 'cstar');
+  if (!Number.isFinite(spec.gamma) || spec.gamma <= 1) {
+    throw new RangeError(`grain regression: gamma must be finite and > 1, got ${spec.gamma}`);
+  }
+  const etaCstar = spec.cstarEfficiency ?? 0.95;
+  const etaCf = spec.cfEfficiency ?? 0.94;
+  const ambientPa = spec.ambientPressurePa ?? DEFAULT_AMBIENT_PRESSURE_PA;
+  requireUnitEfficiency(etaCstar, 'cstarEfficiency');
+  requireUnitEfficiency(etaCf, 'cfEfficiency');
+  if (!Number.isFinite(ambientPa) || ambientPa < 0) {
+    throw new RangeError(
+      `grain regression: ambientPressurePa must be finite and >= 0, got ${ambientPa}`,
+    );
+  }
+
+  // Validate and sample single-segment exact BATES geometry.
+  const single = regressBates(spec.grain, spec.webStep, 1.0);
+  const nPts = single.webBurned.length;
+  const throatAreaM2 = 0.25 * Math.PI * spec.throatDiameter * spec.throatDiameter;
+
+  // Validate nozzle expansionRatio once upfront.
+  const baseNozzle = isentropicNozzleExpansion(
+    spec.gamma,
+    spec.expansionRatio,
+    Math.max(ambientPa, 1e5),
+    ambientPa,
+  );
+
+  const webBurnedM = single.webBurned.slice();
+  const burnAreaM2 = single.burnArea.map((a) => a * spec.grainCount);
+  const volumeRemainingM3 = single.volumeRemaining.map((v) => v * spec.grainCount);
+
+  const timeS: number[] = new Array(nPts);
+  const kn: number[] = new Array(nPts);
+  const chamberPressurePa: number[] = new Array(nPts);
+  const burnRateMps: number[] = new Array(nPts);
+  const massFlowKgps: number[] = new Array(nPts);
+  const thrustN: number[] = new Array(nPts);
+
+  const outerR = spec.grain.outerDiameter / 2;
+  const coreR = spec.grain.coreDiameter / 2;
+
+  const burnAreaAtWeb = (w: number): number => {
+    const coreRw = Math.min(outerR, coreR + w);
+    const annulus = Math.max(0, Math.PI * (outerR * outerR - coreRw * coreRw));
+    const lenW = spec.grain.inhibitedEnds ? spec.grain.length : Math.max(0, spec.grain.length - 2 * w);
+    if (lenW <= 0) return 0;
+    return spec.grainCount * (2 * Math.PI * coreRw * lenW + (spec.grain.inhibitedEnds ? 0 : 2 * annulus));
+  };
+
+  for (let i = 0; i < nPts; i++) {
+    const ab = burnAreaM2[i];
+    kn[i] = ab / throatAreaM2;
+    if (ab > 0) {
+      const pc = coupledChamberPressure(
+        ab,
+        throatAreaM2,
+        spec.propDensity,
+        spec.cstar,
+        spec.burnRateCoeffSi,
+        spec.burnRateExponent,
+        etaCstar,
+      );
+      const r = spec.burnRateCoeffSi * Math.pow(pc, spec.burnRateExponent);
+      const mdot = spec.propDensity * ab * r;
+      const noz = isentropicNozzleExpansion(spec.gamma, spec.expansionRatio, pc, ambientPa);
+      chamberPressurePa[i] = pc;
+      burnRateMps[i] = r;
+      massFlowKgps[i] = mdot;
+      thrustN[i] = etaCf * noz.cfIdeal * pc * throatAreaM2;
+    } else {
+      chamberPressurePa[i] = ambientPa;
+      burnRateMps[i] = 0;
+      massFlowKgps[i] = 0;
+      thrustN[i] = 0;
+    }
+  }
+
+  timeS[0] = 0;
+  let totalImpulseNs = 0;
+  let pressureTimeIntegral = 0;
+  let integratedPropellantMassKg = 0;
+
+  for (let i = 1; i < nPts; i++) {
+    const dw = webBurnedM[i] - webBurnedM[i - 1];
+    let rEff = 0.5 * (burnRateMps[i - 1] + burnRateMps[i]);
+    if (burnRateMps[i] <= 0) {
+      // Final step hits axial burnout (Ab -> 0): evaluate midpoint burn rate so dt stays physical.
+      const abMid = burnAreaAtWeb(0.5 * (webBurnedM[i - 1] + webBurnedM[i]));
+      if (abMid > 0) {
+        const pcMid = coupledChamberPressure(
+          abMid,
+          throatAreaM2,
+          spec.propDensity,
+          spec.cstar,
+          spec.burnRateCoeffSi,
+          spec.burnRateExponent,
+          etaCstar,
+        );
+        rEff = spec.burnRateCoeffSi * Math.pow(pcMid, spec.burnRateExponent);
+      } else {
+        rEff = burnRateMps[i - 1];
+      }
+    }
+    const dt = dw / rEff;
+    timeS[i] = timeS[i - 1] + dt;
+    totalImpulseNs += 0.5 * (thrustN[i - 1] + thrustN[i]) * dt;
+    pressureTimeIntegral += 0.5 * (chamberPressurePa[i - 1] + chamberPressurePa[i]) * dt;
+    integratedPropellantMassKg += 0.5 * (massFlowKgps[i - 1] + massFlowKgps[i]) * dt;
+  }
+
+  const burnTimeS = timeS[nPts - 1];
+  const propellantMassKg = volumeRemainingM3[0] * spec.propDensity;
+  const initialKn = kn[0];
+  const peakKn = Math.max(...kn);
+  const peakPressurePa = Math.max(...chamberPressurePa);
+  const averagePressurePa = burnTimeS > 0 ? pressureTimeIntegral / burnTimeS : chamberPressurePa[0];
+  const peakThrustN = Math.max(...thrustN);
+  const averageThrustN = burnTimeS > 0 ? totalImpulseNs / burnTimeS : 0;
+  const deliveredIspS =
+    propellantMassKg > 0 ? totalImpulseNs / (propellantMassKg * STANDARD_GRAVITY) : 0;
+  const avgNoz = isentropicNozzleExpansion(
+    spec.gamma,
+    spec.expansionRatio,
+    Math.max(averagePressurePa, 1),
+    ambientPa,
+  );
+  const initialAb = burnAreaM2[0];
+  const peakAb = Math.max(...burnAreaM2);
+
+  return {
+    timeS,
+    webBurnedM,
+    burnAreaM2,
+    kn,
+    chamberPressurePa,
+    burnRateMps,
+    massFlowKgps,
+    thrustN,
+    volumeRemainingM3,
+    fullWebM: webBurnedM[nPts - 1],
+    throatAreaM2,
+    propellantMassKg,
+    integratedPropellantMassKg,
+    burnTimeS,
+    initialKn,
+    peakKn,
+    averagePressurePa,
+    peakPressurePa,
+    averageThrustN,
+    peakThrustN,
+    totalImpulseNs,
+    deliveredIspS,
+    exitMach: baseNozzle.exitMach,
+    flowSeparationAtAveragePc: avgNoz.flowSeparationRisk,
+    progressivity: initialAb > 0 ? peakAb / initialAb : NaN,
+  };
 }

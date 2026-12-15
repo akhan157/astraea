@@ -6,6 +6,7 @@
 //! those JSON keys (camelCase there, snake_case here).
 
 use super::CalibratedError;
+use crate::fin_planform::{FreeformPlanform, Strip};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoseShape {
@@ -78,7 +79,7 @@ impl SurfaceFinish {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Airfoil {
     DoubleWedge,
     Hexagonal,
@@ -88,6 +89,68 @@ pub enum Airfoil {
     SubsonicNaca,
     Rounded,
     Square,
+    /// Section with a non-trapezoidal outline. Keeps existing Fin literals valid.
+    Freeform(Box<FreeformSection>),
+}
+
+/// All calibrated lengths, including strip coordinates, are inches.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FreeformSection {
+    pub(crate) section: Airfoil,
+    pub geometry: FreeformPlanform,
+    pub(crate) strips: Vec<Strip>,
+}
+
+impl FreeformSection {
+    /// Area inboard of the exposed root, extrapolating the innermost edges.
+    pub(crate) fn extension(&self, distance: f64) -> f64 {
+        let p = self.geometry;
+        let width =
+            if p.root_chord_slope > 0.0 { distance.min(p.root_chord / p.root_chord_slope) } else { distance };
+        width * (p.root_chord - width * p.root_chord_slope / 2.0)
+    }
+
+    /// Remove the shielded span at the root for the supersonic lift model.
+    pub(crate) fn exposed(&self, y: f64) -> (f64, f64, f64) {
+        if y < 0.0 {
+            let p = self.geometry;
+            return (
+                y * p.root_le_slope,
+                (p.root_chord + y * p.root_chord_slope).max(0.0),
+                p.area + self.extension(-y),
+            );
+        }
+        let mut area = 0.0;
+        let mut root = None;
+        for strip in &self.strips {
+            let dy = (y - strip.y).max(0.0);
+            if dy >= strip.height {
+                continue;
+            }
+            let chord = strip.chord + dy * strip.chord_slope;
+            root.get_or_insert((strip.lead + dy * strip.le_slope, chord));
+            let h = strip.height - dy;
+            area += h * (chord + h * strip.chord_slope / 2.0);
+        }
+        let (lead, chord) = root.unwrap_or((self.geometry.tip_lead, self.geometry.tip_chord));
+        (lead, chord, area)
+    }
+}
+
+impl Fin {
+    pub fn section(&self) -> Airfoil {
+        match &self.airfoil {
+            Airfoil::Freeform(f) => f.section.clone(),
+            section => section.clone(),
+        }
+    }
+
+    pub fn freeform(&self) -> Option<&FreeformSection> {
+        match &self.airfoil {
+            Airfoil::Freeform(f) => Some(f),
+            _ => None,
+        }
+    }
 }
 
 impl Airfoil {
@@ -106,7 +169,10 @@ impl Airfoil {
     }
 
     /// Sharp-edged sections whose leading-edge bevel (fx1) sets the sweep/thickness factor.
-    pub fn is_beveled(self) -> bool {
+    pub fn is_beveled(&self) -> bool {
+        if let Self::Freeform(f) = self {
+            return f.section.is_beveled();
+        }
         matches!(
             self,
             Airfoil::DoubleWedge | Airfoil::Hexagonal | Airfoil::SingleWedge | Airfoil::HexagonalBluntBase | Airfoil::Biconvex

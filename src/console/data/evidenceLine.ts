@@ -27,6 +27,7 @@ export function flightEvidence(run: FlightRun): FlightEvidence {
   } else if (drag.startsWith('legacy')) {
     gaps.push('Legacy drag tables: no equal-input simulator check');
   }
+  if (/modelled via strip-integrated polygon planform/.test(drag)) checked.push('Freeform fins: strip-integrated built-up polygon planform (trapezoid equivalence within 1e-9)');
   if (/modelled as its equivalent trapezoid/.test(drag)) checked.push('Freeform/elliptical fins as their equivalent trapezoid: lift slope within 3 %, CP within 0.5 % of length');
   if (/symmetric double wedge assumed/.test(drag)) gaps.push('Double-wedge bevels not given: symmetric wedge assumed');
   if (typeof m.airbrakes === 'string') checked.push('Air brakes: Camoes within 4.6 % of RocketPy; simulated closed-loop apogee tracking within 0.1 % of reachable targets (not flight-tested)');

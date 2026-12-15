@@ -14,6 +14,8 @@
 //! engine itself, through a complete flight.
 
 use astraea_engine::models;
+#[path = "support/ts_dynamics.rs"]
+mod ts_dynamics;
 
 const REL: f64 = 1e-9;
 
@@ -62,15 +64,16 @@ struct Flown {
     result: astraea_core::six_dof::SimulationResult,
 }
 
-fn fly(doc: &serde_json::Value, case: &serde_json::Value) -> Flown {
+fn fly(doc: &serde_json::Value, case: &serde_json::Value, ts_reference: bool) -> Flown {
     let label = case["case"].as_str().unwrap();
     let vehicle: models::FrontendVehicle =
         serde_json::from_value(case["vehicle"].clone()).expect("vehicle");
     let motor_key = case["motorKey"].as_str().unwrap();
     let motor: models::FrontendMotor =
         serde_json::from_value(doc["motors"][motor_key].clone()).expect("motor");
-    let prepared = models::prepare_flight_vehicle(&vehicle, &motor)
+    let mut prepared = models::prepare_flight_vehicle(&vehicle, &motor)
         .unwrap_or_else(|e| panic!("{label}: {e}"));
+    if ts_reference { ts_dynamics::apply(&mut prepared); }
     let core_motor = models::to_motor(&motor).unwrap_or_else(|e| panic!("{label}: {e}"));
     let result = astraea_core::six_dof::simulate_flight(
         &prepared,
@@ -144,7 +147,7 @@ fn native_engine_matches_the_ts_oracle_for_every_case() {
         }
 
         // ---- flight --------------------------------------------------------
-        let flown = fly(&doc, case).result;
+        let flown = fly(&doc, case, true).result;
         let want = &case["flight"];
         close(flown.apogee_altitude, num(&want["apogeeAltitude"]), &format!("{label} apogee"));
         close(flown.flight_time, num(&want["flightDuration"]), &format!("{label} duration"));
@@ -178,8 +181,8 @@ fn native_freeform_trapezoid_flies_like_the_native_trapezoid() {
         ("alpha/trapezoid", "alpha/freeform-trapezoid"),
         ("nsl/trapezoid", "nsl/freeform-trapezoid"),
     ] {
-        let a = fly(&doc, by(trap)).result;
-        let b = fly(&doc, by(free)).result;
+        let a = fly(&doc, by(trap), false).result;
+        let b = fly(&doc, by(free), false).result;
         close(b.apogee_altitude, a.apogee_altitude, &format!("{free} apogee"));
         close(b.flight_time, a.flight_time, &format!("{free} duration"));
         close(b.max_mach, a.max_mach, &format!("{free} max Mach"));

@@ -572,6 +572,11 @@ impl EnsembleParts {
         let vehicle = if p.dry_mass_scale != 1.0 || p.chute_cd_scale != 1.0 {
             let mut v = self.vehicle.clone();
             v.dry_mass *= p.dry_mass_scale;
+            if let Some(i) = &mut v.dry_inertia_b {
+                i.x *= p.dry_mass_scale;
+                i.y *= p.dry_mass_scale;
+                i.z *= p.dry_mass_scale;
+            }
             if let Some(c) = v.drogue.as_mut() { c.cd *= p.chute_cd_scale; }
             if let Some(c) = v.main_chute.as_mut() { c.cd *= p.chute_cd_scale; }
             std::borrow::Cow::Owned(v)
@@ -788,8 +793,7 @@ pub fn aero_model_status(
 }
 
 pub fn aggregate_mass(vehicle: FrontendVehicle) -> Result<MassRollupDto, String> {
-    let mv = models::to_mass_vehicle(&vehicle)?;
-    let r = astraea_core::mass::aggregate_mass(&mv)?;
+    let r = models::mass_rollup(&vehicle)?;
     Ok(models::to_mass_dto(&r))
 }
 

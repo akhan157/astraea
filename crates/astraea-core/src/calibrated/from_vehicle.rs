@@ -11,7 +11,9 @@
 use super::design::{
     Airfoil, Design, Fin, NoseShape, Part, PartKind, SurfaceFinish, TransonicBoattailModel,
 };
+use super::design::FreeformSection;
 use super::CalibratedError;
+use crate::fin_planform::{analyze_with_strips, FinPoint};
 
 const INCH_M: f64 = 0.0254;
 
@@ -147,6 +149,18 @@ pub enum ComponentInput {
         tip_chord: Option<f64>,
         span: Option<f64>,
         sweep_length: Option<f64>,
+        thickness: Option<f64>,
+        cross_section: String,
+        axial_offset: Option<f64>,
+        airfoil_section: Option<String>,
+        leading_edge_bevel: Option<f64>,
+        trailing_edge_bevel: Option<f64>,
+        leading_edge_radius: Option<f64>,
+    },
+    FreeformFinSet {
+        id: String,
+        fin_count: f64,
+        points: Vec<FinPoint>,
         thickness: Option<f64>,
         cross_section: String,
         axial_offset: Option<f64>,
@@ -420,6 +434,7 @@ impl Tail {
 
 fn fin_id(v: &[ComponentInput], index: usize) -> String {
     match &v[index] {
+        ComponentInput::FreeformFinSet { id, .. } |
         ComponentInput::TrapezoidFinSet { id, .. } => id.clone(),
         ComponentInput::EllipticalFinSet { id } => id.clone(),
         _ => format!("component {index}"),
@@ -431,6 +446,7 @@ fn comp_id(v: &[ComponentInput], index: usize) -> String {
         ComponentInput::Nosecone { id, .. } => id.clone(),
         ComponentInput::BodyTube { id, .. } => id.clone(),
         ComponentInput::Transition { id, .. } => id.clone(),
+        ComponentInput::FreeformFinSet { id, .. } |
         ComponentInput::TrapezoidFinSet { id, .. } => id.clone(),
         ComponentInput::EllipticalFinSet { id } => id.clone(),
         ComponentInput::Other { id, .. } => id.clone(),
@@ -443,6 +459,7 @@ fn comp_kind(v: &[ComponentInput], index: usize) -> String {
         ComponentInput::Nosecone { .. } => "nosecone".to_string(),
         ComponentInput::BodyTube { .. } => "bodytube".to_string(),
         ComponentInput::Transition { .. } => "transition".to_string(),
+        ComponentInput::FreeformFinSet { .. } => "freeformfinset".to_string(),
         ComponentInput::TrapezoidFinSet { .. } => "trapezoidfinset".to_string(),
         ComponentInput::EllipticalFinSet { .. } => "ellipticalfinset".to_string(),
         ComponentInput::Internal => "internal".to_string(),
@@ -452,6 +469,51 @@ fn comp_kind(v: &[ComponentInput], index: usize) -> String {
 
 /// Rebuild the calibrated method input from an Astraea vehicle. See module docs.
 pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> {
+    // Normalize only the attachment fields so every chain layout, including
+    // fin cans and trailing reducers, uses the same parent and overhang rules.
+    let mut outlines = std::collections::HashMap::new();
+    let mut normalized = std::borrow::Cow::Borrowed(v);
+    for (i, component) in v.components.iter().enumerate() {
+        let ComponentInput::FreeformFinSet {
+            id, fin_count, points, thickness, cross_section, axial_offset,
+            airfoil_section, leading_edge_bevel, trailing_edge_bevel, leading_edge_radius,
+        } = component else { continue };
+        let mut strips = Vec::new();
+        let p = analyze_with_strips(points, |mut strip| {
+            strip.y /= INCH_M;
+            strip.height /= INCH_M;
+            strip.lead /= INCH_M;
+            strip.chord /= INCH_M;
+            strips.push(strip);
+        })
+            .map_err(|msg| CalibratedError::Design(format!("fin set '{id}': {msg}")))?;
+        let geometry = p.scaled(1.0 / INCH_M);
+        if ![geometry.area, geometry.span, geometry.root_chord, geometry.mac_length,
+            geometry.mid_chord_length].iter().all(|v| v.is_finite() && *v > 0.0)
+            || ![geometry.mac_lead, geometry.mac_span, geometry.mean_abs_sweep,
+                geometry.centroid_x, geometry.cos_leading_edge_squared].iter().all(|v| v.is_finite())
+            || strips.iter().any(|s| !s.le_slope.is_finite() || !s.chord_slope.is_finite())
+        {
+            return Err(CalibratedError::Design(format!("fin set '{id}': invalid planform")));
+        }
+        req_pos_inches(*thickness, &format!("fin set '{id}'.thickness"))?;
+        if !p.trapezoidal {
+            outlines.insert(i, (geometry, strips));
+        }
+        let root = p.root_chord;
+        let bevel = (cross_section == "double_wedge").then_some(root / 2.0);
+        normalized.to_mut().components[i] = ComponentInput::TrapezoidFinSet {
+            id: id.clone(), fin_count: *fin_count, root_chord: Some(root),
+            tip_chord: Some(p.tip_chord), span: Some(p.span),
+            sweep_length: Some(p.tip_lead), thickness: *thickness,
+            cross_section: cross_section.clone(), axial_offset: *axial_offset,
+            airfoil_section: airfoil_section.clone(),
+            leading_edge_bevel: leading_edge_bevel.or(bevel),
+            trailing_edge_bevel: trailing_edge_bevel.or(bevel),
+            leading_edge_radius: *leading_edge_radius,
+        };
+    }
+    let v = normalized.as_ref();
     let externals: Vec<usize> = v
         .components
         .iter()
@@ -832,7 +894,12 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
             span: req_inches(span, &format!("fin set '{id}'.span"))?,
             thickness: req_inches(thickness, &format!("fin set '{id}'.thickness"))?,
             count: fin_count as u32,
-            airfoil: af,
+            airfoil: match outlines.get(&attached.index) {
+                Some((geometry, strips)) => Airfoil::Freeform(Box::new(FreeformSection {
+                    section: af, geometry: *geometry, strips: strips.clone(),
+                })),
+                None => af,
+            },
             location: parent_aft - leading_edge,
             fx1: opt_inches(le_bevel, &format!("fin set '{id}'.leadingEdgeBevel"))?,
             fx3: opt_inches(te_bevel, &format!("fin set '{id}'.trailingEdgeBevel"))?,
@@ -1344,6 +1411,148 @@ mod from_vehicle_unit_tests {
                     calibrated_location: None,
                 },
             ],
+        }
+    }
+
+    use crate::calibrated::{component_values, evaluate, CpMethod, EvalOptions};
+
+    fn polygon(points: &[(f64, f64)], section: &str) -> VehicleInput {
+        let mut v = simple_vehicle();
+        v.components.push(ComponentInput::FreeformFinSet {
+            id: "fin".into(),
+            fin_count: 4.0,
+            points: points.iter().map(|&(x, y)| FinPoint { x, y }).collect(),
+            thickness: Some(0.005),
+            cross_section: section.into(),
+            axial_offset: Some(0.74),
+            airfoil_section: None,
+            leading_edge_bevel: None,
+            trailing_edge_bevel: None,
+            leading_edge_radius: None,
+        });
+        v
+    }
+
+    fn options(mach: f64, method: CpMethod) -> EvalOptions {
+        EvalOptions { mach, method, alpha_deg: 4.0, nozzle_exit_in: None, altitude_ft: Some(1000.0), site: None }
+    }
+
+    #[test]
+    fn freeform_trapezoid_matches_native_across_regimes() {
+        for section in ["square", "rounded", "airfoil", "double_wedge"] {
+            let v = polygon(&[(0.0, 0.0), (0.04, 0.05), (0.08, 0.10), (0.13, 0.10), (0.16, 0.0)], section);
+            let polygon_design = design_from_vehicle(&v).unwrap();
+            let mut native = simple_vehicle();
+            let bevel = (section == "double_wedge").then_some(0.08);
+            native.components.push(ComponentInput::TrapezoidFinSet {
+                id: "fin".into(),
+                fin_count: 4.0,
+                root_chord: Some(0.16),
+                tip_chord: Some(0.05),
+                sweep_length: Some(0.08),
+                span: Some(0.10),
+                thickness: Some(0.005),
+                cross_section: section.into(),
+                axial_offset: Some(0.74),
+                airfoil_section: None,
+                leading_edge_bevel: bevel,
+                trailing_edge_bevel: bevel,
+                leading_edge_radius: None,
+            });
+            let reference = design_from_vehicle(&native).unwrap();
+            for method in [CpMethod::Barrowman, CpMethod::Rogers] {
+                for mach in [0.25, 0.8, 0.9, 0.98, 1.05, 1.2, 2.5, 5.0] {
+                    let opts = options(mach, method);
+                    let a = evaluate(&polygon_design, &opts).unwrap();
+                    let b = evaluate(&reference, &opts).unwrap();
+                    for (actual, expected) in [
+                        (a.cd, b.cd),
+                        (a.cd_power_on, b.cd_power_on),
+                        (a.cn_alpha04, b.cn_alpha04),
+                        (a.cp_in, b.cp_in),
+                        (a.cp04_in, b.cp04_in),
+                    ] {
+                        assert!(
+                            (actual - expected).abs() < 1e-9,
+                            "{section} M{mach} {method:?}: {actual} vs {expected}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn freeform_crank_integrates_area_and_moments_and_runs_the_sweep() {
+        // Piecewise chords 0.16 -> 0.14 -> 0.04 over two equal intervals.
+        let points = [(0.0, 0.0), (-0.02, 0.05), (0.06, 0.10), (0.10, 0.10), (0.12, 0.05), (0.16, 0.0)];
+        for section in ["square", "rounded", "airfoil", "double_wedge"] {
+            let design = design_from_vehicle(&polygon(&points, section)).unwrap();
+            let fin = design.chain[1].fin.as_ref().unwrap();
+            let p = fin.freeform().unwrap().geometry;
+            assert!((p.area * INCH_M.powi(2) - 0.012).abs() < 1e-14);
+            assert!((p.mac_span * INCH_M - 1.0 / 24.0).abs() < 1e-14);
+            assert!((p.tip_chord * INCH_M - 0.04).abs() < 1e-14);
+            let slots = component_values(&design, false).unwrap();
+            let slot = slots.comps.iter().find(|c| c.p > 0.0).unwrap();
+            assert!((slot.s - fin.leading_edge - p.mac_lead - p.mac_length / 4.0).abs() < 1e-12);
+            for i in 0..=60 {
+                let pt = evaluate(&design, &options(i as f64 / 10.0, CpMethod::Rogers)).unwrap();
+                assert!(
+                    pt.cd.is_finite() && pt.cd > 0.0 && pt.cn_alpha04.is_finite() && pt.cp_in.is_finite(),
+                    "{section} {i}: {pt:?}"
+                );
+                if i == 20 {
+                    let c = pt.components.unwrap();
+                    assert!(c.fin_friction_pressure_sup.unwrap() > 0.0);
+                    assert!(c.fin_interference_sup.unwrap() > 0.0);
+                    assert!(c.fin_interference > 0.0);
+                    if section == "square" {
+                        let cos2 = 0.5 / (1.0 + 0.4_f64.powi(2)) + 0.5 / (1.0 + 1.6_f64.powi(2));
+                        let expected = crate::aero::square_fin_leading_edge_pressure(2.0)
+                            * cos2
+                            * fin.thickness
+                            * fin.span
+                            * 4.0
+                            / slots.reference.ce;
+                        assert!((c.fin_interference_sup.unwrap() - expected).abs() < 1e-12);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn freeform_pointed_tip_and_collinear_subdivision_preserve_loads() {
+        let points = [(0.0, 0.0), (0.02, 0.04), (0.07, 0.10), (0.11, 0.08), (0.15, 0.04), (0.16, 0.0)];
+        let mut split = points.to_vec();
+        split.insert(1, (0.01, 0.02));
+        for section in ["square", "airfoil"] {
+            let mut a = design_from_vehicle(&polygon(&points, section)).unwrap();
+            let mut b = design_from_vehicle(&polygon(&split, section)).unwrap();
+            assert_eq!(a.chain[1].fin.as_ref().unwrap().tip, 0.0);
+            for mode in [TransonicBoattailModel::RansMatrixA, TransonicBoattailModel::LegacyOracle] {
+                a.transonic_boattail_model = mode;
+                b.transonic_boattail_model = mode;
+                for mach in [0.5, 0.97, 1.1, 3.0] {
+                    let opts = options(mach, CpMethod::Barrowman);
+                    let x = evaluate(&a, &opts).unwrap();
+                    let y = evaluate(&b, &opts).unwrap();
+                    assert!((x.cd - y.cd).abs() < 1e-10);
+                    assert!((x.cn_alpha04 - y.cn_alpha04).abs() < 1e-10);
+                    assert!((x.cp04_in - y.cp04_in).abs() < 1e-10);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn freeform_invalid_outlines_fail_before_attachment() {
+        for points in
+            [vec![(0.0, 0.0), (0.1, 0.1), (0.02, 0.1), (0.12, 0.0)], vec![(0.0, 0.0), (0.1, 0.0), (0.12, 0.0)]]
+        {
+            assert!(matches!(design_from_vehicle(&polygon(&points, "square")),
+                Err(CalibratedError::Design(msg)) if msg.contains("fin set 'fin'")));
         }
     }
 

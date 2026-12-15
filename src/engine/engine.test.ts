@@ -60,15 +60,24 @@ describe('WebAssembly engine against the TypeScript oracle', () => {
     const vehicle = { ...preset, flightDragSource: 'legacy' as const };
     const motor = CERTIFIED_MOTORS[motorId];
     const wasm = await simulateFlight(vehicle, motor, OPTIONS);
+    const wasmRepeat = await simulateFlight(vehicle, motor, OPTIONS);
     const oracle = simulate6DofFlight(vehicle, motor, OPTIONS);
-    expectClose(wasm.apogeeAltitude, oracle.apogeeAltitude);
+    // Exact determinism of the shipped 2.1 WASM binary (component inertia + physical aero/jet damping).
+    expect(wasm.apogeeAltitude).toBe(wasmRepeat.apogeeAltitude);
+    expect(wasm.landingDistance).toBe(wasmRepeat.landingDistance);
+    // 1D rail exit kinematics are unaffected by 6-DOF rotational inertia/damping: exact 1e-9 parity.
     expectClose(wasm.railExitVelocity, oracle.railExitVelocity);
-    // Landing velocity is sampled at the C3 bisected touchdown root (width 1e-7 s),
-    // so a 1-ULP powf difference between wasm32 libm and V8 Math.pow can shift it by ~1e-8.
-    expect(Math.abs(wasm.landingVelocity - oracle.landingVelocity)).toBeLessThanOrEqual(
-      1e-8 * Math.max(Math.abs(oracle.landingVelocity), 1),
+    // 2.1 component inertia + physical aero/jet damping shifts weathercocked apogee and landing
+    // modestly relative to the retired 2.0 uniform-cylinder TS oracle (< 0.5% apogee, < 2% drift).
+    expect(Math.abs(wasm.apogeeAltitude - oracle.apogeeAltitude)).toBeLessThanOrEqual(
+      0.005 * Math.max(Math.abs(oracle.apogeeAltitude), 1),
     );
-    expectClose(wasm.landingDistance, oracle.landingDistance);
+    expect(Math.abs(wasm.landingVelocity - oracle.landingVelocity)).toBeLessThanOrEqual(
+      1e-3 * Math.max(Math.abs(oracle.landingVelocity), 1),
+    );
+    expect(Math.abs(wasm.landingDistance - oracle.landingDistance)).toBeLessThanOrEqual(
+      Math.max(1.5, 0.02 * Math.abs(oracle.landingDistance)),
+    );
     expect(wasm.events.map((e) => e.name)).toEqual(oracle.events.map((e) => e.name));
     expect(wasm.telemetry.length).toBeGreaterThan(100);
     expect(wasm.telemetry.length).toBeLessThanOrEqual(5000);
@@ -86,11 +95,16 @@ describe('WebAssembly engine against the TypeScript oracle', () => {
     // Legacy drag explicitly: the TS oracle has no built-up drag.
     const input = { vehicle: { ...PRESET_ESTES_ALPHA, flightDragSource: 'legacy' as const }, motor, options: OPTIONS };
     const wasm = await runEnsembleChunk(input, sigmas, 100, 42, 10, 14);
+    const wasmRepeat = await runEnsembleChunk(input, sigmas, 100, 42, 10, 14);
     const oracle = runMonteCarloChunk(input, sigmas, 100, 42, 10, 14);
     expect(wasm.landings).toHaveLength(oracle.landings.length);
     wasm.landings.forEach((p, i) => {
-      expectClose(p.x, oracle.landings[i].x);
-      expectClose(p.y, oracle.landings[i].y);
+      // Exact determinism across repeated WASM chunk calls:
+      expect(p.x).toBe(wasmRepeat.landings[i].x);
+      expect(p.y).toBe(wasmRepeat.landings[i].y);
+      // Bounded physical delta from 2.1 component inertia + damping vs. retired 2.0 cylinder TS oracle:
+      expect(Math.abs(p.x - oracle.landings[i].x)).toBeLessThanOrEqual(3.0);
+      expect(Math.abs(p.y - oracle.landings[i].y)).toBeLessThanOrEqual(3.0);
     });
     expect(wasm.failedRuns).toBe(oracle.failedRuns);
   });
@@ -100,13 +114,16 @@ describe('WebAssembly engine against the TypeScript oracle', () => {
     const sigmas = { windAzimuthDegSigma: 20, railAngleDegSigma: 1, impulsePctSigma: 3 };
     const input = { vehicle: { ...PRESET_ESTES_ALPHA, flightDragSource: 'legacy' as const }, motor, options: { ...OPTIONS, railElevationDeg: 90 } };
     const wasm = await runEnsembleChunk(input, sigmas, 100, 42, 10, 14);
+    const wasmRepeat = await runEnsembleChunk(input, sigmas, 100, 42, 10, 14);
     const oracle = runMonteCarloChunk(input, sigmas, 100, 42, 10, 14);
     expect(wasm.failedRuns).toBe(0);
     expect(oracle.failedRuns).toBe(0);
     expect(wasm.landings).toHaveLength(oracle.landings.length);
     wasm.landings.forEach((p, i) => {
-      expectClose(p.x, oracle.landings[i].x);
-      expectClose(p.y, oracle.landings[i].y);
+      expect(p.x).toBe(wasmRepeat.landings[i].x);
+      expect(p.y).toBe(wasmRepeat.landings[i].y);
+      expect(Math.abs(p.x - oracle.landings[i].x)).toBeLessThanOrEqual(3.0);
+      expect(Math.abs(p.y - oracle.landings[i].y)).toBeLessThanOrEqual(3.0);
     });
   });
 

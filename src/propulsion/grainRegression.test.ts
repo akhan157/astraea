@@ -18,12 +18,18 @@
 import { describe, it, expect } from 'vitest';
 import {
   chamberPressure,
+  COUPLED_BATES_PRESETS,
+  coupledChamberPressure,
+  isentropicNozzleExpansion,
   regressBates,
   regressCSlot,
   regressEndBurner,
   regressMoonBurner,
   regressRodTube,
   regressStar,
+  saintRobertSiFromImperial,
+  saintRobertSiFromMmPerSecMpaN,
+  simulateCoupledBates,
   type BatesGrain,
   type GrainRegressionTrace,
   type StarGrain,
@@ -510,3 +516,161 @@ function burnTraceSummary(t: GrainRegressionTrace): string {
   return `${t.webBurned.length} samples, last burn area ${t.burnArea[t.burnArea.length - 1].toFixed(4)} m^2`;
 }
 void burnTraceSummary;
+
+describe('2.1 pressure-coupled Saint-Robert BATES ballistics (OpenMotor / Nakka cross-check)', () => {
+  it('reduces exactly to n = 0 open-closed mass balance when burnRateExponent = 0', () => {
+    const ab = 0.032;
+    const at = 4e-4;
+    const rho = 1750;
+    const cstar = 1500;
+    const a = 0.005;
+    expect(coupledChamberPressure(ab, at, rho, cstar, a, 0, 1.0)).toBeCloseTo(
+      chamberPressure(ab, a, rho, cstar, at),
+      10,
+    );
+  });
+
+  it('matches exact closed-form quasi-steady equilibrium Pc = (a*rho*Kn*eta*c*)^(1/(1-n))', () => {
+    const aSi = saintRobertSiFromMmPerSecMpaN(8.26, 0.319);
+    const ab = 0.025;
+    const at = 1e-4; // Kn = 250
+    const rho = 1795;
+    const cstar = 918;
+    const eta = 0.95;
+    const n = 0.319;
+    const pc = coupledChamberPressure(ab, at, rho, cstar, aSi, n, eta);
+    const r = aSi * Math.pow(pc, n);
+    // Mass generation rate must equal choked nozzle discharge rate identically.
+    const mdotGen = rho * ab * r;
+    const mdotNoz = (pc * at) / (cstar * eta);
+    expect(mdotGen).toBeCloseTo(mdotNoz, 10);
+    // Sensitivity law: doubling Kn multiplies Pc by 2^(1/(1-n)).
+    const pcDoubleKn = coupledChamberPressure(2 * ab, at, rho, cstar, aSi, n, eta);
+    expect(pcDoubleKn / pc).toBeCloseTo(Math.pow(2, 1 / (1 - n)), 9);
+  });
+
+  it('converts Saint-Robert coefficients consistently between imperial, mm/MPa, and SI', () => {
+    const n = 0.35;
+    const aImp = 0.036; // in/(s*psi^0.35)
+    const aSiFromImp = saintRobertSiFromImperial(aImp, n);
+    // Evaluate at 1000 psi = 6.894757 MPa -> r = 0.036 * 1000^0.35 in/s
+    const pPa = 1000 * 6894.757293168;
+    const rExpectedMps = aImp * Math.pow(1000, n) * 0.0254;
+    expect(aSiFromImp * Math.pow(pPa, n)).toBeCloseTo(rExpectedMps, 12);
+
+    // Equivalent mm/(s*MPa^n) coefficient reproduces the same burn rate at 6.894757 MPa
+    const aMmMpa = (rExpectedMps * 1e3) / Math.pow(pPa / 1e6, n);
+    const aSiFromMm = saintRobertSiFromMmPerSecMpaN(aMmMpa, n);
+    expect(aSiFromMm).toBeCloseTo(aSiFromImp, 12);
+  });
+
+  it('fails closed on dynamically unstable Saint-Robert exponents (n >= 1 or n < 0)', () => {
+    for (const badN of [-0.01, 1.0, 1.15, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => coupledChamberPressure(0.02, 1e-4, 1750, 1500, 1e-5, badN)).toThrow(RangeError);
+    }
+  });
+
+  it('solves 1D isentropic nozzle expansion accurately and flags Summerfield separation', () => {
+    // Exact 1D isentropic solution for gamma = 1.2, Ae/At = 8.0:
+    // (1/Me) * ((2/2.2)*(1 + 0.1*Me^2))^5.5 = 8.0 => Me = 3.121903, Pe/Pc = (1 + 0.1*Me^2)^-6 = 0.016869, Cf_vac = 1.71328
+    const noz = isentropicNozzleExpansion(1.2, 8.0, 6.895e6, 101325);
+    expect(noz.exitMach).toBeCloseTo(3.1219, 3);
+    expect(noz.exitPressurePa / 6.895e6).toBeCloseTo(0.016869, 5);
+    expect(noz.cfVacuum).toBeCloseTo(1.7133, 3);
+    expect(noz.flowSeparationRisk).toBe(false); // Pe ≈ 116.3 kPa > 0.4 * 101.3 kPa
+
+    // Severely overexpanded nozzle (Ae/At = 25 at 2 MPa sea-level) must trigger Summerfield risk
+    const overExp = isentropicNozzleExpansion(1.2, 25.0, 2.0e6, 101325);
+    expect(overExp.flowSeparationRisk).toBe(true);
+  });
+
+  it('models uninhibited BATES end-face length shrinkage (L(w) = L0 - 2w) for neutral burn', () => {
+    // Exact neutral BATES length where Ab(0) == Ab(w_max) and dAb/dw = 0 at midpoint w = w_max/2:
+    // L0 = 1.5*OD + 0.5*ID = 1.5*54 + 0.5*18 = 90 mm
+    const t = regressBates(
+      { outerDiameter: 0.054, coreDiameter: 0.018, length: 0.09, inhibitedEnds: false },
+      0.0005,
+      0.004,
+    );
+    // At w = 0.018 m (full radial web), remaining length is 0.090 - 0.036 = 0.054 m,
+    // so Ab(w_max) equals Ab(0) exactly and midpoint hump is exactly 1/6 (+16.67%).
+    const last = t.webBurned.length - 1;
+    const expectedLastAb = 2 * Math.PI * 0.027 * (0.09 - 2 * 0.018);
+    expect(t.burnArea[last]).toBeCloseTo(expectedLastAb, 10);
+    expect(t.burnArea[last]).toBeCloseTo(t.burnArea[0], 10);
+    expect(t.volumeRemaining[last]).toBe(0);
+    const maxAb = Math.max(...t.burnArea);
+    const minAb = Math.min(...t.burnArea);
+    expect((maxAb - minAb) / t.burnArea[0]).toBeCloseTo(1 / 6, 4);
+  });
+
+  it('cross-check 1 (Nakka KNSU 4-grain BATES reference): conserves propellant mass and matches analytical/OpenMotor envelopes', () => {
+    // Standard 54 mm amateur KNSU motor: 4x BATES grains (OD 48 mm, core 16 mm, len 75 mm),
+    // throat 12.5 mm (Kn ~ 220–265), Ae/At = 7.0, Nakka KNSU preset.
+    const preset = COUPLED_BATES_PRESETS.knsu;
+    const sim = simulateCoupledBates({
+      grain: { outerDiameter: 0.048, coreDiameter: 0.016, length: 0.075, inhibitedEnds: false },
+      grainCount: 4,
+      webStep: 0.00025,
+      throatDiameter: 0.0125,
+      expansionRatio: 7.0,
+      burnRateCoeffSi: preset.burnRateCoeffSi,
+      burnRateExponent: preset.burnRateExponent,
+      propDensity: preset.propDensity,
+      cstar: preset.cstar,
+      gamma: preset.gamma,
+      cstarEfficiency: preset.cstarEfficiency,
+      cfEfficiency: preset.cfEfficiency,
+    });
+
+    // Propellant mass conservation: integrated mdot*dt matches geometric rho*V0 within 0.5%
+    const massErrRel = Math.abs(sim.integratedPropellantMassKg - sim.propellantMassKg) / sim.propellantMassKg;
+    expect(massErrRel).toBeLessThan(0.005);
+
+    // Physical OpenMotor / Nakka KNSU envelope for Kn ~ 220–265:
+    // Pc ~ 4.5–6.5 MPa (650–940 psi), burn time ~ 1.0–1.6 s, delivered Isp ~ 125–145 s
+    expect(sim.peakKn).toBeGreaterThan(220);
+    expect(sim.peakKn).toBeLessThan(280);
+    expect(sim.peakPressurePa).toBeGreaterThan(4.0e6);
+    expect(sim.peakPressurePa).toBeLessThan(6.5e6);
+    expect(sim.burnTimeS).toBeGreaterThan(1.0);
+    expect(sim.burnTimeS).toBeLessThan(1.8);
+    expect(sim.deliveredIspS).toBeGreaterThan(120);
+    expect(sim.deliveredIspS).toBeLessThan(145);
+  });
+
+  it('cross-check 2 (OpenMotor standard 54 mm 3-grain APCP reference): neutral Pc trace and class-J/K impulse', () => {
+    const preset = COUPLED_BATES_PRESETS.apcp_standard;
+    const sim = simulateCoupledBates({
+      grain: { outerDiameter: 0.047, coreDiameter: 0.016, length: 0.095, inhibitedEnds: false },
+      grainCount: 3,
+      webStep: 0.00025,
+      throatDiameter: 0.014,
+      expansionRatio: 8.0,
+      burnRateCoeffSi: preset.burnRateCoeffSi,
+      burnRateExponent: preset.burnRateExponent,
+      propDensity: preset.propDensity,
+      cstar: preset.cstar,
+      gamma: preset.gamma,
+      cstarEfficiency: preset.cstarEfficiency,
+      cfEfficiency: preset.cfEfficiency,
+    });
+
+    // Mass conservation within 0.5%
+    const massErrRel = Math.abs(sim.integratedPropellantMassKg - sim.propellantMassKg) / sim.propellantMassKg;
+    expect(massErrRel).toBeLessThan(0.005);
+
+    // 54mm 3-grain APCP (~760 g propellant, Kn ~ 195): delivered Isp ~ 215–240 s, total impulse ~ 1600–1850 N*s (K-class),
+    // Pc ~ 4.5–6.8 MPa (650–980 psi), burn time ~ 1.1–2.2 s.
+    expect(sim.propellantMassKg).toBeGreaterThan(0.70);
+    expect(sim.propellantMassKg).toBeLessThan(0.85);
+    expect(sim.deliveredIspS).toBeGreaterThan(210);
+    expect(sim.deliveredIspS).toBeLessThan(245);
+    expect(sim.totalImpulseNs).toBeGreaterThan(1500);
+    expect(sim.totalImpulseNs).toBeLessThan(2000);
+    expect(sim.peakPressurePa).toBeGreaterThan(4.0e6);
+    expect(sim.peakPressurePa).toBeLessThan(7.0e6);
+    expect(sim.burnTimeS).toBeGreaterThan(1.0);
+    expect(sim.burnTimeS).toBeLessThan(2.5);
+  });
+});

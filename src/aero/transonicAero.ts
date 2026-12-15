@@ -15,7 +15,7 @@
  * (friction areas), and McCoy's boattail correlation. Every other fitted
  * coefficient in this file — nosecone shape factors 0.55/0.72/0.85/1.25, the
  * historical boattail base-drag fit 0.12 / 0.13 / 0.38 peak / M^-1.2 decay,
- * the 0.38 plume factor, and the 0.45-caliber CP-shift heuristic — has no
+ * and the 0.38 plume factor — has no
  * located primary source and is unvalidated; each site is marked below.
  */
 
@@ -231,7 +231,12 @@ function finWaveDragFromPlanform(
 
   if (mach >= 0.8 && mach <= 1.1) {
     const t = (mach - 0.8) / 0.3;
-    const peak = crossSectionFactor * Math.pow(tOverC, 2) * areaRatio * 0.4;
+    // Match the sharp double wedge to the finite Ackeret value at the
+    // existing join. Other sections retain their empirical edge model.
+    const scale = crossSectionFactor * Math.pow(tOverC, 2) * areaRatio;
+    const peak = comp.crossSection === 'double_wedge'
+      ? Math.min(0.8, scale / Math.sqrt(1.1 * 1.1 - 1))
+      : scale * 0.4;
     return peak * (3 * t * t - 2 * t * t * t);
   }
 
@@ -580,9 +585,7 @@ function computeFinPlanformData(
  * `4/(β + 4/(πAR))` above it, then divides by `2π/(1 + 2/AR)`. The branches
  * meet at πAR at Mn = 1; no fitted sonic cap is introduced.
  *
- * This is the **unclamped** ratio used by the flight normal law. The Aero
- * Plots curve keeps its own `max(1, …)` floor because it leaves high-Mach CP
- * migration to a separate heuristic.
+ * The flight normal law uses this ratio. Aero Plots uses Helmbold below.
  */
 export function publishedFinLiftSlopeRatio(
   mach: number,
@@ -650,10 +653,20 @@ export function publishedFinLiftSlopeRatioDerivative(
   return (leadingEdgeCos * d) / incompressibleSlope;
 }
 
+/**
+ * Barrowman uses a low-aspect-ratio fin baseline. Normalize Helmbold's
+ * a = π AR / (1 + sqrt(1 + (π AR / a₀)²)) by its value at a₀ = 2π.
+ * Substitute 2π/a₀ from PG or Ackeret at the normal Mach. This extension
+ * shares the π AR / 2 slender-wing limit at sonic incidence and lets the
+ * fin moment decline at high Mach without a second CP translation.
+ * Linear theory does not resolve shocks near Mn = 1.
+ */
 function computeTransonicFinLiftSlopeRatio(mach: number, planform: FinPlanformData): number {
-  // Only this added term is modeled on the Aero Plots curve; the existing
-  // supersonic CP migration remains responsible for high-Mach degradation.
-  return Math.max(1, publishedFinLiftSlopeRatio(mach, planform.aspectRatio, planform.leadingEdgeCos));
+  const halfAR = planform.aspectRatio / 2;
+  const normalMach = mach * planform.leadingEdgeCos;
+  const beta = Math.sqrt(Math.abs(1 - normalMach * normalMach));
+  const inverseSlope = normalMach < 1 ? beta : Math.PI * beta / 2;
+  return (1 + Math.hypot(1, halfAR)) / (1 + Math.hypot(1, halfAR * inverseSlope));
 }
 
 /** Published normal-law planform inputs for one fin set. */
@@ -672,7 +685,6 @@ function computeMachDependentCp(
   fin: StabilityContribution | undefined,
   planform: FinPlanformData | undefined,
   mach: number,
-  refDiameter: number,
 ): number {
   const finCna = fin?.cna ?? 0;
   const finCp = fin?.cp ?? stability.cp;
@@ -694,16 +706,6 @@ function computeMachDependentCp(
     if (Math.abs(machTotalCna) > 0.0001) cp = machMoment / machTotalCna;
   }
 
-  // PROVENANCE: the 0.45-caliber coefficient and the 0.8-caliber cap are a
-  // project-authored heuristic with no located primary source. The repo's own
-  // ARCAS digitization of NASA TN D-4013 (docs/internal/validation/arcas/
-  // transonic-cp-findings.md) records measured CP moving AFT through this
-  // range, so this forward shift is unvalidated in sign as well as magnitude.
-  // Values unchanged — provenance note only.
-  if (mach > 1.0) {
-    const shiftCalibers = Math.min(0.8, 0.45 * (1.0 - 1.0 / Math.sqrt(mach * mach)));
-    cp = Math.max(0.1, cp - shiftCalibers * refDiameter);
-  }
   return cp;
 }
 
@@ -851,7 +853,6 @@ export function computeAerodynamicCurves(
       finContribution,
       finPlanform,
       mach,
-      refDiameter,
     );
 
     const staticMarginCalibers = refDiameter > 0 ? (cp - massRollup.cg) / refDiameter : 0;

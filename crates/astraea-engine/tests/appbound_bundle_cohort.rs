@@ -635,7 +635,7 @@ fn validation() {
     assert!(atext.starts_with("legacy 25-station Mach drag tables"), "{atext}");
     let ctext = converted.run_manifest["axialDrag"].as_str().unwrap();
     assert!(ctext.starts_with("calibrated build-up axial drag"), "{ctext}");
-    assert!(ctext.contains("(freeform) modelled as its equivalent trapezoid"), "{ctext}");
+    assert!(ctext.contains("(freeform) modelled via strip-integrated polygon planform"), "{ctext}");
 }
 
 // ---------------------------------------------------------------------------

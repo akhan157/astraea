@@ -16,7 +16,7 @@ pub struct FinPoint {
     pub y: f64,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FreeformPlanform {
     pub span: f64,
     pub root_chord: f64,
@@ -28,6 +28,17 @@ pub struct FreeformPlanform {
     pub mid_chord_length: f64,
     pub mac_length: f64,
     pub mac_lead: f64,
+    /// Chord-weighted radial station measured from the body.
+    pub mac_span: f64,
+    pub tip_lead: f64,
+    /// Chord-weighted magnitude of local leading-edge sweep, radians.
+    pub mean_abs_sweep: f64,
+    /// Span average of the leading-edge station for constant-width bevels.
+    pub mean_lead: f64,
+    pub root_le_slope: f64,
+    pub root_chord_slope: f64,
+    /// Both edges are straight, including outlines with redundant vertices.
+    pub trapezoidal: bool,
     pub centroid_x: f64,
     /// Span-weighted mean cosine of the leading-edge sweep angle.
     pub cos_leading_edge: f64,
@@ -35,6 +46,29 @@ pub struct FreeformPlanform {
     pub cos_leading_edge_squared: f64,
     pub min_x: f64,
     pub max_x: f64,
+}
+
+impl FreeformPlanform {
+    /// Change length units without recomputing the polygon or sweep angles.
+    pub(crate) fn scaled(self, scale: f64) -> Self {
+        Self {
+            span: self.span * scale,
+            root_chord: self.root_chord * scale,
+            tip_chord: self.tip_chord * scale,
+            area: self.area * scale * scale,
+            chord_sum: self.chord_sum * scale,
+            mid_chord_length: self.mid_chord_length * scale,
+            mac_length: self.mac_length * scale,
+            mac_lead: self.mac_lead * scale,
+            mac_span: self.mac_span * scale,
+            tip_lead: self.tip_lead * scale,
+            mean_lead: self.mean_lead * scale,
+            centroid_x: self.centroid_x * scale,
+            min_x: self.min_x * scale,
+            max_x: self.max_x * scale,
+            ..self
+        }
+    }
 }
 
 fn fail<T>(msg: String) -> Result<T, String> {
@@ -160,6 +194,29 @@ fn x_on_edge(a: FinPoint, b: FinPoint, y: f64) -> f64 {
 
 /// Validates the polygon and integrates the planform quantities.
 pub fn analyze_freeform_planform(points: &[FinPoint]) -> Result<FreeformPlanform, String> {
+    analyze_with_strips(points, |_| {})
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Strip {
+    pub y: f64,
+    pub height: f64,
+    pub lead: f64,
+    pub chord: f64,
+    pub le_slope: f64,
+    pub chord_slope: f64,
+}
+
+impl Strip {
+    pub fn area(self) -> f64 {
+        self.height * (self.chord + self.height * self.chord_slope / 2.0)
+    }
+}
+
+pub(crate) fn analyze_with_strips(
+    points: &[FinPoint],
+    mut visit: impl FnMut(Strip),
+) -> Result<FreeformPlanform, String> {
     validate_freeform_points(points)?;
     let n = points.len();
 
@@ -175,6 +232,13 @@ pub fn analyze_freeform_planform(points: &[FinPoint]) -> Result<FreeformPlanform
     let mut area = 0.0;
     let mut chord_squared = 0.0;
     let mut lead_moment = 0.0;
+    let mut radial_moment = 0.0;
+    let mut sweep_moment = 0.0;
+    let mut mean_lead = 0.0;
+    let mut tip_lead = 0.0;
+    let mut root_le_slope = 0.0;
+    let mut root_chord_slope = 0.0;
+    let mut trapezoidal = true;
     let mut cos_mid = 0.0;
     let mut cos_lead = 0.0;
     let mut cos_lead_squared = 0.0;
@@ -218,6 +282,9 @@ pub fn analyze_freeform_planform(points: &[FinPoint]) -> Result<FreeformPlanform
             ));
         }
         // Stable sort by mid-station x, as the oracle's comparator does.
+        if crossing.iter().any(|(x, y)| !(x + y).is_finite()) {
+            return fail("has non-finite edge geometry".into());
+        }
         crossing.sort_by(|p, q| {
             (p.0 + p.1 - (q.0 + q.1))
                 .partial_cmp(&0.0)
@@ -232,9 +299,25 @@ pub fn analyze_freeform_planform(points: &[FinPoint]) -> Result<FreeformPlanform
         }
         if k == 0 {
             root_chord = c0;
+            root_le_slope = (le1 - le0) / h;
+            root_chord_slope = (c1 - c0) / h;
         }
+        let tol = 1e-12 * span.max(root_chord);
+        for (y, le, chord) in [(y0, le0, c0), (y1, le1, c1)] {
+            trapezoidal &= (le - root_le_slope * y).abs() <= tol
+                && (chord - root_chord - root_chord_slope * y).abs() <= tol;
+        }
+        visit(Strip {
+            y: y0, height: h, lead: le0, chord: c0,
+            le_slope: (le1 - le0) / h, chord_slope: (c1 - c0) / h,
+        });
+        let strip_area = h * (c0 + c1) / 2.0;
+        radial_moment += y0 * strip_area + h * h * (c0 + 2.0 * c1) / 6.0;
+        sweep_moment += strip_area * (le1 - le0).abs().atan2(h);
+        mean_lead += h * (le0 + le1) / 2.0;
+        tip_lead = le1;
         tip_chord = c1;
-        area += (h * (c0 + c1)) / 2.0;
+        area += strip_area;
         chord_squared += (h * (c0 * c0 + c0 * c1 + c1 * c1)) / 3.0;
         lead_moment += h
             * (le0 * c0
@@ -262,6 +345,13 @@ pub fn analyze_freeform_planform(points: &[FinPoint]) -> Result<FreeformPlanform
         mid_chord_length: span / cos_mid,
         mac_length: chord_squared / area,
         mac_lead: lead_moment / area,
+        mac_span: radial_moment / area,
+        mean_abs_sweep: sweep_moment / area,
+        mean_lead: mean_lead / span,
+        root_le_slope,
+        root_chord_slope,
+        tip_lead,
+        trapezoidal,
         centroid_x: (lead_moment + chord_squared / 2.0) / area,
         cos_leading_edge: cos_lead,
         cos_leading_edge_squared: cos_lead_squared,
@@ -290,6 +380,9 @@ mod tests {
         rel(p.mac_length, (2.0 / 3.0) * (cr + ct - cr * ct / (cr + ct)));
         rel(p.mac_lead, m * (cr + 2.0 * ct) / (3.0 * (cr + ct)));
         rel(p.cos_leading_edge, s / s.hypot(m));
+        rel(p.mac_span, s * (cr + 2.0 * ct) / (3.0 * (cr + ct)));
+        rel(p.mean_abs_sweep, (m / s).atan());
+        assert!(p.trapezoidal);
         rel(p.root_chord, cr);
         rel(p.tip_chord, ct);
     }

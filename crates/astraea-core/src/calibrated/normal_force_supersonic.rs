@@ -318,6 +318,25 @@ pub fn supersonic_fin_inputs(
             + (std::f64::consts::PI / 3.0) * (r1 * r1 + r1 * r2 + r2 * r2) * overhang;
         ai_d = 2.0 * (vol / (std::f64::consts::PI * b)).sqrt();
     }
+    if let Some(f) = fin.freeform() {
+        let p = f.geometry;
+        let extension = (fin_dia - ai_d) / 2.0;
+        let cut = (ag - extension).min(e);
+        let (lead, chord, area) = f.exposed(cut);
+        let span = e - cut;
+        let aspect = if area > 0.0 { 2.0 * span * span / area } else { 0.0 };
+        let angles = fin_sweep_angles(fin);
+        return SupersonicFinInputs {
+            ah: chord, ai: c, aj: d - lead, ak: span, al: fin_le + lead,
+            am: area, an: aspect,
+            ao: if chord > 0.0 { (c / chord).min(1.0) } else { 0.0 },
+            ap: if span > 0.0 { area / span } else { 0.0 },
+            m: angles.m, n: angles.n, mc: aspect * angles.m.tan(),
+            ag, af, ai_d, mean_chord: p.area / e,
+            adjusted_sweep: d + extension * p.root_le_slope,
+            adjusted_span: e + extension, ad: fin_le - extension * p.root_le_slope,
+        };
+    }
     // Decimal planform block: inputs on the equal branch; the taper-adjusted
     // branch for overhanging roots recomputes from the local front diameter
     // and the volume-averaged equivalent diameter.
@@ -383,7 +402,7 @@ pub fn supersonic_fin_inputs(
     } else {
         (d / e).atan()
     };
-    let d2 = sweep_thickness_factor(fin.airfoil, fin.fx1, b, c);
+    let d2 = sweep_thickness_factor(fin.section(), fin.fx1, b, c);
     let n = ((d + d2 * c - d2 * b) / e).atan();
     let mc = an * m.tan();
     SupersonicFinInputs {
@@ -801,7 +820,7 @@ fn modified_newtonian_fin_load(
     let equal_or_expanding = fin.parent_diameter >= fin.rear_diameter;
 
     let wedge_family = matches!(
-        fin.airfoil,
+        fin.section(),
         Airfoil::DoubleWedge
             | Airfoil::Hexagonal
             | Airfoil::SingleWedge
@@ -811,7 +830,7 @@ fn modified_newtonian_fin_load(
 
     if wedge_family {
         let mean_chord = inputs.mean_chord;
-        let (s, t) = match fin.airfoil {
+        let (s, t) = match fin.section() {
             Airfoil::DoubleWedge => {
                 let mut s = fin.fx1;
                 if s == mean_chord {
@@ -864,8 +883,11 @@ fn modified_newtonian_fin_load(
         } else {
             inputs.adjusted_sweep
         };
-        let d3 = inputs.ad + sweep / 2.0 + s / 2.0;
-        let d4 = inputs.ad + sweep / 2.0 + s + t / 2.0;
+        let lead = fin.freeform().map_or(inputs.ad + sweep / 2.0, |f| {
+            fin.leading_edge + f.geometry.mean_lead
+        });
+        let d3 = lead + s / 2.0;
+        let d4 = lead + s + t / 2.0;
         let coefficient = alpha_load + fixed_load;
         if coefficient == 0.0 {
             return None;
@@ -893,7 +915,8 @@ fn modified_newtonian_fin_load(
     } else {
         inputs.adjusted_sweep
     };
-    let station = inputs.ad + sweep / 2.0 + inputs.mean_chord / 2.0;
+    let station = fin.freeform().map_or(inputs.ad + sweep / 2.0 + inputs.mean_chord / 2.0,
+        |f| fin.leading_edge + f.geometry.centroid_x);
     Some(ModifiedNewtonianFinLoad {
         coefficient: fixed_load,
         station,
@@ -990,12 +1013,19 @@ pub struct FinSweepAngles {
 }
 
 pub fn fin_sweep_angles(fin: &Fin) -> FinSweepAngles {
-    let m = if fin.sweep == 0.0 && fin.span != 0.0 {
-        0.01_f64.tan()
-    } else {
-        (fin.sweep / fin.span).atan()
-    };
-    let d2 = sweep_thickness_factor(fin.airfoil, fin.fx1, fin.chord, fin.tip);
+    if let Some(f) = fin.freeform() {
+        let p = f.geometry;
+        let mean = p.area / p.span;
+        let d = sweep_thickness_factor(fin.section(), fin.fx1, mean, mean);
+        let n =
+            f.strips.iter().map(|s| s.area() * (s.le_slope + d * s.chord_slope).abs().atan()).sum::<f64>()
+                / p.area;
+        // The empirical ladder uses sweep magnitude. Keep signed stations for CP.
+        let m = if p.mean_abs_sweep == 0.0 { 0.01_f64.tan() } else { p.mean_abs_sweep };
+        return FinSweepAngles { m, n };
+    }
+    let m = if fin.sweep == 0.0 && fin.span != 0.0 { 0.01_f64.tan() } else { (fin.sweep / fin.span).atan() };
+    let d2 = sweep_thickness_factor(fin.section(), fin.fx1, fin.chord, fin.tip);
     let n = ((fin.sweep + d2 * fin.tip - d2 * fin.chord) / fin.span).atan();
     FinSweepAngles { m, n }
 }
@@ -1153,6 +1183,7 @@ fn component_sums(design: &Design, mach: f64) -> Result<SupersonicComponents, Ca
                     fin.rear_diameter,
                     loop_ai,
                 );
+                if fin.freeform().is_some() && r.am <= 0.0 { continue; }
                 let a1 = (mach * mach - 1.0).sqrt();
                 let tanm = r.m.tan();
                 let num = a1 / tanm;

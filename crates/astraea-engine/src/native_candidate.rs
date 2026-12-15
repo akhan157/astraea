@@ -116,8 +116,7 @@ pub fn prepare_native_candidate(
     })?;
     // Mechanical carrier: the existing mass rollup only. No stability, no drag
     // table, no CP-dependent preparation.
-    let mass_vehicle = models::to_mass_vehicle(vehicle)?;
-    let rollup = astraea_core::mass::aggregate_mass(&mass_vehicle)?;
+    let rollup = models::mass_rollup(vehicle)?;
     let core_motor: MotorSpec = models::to_motor_unvalidated(motor)?;
 
     // Note: the existing SB1 adapter refuses a DTO that flags a motor mount as
@@ -146,6 +145,8 @@ pub fn prepare_native_candidate(
     let main_chute = main_component.map(to_chute).transpose()?;
 
     let carrier = Vehicle {
+        dry_inertia_b: Some(models::dry_inertia(&rollup)),
+        damping: Default::default(),
         dry_mass: rollup.total_mass,
         cg_from_nose: rollup.cg,
         total_length: rollup.total_length,
