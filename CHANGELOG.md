@@ -4,51 +4,32 @@ User-facing changes. Detailed internal engineering notes live in `docs/internal/
 
 ## Unreleased
 
-These changes are on `main`. The [desktop downloads](https://github.com/akhan157/astraea/releases) still correspond to the latest published release.
+Changes on `main` since `v2.0.0`.
+
+## 2.0.0 — 2026-12-15
+
+> **Astraea 2.0.0 — validation realignment, workstation overhaul & 60-second walkthrough.** Fixes baseline safety/physics formulas (4F black-powder charge sizing, booster/staged landing gating), unifies the Mach validation ceiling (`≤ M 1.79` blind / `≤ M 2.50` dev) and secondary solver contracts across every tool, adds 3-tier provenance pills (`Benchmarked`, `Engineering model`, `Labs`) and part-sizing guardrails, and ships all 1.1–1.5 workstation, project history, evidence, team review, and reliability milestones. Engineering design tool — not flight approval. Read [docs/accuracy.md](docs/accuracy.md) before relying on a prediction.
 
 ### Added
 
-- Guided examples, practice lessons, a searchable help center and three levels of workspace detail.
-- A project dashboard, named variants, experiment notes, revision comparisons and complete archives for transferring history.
-- A flight evidence inventory with coverage by measurement and engine build.
-- Team review tied to individual checkpoints, with change requests, replies and printable handoffs.
-- Keyboard navigation, recovery after a rendering error and a separate diagnostics download. See the [workstation guide](docs/workstation-guide.md).
-
-### Reliability and privacy
-
-- The mass budget and stability card stay visible during sizing edits. Shorter windows can scroll to the Aero dock.
-- Unified top-bar Save, clearer stale-run freshness indicators, 1-to-1 Verify check totals in Essentials, and tighter inline UI copy with progressive disclosures for caveats.
-- Repaired STEP face planes, OpenRocket flag/entity round trips, and distinct `.zip` filenames for evidence bundles.
-- Large sessions can encode recovery snapshots in a background worker. Browser saves resume across reload without false stale rejections and require confirmation before replacing same-name library copies.
-- Library actions check for stale confirmations. Recovery preserves outgoing work during interrupted restores.
-- Changing a project or log clears flight-sharing consent. Share bundles omit unrelated evidence and team discussions. Review the selected log for private details before sharing.
-- Desktop release checks verify installer signatures and updater routes. The [desktop checklist](docs/desktop-release-checks.md) lists platform testing and signing gaps.
+- **3-tier provenance badges & Step 0 Validation Feasibility Map:** Quiet `Benchmarked`, `Engineering model`, and `Labs` pills across Aero, Flight, Verify, Recovery, Calibration, Monte Carlo, and BATES, paired with concise progressive disclosures and `docs/internal/validation-feasibility-map.md`.
+- **Part-sizing geometry sanity & scale-aware slider bounds:** Pure physical-fit checks (motor OD/length vs. mount, fin root vs. tube, wall thickness), inline proportions warnings in the airframe inspector, and a live `Part sizing & geometry` check in Verify.
+- **Workstation milestones (1.1–1.5):** Guided examples, practice lessons, searchable help center, three workspace detail levels (`Essentials`, `Engineering`, `Research`), project dashboard, named variants, experiment notes, revision comparisons, complete archives, flight evidence inventory, checkpoint-tied team review with printable handoffs, keyboard navigation, WebGL crash recovery, and separate diagnostics download. See the [workstation guide](docs/workstation-guide.md).
+- **60-second walkthrough video:** Hosted on the landing page (`#demo`) and linked from `README.md` (`public/landing/astraea-demo.mp4`, 1080p60 with WebP poster and `preload="none"`).
 
 ### Fixed
 
-- **Verify verdict, status counts and exports agree.** A failing competition
-  rule (for example IREC rail exit) is no longer dropped from the overall
-  verdict when a generic safety screen measures the same quantity: equivalent
-  checks are combined at the stricter result. The scorecard, ruleset pill,
-  Build pre-export check, evidence trace and PDR/FRR report share one
-  qualification rule, so a pass from an invalid run reads Unknown everywhere
-  and a flight check without a current run reads Needs run.
-- **No mixed revisions in reports.** While a new run is pending or after a
-  failed rerun, the previous run is used only if its inputs match the design
-  exactly; otherwise its results are omitted and the report says why. The
-  report now includes the overall verdict and the safety screens.
+- **4F black-powder ejection charge sizing (`bpMass`):** Replaced air's gas constant (`287 J/(kg·K)` at `2000 K`) with standard empirical 4F black-powder constants (`R = 119.2 J/(kg·K)`, `T = 1837 K`, +20% margin) with ground-test reminders and derived-bay full-tube volume disclosures (~1.47 g instead of ~0.56 g on a 4" × 12" bay with 4× 4-40 shear pins).
+- **Failed / timed-out flight & booster landing gating:** Routed landing speed and status consistently through `landingAvailability()` across Verify, PDR/FRR exports, separated boosters (`terminated`), and staged sections, failing closed when any required landing speed is missing.
+- **Single Mach validation ceiling & domain-gated apogee bands:** Standardized on `M 1.79` blind flight validation and `M 2.50` development empirical scope everywhere (removing conflicting `3.11` and `3.44` references), and withheld the 61-flight conformal apogee interval whenever `validity !== 'PASS'`, `!enveloped`, staging/airbrakes/clusters are active, or `maxMach > 2.50`.
+- **Unified solver contracts & Verify verdicts:** Aligned `LivePreview`, `TradeStudy`/`solveForApogee`, `CopilotAdvisories`, `RunSummary`, `Verify`, Monte Carlo waiver denominators (`X of N requested` + excluded counts), Drag Calibration (including wind-profile applicability key and multi-stage guard), `Aero` legacy-fallback alerts, and fin-flutter gating (no silent plywood fallback on unknown materials; `unknown` on freeform fins).
+- **Geometry-only BATES panel (`Labs`):** Restricted `BatesPanel` to analytic `K_n` / burn-area geometry for 2.0, removing the unphysical constant-burn-rate `Pc` readout until pressure-coupled Saint-Robert ballistics (`r = a·Pc^n`) lands in 2.1.
+- **Reliability, exports & privacy:** Unified top-bar Save, stale-run freshness indicators, background-worker recovery snapshots, reload-safe browser saves with same-name library confirmation, cross-tab stale rejection, repaired STEP face planes and OpenRocket round trips, distinct `.zip` filenames for evidence bundles, and flight-sharing consent resets.
 
 ### Corrected
 
-- **Blind-cohort accuracy claim (`B15–B27`).** The 1.0.0 table listed the
-  wrong vehicle for six of nine IDs and its "±8.8%, +2.45% mean bias" figures
-  could not be derived from it. Claims on the website, README, workstation and
-  `docs/accuracy.md` are now generated from one audited record
-  (`src/evidence/records/collegiate-b15-b27.v1.json`): 9 vehicles selected
-  after post-unseal audits were within ±10% (mean error +2.41% to +2.51%);
-  9 of 10 counting the `B25` DM3 miss. The original frozen scorers failed
-  `B15–B22` and `B23–B26`; `B27` was predicted on a frozen test build, not the
-  1.0.0 release binary. Not a prospective pass rate.
+- **Blind-cohort accuracy claim (`B15–B27`):** Claims on the website, README, workstation, and `docs/accuracy.md` are generated from one audited record (`src/evidence/records/collegiate-b15-b27.v1.json`): 9 vehicles selected after post-unseal audits were within ±10% (mean error +2.41% to +2.51%); 9 of 10 counting the `B25` DM3 miss. The original frozen scorers failed `B15–B22` and `B23–B26`; `B27` was predicted on a frozen test build, not the 1.0.0 release binary. Not a prospective pass rate.
+- **Provenance copy accuracy:** Clarified airframe-weighted leave-one-airframe-out coverage (`88.8%`) vs. individual-flight coverage (`70.5%`), removed the outdated `"Identical ≤ M 0.80"` Classic vs. RANS claim, included `drogueDelaySigmaS` in exported Monte Carlo reports, and fixed drift tooltips when layered winds are active.
 
 ## 1.0.0 — 2026-12-11
 
