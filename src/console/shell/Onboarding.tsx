@@ -780,6 +780,11 @@ export function Onboarding() {
                   <TaskRow done={editMade} label="Change any value in the Inspector" detail="Updates 3D geometry & stability immediately" />
                   <TaskRow done={Boolean(completedTasks['try-undo'])} label={`Optional: practice Undo (${shortcutLabel('undo')})`} detail="Keep an edit if you want to compare before/after in Flight" />
                 </ul>
+                {editMade && !hasPracticeUndo && !completedTasks['try-undo'] && (
+                  <p className="mt-1.5 text-[11px]" style={{ color: C.muted }}>
+                    Your earlier edit is recorded — make another edit if you want to practice Undo.
+                  </p>
+                )}
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {selectedId && !inspectorOpen && !editMade && (
                     <Button small primary onClick={() => set({ rightOpen: true, leftOpen: false })}>Open inspector</Button>
@@ -835,6 +840,11 @@ export function Onboarding() {
                     Flight status: <strong style={{ color: freshnessLabel.tone }}>{freshnessLabel.label}</strong>
                   </span>
                 </div>
+                {committed && changes.length === 0 && !completedTasks[GUIDED_FLIGHT_TASKS.run] && !running && (
+                  <p className="text-[11px]" style={{ color: C.muted }}>
+                    The result above was already here. Run again to see the run number change.
+                  </p>
+                )}
                 <ul className="space-y-1.5">
                   <TaskRow done={Boolean(completedTasks[GUIDED_FLIGHT_TASKS.run])} label={`Click Run simulation in the top bar (${shortcutLabel('run')})`} />
                   <TaskRow done={Boolean(completedTasks[GUIDED_FLIGHT_TASKS.freshness])} label="Inspect the updated Apogee, Mach & comparison delta" />

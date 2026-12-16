@@ -144,7 +144,7 @@ try{
   await page.getByRole('button',{name:'Add to catalog',exact:true}).click();
   // Existing addMotor action registers AND selects the imported record.
   await expect(page.getByText('Motor in use',{exact:true}).locator('..')).toContainText('RMP10VAR');
-  await expect(page.getByText('In use.',{exact:true})).toBeVisible();
+  await expect(page.getByText('In use',{exact:true})).toBeVisible();
   await readout(baseline.momentArmHistory,true);
   const staleTrace=await currentTrace();assert.equal(staleTrace.simulation.current,false);
   assert.deepEqual(staleTrace.simulation.momentArmHistory,baseline.momentArmHistory);assert.deepEqual(staleTrace.simulation.engineIdentity,baseline.engineIdentity);await noCalls(2);

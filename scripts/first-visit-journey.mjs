@@ -62,7 +62,7 @@ export async function firstVisitJourney(browser, origin) {
     await undo.press('Control+z');
     // The guide observes the history change before the blurred inspector
     // necessarily renders it. Require both outcomes from a single shortcut.
-    await expect(guide.getByText(/Reverse your edit with Undo/).locator('xpath=ancestor::li')
+    await expect(guide.getByText(/Optional: practice Undo/).locator('xpath=ancestor::li')
       .locator('svg.lucide-circle-check')).toBeVisible();
     await expect(field).toHaveValue(restored);
 
@@ -73,32 +73,36 @@ export async function firstVisitJourney(browser, origin) {
     assert.equal(await page.getByRole('tab', { name: 'Results', exact: true }).getAttribute('aria-selected'), 'true');
     await page.getByRole('columnheader', { name: 'Change', exact: true }).waitFor();
     const previousRun = Number((await status.innerText()).match(/Run #(\d+)/)[1]);
-    await next();
-    await guide.getByText(`Run #${previousRun} · current — results match your design`, { exact: true }).waitFor();
-    await guide.getByText('The result above was already here. Run again to see the run number change.').waitFor();
-    await guide.getByRole('button', { name: 'Pause', exact: true }).click();
-    await resume(3);
-    await guide.getByText('The result above was already here. Run again to see the run number change.').waitFor();
-    await guide.getByRole('button', { name: 'Run simulation' }).click();
-    await guide.getByText(`Run #${previousRun + 1} · current — results match your design`, { exact: true }).waitFor();
-    assert.equal(await guide.getByText('The result above was already here. Run again to see the run number change.').count(), 0);
-    await page.reload();
-    await resume(3);
-    await guide.getByText('Check that the new results match your design').locator('xpath=ancestor::li').locator('svg.lucide-circle-check').waitFor();
+    // Step 3 (Aero) precedes Step 4 (Flight) to match left-rail order.
     await next();
     await guide.getByText(/Current liftoff stability/).waitFor();
     await guide.getByRole('button', { name: 'Time (seconds)' }).click();
     await guide.getByText(/Time is on the Flight timeline/).waitFor();
     await guide.getByRole('button', { name: 'Speed (Mach)' }).click();
-    await guide.getByText(/Correct. Speed increases/).waitFor();
+    await guide.getByText(/Correct — drag and CP are plotted/).waitFor();
     const slope = page.getByRole('img', { name: /Normal force slope/ });
     await slope.getByText('Mach', { exact: true }).waitFor();
     assert.equal(await slope.getByText('M 2.50').count(), 0);
     await page.getByRole('button', { name: 'Full range', exact: true }).click();
     await slope.getByText('M 2.50').waitFor();
     await page.getByRole('button', { name: 'Fit data', exact: true }).click();
+    // Step 4 (Flight): requires a fresh run even when an earlier result is current.
+    await next();
+    await guide.getByText(`Run #${previousRun} · current — results match your design`, { exact: true }).waitFor();
+    await guide.getByText('The result above was already here. Run again to see the run number change.').waitFor();
+    await guide.getByRole('button', { name: 'Pause', exact: true }).click();
+    await resume(4);
+    await guide.getByText('The result above was already here. Run again to see the run number change.').waitFor();
+    await guide.getByRole('button', { name: 'Run simulation' }).click();
+    await guide.getByText(`Run #${previousRun + 1} · current — results match your design`, { exact: true }).waitFor();
+    assert.equal(await guide.getByText('The result above was already here. Run again to see the run number change.').count(), 0);
+    await page.reload();
+    await resume(4);
+    await guide.getByText('Inspect the updated Apogee, Mach & comparison delta').locator('xpath=ancestor::li').locator('svg.lucide-circle-check').waitFor();
+    // Step 5 (Verify)
     await next();
     await guide.getByRole('button', { name: /^Inspect / }).click();
+    // Step 6 (Build)
     await next();
     await page.getByLabel('Copy name').fill('  ');
     await button(/Save to library/).click();
@@ -108,6 +112,8 @@ export async function firstVisitJourney(browser, origin) {
     await button(/Reopen saved copy/).click();
     await page.getByText(/Reopened “Practice copy”/).first().waitFor();
     await button(/^Done$/).click();
+    const stages = page.getByRole('navigation', { name: 'Workspaces' });
+    await stages.getByRole('button', { name: 'Design', exact: true }).click();
     await page.getByText(/^Revisions/).first().click();
     await page.getByLabel('Revision checkpoint label').fill('First checkpoint');
     await button(/^Save revision$/).click();
@@ -126,10 +132,9 @@ export async function firstVisitJourney(browser, origin) {
     // The responsive suite uses a returning Engineering profile. Check the
     // first-time Essentials controls and unified 1-to-1 Verify checks here
     // before switching to Research.
-    const stages = page.getByRole('navigation', { name: 'Workspaces' });
     for (const [stage, label] of [
       ['Aero', 'aero tools'],
-      ['Flight', 'studies'],
+      ['Flight', 'studies · Monte Carlo'],
       ['Verify', 'report exports'],
       ['Build', 'CAD, simulator, motor and flight track exports'],
     ]) {

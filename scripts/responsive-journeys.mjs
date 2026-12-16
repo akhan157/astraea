@@ -93,7 +93,7 @@ export async function responsiveJourneys(browser, origin) {
     await check(where, 'first finding navigation', goTo);
     // Expand gives Trade study the stage when 3D pose is open; Restore puts the dock back.
     await page.getByRole('tab', { name: 'Trade study', exact: true }).click();
-    const showPose = page.getByRole('button', { name: /Show 3D pose/i });
+    const showPose = page.getByRole('button', { name: /^3D playback$/i });
     if (await showPose.isVisible().catch(() => false)) await showPose.click();
     const before = (await page.getByRole('tabpanel').boundingBox())?.height ?? 0;
     await page.getByRole('button', { name: 'Expand panel' }).click();
@@ -139,7 +139,7 @@ export async function responsiveJourneys(browser, origin) {
       await page.locator('header, button:has-text("Continue anyway")').first().waitFor();
       if (await gate.isVisible()) await gate.click();
       await rail.getByRole('button', { name: 'Flight', exact: true }).click();
-      await page.getByRole('button', { name: 'Show studies' }).click();
+      await page.getByRole('button', { name: 'Show studies · Monte Carlo' }).click();
       // The pose control only exists once the startup run has finished.
       // Studies opened before that transition must still be reachable after it.
       const pose = page.locator('[data-toggle-pose]');

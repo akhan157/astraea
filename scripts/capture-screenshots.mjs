@@ -247,7 +247,7 @@ try {
     // flight: the 6-DOF timeline in the dock under the flight pose.
     await stage('Flight');
     await expectStage('Flight');
-    const showPose = page.getByRole('button', { name: /Show 3D pose/i });
+    const showPose = page.getByRole('button', { name: /^3D playback$/i });
     if (await showPose.isVisible().catch(() => false)) await showPose.click();
     await capture('flight', stageClip, async (clip) => {
       const timeline = tab('Timeline');
