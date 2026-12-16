@@ -362,7 +362,7 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
         <ul className="list-disc space-y-1.5 pt-2 pl-4 text-[11px] leading-relaxed" style={{ color: C.dim }}>
           <li>Uses local least-squares deceleration during unpowered coast (points &ge; {MIN_VELOCITY_MS} m/s; &plusmn;{WINDOW_HALF_WIDTH_VELOCITY_S} s velocity or &plusmn;{WINDOW_HALF_WIDTH_ALTITUDE_S} s altitude window) matched against the uncalibrated model run.</li>
           <li>One-flight adjustment only (scale {DRAG_SCALE_MIN}–{DRAG_SCALE_MAX}) — absorbs mass, geometry, wind, and sensor errors and does not validate physical Cd.</li>
-          <li>Review burnout/apogee events before applying; applicability outside the fitted regime is unestablished.</li>
+          <li>Review burnout/apogee events before applying; transonic baro shocks, pressure glitches, and low-speed quantization degrade fits unless excluded (out-of-sample DOFPro multi-flight checks improved high-bias airframes but did not improve airframe-weighted error overall, so calibration remains Engineering model).</li>
         </ul>
       </Disclosure>
       <div className="flex flex-wrap items-center gap-2">

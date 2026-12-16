@@ -1,0 +1,206 @@
+// Wave 1: Out-of-sample 1-flight coast drag calibration validation across
+// multi-flight DOFPro airframes (fit Flight 1 -> predict unseen Flights 2..N).
+// Usage: node scripts/run-calibration-benchmark.mjs <dofpro-mirror> <motor-root> [--out results.json]
+import { createHash } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { createServer } from 'vite';
+
+const argv = process.argv.slice(2).filter((a) => a !== '--');
+const [dataRootArg, motorRootArg, ...rest] = argv;
+const out = rest.includes('--out') ? rest[rest.indexOf('--out') + 1] : undefined;
+if (!dataRootArg || !motorRootArg) {
+  console.error('Usage: node scripts/run-calibration-benchmark.mjs <dofpro-mirror> <motor-root> [--out results.json]');
+  process.exit(2);
+}
+
+const dataRoot = resolve(dataRootArg);
+const motorRoot = resolve(motorRootArg);
+const root = resolve(new URL('..', import.meta.url).pathname);
+const server = await createServer({ configFile: join(root, 'vite.config.ts'), root, server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
+
+function pressureAltitude(pa) {
+  return 44330.77 * (1 - (pa / 101325) ** 0.190263);
+}
+
+try {
+  const prog = await server.ssrLoadModule('/src/validation/programme/programme.ts');
+  const man = await server.ssrLoadModule('/src/validation/programme/manifest.ts');
+  const dragFit = await server.ssrLoadModule('/src/evidence/dragFit.ts');
+  const bridge = await server.ssrLoadModule('/src/tauri/bridge.ts');
+  const core = await server.ssrLoadModule('/src/engine/core.ts');
+  const idx = await server.ssrLoadModule('/src/engine/index.ts');
+  const massMod = await server.ssrLoadModule('/src/core/mass.ts');
+
+  const bytes = new Uint8Array(await readFile(join(root, 'src/engine/astraea_engine.wasm')));
+  const engineSha256 = createHash('sha256').update(bytes).digest('hex');
+
+  // Experimental transfer benchmark: fits Flight 1 and transfers the scale to unseen Flights 2..N
+  // (including motor/condition changes that invalidate the shipped single-configuration UI fit).
+  const allFlights = [...man.FLIGHTS, ...man.UNTOUCHED].filter((f) => !f.anomaly && f.id !== 'u-dx3std-g138t');
+
+  const byAirframe = new Map();
+  for (const f of allFlights) {
+    byAirframe.set(f.airframe, [...(byAirframe.get(f.airframe) ?? []), f]);
+  }
+
+  async function loadLogSamples(f) {
+    const text = new TextDecoder('latin1').decode(await readFile(join(dataRoot, f.log)));
+    if (f.format === 'raven-fip') {
+      const r = prog.parseRaven(text);
+      return { samples: r.agl.map((s) => ({ timeS: s.t, altitudeM: s.h })), padPa: r.padPa };
+    }
+    const r = prog.parseMs5(text);
+    return { samples: r.agl.map((s) => ({ timeS: s.t, altitudeM: s.h })), padPa: r.padPa };
+  }
+
+  async function simOne(vehicle, motor, f, elevation, dragSource, dragCdScale) {
+    const engine = await core.instantiateEngine(bytes);
+    idx.setTestEngine(async (cmd, args) => engine.call(cmd, args));
+    try {
+      const v = {
+        ...vehicle,
+        flightDragSource: dragSource,
+        launchSite: { altitudeM: elevation, ...(f.tempC !== undefined ? { temperatureC: f.tempC } : {}) },
+      };
+      const aeroModel = dragSource === 'calibrated'
+        ? { modelId: 'aero-buildup', modelVersion: '1.1.0', terms: { transonic: 'legacy' } }
+        : undefined;
+      const r = await bridge.simulateFlight(v, motor, {
+        launchAltitudeASL: elevation,
+        railLength: 1.83,
+        railElevationDeg: 88,
+        railAzimuthDeg: 0,
+        windSpeedSurface: f.windMs,
+        windAzimuthDeg: 0,
+        mainDeployAltitudeAGL: 150,
+        ...(dragCdScale !== undefined ? { dragCdScale } : {}),
+      }, aeroModel);
+      const tIsaPad = 288.15 - 0.0065 * elevation;
+      const tPad = f.tempC !== undefined ? f.tempC + 273.15 : tIsaPad;
+      return { raw: r, indicatedM: r.apogeeAltitude * tIsaPad / tPad };
+    } finally {
+      idx.setTestEngine(null);
+    }
+  }
+
+  const mean = (arr) => arr.reduce((a, b) => a + b, 0) / arr.length;
+  const rmse = (arr) => Math.sqrt(mean(arr.map((x) => x * x)));
+
+  const results = {};
+  for (const dragSource of ['legacy', 'calibrated']) {
+    const airframes = [];
+    for (const [afId, flights] of byAirframe.entries()) {
+      if (flights.length < 2) continue;
+      const f1 = flights[0];
+      const m1 = await prog.measure(dataRoot, f1);
+      if (!m1.eligible || m1.apogeeM === null) {
+        airframes.push({ airframe: afId, fitFlight: f1.id, error: `fit flight measurement ineligible: ${m1.reasons.join('; ')}` });
+        continue;
+      }
+      const log1 = await loadLogSamples(f1);
+      const elev1 = log1.padPa !== null ? pressureAltitude(log1.padPa) : 0;
+      const motor1 = await prog.loadMotor(motorRoot, f1.motor);
+      const vehicle1 = await prog.buildVehicle(dataRoot, afId, motor1.id);
+      const engineStab = await core.instantiateEngine(bytes);
+      idx.setTestEngine(async (cmd, args) => engineStab.call(cmd, args));
+      let analysis1;
+      try {
+        analysis1 = await bridge.stabilityOf(vehicle1);
+      } finally {
+        idx.setTestEngine(null);
+      }
+      const refDia = analysis1.referenceDiameter;
+      const refAreaM2 = Math.PI * refDia * refDia * 0.25;
+      const coastMassKg = analysis1.totalMass + motor1.dryMass;
+
+      const base1 = await simOne(vehicle1, motor1, f1, elev1, dragSource, undefined);
+      let fit;
+      try {
+        fit = dragFit.fitDragScale({
+          log: log1.samples,
+          coastMassKg,
+          refAreaM2,
+          launchElevationM: elev1,
+          modelTelemetry: base1.raw.telemetry,
+        });
+      } catch (err) {
+        airframes.push({ airframe: afId, fitFlight: f1.id, error: err.message });
+        continue;
+      }
+
+      const cal1 = await simOne(vehicle1, motor1, f1, elev1, dragSource, fit.scale);
+      const heldOut = [];
+      for (const f of flights.slice(1)) {
+        const mf = await prog.measure(dataRoot, f);
+        if (!mf.eligible || mf.apogeeM === null) continue;
+        const elev = mf.padPressurePa !== null ? pressureAltitude(mf.padPressurePa) : 0;
+        const motor = await prog.loadMotor(motorRoot, f.motor);
+        const vehicle = await prog.buildVehicle(dataRoot, afId, motor.id);
+        const rawSim = await simOne(vehicle, motor, f, elev, dragSource, undefined);
+        const calSim = await simOne(vehicle, motor, f, elev, dragSource, fit.scale);
+        const rawErrPct = 100 * (rawSim.indicatedM / mf.apogeeM - 1);
+        const calErrPct = 100 * (calSim.indicatedM / mf.apogeeM - 1);
+        heldOut.push({
+          id: f.id,
+          motor: f.motor,
+          measuredM: mf.apogeeM,
+          rawPredM: rawSim.indicatedM,
+          calPredM: calSim.indicatedM,
+          rawErrPct,
+          calErrPct,
+        });
+      }
+      airframes.push({
+        airframe: afId,
+        fitFlight: f1.id,
+        fitMotor: f1.motor,
+        scale: fit.scale,
+        warning: fit.warning,
+        fittedCd: fit.fittedCd,
+        modelCd: fit.modelCd,
+        fitPoints: fit.logWindow.used,
+        fitRawErrPct: 100 * (base1.indicatedM / m1.apogeeM - 1),
+        fitCalErrPct: 100 * (cal1.indicatedM / m1.apogeeM - 1),
+        heldOutCount: heldOut.length,
+        rawMaePct: mean(heldOut.map((h) => Math.abs(h.rawErrPct))),
+        calMaePct: mean(heldOut.map((h) => Math.abs(h.calErrPct))),
+        rawRmsePct: rmse(heldOut.map((h) => h.rawErrPct)),
+        calRmsePct: rmse(heldOut.map((h) => h.calErrPct)),
+        heldOut,
+      });
+    }
+    const valid = airframes.filter((a) => !a.error);
+    const allHeld = valid.flatMap((a) => a.heldOut);
+    results[dragSource] = {
+      airframes: valid.length,
+      heldOutFlights: allHeld.length,
+      flightWeightedRawMaePct: mean(allHeld.map((h) => Math.abs(h.rawErrPct))),
+      flightWeightedCalMaePct: mean(allHeld.map((h) => Math.abs(h.calErrPct))),
+      flightWeightedRawRmsePct: rmse(allHeld.map((h) => h.rawErrPct)),
+      flightWeightedCalRmsePct: rmse(allHeld.map((h) => h.calErrPct)),
+      airframeWeightedRawMaePct: mean(valid.map((a) => a.rawMaePct)),
+      airframeWeightedCalMaePct: mean(valid.map((a) => a.calMaePct)),
+      airframeWeightedRawRmsePct: mean(valid.map((a) => a.rawRmsePct)),
+      airframeWeightedCalRmsePct: mean(valid.map((a) => a.calRmsePct)),
+      perAirframe: airframes,
+    };
+  }
+
+  const payload = { engineSha256, results };
+  if (out) await writeFile(out, JSON.stringify(payload, null, 2) + '\n');
+  for (const src of ['legacy', 'calibrated']) {
+    const r = results[src];
+    console.log(`\n=== 1-Flight Coast Calibration (${src}) | ${r.airframes} airframes, ${r.heldOutFlights} unseen flights ===`);
+    console.log(`Flight-weighted:   raw MAE ${r.flightWeightedRawMaePct.toFixed(2)}% -> cal MAE ${r.flightWeightedCalMaePct.toFixed(2)}% | raw RMSE ${r.flightWeightedRawRmsePct.toFixed(2)}% -> cal RMSE ${r.flightWeightedCalRmsePct.toFixed(2)}%`);
+    console.log(`Airframe-weighted: raw MAE ${r.airframeWeightedRawMaePct.toFixed(2)}% -> cal MAE ${r.airframeWeightedCalMaePct.toFixed(2)}% | raw RMSE ${r.airframeWeightedRawRmsePct.toFixed(2)}% -> cal RMSE ${r.airframeWeightedCalRmsePct.toFixed(2)}%`);
+    console.log('| Airframe | Fit flight | Scale | Unseen n | Raw MAE % | Cal MAE % | Raw RMSE % | Cal RMSE % |');
+    console.log('|---|---|---:|---:|---:|---:|---:|---:|');
+    for (const a of r.perAirframe) {
+      if (a.error) console.log(`| ${a.airframe} | ${a.fitFlight} | ERR: ${a.error} | | | | | |`);
+      else console.log(`| ${a.airframe} | ${a.fitFlight} | ${a.scale.toFixed(3)} | ${a.heldOutCount} | ${a.rawMaePct.toFixed(2)} | ${a.calMaePct.toFixed(2)} | ${a.rawRmsePct.toFixed(2)} | ${a.calRmsePct.toFixed(2)} |`);
+    }
+  }
+} finally {
+  await server.close();
+}

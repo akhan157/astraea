@@ -707,7 +707,18 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
     throw new InvalidOrkFileError('Missing root openrocket tag');
   }
 
-  const rocketName = (rocketNode.name as string) || 'Imported Rocket';
+  const asText = (v: unknown, fallback: string): string => {
+    if (v === undefined || v === null) return fallback;
+    if (typeof v === 'object') {
+      const inner = (v as Record<string, unknown>)['#text'];
+      if (inner === undefined || inner === null || typeof inner === 'object') return fallback;
+      const s = String(inner);
+      return s.trim() !== '' ? s : fallback;
+    }
+    const s = String(v);
+    return s.trim() !== '' ? s : fallback;
+  };
+  const rocketName = asText(rocketNode.name, 'Imported Rocket');
   const rocketMass = rocketNode.overridemass !== undefined ? parseNum(rocketNode.overridemass) : undefined;
   const rocketCg = rocketNode.overridecg !== undefined ? parseNum(rocketNode.overridecg) : undefined;
   const components: RocketComponent[] = [];
@@ -818,7 +829,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
       if (!rawEntry || typeof rawEntry !== 'object') continue;
 
       const { tag: key, plain: sub } = orderedNodeToLegacy(rawEntry as Record<string, unknown>);
-      const name = (sub.name as string) || key;
+      const name = asText(sub.name, key);
       const id = `ork-${key}-${Math.random().toString(36).substring(2, 9)}`;
       if (key === 'stage') { losses.mergedStages.push(name); currentStage = losses.mergedStages.length - 1; }
       else if (ORK_CONTAINERS.has(key)) losses.sideAssemblies.push(name);

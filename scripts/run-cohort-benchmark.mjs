@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'vite';
 const argv = process.argv.slice(2).filter((a) => a !== '--');
 const manifestPath = argv[0]; const out = argv.includes('--out') ? argv[argv.indexOf('--out') + 1] : undefined;
+const stdDay = argv.includes('--std-day');
 // Diagnostic: --dump <dir> writes each flight's telemetry and run manifest to <dir>/<id>.json.
 const dumpDir = argv.includes('--dump') ? argv[argv.indexOf('--dump') + 1] : undefined;
 const root = resolve(new URL('..', import.meta.url).pathname);
@@ -45,7 +46,7 @@ try {
       idx.setTestEngine(async (cmd, args) => engine.call(cmd, args));
       let r;
       try {
-        r = await bridge.simulateFlight({ ...vehicle, launchSite: { altitudeM: e.site.altitudeM, temperatureC: e.site.temperatureC } }, motor, {
+        r = await bridge.simulateFlight({ ...vehicle, launchSite: { altitudeM: e.site.altitudeM, ...(!stdDay && e.site.temperatureC !== undefined ? { temperatureC: e.site.temperatureC } : {}) } }, motor, {
           launchAltitudeASL: e.site.altitudeM, railLength: e.rail.lengthM, railElevationDeg: e.rail.elevationDeg, railAzimuthDeg: 0,
           windSpeedSurface: e.windMs, windAzimuthDeg: 0, mainDeployAltitudeAGL: 300,
           ...(e.atmosphereTable ? { atmosphereTable: e.atmosphereTable } : {}),
@@ -71,5 +72,5 @@ try {
   const mae = ok.reduce((a, r) => a + Math.abs(r.errorPct), 0) / ok.length;
   const rmae = ok.reduce((a, r) => a + Math.abs(r.rasaeroErrorPct), 0) / ok.length;
   console.log(`\nFlights ${ok.length}/${rows.length}; Astraea mean |error| ${fmt(mae)} % (${ok.filter((r) => Math.abs(r.errorPct) <= 10).length} within 10 %); RASAero II on the same flights ${fmt(rmae)} %.`);
-  if (out) await writeFile(out, JSON.stringify({ engineSha256: engineSha, rows, summary: sum }, null, 2) + '\n');
+  if (out) await writeFile(out, JSON.stringify({ engineSha256: engineSha, temperatureMode: stdDay ? 'standard-day' : 'documented', rows, summary: sum }, null, 2) + '\n');
 } finally { await server.close(); }

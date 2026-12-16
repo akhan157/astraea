@@ -696,5 +696,20 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
       expect(vehicle.surfaceFinish).toBe('Galvanized Metal');
       expect(losses.defaulted.join(' ')).toMatch(/wetted-area-weighted roughness/);
     });
+
+    it('coerces numeric XML rocket and component <name> tags to strings', async () => {
+      const xml = `<?xml version="1.0" encoding="utf-8"?>
+<openrocket version="1.9"><rocket><name>42</name><subcomponents><stage><name>1</name><subcomponents>
+  <nosecone><name>0</name><length>0.12</length><thickness>0.002</thickness><shape>ogive</shape><aftradius>0.02</aftradius></nosecone>
+  <bodytube><name>100</name><length>0.3</length><radius>0.02</radius><thickness>0.001</thickness><subcomponents>
+    <tubecoupler><name>2</name><length>0.05</length><outerradius>0.019</outerradius><thickness>0.001</thickness></tubecoupler>
+  </subcomponents></bodytube>
+</subcomponents></stage></subcomponents></rocket></openrocket>`;
+      const { vehicle } = await parseOrkFileWithReport(new TextEncoder().encode(xml));
+      expect(vehicle.name).toBe('42');
+      for (const c of vehicle.components) expect(typeof c.name).toBe('string');
+      expect(vehicle.components.some((c) => c.name === '2')).toBe(true);
+      expect(vehicle.components.some((c) => c.name === '0')).toBe(true);
+    });
   });
 });
