@@ -15,6 +15,12 @@ const outPath = join(root, 'docs/internal/2.1-validation/B28-B30-SCORES.json');
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 
+function maxOf(arr) {
+  let m = -Infinity;
+  for (let i = 0; i < arr.length; i++) if (arr[i] > m) m = arr[i];
+  return m;
+}
+
 function isaPressureAltitude(pa) {
   return 44330.77 * (1 - (pa / 101325) ** 0.190263);
 }
@@ -42,7 +48,7 @@ function extractPeakFromCsv(text, label) {
     }
     if (vals.length < 5) return { ok: false, reason: `column ${colName} had < 5 numeric values` };
     const startVal = vals.slice(0, Math.min(10, vals.length)).sort((a, b) => a - b)[Math.floor(Math.min(10, vals.length) / 2)];
-    const peakRaw = Math.max(...vals);
+    const peakRaw = maxOf(vals);
     const agl = peakRaw - (Math.abs(startVal) > 50 ? startVal : 0);
     return { ok: true, column: colName, units: isFt ? 'ft->m' : 'm', samples: vals.length, baselineM: startVal, peakRawM: peakRaw, apogeeAglM: agl };
   }
@@ -60,7 +66,7 @@ function extractPeakFromCsv(text, label) {
     const scale = p0 < 5 ? 100000 : p0 < 2000 ? 100 : 1;
     const alts = vals.map((p) => isaPressureAltitude(p * scale));
     const base = isaPressureAltitude(p0 * scale);
-    const peak = Math.max(...alts);
+    const peak = maxOf(alts);
     return { ok: true, column: colName, units: `pressure*${scale}->ISA m`, samples: vals.length, baselineM: base, peakRawM: peak, apogeeAglM: peak - base };
   }
 
@@ -76,9 +82,11 @@ function extractPeakFromCsv(text, label) {
     if (p0 > 50000 && p0 < 120000) {
       const alts = c1.map((p) => isaPressureAltitude(p));
       const base = isaPressureAltitude(p0);
-      return { ok: true, column: 'col[1] (headerless Pa)', units: 'Pa->ISA m', samples: c1.length, baselineM: base, peakRawM: Math.max(...alts), apogeeAglM: Math.max(...alts) - base };
+      const peak = maxOf(alts);
+      return { ok: true, column: 'col[1] (headerless Pa)', units: 'Pa->ISA m', samples: c1.length, baselineM: base, peakRawM: peak, apogeeAglM: peak - base };
     }
-    return { ok: true, column: 'col[1] (headerless)', units: 'raw-unverified', samples: c1.length, baselineM: p0, peakRawM: Math.max(...c1), apogeeAglM: Math.max(...c1) - p0 };
+    const peak = maxOf(c1);
+    return { ok: true, column: 'col[1] (headerless)', units: 'raw-unverified', samples: c1.length, baselineM: p0, peakRawM: peak, apogeeAglM: peak - p0 };
   }
 
   return { ok: false, reason: `no recognized altitude/pressure column in header: ${hdr.slice(0, 12).join(', ')}` };

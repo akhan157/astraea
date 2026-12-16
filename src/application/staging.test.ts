@@ -260,5 +260,41 @@ describe('serial staging from an ORK (coverage-10pct R8)', () => {
     const [fs1] = flightStagesOf(wideSustainer, booster);
     expect(fs1.boosterRecovery?.refDiameterOverride).toBeCloseTo(0.05, 9);
   });
+
+  it('honors an explicit upstream isMotorMount body tube ahead of a short fin-can sleeve', async () => {
+    const { vehicle, stages } = await load();
+    // Append a short non-mount fin-can sleeve aft of the sustainer motor tube (like Relapse B31).
+    const sustainerIds = [...stages[0].componentIds];
+    const finCanSleeve = {
+      id: 'sustainer-fincan-sleeve',
+      name: 'Fin-Can Sleeve',
+      type: 'bodytube' as const,
+      length: 0.06,
+      outerDiameter: 0.055,
+      innerDiameter: 0.052,
+      isMotorMount: false,
+      materialId: 'cardboard',
+    };
+    const sustainerMountIdx = vehicle.components.findIndex((c) => c.id === sustainerIds[1]);
+    const modifiedComps = [
+      ...vehicle.components.slice(0, sustainerMountIdx + 1).map((c, i) =>
+        i === sustainerMountIdx && c.type === 'bodytube' ? { ...c, isMotorMount: true } : c,
+      ),
+      finCanSleeve,
+      ...vehicle.components.slice(sustainerMountIdx + 1),
+    ];
+    const modifiedStages = [
+      { ...stages[0], componentIds: [...sustainerIds, finCanSleeve.id] },
+      stages[1],
+    ];
+    const [, sustainerFlightStage] = stagedFromOrk(
+      { ...vehicle, components: modifiedComps },
+      modifiedStages,
+      [sustainer, booster],
+    );
+    const activeMount = sustainerFlightStage.vehicle.components.find((c) => c.type === 'bodytube' && c.isMotorMount);
+    expect(activeMount?.id).toBe(sustainerIds[1]);
+    expect(activeMount?.id).not.toBe(finCanSleeve.id);
+  });
 });
 

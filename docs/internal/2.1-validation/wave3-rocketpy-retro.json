@@ -1,0 +1,72 @@
+{
+  "engineSha256": "6471daa4c93170368a867755bbe5fd8ae86ee7f5d16b4e3bb3499bfc6b43a1ee",
+  "disclosure": "Retrospective/exposed RocketPy public datasets (already on disk); not blind.",
+  "results": [
+    {
+      "id": "Camoes-airbrakes-closed-baseline",
+      "category": "active-airbrakes",
+      "mode": "airbrakes-closed-baseline",
+      "measuredApogeeM": 3015.996337890625,
+      "predictedApogeeM": 4083.0173385373087,
+      "errorPct": 35.37872335060439,
+      "maxMach": 1.0047033446935976,
+      "dragSource": "calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); nose tipRadius none (sharp); design nozzle exit 2.677165354330709 in; method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model",
+      "note": "Airbrakes locked closed (built-up drag baseline)"
+    },
+    {
+      "id": "Camoes-airbrakes-recorded-replay",
+      "category": "active-airbrakes",
+      "mode": "airbrakes-recorded-replay",
+      "measuredApogeeM": 3015.996337890625,
+      "predictedApogeeM": 2947.187916981128,
+      "errorPct": -2.2814490868255155,
+      "maxMach": 0.9597542775651523,
+      "dragSource": "calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); nose tipRadius none (sharp); design nozzle exit 2.677165354330709 in; method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model",
+      "note": "Recorded actuation.csv deployment schedule replayed with overrideAirframeDrag=true"
+    },
+    {
+      "id": "Camoes-airbrakes-closed-loop-3000m",
+      "category": "active-airbrakes",
+      "mode": "airbrakes-closed-loop-3000m",
+      "measuredApogeeM": 3015.996337890625,
+      "predictedApogeeM": 3075.320604644557,
+      "errorPct": 1.9669873603169963,
+      "maxMach": 1.0047033446935976,
+      "dragSource": "calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); nose tipRadius none (sharp); design nozzle exit 2.677165354330709 in; method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model",
+      "note": "Closed-loop apogee-targeting controller targeting 3,000 m EuRoC class"
+    },
+    {
+      "id": "Halcyon-Hybrid",
+      "category": "hybrid-motor",
+      "mode": "built-up-drag-hotfire-thrust",
+      "measuredApogeeM": 3470.8251953125,
+      "predictedApogeeM": 3866.129523062107,
+      "errorPct": 11.389347071799616,
+      "maxMach": 0.8509796217310265,
+      "dragSource": "calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); nose tipRadius none (sharp); design nozzle exit 1.110236220472441 in; method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model",
+      "note": "N2O (4.2 kg) + paraffin (1.20 kg) lumped into equivalent propellant mass with 4th hotfire thrust curve; omits tank slosh / oxidizer CG shift."
+    },
+    {
+      "id": "Hedy-Liquid-Freeform",
+      "category": "liquid-motor-and-freeform",
+      "mode": "built-up-freeform-drag",
+      "measuredApogeeM": 5231.5341796875,
+      "predictedApogeeM": 5516.902186623041,
+      "errorPct": 5.4547671320497315,
+      "maxMach": 1.1142682308727554,
+      "dragSource": "calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); fin set 'he-fins' (freeform) modelled via strip-integrated polygon planform (root 0.2500 m, tip 0.0550 m, span 0.1080 m, area 0.0165 m²); fin set 'he-fins': double-wedge bevels not given, symmetric double wedge assumed (bevels at half the root chord); nose tipRadius none (sharp); design nozzle exit 2.952755905511811 in; method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model",
+      "note": "Ethanol/LOX/N2 lumped propellant (10.40 kg over 10.00 s) + 4x Track 3 strip-integrated freeform fins."
+    },
+    {
+      "id": "NDRT-2020-Stepped",
+      "category": "stepped-body",
+      "mode": "built-up-drag-stepped-transition",
+      "measuredApogeeM": 1320.3570240000001,
+      "predictedApogeeM": 1593.6240362277933,
+      "errorPct": 20.69644855600763,
+      "maxMach": 0.5383038453490631,
+      "dragSource": "calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); nose tipRadius none (sharp); design nozzle exit 1.9488188976377954 in; method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model",
+      "note": "203 mm -> 155 mm mid-body reducer transition (127 mm length) with Cesaroni L1395-P."
+    }
+  ]
+}

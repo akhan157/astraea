@@ -132,8 +132,16 @@ function buildFlightStages(
     const bottom = n - 1 - j;
     const keep = new Set(stages.slice(0, bottom + 1).flatMap((s) => s.componentIds));
     let comps = truncate(vehicle, keep);
-    // The active motor sits in the bottom kept stage's last body tube.
-    const tubeOf = (k: number) => [...stages[k].componentIds].reverse().find((id) => vehicle.components.find((c) => c.id === id)?.type === 'bodytube');
+    // Prefer an explicit isMotorMount body tube in stage k (e.g. motor-case tube ahead of a short
+    // slip-on fin-can sleeve), falling back to the aftmost body tube in the stage.
+    const tubeOf = (k: number) => {
+      const rev = [...stages[k].componentIds].reverse();
+      const explicit = rev.find((id) => {
+        const comp = vehicle.components.find((c) => c.id === id);
+        return comp?.type === 'bodytube' && comp.isMotorMount;
+      });
+      return explicit ?? rev.find((id) => vehicle.components.find((c) => c.id === id)?.type === 'bodytube');
+    };
     const activeTube = tubeOf(bottom);
     if (!activeTube) throw new Error(`staging: stage '${stages[bottom].name}' has no body tube to mount its motor`);
     comps = comps.map((c) => (c.type === 'bodytube' ? { ...c, isMotorMount: c.id === activeTube, assignedMotorId: c.id === activeTube ? motors[bottom].id : undefined } : c));

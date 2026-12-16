@@ -1,0 +1,108 @@
+{
+  "cohort": "B28-B30",
+  "scoredAtUtc": "2026-12-16T23:01:08.261Z",
+  "engineSha256": "6471daa4c93170368a867755bbe5fd8ae86ee7f5d16b4e3bb3499bfc6b43a1ee",
+  "custodyVerified": true,
+  "scores": [
+    {
+      "id": "B28-SpaceTeam-uHoubolt",
+      "class": "liquid-motor-and-freeform",
+      "predictedApogeeM": 2165.518952354884,
+      "predictedMaxMach": 0.694301098124331,
+      "measuredApogeeAglM": 2209.1778761299847,
+      "errorPct": -1.9762520821357432,
+      "pass10Pct": true,
+      "extractions": [
+        {
+          "file": "B28-SpaceTeam-uHoubolt/Eggtimer_LOG00077.csv",
+          "sha256": "5d9b8f14293fc4c5065abdc55a89b449cf69ad770faff4bdca0a3902e7ffb753",
+          "ok": false,
+          "reason": "no recognized altitude/pressure column in header: <Eggtimer TRS 213>My Eggtimer TRS\u0000\u0007\u0007<Main Menu>Check Status<Main Menu>Dsp/Chg Settings<Main Menu>Start a Flight\u0007\u0007\u0007\u0007\u0007\u0007<Status: 8.2V>DRO:OFF MAIN:OFF\u0007\u0007\u0007<ARMING....      >Please Wait     ^, M, 51.0, M, , 0000*48"
+        },
+        {
+          "file": "B28-SpaceTeam-uHoubolt/SRAD_rcu_export.csv",
+          "sha256": "fbe033dd816e32ac0407c6ae6e3ff23c48b3f8edb82c6debdcd37bd5ea7bf3f7",
+          "ok": true,
+          "column": "barometric_altitude",
+          "units": "m",
+          "samples": 20353,
+          "baselineM": -0.4105891929995522,
+          "peakRawM": 2209.1778761299847,
+          "apogeeAglM": 2209.1778761299847
+        }
+      ]
+    },
+    {
+      "id": "B29-EPFL-Hermes2",
+      "class": "supersonic-freeform-boattail",
+      "predictedApogeeM": 1632.3209938566233,
+      "predictedMaxMach": 1.3351073309352914,
+      "measuredApogeeAglM": null,
+      "errorPct": null,
+      "pass10Pct": null,
+      "extractions": [
+        {
+          "file": "B29-EPFL-Hermes2/Cernier_RSC_pressure_1.csv",
+          "sha256": "db9e755a79fe3c81e8bc830eb2a2869a713ca27ee6edf776d477c8f78500a82e",
+          "ok": true,
+          "column": "pressure (PSI)",
+          "units": "pressure*100->ISA m",
+          "samples": 1192106,
+          "baselineM": 24811.674401803648,
+          "peakRawM": 24833.8272504666,
+          "apogeeAglM": 22.15284866295042
+        },
+        {
+          "file": "B29-EPFL-Hermes2/Cernier_out_0.csv",
+          "sha256": "ec3bbf08cf8c15e95e29fcbf9729858d772ce876ac123186262cf442c0467fbf",
+          "ok": false,
+          "reason": "fewer than 5 lines"
+        }
+      ]
+    },
+    {
+      "id": "B30a-UNHSEDS-Aether3",
+      "class": "two-stage",
+      "predictedApogeeM": 1118.521950725252,
+      "predictedMaxMach": 0.44624157618697813,
+      "measuredApogeeAglM": 1256.3,
+      "errorPct": -10.966970411107846,
+      "pass10Pct": false,
+      "extractions": [
+        {
+          "file": "B30-UNHSEDS-Aether/Aether3opendata.csv",
+          "sha256": "d948c85de51b9121a8bf2153e0327696d3e5631d9a1dfe1259050e1838c38dd1",
+          "ok": true,
+          "column": "col[1] (headerless)",
+          "units": "raw-unverified",
+          "samples": 590,
+          "baselineM": 0,
+          "peakRawM": 1256.3,
+          "apogeeAglM": 1256.3
+        }
+      ]
+    },
+    {
+      "id": "B30b-UNHSEDS-Aether4",
+      "class": "two-stage",
+      "predictedApogeeM": 1287.1566652967344,
+      "predictedMaxMach": 0.5441529230471315,
+      "measuredApogeeAglM": 289.74,
+      "errorPct": 344.24541495711134,
+      "pass10Pct": false,
+      "extractions": [
+        {
+          "file": "B30-UNHSEDS-Aether/Aether4_Flight_Data.csv",
+          "sha256": "bf0e664af30e01182a365e469b772d22f79bd7c309f14e72ef42efa93dc44666",
+          "ok": true,
+          "column": "altitude",
+          "units": "m",
+          "samples": 1283,
+          "baselineM": 62.28,
+          "peakRawM": 352.02,
+          "apogeeAglM": 289.74
+        }
+      ]
+    }
+  ]
+}

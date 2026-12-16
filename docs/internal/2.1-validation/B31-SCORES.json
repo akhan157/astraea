@@ -1,0 +1,43 @@
+{
+  "cohort": "B31",
+  "scoredAtUtc": "2026-12-16T23:06:57.053Z",
+  "engineSha256": "6471daa4c93170368a867755bbe5fd8ae86ee7f5d16b4e3bb3499bfc6b43a1ee",
+  "custodyVerified": true,
+  "scores": [
+    {
+      "id": "B31-Procyon-Relapse",
+      "class": "two-stage-and-high-mach",
+      "predictedApogeeM": 13686.576483440012,
+      "predictedMaxMach": 3.577280634621794,
+      "measuredApogeeAglM": null,
+      "errorPct": null,
+      "pass10Pct": null,
+      "extractions": [
+        {
+          "file": "B31-Procyon-Relapse/raven_low_rate_log.txt",
+          "sha256": "ddadb17f2ccd3a59ce4dd19672c13cb875b221ad01a785df89cb2e30b5096245",
+          "ok": false,
+          "reason": "no recognized header in first lines: @ LOG_LOW  212 2024 11 05 17:14:08.325 136 Bo:  8977 46555 V:  4074  4062  4061    16    15 Vel:     0     0   -15 Pos: "
+        },
+        {
+          "file": "B31-Procyon-Relapse/raven_high_rate_data.txt",
+          "sha256": "610352b849a6d766693aae06e707c528333d875a49f646cfc4f08b0f479a38cd",
+          "ok": false,
+          "reason": "no recognized header in first lines: @ LOG_HIR  139 2024 11 05 17:14:08.277   88      0      0     -1     70     71     -2      1     -1      0  30000     45"
+        },
+        {
+          "file": "B31-Procyon-Relapse/COM10_134648.txt",
+          "sha256": "b56a4154e2ea312c761a234cd95dc712b0d41d87268d1d00f7e87d3b5e25fc04",
+          "ok": false,
+          "reason": "no recognized header in first lines: @ BLR_STAT 189 2024 11 05 16:57:09.134 HG:     39    -40    -83 XYZ:    283   -419   -861 Bo:  7947 7202 bt: 3859 gy:   "
+        },
+        {
+          "file": "B31-Procyon-Relapse/COM10_134805.txt",
+          "sha256": "6c847a30abe45a88755117afd2036100d5fa3aede2d610ecc78be48662453db5",
+          "ok": false,
+          "reason": "no recognized header in first lines: @ BLR_STAT 189 2024 11 05 16:58:25.694 HG:     29    -43    -84 XYZ:    292   -424   -858 Bo:  7947 7288 bt: 3858 gy:   "
+        }
+      ]
+    }
+  ]
+}
