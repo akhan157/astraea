@@ -1,0 +1,164 @@
+{
+  "cohort": "B28-B30",
+  "sealedAtUtc": "2026-12-16T22:57:22.676Z",
+  "custodyMode": "automated-self-custody-chmod-0400",
+  "inputs": [
+    {
+      "id": "B28-SpaceTeam-uHoubolt",
+      "repo": "SpaceTeam/uHoubolt",
+      "path": "Simulation_OpenRocket/Team25_Open RocketProject_v1.0.ork",
+      "local": "B28-SpaceTeam-uHoubolt/Team25_Open_RocketProject_v1.0.ork",
+      "bytes": 1155611,
+      "sha256": "a1124d5be90eb4b84157dac65075fedaa3064fb27eb2a80e00c3a6d91fc93ad5",
+      "shaGit": "3e8a9e6320d6bdfac30eaa180f2baf40a0f6cccd",
+      "url": "https://github.com/SpaceTeam/uHoubolt/blob/main/Simulation_OpenRocket/Team25_Open%20RocketProject_v1.0.ork"
+    },
+    {
+      "id": "B28-SpaceTeam-uHoubolt",
+      "repo": "SpaceTeam/uHoubolt",
+      "path": "Simulation_OpenRocket/Amalia_8s_EuRoC_new.rse",
+      "local": "B28-SpaceTeam-uHoubolt/Amalia_8s_EuRoC_new.rse",
+      "bytes": 12094,
+      "sha256": "d29903155b7790880afa74adf5a12fc3456ed21288454c2e2f98efe9161e5704",
+      "shaGit": "02e94d67334e38be627c7ceb4d19b575678d6ee6",
+      "url": "https://github.com/SpaceTeam/uHoubolt/blob/main/Simulation_OpenRocket/Amalia_8s_EuRoC_new.rse"
+    },
+    {
+      "id": "B29-EPFL-Hermes2",
+      "repo": "EPFLRocketTeam/SupersonicTestRocket",
+      "path": "open_rocket/Hermes 2/v1_cernier.ork",
+      "local": "B29-EPFL-Hermes2/v1_cernier.ork",
+      "bytes": 5649,
+      "sha256": "2b862ce1c14e9c8e6736e9c441ba618c55660bb4a192bfd2e5cced71eb2a0863",
+      "shaGit": "d966ffdbae7f2a9884093dc3e9e7ddcfadbba470",
+      "url": "https://github.com/EPFLRocketTeam/SupersonicTestRocket/blob/main/open_rocket/Hermes%202/v1_cernier.ork"
+    },
+    {
+      "id": "B29-EPFL-Hermes2",
+      "repo": "EPFLRocketTeam/SupersonicTestRocket",
+      "path": "open_rocket/Hermes 2/v4_cernier_changing_lengths.ork",
+      "local": "B29-EPFL-Hermes2/v4_cernier_changing_lengths.ork",
+      "bytes": 6015,
+      "sha256": "cb4c7a8f4565ec3793d99de18ffd1c2fdb641e158d6223072ce6fffe22847a70",
+      "shaGit": "7686910d0ab4e3ea858f8ddc51dd6c82d58be42c",
+      "url": "https://github.com/EPFLRocketTeam/SupersonicTestRocket/blob/main/open_rocket/Hermes%202/v4_cernier_changing_lengths.ork"
+    },
+    {
+      "id": "B30-UNHSEDS-Aether",
+      "repo": "Maeswoon/UNHSEDS",
+      "path": "Archive/Engineering/2017-2018/Openrockets/Aether 3.ork",
+      "local": "B30-UNHSEDS-Aether/Aether_3.ork",
+      "bytes": 2591,
+      "sha256": "60de2166e586825f1dcf083db57234840d12f7020c052ffa6f94f92760cda3a1",
+      "shaGit": "10105556e569887f390c6faa46b7368b0e819a40",
+      "url": "https://github.com/Maeswoon/UNHSEDS/blob/master/Archive/Engineering/2017-2018/Openrockets/Aether%203.ork"
+    },
+    {
+      "id": "B30-UNHSEDS-Aether",
+      "repo": "Maeswoon/UNHSEDS",
+      "path": "Archive/Engineering/2017-2018/Openrockets/Aether 4.ork",
+      "local": "B30-UNHSEDS-Aether/Aether_4.ork",
+      "bytes": 2506,
+      "sha256": "91b2dd6d51ed79faccd14f9973de46bc43bf6586cc05173692b55273dfb3ab41",
+      "shaGit": "3d4fff33f5016ef4bfaef7c9d0979761c8e55a91",
+      "url": "https://github.com/Maeswoon/UNHSEDS/blob/master/Archive/Engineering/2017-2018/Openrockets/Aether%204.ork"
+    }
+  ],
+  "motors": [
+    {
+      "designation": "I600R",
+      "manufacturer": "AeroTech",
+      "local": "motors/AeroTech_I600R.eng",
+      "motorId": "5f4294d200023100000001fa",
+      "matchedDesignation": "I600R",
+      "bytes": 418,
+      "sha256": "6868d249324d99443b58f392e65cba53c580a9f443db4dcae419b86e046c60c6"
+    },
+    {
+      "designation": "G125",
+      "manufacturer": "Cesaroni",
+      "local": "motors/Cesaroni_G125-RL.eng",
+      "motorId": "5f4294d200023100000002d1",
+      "matchedDesignation": "159G125-14A",
+      "bytes": 314,
+      "sha256": "461d3913f6048f4c08f7616aaa03445e035d5abf1151daa2a97de6d1693c67b7"
+    },
+    {
+      "designation": "G54",
+      "manufacturer": "Cesaroni",
+      "local": "motors/Cesaroni_G54-RL.eng",
+      "motorId": "5f4294d20002310000000370",
+      "matchedDesignation": "159G54-12A",
+      "bytes": 288,
+      "sha256": "fbeb775a405d568f238592731d7ca2e7a0046d0b9f9227203654f212694d3286"
+    }
+  ],
+  "sealedOutcomes": [
+    {
+      "id": "B28-SpaceTeam-uHoubolt",
+      "repo": "SpaceTeam/uHoubolt",
+      "path": "FlightData_EuRoC2022/Eggtimer TRS/LOG00077.csv",
+      "local": "B28-SpaceTeam-uHoubolt/Eggtimer_LOG00077.csv",
+      "bytes": 4103710,
+      "sha256": "5d9b8f14293fc4c5065abdc55a89b449cf69ad770faff4bdca0a3902e7ffb753",
+      "shaGit": "7a3375d79d6c876a2d21cddc1756f1f648752148",
+      "url": "https://github.com/SpaceTeam/uHoubolt/blob/main/FlightData_EuRoC2022/Eggtimer%20TRS/LOG00077.csv",
+      "mode": "0400"
+    },
+    {
+      "id": "B28-SpaceTeam-uHoubolt",
+      "repo": "SpaceTeam/uHoubolt",
+      "path": "FlightData_EuRoC2022/SRAD Avionics/rcu_export.csv",
+      "local": "B28-SpaceTeam-uHoubolt/SRAD_rcu_export.csv",
+      "bytes": 3030411,
+      "sha256": "fbe033dd816e32ac0407c6ae6e3ff23c48b3f8edb82c6debdcd37bd5ea7bf3f7",
+      "shaGit": "3165b7a8548c6900c245d0231ab8fde6e29d2d88",
+      "url": "https://github.com/SpaceTeam/uHoubolt/blob/main/FlightData_EuRoC2022/SRAD%20Avionics/rcu_export.csv",
+      "mode": "0400"
+    },
+    {
+      "id": "B29-EPFL-Hermes2",
+      "repo": "EPFLRocketTeam/SupersonicTestRocket",
+      "path": "data_logs/Hermes_supersonicFlight_Cernier[09.10.2021]-RAW/RSC_pressure_1.csv",
+      "local": "B29-EPFL-Hermes2/Cernier_RSC_pressure_1.csv",
+      "bytes": 46210206,
+      "sha256": "db9e755a79fe3c81e8bc830eb2a2869a713ca27ee6edf776d477c8f78500a82e",
+      "shaGit": "c2cbc1b2dc1b66454f89510c6edd79a05528af30",
+      "url": "https://github.com/EPFLRocketTeam/SupersonicTestRocket/blob/main/data_logs/Hermes_supersonicFlight_Cernier[09.10.2021]-RAW/RSC_pressure_1.csv",
+      "mode": "0400"
+    },
+    {
+      "id": "B29-EPFL-Hermes2",
+      "repo": "EPFLRocketTeam/SupersonicTestRocket",
+      "path": "data_logs/Hermes_supersonicFlight_Cernier[09.10.2021]-RAW/out_0.csv",
+      "local": "B29-EPFL-Hermes2/Cernier_out_0.csv",
+      "bytes": 94,
+      "sha256": "ec3bbf08cf8c15e95e29fcbf9729858d772ce876ac123186262cf442c0467fbf",
+      "shaGit": "6bb1bef8f629c8257cd7995d28231030744a4c1c",
+      "url": "https://github.com/EPFLRocketTeam/SupersonicTestRocket/blob/main/data_logs/Hermes_supersonicFlight_Cernier[09.10.2021]-RAW/out_0.csv",
+      "mode": "0400"
+    },
+    {
+      "id": "B30a-UNHSEDS-Aether3",
+      "repo": "Maeswoon/UNHSEDS",
+      "path": "Archive/Engineering/2017-2018/Matlab/Aether3/Aether3Matlab/Aether3opendata.csv",
+      "local": "B30-UNHSEDS-Aether/Aether3opendata.csv",
+      "bytes": 7938,
+      "sha256": "d948c85de51b9121a8bf2153e0327696d3e5631d9a1dfe1259050e1838c38dd1",
+      "shaGit": "be1c5a016c35d5561b284ae63350654a1e9722ae",
+      "url": "https://github.com/Maeswoon/UNHSEDS/blob/master/Archive/Engineering/2017-2018/Matlab/Aether3/Aether3Matlab/Aether3opendata.csv",
+      "mode": "0400"
+    },
+    {
+      "id": "B30b-UNHSEDS-Aether4",
+      "repo": "Maeswoon/UNHSEDS",
+      "path": "Archive/Engineering/2017-2018/Matlab/Aether4/Aether4 Flight Data.csv",
+      "local": "B30-UNHSEDS-Aether/Aether4_Flight_Data.csv",
+      "bytes": 619016,
+      "sha256": "bf0e664af30e01182a365e469b772d22f79bd7c309f14e72ef42efa93dc44666",
+      "shaGit": "f94fe0943be6612692af432eeb414f14ff713281",
+      "url": "https://github.com/Maeswoon/UNHSEDS/blob/master/Archive/Engineering/2017-2018/Matlab/Aether4/Aether4%20Flight%20Data.csv",
+      "mode": "0400"
+    }
+  ]
+}

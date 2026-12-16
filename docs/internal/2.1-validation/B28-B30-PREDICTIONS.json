@@ -1,0 +1,59 @@
+{
+  "cohort": "B28-B30",
+  "frozenAtUtc": "2026-12-16T22:59:40.865Z",
+  "engineSha256": "6471daa4c93170368a867755bbe5fd8ae86ee7f5d16b4e3bb3499bfc6b43a1ee",
+  "preRegisteredGate": "±10% apogee error per vehicle; >= 3 passing unseen vehicles in a class required before lifting any UI exclusion.",
+  "predictions": [
+    {
+      "id": "B28-SpaceTeam-uHoubolt",
+      "class": "liquid-motor-and-freeform",
+      "source": "SpaceTeam/uHoubolt",
+      "design": "Team25_Open_RocketProject_v1.0.ork",
+      "motor": "TXV Amalia 8s",
+      "predictedApogeeM": 2165.518952354884,
+      "predictedMaxMach": 0.694301098124331,
+      "predictedApogeeTimeS": 24.018559671801185,
+      "dragSource": "calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); fin set 'ork-freeformfinset-at2fjgj' (freeform) modelled via strip-integrated polygon planform (root 0.0003 m, tip 0.0000 m, span 0.1920 m, area 0.0246 m²); nose tipRadius none (sharp); design nozzle exit none (method default); method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model",
+      "importSkipped": []
+    },
+    {
+      "id": "B29-EPFL-Hermes2",
+      "class": "supersonic-freeform-boattail",
+      "source": "EPFLRocketTeam/SupersonicTestRocket",
+      "design": "v4_cernier_changing_lengths.ork (sensitivity: v1_cernier.ork)",
+      "motor": "I600R",
+      "predictedApogeeM": 1632.3209938566233,
+      "sensitivityApogeeM": 2492.736434259503,
+      "predictedMaxMach": 1.3351073309352914,
+      "predictedApogeeTimeS": 13.912372262637167,
+      "dragSource": "calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); fin set 'ork-freeformfinset-s3a88p0' (freeform) modelled via strip-integrated polygon planform (root 0.2250 m, tip 0.0375 m, span 0.0713 m, area 0.0094 m²); nose tipRadius none (sharp); design nozzle exit none (method default); method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model",
+      "importSkipped": []
+    },
+    {
+      "id": "B30a-UNHSEDS-Aether3",
+      "class": "two-stage",
+      "source": "Maeswoon/UNHSEDS",
+      "design": "B30-UNHSEDS-Aether/Aether_3.ork",
+      "motor": "G125-RL -> 1.0s -> G54-RL",
+      "predictedApogeeM": 1118.521950725252,
+      "predictedMaxMach": 0.44624157618697813,
+      "predictedApogeeTimeS": 15.57165063064421,
+      "stagingSummary": "2 serial stages; each stage flies its own vehicle (mass, CG, aero tables, canopies) and motor on stage-local motor time; the rigid state carries through separation; delays (ignition, separation) s: (0, 1), (0, 0)",
+      "dragSource": "stage 1: calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); nose tipRadius none (sharp); design nozzle exit none (method default); method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model | stage 2: calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); nose tipRadius none (sharp); design nozzle exit none (method default); method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model",
+      "importSkipped": []
+    },
+    {
+      "id": "B30b-UNHSEDS-Aether4",
+      "class": "two-stage",
+      "source": "Maeswoon/UNHSEDS",
+      "design": "B30-UNHSEDS-Aether/Aether_4.ork",
+      "motor": "G125-RL -> 1.0s -> G54-RL",
+      "predictedApogeeM": 1287.1566652967344,
+      "predictedMaxMach": 0.5441529230471315,
+      "predictedApogeeTimeS": 15.588856438577453,
+      "stagingSummary": "2 serial stages; each stage flies its own vehicle (mass, CG, aero tables, canopies) and motor on stage-local motor time; the rigid state carries through separation; delays (ignition, separation) s: (0, 1), (0, 0)",
+      "dragSource": "stage 1: calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); nose tipRadius none (sharp); design nozzle exit none (method default); method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model | stage 2: calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); nose tipRadius none (sharp); design nozzle exit none (method default); method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model",
+      "importSkipped": []
+    }
+  ]
+}
