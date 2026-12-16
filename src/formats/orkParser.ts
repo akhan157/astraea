@@ -1425,7 +1425,9 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
 
       if (!parallelCollapsed) {
         if (ownCg !== undefined && components.length > groupStart && !isAssembly) {
-          components[groupStart] = { ...components[groupStart], cgOverride: ownCg } as RocketComponent;
+          // Mutate in place so post-traversal references (e.g. parsedChutes,
+          // pendingRings, hostTube) stay attached to the component in `components`.
+          components[groupStart].cgOverride = ownCg;
         }
         if (groupMass !== undefined || groupCg !== undefined) {
           groupOverrides.push({ name, ids: components.slice(groupStart).map((c) => c.id), massKg: groupMass, cgM: groupCg });

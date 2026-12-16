@@ -1,0 +1,864 @@
+{
+  "summary": {
+    "engineSha256": "6471daa4c93170368a867755bbe5fd8ae86ee7f5d16b4e3bb3499bfc6b43a1ee",
+    "nFlights": 9,
+    "nAirframes": 7,
+    "nRunsPerEnsemble": 100,
+    "medianNominalVecErrM": 589.0066500670238,
+    "meanNominalVecErrM": 1034.354769804691,
+    "medianAngleErrDeg": 63.30581463118848,
+    "defaultEns": {
+      "n": 9,
+      "in50": 0,
+      "in90": 0,
+      "in99": 0,
+      "medianR90M": 243.10826572433965,
+      "medianDistFromMeanM": 873.3869300237312
+    },
+    "recommendedEns": {
+      "n": 9,
+      "in50": 0,
+      "in90": 0,
+      "in99": 0,
+      "medianR90M": 273.1195438841247,
+      "medianDistFromMeanM": 573.6066777096851
+    },
+    "synopticEns": {
+      "n": 9,
+      "in50": 0,
+      "in90": 3,
+      "in99": 5,
+      "medianR90M": 429.8358228725734,
+      "medianDistFromMeanM": 618.1399213190318
+    }
+  },
+  "results": [
+    {
+      "id": "Adventurer-J510W",
+      "airframe": "adventurer",
+      "site": "Lucerne, CA",
+      "raob": "KVEF (185 km)",
+      "apogeeMeasM": 3262.5792,
+      "apogeePredM": 3318.695994054419,
+      "measTd": {
+        "x": 35.7320649236128,
+        "y": 141.82912893496018,
+        "distM": 146.2610073743335
+      },
+      "nomTd": {
+        "x": 366.044767558071,
+        "y": -345.84120264314333,
+        "distM": 503.5820780193612
+      },
+      "nomErrM": 589.0066500670238,
+      "driftMagErrM": 357.3210706450277,
+      "angleErrDeg": 119.23369072378577,
+      "defaultEns": {
+        "ok": 100,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 100,
+          "unsupportedNominalTouchdown": 0,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 365.08340583077285,
+          "y": -338.61919832826675
+        },
+        "r50": 117.94442152763297,
+        "r90": 243.10826572433965,
+        "r99": 311.9322047548675,
+        "sigma1": 141.34588146465867,
+        "distFromMeanM": 582.4971252524575,
+        "sigma1Radii": 4.121076038555123,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      },
+      "recommendedEns": {
+        "ok": 91,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 91,
+          "unsupportedNominalTouchdown": 9,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 367.1086527792406,
+          "y": -326.3740083188434
+        },
+        "r50": 167.43569754548633,
+        "r90": 281.11232770728515,
+        "r99": 404.59737063622055,
+        "sigma1": 153.86082055640597,
+        "distFromMeanM": 573.6066777096851,
+        "sigma1Radii": 3.7280879930014326,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      },
+      "synopticEns": {
+        "ok": 75,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 75,
+          "unsupportedNominalTouchdown": 25,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 352.8006808451675,
+          "y": -233.06244608004957
+        },
+        "r50": 259.0652013304322,
+        "r90": 408.57218352635164,
+        "r99": 861.3255044242603,
+        "sigma1": 232.6031946539577,
+        "distFromMeanM": 490.9951122156361,
+        "sigma1Radii": 2.110870028875082,
+        "in50": false,
+        "in90": false,
+        "in99": true
+      }
+    },
+    {
+      "id": "Adventurer-J530",
+      "airframe": "adventurer",
+      "site": "Lucerne, CA",
+      "raob": "KVEF (185 km)",
+      "apogeeMeasM": 2770.9368000000004,
+      "apogeePredM": 3190.3180254177223,
+      "measTd": {
+        "x": 4.242833170226226,
+        "y": -19.392395207467445,
+        "distM": 19.851111434702545
+      },
+      "nomTd": {
+        "x": 224.62140728663763,
+        "y": -354.83732551907116,
+        "distM": 419.95750284160516
+      },
+      "nomErrM": 401.36020879172776,
+      "driftMagErrM": 400.1063914069026,
+      "angleErrDeg": 19.993699017949268,
+      "defaultEns": {
+        "ok": 100,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 100,
+          "unsupportedNominalTouchdown": 0,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 225.61440201324626,
+          "y": -349.637664343385
+        },
+        "r50": 111.13255113181836,
+        "r90": 219.66200517920066,
+        "r99": 290.22124271234264,
+        "sigma1": 128.7551622119312,
+        "distFromMeanM": 397.5767967055856,
+        "sigma1Radii": 3.0878513131083127,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      },
+      "recommendedEns": {
+        "ok": 79,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 79,
+          "unsupportedNominalTouchdown": 21,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 228.63973576788916,
+          "y": -316.19889789601893
+        },
+        "r50": 153.6271943937191,
+        "r90": 273.02794959871676,
+        "r99": 342.8116899470469,
+        "sigma1": 143.95117199541392,
+        "distFromMeanM": 372.08610553692296,
+        "sigma1Radii": 2.584807753762346,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      },
+      "synopticEns": {
+        "ok": 70,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 70,
+          "unsupportedNominalTouchdown": 30,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 241.34547952215632,
+          "y": -238.14479111872137
+        },
+        "r50": 220.44562850937925,
+        "r90": 375.02800553911356,
+        "r99": 427.08923891076665,
+        "sigma1": 195.8510764669824,
+        "distFromMeanM": 322.5992492613745,
+        "sigma1Radii": 1.6471660768010126,
+        "in50": false,
+        "in90": true,
+        "in99": true
+      }
+    },
+    {
+      "id": "DDVulcanite-J270",
+      "airframe": "ddvulcanite",
+      "site": "Lucerne, CA",
+      "raob": "KVEF (185 km)",
+      "apogeeMeasM": 2015.6424,
+      "apogeePredM": 1969.1620947140966,
+      "measTd": {
+        "x": 348.97688299492523,
+        "y": 379.1635803654128,
+        "distM": 515.315326320082
+      },
+      "nomTd": {
+        "x": 48.00251514071649,
+        "y": 12.264343094037528,
+        "distM": 49.54448073562768
+      },
+      "nomErrM": 474.55307439269376,
+      "driftMagErrM": -465.7708455844543,
+      "angleErrDeg": 33.041853911266365,
+      "defaultEns": {
+        "ok": 99,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 99,
+          "unsupportedNominalTouchdown": 1,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 46.65470403744508,
+          "y": 15.321430582277266
+        },
+        "r50": 56.525002857836085,
+        "r90": 102.40506717841554,
+        "r99": 162.01387962305716,
+        "sigma1": 62.80309784699584,
+        "distFromMeanM": 473.0537071500574,
+        "sigma1Radii": 7.532330782512279,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      },
+      "recommendedEns": {
+        "ok": 91,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 91,
+          "unsupportedNominalTouchdown": 9,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 47.264664560730736,
+          "y": 14.874542021994962
+        },
+        "r50": 68.33650532108184,
+        "r90": 124.23525137593408,
+        "r99": 191.8071725700539,
+        "sigma1": 75.5031239265661,
+        "distFromMeanM": 473.0082094527063,
+        "sigma1Radii": 6.2647501832209125,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      },
+      "synopticEns": {
+        "ok": 90,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 90,
+          "unsupportedNominalTouchdown": 10,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 35.75264421411176,
+          "y": 15.18279186710977
+        },
+        "r50": 93.09958100972503,
+        "r90": 188.93200254875643,
+        "r99": 250.61506114714945,
+        "sigma1": 95.30960895250993,
+        "distFromMeanM": 480.19937333951873,
+        "sigma1Radii": 5.038310183171441,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      }
+    },
+    {
+      "id": "MiniDX3-G77R",
+      "airframe": "minidx3-std",
+      "site": "Lucerne, CA",
+      "raob": "KVEF (185 km)",
+      "apogeeMeasM": 913.4856,
+      "apogeePredM": 928.6412087181303,
+      "measTd": {
+        "x": -137.37545930007968,
+        "y": 301.7830309130478,
+        "distM": 331.57957501175105
+      },
+      "nomTd": {
+        "x": 283.203059161696,
+        "y": -627.3831388213575,
+        "distM": 688.3411767400537
+      },
+      "nomErrM": 1019.9196346626571,
+      "driftMagErrM": 356.76160172830265,
+      "angleErrDeg": 179.81896228385548,
+      "defaultEns": {
+        "ok": 98,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 98,
+          "unsupportedNominalTouchdown": 2,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 285.56429741985977,
+          "y": -609.851933799291
+        },
+        "r50": 108.70299139379777,
+        "r90": 202.56740689494117,
+        "r99": 303.13488869755287,
+        "sigma1": 99.25859921552407,
+        "distFromMeanM": 1004.9658435491173,
+        "sigma1Radii": 10.124723212817015,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      },
+      "recommendedEns": {
+        "ok": 65,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 65,
+          "unsupportedNominalTouchdown": 35,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 290.56035870262434,
+          "y": -592.5041454092692
+        },
+        "r50": 178.1361019140131,
+        "r90": 303.55133077360836,
+        "r99": 412.07839324144425,
+        "sigma1": 176.98772335774748,
+        "distFromMeanM": 991.4023492327352,
+        "sigma1Radii": 5.601531735784867,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      },
+      "synopticEns": {
+        "ok": 58,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 58,
+          "unsupportedNominalTouchdown": 42,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 323.9598115716681,
+          "y": -507.59191253203267
+        },
+        "r50": 258.18501471412134,
+        "r90": 457.9640915445005,
+        "r99": 582.5577606599473,
+        "sigma1": 244.9477073938168,
+        "distFromMeanM": 931.6211844022419,
+        "sigma1Radii": 3.8033472299637396,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      }
+    },
+    {
+      "id": "B10-NUSTARS-FT1",
+      "airframe": "B10-NUSTARS",
+      "site": "Three Oaks, MI",
+      "raob": "KDTX (260 km)",
+      "apogeeMeasM": 2198.57,
+      "apogeePredM": 1915.4415128929472,
+      "measTd": {
+        "x": 1936.6786956676344,
+        "y": 147.5556676569184,
+        "distM": 1942.2916993362685
+      },
+      "nomTd": {
+        "x": 1104.2793422074426,
+        "y": -53.400836753842505,
+        "distM": 1105.5697693913817
+      },
+      "nomErrM": 856.3131438357918,
+      "driftMagErrM": -836.7219299448868,
+      "angleErrDeg": 7.125508898295719,
+      "defaultEns": {
+        "ok": 100,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 100,
+          "unsupportedNominalTouchdown": 0,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 1080.3485339253316,
+          "y": -24.209822551911135
+        },
+        "r50": 191.01174030737056,
+        "r90": 392.0279711387127,
+        "r99": 494.0644040993709,
+        "sigma1": 211.68750424443522,
+        "distFromMeanM": 873.3869300237312,
+        "sigma1Radii": 4.1258312961885215,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      },
+      "recommendedEns": {
+        "ok": 100,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 100,
+          "unsupportedNominalTouchdown": 0,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 1082.103377567273,
+          "y": -29.902153554508843
+        },
+        "r50": 305.7538283386197,
+        "r90": 547.1757181689494,
+        "r99": 645.0490821303829,
+        "sigma1": 281.76878486272454,
+        "distFromMeanM": 872.8059650434574,
+        "sigma1Radii": 3.097596369550592,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      },
+      "synopticEns": {
+        "ok": 98,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 98,
+          "unsupportedNominalTouchdown": 2,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 985.9798769238439,
+          "y": -25.388084265833044
+        },
+        "r50": 555.1006023127507,
+        "r90": 999.9319312898888,
+        "r99": 1485.3751471412609,
+        "sigma1": 513.1017681427777,
+        "distFromMeanM": 966.3010841813006,
+        "sigma1Radii": 1.8832542473570542,
+        "in50": false,
+        "in90": true,
+        "in99": true
+      }
+    },
+    {
+      "id": "B10-NUSTARS-Midland",
+      "airframe": "B10-NUSTARS",
+      "site": "Midland, TX",
+      "raob": "KMAF (150 km, Δt=6 min)",
+      "apogeeMeasM": 2520.39,
+      "apogeePredM": 3262.416442853447,
+      "measTd": {
+        "x": 342.8035970189902,
+        "y": -603.4103889293443,
+        "distM": 693.9873223604453
+      },
+      "nomTd": {
+        "x": 147.06424431428533,
+        "y": -276.16532661205787,
+        "distM": 312.8820537814152
+      },
+      "nomErrM": 381.3177480898333,
+      "driftMagErrM": -381.1052685790301,
+      "angleErrDeg": 1.5650440540112385,
+      "defaultEns": {
+        "ok": 0,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 0,
+          "unsupportedNominalTouchdown": 100,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "r50": null,
+        "r90": null,
+        "r99": null,
+        "distFromMeanM": null,
+        "sigma1Radii": null,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      },
+      "recommendedEns": {
+        "ok": 17,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 17,
+          "unsupportedNominalTouchdown": 83,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": -55.058955475997436,
+          "y": -194.9184897448583
+        },
+        "r50": 117.08213351967021,
+        "r90": 269.65339655739183,
+        "r99": 369.4983024786952,
+        "sigma1": 142.0987982360228,
+        "distFromMeanM": 570.2282370921096,
+        "sigma1Radii": 4.012899786421654,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      },
+      "synopticEns": {
+        "ok": 28,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 28,
+          "unsupportedNominalTouchdown": 72,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": -112.44702209571633,
+          "y": -185.2670688535893
+        },
+        "r50": 196.40036753335244,
+        "r90": 354.92966551425786,
+        "r99": 498.7093336124222,
+        "sigma1": 214.29876741265676,
+        "distFromMeanM": 618.1399213190318,
+        "sigma1Radii": 2.8844772593989436,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      }
+    },
+    {
+      "id": "B9-Reserve-FS3",
+      "airframe": "B9-Reserve",
+      "site": "Monterey, VA",
+      "raob": "KRNK (140 km)",
+      "apogeeMeasM": 1194.41,
+      "apogeePredM": 1540.9763547154166,
+      "measTd": {
+        "x": -80.79975646251563,
+        "y": 403.58198625669223,
+        "distM": 411.5908408544811
+      },
+      "nomTd": {
+        "x": 332.4827019937276,
+        "y": 215.43668115964147,
+        "distM": 396.1788872644917
+      },
+      "nomErrM": 454.0936536637555,
+      "driftMagErrM": -15.411953589989366,
+      "angleErrDeg": 68.37954346555343,
+      "defaultEns": {
+        "ok": 100,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 100,
+          "unsupportedNominalTouchdown": 0,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 319.8717826763134,
+          "y": 223.4698677740111
+        },
+        "r50": 97.72431384419501,
+        "r90": 182.01313342818185,
+        "r99": 248.8042781491548,
+        "sigma1": 104.59853813060072,
+        "distFromMeanM": 439.29267863259184,
+        "sigma1Radii": 4.199797497017552,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      },
+      "recommendedEns": {
+        "ok": 91,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 91,
+          "unsupportedNominalTouchdown": 9,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 322.07047254261755,
+          "y": 218.55294885541778
+        },
+        "r50": 149.431068759697,
+        "r90": 273.1195438841247,
+        "r99": 413.46165502349294,
+        "sigma1": 146.35350223616805,
+        "distFromMeanM": 443.32850810690104,
+        "sigma1Radii": 3.029162277179467,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      },
+      "synopticEns": {
+        "ok": 69,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 69,
+          "unsupportedNominalTouchdown": 31,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 235.03203950044036,
+          "y": 168.04155732657247
+        },
+        "r50": 230.25612133710993,
+        "r90": 429.8358228725734,
+        "r99": 760.8666942849293,
+        "sigma1": 236.855973179165,
+        "distFromMeanM": 393.99113822746205,
+        "sigma1Radii": 1.6634207402041545,
+        "in50": false,
+        "in90": true,
+        "in99": true
+      }
+    },
+    {
+      "id": "B24-UTRGV-Itzamina",
+      "airframe": "B24-UTRGV",
+      "site": "Seymour, TX",
+      "raob": "KFWD (195 km)",
+      "apogeeMeasM": 3006.8215199999995,
+      "apogeePredM": 3111.866318365275,
+      "measTd": {
+        "x": 2598.177840067893,
+        "y": -529.2878508286042,
+        "distM": 2651.5417623817707
+      },
+      "nomTd": {
+        "x": 629.5551426953034,
+        "y": 799.7737144390305,
+        "distM": 1017.8298836257992
+      },
+      "nomErrM": 2375.2641892813076,
+      "driftMagErrM": -1633.7118787559716,
+      "angleErrDeg": 63.30581463118848,
+      "defaultEns": {
+        "ok": 0,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 0,
+          "unsupportedNominalTouchdown": 100,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "r50": null,
+        "r90": null,
+        "r99": null,
+        "distFromMeanM": null,
+        "sigma1Radii": null,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      },
+      "recommendedEns": {
+        "ok": 10,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 10,
+          "unsupportedNominalTouchdown": 90,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 309.1447845344826,
+          "y": 370.71188351406624
+        },
+        "r50": 123.53315286626743,
+        "r90": 269.2507660626684,
+        "r99": 392.57990859859433,
+        "sigma1": 153.56887196557028,
+        "distFromMeanM": 2459.6080686039186,
+        "sigma1Radii": 16.01631917407947,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      },
+      "synopticEns": {
+        "ok": 14,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 14,
+          "unsupportedNominalTouchdown": 86,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 269.2866767518695,
+          "y": 103.0555101679369
+        },
+        "r50": 321.85888299288354,
+        "r90": 447.7825170559627,
+        "r99": 460.23014342109497,
+        "sigma1": 261.6875205537402,
+        "distFromMeanM": 2413.2120041073604,
+        "sigma1Radii": 9.22173131909736,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      }
+    },
+    {
+      "id": "B27-BYU-FAR",
+      "airframe": "B27-BYU-FAR",
+      "site": "FAR Mojave, CA",
+      "raob": "KVEF (245 km)",
+      "apogeeMeasM": 7471.92816,
+      "apogeePredM": 6845.334129541078,
+      "measTd": {
+        "x": -669.3428039601575,
+        "y": 381.3985983910142,
+        "distM": 770.3795688281693
+      },
+      "nomTd": {
+        "x": 2029.619804224214,
+        "y": 945.8988351904226,
+        "distM": 2239.214406016926
+      },
+      "nomErrM": 2757.364625457427,
+      "driftMagErrM": 1468.8348371887569,
+      "angleErrDeg": 125.33730703746805,
+      "defaultEns": {
+        "ok": 100,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 100,
+          "unsupportedNominalTouchdown": 0,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 1964.8888104504056,
+          "y": 978.4030507342524
+        },
+        "r50": 458.52452486354935,
+        "r90": 941.7406481992633,
+        "r99": 1157.8515727132178,
+        "sigma1": 488.1289969000708,
+        "distFromMeanM": 2701.035082052384,
+        "sigma1Radii": 5.533445255671498,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      },
+      "recommendedEns": {
+        "ok": 100,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 100,
+          "unsupportedNominalTouchdown": 0,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 1994.4294137552833,
+          "y": 981.6532057018798
+        },
+        "r50": 670.7230967556349,
+        "r90": 1276.1743333059057,
+        "r99": 1562.5385299368802,
+        "sigma1": 655.120033838681,
+        "distFromMeanM": 2730.565513125543,
+        "sigma1Radii": 4.168038484681613,
+        "in50": false,
+        "in90": false,
+        "in99": false
+      },
+      "synopticEns": {
+        "ok": 100,
+        "counts": {
+          "requested": 100,
+          "supportedNominalTerminal": 100,
+          "unsupportedNominalTouchdown": 0,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "mean": {
+          "x": 1802.6164139529606,
+          "y": 918.65959483028
+        },
+        "r50": 1267.3703051051646,
+        "r90": 2314.868146955441,
+        "r99": 3484.9978962664272,
+        "sigma1": 1204.5443908712136,
+        "distFromMeanM": 2529.670285495829,
+        "sigma1Radii": 2.100105487740629,
+        "in50": false,
+        "in90": false,
+        "in99": true
+      }
+    }
+  ]
+}
