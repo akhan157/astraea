@@ -32,7 +32,11 @@ export function expectedErrorLine(run: FlightRun): string {
   if (drag === 'refused' || (typeof axialDrag === 'string' && axialDrag.startsWith('legacy 25-station Mach drag tables') && physics?.flightDragSource === undefined)) return 'No error band for legacy drag.';
   if (drag !== 'used' || physics?.flightDragSource !== 'calibrated') return 'No error band for this flight.';
   const mach = run.summary.maxMach.value, apogee = run.summary.apogee.value;
-  const hasSiteTemp = Number.isFinite(physics.launchSiteTemperatureC);
+  const rawSiteTemp = physics.launchSiteTemperatureC;
+  if (rawSiteTemp !== undefined && (typeof rawSiteTemp !== 'number' || !Number.isFinite(rawSiteTemp))) {
+    return 'No error band: invalid site temperature.';
+  }
+  const hasSiteTemp = rawSiteTemp !== undefined;
   const sourceBand = hasSiteTemp ? cohortError : cohortError.standardDay;
   const machCeiling = Math.min(sourceBand.maxMach, DEV_EMPIRICAL_MACH_MAX);
   if (typeof mach !== 'number' || !Number.isFinite(mach) || mach < 0 || mach > machCeiling ||

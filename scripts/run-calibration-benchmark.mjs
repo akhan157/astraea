@@ -35,7 +35,8 @@ try {
   const bytes = new Uint8Array(await readFile(join(root, 'src/engine/astraea_engine.wasm')));
   const engineSha256 = createHash('sha256').update(bytes).digest('hex');
 
-  // All eligible repeat flights (excluding known CATO / unscorable A3 logs)
+  // Experimental transfer benchmark: fits Flight 1 and transfers the scale to unseen Flights 2..N
+  // (including motor/condition changes that invalidate the shipped single-configuration UI fit).
   const allFlights = [...man.FLIGHTS, ...man.UNTOUCHED].filter((f) => !f.anomaly && f.id !== 'u-dx3std-g138t');
 
   const byAirframe = new Map();
@@ -93,16 +94,25 @@ try {
       if (flights.length < 2) continue;
       const f1 = flights[0];
       const m1 = await prog.measure(dataRoot, f1);
+      if (!m1.eligible || m1.apogeeM === null) {
+        airframes.push({ airframe: afId, fitFlight: f1.id, error: `fit flight measurement ineligible: ${m1.reasons.join('; ')}` });
+        continue;
+      }
       const log1 = await loadLogSamples(f1);
       const elev1 = log1.padPa !== null ? pressureAltitude(log1.padPa) : 0;
       const motor1 = await prog.loadMotor(motorRoot, f1.motor);
       const vehicle1 = await prog.buildVehicle(dataRoot, afId, motor1.id);
-      const rollup1 = massMod.aggregateVehicleMass(vehicle1);
-      const refDia = Math.max(
-        ...vehicle1.components.map((c) => c.outerDiameter ?? c.baseDiameter ?? c.foreDiameter ?? 0),
-      );
+      const engineStab = await core.instantiateEngine(bytes);
+      idx.setTestEngine(async (cmd, args) => engineStab.call(cmd, args));
+      let analysis1;
+      try {
+        analysis1 = await bridge.stabilityOf(vehicle1);
+      } finally {
+        idx.setTestEngine(null);
+      }
+      const refDia = analysis1.referenceDiameter;
       const refAreaM2 = Math.PI * refDia * refDia * 0.25;
-      const coastMassKg = rollup1.totalMass + motor1.dryMass;
+      const coastMassKg = analysis1.totalMass + motor1.dryMass;
 
       const base1 = await simOne(vehicle1, motor1, f1, elev1, dragSource, undefined);
       let fit;
@@ -146,6 +156,7 @@ try {
         fitFlight: f1.id,
         fitMotor: f1.motor,
         scale: fit.scale,
+        warning: fit.warning,
         fittedCd: fit.fittedCd,
         modelCd: fit.modelCd,
         fitPoints: fit.logWindow.used,

@@ -709,6 +709,12 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
 
   const asText = (v: unknown, fallback: string): string => {
     if (v === undefined || v === null) return fallback;
+    if (typeof v === 'object') {
+      const inner = (v as Record<string, unknown>)['#text'];
+      if (inner === undefined || inner === null || typeof inner === 'object') return fallback;
+      const s = String(inner);
+      return s.trim() !== '' ? s : fallback;
+    }
     const s = String(v);
     return s.trim() !== '' ? s : fallback;
   };

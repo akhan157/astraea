@@ -21,8 +21,10 @@ airframe weighted equally.
   +14.2 %; leave-one-airframe-out coverage is **86.2 %** airframe-weighted and
   72.1 % individual-flight (per-regime MAE: subsonic 8.0 %, transonic 6.5 %,
   supersonic 8.9 %). Because standard-day performance is directly benchmarked on
-  all 61 flights, omitting site temperature uses this measured standard-day band
-  rather than downgrading the run to `Engineering model`.
+  all 61 flights (using ISA temperature at each flight's launch elevation),
+  omitting site temperature uses this measured standard-day band rather than
+  downgrading the run to `Engineering model`. Teams launching above sea level
+  should still enter launch-site elevation for accurate standard-day air density.
 - **Freeform fins (2.1 Track 3):** strip-integrated built-up drag replaced legacy
   fallback on freeform fins; `Estes Emerald Streak` (10 development flights)
   dropped from ~26 % low to **8.8 % MAPE** (7/10 within ±10 %).
@@ -31,12 +33,8 @@ airframe weighted equally.
   (mean error +1.95 % to +2.06 %, max |error| 9.38 %; 6/6 at Mach 0.93–1.79
   within ±7.42 %) and cut `B14-EPFL-Wildhorn` (Mach 1.54 boattail) error from
   −21.1 % to −8.8 %. Original frozen `B1–B27` records remain untouched.
-- **1-flight coast drag calibration (out-of-sample DOFPro check, 6 airframes):**
-  strongly reduces error on clean subsonic logs with large drag bias
-  (`minidx3-mod` 35.1 % → 16.3 % MAE across 10 unseen flights; `top-shot`
-  6.5 % → 3.7 % across 5 unseen flights), but transonic baro shocks, MS5
-  glitches, and low-speed quantization degrade or refuse fits on 4 of 6
-  airframes unless trimmed; calibration therefore remains `Engineering model`.
+- **1-flight coast drag calibration (experimental out-of-sample transfer benchmark, 6 DOFPro airframes):**
+  the shipped `CalibrationCard` fits legacy drag only and invalidates on motor/input changes; an experimental transfer benchmark fitting Flight 1 and predicting unseen Flights 2..N (including motor changes) showed strong reduction on high-bias subsonic airframes (`minidx3-mod`: legacy 39.2 % → 18.2 %, built-up 35.1 % → 16.3 % across 10 unseen flights; `top-shot`: legacy 3.9 % → 3.4 %, built-up 6.5 % → 3.7 % across 5 unseen flights), while transonic baro shocks, MS5 glitches, and low-speed quantization degraded or refused fits on 4 of 6 airframes (airframe-weighted legacy 15.1 % → 20.5 %, built-up 18.0 % → 20.8 %); calibration therefore remains `Engineering model`.
   Full Wave 1 record: `docs/internal/2.1-validation/wave1-unified-corpus.md`.
 
 Development data: the model was chosen on these flights. Monte Carlo bands
@@ -216,9 +214,12 @@ Every vehicle outside the selected subset is published without suppression:
   separated-flow pressure drag in `v1.0.0` (`RansMatrixA`), though aggressive
   aft separation remains higher-uncertainty than gentle boattails.
 <!-- evidence:speed:end -->
-- **Mach 2.5 and above** (Qu8k, Proteus 6 at Mach 2.8–3.4): about 12 % low.
-  Outside the current blind-validated range; Aero and Verify flag runs above
-  the empirical Mach scope.
+- **Mach 2.5 and above** (`Proteus 6` at M 2.77 and `Qu8k` at M 3.39):
+  **−15.6 %** and **−20.3 %** on the shipped 2.1 WASM binary (`−16.7 %` /
+  `−20.4 %` with measured soundings; earlier pre-1.0 isothermal-stratosphere
+  runs were ~12 % low). `DontDebateThis N5800` (17 km, M 3.11) is `+2.0 %`
+  (`+0.4 %` with sounding). Outside the current blind-validated and empirical
+  (`M ≤ 2.50`) ranges; Aero and Verify flag runs above `DEV_EMPIRICAL_MACH_MAX`.
 
 ## Legacy model blind test (October 2026)
 
@@ -274,10 +275,16 @@ In Astraea 2.1 (Track 4, PR #105), all four ARCAS axial-force drag gates pass
 (`< 15 %` per band) and overall 19-point CP MAE improved from 5.31 pp to
 **3.61 pp** (`docs/internal/2.1-track4-transonic-supersonic-audit.md`):
 
-- **ARCAS-short transonic CA (M 0.90–1.20):** **13.85 %** (was 15.72 %, PASS `< 15 %`)
-- **ARCAS-long transonic CA (M 0.90–1.20):** **12.97 %** (was 13.83 %, PASS `< 15 %`)
+- **ARCAS-short transonic CA (M 0.90–1.20):** **13.85 %** (was 15.72 %, PASS `< 15 %`; subsonic 11.22 %)
+- **ARCAS-long transonic CA (M 0.90–1.20):** **12.97 %** (was 13.83 %, PASS `< 15 %`; subsonic 4.91 %)
 - **Combined CA MAE:** **11.51 %** (was 12.42 %)
 - **Overall CP MAE (19 points, M 0.60–3.96):** **3.61 pp** (was 5.31 pp; note short-body transonic CP slightly worsened and the independent NASA holdout moved from 16.3 % to 17.2 % MAE — both disclosed in the Track 4 audit).
+
+**Remaining CP and wind-tunnel limitations:** Through the transonic rise the
+model still understates the aft CP excursion (measured ARCAS-short CP reaches
+83.5–85.5 % of body length at M 1.10–1.20 before moving forward to 60.0 % at
+M 3.96). These wind-tunnel updates do not by themselves establish better
+calibrated flight apogees.
 
 **Coverage limits:** CA readings end at **M ≈ 1.20**, so drag across 1.20–1.50
 and supersonic axial force (M ≥ 1.5) remain unvalidated against base-free wind

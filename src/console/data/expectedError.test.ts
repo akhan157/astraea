@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { expectedErrorLine } from './expectedError';
 import { cohortError, cohortErrorOption } from './cohortError.generated';
@@ -49,14 +51,38 @@ describe('recorded flight error line', () => {
     expect(expectedErrorLine(r)).toBe('No error band for legacy drag.');
   });
   it('withholds for unknown drag provenance', () => { const r = flight(); r.manifest.axialDrag = 'unknown'; expect(expectedErrorLine(r)).toBe('No error band for this flight.'); });
-  it('uses the benchmarked standard-day band when site temperature is omitted', () => {
-    const r = flight(0.5);
-    delete r.physicsOptions!.launchSiteTemperatureC;
+  it('uses the benchmarked standard-day band when site temperature is omitted and enforces ceilings/exclusions', () => {
+    const std = (mach = 0.5) => {
+      const r = flight(mach);
+      delete r.physicsOptions!.launchSiteTemperatureC;
+      return r;
+    };
     const value = cohortError.standardDay.subsonic[cohortErrorOption];
     const displayed = cohortErrorOption === 'maximum' ? Math.ceil(value * 10) / 10 : value;
-    expect(expectedErrorLine(r)).toBe(
+    expect(expectedErrorLine(std(0.5))).toBe(
       `Average apogee error ±${displayed.toFixed(1)} % (dev. data, standard-day, ${cohortError.standardDay.subsonic.airframes} rockets in this speed range; not a limit)`,
     );
+    // Standard-day Mach and apogee ceilings still hold.
+    const atCap = std(DEV_EMPIRICAL_MACH_MAX);
+    atCap.summary.apogee.value = cohortError.standardDay.maxApogee;
+    expect(expectedErrorLine(atCap)).toMatch(/^Average apogee error .*standard-day/);
+    atCap.summary.apogee.value = cohortError.standardDay.maxApogee + 1e-6;
+    expect(expectedErrorLine(atCap)).toBe('No error band: outside the tested range.');
+    expect(expectedErrorLine(std(DEV_EMPIRICAL_MACH_MAX + 1e-6))).toBe('No error band: outside the tested range.');
+    // Standard-day exclusions still withhold.
+    const staged = std(); staged.manifest.staging = '2 serial stages';
+    expect(expectedErrorLine(staged)).toMatch(/staged flights/);
+    const airbrakes = std(); airbrakes.manifest.airbrakes = 'air brakes active';
+    expect(expectedErrorLine(airbrakes)).toMatch(/active air brakes/);
+    const cluster = std(); cluster.manifest.motorCluster = '3× Estes C6';
+    expect(expectedErrorLine(cluster)).toMatch(/motor clusters/);
+    const cal = std(); cal.dragCalibration = {} as NonNullable<FlightRun['dragCalibration']>;
+    expect(expectedErrorLine(cal)).toBe('No error band: drag calibration applied.');
+    // Malformed non-finite temperature is refused rather than treated as omitted.
+    const nanTemp = flight(0.5); nanTemp.physicsOptions!.launchSiteTemperatureC = Number.NaN;
+    expect(expectedErrorLine(nanTemp)).toBe('No error band: invalid site temperature.');
+    const infTemp = flight(0.5); infTemp.physicsOptions!.launchSiteTemperatureC = Number.POSITIVE_INFINITY;
+    expect(expectedErrorLine(infTemp)).toBe('No error band: invalid site temperature.');
   });
   it('withholds for an applied calibration even with explicit built-up drag', () => { const r = flight(); r.dragCalibration = {} as NonNullable<FlightRun['dragCalibration']>; expect(expectedErrorLine(r)).toBe('No error band: drag calibration applied.'); });
   it('retains the band without a nozzle exit', () => expect(expectedErrorLine(flight())).toBe(line('subsonic')));
@@ -91,5 +117,13 @@ describe('calibrated apogee interval (collegiate 1.0 Track 2 / Wave 1 unified 2.
     // Declared method meets the 1.0 coverage target airframe-weighted (development data) for both bands.
     expect(predictionInterval.looCoverageAirframeWeighted).toBeGreaterThanOrEqual(0.8);
     expect(predictionInterval.standardDay.looCoverageAirframeWeighted).toBeGreaterThanOrEqual(0.8);
+    // Generated artifacts are pinned to the same shipped WASM binary.
+    expect(cohortError.engineSha256).toBe(predictionInterval.engineSha256);
+    let wasmBytes: Uint8Array | null = null;
+    try { wasmBytes = readFileSync('src/engine/astraea_engine.wasm'); } catch { wasmBytes = null; }
+    if (wasmBytes !== null) {
+      const wasmSha = createHash('sha256').update(wasmBytes).digest('hex');
+      expect(cohortError.engineSha256).toBe(wasmSha);
+    }
   });
 });

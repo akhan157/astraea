@@ -1,8 +1,8 @@
 {
-  "schema": "astraea-2.1-unified-replay-v1",
-  "replayedAt": "2026-12-16T21:59:28.106Z",
+  "schema": "astraea-2.1-unified-replay-v2",
+  "replayedAt": "2026-12-16T22:11:38.983Z",
   "engineSha256": "6471daa4c93170368a867755bbe5fd8ae86ee7f5d16b4e3bb3499bfc6b43a1ee",
-  "note": "Non-blind replay of archived B1-B27 pre-sealed design inputs through the single shipped Astraea 2.1 WASM binary. Original frozen B1-B27 records in docs/internal/collegiate-1.0/ remain untouched.",
+  "note": "Non-blind replay of archived B1-B27 pre-sealed design inputs through the single shipped Astraea 2.1 WASM binary. Original frozen B1-B27 records in docs/internal/collegiate-1.0/ remain untouched. frozenScorerMeasuredM retains verbatim frozen-scorer values separately from auditedMeasuredM.",
   "flights": [
     {
       "cohort": "B1",
@@ -14,8 +14,14 @@
       "maxMach": 0.7227972061284235,
       "drag": "",
       "failure": null,
-      "auditedMeasuredM": null,
-      "replayErrorPct": null,
+      "frozenScorerMeasuredM": null,
+      "auditedMeasuredM": [
+        2226
+      ],
+      "auditedMeasuredSource": "RESULTS-B1-und-arc-blind.md (Primary altimeter)",
+      "replayErrorPct": [
+        -7.835274527355374
+      ],
       "decision": null
     },
     {
@@ -28,8 +34,14 @@
       "maxMach": 0.6351914783084266,
       "drag": "",
       "failure": null,
-      "auditedMeasuredM": null,
-      "replayErrorPct": null,
+      "frozenScorerMeasuredM": null,
+      "auditedMeasuredM": [
+        1805
+      ],
+      "auditedMeasuredSource": "RESULTS-B1-und-arc-blind.md (Primary altimeter)",
+      "replayErrorPct": [
+        0.8846300048200195
+      ],
       "decision": null
     },
     {
@@ -42,8 +54,14 @@
       "maxMach": 0.6344257958356315,
       "drag": "",
       "failure": null,
-      "auditedMeasuredM": null,
-      "replayErrorPct": null,
+      "frozenScorerMeasuredM": null,
+      "auditedMeasuredM": [
+        1575
+      ],
+      "auditedMeasuredSource": "RESULTS-B1-und-arc-blind.md (Primary altimeter)",
+      "replayErrorPct": [
+        15.353208235035787
+      ],
       "decision": null
     },
     {
@@ -56,8 +74,14 @@
       "maxMach": 0.9295614938594581,
       "drag": "",
       "failure": null,
-      "auditedMeasuredM": null,
-      "replayErrorPct": null,
+      "frozenScorerMeasuredM": null,
+      "auditedMeasuredM": [
+        2852
+      ],
+      "auditedMeasuredSource": "RESULTS-B2-B6-blind.md (Blue Raven)",
+      "replayErrorPct": [
+        17.850795039739786
+      ],
       "decision": null
     },
     {
@@ -70,8 +94,14 @@
       "maxMach": 0.6255802774840254,
       "drag": "",
       "failure": null,
-      "auditedMeasuredM": null,
-      "replayErrorPct": null,
+      "frozenScorerMeasuredM": null,
+      "auditedMeasuredM": [
+        1338
+      ],
+      "auditedMeasuredSource": "RESULTS-B2-B6-blind.md (Primary)",
+      "replayErrorPct": [
+        28.62341045462855
+      ],
       "decision": null
     },
     {
@@ -84,8 +114,14 @@
       "maxMach": 0.6247243879084394,
       "drag": "",
       "failure": null,
-      "auditedMeasuredM": null,
-      "replayErrorPct": null,
+      "frozenScorerMeasuredM": null,
+      "auditedMeasuredM": [
+        1235
+      ],
+      "auditedMeasuredSource": "RESULTS-B2-B6-blind.md (Huntsville raw)",
+      "replayErrorPct": [
+        38.98507190871201
+      ],
       "decision": null
     },
     {
@@ -98,8 +134,14 @@
       "maxMach": 0.2816582017891678,
       "drag": "",
       "failure": null,
-      "auditedMeasuredM": null,
-      "replayErrorPct": null,
+      "frozenScorerMeasuredM": null,
+      "auditedMeasuredM": [
+        228
+      ],
+      "auditedMeasuredSource": "RESULTS-B2-B6-blind.md (Stratologger)",
+      "replayErrorPct": [
+        94.89886701853519
+      ],
       "decision": null
     },
     {
@@ -112,7 +154,11 @@
       "maxMach": null,
       "drag": "",
       "failure": "prepareVehicle: motor diameter 0.098 m exceeds mount 'ork-bodytube-30u5nm4' bore 0.09759999999999999 m",
-      "auditedMeasuredM": null,
+      "frozenScorerMeasuredM": null,
+      "auditedMeasuredM": [
+        1230
+      ],
+      "auditedMeasuredSource": "RESULTS-B2-B6-blind.md (Primary; off-nominal, secondary 3582 m)",
       "replayErrorPct": null,
       "decision": null
     },
@@ -126,7 +172,9 @@
       "maxMach": null,
       "drag": "",
       "failure": "prepareVehicle: motor diameter 0.152400305 m exceeds mount 'ork-bodytube-vmth7mh' bore 0.15239999999999998 m",
+      "frozenScorerMeasuredM": null,
       "auditedMeasuredM": null,
+      "auditedMeasuredSource": "RESULTS-B2-B6-blind.md (unscorable)",
       "replayErrorPct": null,
       "decision": null
     },
@@ -140,7 +188,11 @@
       "maxMach": null,
       "drag": "",
       "failure": "prepareVehicle: motor diameter 0.152400305 m exceeds mount 'ork-bodytube-v5hzf0c' bore 0.15239999999999998 m",
-      "auditedMeasuredM": null,
+      "frozenScorerMeasuredM": null,
+      "auditedMeasuredM": [
+        5863
+      ],
+      "auditedMeasuredSource": "RESULTS-B2-B6-blind.md (EasyMini)",
       "replayErrorPct": null,
       "decision": null
     },
@@ -154,8 +206,14 @@
       "maxMach": 0.2752981490509389,
       "drag": "calibrated",
       "failure": null,
-      "auditedMeasuredM": null,
-      "replayErrorPct": null,
+      "frozenScorerMeasuredM": null,
+      "auditedMeasuredM": [
+        429
+      ],
+      "auditedMeasuredSource": "RESULTS-B7-B14-blind.md (audited Quasar FAlt; raw Alt 438.6 m)",
+      "replayErrorPct": [
+        4.2169668582848985
+      ],
       "decision": null
     },
     {
@@ -168,9 +226,11 @@
       "maxMach": 0.5073808135445117,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 1295.4932688,
       "auditedMeasuredM": [
         1295.4932688
       ],
+      "auditedMeasuredSource": "docs/internal/collegiate-1.0/B7-B14-SCORES.json (agreed with audit)",
       "replayErrorPct": [
         3.3459392942131627
       ],
@@ -186,9 +246,11 @@
       "maxMach": 0.5003282239168088,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 1246.9880064000001,
       "auditedMeasuredM": [
         1246.9880064000001
       ],
+      "auditedMeasuredSource": "docs/internal/collegiate-1.0/B7-B14-SCORES.json (agreed with audit)",
       "replayErrorPct": [
         5.341224228272767
       ],
@@ -204,9 +266,11 @@
       "maxMach": 0.549915057221559,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 1399.41,
       "auditedMeasuredM": [
         1399.41
       ],
+      "auditedMeasuredSource": "docs/internal/collegiate-1.0/B7-B14-SCORES.json (agreed with audit)",
       "replayErrorPct": [
         0.6569818060766952
       ],
@@ -222,9 +286,11 @@
       "maxMach": 0.5669941317329502,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 1425.61,
       "auditedMeasuredM": [
         1425.61
       ],
+      "auditedMeasuredSource": "docs/internal/collegiate-1.0/B7-B14-SCORES.json (agreed with audit)",
       "replayErrorPct": [
         4.4999408044992695
       ],
@@ -240,9 +306,11 @@
       "maxMach": 0.5632555914904979,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 1194.41,
       "auditedMeasuredM": [
         1194.41
       ],
+      "auditedMeasuredSource": "docs/internal/collegiate-1.0/B7-B14-SCORES.json (agreed with audit)",
       "replayErrorPct": [
         23.76300115921488
       ],
@@ -258,9 +326,11 @@
       "maxMach": 0.783373546941778,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 2198.57,
       "auditedMeasuredM": [
         2198.57
       ],
+      "auditedMeasuredSource": "docs/internal/collegiate-1.0/B7-B14-SCORES.json (agreed with audit)",
       "replayErrorPct": [
         2.032337373116322
       ],
@@ -276,9 +346,11 @@
       "maxMach": 0.847226393491326,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 2520.39,
       "auditedMeasuredM": [
         2520.39
       ],
+      "auditedMeasuredSource": "docs/internal/collegiate-1.0/B7-B14-SCORES.json (agreed with audit)",
       "replayErrorPct": [
         27.64240697917444
       ],
@@ -294,9 +366,11 @@
       "maxMach": 0.8636974560535201,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 2617.1874504,
       "auditedMeasuredM": [
         2617.1874504
       ],
+      "auditedMeasuredSource": "docs/internal/collegiate-1.0/B7-B14-SCORES.json (agreed with audit)",
       "replayErrorPct": [
         16.52307755447795
       ],
@@ -312,9 +386,11 @@
       "maxMach": 0.9666997371780266,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 3698.315184,
       "auditedMeasuredM": [
         3698.315184
       ],
+      "auditedMeasuredSource": "docs/internal/collegiate-1.0/B7-B14-SCORES.json (agreed with audit)",
       "replayErrorPct": [
         -2.6113267877735713
       ],
@@ -330,9 +406,11 @@
       "maxMach": 0.5942722556359595,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 1321.0032,
       "auditedMeasuredM": [
         1321.0032
       ],
+      "auditedMeasuredSource": "docs/internal/collegiate-1.0/B7-B14-SCORES.json (agreed with audit)",
       "replayErrorPct": [
         12.438558270885114
       ],
@@ -348,11 +426,13 @@
       "maxMach": 1.2498578048229156,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 83.01228,
       "auditedMeasuredM": [
-        83.01228
+        4329.4
       ],
+      "auditedMeasuredSource": "RESULTS-B7-B14-blind.md (audited .pf2 header 14204 ft AGL; frozen scorer col-0 bug read 83.0 m)",
       "replayErrorPct": [
-        5474.657697930883
+        6.888955911857053
       ],
       "decision": null
     },
@@ -366,11 +446,13 @@
       "maxMach": 1.5366775793703094,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 10097,
       "auditedMeasuredM": [
-        10097
+        9932
       ],
+      "auditedMeasuredSource": "RESULTS-B7-B14-blind.md (audited AGL = 10097 m ASL - 165 m ground; frozen scorer read 10097 m ASL)",
       "replayErrorPct": [
-        -10.323316446766507
+        -8.833520556081497
       ],
       "decision": null
     },
@@ -384,10 +466,12 @@
       "maxMach": 1.1281052881371085,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 4838.3952,
       "auditedMeasuredM": [
         4820.4,
         4820.4
       ],
+      "auditedMeasuredSource": "src/evidence/records/collegiate-b15-b27.v1.json",
       "replayErrorPct": [
         1.674815370262328,
         1.674815370262328
@@ -404,10 +488,12 @@
       "maxMach": 1.0631806866749365,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 2845.308,
       "auditedMeasuredM": [
         2845.3,
         2845.3
       ],
+      "auditedMeasuredSource": "src/evidence/records/collegiate-b15-b27.v1.json",
       "replayErrorPct": [
         4.478172329334806,
         4.478172329334806
@@ -424,10 +510,12 @@
       "maxMach": 1.094471731382094,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": null,
       "auditedMeasuredM": [
         2865.4,
         3016
       ],
+      "auditedMeasuredSource": "src/evidence/records/collegiate-b15-b27.v1.json",
       "replayErrorPct": [
         -5.97812950828811,
         -10.67298816082518
@@ -444,10 +532,12 @@
       "maxMach": 0.968108895061751,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": null,
       "auditedMeasuredM": [
         3889.7,
         3889.7
       ],
+      "auditedMeasuredSource": "src/evidence/records/collegiate-b15-b27.v1.json",
       "replayErrorPct": [
         -4.749911398728768,
         -4.749911398728768
@@ -464,10 +554,12 @@
       "maxMach": 0.2889779053341726,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 546.8112,
       "auditedMeasuredM": [
         546.8,
         546.8
       ],
+      "auditedMeasuredSource": "src/evidence/records/collegiate-b15-b27.v1.json",
       "replayErrorPct": [
         -0.19545333618898875,
         -0.19545333618898875
@@ -484,10 +576,12 @@
       "maxMach": 0.2886169604486617,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": null,
       "auditedMeasuredM": [
         446.8,
         448.5
       ],
+      "auditedMeasuredSource": "src/evidence/records/collegiate-b15-b27.v1.json",
       "replayErrorPct": [
         2.2210854284948622,
         1.8336253499476207
@@ -504,10 +598,12 @@
       "maxMach": 0.49737482303226493,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 734.2632,
       "auditedMeasuredM": [
         646.2,
         646.2
       ],
+      "auditedMeasuredSource": "src/evidence/records/collegiate-b15-b27.v1.json",
       "replayErrorPct": [
         87.8775583446111,
         87.8775583446111
@@ -524,10 +620,12 @@
       "maxMach": 0.46912715981619163,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 861.9744000000001,
       "auditedMeasuredM": [
         855.6,
         860.1
       ],
+      "auditedMeasuredSource": "src/evidence/records/collegiate-b15-b27.v1.json",
       "replayErrorPct": [
         9.38078975005201,
         8.80851495191779
@@ -544,10 +642,12 @@
       "maxMach": 1.7867995194354955,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 5387.78,
       "auditedMeasuredM": [
         7524.1,
         7524.1
       ],
+      "auditedMeasuredSource": "src/evidence/records/collegiate-b15-b27.v1.json",
       "replayErrorPct": [
         7.4236845041826705,
         7.4236845041826705
@@ -564,10 +664,12 @@
       "maxMach": 0.9303639022217286,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 35.03675999999999,
       "auditedMeasuredM": [
         3018.7,
         3018.7
       ],
+      "auditedMeasuredSource": "src/evidence/records/collegiate-b15-b27.v1.json",
       "replayErrorPct": [
         4.809890813487772,
         4.809890813487772
@@ -584,10 +686,12 @@
       "maxMach": 0.8530641190279868,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 896.18,
       "auditedMeasuredM": [
         1388.4,
         1388.4
       ],
+      "auditedMeasuredSource": "src/evidence/records/collegiate-b15-b27.v1.json",
       "replayErrorPct": [
         136.2388708398222,
         136.2388708398222
@@ -604,10 +708,12 @@
       "maxMach": 0.8554162057563265,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 1632.14,
       "auditedMeasuredM": [
         2766.4,
         2766.4
       ],
+      "auditedMeasuredSource": "src/evidence/records/collegiate-b15-b27.v1.json",
       "replayErrorPct": [
         19.347277502594284,
         19.347277502594284
@@ -624,10 +730,12 @@
       "maxMach": 0.1364681279537867,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 97.76,
       "auditedMeasuredM": [
         114.55,
         114.55
       ],
+      "auditedMeasuredSource": "src/evidence/records/collegiate-b15-b27.v1.json",
       "replayErrorPct": [
         -17.06001708982844,
         -17.06001708982844
@@ -644,10 +752,12 @@
       "maxMach": 1.5863388479765457,
       "drag": "calibrated",
       "failure": null,
+      "frozenScorerMeasuredM": 7094.6772,
       "auditedMeasuredM": [
         7094.7,
         7094.7
       ],
+      "auditedMeasuredSource": "src/evidence/records/collegiate-b15-b27.v1.json",
       "replayErrorPct": [
         -6.498740085948384,
         -6.498740085948384

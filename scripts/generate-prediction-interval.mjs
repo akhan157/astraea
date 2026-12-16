@@ -19,10 +19,30 @@ const argv = process.argv.slice(2).filter((a) => a !== '--');
 const stdIdx = argv.indexOf('--std-day');
 const mainArgs = stdIdx >= 0 ? argv.slice(0, stdIdx) : argv;
 const stdArgs = stdIdx >= 0 ? argv.slice(stdIdx + 1) : [];
+if (mainArgs.length !== 4 || stdArgs.length !== 3) {
+  throw new Error('Usage: node scripts/generate-prediction-interval.mjs <r40.json> <programme.json> <untouched.json> <PREDICTIONS-FROZEN.json> --std-day <std-r40.json> <std-programme.json> <std-untouched.json>');
+}
 const [cohortPath, progPath, untouchedPath, frozenPath] = mainArgs;
 
 const read = async (p) => JSON.parse(await readFile(p, 'utf8'));
+const SHA_RE = /^[0-9a-f]{64}$/;
 const LO = 5, HI = 95;
+
+function assertUnifiedProvenance(docs, labels) {
+  const shas = docs.map((d, i) => {
+    if (typeof d.engineSha256 !== 'string' || !SHA_RE.test(d.engineSha256)) {
+      throw new Error(`${labels[i]} is missing a valid 64-hex engineSha256`);
+    }
+    return d.engineSha256;
+  });
+  const first = shas[0];
+  for (let i = 1; i < shas.length; i++) {
+    if (shas[i] !== first) {
+      throw new Error(`Mixed engineSha256 across inputs: ${labels[0]}=${first.slice(0, 12)} vs ${labels[i]}=${shas[i].slice(0, 12)}`);
+    }
+  }
+  return first;
+}
 
 function weighted(list) {
   const n = new Map();
@@ -47,9 +67,9 @@ function computeInterval(cohortDoc, progDoc, untDoc, frozenFlights) {
     return { ...r, maxMach: near.maxMach };
   });
   const flights = [
-    ...cohort.map((r) => ({ airframe: `r40:${r.airframe}`, err: r.errorPct, mach: r.maxMach })),
-    ...prog.map((r) => ({ airframe: `dofpro:${r.airframe}`, err: r.errorPct, mach: r.maxMach })),
-    ...unt.map((r) => ({ airframe: `dofpro:${r.airframe}`, err: r.errorPct, mach: r.maxMach })),
+    ...cohort.map((r) => ({ id: `r40:${r.id}`, airframe: `r40:${r.airframe}`, err: r.errorPct, mach: r.maxMach })),
+    ...prog.map((r) => ({ id: `dofpro:${r.id}`, airframe: `dofpro:${r.airframe}`, err: r.errorPct, mach: r.maxMach })),
+    ...unt.map((r) => ({ id: `blind:${r.id}`, airframe: `dofpro:${r.airframe}`, err: r.errorPct, mach: r.maxMach })),
   ];
   const full = weighted(flights);
   const q = { lo: quantile(full, LO), hi: quantile(full, HI), median: quantile(full, 50) };
@@ -66,36 +86,42 @@ function computeInterval(cohortDoc, progDoc, untDoc, frozenFlights) {
   }
   const afCov = [...airframesInside.values()].reduce((s, [i, n]) => s + i / n, 0) / airframesInside.size;
   return {
-    method: 'split-conformal, leave-one-airframe-out, airframe-weighted signed residuals, 5-95 %',
-    flights: flights.length,
-    airframes: airframesInside.size,
-    q05Pct: q.lo,
-    q50Pct: q.median,
-    q95Pct: q.hi,
-    looCoverageFlights: inside / flights.length,
-    looCoverageAirframeWeighted: afCov,
-    meanLooWidthPct: widths.reduce((a, w) => a + w, 0) / widths.length,
-    byRegime: Object.fromEntries(Object.entries(byRegime).map(([k, [i, n]]) => [k, { inside: i, flights: n }])),
+    flightIds: flights.map((f) => f.id).sort(),
+    interval: {
+      method: 'split-conformal, leave-one-airframe-out, airframe-weighted signed residuals, 5-95 %',
+      flights: flights.length,
+      airframes: airframesInside.size,
+      q05Pct: q.lo,
+      q50Pct: q.median,
+      q95Pct: q.hi,
+      looCoverageFlights: inside / flights.length,
+      looCoverageAirframeWeighted: afCov,
+      meanLooWidthPct: widths.reduce((a, w) => a + w, 0) / widths.length,
+      byRegime: Object.fromEntries(Object.entries(byRegime).map(([k, [i, n]]) => [k, { inside: i, flights: n }])),
+    },
   };
 }
 
 const cohortDoc = await read(cohortPath);
 const progDoc = await read(progPath);
 const untDoc = await read(untouchedPath);
-const frozenFlights = frozenPath ? (await read(frozenPath)).flights : [];
-const engineSha256 = cohortDoc.engineSha256 ?? progDoc.engineSha256 ?? untDoc.engineSha256 ?? null;
+const frozenDoc = await read(frozenPath);
+const [stdCohortDoc, stdProgDoc, stdUntDoc] = await Promise.all(stdArgs.map(read));
 
-const main = computeInterval(cohortDoc, progDoc, untDoc, frozenFlights);
-let standardDay;
-if (stdArgs.length === 3) {
-  const [sc, sp, su] = await Promise.all(stdArgs.map(read));
-  standardDay = computeInterval(sc, sp, su, frozenFlights);
+const engineSha256 = assertUnifiedProvenance(
+  [cohortDoc, progDoc, untDoc, stdCohortDoc, stdProgDoc, stdUntDoc],
+  ['cohort', 'programme', 'untouched', 'std-cohort', 'std-programme', 'std-untouched'],
+);
+const main = computeInterval(cohortDoc, progDoc, untDoc, frozenDoc.flights);
+const std = computeInterval(stdCohortDoc, stdProgDoc, stdUntDoc, frozenDoc.flights);
+if (JSON.stringify(main.flightIds) !== JSON.stringify(std.flightIds)) {
+  throw new Error(`Flight identity mismatch between documented (${main.interval.flights}) and standard-day (${std.interval.flights}) inputs`);
 }
 
 const result = {
-  ...(engineSha256 ? { engineSha256 } : {}),
-  ...main,
-  ...(standardDay ? { standardDay } : {}),
+  engineSha256,
+  ...main.interval,
+  standardDay: std.interval,
 };
 
 const ts = `// Generated by scripts/generate-prediction-interval.mjs (collegiate 1.0 Track 2 / Wave 1 unified 2.1 binary); do not edit values.
