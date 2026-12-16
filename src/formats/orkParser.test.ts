@@ -711,5 +711,25 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
       expect(vehicle.components.some((c) => c.name === '2')).toBe(true);
       expect(vehicle.components.some((c) => c.name === '0')).toBe(true);
     });
+
+    it('preserves parachute deployRole when <overridecg> is set on forward-listed main and aft-listed drogue', async () => {
+      const { resolveRecoveryChutes } = await import('../sim/parachuteRoles');
+      const xml = sampleOrkXml.replace(
+        /<parachute>[\s\S]*?<\/parachute>/,
+        `<parachute><name>Main 45in</name><overridecg>0.0</overridecg><diameter>1.143</diameter><cd>0.75</cd><overridemass>0.12</overridemass><deployevent>altitude</deployevent><deployaltitude>200.0</deployaltitude></parachute>`
+        + `<parachute><name>Drogue 12in</name><overridecg>0.0</overridecg><diameter>0.3048</diameter><cd>0.75</cd><overridemass>0.03</overridemass><deployevent>apogee</deployevent></parachute>`,
+      );
+      const { vehicle } = await parseOrkFileWithReport(new TextEncoder().encode(xml));
+      const resolved = resolveRecoveryChutes(vehicle.components);
+      expect(resolved.ok).toBe(true);
+      if (resolved.ok) {
+        expect(resolved.drogue?.name).toBe('Drogue 12in');
+        expect(resolved.drogue?.deployRole).toBe('drogue');
+        expect(resolved.drogue?.cgOverride).toBe(0);
+        expect(resolved.main?.name).toBe('Main 45in');
+        expect(resolved.main?.deployRole).toBe('main');
+        expect(resolved.main?.cgOverride).toBe(0);
+      }
+    });
   });
 });
