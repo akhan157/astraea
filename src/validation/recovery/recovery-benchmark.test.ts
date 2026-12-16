@@ -196,6 +196,20 @@ describe('Wave 2 recovery descent, phase separation, and wind drift benchmark', 
     expect(td.x).toBeGreaterThan(80);
     expect(Math.abs(td.y)).toBeLessThan(Math.abs(td.x) * 0.15);
 
+    // Adding an upper-air crosswind layer (wind FROM 180° = south → blows NORTH, +Y) must shift
+    // landing significantly northward relative to the uniform west-wind profile.
+    const shearedWindTable: [number, number, number][] = [
+      [0, 4.0, 270],
+      [80, 6.0, 180],
+      [600, 8.0, 180],
+    ];
+    const sheared = await simulateFlight({ ...PRESET_ESTES_ALPHA, launchSite: { altitudeM: 0 } }, motor, {
+      ...opts,
+      windTable: shearedWindTable,
+    });
+    const tdSheared = sheared.telemetry[sheared.telemetry.length - 1].position;
+    expect(tdSheared.y - td.y).toBeGreaterThan(80);
+
     const sigmas = {
       windAzimuthDegSigma: 10,
       railAngleDegSigma: 1,
@@ -213,6 +227,9 @@ describe('Wave 2 recovery descent, phase separation, and wind drift benchmark', 
     expect(ens.statistics).not.toBeNull();
     expect(ens.counts.computationalFailure).toBe(0);
     const stats = ens.statistics!;
+    expect(Number.isFinite(stats.containmentRadii.r50)).toBe(true);
+    expect(Number.isFinite(stats.containmentRadii.r90)).toBe(true);
+    expect(Number.isFinite(stats.containmentRadii.r99)).toBe(true);
     expect(stats.containmentRadii.r50).toBeGreaterThan(0);
     expect(stats.containmentRadii.r90).toBeGreaterThanOrEqual(stats.containmentRadii.r50);
     expect(stats.containmentRadii.r99).toBeGreaterThanOrEqual(stats.containmentRadii.r90);

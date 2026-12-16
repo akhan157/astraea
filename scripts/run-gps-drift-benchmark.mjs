@@ -1,6 +1,6 @@
 // Wave 2: Real GPS landing drift & Monte Carlo containment benchmark against
 // measured NOAA/IEM RAOB upper-air wind soundings on the shipped 2.1 WASM binary.
-// Usage: node scripts/run-gps-drift-benchmark.mjs [--out results.json] [--n-runs 100]
+// Usage: node scripts/run-gps-drift-benchmark.mjs [--data-root /path] [--soundings-dir /path] [--out results.json] [--n-runs 100]
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -28,6 +28,13 @@ function enu(lat0, lon0, lat, lon) {
   };
 }
 
+function median(values) {
+  const finite = values.filter(Number.isFinite).sort((a, b) => a - b);
+  if (finite.length === 0) return null;
+  const mid = Math.floor(finite.length / 2);
+  return finite.length % 2 === 1 ? finite[mid] : 0.5 * (finite[mid - 1] + finite[mid]);
+}
+
 /** Parse one IEM RAOB JSON file into sorted [{altM, u, v, tempC}] where u=East, v=North air velocity (towards). */
 async function loadRaob(filename) {
   const raw = JSON.parse(await readFile(join(scratchDir, filename), 'utf8'));
@@ -37,7 +44,6 @@ async function loadRaob(filename) {
     if (!Number.isFinite(row.hght) || !Number.isFinite(row.drct) || !Number.isFinite(row.sknt)) continue;
     const spd = row.sknt * KNOT_TO_MPS;
     const fromRad = row.drct * DEG;
-    // Wind FROM azimuth `fromRad` moves TOWARDS (-sin(from), -cos(from)) in ENU (x=E, y=N)
     const u = -spd * Math.sin(fromRad);
     const v = -spd * Math.cos(fromRad);
     if (levels.length > 0 && row.hght <= levels[levels.length - 1].altM) continue;
@@ -96,7 +102,11 @@ async function buildWindTable(fileA, fileB, fracB, siteAltM, maxAltM = 14000) {
   return { windTable: table, surfaceTempC, surfaceSpeed: table[0][1], surfaceFromDeg: table[0][2] };
 }
 
-/** Parse Featherweight GPS CSV (standard or extended) into pad + touchdown ENU. */
+/**
+ * Parse Featherweight GPS CSV chronologically (sorting by UNIXTIME / TIME so
+ * out-of-order rows never corrupt pad or touchdown detection) and fail closed
+ * if the track ends airborne without reaching ground.
+ */
 function parseFwGps(text, windowSlice = null) {
   const lines = text.split(/\r\n|\n|\r/).filter(Boolean);
   const hdr = lines[0].split(',').map((s) => s.trim().toUpperCase());
@@ -104,6 +114,7 @@ function parseFwGps(text, windowSlice = null) {
   const lonI = hdr.indexOf('LON');
   const altI = hdr.indexOf('ALT');
   const fixI = hdr.indexOf('FIX');
+  const unixI = hdr.indexOf('UNIXTIME');
   const timeI = hdr.includes('TIME') ? hdr.indexOf('TIME') : hdr.indexOf('UTCTIME');
   const pts = [];
   for (let i = 1; i < lines.length; i++) {
@@ -111,25 +122,49 @@ function parseFwGps(text, windowSlice = null) {
     const fix = fixI >= 0 ? Number(f[fixI]) : 3;
     const lat = Number(f[latI]), lon = Number(f[lonI]), alt = Number(f[altI]) * 0.3048;
     const ts = f[timeI] ?? '';
+    const unix = unixI >= 0 ? Number(f[unixI]) : NaN;
     if (fix < 3 || !Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(alt)) continue;
     if (Math.abs(lat) < 1 || Math.abs(lon) < 1) continue;
     if (windowSlice && (ts < windowSlice[0] || ts > windowSlice[1])) continue;
-    pts.push({ lat, lon, alt, ts });
+    pts.push({ lat, lon, alt, ts, unix, row: i });
   }
+  // Sort chronologically by UNIXTIME when available, else TIME string.
+  pts.sort((a, b) => {
+    if (Number.isFinite(a.unix) && Number.isFinite(b.unix)) return a.unix - b.unix;
+    return a.ts.localeCompare(b.ts);
+  });
   const baseAlt = pts[0].alt;
   let maxI = 0;
   for (let i = 1; i < pts.length; i++) if (pts[i].alt > pts[maxI].alt) maxI = i;
   const padPts = pts.slice(0, maxI).filter((p) => p.alt < baseAlt + 15);
   const pad = padPts.length > 0 ? padPts[padPts.length - 1] : pts[0];
-  let landI = pts.length - 1;
+  let landI = null;
   for (let i = maxI + 5; i < pts.length - 5; i++) {
     if (pts[i].alt < pad.alt + 25 && Math.abs(pts[i + 5].alt - pts[i].alt) < 3) {
       landI = i;
       break;
     }
   }
+  const finalAltAglM = pts[pts.length - 1].alt - pad.alt;
+  if (landI === null && finalAltAglM <= 25) {
+    landI = pts.length - 1;
+  }
+  const reachedGround = landI !== null;
+  if (!reachedGround) {
+    return {
+      reachedGround: false,
+      finalAltAglM,
+      padLat: pad.lat,
+      padLon: pad.lon,
+      padAltM: pad.alt,
+      apogeeAglM: pts[maxI].alt - pad.alt,
+      touchdown: null,
+    };
+  }
   const td = enu(pad.lat, pad.lon, pts[landI].lat, pts[landI].lon);
   return {
+    reachedGround: true,
+    finalAltAglM: pts[landI].alt - pad.alt,
     padLat: pad.lat,
     padLon: pad.lon,
     padAltM: pad.alt,
@@ -138,7 +173,7 @@ function parseFwGps(text, windowSlice = null) {
   };
 }
 
-/** Parse AltOS TeleMega CSV with GPS lat/lon into pad + touchdown ENU. */
+/** Parse AltOS TeleMega CSV with GPS lat/lon into pad + touchdown ENU (chronologically sorted by time). */
 function parseTeleMegaGps(text) {
   const lines = text.split(/\r\n|\n|\r/).filter(Boolean);
   const hdr = lines[0].replace(/^#/, '').split(',').map((s) => s.trim().toLowerCase());
@@ -152,21 +187,28 @@ function parseTeleMegaGps(text) {
     const f = lines[i].split(',');
     const lat = Number(f[latI]), lon = Number(f[lonI]);
     const h = Number(f[hI]), alt = Number(f[altI]), t = Number(f[tI]);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) < 1 || Math.abs(lon) < 1) continue;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(t) || Math.abs(lat) < 1 || Math.abs(lon) < 1) continue;
     pts.push({ t, h: Number.isFinite(h) ? h : 0, alt: Number.isFinite(alt) ? alt : 0, lat, lon });
   }
+  pts.sort((a, b) => a.t - b.t);
   const pad = pts[0];
   let maxI = 0;
   for (let i = 1; i < pts.length; i++) if (pts[i].h > pts[maxI].h) maxI = i;
-  let landI = pts.length - 1;
+  let landI = null;
   for (let i = maxI + 10; i < pts.length - 10; i++) {
     if (pts[i].h < 15 && Math.abs(pts[i + 10].h - pts[i].h) < 2) {
       landI = i;
       break;
     }
   }
+  if (landI === null && pts[pts.length - 1].h <= 15) landI = pts.length - 1;
+  if (landI === null) {
+    return { reachedGround: false, finalAltAglM: pts[pts.length - 1].h, padLat: pad.lat, padLon: pad.lon, padAltM: pad.alt, apogeeAglM: pts[maxI].h, touchdown: null };
+  }
   const td = enu(pad.lat, pad.lon, pts[landI].lat, pts[landI].lon);
   return {
+    reachedGround: true,
+    finalAltAglM: pts[landI].h,
     padLat: pad.lat,
     padLon: pad.lon,
     padAltM: pad.alt,
@@ -190,7 +232,7 @@ try {
   const bytes = new Uint8Array(await readFile(join(root, 'src/engine/astraea_engine.wasm')));
   const engineSha256 = createHash('sha256').update(bytes).digest('hex');
 
-  async function loadOrkVehicle(orkPath, motorPath, siteAlt) {
+  async function loadOrkVehicle(orkPath, motorPath, siteAlt, measuredDryMassKg = undefined) {
     const { vehicle: parsed } = await parseOrkFileWithReport(new Uint8Array(await readFile(orkPath)));
     const motor = parseRaspEng(await readFile(motorPath, 'utf8'));
     const comps = parsed.components.map((c) => {
@@ -202,6 +244,9 @@ try {
     const vehicle = {
       ...parsed,
       launchSite: { altitudeM: siteAlt },
+      ...(measuredDryMassKg !== undefined ? {
+        measuredMass: [...(parsed.measuredMass ?? []), { name: 'weighed dry mass', massKg: measuredDryMassKg, source: 'manual' }],
+      } : {}),
       components: comps.map((c, i) => (c.type === 'bodytube' ? {
         ...c,
         isMotorMount: i === lastTube,
@@ -236,6 +281,7 @@ try {
       },
     },
     {
+      // Kept in candidate list to explicitly prove fail-closed exclusion of airborne-ending track (91.7 m AGL).
       id: 'DDVulcanite-J270', airframe: 'ddvulcanite', site: 'Lucerne, CA', raob: 'KVEF (185 km)',
       raobA: 'KVEF-202307081200.json', raobB: null, fracB: 0,
       mainAlt: 200, railLen: 2.44, railElev: 88,
@@ -259,9 +305,14 @@ try {
     {
       id: 'B10-NUSTARS-FT1', airframe: 'B10-NUSTARS', site: 'Three Oaks, MI', raob: 'KDTX (260 km)',
       raobA: 'KDTX_202603081200.json', raobB: 'KDTX_202603090000.json', fracB: 3.65 / 12,
-      mainAlt: 305, railLen: 3.66, railElev: 86,
+      mainAlt: 305, railLen: 3.66, railElev: 85,
       load: async () => {
-        const { vehicle, motor } = await loadOrkVehicle(join(qRoot, 'b7-b14-inputs/B10-NUSTARS-IREC-2026/84_ORK_PR3.ork'), join(qRoot, 'b7-b14-inputs/motors/AeroTech_L1940X.eng'), 190);
+        const { vehicle, motor } = await loadOrkVehicle(
+          join(qRoot, 'b7-b14-inputs/B10-NUSTARS-IREC-2026/FT1.ork'),
+          join(qRoot, 'b7-b14-inputs/motors/AeroTech_L1940X.eng'),
+          244,
+          11.3398,
+        );
         const gps = parseTeleMegaGps(await readFile(join(qRoot, 'b7-b14-sealed/B10-NUSTARS-IREC-2026/plotting_data-2026_FT1_2026-03-08-serial-16162-flight-0003.csv'), 'utf8'));
         return { vehicle, motor, gps };
       },
@@ -269,9 +320,9 @@ try {
     {
       id: 'B10-NUSTARS-Midland', airframe: 'B10-NUSTARS', site: 'Midland, TX', raob: 'KMAF (150 km, Δt=6 min)',
       raobA: 'KMAF_202606180000.json', raobB: null, fracB: 0,
-      mainAlt: 305, railLen: 3.66, railElev: 86,
+      mainAlt: 305, railLen: 4.94, railElev: 86,
       load: async () => {
-        const { vehicle, motor } = await loadOrkVehicle(join(qRoot, 'b7-b14-inputs/B10-NUSTARS-IREC-2026/84_ORK_PR3.ork'), join(qRoot, 'b7-b14-inputs/motors/AeroTech_M1315W.eng'), 970);
+        const { vehicle, motor } = await loadOrkVehicle(join(qRoot, 'b7-b14-inputs/B10-NUSTARS-IREC-2026/84_ORK_PR3.ork'), join(qRoot, 'b7-b14-inputs/motors/AeroTech_M1315W.eng'), 890);
         const gps = parseTeleMegaGps(await readFile(join(qRoot, 'b7-b14-sealed/B10-NUSTARS-IREC-2026/plotting_data-2026_Midland_Rocket_TeleMega.csv'), 'utf8'));
         return { vehicle, motor, gps };
       },
@@ -279,9 +330,13 @@ try {
     {
       id: 'B9-Reserve-FS3', airframe: 'B9-Reserve', site: 'Monterey, VA', raob: 'KRNK (140 km)',
       raobA: 'KRNK_202604041200.json', raobB: 'KRNK_202604050000.json', fracB: 7.0 / 12,
-      mainAlt: 305, railLen: 3.66, railElev: 86,
+      mainAlt: 305, railLen: 3.66, railElev: 82.5,
       load: async () => {
-        const { vehicle, motor } = await loadOrkVehicle(join(qRoot, 'b7-b14-inputs/B10-Reserve-NASA-SLI-2026/NASA_25-26_March_29th_FINALIZED_0.584lbs_Ballast_.ork'), join(qRoot, 'b7-b14-inputs/B10-Reserve-NASA-SLI-2026/AeroTech_L1940X.eng'), 748);
+        const { vehicle, motor } = await loadOrkVehicle(
+          join(qRoot, 'b7-b14-inputs/B10-Reserve-NASA-SLI-2026/NASA_25-26_FRR_Rocket_FINAL_1.444lbs_Ballast_.ork'),
+          join(qRoot, 'b7-b14-inputs/B10-Reserve-NASA-SLI-2026/AeroTech_L1940X.eng'),
+          748,
+        );
         const gps = parseTeleMegaGps(await readFile(join(qRoot, 'b7-b14-sealed/B10-Reserve-NASA-SLI-2026/Full_Scale_Flight_Analysis_3_Primary_Flight_Data_3.csv'), 'utf8'));
         return { vehicle, motor, gps };
       },
@@ -325,8 +380,19 @@ try {
   };
 
   const results = [];
+  const excludedTracks = [];
   for (const c of cases) {
     const { vehicle, motor, gps } = await c.load();
+    if (!gps.reachedGround || !gps.touchdown) {
+      excludedTracks.push({
+        id: c.id,
+        airframe: c.airframe,
+        site: c.site,
+        reason: `GPS log ended airborne (${gps.finalAltAglM.toFixed(1)} m AGL); no recorded touchdown`,
+      });
+      console.error(`[excluded] ${c.id}: ended airborne at ${gps.finalAltAglM.toFixed(1)} m AGL`);
+      continue;
+    }
     const siteAlt = gps.padAltM;
     const wind = await buildWindTable(c.raobA, c.raobB, c.fracB, siteAlt);
     const vWithSite = {
@@ -364,12 +430,14 @@ try {
         const ens = await bridge.runEnsembleClassified({ vehicle: vWithSite, motor, options: opts }, sigmas, nRuns, 20260927, 'per-run-v2');
         const stats = ens.statistics ?? (ens.mean ? ens : null);
         if (!stats || !stats.mean) {
-          return { ok: 0, counts: ens.counts, r50: NaN, r90: NaN, r99: NaN, distFromMeanM: NaN, sigma1Radii: null, in50: false, in90: false, in99: false };
+          return { available: false, ok: 0, requested: nRuns, counts: ens.counts, r50: null, r90: null, r99: null, distFromMeanM: null, sigma1Radii: null, in50: null, in90: null, in99: null };
         }
         const cr = stats.containmentRadii ?? { r50: stats.r50, r90: stats.r90, r99: stats.r99 };
         const bc = backcastTouchdown(meas, { mean: stats.mean, sigma1: stats.sigma1 });
         return {
+          available: true,
           ok: ens.counts?.supportedNominalTerminal ?? ens.successfulRuns ?? 0,
+          requested: nRuns,
           counts: ens.counts,
           mean: stats.mean,
           r50: cr.r50,
@@ -404,21 +472,24 @@ try {
         recommendedEns: ensRec,
         synopticEns: ensSyn,
       });
-      console.error(`[done] ${c.id}: meas=${measDistM.toFixed(0)}m pred=${nomDistM.toFixed(0)}m err=${nomErrM.toFixed(0)}m recR90=${ensRec.r90.toFixed(0)}m(${ensRec.in90 ? 'IN' : 'OUT'})`);
+      console.error(`[done] ${c.id}: meas=${measDistM.toFixed(0)}m pred=${nomDistM.toFixed(0)}m err=${nomErrM.toFixed(0)}m recR90=${ensRec.available ? `${ensRec.r90.toFixed(0)}m(${ensRec.in90 ? 'IN' : 'OUT'}, ${ensRec.ok}/${nRuns})` : 'N/A'}`);
     } finally {
       idx.setTestEngine(null);
     }
   }
 
   const agg = (key) => {
-    const n = results.length;
+    const evalRows = results.filter((r) => r[key].available && Number.isFinite(r[key].r90));
+    const withheld = results.length - evalRows.length;
     return {
-      n,
-      in50: results.filter((r) => r[key].in50).length,
-      in90: results.filter((r) => r[key].in90).length,
-      in99: results.filter((r) => r[key].in99).length,
-      medianR90M: [...results.map((r) => r[key].r90)].sort((a, b) => a - b)[Math.floor(n / 2)],
-      medianDistFromMeanM: [...results.map((r) => r[key].distFromMeanM)].sort((a, b) => a - b)[Math.floor(n / 2)],
+      totalFlights: results.length,
+      evaluable: evalRows.length,
+      withheld,
+      in50: evalRows.filter((r) => r[key].in50).length,
+      in90: evalRows.filter((r) => r[key].in90).length,
+      in99: evalRows.filter((r) => r[key].in99).length,
+      medianR90M: median(evalRows.map((r) => r[key].r90)),
+      medianDistFromMeanM: median(evalRows.map((r) => r[key].distFromMeanM)),
     };
   };
 
@@ -426,22 +497,23 @@ try {
     engineSha256,
     nFlights: results.length,
     nAirframes: new Set(results.map((r) => r.airframe)).size,
+    nExcludedAirborne: excludedTracks.length,
     nRunsPerEnsemble: nRuns,
-    medianNominalVecErrM: [...results.map((r) => r.nomErrM)].sort((a, b) => a - b)[Math.floor(results.length / 2)],
+    medianNominalVecErrM: median(results.map((r) => r.nomErrM)),
     meanNominalVecErrM: results.reduce((a, r) => a + r.nomErrM, 0) / results.length,
-    medianAngleErrDeg: [...results.map((r) => r.angleErrDeg)].sort((a, b) => a - b)[Math.floor(results.length / 2)],
+    medianAngleErrDeg: median(results.map((r) => r.angleErrDeg)),
     defaultEns: agg('defaultEns'),
     recommendedEns: agg('recommendedEns'),
     synopticEns: agg('synopticEns'),
   };
 
-  if (out) await writeFile(out, JSON.stringify({ summary, results }, null, 2) + '\n');
+  if (out) await writeFile(out, JSON.stringify({ summary, excludedTracks, results }, null, 2) + '\n');
   console.log(`=== Wave 2 GPS Landing Drift & Monte Carlo Containment (WASM ${engineSha256.slice(0, 12)}, N=${nRuns}) ===`);
   console.log(JSON.stringify(summary, null, 2));
-  console.log('\n| Flight | RAOB | Meas Dist | Nom Pred | Vec Err | Ang Err | Def R90 (in?) | Rec R90 (in?) | Syn R90 (in?) |');
+  console.log('\n| Flight | RAOB | Meas Dist | Nom Pred | Vec Err | Ang Err | Def R90 (ok) | Rec R90 (ok) | Syn R90 (ok) |');
   console.log('|---|---|---:|---:|---:|---:|---:|---:|---:|');
   for (const r of results) {
-    const f = (e) => `${e.r90.toFixed(0)}m (${e.in90 ? 'IN' : e.in99 ? '99' : 'OUT'})`;
+    const f = (e) => (!e.available ? `N/A (${e.ok}/${e.requested})` : `${e.r90.toFixed(0)}m (${e.in90 ? 'IN' : e.in99 ? '99' : 'OUT'}, ${e.ok}/${e.requested})`);
     console.log(`| ${r.id} | ${r.raob} | ${r.measTd.distM.toFixed(0)} m | ${r.nomTd.distM.toFixed(0)} m | ${r.nomErrM.toFixed(0)} m | ${r.angleErrDeg.toFixed(0)}° | ${f(r.defaultEns)} | ${f(r.recommendedEns)} | ${f(r.synopticEns)} |`);
   }
 } finally {
