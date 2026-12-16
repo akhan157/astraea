@@ -196,7 +196,7 @@ describe('interactive task-based coaching and resumable progress', () => {
     await act(async () => { await useConsoleJobs.getState().run(); });
     useOnboardingStore.getState().markTaskDone('run-flight');
     useOnboardingStore.getState().markTaskDone('check-freshness');
-    useSessionStore.setState({ onboarding: 2, stage: 'flight' });
+    useSessionStore.setState({ onboarding: 3, stage: 'flight' });
     render(<Onboarding />);
 
     expect(screen.getByText('Run #1 · current — results match your design')).toBeTruthy();
@@ -216,10 +216,10 @@ describe('interactive task-based coaching and resumable progress', () => {
     expect(useOnboardingStore.getState().completedTasks[GUIDED_FLIGHT_TASKS.freshness]).toBe(true);
   });
 
-  it('shows result freshness states and inline glossary terms on Step 3', async () => {
+  it('shows result freshness states and inline glossary terms on Step 4 (Flight)', async () => {
     await act(async () => { await useConsoleJobs.getState().run(); });
     act(() => { consoleActions.setOptions({ windSpeedSurface: 9 }, 'Surface wind'); });
-    useSessionStore.setState({ onboarding: 2, stage: 'flight' });
+    useSessionStore.setState({ onboarding: 3, stage: 'flight' });
     render(<Onboarding />);
 
     expect(screen.getByText(/Outdated — 1 change since Run #1/)).toBeTruthy();

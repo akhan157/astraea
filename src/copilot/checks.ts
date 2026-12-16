@@ -72,6 +72,8 @@ export interface CheckRun {
 
 const STABILITY_TITLE_LOW = 'Stability margin too low';
 const STABILITY_TITLE_HIGH = 'Stability margin too high';
+const STABILITY_TITLE_MIN_OK = 'Minimum stability margin';
+const STABILITY_TITLE_MAX_OK = 'Maximum stability margin';
 const RAIL_TITLE = 'Rail exit velocity';
 const DESCENT_TITLE = 'Descent rate at touchdown';
 const APOGEE_TITLE = 'Apogee vs target';
@@ -104,7 +106,7 @@ function stabilityChecks(analysis: StabilityAnalysis | null, reason: string, p: 
   return [
     {
       id: 'stability-low',
-      title: STABILITY_TITLE_LOW,
+      title: low ? STABILITY_TITLE_LOW : STABILITY_TITLE_MIN_OK,
       status: low ? 'fail' : 'pass',
       value,
       threshold: lowThreshold,
@@ -114,7 +116,7 @@ function stabilityChecks(analysis: StabilityAnalysis | null, reason: string, p: 
     },
     {
       id: 'stability-high',
-      title: STABILITY_TITLE_HIGH,
+      title: high ? STABILITY_TITLE_HIGH : STABILITY_TITLE_MAX_OK,
       status: high ? 'fail' : 'pass',
       value,
       threshold: highThreshold,

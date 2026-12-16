@@ -27,7 +27,7 @@ import { ProjectMenu, SaveControl, VehicleNameField } from './ProjectChrome';
 import { useVerificationVerdict, VerificationCountsSummary } from '../stages/VerificationSummary';
 import { openStartChooser, replaceDesign } from './StartChooser';
 import { requestDockTab } from '../stages/common';
-import { openHelpCenter, TOTAL_GUIDED_STEPS, useOnboardingStore } from './onboardingState';
+import { openFeatureExplorer, openHelpCenter, TOTAL_GUIDED_STEPS, useOnboardingStore } from './onboardingState';
 import { resumeGuidedExample, startGuidedExample } from './Onboarding';
 
 export const STAGE_ICON: Record<StageId, typeof Target> = { design: PencilRuler, aero: Wind, flight: Activity, verify: ShieldCheck, build: Package };
@@ -149,7 +149,7 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
         </button>
       } />
       <span className="relative inline-flex shrink-0 flex-col items-end">
-        <button onClick={() => { s.set({ stage: 'flight' }); void s.run(); }} disabled={s.running || !ready || !s.native} aria-describedby={blocker && !s.running ? 'run-blocker' : undefined}
+        <button data-tour-target="run-sim" onClick={() => { s.set({ stage: 'flight' }); void s.run(); }} disabled={s.running || !ready || !s.native} aria-describedby={blocker && !s.running ? 'run-blocker' : undefined}
           className="ws-primary inline-flex h-8 shrink-0 items-center gap-2 rounded-md px-3.5 text-[12.5px] font-semibold whitespace-nowrap disabled:opacity-40" title={runTitle}>
           {s.running ? <Loader2 size={13} className="animate-spin" /> : <Play size={11} fill="currentColor" />}<span className="sr-only min-[900px]:not-sr-only">{runLabel}</span><span aria-hidden className="min-[900px]:hidden">Run</span>
           <span className="sr-only rounded px-1 font-geist-mono text-[10px] opacity-70 2xl:not-sr-only" style={{ border: '1px solid color-mix(in srgb, currentColor 30%, transparent)' }}>{shortcutLabel('run')}</span>
@@ -238,6 +238,17 @@ export function HelpMenu() {
               </span>
             </button>
           )}
+          <button
+            type="button"
+            className={menuBtn}
+            onClick={() => { setOpen(false); openFeatureExplorer('modes'); }}
+          >
+            <Target size={14} color={C.accent} className="shrink-0" aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium">Explore advanced features</span>
+              <span className="block text-[11px]" style={{ color: C.muted }}>5-chapter spotlight tour (Labs, Monte Carlo, logs)</span>
+            </span>
+          </button>
           <button
             type="button"
             className={menuBtn}
@@ -512,7 +523,7 @@ export function StatusBar() {
       <span className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-3">
         <Popover.Root>
           <Popover.Trigger asChild>
-            <button type="button" aria-label={`Workspace detail · ${workspaceModes[interfaceMode].label}`}
+            <button type="button" data-tour-target="workspace-mode" aria-label={`Workspace detail · ${workspaceModes[interfaceMode].label}`}
               className="hidden h-6 items-center gap-1 rounded px-1.5 hover:bg-[var(--c-hover)] md:inline-flex"
               style={{ border: `1px solid ${C.line}`, color: C.muted }}>
               {workspaceModes[interfaceMode].label}
@@ -725,6 +736,38 @@ export function Palette({ open, setOpen, openShortcuts, onCloseAutoFocus }: { op
                   <Command.Item className={item} onSelect={() => { s.set({ stage: 'motor' }); close(); }}><Flame size={13} color={C.dim} />Open Motor</Command.Item>
                   <Command.Item className={item} onSelect={() => { close(); openHelpCenter(); }}><BookOpen size={13} color={C.accent} />Help &amp; Learning Center (glossary)</Command.Item>
                   <Command.Item className={item} onSelect={() => { close(); if (canResumeLesson) resumeGuidedExample(); else startGuidedExample(); }}><Target size={13} color={C.accent} />{canResumeLesson ? 'Resume the guided tour / example' : 'Start the guided tour / example'}</Command.Item>
+                  <Command.Item value="explore advanced features spotlight tour feature explorer" className={item} onSelect={() => { close(); openFeatureExplorer('modes'); }}><Compass size={13} color={C.accent} />Explore advanced features (5-chapter spotlight)</Command.Item>
+                  <Command.Item value="flight log overlay altimeter gpx csv validation compare measured" className={item} onSelect={() => {
+                    s.set({ stage: 'verify' });
+                    close();
+                    window.setTimeout(() => {
+                      const toggle = document.querySelector<HTMLButtonElement>('[data-validation-toggle]');
+                      if (toggle && toggle.getAttribute('aria-expanded') === 'false') toggle.click();
+                      toggle?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }, 120);
+                  }}><FlaskConical size={13} color={C.dim} />Flight log overlay &amp; Validation (altimeter / GPS)</Command.Item>
+                  <Command.Item value="drag calibration coast fit cd calibration altimetry" className={item} onSelect={() => {
+                    s.set({ stage: 'verify' });
+                    close();
+                    window.setTimeout(() => {
+                      const toggle = document.querySelector<HTMLButtonElement>('[data-validation-toggle]');
+                      if (toggle && toggle.getAttribute('aria-expanded') === 'false') toggle.click();
+                      toggle?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }, 120);
+                  }}><SlidersHorizontal size={13} color={C.dim} />Drag calibration (1-flight coast fit)</Command.Item>
+                  <Command.Item value="monte carlo dispersion landing cloud waiver sigma ellipse" className={item} onSelect={() => { requestDockTab('flight', 'mc'); s.set({ stage: 'flight' }); close(); }}><Activity size={13} color={C.dim} />Open Monte Carlo dispersion &amp; waiver</Command.Item>
+                  <Command.Item value="3d playback pose animation trajectory replay flight" className={item} onSelect={() => {
+                    s.set({ stage: 'flight' });
+                    close();
+                    window.setTimeout(() => {
+                      const toggle = document.querySelector<HTMLButtonElement>('[data-toggle-pose]');
+                      if (toggle && toggle.getAttribute('aria-pressed') === 'true') toggle.click();
+                    }, 120);
+                  }}><Play size={13} color={C.dim} />Open 3D flight playback</Command.Item>
+                  <Command.Item value="revisions checkpoints variants history compare diff branch" className={item} onSelect={() => { requestDockTab('design', 'history'); s.set({ stage: 'design' }); close(); }}><Bookmark size={13} color={C.dim} />Open Revisions, checkpoints &amp; variants</Command.Item>
+                  <Command.Item value="bates grain propellant recipe cea chemistry srad nozzle labs" className={item} onSelect={() => { useSessionStore.getState().setLabsMode(true); requestDockTab('design', 'motor'); s.set({ stage: 'design' }); close(); }}><FlaskConical size={13} color={C.dim} />Open Labs SRAD tools (BATES &amp; Propellant CEA)</Command.Item>
+                  <Command.Item value="fin flutter naca tn-4197 airbrakes stability breakdown aero" className={item} onSelect={() => { requestDockTab('aero', 'flutter'); s.set({ stage: 'aero' }); close(); }}><Wind size={13} color={C.dim} />Open Fin flutter &amp; Aero tools</Command.Item>
+                  <Command.Item value="export openrocket ork rocksim rkt step stl cad pdr frr evidence status" className={item} onSelect={() => { s.set({ stage: 'build' }); close(); }}><LayoutTemplate size={13} color={C.dim} />Open Build exports (.ork, STEP, STL, PDR &amp; Evidence)</Command.Item>
                   {modeIds.filter(mode => mode !== interfaceMode).map(mode => (
                     <Command.Item key={mode} className={item} onSelect={() => { useOnboardingStore.getState().setInterfaceMode(mode); close(); }}>
                       <SlidersHorizontal size={13} color={C.dim} />Switch workspace detail ({workspaceModes[interfaceMode].label} → {workspaceModes[mode].label})

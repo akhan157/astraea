@@ -188,7 +188,7 @@ export function FlightStage() {
             <strong className="font-semibold">Run failed:</strong> {s.runError}
           </div>
         )}
-        <WithDock key="flight-dock" storageKey="flight" secondaryLabel="studies" initial={flightDockDefault} main={
+        <WithDock key="flight-dock" storageKey="flight" secondaryLabel="studies · Monte Carlo" initial={flightDockDefault} main={
         <EmptyState
           icon={<Activity size={22} />}
           title={s.running ? 'Running the 6-DOF simulation…' : 'No flight yet'}
@@ -206,7 +206,7 @@ export function FlightStage() {
   const resultLabels = resultEntries.map(([key]) => RESULT_LABEL[key] ?? key);
   const flightTier = expectedErrorLine(run).startsWith('Average') ? 'benchmarked' : 'engineering-model';
   return (
-    <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto" data-tour-target="flight-results">
       <StageHeader stage="flight" title="Flight" inlineSub sub={fresh.state === 'current' ? <span className="inline-flex items-center gap-2"><ValidityBadge v={run.summary.validity} enveloped={run.summary.enveloped} /><ProvenancePill tier={flightTier} /></span> : <span style={{ color: C.changed }}>{runName(run)} · out of date</span>}
         fill={<RunSummaryStrip run={run} stale={fresh.state === 'stale'} />}
         right={s.running ? <Button small onClick={s.cancelRun}>Cancel run</Button> : <ConfidenceSummary results={allResults} labels={resultLabels} />} />
@@ -254,7 +254,7 @@ export function FlightStage() {
           </span>
         </div>
       )}
-      <WithDock key="flight-dock" storageKey="flight" secondaryLabel="studies" initial={flightDockDefault}
+      <WithDock key="flight-dock" storageKey="flight" secondaryLabel="studies · Monte Carlo" initial={flightDockDefault}
         hideMain={!showPose}
         tabBarRight={
           <button
@@ -264,10 +264,10 @@ export function FlightStage() {
             onClick={() => setShowPose((v) => !v)}
             className="mr-1.5 inline-flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium hover:bg-white/5"
             style={{ border: `1px solid ${C.line}`, background: C.sunken, color: C.muted }}
-            title={showPose ? 'Collapse 3D pose pane for full-height chart analysis' : 'Restore 3D pose pane above telemetry'}
+            title={showPose ? 'Collapse 3D flight playback pane for full-height charts' : 'Open interactive 3D flight trajectory playback'}
           >
             {showPose ? <EyeOff size={11} aria-hidden="true" /> : <Eye size={11} aria-hidden="true" />}
-            <span>{showPose ? 'Hide 3D pose' : 'Show 3D pose'}</span>
+            <span>{showPose ? 'Hide 3D playback' : '3D playback'}</span>
           </button>
         }
         main={

@@ -468,9 +468,9 @@ export async function previewJourneys(page, origin) {
   // catcher must not exist.
   await stage('Flight');
   await page.getByRole('tab', { name: 'Timeline' }).click();
-  const toggleFlight3d = page.getByRole('button', { name: /^(Show|Hide) 3D pose$/i });
+  const toggleFlight3d = page.getByRole('button', { name: /^(Hide )?3D playback$/i });
   await toggleFlight3d.waitFor({ timeout: 30_000 });
-  if (/^Show 3D pose$/i.test((await toggleFlight3d.textContent())?.trim() ?? '')) await toggleFlight3d.click();
+  if (/^3D playback$/i.test((await toggleFlight3d.textContent())?.trim() ?? '')) await toggleFlight3d.click();
   await page.locator('main canvas:visible, [data-webgl-fallback="true"]').first().waitFor({ timeout: 30_000 });
   if (await page.locator('[data-webgl-fallback="true"]').count() === 0) {
     const cubeState = () => page.evaluate(() => {

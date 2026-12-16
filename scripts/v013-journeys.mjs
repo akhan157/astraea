@@ -73,9 +73,9 @@ export async function v013Journeys(browser, origin) {
     await page.locator('[aria-label^="Apogee (committed run) "]').waitFor({ timeout: 60_000 });
     await page.getByRole('button', { name: /Accel \(G\)/i }).click();
     await page.getByRole('button', { name: /AoA/i }).click();
-    // Flight starts chart-first with 3D pose hidden; toggle Show 3D pose -> Hide 3D pose.
-    await page.getByRole('button', { name: /Show 3D pose/i }).click();
-    await page.getByRole('button', { name: /Hide 3D pose/i }).waitFor({ timeout: 10_000 });
+    // Flight starts chart-first with 3D playback hidden; toggle 3D playback -> Hide 3D playback.
+    await page.getByRole('button', { name: /^3D playback$/i }).click();
+    await page.getByRole('button', { name: /Hide 3D playback/i }).waitFor({ timeout: 10_000 });
 
     const [flightCsvDl] = await Promise.all([
       page.waitForEvent('download'),
@@ -90,7 +90,7 @@ export async function v013Journeys(browser, origin) {
     ]);
     const flightSvg = await readFile(await flightSvgDl.path(), 'utf8');
     assert.ok(flightSvg.includes('<svg') && flightSvg.includes('Altitude'), 'Flight SVG export must be valid SVG');
-    await page.getByRole('button', { name: /Hide 3D pose/i }).click();
+    await page.getByRole('button', { name: /Hide 3D playback/i }).click();
     console.log('v0.13 journey passed: Flight workbench channels, Hide/Show 3D pose, and CSV/SVG exports');
 
     // 4. Monte Carlo drogue delay dispersion

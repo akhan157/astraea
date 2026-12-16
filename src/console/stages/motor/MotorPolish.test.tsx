@@ -24,7 +24,7 @@ describe('motor polish', () => {
     fireEvent.change(screen.getByPlaceholderText(/designation/i), { target: { value: 'A8' } });
     fireEvent.click(screen.getByRole('button', { name: /search/i }));
     fireEvent.click(await screen.findByRole('button', { name: 'Import A8' }));
-    await waitFor(() => expect(screen.getByText('In use.')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('In use')).toBeTruthy());
     const chart = screen.getByRole('slider', { name: 'Flight time' });
     expect(chart.getAttribute('aria-valuemax')).toBe('0.4');
     expect(chart.closest('.min-w-0')).toBeTruthy();
