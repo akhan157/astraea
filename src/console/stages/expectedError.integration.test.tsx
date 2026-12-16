@@ -30,7 +30,7 @@ it('keeps the committed run band when the live design changes', () => {
   expect(screen.getByText(text)).toBeTruthy();
 });
 
-it('shows the withheld message for a recorded run missing temperature', () => {
+it('shows the benchmarked standard-day band for a recorded run missing site temperature', () => {
   const project = useProjectStore.getState().project;
   const vehicle = structuredClone(project.vehicle); delete vehicle.flightDragSource;
   const raw = flightResult({ runManifest: { ...flightResult().runManifest, axialDrag: 'calibrated build-up axial drag (alpha = 0)' } as never });
@@ -38,7 +38,9 @@ it('shows the withheld message for a recorded run missing temperature', () => {
   const design = designOf(project as never, project.mission);
   useAnalysisStore.setState(state => ({ completed: { ...state.completed, flight: { kind: 'flight', status: 'completed', inputKey: 'key', token: 1, startedAt: '2026-01-01T00:00:00.000Z', finishedAt: '2026-01-01T00:00:01.000Z', error: null, payload: { model: 'legacy', design, run, previous: null } } } }));
   render(<Tooltip.Provider><FlightInspector /></Tooltip.Provider>);
-  expect(screen.getByText('No error band: site temperature not set.')).toBeTruthy();
+  const n = cohortError.standardDay.transonic[cohortErrorOption];
+  const text = `Average apogee error ±${(cohortErrorOption === 'maximum' ? Math.ceil(n * 10) / 10 : n).toFixed(1)} % (dev. data, standard-day, ${cohortError.standardDay.transonic.airframes} rockets in this speed range; not a limit)`;
+  expect(screen.getByText(text)).toBeTruthy();
 });
 it('shows no band line before any run', () => {
   render(<Tooltip.Provider><FlightInspector /></Tooltip.Provider>);

@@ -105,13 +105,14 @@ export async function loadMotor(motorRoot: string, key: string): Promise<MotorSp
   return parseRaspEng(new TextDecoder().decode(bytes));
 }
 
-/** Import the ORK, drop its stage-override point mass, then set the documented aggregate. */
+/** Import the ORK, drop its stage-override point mass / measuredMass groups, then set the documented aggregate. */
 export async function buildVehicle(root: string, airframeId: string, motorId: string): Promise<RocketVehicle> {
   const a = AIRFRAMES.find((x) => x.id === airframeId);
   if (!a) throw new Error(`unknown airframe ${airframeId}`);
   const { vehicle } = await parseOrkFileWithReport(new Uint8Array(await readFile(join(root, a.ork))));
+  const { measuredMass: _dropped, ...withoutMeasured } = vehicle;
   const shell: RocketVehicle = {
-    ...vehicle,
+    ...withoutMeasured,
     id: a.id,
     components: vehicle.components
       .filter((c) => !(c.type === 'masscomponent' && /mass\/CG override$/.test(c.name)))

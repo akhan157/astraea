@@ -49,12 +49,20 @@ describe('recorded flight error line', () => {
     expect(expectedErrorLine(r)).toBe('No error band for legacy drag.');
   });
   it('withholds for unknown drag provenance', () => { const r = flight(); r.manifest.axialDrag = 'unknown'; expect(expectedErrorLine(r)).toBe('No error band for this flight.'); });
-  it('withholds when site temperature is missing', () => { const r = flight(); delete r.physicsOptions!.launchSiteTemperatureC; expect(expectedErrorLine(r)).toBe('No error band: site temperature not set.'); });
+  it('uses the benchmarked standard-day band when site temperature is omitted', () => {
+    const r = flight(0.5);
+    delete r.physicsOptions!.launchSiteTemperatureC;
+    const value = cohortError.standardDay.subsonic[cohortErrorOption];
+    const displayed = cohortErrorOption === 'maximum' ? Math.ceil(value * 10) / 10 : value;
+    expect(expectedErrorLine(r)).toBe(
+      `Average apogee error ±${displayed.toFixed(1)} % (dev. data, standard-day, ${cohortError.standardDay.subsonic.airframes} rockets in this speed range; not a limit)`,
+    );
+  });
   it('withholds for an applied calibration even with explicit built-up drag', () => { const r = flight(); r.dragCalibration = {} as NonNullable<FlightRun['dragCalibration']>; expect(expectedErrorLine(r)).toBe('No error band: drag calibration applied.'); });
   it('retains the band without a nozzle exit', () => expect(expectedErrorLine(flight())).toBe(line('subsonic')));
 });
 
-describe('calibrated apogee interval (collegiate 1.0 Track 2)', () => {
+describe('calibrated apogee interval (collegiate 1.0 Track 2 / Wave 1 unified 2.1)', () => {
   it('maps the conformal residual quantiles and reports airframe-weighted vs individual-flight LOO coverage', async () => {
     const { calibratedApogeeInterval } = await import('./expectedError');
     const { predictionInterval } = await import('./predictionInterval.generated');
@@ -63,15 +71,25 @@ describe('calibrated apogee interval (collegiate 1.0 Track 2)', () => {
     expect(i.hiM).toBeCloseTo(2000 / (1 + predictionInterval.q05Pct / 100), 9);
     expect(i.loM).toBeLessThan(2000);
     expect(i.hiM).toBeGreaterThan(2000);
-    expect(i.text).toMatch(/88\.8 % airframe-weighted, 70\.5 % individual-flight/);
+    const af = (predictionInterval.looCoverageAirframeWeighted * 100).toFixed(1);
+    const fl = (predictionInterval.looCoverageFlights * 100).toFixed(1);
+    expect(i.text).toContain(`${af} % airframe-weighted, ${fl} % individual-flight`);
     expect(i.text).not.toContain('89 % of rockets');
     expect(i.text).toMatch(/90 % interval .* development data/);
+    // Standard-day (blank site temperature) uses its own measured 61-flight interval.
+    const stdRun = flight(0.5);
+    delete stdRun.physicsOptions!.launchSiteTemperatureC;
+    const stdI = calibratedApogeeInterval(stdRun)!;
+    expect(stdI.loM).toBeCloseTo(2000 / (1 + predictionInterval.standardDay.q95Pct / 100), 9);
+    expect(stdI.hiM).toBeCloseTo(2000 / (1 + predictionInterval.standardDay.q05Pct / 100), 9);
+    expect(stdI.text).toContain('standard-day; development data');
     // The interval is withheld wherever the error band is (invalid, non-enveloped, staged, Mach > 2.50, legacy).
     expect(calibratedApogeeInterval({ ...flight(0.5), physicsOptions: {} } as unknown as FlightRun)).toBeNull();
     expect(calibratedApogeeInterval(flight(2.6))).toBeNull();
     const staged = flight(0.5); staged.manifest.staging = '2 serial stages';
     expect(calibratedApogeeInterval(staged)).toBeNull();
-    // Declared method meets the 1.0 coverage target airframe-weighted (development data).
+    // Declared method meets the 1.0 coverage target airframe-weighted (development data) for both bands.
     expect(predictionInterval.looCoverageAirframeWeighted).toBeGreaterThanOrEqual(0.8);
+    expect(predictionInterval.standardDay.looCoverageAirframeWeighted).toBeGreaterThanOrEqual(0.8);
   });
 });
