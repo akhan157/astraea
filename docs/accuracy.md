@@ -45,6 +45,12 @@ airframe weighted equally.
   - **`B26-GreenEggs` LPR diagnosis (Estes C11-5, Wave 1 replay `95.01 m` / `−17.06 %` vs `114.55 m`):** on a sea-level standard-atmosphere sensitivity baseline (`98.13 m`, `−14.34 %`), removing the RASAero `5.75 * solid_area` launch-lug drag (`ΔCd = +0.092` on a `45.6 mm` tube) raises prediction `+4.5 %` (`98.13 → 102.59 m`, `−10.44 %`, near OpenRocket's `101.3 m`); roughness (`60 → 0 µm`) had `0.00 m` effect at `M = 0.13`. Remaining `~10–12 %` is shared with OpenRocket.
   - Because no out-of-scope class yet reaches `n >= 3` qualifying unseen blind vehicles within `±10 %`, **all class exclusions in `expectedError.ts` and `validationScope.ts` remain intact** (`M ≤ 2.50` ceiling preserved).
   Full Wave 3 record: `docs/internal/2.1-validation/wave3-multi-class-validation.md`.
+- **Phase 4b viscous SST SU2 RANS aerodynamic frontier (Wave 4, same binary `6471daa4c9317036`):**
+  - **24/24 axisymmetric viscous Menter SST (`V1994m`, `Re_L = 8e6`) screening runs completed** across the 12-case steep subsonic boattail matrix (`L/ΔD = 0.963–4.71` × `M = 0.60–0.87`), 8-case high-Mach coast matrix (`vk_cyl_ld10`, `togive_cyl_ld10` × `M = 2.5–5.0`), and two 3-level grid-refinement checks. All 24 met `< 1 %` last-500-iteration forebody `CD` span (max `0.538 %`; median `y+ = 0.05–1.14`, max `y+ = 1.89` medium / `3.37` coarse), while `0/24` reached the `rms[Rho] = −7.8` residual target (stopping at `−4.86` to `−0.46`; the four `M = 0.60` cases stayed at `−0.87` to `−0.46`).
+  - **Steep subsonic afterbody (`bt_steep_ld096 @ M = 0.87`):** forebody and base splits shift across grids, but **total afterbody drag (`boattail + base = 0.0965–0.1007`, `±2.1 %`) and `forebody + base` (`0.1890–0.1923`, `±1.7 %`) stay consistent**, sitting `+0.0195` (`M 0.80`) to `+0.0280–0.0310` (`M 0.87`) above Astraea's smooth forced-turbulent `mt_boattail + mr_annulus` (`0.0685`). At `L/ΔD = 2.0–3.0`, total afterbody drag sits near or below Astraea except at `L/ΔD = 2.0, M = 0.87` (`+0.0274`).
+  - **High-Mach coast (`M 2.5–5.0`, `d/D = 0.25` sting):** on `vk_cyl_ld10 @ M = 4.0`, forebody `CD` changes monotonically (`0.85–0.90 %`/level, `p = −0.086`, non-asymptotic), whereas base drag converges asymptotically (`0.0380 → 0.0494 → 0.0552`, `p = 0.984`) toward Richardson-extrapolated **`0.06114`** — within **`+1.99 %`** of Astraea's `drag_supersonic.rs` annulus estimate (`0.06235`). Smooth forced-turbulent `friction.rs` sits `−2.7 %` to `−15.2 %` below adiabatic SST (transition/roughness excluded).
+  - **3D Finned ARCAS (`L = 40.950 / 53.500 in`, 16 cases):** standalone screening package in `scripts/cfd-qual/arcas_3d_phase4b_package.py` locally verified via Gmsh OCC isotropic dryrun meshes + `SU2_CFD -d`; anisotropic prism-layer (`y+ ≤ 1`) production runs deferred to HPC (`>= 32 GiB` RAM). No shipped drag code, WASM bytes, or `M ≤ 2.50` scope bounds changed.
+  Full Wave 4 record: `docs/internal/2.1-validation/wave4-su2-rans-frontier.md`.
 
 Development data: the model was chosen on these flights. Monte Carlo bands
 describe the declared input dispersions only and are labelled so.
@@ -227,7 +233,12 @@ Every vehicle outside the selected subset is published without suppression:
   **−15.6 %** and **−20.3 %** on the shipped 2.1 WASM binary (`−16.7 %` /
   `−20.4 %` with measured soundings; earlier pre-1.0 isothermal-stratosphere
   runs were ~12 % low). `DontDebateThis N5800` (17 km, M 3.11) is `+2.0 %`
-  (`+0.4 %` with sounding). Outside the current blind-validated and empirical
+  (`+0.4 %` with sounding). Wave 4 viscous SST SU2 screening runs (`M 2.5–5.0`,
+  `Re_L = 8e6`, sting-supported) found Astraea's smooth forced-turbulent body
+  friction `−2.7 %` to `−15.2 %` below adiabatic SST and `M = 4.0` base drag
+  within `+2.0 %` of Richardson-extrapolated SU2 (`0.06114`), leaving fin
+  friction/wave drag, roughness/transition, free-flight wake pressure, and
+  flight inputs unresolved. Outside the current blind-validated and empirical
   (`M ≤ 2.50`) ranges; Aero and Verify flag runs above `DEV_EMPIRICAL_MACH_MAX`.
 
 ## Legacy model blind test (October 2026)
