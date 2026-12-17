@@ -60,6 +60,7 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { name: 'three', entriesAware: true, test: /node_modules[\\/](three|three-stdlib|@react-three|troika-[^\\/]+|camera-controls|maath|meshline)[\\/]/ },
+            { name: 'maplibre', entriesAware: true, test: /node_modules[\\/](maplibre-gl|pmtiles)[\\/]/ },
             { name: 'react', entriesAware: true, test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
             { name: 'vendor', entriesAware: true, test: /node_modules[\\/]/ },
           ],
