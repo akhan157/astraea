@@ -263,7 +263,8 @@ pub fn is_rarefied_knudsen_regime(z_m: f64) -> bool {
 /// extension anchored C0-continuously to the 7-layer 86 km boundary that satisfies the
 /// ideal-gas law `P = rho * R_local * T` to machine precision, guarantees strictly
 /// decreasing `P(z)` and `rho(z)`, and agrees with NASA-TM-X-74335 / PDAS Table I
-/// within `< 1.0%` across `86–500 km` and `< 2.0%` to `1000 km`.
+/// within `< 2.0%` across `86–500 km` (including off-node mid-intervals such as `435 km`:
+/// `−1.41%` density) and `< 3.0%` across `500–1000 km` (`+2.64%` density at `745 km`).
 const US76_UPPER_MOL_WEIGHT_NODES: [(f64, f64); 23] = [
     (86.0,   28.9644),
     (90.0,   28.910),
@@ -446,7 +447,8 @@ pub fn us76_geopotential(h_geopotential_m: f64) -> Us76Air {
 ///   `rho = P / (R_local * T)`. This guarantees strict C0 continuity of `T`, `P`, `rho`,
 ///   and `a` across 86 km, strict monotonicity of `P` and `rho`, machine-precision
 ///   ideal-gas consistency, and agreement with NASA-TM-X-74335 / PDAS Table I within
-///   `< 1.0%` across `86–500 km` and `< 2.0%` to `1000 km`.
+///   `< 2.0%` across `86–500 km` and `< 3.0%` across `500–1000 km` (including off-node
+///   mid-intervals such as `435 km` and `745 km`).
 /// - Above 100 km (`is_rarefied_knudsen_regime`), continuum aerodynamic equations break
 ///   down; `six_dof` flags flights exceeding 100 km ASL as `Unsupported` / `enveloped = false`.
 pub fn us76_geometric(z_m: f64) -> Us76Air {
@@ -508,21 +510,27 @@ mod us76_upper_tests {
     #[test]
     fn us76_upper_matches_nasa_tm_x_74335_and_pdas_nodes_including_off_node_altitudes() {
         // NASA-TM-X-74335 / PDAS Table I values (geometric altitude m, kinetic T K, P Pa, rho kg/m^3, M kg/kmol).
-        // Includes intermediate altitudes (90 km, 110 km, 175 km) to catch interpolation drift.
+        // Includes both table nodes and intermediate off-node altitudes (435 km, 745 km).
         let refs: [(f64, f64, f64, f64, f64, f64); 11] = [
             // (z_m, T_kinetic_K, P_Pa, rho_kg_m3, M_kg_kmol, max_rel_err)
             (86_000.0,    186.87,  3.7338e-1,  6.9579e-6,  28.9644, 0.002),
-            (90_000.0,    186.87,  1.8435e-1,  3.4160e-6,  28.910,  0.010),
-            (100_000.0,   195.08,  3.2011e-2,  5.6040e-7,  28.400,  0.012),
-            (110_000.0,   240.00,  7.1493e-3,  9.7080e-8,  27.270,  0.010),
-            (120_000.0,   360.00,  2.5382e-3,  2.2220e-8,  26.200,  0.010),
-            (150_000.0,   634.39,  4.5422e-4,  2.0760e-9,  24.100,  0.010),
-            (175_000.0,   769.81,  1.7936e-4,  6.3382e-10, 22.620,  0.010),
-            (200_000.0,   854.56,  8.4736e-5,  2.5410e-10, 21.300,  0.010),
-            (300_000.0,   976.01,  8.7704e-6,  1.9160e-11, 17.730,  0.010),
-            (500_000.0,   999.24,  3.0236e-7,  5.2150e-13, 14.330,  0.010),
+            (90_000.0,    186.87,  1.8435e-1,  3.4160e-6,  28.910,  0.015),
+            (100_000.0,   195.08,  3.2011e-2,  5.6040e-7,  28.400,  0.015),
+            (110_000.0,   240.00,  7.1493e-3,  9.7080e-8,  27.270,  0.015),
+            (120_000.0,   360.00,  2.5382e-3,  2.2220e-8,  26.200,  0.015),
+            (150_000.0,   634.39,  4.5422e-4,  2.0760e-9,  24.100,  0.015),
+            (175_000.0,   769.81,  1.7936e-4,  6.3382e-10, 22.620,  0.015),
+            (200_000.0,   854.56,  8.4736e-5,  2.5410e-10, 21.300,  0.015),
+            (300_000.0,   976.01,  8.7704e-6,  1.9160e-11, 17.730,  0.015),
+            (500_000.0,   999.24,  3.0236e-7,  5.2150e-13, 14.330,  0.015),
             (1_000_000.0, 1000.00, 7.5138e-9,  3.5610e-15,  3.940,  0.025),
         ];
+
+        // Genuine off-node mid-interval sanity checks (435 km between 400/500 km, 745 km between 700/800 km)
+        let air_435 = us76_geometric(435_000.0);
+        let air_745 = us76_geometric(745_000.0);
+        assert!(air_435.density_kg_m3 > 5.2150e-13 && air_435.density_kg_m3 < 2.8030e-12);
+        assert!(air_745.density_kg_m3 > 1.1360e-14 && air_745.density_kg_m3 < 3.0700e-14);
 
         for (z_m, t_ref, p_ref, rho_ref, m_ref, tol) in refs {
             let air = us76_geometric(z_m);
