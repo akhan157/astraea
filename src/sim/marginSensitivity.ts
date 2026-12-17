@@ -1,17 +1,18 @@
 /**
  * Wave 4 — Decision-Margin Sensitivity Tornado (Engineering Model).
  *
- * Ranks how parameter perturbations (dry mass, motor impulse, drag Cd, surface wind,
- * parachute Cd, rail length) swing competition & safety margins:
+ * Ranks how parameter perturbations swing competition & safety margins:
  *   - Apogee AGL (m)
  *   - Rail-exit speed (m/s)
- *   - Liftoff static margin (calibers)
  *   - Sampled Max-Q (Pa)
  *   - Largest section landing kinetic energy (J)
  *   - Modeled horizontal landing drift (m)
  *
- * Strictly labeled `engineering-model` — one-at-a-time local sensitivity screen,
- * not a substitute for full coupled Monte Carlo dispersion.
+ * Scientific honesty:
+ * - `computeMarginSensitivityTornado` accepts any evaluator (exact 6-DOF or generic screen)
+ *   and distinguishes `'compliant'`, `'crosses-limit'`, and `'already-violates'`.
+ * - `buildGenericElasticityEvaluator` is explicitly labeled a **first-order generic
+ *   elasticity screen**, NOT design-specific 6-DOF perturbed simulations.
  */
 
 export type SensitivityMetricId =
@@ -38,6 +39,8 @@ export interface SensitivityMarginLimit {
   label: string;
 }
 
+export type MarginLimitStatus = 'none' | 'compliant' | 'crosses-limit' | 'already-violates';
+
 export interface SensitivityTornadoBar {
   parameterId: string;
   parameterLabel: string;
@@ -51,16 +54,20 @@ export interface SensitivityTornadoBar {
   swingSpan: number;
   /** Relative share of the summed spans across all parameters for this metric (in [0, 1]). */
   normalizedShare: number;
-  /** True if either low or high endpoint violates the supplied safety/competition margin limit. */
+  /** True ONLY when baseline is compliant and at least one perturbed endpoint violates the limit. */
   crossesLimit: boolean;
+  /** Full limit status distinguishing compliant, crossing, and already-failing baselines. */
+  limitStatus: MarginLimitStatus;
 }
 
 export interface SensitivityTornadoResult {
   provenanceTier: 'engineering-model';
+  evaluationKind: 'generic-elasticity-screen' | 'coupled-6dof';
   metricId: SensitivityMetricId;
   metricLabel: string;
   unit: string;
   baselineValue: number;
+  baselineViolatesLimit: boolean;
   limit?: SensitivityMarginLimit;
   /** Sorted descending by `swingSpan`. */
   bars: SensitivityTornadoBar[];
@@ -69,7 +76,7 @@ export interface SensitivityTornadoResult {
 
 export const DEFAULT_SENSITIVITY_PARAMETERS: readonly SensitivityParameterSpec[] = [
   { id: 'dryMassPct', label: 'Dry mass', perturbationLabel: '±5%', lowDelta: -0.05, highDelta: 0.05 },
-  { id: 'impulsePct', label: 'Motor total impulse', perturbationLabel: '±5%', lowDelta: -0.05, highDelta: 0.05 },
+  { id: 'impulsePct', label: 'Motor impulse / thrust', perturbationLabel: '±5%', lowDelta: -0.05, highDelta: 0.05 },
   { id: 'dragCdPct', label: 'Airframe drag Cd', perturbationLabel: '±10%', lowDelta: -0.10, highDelta: 0.10 },
   { id: 'surfaceWindMps', label: 'Surface wind', perturbationLabel: '±2 m/s', lowDelta: -2.0, highDelta: 2.0 },
   { id: 'chuteCdPct', label: 'Parachute Cd', perturbationLabel: '±10%', lowDelta: -0.10, highDelta: 0.10 },
@@ -77,7 +84,7 @@ export const DEFAULT_SENSITIVITY_PARAMETERS: readonly SensitivityParameterSpec[]
 ];
 
 export const MARGIN_SENSITIVITY_DISCLAIMER =
-  'Engineering model — one-at-a-time local sensitivity screen around the nominal point. Coupled nonlinear interactions require full 6-DOF Monte Carlo dispersion.';
+  'Engineering model — first-order generic elasticity screen around the nominal run (not design-specific perturbed 6-DOF simulations). Use Monte Carlo dispersion for coupled nonlinear margins.';
 
 function violatesLimit(value: number, limit: SensitivityMarginLimit | undefined): boolean {
   if (!limit) return false;
@@ -95,6 +102,7 @@ export function computeMarginSensitivityTornado(options: {
   metricLabel: string;
   unit: string;
   baselineValue: number;
+  evaluationKind?: 'generic-elasticity-screen' | 'coupled-6dof';
   parameters?: readonly SensitivityParameterSpec[];
   limit?: SensitivityMarginLimit;
   evaluate: (parameterId: string, delta: number) => number;
@@ -103,6 +111,8 @@ export function computeMarginSensitivityTornado(options: {
     throw new RangeError(`baselineValue for ${options.metricId} must be finite (got ${options.baselineValue}).`);
   }
   const params = options.parameters ?? DEFAULT_SENSITIVITY_PARAMETERS;
+  const baselineViolatesLimit = violatesLimit(options.baselineValue, options.limit);
+
   const rawBars = params.map((p) => {
     const lowValue = options.evaluate(p.id, p.lowDelta);
     const highValue = options.evaluate(p.id, p.highDelta);
@@ -112,8 +122,15 @@ export function computeMarginSensitivityTornado(options: {
     const deltaLow = lowValue - options.baselineValue;
     const deltaHigh = highValue - options.baselineValue;
     const swingSpan = Math.abs(highValue - lowValue);
-    const crossesLimit =
+    const endpointViolates =
       violatesLimit(lowValue, options.limit) || violatesLimit(highValue, options.limit);
+    const limitStatus: MarginLimitStatus = !options.limit
+      ? 'none'
+      : baselineViolatesLimit
+        ? 'already-violates'
+        : endpointViolates
+          ? 'crosses-limit'
+          : 'compliant';
     return {
       parameterId: p.id,
       parameterLabel: p.label,
@@ -125,7 +142,8 @@ export function computeMarginSensitivityTornado(options: {
       deltaHigh,
       swingSpan,
       normalizedShare: 0,
-      crossesLimit,
+      crossesLimit: limitStatus === 'crosses-limit',
+      limitStatus,
     };
   });
 
@@ -139,10 +157,12 @@ export function computeMarginSensitivityTornado(options: {
 
   return {
     provenanceTier: 'engineering-model',
+    evaluationKind: options.evaluationKind ?? 'generic-elasticity-screen',
     metricId: options.metricId,
     metricLabel: options.metricLabel,
     unit: options.unit,
     baselineValue: options.baselineValue,
+    baselineViolatesLimit,
     ...(options.limit ? { limit: options.limit } : {}),
     bars,
     disclaimer: MARGIN_SENSITIVITY_DISCLAIMER,
@@ -150,59 +170,85 @@ export function computeMarginSensitivityTornado(options: {
 }
 
 /**
- * Fast first-order analytical baseline evaluator for Verify margin screening
- * (used when the user wants an instant tornado preview before running 6-DOF sweeps).
+ * First-order generic scaling-law screen for Verify margin triage.
+ * Explicitly NOT design-specific 6-DOF perturbations: zero delta always returns
+ * the exact nominal baseline value without discontinuity.
  */
-export function buildAnalyticalMarginEvaluator(nominal: {
-  apogeeM: number;
-  railExitSpeedMps: number;
-  staticMarginCal: number;
-  maxQPa: number;
-  landingEnergyJ: number;
-  driftM: number;
+export function buildGenericElasticityEvaluator(nominal: {
+  apogeeM?: number;
+  railExitSpeedMps?: number;
+  staticMarginCal?: number;
+  maxQPa?: number;
+  landingEnergyJ?: number;
+  driftM?: number;
   surfaceWindMps: number;
 }): (metricId: SensitivityMetricId, parameterId: string, delta: number) => number {
+  const req = (v: number | undefined, name: string): number => {
+    if (v === undefined || !Number.isFinite(v)) {
+      throw new RangeError(`Generic elasticity evaluator requires finite nominal ${name}.`);
+    }
+    return v;
+  };
   return (metricId, parameterId, delta) => {
+    if (!Number.isFinite(delta)) {
+      throw new RangeError(`Perturbation delta must be finite (got ${delta}).`);
+    }
     switch (metricId) {
-      case 'apogeeM':
-        if (parameterId === 'impulsePct') return nominal.apogeeM * (1 + 1.55 * delta);
-        if (parameterId === 'dryMassPct') return nominal.apogeeM * (1 - 0.85 * delta);
-        if (parameterId === 'dragCdPct') return nominal.apogeeM * (1 - 0.42 * delta);
+      case 'apogeeM': {
+        const base = req(nominal.apogeeM, 'apogeeM');
+        if (delta === 0) return base;
+        if (parameterId === 'impulsePct') return base * (1 + 1.55 * delta);
+        if (parameterId === 'dryMassPct') return base * (1 - 0.85 * delta);
+        if (parameterId === 'dragCdPct') return base * (1 - 0.42 * delta);
         if (parameterId === 'surfaceWindMps') {
-          const wNew = Math.max(0, nominal.surfaceWindMps + delta);
-          return nominal.apogeeM * Math.max(0.5, 1 - 0.0025 * (wNew * wNew - nominal.surfaceWindMps * nominal.surfaceWindMps));
+          const w0 = Math.max(0, nominal.surfaceWindMps);
+          const w1 = Math.max(0, w0 + delta);
+          return base * Math.max(0.5, 1 - 0.0025 * (w1 * w1 - w0 * w0));
         }
-        return nominal.apogeeM;
-      case 'railExitSpeedMps':
-        if (parameterId === 'railLengthPct') return nominal.railExitSpeedMps * Math.sqrt(Math.max(0.1, 1 + delta));
-        if (parameterId === 'impulsePct') return nominal.railExitSpeedMps * Math.sqrt(Math.max(0.1, 1 + delta));
-        if (parameterId === 'dryMassPct') return nominal.railExitSpeedMps / Math.sqrt(Math.max(0.2, 1 + delta));
-        return nominal.railExitSpeedMps;
-      case 'staticMarginCal':
-        // Approximate CG shift with dry-mass change; aerodynamics fixed.
-        if (parameterId === 'dryMassPct') return nominal.staticMarginCal - 0.35 * delta;
-        return nominal.staticMarginCal;
-      case 'maxQPa':
-        if (parameterId === 'impulsePct') return nominal.maxQPa * (1 + 1.45 * delta);
-        if (parameterId === 'dryMassPct') return nominal.maxQPa * (1 - 0.95 * delta);
-        if (parameterId === 'dragCdPct') return nominal.maxQPa * (1 - 0.30 * delta);
-        return nominal.maxQPa;
-      case 'landingEnergyJ':
-        // Terminal KE = 0.5 * m * v_t^2, and v_t^2 ~ m / Cd => KE ~ m^2 / Cd!
-        if (parameterId === 'dryMassPct') return nominal.landingEnergyJ * Math.pow(Math.max(0.2, 1 + delta), 2);
-        if (parameterId === 'chuteCdPct') return nominal.landingEnergyJ / Math.max(0.2, 1 + delta);
-        return nominal.landingEnergyJ;
+        return base;
+      }
+      case 'railExitSpeedMps': {
+        const base = req(nominal.railExitSpeedMps, 'railExitSpeedMps');
+        if (delta === 0) return base;
+        if (parameterId === 'railLengthPct') return base * Math.sqrt(Math.max(0.1, 1 + delta));
+        if (parameterId === 'impulsePct') return base * Math.sqrt(Math.max(0.1, 1 + delta));
+        if (parameterId === 'dryMassPct') return base / Math.sqrt(Math.max(0.2, 1 + delta));
+        return base;
+      }
+      case 'staticMarginCal': {
+        // Uniform dry-mass scaling has no universal CG shift direction without part-location geometry; return nominal unchanged.
+        return req(nominal.staticMarginCal, 'staticMarginCal');
+      }
+      case 'maxQPa': {
+        const base = req(nominal.maxQPa, 'maxQPa');
+        if (delta === 0) return base;
+        if (parameterId === 'impulsePct') return base * Math.pow(Math.max(0.2, 1 + delta), 1.8);
+        if (parameterId === 'dryMassPct') return base * Math.pow(Math.max(0.2, 1 + delta), -1.6);
+        if (parameterId === 'dragCdPct') return base * (1 - 0.30 * delta);
+        return base;
+      }
+      case 'landingEnergyJ': {
+        // Exact terminal-descent scaling (fixed canopy area & air density): KE = 0.5*m*v_t^2 ~ m^2 / Cd
+        const base = req(nominal.landingEnergyJ, 'landingEnergyJ');
+        if (delta === 0) return base;
+        if (parameterId === 'dryMassPct') return base * Math.pow(Math.max(0.2, 1 + delta), 2);
+        if (parameterId === 'chuteCdPct') return base / Math.max(0.2, 1 + delta);
+        return base;
+      }
       case 'driftM': {
-        const wBase = Math.max(0.5, nominal.surfaceWindMps);
+        const base = req(nominal.driftM, 'driftM');
+        if (delta === 0) return base;
         if (parameterId === 'surfaceWindMps') {
-          const wNew = Math.max(0, nominal.surfaceWindMps + delta);
-          return nominal.driftM * (wNew / wBase);
+          // Smooth, zero-delta-exact ratio avoiding discontinuity below 0.5 m/s.
+          const w0 = Math.max(0, nominal.surfaceWindMps);
+          const w1 = Math.max(0, w0 + delta);
+          return base * ((w1 + 0.5) / (w0 + 0.5));
         }
-        if (parameterId === 'chuteCdPct') return nominal.driftM * Math.sqrt(Math.max(0.2, 1 + delta));
-        if (parameterId === 'impulsePct') return nominal.driftM * (1 + 1.2 * delta);
-        if (parameterId === 'dryMassPct') return nominal.driftM * (1 - 0.65 * delta);
-        if (parameterId === 'dragCdPct') return nominal.driftM * (1 - 0.35 * delta);
-        return nominal.driftM;
+        if (parameterId === 'chuteCdPct') return base * Math.sqrt(Math.max(0.2, 1 + delta));
+        if (parameterId === 'impulsePct') return base * (1 + 1.2 * delta);
+        if (parameterId === 'dryMassPct') return base * (1 - 0.65 * delta);
+        if (parameterId === 'dragCdPct') return base * (1 - 0.35 * delta);
+        return base;
       }
     }
   };

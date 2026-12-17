@@ -19,9 +19,10 @@ import { useProjectStore } from '../../state/project';
 import { flightWindSource, flightWindTable } from '../../application/flightWind';
 import { weatherSnapshot } from '../../application/weatherSnapshots';
 import {
-  buildAnalyticalMarginEvaluator,
+  buildGenericElasticityEvaluator,
   computeMarginSensitivityTornado,
   MARGIN_SENSITIVITY_DISCLAIMER,
+  type SensitivityMarginLimit,
   type SensitivityMetricId,
 } from '../../sim/marginSensitivity';
 import { Disclosure } from '../kit/Disclosure';
@@ -505,18 +506,18 @@ export function VerifyStage() {
                   <MarginSensitivityDisclosure
                     apogeeM={typeof activeRun.summary.apogee.value === 'number' ? activeRun.summary.apogee.value : null}
                     railExitSpeedMps={typeof activeRun.summary.railExitSpeed.value === 'number' ? activeRun.summary.railExitSpeed.value : null}
-                    staticMarginCal={typeof verification.liftoff?.margin.value === 'number' ? verification.liftoff.margin.value : null}
                     maxQPa={typeof activeRun.summary.maxQ?.value === 'number' ? activeRun.summary.maxQ.value : null}
                     landingEnergyJ={(() => {
                       const energies = verification.sections
                         .map((sec) => sec.energyJ)
                         .filter((v): v is number => v !== null && Number.isFinite(v));
-                      return energies.length > 0 ? Math.max(...energies) : null;
+                      return energies.length > 0 && energies.length === verification.sections.length
+                        ? Math.max(...energies)
+                        : null;
                     })()}
-                    driftM={typeof activeRun.summary.drift.value === 'number' ? activeRun.summary.drift.value : null}
+                    driftM={typeof activeRun.summary.drift.value === 'number' && activeRun.terminationReason === 'touchdown' ? activeRun.summary.drift.value : null}
                     surfaceWindMps={s.design.options.windSpeedSurface}
-                    sectionLimitJ={ruleset.thresholds.sectionEnergyMaxJ}
-                    railExitMinMps={ruleset.thresholds.railExitMinMps}
+                    thresholds={ruleset.thresholds}
                   />
                 )}
               </div>
@@ -544,68 +545,136 @@ export function VerifyStage() {
 function MarginSensitivityDisclosure(props: {
   apogeeM: number | null;
   railExitSpeedMps: number | null;
-  staticMarginCal: number | null;
   maxQPa: number | null;
   landingEnergyJ: number | null;
   driftM: number | null;
   surfaceWindMps: number;
-  sectionLimitJ?: number;
-  railExitMinMps?: number;
+  thresholds: {
+    railExitMinMps?: number;
+    sectionEnergyMaxJ?: number;
+    driftMaxM?: number;
+    apogeeMinM?: number;
+    apogeeMaxM?: number;
+  };
 }) {
-  const [metric, setMetric] = useState<SensitivityMetricId>('apogeeM');
-  if (props.apogeeM === null || props.railExitSpeedMps === null) return null;
-  const evaluator = buildAnalyticalMarginEvaluator({
-    apogeeM: props.apogeeM,
-    railExitSpeedMps: props.railExitSpeedMps,
-    staticMarginCal: props.staticMarginCal ?? 1.5,
-    maxQPa: props.maxQPa ?? 10000,
-    landingEnergyJ: props.landingEnergyJ ?? 50,
-    driftM: props.driftM ?? 200,
-    surfaceWindMps: props.surfaceWindMps,
-  });
-  const meta: Record<SensitivityMetricId, { label: string; unit: string; base: number; limit?: { min?: number; max?: number; label: string } }> = {
-    apogeeM: { label: 'Apogee AGL', unit: 'm', base: props.apogeeM },
-    railExitSpeedMps: {
+  const [selectedMetric, setSelectedMetric] = useState<SensitivityMetricId>('apogeeM');
+
+  const availableEntries: Array<{
+    id: SensitivityMetricId;
+    label: string;
+    unit: string;
+    digits: number;
+    base: number;
+    limit?: SensitivityMarginLimit;
+  }> = [];
+
+  if (props.apogeeM !== null && Number.isFinite(props.apogeeM)) {
+    const hasApogeeBand = props.thresholds.apogeeMinM !== undefined || props.thresholds.apogeeMaxM !== undefined;
+    availableEntries.push({
+      id: 'apogeeM',
+      label: 'Apogee AGL',
+      unit: 'm',
+      digits: 0,
+      base: props.apogeeM,
+      ...(hasApogeeBand
+        ? {
+            limit: {
+              ...(props.thresholds.apogeeMinM !== undefined ? { min: props.thresholds.apogeeMinM } : {}),
+              ...(props.thresholds.apogeeMaxM !== undefined ? { max: props.thresholds.apogeeMaxM } : {}),
+              label: 'Ruleset apogee band',
+            },
+          }
+        : {}),
+    });
+  }
+  if (props.railExitSpeedMps !== null && Number.isFinite(props.railExitSpeedMps)) {
+    availableEntries.push({
+      id: 'railExitSpeedMps',
       label: 'Rail-exit speed',
       unit: 'm/s',
+      digits: 1,
       base: props.railExitSpeedMps,
-      ...(props.railExitMinMps !== undefined ? { limit: { min: props.railExitMinMps, label: 'Min rail-exit speed' } } : {}),
-    },
-    staticMarginCal: { label: 'Liftoff static margin', unit: 'cal', base: props.staticMarginCal ?? 1.5, limit: { min: 1.0, label: 'Min stability' } },
-    maxQPa: { label: 'Sampled Max-Q', unit: 'Pa', base: props.maxQPa ?? 10000 },
-    landingEnergyJ: {
+      ...(props.thresholds.railExitMinMps !== undefined
+        ? { limit: { min: props.thresholds.railExitMinMps, label: 'Min rail-exit speed' } }
+        : {}),
+    });
+  }
+  if (props.maxQPa !== null && Number.isFinite(props.maxQPa)) {
+    availableEntries.push({
+      id: 'maxQPa',
+      label: 'Sampled Max-Q',
+      unit: 'Pa',
+      digits: 0,
+      base: props.maxQPa,
+    });
+  }
+  if (props.landingEnergyJ !== null && Number.isFinite(props.landingEnergyJ)) {
+    availableEntries.push({
+      id: 'landingEnergyJ',
       label: 'Largest section landing KE',
       unit: 'J',
-      base: props.landingEnergyJ ?? 50,
-      ...(props.sectionLimitJ !== undefined ? { limit: { max: props.sectionLimitJ, label: 'Max section KE' } } : {}),
-    },
-    driftM: { label: 'Modeled drift', unit: 'm', base: props.driftM ?? 200 },
-  };
-  const active = meta[metric];
+      digits: 1,
+      base: props.landingEnergyJ,
+      ...(props.thresholds.sectionEnergyMaxJ !== undefined
+        ? { limit: { max: props.thresholds.sectionEnergyMaxJ, label: 'Max section KE' } }
+        : {}),
+    });
+  }
+  if (props.driftM !== null && Number.isFinite(props.driftM)) {
+    availableEntries.push({
+      id: 'driftM',
+      label: 'Modeled drift',
+      unit: 'm',
+      digits: 0,
+      base: props.driftM,
+      ...(props.thresholds.driftMaxM !== undefined
+        ? { limit: { max: props.thresholds.driftMaxM, label: 'Max drift' } }
+        : {}),
+    });
+  }
+
+  if (availableEntries.length === 0) return null;
+  const active = availableEntries.find((e) => e.id === selectedMetric) ?? availableEntries[0];
+
+  const evaluator = buildGenericElasticityEvaluator({
+    ...(props.apogeeM !== null ? { apogeeM: props.apogeeM } : {}),
+    ...(props.railExitSpeedMps !== null ? { railExitSpeedMps: props.railExitSpeedMps } : {}),
+    ...(props.maxQPa !== null ? { maxQPa: props.maxQPa } : {}),
+    ...(props.landingEnergyJ !== null ? { landingEnergyJ: props.landingEnergyJ } : {}),
+    ...(props.driftM !== null ? { driftM: props.driftM } : {}),
+    surfaceWindMps: props.surfaceWindMps,
+  });
+
   const tornado = computeMarginSensitivityTornado({
-    metricId: metric,
+    metricId: active.id,
     metricLabel: active.label,
     unit: active.unit,
     baselineValue: active.base,
+    evaluationKind: 'generic-elasticity-screen',
     limit: active.limit,
-    evaluate: (paramId, delta) => evaluator(metric, paramId, delta),
+    evaluate: (paramId, delta) => evaluator(active.id, paramId, delta),
   });
   const maxSpan = Math.max(1e-9, ...tornado.bars.map((b) => b.swingSpan));
+  const fmtSigned = (v: number, d: number) => `${v >= 0 ? '+' : ''}${v.toFixed(d)}`;
+
   return (
     <div className="ws-card px-3.5 py-2.5 text-[11.5px]" data-margin-sensitivity="true">
-      <Disclosure summary="Decision-margin sensitivity tornado (Engineering model)" summaryClassName="font-medium text-[12px]">
+      <Disclosure summary="Generic margin elasticity screen (Engineering model)" summaryClassName="font-medium text-[12px]">
         <div className="mt-2 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span style={{ color: C.dim }}>Ranked one-at-a-time margin swing</span>
+            <span style={{ color: C.dim }}>
+              Baseline: <strong className="font-geist-mono" style={{ color: C.fg }}>{active.base.toFixed(active.digits)} {active.unit}</strong>
+              {tornado.baselineViolatesLimit ? <span style={{ color: C.bad }}> · already outside ruleset limit</span> : null}
+            </span>
             <select
               aria-label="Sensitivity target metric"
-              value={metric}
-              onChange={(e) => setMetric(e.target.value as SensitivityMetricId)}
+              value={active.id}
+              onChange={(e) => setSelectedMetric(e.target.value as SensitivityMetricId)}
               className="rounded px-2 py-0.5 text-[11px]"
               style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.fg }}
             >
-              {(Object.keys(meta) as SensitivityMetricId[]).map((k) => (
-                <option key={k} value={k}>{meta[k].label}</option>
+              {availableEntries.map((entry) => (
+                <option key={entry.id} value={entry.id}>{entry.label}</option>
               ))}
             </select>
           </div>
@@ -613,11 +682,12 @@ function MarginSensitivityDisclosure(props: {
             {tornado.bars.filter((b) => b.swingSpan > 0).map((bar) => (
               <div key={bar.parameterId} className="space-y-0.5">
                 <div className="flex items-center justify-between gap-2 text-[11px]">
-                  <span style={{ color: bar.crossesLimit ? C.warn : C.fg }}>
-                    {bar.parameterLabel} ({bar.perturbationLabel}){bar.crossesLimit ? ' · crosses limit' : ''}
+                  <span style={{ color: bar.limitStatus === 'already-violates' ? C.bad : bar.limitStatus === 'crosses-limit' ? C.warn : C.fg }}>
+                    {bar.parameterLabel} ({bar.perturbationLabel})
+                    {bar.limitStatus === 'crosses-limit' ? ' · crosses limit' : bar.limitStatus === 'already-violates' ? ' · limit exceeded' : ''}
                   </span>
                   <span className="font-geist-mono" style={{ color: C.muted }}>
-                    ±{(bar.swingSpan / 2).toFixed(1)} {tornado.unit}
+                    {fmtSigned(bar.deltaLow, active.digits)} / {fmtSigned(bar.deltaHigh, active.digits)} {tornado.unit}
                   </span>
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded" style={{ background: C.sunken }}>
@@ -625,7 +695,7 @@ function MarginSensitivityDisclosure(props: {
                     className="h-full rounded"
                     style={{
                       width: `${Math.max(4, (bar.swingSpan / maxSpan) * 100).toFixed(1)}%`,
-                      background: bar.crossesLimit ? C.warn : C.accent,
+                      background: bar.limitStatus === 'already-violates' ? C.bad : bar.limitStatus === 'crosses-limit' ? C.warn : C.accent,
                     }}
                   />
                 </div>

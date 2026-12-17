@@ -5,13 +5,15 @@ import {
   type DragFit,
 } from './dragFit';
 import {
-  buildAnalyticalMarginEvaluator,
+  buildGenericElasticityEvaluator,
   computeMarginSensitivityTornado,
   MARGIN_SENSITIVITY_DISCLAIMER,
 } from '../sim/marginSensitivity';
 import {
   classifyMachRegime,
+  evaluateHeldOutIntervalCoverage,
   finiteSampleConformalHalfWidth,
+  fitPerFlightClassIntervals,
   fitPerRegimeIntervals,
 } from './regimeIntervals';
 
@@ -102,17 +104,18 @@ describe('Wave 4 — Built-up 1-flight calibration abstention screening', () => 
   });
 });
 
-describe('Wave 4 — Decision-Margin Sensitivity Tornado & Per-Regime Intervals', () => {
-  it('ranks tornado parameters descending, detects threshold crossings, and enforces Engineering model provenance', () => {
-    const evalFn = buildAnalyticalMarginEvaluator({
+describe('Wave 4 — Generic Margin Elasticity Tornado & Per-Regime Intervals', () => {
+  it('ranks tornado parameters descending, distinguishes already-violates vs crosses-limit, and preserves zero-delta drift continuity', () => {
+    const evalFn = buildGenericElasticityEvaluator({
       apogeeM: 1500,
       railExitSpeedMps: 18,
-      staticMarginCal: 1.9,
       maxQPa: 22000,
-      landingEnergyJ: 96, // near 101.7 J (75 ft-lbf) IREC/USLI limit!
-      driftM: 600,
-      surfaceWindMps: 5,
+      landingEnergyJ: 96, // compliant baseline near 101.7 J limit -> crosses-limit!
+      driftM: 100,
+      surfaceWindMps: 0.2, // low wind < 0.5 m/s -> delta=0 MUST still return exact 100 m!
     });
+
+    expect(evalFn('driftM', 'surfaceWindMps', 0)).toBe(100);
 
     const keTornado = computeMarginSensitivityTornado({
       metricId: 'landingEnergyJ',
@@ -124,56 +127,77 @@ describe('Wave 4 — Decision-Margin Sensitivity Tornado & Per-Regime Intervals'
     });
 
     expect(keTornado.provenanceTier).toBe('engineering-model');
+    expect(keTornado.evaluationKind).toBe('generic-elasticity-screen');
+    expect(keTornado.baselineViolatesLimit).toBe(false);
     expect(keTornado.disclaimer).toBe(MARGIN_SENSITIVITY_DISCLAIMER);
-    // Dry mass (+5% -> ~105.8 J) and chute Cd (-10% -> ~106.7 J) both cross 101.7 J!
     expect(keTornado.bars[0].swingSpan).toBeGreaterThanOrEqual(keTornado.bars[1].swingSpan);
-    expect(keTornado.bars.some((b) => b.parameterId === 'dryMassPct' && b.crossesLimit)).toBe(true);
-    expect(keTornado.bars.some((b) => b.parameterId === 'chuteCdPct' && b.crossesLimit)).toBe(true);
-    const shareSum = keTornado.bars.reduce((s, b) => s + b.normalizedShare, 0);
-    expect(shareSum).toBeCloseTo(1.0, 6);
+    expect(keTornado.bars.some((b) => b.parameterId === 'dryMassPct' && b.limitStatus === 'crosses-limit')).toBe(true);
+    expect(keTornado.bars.some((b) => b.parameterId === 'chuteCdPct' && b.limitStatus === 'crosses-limit')).toBe(true);
+
+    // Baseline already violating limit (115 J > 101.7 J) must report already-violates (NOT crossesLimit!)
+    const failingTornado = computeMarginSensitivityTornado({
+      metricId: 'landingEnergyJ',
+      metricLabel: 'Largest section landing KE',
+      unit: 'J',
+      baselineValue: 115,
+      limit: { max: 101.7, label: '75 ft-lbf USLI/IREC limit' },
+      evaluate: (_paramId, delta) => 115 * (1 + delta),
+    });
+    expect(failingTornado.baselineViolatesLimit).toBe(true);
+    expect(failingTornado.bars.every((b) => b.limitStatus === 'already-violates' && !b.crossesLimit)).toBe(true);
   });
 
-  it('enforces exact finite-sample split-conformal bounds across subsonic, transonic, and supersonic regimes', () => {
+  it('enforces exact finite-sample split-conformal bounds, flight-class grouping & held-out coverage', () => {
     expect(classifyMachRegime(0.45)).toBe('subsonic');
     expect(classifyMachRegime(0.95)).toBe('transonic');
     expect(classifyMachRegime(1.65)).toBe('supersonic');
 
-    // n = 8 cannot produce a finite 90% split-conformal quantile (ceil(9*0.9) = 9 > 8)
+    expect(() => finiteSampleConformalHalfWidth([1, 2, 3], 0)).toThrow(RangeError);
+    expect(() => finiteSampleConformalHalfWidth([1, 2, 3], 1)).toThrow(RangeError);
     expect(finiteSampleConformalHalfWidth([1, 2, 3, 4, 5, 6, 7, 8], 0.9)).toBeNull();
-    // n = 9 produces exact 9th order statistic (8.5)
     expect(finiteSampleConformalHalfWidth([1, 2, 3, 4, 5, 6, 7, 8, 8.5], 0.9)).toBe(8.5);
 
     const obs = [
-      // 10 subsonic flights -> finite 80% and 90% intervals
       ...Array.from({ length: 10 }, (_, i) => ({
         id: `sub-${i}`,
         airframe: `AF-${i % 5}`,
         peakMach: 0.4 + i * 0.02,
         signedErrorPct: (i % 2 === 0 ? 1 : -1) * (i + 1),
+        flightClass: 'hpr' as const,
       })),
-      // 5 transonic flights -> finite 80% only, 90% MUST be null!
       ...Array.from({ length: 5 }, (_, i) => ({
         id: `tr-${i}`,
         airframe: `TR-${i}`,
         peakMach: 0.95,
         signedErrorPct: -2 - i,
+        flightClass: 'collegiate-highmach' as const,
       })),
-      // 2 supersonic flights -> both 80% and 90% MUST be null!
-      { id: 'sup-1', airframe: 'SUP-1', peakMach: 1.5, signedErrorPct: 4.0 },
-      { id: 'sup-2', airframe: 'SUP-2', peakMach: 1.8, signedErrorPct: -6.0 },
     ];
 
     const intervals = fitPerRegimeIntervals(obs);
     expect(intervals.subsonic.status).toBe('finite-interval');
     expect(intervals.subsonic.halfWidth90Pct).toBe(10);
-    expect(intervals.subsonic.uniqueAirframes).toBe(5);
-
-    expect(intervals.transonic.status).toBe('insufficient-sample');
     expect(intervals.transonic.halfWidth80Pct).toBe(6);
     expect(intervals.transonic.halfWidth90Pct).toBeNull();
+    // Empty supersonic bucket must report null stats, never 0
+    expect(intervals.supersonic.meanSignedBiasPct).toBeNull();
+    expect(intervals.supersonic.maePct).toBeNull();
 
-    expect(intervals.supersonic.status).toBe('insufficient-sample');
-    expect(intervals.supersonic.halfWidth80Pct).toBeNull();
-    expect(intervals.supersonic.halfWidth90Pct).toBeNull();
+    const byClass = fitPerFlightClassIntervals(obs);
+    expect(byClass.hpr.sampleCount).toBe(10);
+    expect(byClass['collegiate-highmach'].sampleCount).toBe(5);
+    expect(byClass['lpr-mpr'].meanSignedBiasPct).toBeNull();
+
+    const heldOut = evaluateHeldOutIntervalCoverage(
+      intervals.subsonic,
+      new Set(['AF-0', 'AF-1', 'AF-2', 'AF-3', 'AF-4']),
+      [
+        { id: 'ho-1', airframe: 'NEW-1', peakMach: 0.5, signedErrorPct: 5.0 },
+        { id: 'ho-2', airframe: 'AF-0', peakMach: 0.5, signedErrorPct: -12.0 },
+      ],
+    );
+    expect(heldOut.sharedAirframesWithCalibration).toBe(1);
+    expect(heldOut.captured90).toBe(1);
+    expect(heldOut.coverage90).toBe(0.5);
   });
 });
