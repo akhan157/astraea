@@ -21,6 +21,7 @@ import { FlightPose, FlightTimeline } from './FlightTimeline';
 import { WeatherPanel } from './WeatherPanel';
 import { SiteEditor } from './SiteEditor';
 import { TradeStudyPanel } from './TradeStudy';
+import { RecoveryMapPanel } from './RecoveryMapPanel';
 import { useProjectStore } from '../../state/project';
 import { useSessionStore } from '../../state/session';
 import { useAnalysisStore } from '../../state/analysis';
@@ -195,7 +196,7 @@ export function FlightStage() {
           body={s.native ? 'Run a simulation to see flight events, summary metrics, and checks.' : 'This browser cannot run WebAssembly Workers, so simulation is unavailable.'}
           action={s.running ? <Button onClick={s.cancelRun}>Cancel run</Button> : <Button primary disabled={!s.native || !runPreflight().runnable} onClick={() => void s.run()}>Run simulation</Button>}
         />
-        } tabs={[{ id: 'mission', label: 'Mission & Weather', body: <MissionWeather /> }, { id: 'mc', secondary: !s.mc, label: 'Monte Carlo', body: <MonteCarlo /> }, { id: 'trade', secondary: true, label: 'Trade study', body: <TradeStudyPanel /> }]} />
+        } tabs={[{ id: 'mission', label: 'Mission & Weather', body: <MissionWeather /> }, { id: 'mc', secondary: !s.mc, label: 'Monte Carlo', body: <MonteCarlo /> }, { id: 'map', secondary: true, label: 'Recovery map', body: <RecoveryMapPanel /> }, { id: 'trade', secondary: true, label: 'Trade study', body: <TradeStudyPanel /> }]} />
       </div>
     );
   }
@@ -281,6 +282,7 @@ export function FlightStage() {
           { id: 'events', label: 'Events', body: <Events run={run} /> },
           { id: 'mission', label: 'Mission & Weather', body: <MissionWeather /> },
           { id: 'mc', secondary: !s.mc, label: 'Monte Carlo', body: <MonteCarlo /> },
+          { id: 'map', secondary: true, label: 'Recovery map', body: <RecoveryMapPanel /> },
           { id: 'trade', secondary: true, label: 'Trade study', body: <TradeStudyPanel /> },
           ...(!essentials ? [resultsTab] : []),
         ]} />

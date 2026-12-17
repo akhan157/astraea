@@ -44,7 +44,7 @@ function toConsoleRel(fullPath: string): string {
 }
 
 describe('Wave 5 — Exhaustive UI ProvenancePill & mandatory hardware-test warning audit', () => {
-  it('pins the exact set and count (10) of production ProvenancePill call sites across src/console/', () => {
+  it('pins the exact set and count (12) of production ProvenancePill call sites across src/console/', () => {
     const found: Record<string, string[]> = {};
     for (const file of walkTsx(CONSOLE_ROOT)) {
       const cleaned = stripComments(new TextDecoder().decode(fs.readFileSync(file)));
@@ -57,15 +57,16 @@ describe('Wave 5 — Exhaustive UI ProvenancePill & mandatory hardware-test warn
     }
 
     const totalPills = Object.values(found).reduce((sum, arr) => sum + arr.length, 0);
-    expect(totalPills).toBe(10);
+    expect(totalPills).toBe(12);
 
-    // Exact inventory of all 10 production call sites — any newly added or upgraded pill fails this test
+    // Exact inventory of all 12 production call sites — any newly added or upgraded pill fails this test
     expect(Object.keys(found).sort()).toEqual([
       'evidence/CalibrationCard.tsx',
       'evidence/RecoveryCard.tsx',
       'stages/Aero.tsx',
       'stages/Flight.tsx',
       'stages/Recovery.tsx',
+      'stages/RecoveryMapPanel.tsx',
       'stages/Verify.tsx',
       'stages/motor/BatesPanel.tsx',
     ]);
@@ -73,6 +74,10 @@ describe('Wave 5 — Exhaustive UI ProvenancePill & mandatory hardware-test warn
     expect(found['evidence/CalibrationCard.tsx']).toEqual(['tier="engineering-model"']);
     expect(found['evidence/RecoveryCard.tsx']).toEqual(['tier="engineering-model"']);
     expect(found['stages/Recovery.tsx']).toEqual(['tier="engineering-model"']);
+    expect(found['stages/RecoveryMapPanel.tsx']).toEqual([
+      'tier="engineering-model"',
+      'tier="engineering-model"',
+    ]);
     expect(found['stages/Verify.tsx']).toEqual(['tier="engineering-model"']);
     expect(found['stages/Aero.tsx']).toEqual([
       "tier={sweep?.fallbackToLegacy || vehicle.flightDragSource === 'legacy' ? 'engineering-model' : 'benchmarked'}",

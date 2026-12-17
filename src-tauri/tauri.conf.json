@@ -17,10 +17,10 @@
         "default-src": "'self'",
         "script-src": "'self' 'wasm-unsafe-eval'",
         "style-src": "'self' 'unsafe-inline'",
-        "img-src": "'self' data: blob:",
+        "img-src": "'self' data: blob: https://basemap.nationalmap.gov https://tiles.maps.eox.at https://s3.amazonaws.com/elevation-tiles-prod/terrarium/",
         "font-src": "'self' data:",
         "worker-src": "'self' blob:",
-        "connect-src": "'self' ipc: http://ipc.localhost https://www.thrustcurve.org https://api.open-meteo.com https://ensemble-api.open-meteo.com https://customer-api.open-meteo.com https://customer-ensemble-api.open-meteo.com",
+        "connect-src": "'self' ipc: http://ipc.localhost https://www.thrustcurve.org https://api.open-meteo.com https://ensemble-api.open-meteo.com https://customer-api.open-meteo.com https://customer-ensemble-api.open-meteo.com https://basemap.nationalmap.gov https://tiles.maps.eox.at https://s3.amazonaws.com/elevation-tiles-prod/terrarium/",
         "object-src": "'none'",
         "base-uri": "'self'",
         "frame-ancestors": "'none'"
