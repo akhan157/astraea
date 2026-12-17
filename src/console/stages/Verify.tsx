@@ -13,6 +13,11 @@ import { InfoPopover } from '../kit/InfoPopover';
 import { ProvenancePill } from '../kit/ProvenancePill';
 import { RULESETS, type RuleCheck, type RulesetId } from '../../application/rulesets';
 import { verificationReportHtml, verificationReportMarkdown } from '../../application/verificationReport';
+import { buildReadinessPacketHtml } from '../../formats/readinessPacket';
+import { expectedErrorLine } from '../data/expectedError';
+import { useProjectStore } from '../../state/project';
+import { flightWindSource, flightWindTable } from '../../application/flightWind';
+import { weatherSnapshot } from '../../application/weatherSnapshots';
 import { downloadText, projectFileName } from '../../io/files';
 import { CopilotAdvisories } from './CopilotAdvisories';
 import { GateStatusText } from '../kit/Status';
@@ -298,9 +303,84 @@ export function VerifyStage() {
     if (kind === 'html') downloadText(`${base}-verification.html`, verificationReportHtml(inputs), 'text/html');
     else downloadText(`${base}-verification.md`, verificationReportMarkdown(inputs), 'text/markdown');
   };
+  const exportReadinessPacket = () => {
+    const project = useProjectStore.getState().project;
+    const inputs = buildReportInputs(verification);
+    const base = projectFileName(inputs.vehicleName).replace(/\.astraea\.json$/, '');
+    const motor = s.motor();
+    // Strictly use verification.run (which is undefined when the flight is stale or unrun!).
+    const freshRun = verification.run;
+    const site = project.workspace.site;
+    const dryMassKg = verification.stab ? verification.stab.totalMass.value : null;
+    const loadedMassKg = inputs.vehicle.liftoffMassKg ?? (dryMassKg !== null && motor ? dryMassKg + motor.totalMass : null);
+    const flownWindTable = flightWindTable(project.workspace, project.snapshots);
+    const flownWindKind = flownWindTable ? flightWindSource(project.snapshots) : null;
+    const forecastSnap = weatherSnapshot(project, 'forecast');
+    const forecastSourceText = forecastSnap?.source ?? null;
+    const validMatch = forecastSourceText?.match(/\bvalid\s+([^\s·]+)/i);
+    const sectionLimitJ = ruleset.thresholds.sectionEnergyMaxJ;
+    const sectionRows = verification.sections
+      .filter((sec) => sec.energyJ !== null && Number.isFinite(sec.energyJ) && sec.massKg > 0)
+      .map((sec) => ({
+        sectionName: sec.stageLabel ? `${sec.stageLabel}: ${sec.name}` : sec.name,
+        massKg: sec.massKg,
+        descentSpeedMps: Math.sqrt((2 * sec.energyJ!) / sec.massKg),
+        kineticEnergyJ: sec.energyJ!,
+        ...(sectionLimitJ !== undefined ? { limitJ: sectionLimitJ } : {}),
+      }));
+    const html = buildReadinessPacketHtml({
+      generatedAtISO: new Date().toISOString(),
+      projectName: inputs.vehicleName,
+      vehicleName: inputs.vehicleName,
+      motorDesignation: motor?.designation ?? 'Unassigned',
+      stageCount: s.design.vehicle.staging?.stages.length ?? 1,
+      dryMassKg,
+      loadedMassKg,
+      staticMarginCalibers: typeof inputs.vehicle.marginCal === 'number' ? inputs.vehicle.marginCal : null,
+      wasmSha256: freshRun?.engineIdentity?.sha256 ?? 'unavailable',
+      flightProvenanceTier: freshRun && expectedErrorLine(freshRun).startsWith('Average') ? 'benchmarked' : 'engineering-model',
+      runStaleNotice: inputs.runNote ?? null,
+      site: {
+        name: null,
+        latDeg: site.latDeg,
+        lonDeg: site.lonDeg,
+        elevationAslM: site.altitudeASLM,
+        waiverRadiusM: project.workspace.waiverRadiusM,
+      },
+      weather: {
+        source:
+          flownWindKind === 'forecast'
+            ? `Saved forecast sounding (${forecastSourceText ?? 'forecast'})`
+            : flownWindKind === 'manual'
+              ? 'Saved manual upper-air wind table'
+              : 'Surface wind + 1/7 power-law shear',
+        forecastValidISO: flownWindKind === 'forecast' && validMatch ? validMatch[1] : null,
+        forecastIssuedISO: null,
+        leadTimeHours: null,
+        surfaceWindMps: s.design.options.windSpeedSurface,
+        surfaceWindFromDeg: s.design.options.windAzimuthDeg,
+      },
+      ascent: {
+        apogeeAglM: typeof freshRun?.summary.apogee.value === 'number' ? freshRun.summary.apogee.value : null,
+        maxMach: typeof freshRun?.summary.maxMach.value === 'number' ? freshRun.summary.maxMach.value : null,
+        maxDynamicPressurePa: typeof freshRun?.summary.maxQ?.value === 'number' ? freshRun.summary.maxQ.value : null,
+        railExitSpeedMps: typeof freshRun?.summary.railExitSpeed.value === 'number' ? freshRun.summary.railExitSpeed.value : null,
+        configuredRailLengthM: s.design.options.railLength,
+        railExitAoaDeg: typeof freshRun?.summary.weathercockAngleDeg?.value === 'number' ? freshRun.summary.weathercockAngleDeg.value : null,
+      },
+      recovery: {
+        landingSpeedMps: typeof inputs.flight?.landingSpeedMps === 'number' ? inputs.flight.landingSpeedMps : null,
+        driftM: typeof inputs.flight?.driftM === 'number' ? inputs.flight.driftM : null,
+        sections: sectionRows,
+      },
+      hazards: [],
+    });
+    downloadText(`${base}-readiness-packet.html`, html, 'text/html');
+  };
   const reports = (<>
     <button type="button" className="ws-ghost inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] whitespace-nowrap" onClick={() => exportReport('html')}><Download size={12} aria-hidden="true" />PDR/FRR report</button>
     <button type="button" className="ws-ghost inline-flex h-7 items-center rounded-md px-2 text-[11.5px]" onClick={() => exportReport('md')} title="Export the verification summary as Markdown">.md</button>
+    <button type="button" className="ws-ghost inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] whitespace-nowrap" onClick={exportReadinessPacket} title="Export printable Flight Readiness Summary Packet (HTML)"><Download size={12} aria-hidden="true" />Readiness packet</button>
   </>);
   return (
     <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
