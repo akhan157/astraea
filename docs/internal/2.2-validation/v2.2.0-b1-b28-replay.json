@@ -1,0 +1,645 @@
+{
+  "schema": "astraea-2.2-unified-replay-v1",
+  "replayedAt": "2026-12-17T21:53:55.043Z",
+  "engineSha256": "a7f44c6e31204980c00f292afdf06e874cf5052cd7c9c62ae2b38753e3902390",
+  "note": "Complete non-blind replay of archived B1-B30 pre-sealed design inputs through the single final unified Astraea 2.2 WASM binary. Original frozen records in docs/internal/collegiate-1.0/ and docs/internal/2.1-validation/ remain untouched.",
+  "summary": {
+    "totalCases": 41,
+    "replayedSucceeded": 38,
+    "replayedFailed": 3,
+    "failedIds": [
+      "B5-UND-IREC-2024",
+      "B6-OSU-Nomad-Test",
+      "B6-OSU-Nomad-IREC"
+    ],
+    "matchedAgainst21Count": 38,
+    "maxAbsDeltaVs21Pct": 0
+  },
+  "flights": [
+    {
+      "cohort": "B1",
+      "id": "B1-FRR",
+      "v21PredictedM": 2051.5867890210693,
+      "v22PredictedM": 2051.5867890210693,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.7227972061284235,
+      "failure": null,
+      "auditedMeasuredM": [
+        2226
+      ],
+      "replayErrorPct": [
+        -7.835274527355374
+      ]
+    },
+    {
+      "cohort": "B1",
+      "id": "B1-FS2",
+      "v21PredictedM": 1820.9675715870014,
+      "v22PredictedM": 1820.9675715870014,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.6351914783084266,
+      "failure": null,
+      "auditedMeasuredM": [
+        1805
+      ],
+      "replayErrorPct": [
+        0.8846300048200195
+      ]
+    },
+    {
+      "cohort": "B1",
+      "id": "B1-NSL",
+      "v21PredictedM": 1816.8130297018135,
+      "v22PredictedM": 1816.8130297018135,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.6344257958356315,
+      "failure": null,
+      "auditedMeasuredM": [
+        1575
+      ],
+      "replayErrorPct": [
+        15.353208235035787
+      ]
+    },
+    {
+      "cohort": "B2-B6",
+      "id": "B2-Hyperion-II",
+      "v21PredictedM": 3361.104674533379,
+      "v22PredictedM": 3361.104674533379,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.9295614938594581,
+      "failure": null,
+      "auditedMeasuredM": [
+        2852
+      ],
+      "replayErrorPct": [
+        17.850795039739786
+      ]
+    },
+    {
+      "cohort": "B2-B6",
+      "id": "B3-UND-SLI-2024-FS1",
+      "v21PredictedM": 1720.98123188293,
+      "v22PredictedM": 1720.98123188293,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.6255802774840254,
+      "failure": null,
+      "auditedMeasuredM": [
+        1338
+      ],
+      "replayErrorPct": [
+        28.62341045462855
+      ]
+    },
+    {
+      "cohort": "B2-B6",
+      "id": "B3-UND-SLI-2024-NSL",
+      "v21PredictedM": 1716.4656380725933,
+      "v22PredictedM": 1716.4656380725933,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.6247243879084394,
+      "failure": null,
+      "auditedMeasuredM": [
+        1235
+      ],
+      "replayErrorPct": [
+        38.98507190871201
+      ]
+    },
+    {
+      "cohort": "B2-B6",
+      "id": "B4-UND-SLI-2024-Scale",
+      "v21PredictedM": 444.3694168022602,
+      "v22PredictedM": 444.3694168022602,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.2816582017891678,
+      "failure": null,
+      "auditedMeasuredM": [
+        228
+      ],
+      "replayErrorPct": [
+        94.89886701853519
+      ]
+    },
+    {
+      "cohort": "B2-B6",
+      "id": "B5-UND-IREC-2024",
+      "v21PredictedM": null,
+      "v22PredictedM": null,
+      "deltaVs21Pct": null,
+      "maxMach": null,
+      "failure": "prepareVehicle: motor diameter 0.098 m exceeds mount 'ork-bodytube-ee7eppt' bore 0.09759999999999999 m",
+      "auditedMeasuredM": [
+        1230
+      ],
+      "replayErrorPct": null
+    },
+    {
+      "cohort": "B2-B6",
+      "id": "B6-OSU-Nomad-Test",
+      "v21PredictedM": null,
+      "v22PredictedM": null,
+      "deltaVs21Pct": null,
+      "maxMach": null,
+      "failure": "prepareVehicle: motor diameter 0.152400305 m exceeds mount 'ork-bodytube-3ynfmxv' bore 0.15239999999999998 m",
+      "auditedMeasuredM": null,
+      "replayErrorPct": null
+    },
+    {
+      "cohort": "B2-B6",
+      "id": "B6-OSU-Nomad-IREC",
+      "v21PredictedM": null,
+      "v22PredictedM": null,
+      "deltaVs21Pct": null,
+      "maxMach": null,
+      "failure": "prepareVehicle: motor diameter 0.152400305 m exceeds mount 'ork-bodytube-u8keh2c' bore 0.15239999999999998 m",
+      "auditedMeasuredM": [
+        5863
+      ],
+      "replayErrorPct": null
+    },
+    {
+      "cohort": "B7-B14",
+      "id": "B7-NCSU-Subscale",
+      "v21PredictedM": 447.0907878220422,
+      "v22PredictedM": 447.0907878220422,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.2752981490509389,
+      "failure": null,
+      "auditedMeasuredM": [
+        429
+      ],
+      "replayErrorPct": [
+        4.2169668582848985
+      ]
+    },
+    {
+      "cohort": "B7-B14",
+      "id": "B8-NCSU-VDF",
+      "v21PredictedM": 1338.8396871346656,
+      "v22PredictedM": 1338.8396871346656,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.5073808135445117,
+      "failure": null,
+      "auditedMeasuredM": [
+        1295.4932688
+      ],
+      "replayErrorPct": [
+        3.3459392942131627
+      ]
+    },
+    {
+      "cohort": "B7-B14",
+      "id": "B8-NCSU-Huntsville",
+      "v21PredictedM": 1313.5924319214926,
+      "v22PredictedM": 1313.5924319214926,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.5003282239168088,
+      "failure": null,
+      "auditedMeasuredM": [
+        1246.9880064000001
+      ],
+      "replayErrorPct": [
+        5.341224228272767
+      ]
+    },
+    {
+      "cohort": "B7-B14",
+      "id": "B9-Reserve-FS1",
+      "v21PredictedM": 1408.603869092418,
+      "v22PredictedM": 1408.603869092418,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.549915057221559,
+      "failure": null,
+      "auditedMeasuredM": [
+        1399.41
+      ],
+      "replayErrorPct": [
+        0.6569818060766952
+      ]
+    },
+    {
+      "cohort": "B7-B14",
+      "id": "B9-Reserve-FS2",
+      "v21PredictedM": 1489.761606103022,
+      "v22PredictedM": 1489.761606103022,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.5669941317329502,
+      "failure": null,
+      "auditedMeasuredM": [
+        1425.61
+      ],
+      "replayErrorPct": [
+        4.4999408044992695
+      ]
+    },
+    {
+      "cohort": "B7-B14",
+      "id": "B9-Reserve-FS3",
+      "v21PredictedM": 1478.2376621457786,
+      "v22PredictedM": 1478.2376621457786,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.5632555914904979,
+      "failure": null,
+      "auditedMeasuredM": [
+        1194.41
+      ],
+      "replayErrorPct": [
+        23.76300115921488
+      ]
+    },
+    {
+      "cohort": "B7-B14",
+      "id": "B10-NUSTARS-FT1",
+      "v21PredictedM": 2243.2523597841237,
+      "v22PredictedM": 2243.2523597841237,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.783373546941778,
+      "failure": null,
+      "auditedMeasuredM": [
+        2198.57
+      ],
+      "replayErrorPct": [
+        2.032337373116322
+      ]
+    },
+    {
+      "cohort": "B7-B14",
+      "id": "B10-NUSTARS-Midland",
+      "v21PredictedM": 3217.0864612624146,
+      "v22PredictedM": 3217.0864612624146,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.847226393491326,
+      "failure": null,
+      "auditedMeasuredM": [
+        2520.39
+      ],
+      "replayErrorPct": [
+        27.64240697917444
+      ]
+    },
+    {
+      "cohort": "B7-B14",
+      "id": "B11-RIT-OTIS",
+      "v21PredictedM": 3049.627362575656,
+      "v22PredictedM": 3049.627362575656,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.8636974560535201,
+      "failure": null,
+      "auditedMeasuredM": [
+        2617.1874504
+      ],
+      "replayErrorPct": [
+        16.52307755447795
+      ]
+    },
+    {
+      "cohort": "B7-B14",
+      "id": "B12-RIT-OMEN",
+      "v21PredictedM": 3601.7400889039104,
+      "v22PredictedM": 3601.7400889039104,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.9666997371780266,
+      "failure": null,
+      "auditedMeasuredM": [
+        3698.315184
+      ],
+      "replayErrorPct": [
+        -2.6113267877735713
+      ]
+    },
+    {
+      "cohort": "B7-B14",
+      "id": "B13-Stanford-L2a",
+      "v21PredictedM": 1485.316952792257,
+      "v22PredictedM": 1485.316952792257,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.5942722556359595,
+      "failure": null,
+      "auditedMeasuredM": [
+        1321.0032
+      ],
+      "replayErrorPct": [
+        12.438558270885114
+      ]
+    },
+    {
+      "cohort": "B7-B14",
+      "id": "B13-Stanford-L3b",
+      "v21PredictedM": 4627.650457247939,
+      "v22PredictedM": 4627.650457247939,
+      "deltaVs21Pct": 0,
+      "maxMach": 1.2498578048229156,
+      "failure": null,
+      "auditedMeasuredM": [
+        4329.4
+      ],
+      "replayErrorPct": [
+        6.888955911857053
+      ]
+    },
+    {
+      "cohort": "B7-B14",
+      "id": "B14-EPFL-Wildhorn",
+      "v21PredictedM": 9054.654738369985,
+      "v22PredictedM": 9054.654738369985,
+      "deltaVs21Pct": 0,
+      "maxMach": 1.5366775793703094,
+      "failure": null,
+      "auditedMeasuredM": [
+        9932
+      ],
+      "replayErrorPct": [
+        -8.833520556081497
+      ]
+    },
+    {
+      "cohort": "B15-B22",
+      "id": "B15-PSAS-Launch14",
+      "v21PredictedM": 4901.132800108125,
+      "v22PredictedM": 4901.132800108125,
+      "deltaVs21Pct": 0,
+      "maxMach": 1.1281052881371085,
+      "failure": null,
+      "auditedMeasuredM": [
+        4820.4,
+        4820.4
+      ],
+      "replayErrorPct": [
+        1.674815370262328,
+        1.674815370262328
+      ]
+    },
+    {
+      "cohort": "B15-B22",
+      "id": "B16-ICL-APEX-I",
+      "v21PredictedM": 2972.7174372865634,
+      "v22PredictedM": 2972.7174372865634,
+      "deltaVs21Pct": 0,
+      "maxMach": 1.0631806866749365,
+      "failure": null,
+      "auditedMeasuredM": [
+        2845.3,
+        2845.3
+      ],
+      "replayErrorPct": [
+        4.478172329334806,
+        4.478172329334806
+      ]
+    },
+    {
+      "cohort": "B15-B22",
+      "id": "B17-ProjG-DX3-J415W",
+      "v21PredictedM": 2694.1026770695125,
+      "v22PredictedM": 2694.1026770695125,
+      "deltaVs21Pct": 0,
+      "maxMach": 1.094471731382094,
+      "failure": null,
+      "auditedMeasuredM": [
+        2865.4,
+        3016
+      ],
+      "replayErrorPct": [
+        -5.97812950828811,
+        -10.67298816082518
+      ]
+    },
+    {
+      "cohort": "B15-B22",
+      "id": "B18-SpaceConcordia-Arcturus",
+      "v21PredictedM": 3704.942696323647,
+      "v22PredictedM": 3704.942696323647,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.968108895061751,
+      "failure": null,
+      "auditedMeasuredM": [
+        3889.7,
+        3889.7
+      ],
+      "replayErrorPct": [
+        -4.749911398728768,
+        -4.749911398728768
+      ]
+    },
+    {
+      "cohort": "B15-B22",
+      "id": "B19-ICL-ASTRA-Mk1",
+      "v21PredictedM": 545.7312611577186,
+      "v22PredictedM": 545.7312611577186,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.2889779053341726,
+      "failure": null,
+      "auditedMeasuredM": [
+        546.8,
+        546.8
+      ],
+      "replayErrorPct": [
+        -0.19545333618898875,
+        -0.19545333618898875
+      ]
+    },
+    {
+      "cohort": "B15-B22",
+      "id": "B20-Northeastern-PTR",
+      "v21PredictedM": 456.72380969451507,
+      "v22PredictedM": 456.72380969451507,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.2886169604486617,
+      "failure": null,
+      "auditedMeasuredM": [
+        446.8,
+        448.5
+      ],
+      "replayErrorPct": [
+        2.2210854284948622,
+        1.8336253499476207
+      ]
+    },
+    {
+      "cohort": "B15-B22",
+      "id": "B21-Hatcher-Phoenix75",
+      "v21PredictedM": 1214.0647820228771,
+      "v22PredictedM": 1214.0647820228771,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.49737482303226493,
+      "failure": null,
+      "auditedMeasuredM": [
+        646.2,
+        646.2
+      ],
+      "replayErrorPct": [
+        87.8775583446111,
+        87.8775583446111
+      ]
+    },
+    {
+      "cohort": "B15-B22",
+      "id": "B22-Procyon-Vega",
+      "v21PredictedM": 935.862037101445,
+      "v22PredictedM": 935.862037101445,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.46912715981619163,
+      "failure": null,
+      "auditedMeasuredM": [
+        855.6,
+        860.1
+      ],
+      "replayErrorPct": [
+        9.38078975005201,
+        8.80851495191779
+      ]
+    },
+    {
+      "cohort": "B23-B26",
+      "id": "B23-ITBA-Aconcagua",
+      "v21PredictedM": 8082.665445779209,
+      "v22PredictedM": 8082.665445779209,
+      "deltaVs21Pct": 0,
+      "maxMach": 1.7867995194354955,
+      "failure": null,
+      "auditedMeasuredM": [
+        7524.1,
+        7524.1
+      ],
+      "replayErrorPct": [
+        7.4236845041826705,
+        7.4236845041826705
+      ]
+    },
+    {
+      "cohort": "B23-B26",
+      "id": "B24-UTRGV-Itzamina",
+      "v21PredictedM": 3163.896173986755,
+      "v22PredictedM": 3163.896173986755,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.9303639022217286,
+      "failure": null,
+      "auditedMeasuredM": [
+        3018.7,
+        3018.7
+      ],
+      "replayErrorPct": [
+        4.809890813487772,
+        4.809890813487772
+      ]
+    },
+    {
+      "cohort": "B23-B26",
+      "id": "B25-PSP-DarkMatter2",
+      "v21PredictedM": 3279.9404827400917,
+      "v22PredictedM": 3279.9404827400917,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.8530641190279868,
+      "failure": null,
+      "auditedMeasuredM": [
+        1388.4,
+        1388.4
+      ],
+      "replayErrorPct": [
+        136.2388708398222,
+        136.2388708398222
+      ]
+    },
+    {
+      "cohort": "B23-B26",
+      "id": "B25-PSP-DarkMatter3",
+      "v21PredictedM": 3301.623084831768,
+      "v22PredictedM": 3301.623084831768,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.8554162057563265,
+      "failure": null,
+      "auditedMeasuredM": [
+        2766.4,
+        2766.4
+      ],
+      "replayErrorPct": [
+        19.347277502594284,
+        19.347277502594284
+      ]
+    },
+    {
+      "cohort": "B23-B26",
+      "id": "B26-GreenEggs",
+      "v21PredictedM": 95.00775042360152,
+      "v22PredictedM": 95.00775042360152,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.1364681279537867,
+      "failure": null,
+      "auditedMeasuredM": [
+        114.55,
+        114.55
+      ],
+      "replayErrorPct": [
+        -17.06001708982844,
+        -17.06001708982844
+      ]
+    },
+    {
+      "cohort": "B27",
+      "id": "B27-BYU-FAR",
+      "v21PredictedM": 6633.63388712222,
+      "v22PredictedM": 6633.63388712222,
+      "deltaVs21Pct": 0,
+      "maxMach": 1.5863388479765457,
+      "failure": null,
+      "auditedMeasuredM": [
+        7094.7,
+        7094.7
+      ],
+      "replayErrorPct": [
+        -6.498740085948384,
+        -6.498740085948384
+      ]
+    },
+    {
+      "cohort": "B28-B30",
+      "id": "B28-SpaceTeam-uHoubolt",
+      "v21PredictedM": 2165.518952354884,
+      "v22PredictedM": 2165.518952354884,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.694301098124331,
+      "failure": null,
+      "auditedMeasuredM": [
+        2209.2,
+        2173.4
+      ],
+      "replayErrorPct": [
+        -1.97723373370976,
+        -0.36261376852472216
+      ]
+    },
+    {
+      "cohort": "B28-B30",
+      "id": "B29-EPFL-Hermes2",
+      "v21PredictedM": 1632.3209938566233,
+      "v22PredictedM": 1632.3209938566233,
+      "deltaVs21Pct": 0,
+      "maxMach": 1.3351073309352914,
+      "failure": null,
+      "auditedMeasuredM": null,
+      "replayErrorPct": null
+    },
+    {
+      "cohort": "B28-B30",
+      "id": "B30a-UNHSEDS-Aether3",
+      "v21PredictedM": 1118.521950725252,
+      "v22PredictedM": 1118.521950725252,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.44624157618697813,
+      "failure": null,
+      "auditedMeasuredM": null,
+      "replayErrorPct": null
+    },
+    {
+      "cohort": "B28-B30",
+      "id": "B30b-UNHSEDS-Aether4",
+      "v21PredictedM": 1287.1566652967344,
+      "v22PredictedM": 1287.1566652967344,
+      "deltaVs21Pct": 0,
+      "maxMach": 0.5441529230471315,
+      "failure": null,
+      "auditedMeasuredM": null,
+      "replayErrorPct": null
+    }
+  ]
+}

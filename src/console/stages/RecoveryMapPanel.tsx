@@ -773,8 +773,7 @@ export function RecoveryMapPanel() {
               ariaLabel="Recovery map basemap source"
               value={imagerySource}
               onChange={(value) => setImagerySource(value as ImagerySourceId)}
-              className="text-[11px]"
-              style={{ background: C.panel }}
+              style={{ background: C.panel, fontSize: 11 }}
             >
               {Object.values(IMAGERY_SOURCES).map((src) => (
                 <option key={src.id} value={src.id}>
@@ -795,13 +794,13 @@ export function RecoveryMapPanel() {
             />
           )}
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
-            <Checkbox checked={enableTerrain3d} onChange={setEnableTerrain3d} className="gap-1 text-[11px]">
+            <Checkbox checked={enableTerrain3d} onChange={setEnableTerrain3d} style={{ gap: 4, fontSize: 11 }}>
               3D DEM Terrain
             </Checkbox>
-            <Checkbox checked={showKde} onChange={setShowKde} className="gap-1 text-[11px]">
+            <Checkbox checked={showKde} onChange={setShowKde} style={{ gap: 4, fontSize: 11 }}>
               KDE 50/85/90/99%
             </Checkbox>
-            <Checkbox checked={showBooster} onChange={setShowBooster} className="gap-1 text-[11px]">
+            <Checkbox checked={showBooster} onChange={setShowBooster} style={{ gap: 4, fontSize: 11 }}>
               Booster Track
             </Checkbox>
             <Button
@@ -880,8 +879,7 @@ export function RecoveryMapPanel() {
                 setBranchError(null);
                 setHazardBranch(value as HazardBranchKind);
               }}
-              className="text-[11px]"
-              style={{ background: C.panel }}
+              style={{ background: C.panel, fontSize: 11 }}
             >
               <option value="nominal">Nominal recovery</option>
               <option value="drogue-only" disabled={!hasDistinctDrogue}>

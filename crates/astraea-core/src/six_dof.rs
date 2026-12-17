@@ -3144,7 +3144,8 @@ fn compute_flight_loads_full(
         None
     };
     // Atmosphere domain: 7-layer US Standard Atmosphere 1976 covers 0–86 km geometric
-    // (84.852 km geopotential); isothermal continuation above 86 km is extrapolated.
+    // (84.852 km geopotential); hydrostatic upper-atmosphere extension covers 86–1000 km
+    // (extrapolated continuum 86–100 km; rarefied Knudsen regime >100 km is Unsupported).
     let altitude_class: Option<StageValidity> = if alt_asl > 100000.0 {
         Some(StageValidity::Unsupported)
     } else if alt_asl > 86000.0 {

@@ -1,13 +1,19 @@
 /**
  * Wave 5 — High-Supersonic Aerodynamic Thermal Screening (M 0.0–6.0, Engineering Model).
  *
- * Clean-room open-literature screening model (NASA TN D-4703 / standard compressible
+ * Clean-room open-literature screening model (NASA TR R-376 / standard compressible
  * boundary-layer recovery theory):
  * - Stagnation temperature:       `T_0 = T_inf * (1 + ((gamma - 1) / 2) * M^2)`
  * - Adiabatic-wall recovery temp: `T_aw = T_inf * (1 + r * ((gamma - 1) / 2) * M^2)`
  *   with laminar `r = sqrt(Pr)` and turbulent `r = Pr^(1/3)` (`Pr = 0.72` air).
- * - Sutton–Graves convective stagnation heat flux (Earth air, NASA TN D-4703):
- *   `q_dot_s = k_SG * sqrt(rho / R_nose) * V^3` (`k_SG = 1.7415e-4 W/(m^2 * (kg/m^3)^0.5 * (m/s)^3)`).
+ * - Sutton–Graves convective stagnation heat flux (Earth air, NASA TR R-376, 1971):
+ *   `q_dot_s = k_SG * sqrt(rho / R_nose) * V^3` (`k_SG = 1.7415e-4 kg^(1/2)/m` in SI,
+ *   yielding W/m^2 when `rho` is in kg/m^3, `R_nose` in m, and `V` in m/s).
+ *   Applicability caveat: Sutton–Graves is a hypersonic detached-shock correlation
+ *   (`M >= 3–4`); below that range it is reported strictly as a conservative screening
+ *   proxy rather than a calibrated subsonic/low-supersonic heat-transfer coefficient.
+ * - Material margins compare steady-state turbulent recovery temperature `T_aw` (body/fin
+ *   surfaces) AND report `stagnationMarginK` against `T_0` (nose tip / leading edges).
  *
  * Product scope & scientific honesty invariants:
  * - Strictly enforces civil product ceiling `M <= 6.0` (refuses `M > 6.0` as out of scope).
@@ -19,7 +25,7 @@ export const THERMAL_SCREENING_MACH_CEILING = 6.0;
 export const THERMAL_WARNING_MACH_THRESHOLD = 3.5;
 const AIR_GAMMA = 1.4;
 const AIR_PRANDTL = 0.72;
-/** Sutton–Graves Earth-air convective constant (W / (m^2 * (kg/m^3)^0.5 * (m/s)^3)). */
+/** Sutton–Graves Earth-air convective constant (NASA TR R-376, SI dimensions: `kg^(1/2)/m`). */
 const SUTTON_GRAVES_EARTH_K = 1.7415e-4;
 
 export interface StructuralMaterialLimit {
@@ -55,7 +61,11 @@ export interface MaterialThermalAssessment {
   label: string;
   maxServiceTempK: number;
   exceedsTurbulentRecoveryTemp: boolean;
+  /** Surface margin `maxServiceTempK - turbulentRecoveryTempK` (body/fin walls). */
   marginK: number;
+  exceedsStagnationTemp: boolean;
+  /** Nose-tip / leading-edge stagnation margin `maxServiceTempK - stagnationTempK`. */
+  stagnationMarginK: number;
 }
 
 export interface AeroThermalScreeningResult {
@@ -75,7 +85,7 @@ export interface AeroThermalScreeningResult {
 }
 
 export const AERO_THERMAL_DISCLAIMER =
-  'Engineering model — steady-state stagnation/adiabatic-wall recovery screening estimate only (not transient conjugate thermal FEA). Actual wall temperatures depend on flight duration, thermal mass, radiation, and real-gas effects.';
+  'Engineering model — steady-state stagnation/adiabatic-wall recovery screening estimate only (not transient conjugate thermal FEA). Sutton–Graves (NASA TR R-376) is a hypersonic detached-shock correlation and serves only as a screening proxy at lower Mach; actual wall temperatures depend on flight duration, thermal mass, radiation, and real-gas effects.';
 
 /**
  * Evaluate aerodynamic heating screening temperatures, Sutton–Graves stagnation heat flux,
@@ -114,12 +124,23 @@ export function evaluateAeroThermalScreening(input: AeroThermalInput): AeroTherm
   const turbulentRecoveryTempK = input.ambientTempK * (1 + rTurb * halfGm1 * m2);
 
   const airspeedMps = input.mach * input.speedOfSoundMps;
+  const densityOverRadius = input.ambientDensityKgM3 / noseTipRadiusM;
+  if (!Number.isFinite(densityOverRadius)) {
+    throw new RangeError(
+      `ambientDensityKgM3 / noseTipRadiusM overflowed (density=${input.ambientDensityKgM3}, noseTipRadiusM=${noseTipRadiusM}).`,
+    );
+  }
   const stagnationHeatFluxWm2 =
-    SUTTON_GRAVES_EARTH_K *
-    Math.sqrt(input.ambientDensityKgM3 / noseTipRadiusM) *
-    airspeedMps *
-    airspeedMps *
-    airspeedMps;
+    airspeedMps === 0
+      ? 0
+      : SUTTON_GRAVES_EARTH_K *
+        Math.sqrt(densityOverRadius) *
+        airspeedMps *
+        airspeedMps *
+        airspeedMps;
+  if (!Number.isFinite(stagnationHeatFluxWm2) || !Number.isFinite(stagnationTempK)) {
+    throw new RangeError('Computed aerothermal screening outputs must be finite.');
+  }
 
   const materialAssessments: MaterialThermalAssessment[] = STRUCTURAL_MATERIAL_LIMITS.map((mat) => ({
     materialId: mat.id,
@@ -127,6 +148,8 @@ export function evaluateAeroThermalScreening(input: AeroThermalInput): AeroTherm
     maxServiceTempK: mat.maxServiceTempK,
     exceedsTurbulentRecoveryTemp: turbulentRecoveryTempK > mat.maxServiceTempK,
     marginK: mat.maxServiceTempK - turbulentRecoveryTempK,
+    exceedsStagnationTemp: stagnationTempK > mat.maxServiceTempK,
+    stagnationMarginK: mat.maxServiceTempK - stagnationTempK,
   }));
 
   const highThermalWarning =

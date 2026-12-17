@@ -1,7 +1,7 @@
 {
   "summary": {
     "datasetRole": "DEVELOPMENT_DATA_ONLY (NOT distribution-free conformal calibration; n=8 across 6 airframes)",
-    "engineSha256": "bdc0adb16c4a9a590efe46072f2e64adbc2761c98abd7f77eb50066490006e35",
+    "engineSha256": "a7f44c6e31204980c00f292afdf06e874cf5052cd7c9c62ae2b38753e3902390",
     "nRuns": 120,
     "completeTracks": 8,
     "excludedTracks": 1,
