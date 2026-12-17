@@ -55,12 +55,12 @@ describe('WebAssembly engine against the TypeScript oracle', () => {
     ['Estes Alpha + C6', PRESET_ESTES_ALPHA, 'estes_c6'],
     ['NASA Student Launch + K550W', PRESET_NASA_STUDENT_LAUNCH, 'aerotech_k550w'],
   ] as const)('flies %s like the oracle', async (_label, preset, motorId) => {
-    // The TS oracle flies the legacy drag tables, so the engine is asked for them explicitly
-    // (an absent drag choice now means the built-up default).
+    // The TS oracle flies the legacy drag tables and predates 2.2 Wave 1 drogue airframe tumble drag.
     const vehicle = { ...preset, flightDragSource: 'legacy' as const };
     const motor = CERTIFIED_MOTORS[motorId];
-    const wasm = await simulateFlight(vehicle, motor, OPTIONS);
-    const wasmRepeat = await simulateFlight(vehicle, motor, OPTIONS);
+    const oracleMatchOptions = { ...OPTIONS, enableDrogueTumbleDrag: false };
+    const wasm = await simulateFlight(vehicle, motor, oracleMatchOptions);
+    const wasmRepeat = await simulateFlight(vehicle, motor, oracleMatchOptions);
     const oracle = simulate6DofFlight(vehicle, motor, OPTIONS);
     // Exact determinism of the shipped 2.1 WASM binary (component inertia + physical aero/jet damping).
     expect(wasm.apogeeAltitude).toBe(wasmRepeat.apogeeAltitude);

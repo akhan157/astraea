@@ -166,10 +166,10 @@ describe('Wave 2 recovery descent, phase separation, and wind drift benchmark', 
     expect(res.apogeeAltitude).toBeGreaterThan(600);
     const vDrogue = meanDescentRate(res.telemetry, res.apogeeAltitude - 80, 260);
     const vMain = meanDescentRate(res.telemetry, 160, 20);
-    // Drogue must descend much faster than main (~20-30 m/s vs ~4-7 m/s); swapped chutes would invert this.
+    // Drogue descends much faster than main (~17-22 m/s with 2.2 Wave 1 tumbling-airframe drag vs ~6 m/s); swapped chutes would invert this.
     expect(vDrogue).toBeGreaterThan(15);
     expect(vMain).toBeLessThan(8);
-    expect(vDrogue / vMain).toBeGreaterThan(3.0);
+    expect(vDrogue / vMain).toBeGreaterThan(2.5);
     expect(Math.abs(res.landingVelocity - vMain)).toBeLessThan(1.0);
   });
 

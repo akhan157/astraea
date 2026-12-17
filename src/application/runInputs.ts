@@ -47,10 +47,31 @@ interface RunInputPayload {
  * must archive exactly the pre-bundle payload. `atmosphereTable` is a research
  * input no console path sets, so archives never carry it.
  */
-export type ArchivedEngineOptions = Required<
-  Omit<SixDofOptions, 'launchSiteTemperatureC' | 'nozzleExitDiameter' | 'flightDragSource' | 'atmosphereTable' | 'windTable' | 'drogueDeployDelayS'>
-> &
-  Pick<SixDofOptions, 'launchSiteTemperatureC' | 'nozzleExitDiameter' | 'flightDragSource' | 'windTable' | 'drogueDeployDelayS'>;
+/**
+ * Options never written by the console archive yet (research/API-only inputs),
+ * omitted from `ArchivedEngineOptions` so `projectJson.ts` cannot silently drop
+ * unvalidated fields on reload.
+ */
+type UnarchivedApiOptions =
+  | 'atmosphereTable'
+  | 'thrustReferencePressurePa'
+  | 'upperRailButtonOffsetM'
+  | 'enableDrogueTumbleDrag'
+  | 'mainInflationTimeS'
+  | 'enableCanopyInflation'
+  | 'enableGeodeticHighAlt'
+  | 'launchLatitudeDeg'
+  | 'terrainGrid';
+
+type OptionalArchivedOptions =
+  | 'launchSiteTemperatureC'
+  | 'nozzleExitDiameter'
+  | 'flightDragSource'
+  | 'windTable'
+  | 'drogueDeployDelayS';
+
+export type ArchivedEngineOptions = Required<Omit<SixDofOptions, OptionalArchivedOptions | UnarchivedApiOptions>> &
+  Pick<SixDofOptions, OptionalArchivedOptions>;
 
 /** Which wind a legacy archive flew: the surface power law, or a layered profile (`engineOptions.windTable`). */
 export type ArchivedWeatherModel = 'surface-power-law-only' | 'layered-profile';

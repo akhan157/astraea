@@ -94,6 +94,16 @@ export interface BoosterPoint {
   speed: number;
 }
 
+export interface TerrainGrid {
+  originXM: number;
+  originYM: number;
+  dxM: number;
+  dyM: number;
+  nx: number;
+  ny: number;
+  heightsM: number[];
+}
+
 export interface BoosterTrajectory {
   separationTime: number;
   separationAltitude: number;
@@ -107,6 +117,8 @@ export interface BoosterTrajectory {
   boosterMass: number;
   hasRecovery: boolean;
   terminated: boolean;
+  landingElevationRelM?: number;
+  landingTerrainSlopeDeg?: number;
   points: BoosterPoint[];
 }
 
@@ -151,6 +163,16 @@ export interface SixDofSimulationResult {
   lockoutReason?: string;
   /** Post-separation trajectory of the jettisoned booster stage (multi-stage flights only). */
   boosterTrajectory?: BoosterTrajectory;
+  /** Effective rail guidance length after subtracting upper rail button offset (m). */
+  effectiveRailLengthM?: number;
+  /** Local terrain elevation at touchdown relative to launch pad (m). */
+  landingElevationRelM?: number;
+  /** Local terrain slope at touchdown (deg). */
+  landingTerrainSlopeDeg?: number;
+  /** Screening Knacke peak drogue opening shock force (N; Engineering model). */
+  drogueOpeningShockN?: number;
+  /** Screening Knacke peak main canopy opening shock force (N; Engineering model). */
+  mainOpeningShockN?: number;
 }
 
 export type FlightValidity = 'PASS' | 'FAIL' | 'UNKNOWN' | 'NOT_APPLICABLE';
@@ -308,6 +330,22 @@ export interface SixDofOptions {
    * supported value is `'calibrated'` (derived from `vehicle.flightDragSource`).
    */
   flightDragSource?: string;
+  /** Static-test reference ambient pressure (Pa) for back-pressure thrust correction (default 101325 Pa). */
+  thrustReferencePressurePa?: number;
+  /** Distance from rocket aft end to upper/forward rail button (m, default 0). */
+  upperRailButtonOffsetM?: number;
+  /** Enable tumbling-airframe broadside drag under distinct dual-deploy drogues (default true). */
+  enableDrogueTumbleDrag?: boolean;
+  /** Optional explicit main canopy inflation duration (s). */
+  mainInflationTimeS?: number;
+  /** Opt-in Knacke main canopy opening inflation ramp (t_f = clamp(4*D/V, 0.4, 3.5) s). */
+  enableCanopyInflation?: boolean;
+  /** Opt-in inverse-square altitude gravity g(h). */
+  enableGeodeticHighAlt?: boolean;
+  /** Optional launch-site geodetic latitude (deg, [-90, 90]) for ENU Coriolis & g(h). */
+  launchLatitudeDeg?: number;
+  /** Optional local 3D DEM heightgrid for terrain-surface touchdown z_ground(x, y). */
+  terrainGrid?: TerrainGrid;
 }
 
 /** One physical stage in a continuous, state-carrying flight. */

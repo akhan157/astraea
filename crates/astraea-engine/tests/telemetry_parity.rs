@@ -202,6 +202,7 @@ fn core_options(o: &models::FlightOptionsDto) -> astraea_core::six_dof::SixDofOp
         wind_speed_scale: None,
         record_telemetry: true,
         record_moment_arm_history: false,
+        ..astraea_core::six_dof::SixDofOptions::default()
     }
 }
 

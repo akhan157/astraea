@@ -40,6 +40,22 @@ fn opts(o: &FlightOptionsDto) -> astraea_core::six_dof::SixDofOptions {
         drag_cd_scale: o.drag_cd_scale,
         launch_site_temperature_c: o.launch_site_temperature_c,
         nozzle_exit_diameter: o.nozzle_exit_diameter,
+        thrust_reference_pressure_pa: o.thrust_reference_pressure_pa,
+        upper_rail_button_offset_m: o.upper_rail_button_offset_m,
+        enable_drogue_tumble_drag: o.enable_drogue_tumble_drag,
+        main_inflation_time_s: o.main_inflation_time_s,
+        enable_canopy_inflation: o.enable_canopy_inflation,
+        enable_geodetic_high_alt: o.enable_geodetic_high_alt,
+        launch_latitude_deg: o.launch_latitude_deg,
+        terrain_grid: o.terrain_grid.as_ref().map(|g| astraea_core::six_dof::TerrainGrid {
+            origin_x_m: g.origin_x_m,
+            origin_y_m: g.origin_y_m,
+            dx_m: g.dx_m,
+            dy_m: g.dy_m,
+            nx: g.nx,
+            ny: g.ny,
+            heights_m: g.heights_m.clone(),
+        }),
         atmosphere_table: o.atmosphere_table.clone(),
         wind_table: o.wind_table.clone(),
         wind_speed_scale: None,
@@ -185,7 +201,7 @@ pub struct FrontendParachuteSpec {
 }
 
 /// Optional separated booster recovery / mass metadata on the wire.
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, Default, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FrontendBoosterRecovery {
     #[serde(default)]
@@ -196,6 +212,10 @@ pub struct FrontendBoosterRecovery {
     pub dry_mass_override: Option<f64>,
     #[serde(default)]
     pub ref_diameter_override: Option<f64>,
+    #[serde(default, rename = "mainDeployAltitudeAGL")]
+    pub main_deploy_altitude_agl: Option<f64>,
+    #[serde(default)]
+    pub length_override: Option<f64>,
 }
 
 /// One stage of a serial staged flight on the wire (coverage-10pct R8).
@@ -212,6 +232,10 @@ pub struct FrontendStage {
     pub max_ignition_tilt_deg: Option<f64>,
     #[serde(default)]
     pub booster_recovery: Option<FrontendBoosterRecovery>,
+    #[serde(default)]
+    pub nozzle_exit_diameter: Option<f64>,
+    #[serde(default)]
+    pub thrust_reference_pressure_pa: Option<f64>,
 }
 
 /// Serial staged flight: each stage's vehicle is prepared and given its drag
@@ -226,7 +250,11 @@ pub fn simulate_staged_flight(stages: Vec<FrontendStage>, options: FlightOptions
     let mut specs = Vec::with_capacity(stages.len());
     let mut drags = Vec::with_capacity(stages.len());
     for (idx, st) in stages.iter().enumerate() {
-        models::validate_nozzle_geometry(&st.vehicle, &options)?;
+        let mut stage_nozzle_opts = options.clone();
+        if st.nozzle_exit_diameter.is_some() {
+            stage_nozzle_opts.nozzle_exit_diameter = st.nozzle_exit_diameter;
+        }
+        models::validate_nozzle_geometry(&st.vehicle, &stage_nozzle_opts)?;
         let vehicle = models::prepare_flight_vehicle(&st.vehicle, &st.motor)?;
         let motor = models::to_motor(&st.motor)?;
         drags.push(models::resolve_flight_drag(&st.vehicle, &options, &physics)?);
@@ -235,6 +263,8 @@ pub fn simulate_staged_flight(stages: Vec<FrontendStage>, options: FlightOptions
             main_chute: r.main_chute.as_ref().map(|c| astraea_core::six_dof::Parachute { diameter: c.diameter, cd: c.cd }),
             dry_mass_override: r.dry_mass_override,
             ref_diameter_override: r.ref_diameter_override,
+            main_deploy_altitude_agl: r.main_deploy_altitude_agl,
+            length_override: r.length_override,
         });
         // Derive true booster-only reference diameter from the jettisoned booster
         // components (parts in stage `idx` absent from stage `idx + 1`) whenever
@@ -286,6 +316,8 @@ pub fn simulate_staged_flight(stages: Vec<FrontendStage>, options: FlightOptions
             separation_delay_s: st.separation_delay_s,
             max_ignition_tilt_deg: st.max_ignition_tilt_deg,
             booster_recovery,
+            nozzle_exit_diameter: st.nozzle_exit_diameter,
+            thrust_reference_pressure_pa: st.thrust_reference_pressure_pa,
         });
     }
     if drags.iter().any(|d| matches!(d, models::ResolvedFlightDrag::Calibrated { .. })) {
@@ -310,6 +342,24 @@ pub fn simulate_staged_flight(stages: Vec<FrontendStage>, options: FlightOptions
     let result = astraea_core::six_dof::simulate_staged_flight(&specs, &core_options)?;
     let mut dto = models::to_flight_dto(&result);
     models::apply_flight_physics(&mut dto, &physics);
+    if stages.iter().any(|s| s.nozzle_exit_diameter.is_some() || s.thrust_reference_pressure_pa.is_some()) {
+        let per_stage_pressure: Vec<String> = stages.iter().enumerate().map(|(k, s)| {
+            let eff_d = s.nozzle_exit_diameter.or(options.nozzle_exit_diameter);
+            let eff_p = s.thrust_reference_pressure_pa.or(options.thrust_reference_pressure_pa).unwrap_or(101_325.0);
+            match eff_d {
+                Some(d) if d > 0.0 => {
+                    let ae = std::f64::consts::PI * (d / 2.0).powi(2);
+                    format!("stage {}: A_e = {ae} m^2 (nozzleExitDiameter {d} m, p_ref = {eff_p} Pa)", k + 1)
+                }
+                Some(d) => format!("stage {}: A_e = 0 (nozzleExitDiameter {d} m)", k + 1),
+                None => format!("stage {}: no back-pressure term (A_e = 0)", k + 1),
+            }
+        }).collect();
+        dto.run_manifest.insert(
+            "thrustPressure".to_string(),
+            serde_json::Value::String(per_stage_pressure.join(" | ")),
+        );
+    }
     let texts: Vec<String> = drags.iter().enumerate().map(|(k, d)| format!("stage {}: {}", k + 1, d.manifest_text(models::FlightDragScope::Single))).collect();
     models::apply_axial_drag(&mut dto, &texts.join(" | "));
     dto.run_manifest.insert("staging".to_string(), serde_json::Value::String(format!(
@@ -860,19 +910,10 @@ mod ensemble_chunk_tests {
             rail_length: Some(1.0),
             rail_elevation_deg: Some(85.0),
             rail_azimuth_deg: Some(0.0),
-            launch_altitude_asl: None,
             wind_speed_surface: Some(3.0),
             wind_azimuth_deg: Some(270.0),
             main_deploy_altitude_agl: Some(250.0),
-            drogue_deploy_delay_s: None,
-            time_step: None,
-            fin_cant_angle_deg: None,
-            drag_cd_scale: None,
-            launch_site_temperature_c: None,
-            nozzle_exit_diameter: None,
-            atmosphere_table: None,
-            wind_table: None,
-            flight_drag_source: None,
+            ..FlightOptionsDto::default()
         }
     }
 
@@ -1462,15 +1503,7 @@ mod two_stage_and_lockout_tests {
             wind_speed_surface: Some(0.0),
             wind_azimuth_deg: Some(270.0),
             main_deploy_altitude_agl: Some(250.0),
-            drogue_deploy_delay_s: None,
-            time_step: None,
-            fin_cant_angle_deg: None,
-            drag_cd_scale: None,
-            launch_site_temperature_c: None,
-            nozzle_exit_diameter: None,
-            atmosphere_table: None,
-            wind_table: None,
-            flight_drag_source: None,
+            ..FlightOptionsDto::default()
         }
     }
 
@@ -1501,6 +1534,8 @@ mod two_stage_and_lockout_tests {
                 separation_delay_s: 0.4,
                 max_ignition_tilt_deg: None,
                 booster_recovery: None,
+                nozzle_exit_diameter: None,
+                thrust_reference_pressure_pa: None,
             },
             astraea_core::six_dof::StageSpec {
                 vehicle: models::prepare_flight_vehicle(&s2_veh, &m2).unwrap(),
@@ -1509,6 +1544,8 @@ mod two_stage_and_lockout_tests {
                 separation_delay_s: 0.0,
                 max_ignition_tilt_deg: None,
                 booster_recovery: None,
+                nozzle_exit_diameter: None,
+                thrust_reference_pressure_pa: None,
             },
         ];
         let pass1 = astraea_core::six_dof::simulate_staged_flight(&specs, &co).unwrap();
@@ -1536,6 +1573,8 @@ mod two_stage_and_lockout_tests {
                     separation_delay_s: 0.4,
                     max_ignition_tilt_deg: None,
                     booster_recovery: None,
+                    nozzle_exit_diameter: None,
+                    thrust_reference_pressure_pa: None,
                 },
                 FrontendStage {
                     vehicle: s2_veh,
@@ -1544,6 +1583,8 @@ mod two_stage_and_lockout_tests {
                     separation_delay_s: 0.0,
                     max_ignition_tilt_deg: None,
                     booster_recovery: None,
+                    nozzle_exit_diameter: None,
+                    thrust_reference_pressure_pa: None,
                 },
             ],
             o,
@@ -1566,6 +1607,8 @@ mod two_stage_and_lockout_tests {
                     separation_delay_s: 0.3,
                     max_ignition_tilt_deg: None,
                     booster_recovery: booster_rec,
+                    nozzle_exit_diameter: None,
+                    thrust_reference_pressure_pa: None,
                 },
                 FrontendStage {
                     vehicle: sustainer_vehicle(),
@@ -1574,6 +1617,8 @@ mod two_stage_and_lockout_tests {
                     separation_delay_s: 0.0,
                     max_ignition_tilt_deg: limit,
                     booster_recovery: None,
+                    nozzle_exit_diameter: None,
+                    thrust_reference_pressure_pa: None,
                 },
             ]
         };
@@ -1630,8 +1675,10 @@ mod two_stage_and_lockout_tests {
                 Some(FrontendBoosterRecovery {
                     drogue: None,
                     main_chute: Some(FrontendParachuteSpec { diameter: 0.45, cd: 0.85 }),
+                    main_deploy_altitude_agl: None,
                     dry_mass_override: None,
                     ref_diameter_override: None,
+                    length_override: None,
                 }),
             ),
             base_opts(),
@@ -1703,6 +1750,8 @@ mod two_stage_and_lockout_tests {
                     separation_delay_s: 0.0,
                     max_ignition_tilt_deg: None,
                     booster_recovery: None,
+                    nozzle_exit_diameter: None,
+                    thrust_reference_pressure_pa: None,
                 },
                 FrontendStage {
                     vehicle: sustainer.clone(),
@@ -1711,6 +1760,8 @@ mod two_stage_and_lockout_tests {
                     separation_delay_s: 0.0,
                     max_ignition_tilt_deg: None,
                     booster_recovery: None,
+                    nozzle_exit_diameter: None,
+                    thrust_reference_pressure_pa: None,
                 },
             ],
             base_opts(),
@@ -1727,9 +1778,13 @@ mod two_stage_and_lockout_tests {
                     booster_recovery: Some(FrontendBoosterRecovery {
                         drogue: None,
                         main_chute: None,
+                        main_deploy_altitude_agl: None,
                         dry_mass_override: None,
                         ref_diameter_override: Some(0.10),
+                        length_override: None,
                     }),
+                    nozzle_exit_diameter: None,
+                    thrust_reference_pressure_pa: None,
                 },
                 FrontendStage {
                     vehicle: sustainer,
@@ -1738,6 +1793,8 @@ mod two_stage_and_lockout_tests {
                     separation_delay_s: 0.0,
                     max_ignition_tilt_deg: None,
                     booster_recovery: None,
+                    nozzle_exit_diameter: None,
+                    thrust_reference_pressure_pa: None,
                 },
             ],
             base_opts(),
@@ -1745,11 +1802,143 @@ mod two_stage_and_lockout_tests {
         .unwrap();
         let b_inf = inferred.booster_trajectory.as_ref().expect("inferred booster");
         let b_stk = forced_stack_d.booster_trajectory.as_ref().expect("stack-d booster");
+        // Broadside tumbling drag scales linearly with diameter (0.45 * D * L),
+        // so halving D from 0.10 m to 0.05 m increases terminal velocity by up to sqrt(2) (~1.29x from low D12 separation).
         assert!(
-            b_inf.landing_velocity > b_stk.landing_velocity * 1.3,
+            b_inf.landing_velocity > b_stk.landing_velocity * 1.2,
             "inferred 0.05 m booster must fall faster than 0.10 m stack diameter ({} vs {})",
             b_inf.landing_velocity,
             b_stk.landing_velocity
         );
+    }
+
+    #[test]
+    fn wave1_dto_wire_terrain_rail_button_geodetic_shock_and_booster_main_deploy() {
+        // 1. Sloped TerrainGrid (+10 m per 100 m east) + upper rail button offset + geodetic + inflation
+        let terrain = models::TerrainGridDto {
+            origin_x_m: -1000.0,
+            origin_y_m: -1000.0,
+            dx_m: 1000.0,
+            dy_m: 1000.0,
+            nx: 3,
+            ny: 3,
+            // heights_m[iy * nx + ix]: x = -1000 -> -100 m, x = 0 -> 0 m, x = +1000 -> +100 m (slope = 0.1 = 5.71 deg)
+            heights_m: vec![
+                -100.0, 0.0, 100.0,
+                -100.0, 0.0, 100.0,
+                -100.0, 0.0, 100.0,
+            ],
+        };
+        let flat = simulate_flight(
+            sustainer_vehicle(),
+            motor_c6("Sustainer C6"),
+            FlightOptionsDto {
+                rail_length: Some(1.5),
+                rail_elevation_deg: Some(85.0),
+                rail_azimuth_deg: Some(90.0), // east
+                wind_speed_surface: Some(4.0),
+                wind_azimuth_deg: Some(270.0), // blowing from west -> east drift
+                main_deploy_altitude_agl: Some(120.0),
+                ..FlightOptionsDto::default()
+            },
+        )
+        .unwrap();
+        let with_wave1 = simulate_flight(
+            sustainer_vehicle(),
+            motor_c6("Sustainer C6"),
+            FlightOptionsDto {
+                rail_length: Some(1.5),
+                rail_elevation_deg: Some(85.0),
+                rail_azimuth_deg: Some(90.0),
+                wind_speed_surface: Some(4.0),
+                wind_azimuth_deg: Some(270.0),
+                main_deploy_altitude_agl: Some(120.0),
+                upper_rail_button_offset_m: Some(0.5),
+                enable_canopy_inflation: Some(true),
+                enable_geodetic_high_alt: Some(true),
+                launch_latitude_deg: Some(32.99),
+                terrain_grid: Some(terrain.clone()),
+                ..FlightOptionsDto::default()
+            },
+        )
+        .unwrap();
+
+        assert!(with_wave1.terminated);
+        assert!((with_wave1.effective_rail_length_m.unwrap() - 1.0).abs() < 1e-9);
+        assert!(with_wave1.rail_exit_velocity < flat.rail_exit_velocity);
+        let td_elev = with_wave1.landing_elevation_rel_m.unwrap();
+        assert!(td_elev > 1.0, "downwind slope is uphill");
+        assert!((with_wave1.landing_terrain_slope_deg.unwrap() - 0.1_f64.atan().to_degrees()).abs() < 0.05);
+        assert!(with_wave1.main_opening_shock_n.unwrap() > 0.0);
+        // Terminal telemetry point and touchdown event must agree with terrain elevation.
+        let last_pt = with_wave1.telemetry.last().unwrap();
+        assert!((last_pt.altitude - td_elev).abs() < 1e-9, "telemetry last alt {} vs td_elev {}", last_pt.altitude, td_elev);
+        let td_ev = with_wave1.events.iter().find(|e| e.name == "Ground Touchdown").unwrap();
+        assert!((td_ev.altitude - td_elev).abs() < 1e-9, "touchdown event alt {} vs td_elev {}", td_ev.altitude, td_elev);
+        assert!(with_wave1.run_manifest["recoveryTumbleDrag"].as_str().unwrap().contains("enabled"));
+
+        // 2. Staged flight with per-stage nozzle exit diameter, terrain grid, and dual-deploy booster
+        let staged = simulate_staged_flight(
+            vec![
+                FrontendStage {
+                    vehicle: booster_stack_vehicle(),
+                    motor: motor_d12("Booster D12"),
+                    ignition_delay_s: 0.0,
+                    separation_delay_s: 0.3,
+                    max_ignition_tilt_deg: None,
+                    booster_recovery: Some(FrontendBoosterRecovery {
+                        drogue: Some(FrontendParachuteSpec { diameter: 0.25, cd: 0.75 }),
+                        main_chute: Some(FrontendParachuteSpec { diameter: 0.65, cd: 0.85 }),
+                        main_deploy_altitude_agl: Some(90.0),
+                        dry_mass_override: None,
+                        ref_diameter_override: None,
+                        length_override: Some(0.28),
+                    }),
+                    nozzle_exit_diameter: Some(0.012),
+                    thrust_reference_pressure_pa: Some(95_000.0),
+                },
+                FrontendStage {
+                    vehicle: sustainer_vehicle(),
+                    motor: motor_c6("Sustainer C6"),
+                    ignition_delay_s: 0.4,
+                    separation_delay_s: 0.0,
+                    max_ignition_tilt_deg: None,
+                    booster_recovery: None,
+                    nozzle_exit_diameter: Some(0.008),
+                    thrust_reference_pressure_pa: Some(101_325.0),
+                },
+            ],
+            FlightOptionsDto {
+                wind_speed_surface: Some(4.0),
+                wind_azimuth_deg: Some(270.0),
+                terrain_grid: Some(terrain.clone()),
+                ..base_opts()
+            },
+        )
+        .unwrap();
+        let booster = staged.booster_trajectory.as_ref().expect("booster trajectory");
+        assert!(booster.terminated);
+        assert!(booster.has_recovery);
+        assert!(booster.landing_elevation_rel_m.unwrap().is_finite());
+        assert!(booster.landing_velocity < 10.0);
+        let tp_manifest = staged.run_manifest["thrustPressure"].as_str().unwrap();
+        assert!(tp_manifest.contains("stage 1:") && tp_manifest.contains("95000 Pa"), "{tp_manifest}");
+        assert!(tp_manifest.contains("stage 2:") && tp_manifest.contains("0.008 m"), "{tp_manifest}");
+
+        // 3. Oversized stage nozzleExitDiameter must fail closed against that stage's aft body diameter.
+        let bad_nozzle = simulate_staged_flight(
+            vec![FrontendStage {
+                vehicle: sustainer_vehicle(),
+                motor: motor_c6("Sustainer C6"),
+                ignition_delay_s: 0.0,
+                separation_delay_s: 0.0,
+                max_ignition_tilt_deg: None,
+                booster_recovery: None,
+                nozzle_exit_diameter: Some(0.50),
+                thrust_reference_pressure_pa: None,
+            }],
+            base_opts(),
+        );
+        assert!(bad_nozzle.is_err(), "oversized stage nozzle must fail closed");
     }
 }
