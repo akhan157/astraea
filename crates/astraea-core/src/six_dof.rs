@@ -3987,6 +3987,17 @@ fn propagate_booster_trajectory(
 /// ignition tilt-lockout (`max_ignition_tilt_deg`) and propagates the
 /// jettisoned booster's post-separation trajectory to ground impact.
 pub fn simulate_staged_flight(stages: &[StageSpec], options: &SixDofOptions) -> Result<SimulationResult, String> {
+    simulate_staged_flight_with_forced_lockout(stages, options, None)
+}
+
+/// Serial multi-stage flight with optional unconditional upper-stage ignition
+/// suppression (`force_lockout_from_stage = Some(1)` for the conditional
+/// `stage2-no-light` hazard branch, guaranteeing lockout even at exact `0.0°` tilt).
+pub fn simulate_staged_flight_with_forced_lockout(
+    stages: &[StageSpec],
+    options: &SixDofOptions,
+    force_lockout_from_stage: Option<usize>,
+) -> Result<SimulationResult, String> {
     if stages.is_empty() { return Err("simulateStagedFlight: at least one stage is required".to_string()); }
     for (k, s) in stages.iter().enumerate() {
         validate_motor_spec(&s.motor)?;
@@ -4079,10 +4090,21 @@ pub fn simulate_staged_flight(stages: &[StageSpec], options: &SixDofOptions) -> 
         })
         .collect();
 
-    // Opt-in upper-stage ignition tilt-lockout evaluation.
+    // Opt-in upper-stage ignition tilt-lockout or forced conditional no-light evaluation.
     let mut locked_out = vec![false; stages.len()];
     let mut ignition_tilt_deg: Option<f64> = None;
     let mut lockout_reason: Option<String> = None;
+    if let Some(start_k) = force_lockout_from_stage {
+        if start_k >= 1 && start_k < stages.len() {
+            for flag in &mut locked_out[start_k..] {
+                *flag = true;
+            }
+            lockout_reason = Some(format!(
+                "Stage {} ignition suppressed by conditional stage2-no-light hazard branch",
+                start_k + 1
+            ));
+        }
+    }
     if stages.iter().skip(1).any(|s| s.max_ignition_tilt_deg.is_some()) {
         let mut probe_opts = options.clone();
         probe_opts.record_telemetry = false;

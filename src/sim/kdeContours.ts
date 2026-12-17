@@ -119,9 +119,44 @@ export function isPointInPolygon(pt: Point2D, poly: readonly Point2D[]): boolean
   return inside;
 }
 
-/** Evaluate whether a point lies inside ANY polygon of a KDE contour level. */
+/**
+ * Evaluate whether a point lies inside a KDE iso-density contour level using
+ * even-odd ring parity across all extracted loops (so interior holes in ring /
+ * bimodal distributions are accurately classified as OUTSIDE!).
+ */
 export function isPointInKdeContour(pt: Point2D, level: KdeContourLevel): boolean {
-  return level.polygons.some((poly) => isPointInPolygon(pt, poly));
+  let inside = false;
+  for (const poly of level.polygons) {
+    if (isPointInPolygon(pt, poly)) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/**
+ * Net enclosed area across a set of nested/disjoint closed contour rings (m²):
+ * polygons at even nesting depth (0, 2, ...) are outer shells (+area), while
+ * polygons at odd nesting depth (1, 3, ...) are holes (-area).
+ */
+export function netContourAreaM2(polygons: readonly Point2D[][]): number {
+  let total = 0;
+  for (let i = 0; i < polygons.length; i++) {
+    const poly = polygons[i];
+    if (poly.length < 3) continue;
+    const area = polygonAreaM2(poly);
+    // Test a vertex of `poly` against every strictly larger polygon to find nesting depth
+    const samplePt = poly[0];
+    let depth = 0;
+    for (let j = 0; j < polygons.length; j++) {
+      if (i === j) continue;
+      if (polygonAreaM2(polygons[j]) > area && isPointInPolygon(samplePt, polygons[j])) {
+        depth++;
+      }
+    }
+    total += depth % 2 === 0 ? area : -area;
+  }
+  return Math.max(0, total);
 }
 
 /** Evaluate 2D Gaussian KDE density at `(x, y)` given pre-inverted bandwidth matrix. */
@@ -466,7 +501,7 @@ export function computeKdeContours(
       if (accum >= targetMass) break;
     }
     const polygons = extractClosedContours(values, nx, ny, xs, ys, threshold);
-    const areaM2 = polygons.reduce((s, poly) => s + polygonAreaM2(poly), 0);
+    const areaM2 = netContourAreaM2(polygons);
     const captured = sampleDens.filter((d) => d >= threshold).length;
     return {
       levelPct,
@@ -573,10 +608,11 @@ export interface VarianceAttributionFactor {
 }
 
 /**
- * Decompose horizontal landing variance `Var(x) + Var(y)` across independent
- * Monte Carlo perturbation draws via linear regression R² on each standardized factor.
- * For independent zero-mean Gaussian draws, marginal `r^2(X, f_j) * Var(X) + r^2(Y, f_j) * Var(Y)`
- * equals the exact first-order Sobol variance contribution!
+ * Decompose horizontal landing variance `Var(x) + Var(y)` across Monte Carlo
+ * perturbation draws via marginal linear-regression R² on each factor.
+ * Exact first-order Sobol share holds for independent orthogonal Gaussian draws
+ * under an approximately linear response; `unclampedSumShares > 1` flags
+ * correlated/collinear factors cleanly without hiding collinearity.
  */
 export function computeVarianceAttribution(
   landings: readonly LandingPoint[],
@@ -584,6 +620,7 @@ export function computeVarianceAttribution(
 ): {
   totalVarianceM2: number;
   explainedFraction: number;
+  unclampedSumShares: number;
   factors: VarianceAttributionFactor[];
 } {
   const n = landings.length;
@@ -609,6 +646,7 @@ export function computeVarianceAttribution(
     return {
       totalVarianceM2: 0,
       explainedFraction: 0,
+      unclampedSumShares: 0,
       factors: Object.keys(factors).map((name) => ({ name, varianceShare: 0, normalizedShare: 0 })),
     };
   }
@@ -651,6 +689,7 @@ export function computeVarianceAttribution(
   return {
     totalVarianceM2: totalVar,
     explainedFraction: Math.min(1, sumShares),
+    unclampedSumShares: sumShares,
     factors: out,
   };
 }

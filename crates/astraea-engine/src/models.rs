@@ -564,6 +564,19 @@ pub struct ClassifiedDispersionResultDto {
     pub statistics_available: bool,
     pub statistics: Option<DispersionStatisticsDto>,
     pub outcome_policy: String,
+    /// Conditional unweighted hazard branch label when non-nominal (`"drogue-only"` | `"ballistic"`).
+    /// Absent on nominal runs to preserve existing serialized shapes verbatim.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hazard_branch: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoosterOutcomeCountsDto {
+    pub requested: i64,
+    pub touched_down: i64,
+    pub timed_out: i64,
+    pub missing_or_failed: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -571,12 +584,12 @@ pub struct ClassifiedDispersionResultDto {
 pub struct StagedClassifiedDispersionResultDto {
     pub hazard_branch: String,
     pub sustainer: ClassifiedDispersionResultDto,
-    /// Complete-cloud statistics over ALL finite endpoints (supported + unsupported nominal),
-    /// reported alongside strict `sustainer.statistics` so unsupported-Mach flights never
-    /// silently collapse footprints.
+    /// Complete-cloud statistics over all terminal touchdowns (supported + unsupported nominal,
+    /// excluding mid-air time-limit endpoints), reported alongside strict `sustainer.statistics`.
     pub all_endpoints_statistics: Option<DispersionStatisticsDto>,
-    /// Separated booster landing points (East/North m relative to pad) from every run with a booster trajectory.
+    /// Separated booster landing points (East/North m relative to pad) from every run whose booster touched down.
     pub booster_landings: Vec<LandingPointDto>,
+    pub booster_outcome_counts: BoosterOutcomeCountsDto,
     pub booster_statistics: Option<DispersionStatisticsDto>,
     /// Number of staged runs where upper-stage ignition was locked out by tilt lockout or `stage2-no-light`.
     pub locked_out_runs: i64,
@@ -659,19 +672,9 @@ pub fn to_classified_dispersion_dto(
         successful_runs: r.successful_runs,
         failed_runs: r.failed_runs,
         statistics_available: r.statistics_available,
-        statistics: r.statistics.map(|s| DispersionStatisticsDto {
-            mean: LandingPointDto { x: s.mean.x, y: s.mean.y },
-            covariance: CovarianceDto { xx: s.covariance.xx, xy: s.covariance.xy, yy: s.covariance.yy },
-            sigma1: s.sigma1,
-            sigma2: s.sigma2,
-            theta_deg: s.theta_deg,
-            containment_radii: ContainmentDto {
-                r50: s.containment.r50,
-                r90: s.containment.r90,
-                r99: s.containment.r99,
-            },
-        }),
+        statistics: r.statistics.as_ref().map(to_dispersion_statistics_dto),
         outcome_policy: CLASSIFIED_OUTCOME_POLICY.to_string(),
+        hazard_branch: None,
     }
 }
 

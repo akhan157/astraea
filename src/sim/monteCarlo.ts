@@ -87,12 +87,20 @@ export interface PerturbationSigmas {
 
 export type HazardBranchKind = 'nominal' | 'drogue-only' | 'ballistic' | 'stage2-no-light';
 
+export interface BoosterOutcomeCounts {
+  requested: number;
+  touchedDown: number;
+  timedOut: number;
+  missingOrFailed: number;
+}
+
 export interface StagedClassifiedDispersionResult {
   hazardBranch: HazardBranchKind;
-  sustainer: ClassifiedDispersionResult;
-  /** Statistics over all finite endpoints (supported + unsupported nominal). */
+  sustainer: ClassifiedDispersionResult & { hazardBranch?: HazardBranchKind };
+  /** Statistics over all terminal touchdowns (supported + unsupported nominal, excluding timeouts). */
   allEndpointsStatistics: DispersionStatistics | null;
   boosterLandings: LandingPoint[];
+  boosterOutcomeCounts: BoosterOutcomeCounts;
   boosterStatistics: DispersionStatistics | null;
   lockedOutRuns: number;
 }

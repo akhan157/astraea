@@ -563,11 +563,15 @@ pub fn run_ensemble_classified(req: EnsembleRequest) -> Result<ClassifiedDispers
         parts.version,
         &fly,
     )?;
-    Ok(models::to_classified_dispersion_dto(
+    let mut dto = models::to_classified_dispersion_dto(
         &result,
         parts.vehicle.normal_law_identity(),
         &parts.axial_drag,
-    ))
+    );
+    if parts.hazard_branch != "nominal" {
+        dto.hazard_branch = Some(parts.hazard_branch.clone());
+    }
+    Ok(dto)
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -591,15 +595,14 @@ fn validate_and_apply_hazard_branch(
         "nominal" => Ok("nominal".to_string()),
         "drogue-only" => {
             // Conditional unweighted off-nominal branch: main chute fails to deploy;
-            // drogue-only descent continues to touchdown.
+            // drogue-only descent continues to touchdown. Fail closed on single-deploy
+            // vehicles that have no distinct drogue canopy.
             if vehicle.has_distinct_drogue() {
                 vehicle.main_chute = None;
+                Ok("drogue-only".to_string())
             } else {
-                // Single-deploy rocket has no separate drogue; drogue-only means no main recovery.
-                vehicle.drogue = None;
-                vehicle.main_chute = None;
+                Err("runMonteCarlo: hazardBranch 'drogue-only' requires a dual-deploy vehicle with a distinct drogue canopy; use 'ballistic' for single-deploy no-chute descent".to_string())
             }
-            Ok("drogue-only".to_string())
         }
         "ballistic" => {
             vehicle.drogue = None;
@@ -639,7 +642,10 @@ fn apply_uv_wind_perturbation(
     sigmas: &PerturbationSigmas,
     layer_spreads: Option<&[[f64; 3]]>,
 ) {
-    if !(sigmas.wind_uv_sigma_mps > 0.0 || sigmas.wind_gust_floor_mps > 0.0) {
+    if !(sigmas.wind_uv_sigma_mps > 0.0
+        || sigmas.wind_gust_floor_mps > 0.0
+        || sigmas.enable_layer_spread_draws)
+    {
         return;
     }
     let pad_asl = o.launch_altitude_asl.unwrap_or(0.0);
@@ -647,22 +653,24 @@ fn apply_uv_wind_perturbation(
         let scale = o.wind_speed_scale.unwrap_or(1.0);
         tbl.iter().map(|&[alt, spd, dir]| [alt, spd * scale, dir]).collect()
     } else {
-        // Synthesize a standard altitude ladder from the surface power-law wind so
-        // vertically correlated `(u(z), v(z))` perturbations operate cleanly even without
-        // an explicit sounding table.
+        // Match six_dof.rs::wind_vector_at's exact power-law `v_surf * (h / 2)^0.14`
+        // across dense knots up to 25 km AGL so zero-draw mean stays unbiased!
         let v_surf = o.wind_speed_surface.unwrap_or(3.0);
         let dir = o.wind_azimuth_deg.unwrap_or(astraea_core::monte_carlo::DEFAULT_WIND_AZIMUTH_DEG);
-        [0.0_f64, 250.0, 750.0, 1500.0, 3000.0, 6000.0, 10_000.0]
-            .into_iter()
-            .map(|agl| {
-                let speed = if agl <= 10.0 {
-                    v_surf
-                } else {
-                    v_surf * (agl / 10.0).powf(0.143)
-                };
-                [pad_asl + agl, speed, dir]
-            })
-            .collect()
+        [
+            0.0_f64, 2.0, 10.0, 50.0, 150.0, 350.0, 750.0, 1500.0, 3000.0, 6000.0, 10_000.0,
+            16_000.0, 25_000.0,
+        ]
+        .into_iter()
+        .map(|agl| {
+            let speed = if agl <= 2.0 {
+                v_surf
+            } else {
+                v_surf * (agl / 2.0).powf(0.14)
+            };
+            [pad_asl + agl, speed, dir]
+        })
+        .collect()
     };
     let perturbed = astraea_core::monte_carlo::perturb_wind_table_uv(
         &base_layers,
@@ -787,17 +795,14 @@ pub fn run_staged_ensemble_classified(
         req.sigmas.hazard_branch.as_deref(),
         is_multi_stage,
     )?;
-    if hazard_branch == "stage2-no-light" {
-        for s in base_specs.iter_mut().skip(1) {
-            s.max_ignition_tilt_deg = Some(0.0);
-        }
-    }
+    let force_lockout_from_stage = if hazard_branch == "stage2-no-light" { Some(1) } else { None };
 
     let base = PerturbedParams {
         wind_azimuth_deg: req.options.wind_azimuth_deg,
         rail_elevation_deg: req.options.rail_elevation_deg,
         ..PerturbedParams::default()
     };
+    let has_layer_spreads = req.sigmas.wind_layer_spreads.as_ref().is_some_and(|v| !v.is_empty());
     let sigmas = PerturbationSigmas {
         wind_azimuth_deg_sigma: req.sigmas.wind_azimuth_deg_sigma.unwrap_or(0.0),
         rail_angle_deg_sigma: req.sigmas.rail_angle_deg_sigma.unwrap_or(0.0),
@@ -812,9 +817,16 @@ pub fn run_staged_ensemble_classified(
         wind_gust_floor_mps: req.sigmas.wind_gust_floor_mps.unwrap_or(0.0),
         separation_delay_sigma_s: req.sigmas.separation_delay_sigma_s.unwrap_or(0.0),
         ignition_delay_sigma_s: req.sigmas.ignition_delay_sigma_s.unwrap_or(0.0),
+        enable_layer_spread_draws: has_layer_spreads,
     };
     let layer_spreads = req.sigmas.wind_layer_spreads.as_deref();
     let booster_landings: std::cell::RefCell<Vec<LandingPoint>> = std::cell::RefCell::new(Vec::new());
+    let booster_counts: std::cell::Cell<models::BoosterOutcomeCountsDto> = std::cell::Cell::new(models::BoosterOutcomeCountsDto {
+        requested: req.n_runs,
+        touched_down: 0,
+        timed_out: 0,
+        missing_or_failed: 0,
+    });
     let locked_out_runs: std::cell::Cell<i64> = std::cell::Cell::new(0);
 
     let fly = |p: &PerturbedParams| -> Result<RunObservation, String> {
@@ -867,18 +879,39 @@ pub fn run_staged_ensemble_classified(
             }
         }
 
-        let r = astraea_core::six_dof::simulate_staged_flight(&specs_run, &o)?;
+        let r = match astraea_core::six_dof::simulate_staged_flight_with_forced_lockout(
+            &specs_run,
+            &o,
+            force_lockout_from_stage,
+        ) {
+            Ok(res) => res,
+            Err(e) => {
+                let mut bc = booster_counts.get();
+                bc.missing_or_failed += 1;
+                booster_counts.set(bc);
+                return Err(e);
+            }
+        };
         if r.ignition_locked_out {
             locked_out_runs.set(locked_out_runs.get() + 1);
         }
-        if let Some(b) = r.booster_trajectory.as_ref() {
-            if b.terminated && b.landing_position.x.is_finite() && b.landing_position.y.is_finite() {
+        let mut bc = booster_counts.get();
+        match r.booster_trajectory.as_ref() {
+            Some(b) if b.terminated && b.landing_position.x.is_finite() && b.landing_position.y.is_finite() => {
+                bc.touched_down += 1;
                 booster_landings.borrow_mut().push(LandingPoint {
                     x: b.landing_position.x,
                     y: b.landing_position.y,
                 });
             }
+            Some(b) if !b.terminated => {
+                bc.timed_out += 1;
+            }
+            _ => {
+                bc.missing_or_failed += 1;
+            }
         }
+        booster_counts.set(bc);
         Ok(RunObservation {
             endpoint: LandingPoint { x: r.landing_position.x, y: r.landing_position.y },
             terminated: r.terminated,
@@ -905,15 +938,25 @@ pub fn run_staged_ensemble_classified(
         .enumerate()
         .map(|(k, d)| format!("stage {}: {}", k + 1, d.manifest_text(models::FlightDragScope::Ensemble)))
         .collect();
-    let sustainer = models::to_classified_dispersion_dto(
+    let mut sustainer = models::to_classified_dispersion_dto(
         &result,
-        base_specs[0].vehicle.normal_law_identity(),
+        base_specs[last_idx].vehicle.normal_law_identity(),
         &axial_texts.join(" | "),
     );
-    let all_endpoints_statistics = if result.landings.is_empty() {
+    if hazard_branch != "nominal" {
+        sustainer.hazard_branch = Some(hazard_branch.clone());
+    }
+    // Exclude mid-air time-limit endpoints; include only actual terminal touchdowns.
+    let terminal_landings: Vec<LandingPoint> = result
+        .runs
+        .iter()
+        .filter(|r| r.terminated == Some(true))
+        .filter_map(|r| r.endpoint)
+        .collect();
+    let all_endpoints_statistics = if terminal_landings.is_empty() {
         None
     } else {
-        astraea_core::monte_carlo::compute_dispersion_statistics(&result.landings)
+        astraea_core::monte_carlo::compute_dispersion_statistics(&terminal_landings)
             .ok()
             .map(|s| models::to_dispersion_statistics_dto(&s))
     };
@@ -934,6 +977,7 @@ pub fn run_staged_ensemble_classified(
             .into_iter()
             .map(|p| models::LandingPointDto { x: p.x, y: p.y })
             .collect(),
+        booster_outcome_counts: booster_counts.get(),
         booster_statistics,
         locked_out_runs: locked_out_runs.get(),
     })
@@ -944,6 +988,7 @@ struct EnsembleParts {
     base: PerturbedParams,
     sigmas: PerturbationSigmas,
     wind_layer_spreads: Option<Vec<[f64; 3]>>,
+    hazard_branch: String,
     vehicle: Vehicle,
     options: astraea_core::six_dof::SixDofOptions,
     motor: MotorSpec,
@@ -1060,7 +1105,7 @@ fn ensemble_parts(
     validate_wind_layer_spreads(sigmas.wind_layer_spreads.as_ref())?;
     let expanded_motor = models::to_motor(motor)?;
     let mut flight_vehicle = models::prepare_flight_vehicle(vehicle, motor)?;
-    let _branch = validate_and_apply_hazard_branch(
+    let hazard_branch = validate_and_apply_hazard_branch(
         &mut flight_vehicle,
         sigmas.hazard_branch.as_deref(),
         false,
@@ -1072,6 +1117,7 @@ fn ensemble_parts(
     let physics = astraea_core::six_dof::flight_physics_inputs(&core_options)?;
     let drag = models::resolve_flight_drag(vehicle, options, &physics)?;
     apply_tables((vehicle, motor, options), &drag, &mut flight_vehicle, &expanded_motor, &core_options)?;
+    let has_layer_spreads = sigmas.wind_layer_spreads.as_ref().is_some_and(|v| !v.is_empty());
     Ok(EnsembleParts {
         base: PerturbedParams {
             wind_azimuth_deg: options.wind_azimuth_deg,
@@ -1092,8 +1138,10 @@ fn ensemble_parts(
             wind_gust_floor_mps: sigmas.wind_gust_floor_mps.unwrap_or(0.0),
             separation_delay_sigma_s: sigmas.separation_delay_sigma_s.unwrap_or(0.0),
             ignition_delay_sigma_s: sigmas.ignition_delay_sigma_s.unwrap_or(0.0),
+            enable_layer_spread_draws: has_layer_spreads,
         },
         wind_layer_spreads: sigmas.wind_layer_spreads.clone(),
+        hazard_branch,
         vehicle: flight_vehicle,
         options: core_options,
         motor: expanded_motor,

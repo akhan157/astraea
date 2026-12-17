@@ -71,12 +71,32 @@ describe('Wave 2 2D KDE iso-probability contours, Clopper-Pearson CI & variance 
     expect(isPointInKdeContour({ x: 0, y: 0 }, lv50)).toBe(false);
   });
 
+  it('subtracts interior hole area and excludes interior holes in ring-shaped KDE contours', () => {
+    const pts: LandingPoint[] = [];
+    // 200-point circular ring at radius 1000 m around origin -> empty hole in center!
+    for (let i = 0; i < 200; i++) {
+      const ang = (2 * Math.PI * i) / 200;
+      pts.push({ x: 1000 * Math.cos(ang), y: 1000 * Math.sin(ang) });
+    }
+    const kde = computeKdeContours(pts, { gridResolution: 64, wideningScale: 0.45 });
+    const lv90 = kde.levels.find((l) => l.levelPct === 90)!;
+    expect(lv90.polygons.length).toBeGreaterThanOrEqual(2);
+    // Empty center of ring MUST be classified OUTSIDE (even-odd ring parity)
+    expect(isPointInKdeContour({ x: 0, y: 0 }, lv90)).toBe(false);
+    // Point on the ring MUST be classified INSIDE
+    expect(isPointInKdeContour({ x: 1000, y: 0 }, lv90)).toBe(true);
+    // Net area MUST be strictly less than unsigned sum of outer + inner rings (hole subtracted!)
+    const unsignedSum = lv90.polygons.reduce((s, p) => s + polygonAreaM2(p), 0);
+    expect(lv90.areaM2).toBeLessThan(unsignedSum * 0.92);
+  });
+
   it('computes exact Clopper-Pearson 95% CI and 80% one-sided lower bound for Gate 0', () => {
-    // 9/10: exact 95% CI is [0.5550, 0.9975], one-sided 80% lower bound is ~0.6632 (< 0.75 at 9/10, >= 0.75 at 10/10!)
+    // 9/10: exact 95% CI is [0.5550, 0.9975], one-sided 80% lower bound is 0.7290 (< 0.75 at 9/10, >= 0.75 at 10/10)
     const ci9 = clopperPearsonCI(9, 10);
     expect(ci9.rate).toBeCloseTo(0.9, 10);
     expect(ci9.ci95Low).toBeCloseTo(0.555, 2);
     expect(ci9.ci95High).toBeCloseTo(0.9975, 3);
+    expect(ci9.oneSidedLower80).toBeCloseTo(0.729, 3);
 
     const ci10 = clopperPearsonCI(10, 10);
     expect(ci10.ci95Low).toBeCloseTo(0.6915, 3);

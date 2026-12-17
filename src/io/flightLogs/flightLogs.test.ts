@@ -106,4 +106,35 @@ describe('Wave 2 native flight-computer parsers & companion GPS pairing', () => 
     // Pairing with another baro-only log fails closed
     expect(() => pairCompanionGpsTrack(pRrc, pJolly)).toThrow();
   });
+
+  it('handles prime-meridian UK fixes, NMEA midnight UTC rollover, blank CSV cells, and 3-fix airborne truncation fail-closed', () => {
+    // 1. 3-fix 0 -> 100 -> 20 m drop has no ground plateau: must NOT claim reachedGround!
+    const truncated = [
+      'UNIXTIME,UTCTIME,FIX,LAT,LON,ALT',
+      '1700000000,12:00:00,3,51.5000,-0.1200,100',
+      '1700000005,12:00:05,3,51.5001,-0.1201,428',
+      '1700000010,12:00:10,3,51.5002,-0.1202,165',
+      // Blank cell row must be ignored, not parsed as 0!
+      '1700000015,12:00:15,3,51.5002,-0.1202,',
+    ].join('\n');
+    const pUk = parseFlightComputerLog(truncated);
+    expect(pUk.capabilities.hasGps).toBe(true);
+    expect(pUk.capabilities.gpsFixCount).toBe(3); // UK lon = -0.12 accepted; blank ALT rejected
+    expect(pUk.capabilities.reachedGround).toBe(false);
+    expect(pUk.gpsTrack!.touchdownEnu).toBeNull();
+
+    // 2. NMEA crossing 00:00:00 UTC must preserve monotonic flight order!
+    const midnightNmea = [
+      '$GPGGA,235950,3500.0000,N,11700.0000,W,1,08,1.0,500.0,M,0.0,M,,*00',
+      '$GPGGA,235958,3500.1000,N,11659.9000,W,1,08,1.0,1200.0,M,0.0,M,,*00',
+      '$GPGGA,000030,3500.3000,N,11659.7000,W,1,08,1.0,502.0,M,0.0,M,,*00',
+      '$GPGGA,000035,3500.3000,N,11659.7000,W,1,08,1.0,501.0,M,0.0,M,,*00',
+    ].join('\n');
+    const pMid = parseFlightComputerLog(midnightNmea);
+    expect(pMid.capabilities.reachedGround).toBe(true);
+    expect(pMid.samples[0].timeS).toBe(0);
+    expect(pMid.samples[pMid.samples.length - 1].timeS).toBeCloseTo(45, 6);
+    expect(pMid.gpsTrack!.padLatDeg).toBeCloseTo(35.0, 4);
+    expect(pMid.gpsTrack!.apogeeAglM).toBeCloseTo(700, 1);
+  });
 });

@@ -101,6 +101,9 @@ pub struct PerturbationSigmas {
     pub separation_delay_sigma_s: f64,
     /// 2.2 Wave 2: Upper-stage ignition delay jitter (1σ, s) for dual-stage ensembles.
     pub ignition_delay_sigma_s: f64,
+    /// 2.2 Wave 2: Force vertically correlated `(u, v)` Gaussian draws when per-layer
+    /// ensemble spreads are supplied even if `wind_uv_sigma_mps == 0` and `wind_gust_floor_mps == 0`.
+    pub enable_layer_spread_draws: bool,
 }
 
 impl Default for PerturbationSigmas {
@@ -119,6 +122,7 @@ impl Default for PerturbationSigmas {
             wind_gust_floor_mps: 0.0,
             separation_delay_sigma_s: 0.0,
             ignition_delay_sigma_s: 0.0,
+            enable_layer_spread_draws: false,
         }
     }
 }
@@ -598,7 +602,7 @@ pub fn apply_perturbations(
         // Drogue deployment occurs at or after apogee; clamp negative draws at 0.
         out.drogue_deploy_delay_s = (out.drogue_deploy_delay_s + sigmas.drogue_delay_sigma_s * z).max(0.0);
     }
-    if sigmas.wind_uv_sigma_mps > 0.0 || sigmas.wind_gust_floor_mps > 0.0 {
+    if sigmas.wind_uv_sigma_mps > 0.0 || sigmas.wind_gust_floor_mps > 0.0 || sigmas.enable_layer_spread_draws {
         out.wind_u_low_z = gaussian(rng);
         out.wind_v_low_z = gaussian(rng);
         out.wind_u_high_z = gaussian(rng);
@@ -621,12 +625,12 @@ pub const WIND_VERTICAL_CORRELATION_LENGTH_M: f64 = 2500.0;
 /// Apply a vertically correlated ENU `(u(z), v(z))` vector perturbation to a
 /// layered wind table `[[alt_asl_m, speed_mps, dir_from_deg], ...]`.
 ///
-/// Uses an exact stationary 2-mode vertical correlation kernel:
+/// Uses a 2-mode unit-marginal-variance vertical correlation kernel:
 /// `w(z) = exp(-max(z_agl, 0) / L_z)`,
 /// `z_eff(z) = w(z) * z_low + sqrt(1 - w(z)^2) * z_high`,
 /// so every altitude has exact unit marginal variance (`w^2 + (1 - w^2) = 1`)
-/// while boundary-layer and upper-troposphere wind errors decorrelate smoothly
-/// across `L_z = 2500 m`. Per-layer spread `[alt_asl_m, u_sigma_mps, v_sigma_mps]`
+/// while surface and upper-level modes blend smoothly across `L_z = 2500 m`
+/// (note: pairwise covariance depends on both absolute altitudes, not lag alone). Per-layer spread `[alt_asl_m, u_sigma_mps, v_sigma_mps]`
 /// (from live GEFS/ECMWF-ENS members) is linearly interpolated by altitude and
 /// combined in quadrature with `wind_gust_floor_mps`.
 pub fn perturb_wind_table_uv(

@@ -76,6 +76,22 @@ const EARTH_R_M = 6_371_008.8;
 const DEG_TO_RAD = Math.PI / 180;
 const FT_TO_M = 0.3048;
 
+/** Strict numeric parser: empty or whitespace-only CSV cells return NaN (never 0). */
+function parseStrictNum(raw: string | undefined): number {
+  if (raw === undefined) return NaN;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return NaN;
+  return Number(trimmed);
+}
+
+/** Accept valid WGS-84 fixes worldwide (including UK lon ~ 0 and equator lat ~ 0), rejecting only null-island (0, 0). */
+function isValidLatLon(lat: number, lon: number): boolean {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return false;
+  if (Math.abs(lat) < 1e-6 && Math.abs(lon) < 1e-6) return false;
+  return true;
+}
+
 export function latLonToLocalEnu(
   padLatDeg: number,
   padLonDeg: number,
@@ -99,16 +115,31 @@ function summarizeGpsPoints(
   }
   const padCandidates = pts.slice(0, maxI + 1).filter((p) => p.altM < baseAlt + 15);
   const pad = padCandidates.length > 0 ? padCandidates[padCandidates.length - 1] : pts[0];
+  // Fail-closed touchdown detection: require a post-apogee stable ground plateau
+  // (near pad altitude < pad + 20 m with low vertical rate < 1.5 m/s over >= 1.5 s)
+  // rather than treating an airborne truncated drop (e.g. 0 -> 100 -> 20 m) as landed.
   let landI: number | null = null;
-  for (let i = maxI + 3; i < pts.length - 3; i++) {
-    if (pts[i].altM < pad.altM + 25 && Math.abs(pts[i + 3].altM - pts[i].altM) < 3) {
-      landI = i;
-      break;
+  for (let i = maxI + 1; i < pts.length - 1; i++) {
+    if (pts[i].altM >= pad.altM + 20) continue;
+    let j = i + 1;
+    while (j < pts.length - 1 && pts[j].timeS - pts[i].timeS < 1.5) j++;
+    const dt = pts[j].timeS - pts[i].timeS;
+    if (dt >= 1.5) {
+      const vz = Math.abs((pts[j].altM - pts[i].altM) / dt);
+      if (vz < 1.5 && pts[j].altM < pad.altM + 20) {
+        landI = i;
+        break;
+      }
     }
   }
   const finalAltAglM = pts[pts.length - 1].altM - pad.altM;
-  if (landI === null && finalAltAglM <= 25) {
-    landI = pts.length - 1;
+  if (landI === null && pts.length >= 2 && finalAltAglM <= 5 && maxI < pts.length - 1) {
+    const prev = pts[pts.length - 2];
+    const last = pts[pts.length - 1];
+    const dt = last.timeS - prev.timeS;
+    if (dt > 0 && Math.abs((last.altM - prev.altM) / dt) < 2.0) {
+      landI = pts.length - 1;
+    }
   }
   const reachedGround = landI !== null;
   const touchdownEnu = reachedGround
@@ -217,16 +248,16 @@ function parseFeatherweight(lines: string[]): ParsedFlightLog {
 
   for (let i = 1; i < lines.length; i++) {
     const f = lines[i].split(',');
-    const unix = unixI >= 0 ? Number(f[unixI]) : NaN;
-    const tNum = timeI >= 0 ? Number(f[timeI]) : NaN;
+    const unix = unixI >= 0 ? parseStrictNum(f[unixI]) : NaN;
+    const tNum = timeI >= 0 ? parseStrictNum(f[timeI]) : NaN;
     const sortKey = Number.isFinite(unix) ? unix : Number.isFinite(tNum) ? tNum : i;
     const timeStr = timeI >= 0 ? (f[timeI] ?? '') : '';
-    const baroRaw = baroI >= 0 ? Number(f[baroI]) : NaN;
-    const altRaw = altI >= 0 ? Number(f[altI]) : NaN;
-    const lat = latI >= 0 ? Number(f[latI]) : NaN;
-    const lon = lonI >= 0 ? Number(f[lonI]) : NaN;
-    const fix = fixI >= 0 ? Number(f[fixI]) : 3;
-    const acc = accI >= 0 ? Number(f[accI]) : NaN;
+    const baroRaw = baroI >= 0 ? parseStrictNum(f[baroI]) : NaN;
+    const altRaw = altI >= 0 ? parseStrictNum(f[altI]) : NaN;
+    const lat = latI >= 0 ? parseStrictNum(f[latI]) : NaN;
+    const lon = lonI >= 0 ? parseStrictNum(f[lonI]) : NaN;
+    const fix = fixI >= 0 ? parseStrictNum(f[fixI]) : 3;
+    const acc = accI >= 0 ? parseStrictNum(f[accI]) : NaN;
     rows.push({
       sortKey,
       timeStr,
@@ -250,7 +281,7 @@ function parseFeatherweight(lines: string[]): ParsedFlightLog {
 
   for (const r of rows) {
     const timeS = r.sortKey - t0;
-    const goodGps = r.fix >= 3 && Number.isFinite(r.lat) && Number.isFinite(r.lon) && Math.abs(r.lat) >= 1 && Math.abs(r.lon) >= 1 && Number.isFinite(r.gpsAltM);
+    const goodGps = r.fix >= 3 && isValidLatLon(r.lat, r.lon) && Number.isFinite(r.gpsAltM);
     if (goodGps) {
       validGps.push({ timeS, lat: r.lat, lon: r.lon, altM: r.gpsAltM });
     }
@@ -301,16 +332,16 @@ function parseAltusMetrum(lines: string[]): ParsedFlightLog {
   const rawRows: Array<{ t: number; h: number; alt: number; lat: number; lon: number; acc: number; vel: number }> = [];
   for (let i = 1; i < lines.length; i++) {
     const f = lines[i].split(',');
-    const t = Number(f[ti]);
+    const t = parseStrictNum(f[ti]);
     if (!Number.isFinite(t)) continue;
     rawRows.push({
       t,
-      h: hi >= 0 ? Number(f[hi]) : NaN,
-      alt: altI >= 0 ? Number(f[altI]) : NaN,
-      lat: latI >= 0 ? Number(f[latI]) : NaN,
-      lon: lonI >= 0 ? Number(f[lonI]) : NaN,
-      acc: accI >= 0 ? Number(f[accI]) : NaN,
-      vel: velI >= 0 ? Number(f[velI]) : NaN,
+      h: hi >= 0 ? parseStrictNum(f[hi]) : NaN,
+      alt: altI >= 0 ? parseStrictNum(f[altI]) : NaN,
+      lat: latI >= 0 ? parseStrictNum(f[latI]) : NaN,
+      lon: lonI >= 0 ? parseStrictNum(f[lonI]) : NaN,
+      acc: accI >= 0 ? parseStrictNum(f[accI]) : NaN,
+      vel: velI >= 0 ? parseStrictNum(f[velI]) : NaN,
     });
   }
   rawRows.sort((a, b) => a.t - b.t);
@@ -327,7 +358,7 @@ function parseAltusMetrum(lines: string[]): ParsedFlightLog {
     const altAglM = Number.isFinite(r.h) ? r.h : Number.isFinite(r.alt) ? r.alt - padAlt : NaN;
     if (Number.isFinite(r.h) || Number.isFinite(r.alt)) hasBaro = true;
     if (Number.isFinite(r.acc)) hasAccel = true;
-    const goodGps = Number.isFinite(r.lat) && Number.isFinite(r.lon) && Math.abs(r.lat) >= 1 && Math.abs(r.lon) >= 1;
+    const goodGps = isValidLatLon(r.lat, r.lon);
     if (goodGps) {
       validGps.push({ timeS, lat: r.lat, lon: r.lon, altM: Number.isFinite(r.alt) ? r.alt : altAglM });
     }
@@ -365,20 +396,27 @@ function parseAltusMetrum(lines: string[]): ParsedFlightLog {
 
 function parseNmea(lines: string[]): ParsedFlightLog {
   const validGps: Array<{ timeS: number; lat: number; lon: number; altM: number }> = [];
+  // Unwrap midnight UTC rollover monotonically in stream order (e.g., 23:59:59 -> 00:00:01)
+  // rather than destructively sorting raw time-of-day.
+  let dayOffsetS = 0;
+  let prevRawTimeS: number | null = null;
   for (const line of lines) {
     if (!/^\$G[NP]GGA,/i.test(line)) continue;
     const f = line.split(',');
     if (f.length < 10) continue;
-    const fix = Number(f[6]);
+    const fix = parseStrictNum(f[6]);
     if (!(fix >= 1)) continue;
     const tRaw = parseNmeaTimeS(f[1]);
     const lat = nmeaCoordToDeg(f[2], f[3]);
     const lon = nmeaCoordToDeg(f[4], f[5]);
-    const altM = Number(f[9]);
-    if (!Number.isFinite(tRaw) || !Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(altM)) continue;
-    validGps.push({ timeS: tRaw, lat, lon, altM });
+    const altM = parseStrictNum(f[9]);
+    if (!Number.isFinite(tRaw) || !isValidLatLon(lat, lon) || !Number.isFinite(altM)) continue;
+    if (prevRawTimeS !== null && tRaw < prevRawTimeS - 43_200) {
+      dayOffsetS += 86_400;
+    }
+    prevRawTimeS = tRaw;
+    validGps.push({ timeS: tRaw + dayOffsetS, lat, lon, altM });
   }
-  validGps.sort((a, b) => a.timeS - b.timeS);
   const t0 = validGps.length > 0 ? validGps[0].timeS : 0;
   const normGps = validGps.map((p) => ({ ...p, timeS: p.timeS - t0 }));
   const gpsTrack = summarizeGpsPoints(normGps);
@@ -418,8 +456,8 @@ function parseBaroCsv(lines: string[], format: 'eggtimer-csv' | 'missileworks-rr
   const samples: FlightLogSample[] = [];
   for (let i = hdrIdx + 1; i < lines.length; i++) {
     const f = lines[i].split(',');
-    const t = Number(f[ti]);
-    const h = Number(f[hi]);
+    const t = parseStrictNum(f[ti]);
+    const h = parseStrictNum(f[hi]);
     if (!Number.isFinite(t) || !Number.isFinite(h)) continue;
     samples.push({ timeS: t, altitudeAglM: isMeters ? h : h * FT_TO_M });
   }

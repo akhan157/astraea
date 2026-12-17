@@ -81,6 +81,8 @@ describe('Wave 2 forecast-led upper-air, ensemble spread, pad blend & NOAA HRRR 
         pressureHpa: 900,
         uMeanMps: enu.east,
         vMeanMps: enu.north,
+        uEnsembleSigmaMps: 1.0,
+        vEnsembleSigmaMps: 1.0,
         uSigmaMps: 1.5,
         vSigmaMps: 1.5,
         memberCount: 20,
@@ -108,7 +110,7 @@ describe('Wave 2 forecast-led upper-air, ensemble spread, pad blend & NOAA HRRR 
     expect(top.directionFromDeg).toBeCloseTo(0, 6);
   });
 
-  it('builds exact NOAA HRRR S3 archive descriptor for T-3 h forecast lead', () => {
+  it('builds exact NOAA HRRR S3 archive descriptor flooring launch time for >= T-3 h lead', () => {
     const desc = buildNoaaHrrrArchiveDescriptor('2026-06-15T15:00:00Z', 3);
     expect(desc.cycleDateYmd).toBe('20260615');
     expect(desc.cycleHourUtc).toBe(12);
@@ -116,6 +118,21 @@ describe('Wave 2 forecast-led upper-air, ensemble spread, pad blend & NOAA HRRR 
     expect(desc.s3BucketUrl).toBe(
       'https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.20260615/conus/hrrr.t12z.wrfprsf03.grib2',
     );
+    // 12:45 UTC must floor to 12:00 - 3h = 09:00 UTC (3h45 lead, never rounding up to 10:00 UTC / 2h45!)
+    const desc45 = buildNoaaHrrrArchiveDescriptor('2026-06-15T12:45:00Z', 3);
+    expect(desc45.cycleHourUtc).toBe(9);
+  });
+
+  it('fails closed when noaa-hrrr-s3-archive is passed to live fetchForecastEnsembleProfile', async () => {
+    await expect(
+      fetchForecastEnsembleProfile(
+        32.99,
+        -106.97,
+        '2026-06-15T15:00:00Z',
+        { provider: 'noaa-hrrr-s3-archive', locationSharingConsent: true },
+        1.2,
+      ),
+    ).rejects.toThrow(/zero hindsight leakage/i);
   });
 
   it('fetches combined deterministic + ensemble profile with gust floor applied', async () => {
