@@ -9,6 +9,7 @@ import { C } from '../kit/theme';
 import { show } from '../kit/units';
 import { ResultValue } from '../kit/Value';
 import { Button, InspectorSection, SelectField } from '../kit/Fields';
+import { Select } from '../kit/Controls';
 import { InfoPopover } from '../kit/InfoPopover';
 import { ProvenancePill } from '../kit/ProvenancePill';
 import { RULESETS, type RuleCheck, type RulesetId } from '../../application/rulesets';
@@ -666,17 +667,16 @@ function MarginSensitivityDisclosure(props: {
               Baseline: <strong className="font-geist-mono" style={{ color: C.fg }}>{active.base.toFixed(active.digits)} {active.unit}</strong>
               {tornado.baselineViolatesLimit ? <span style={{ color: C.bad }}> · already outside ruleset limit</span> : null}
             </span>
-            <select
-              aria-label="Sensitivity target metric"
+            <Select
+              ariaLabel="Sensitivity target metric"
               value={active.id}
-              onChange={(e) => setSelectedMetric(e.target.value as SensitivityMetricId)}
-              className="rounded px-2 py-0.5 text-[11px]"
-              style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.fg }}
+              onChange={(value) => setSelectedMetric(value as SensitivityMetricId)}
+              style={{ fontSize: 11, paddingTop: 2, paddingBottom: 2 }}
             >
               {availableEntries.map((entry) => (
                 <option key={entry.id} value={entry.id}>{entry.label}</option>
               ))}
-            </select>
+            </Select>
           </div>
           <div className="space-y-1.5">
             {tornado.bars.filter((b) => b.swingSpan > 0).map((bar) => (
