@@ -4,7 +4,7 @@
 // Includes both documented site-temperature runs and standard-day (blank temperature) runs.
 // Development data (the model was chosen on these flights); not a blind result.
 export const predictionInterval = {
-  "engineSha256": "6471daa4c93170368a867755bbe5fd8ae86ee7f5d16b4e3bb3499bfc6b43a1ee",
+  "engineSha256": "bdc0adb16c4a9a590efe46072f2e64adbc2761c98abd7f77eb50066490006e35",
   "method": "split-conformal, leave-one-airframe-out, airframe-weighted signed residuals, 5-95 %",
   "flights": 61,
   "airframes": 26,
@@ -34,10 +34,10 @@ export const predictionInterval = {
     "airframes": 26,
     "q05Pct": -15.03652921134785,
     "q50Pct": -0.21425043423600743,
-    "q95Pct": 14.198391442213332,
+    "q95Pct": 14.20012091013849,
     "looCoverageFlights": 0.7213114754098361,
     "looCoverageAirframeWeighted": 0.8615384615384616,
-    "meanLooWidthPct": 28.378460833061098,
+    "meanLooWidthPct": 28.379899055070254,
     "byRegime": {
       "transonic": {
         "inside": 13,

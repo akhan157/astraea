@@ -5403,7 +5403,10 @@ fn simulate_driver(
     let landing_ke = 0.5 * landing_mass * landing_speed * landing_speed;
     let drift = (pos.x * pos.x + pos.y * pos.y).sqrt();
     let terminated = event_state.touched_down;
-    let enveloped = max_mach <= DRAG_TABLE_MAX_MACH && max_alpha_deg <= 30.0;
+    let max_altitude_asl = options.launch_altitude_asl.unwrap_or(0.0) + max_altitude;
+    let enveloped = max_mach <= DRAG_TABLE_MAX_MACH
+        && max_alpha_deg <= 30.0
+        && !crate::calibrated::atmosphere::is_rarefied_knudsen_regime(max_altitude_asl);
     let finite_landing = landing_ke.is_finite() && landing_speed.is_finite();
     let off_nominal = saw_unsupported || saw_extrapolated;
     let validity = if saw_unsupported {

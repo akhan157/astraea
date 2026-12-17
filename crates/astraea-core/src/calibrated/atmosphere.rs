@@ -228,14 +228,102 @@ pub fn flight_air(site: &Site, altitude_agl_m: f64) -> FlightAir {
 
 /// Standard Earth radius (m) for US76 geometric-to-geopotential conversion.
 pub const US76_EARTH_RADIUS_M: f64 = 6_356_766.0;
-/// Top geopotential altitude (m) of the 7-layer US76 table (~86 km geometric).
+/// Top geopotential altitude (m) of the 7-layer lower US76 table (~86 km geometric).
 pub const US76_TOP_GEOPOTENTIAL_M: f64 = 84_852.0;
+/// Lower/upper US76 boundary geometric altitude (m).
+pub const US76_UPPER_BASE_GEOMETRIC_M: f64 = 86_000.0;
+/// Maximum geometric altitude (m) of the full US Standard Atmosphere 1976 (1000 km).
+pub const US76_MAX_GEOMETRIC_M: f64 = 1_000_000.0;
+/// Kármán / rarefied Knudsen continuum breakdown advisory ceiling (100 km geometric).
+pub const US76_KARMAN_RAREFIED_M: f64 = 100_000.0;
+/// Universal gas constant R* (J/(kmol*K), NASA-TM-X-74335).
+pub const US76_R_STAR: f64 = 8_314.32;
+/// Sea-level mean molecular weight M0 (kg/kmol, NASA-TM-X-74335).
+pub const US76_M0: f64 = 28.9644;
 /// Standard gravity (m/s^2).
 pub const US76_G0: f64 = 9.80665;
-/// Specific gas constant for dry air (J/(kg*K)).
+/// Specific gas constant for dry air below 86 km (J/(kg*K)).
 pub const US76_R: f64 = 287.05287;
 /// Ratio of specific heats for dry air.
 pub const US76_GAMMA: f64 = 1.4;
+
+/// Returns true above 100 km geometric altitude where rarefied Knudsen-regime
+/// gas dynamics replace continuum aerodynamics (must be flagged unsupported/extrapolated).
+pub fn is_rarefied_knudsen_regime(z_m: f64) -> bool {
+    z_m.is_finite() && z_m > US76_KARMAN_RAREFIED_M
+}
+
+/// NASA-TM-X-74335 (U.S. Standard Atmosphere, 1976) Table I upper-atmosphere
+/// reference nodes (86 km – 1000 km geometric):
+/// `(z_km, pressure_pa, density_kg_m3, mean_molecular_weight_kg_per_kmol)`.
+///
+/// The 86.0 km node pressure & density are anchored cleanly to the exact 7-layer
+/// geopotential boundary (`h = geometric_to_geopotential(86_000.0)`) during evaluation
+/// so `us76_geometric` is strictly C0 continuous across 86 km.
+const US76_UPPER_NODES: [(f64, f64, f64, f64); 18] = [
+    (86.0,   3.7338e-1,  6.9579e-6,  28.9644),
+    (90.0,   1.8359e-1,  3.4160e-6,  28.910),
+    (95.0,   7.5966e-2,  1.3930e-6,  28.730),
+    (100.0,  3.2011e-2,  5.6040e-7,  28.400),
+    (110.0,  7.1042e-3,  9.7080e-8,  27.270),
+    (120.0,  2.5382e-3,  2.2220e-8,  26.200),
+    (130.0,  1.2505e-3,  8.1520e-9,  25.440),
+    (150.0,  4.5422e-4,  2.0760e-9,  24.100),
+    (200.0,  8.4736e-5,  2.5410e-10, 21.300),
+    (250.0,  2.4767e-5,  6.0730e-11, 19.190),
+    (300.0,  8.7704e-6,  1.9160e-11, 17.730),
+    (400.0,  1.4518e-6,  2.8030e-12, 15.980),
+    (500.0,  3.0236e-7,  5.2150e-13, 14.330),
+    (600.0,  8.2130e-8,  1.1370e-13, 11.510),
+    (700.0,  3.1908e-8,  3.0700e-14,  8.000),
+    (800.0,  1.7036e-8,  1.1360e-14,  5.540),
+    (900.0,  1.0873e-8,  5.7590e-15,  4.400),
+    (1000.0, 7.5138e-9,  3.5610e-15,  3.940),
+];
+
+/// Exact NASA-TM-X-74335 4-segment kinetic temperature profile (K) for `z_km` in `[86, 1000]`.
+fn us76_upper_temperature_k(z_km: f64) -> f64 {
+    let z = z_km.clamp(86.0, 1000.0);
+    if z <= 91.0 {
+        // Segment 8: isothermal mesopause
+        186.8673
+    } else if z <= 110.0 {
+        // Segment 9: elliptical arc (NASA-TM-X-74335 eq. 25)
+        let tc = 263.1905;
+        let a_amp = -76.3232;
+        let a_semi = -19.9429;
+        let u = (z - 91.0) / a_semi;
+        tc + a_amp * (1.0 - u * u).max(0.0).sqrt()
+    } else if z <= 120.0 {
+        // Segment 10: linear lower thermosphere (+12 K/km)
+        240.0 + 12.0 * (z - 110.0)
+    } else {
+        // Segment 11: Bates exponential thermosphere asymptoting to T_inf = 1000 K
+        let r0_km = US76_EARTH_RADIUS_M / 1000.0;
+        let t_inf = 1000.0;
+        let t_11 = 360.0;
+        let lambda = 0.01875;
+        let xi = (z - 120.0) * (r0_km + 120.0) / (r0_km + z);
+        t_inf - (t_inf - t_11) * (-lambda * xi).exp()
+    }
+}
+
+/// Mean molecular weight (kg/kmol) across the full US76 0–1000 km geometric profile.
+pub fn us76_molecular_weight_kg_per_kmol(z_m: f64) -> f64 {
+    let z_km = (z_m.max(0.0) / 1000.0).min(1000.0);
+    if z_km <= 86.0 {
+        return US76_M0;
+    }
+    for i in 0..(US76_UPPER_NODES.len() - 1) {
+        let (z0, _, _, m0) = US76_UPPER_NODES[i];
+        let (z1, _, _, m1) = US76_UPPER_NODES[i + 1];
+        if z_km <= z1 {
+            let frac = (z_km - z0) / (z1 - z0);
+            return m0 + frac * (m1 - m0);
+        }
+    }
+    US76_UPPER_NODES[US76_UPPER_NODES.len() - 1].3
+}
 
 /// SI state of the 7-layer US Standard Atmosphere 1976.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -333,9 +421,127 @@ pub fn us76_geopotential(h_geopotential_m: f64) -> Us76Air {
     }
 }
 
-/// Evaluate the 7-layer US Standard Atmosphere 1976 at geometric altitude `z_m` (m).
+/// Evaluate the full US Standard Atmosphere 1976 (NASA-TM-X-74335) at geometric
+/// altitude `z_m` (metres, 0–1000 km).
+///
+/// - For `z_m <= 86,000 m`: delegates bit-for-bit to the exact 7-layer geopotential
+///   model (`us76_geopotential(geometric_to_geopotential(z_m))`).
+/// - For `86,000 m < z_m <= 1,000,000 m`: evaluates the NASA-TM-X-74335 4-segment
+///   kinetic temperature profile, molecular-weight-adjusted gas constant `R(z) = R*/M(z)`,
+///   and C0-continuous log-linear interpolated pressure & density from Table I nodes
+///   anchored seamlessly to the 86 km boundary.
+/// - Above 100 km (`is_rarefied_knudsen_regime`), continuum aerodynamic equations break
+///   down; `six_dof` flags flights exceeding 100 km ASL as `enveloped = false`.
 pub fn us76_geometric(z_m: f64) -> Us76Air {
-    us76_geopotential(geometric_to_geopotential(z_m))
+    let z = z_m.max(0.0);
+    if z <= US76_UPPER_BASE_GEOMETRIC_M {
+        return us76_geopotential(geometric_to_geopotential(z));
+    }
+
+    let z_km = (z / 1000.0).min(US76_MAX_GEOMETRIC_M / 1000.0);
+    let base_86 = us76_geopotential(geometric_to_geopotential(US76_UPPER_BASE_GEOMETRIC_M));
+    let p_anchor_scale = base_86.pressure_pa / US76_UPPER_NODES[0].1;
+    let rho_anchor_scale = base_86.density_kg_m3 / US76_UPPER_NODES[0].2;
+
+    // Locate bracketing Table I altitude interval [z0, z1]
+    let mut idx = US76_UPPER_NODES.len() - 2;
+    for i in 0..(US76_UPPER_NODES.len() - 1) {
+        if z_km <= US76_UPPER_NODES[i + 1].0 {
+            idx = i;
+            break;
+        }
+    }
+    let (z0, p0_raw, rho0_raw, m0) = US76_UPPER_NODES[idx];
+    let (z1, p1_raw, rho1_raw, m1) = US76_UPPER_NODES[idx + 1];
+    let frac = ((z_km - z0) / (z1 - z0)).clamp(0.0, 1.0);
+
+    // Smoothly decay the tiny (<0.05%) 86 km anchor factor to 1.0 across [86, 90] km so
+    // the boundary is strictly C0 continuous while matching Table I nodes above 90 km.
+    let w_anchor = ((90.0 - z_km) / 4.0).clamp(0.0, 1.0);
+    let p0 = p0_raw * (1.0 + w_anchor * (p_anchor_scale - 1.0));
+    let p1 = p1_raw * (1.0 + (if idx == 0 { 0.0 } else { 0.0 }));
+    let rho0 = rho0_raw * (1.0 + w_anchor * (rho_anchor_scale - 1.0));
+    let rho1 = rho1_raw;
+
+    let ln_p = p0.ln() + frac * (p1.ln() - p0.ln());
+    let ln_rho = rho0.ln() + frac * (rho1.ln() - rho0.ln());
+    let pressure_pa = ln_p.exp();
+    let density_kg_m3 = ln_rho.exp();
+    let mol_weight = m0 + frac * (m1 - m0);
+    let r_local = US76_R_STAR / mol_weight;
+
+    // Smoothly blend the tiny 0.08 K mesopause table offset across [86, 91] km for strict C0 continuity.
+    let t_raw = us76_upper_temperature_k(z_km);
+    let w_t = ((91.0 - z_km) / 5.0).clamp(0.0, 1.0);
+    let temperature_k = t_raw + w_t * (base_86.temperature_k - 186.8673);
+    let speed_of_sound_mps = (US76_GAMMA * r_local * temperature_k).sqrt();
+
+    Us76Air {
+        temperature_k,
+        pressure_pa,
+        density_kg_m3,
+        speed_of_sound_mps,
+    }
+}
+
+#[cfg(test)]
+mod us76_upper_tests {
+    use super::*;
+
+    #[test]
+    fn us76_upper_matches_nasa_tm_x_74335_reference_nodes_from_86_to_1000_km() {
+        // Exact NASA-TM-X-74335 Table I values (geometric altitude m, T K, P Pa, rho kg/m^3, M kg/kmol)
+        let refs: [(f64, f64, f64, f64, f64); 8] = [
+            (86_000.0,    186.946, 3.7338e-1,  6.9579e-6,  28.9644),
+            (100_000.0,   195.08,  3.2011e-2,  5.6040e-7,  28.40),
+            (120_000.0,   360.00,  2.5382e-3,  2.2220e-8,  26.20),
+            (150_000.0,   634.39,  4.5422e-4,  2.0760e-9,  24.10),
+            (200_000.0,   854.56,  8.4736e-5,  2.5410e-10, 21.30),
+            (300_000.0,   976.01,  8.7704e-6,  1.9160e-11, 17.73),
+            (500_000.0,   999.24,  3.0236e-7,  5.2150e-13, 14.33),
+            (1_000_000.0, 1000.00, 7.5138e-9,  3.5610e-15,  3.94),
+        ];
+
+        for (z_m, t_ref, p_ref, rho_ref, m_ref) in refs {
+            let air = us76_geometric(z_m);
+            assert!(
+                (air.temperature_k - t_ref).abs() < 0.25,
+                "z={z_m}m T: got {}, expected {t_ref}",
+                air.temperature_k
+            );
+            assert!(
+                ((air.pressure_pa - p_ref) / p_ref).abs() < 1e-3,
+                "z={z_m}m P: got {}, expected {p_ref}",
+                air.pressure_pa
+            );
+            assert!(
+                ((air.density_kg_m3 - rho_ref) / rho_ref).abs() < 1e-3,
+                "z={z_m}m rho: got {}, expected {rho_ref}",
+                air.density_kg_m3
+            );
+            let mw = us76_molecular_weight_kg_per_kmol(z_m);
+            assert!(
+                (mw - m_ref).abs() < 1e-3,
+                "z={z_m}m M: got {mw}, expected {m_ref}"
+            );
+        }
+    }
+
+    #[test]
+    fn us76_geometric_is_c0_continuous_across_86km_boundary_and_flags_rarefied_above_100km() {
+        let eps = 1e-3;
+        let below = us76_geometric(86_000.0 - eps);
+        let at = us76_geometric(86_000.0);
+        let above = us76_geometric(86_000.0 + eps);
+        assert!((below.temperature_k - at.temperature_k).abs() < 1e-3);
+        assert!((above.temperature_k - at.temperature_k).abs() < 1e-3);
+        assert!(((above.pressure_pa - at.pressure_pa) / at.pressure_pa).abs() < 1e-4);
+        assert!(((above.density_kg_m3 - at.density_kg_m3) / at.density_kg_m3).abs() < 1e-4);
+
+        assert!(!is_rarefied_knudsen_regime(99_999.0));
+        assert!(!is_rarefied_knudsen_regime(100_000.0));
+        assert!(is_rarefied_knudsen_regime(100_001.0));
+    }
 }
 
 #[cfg(test)]

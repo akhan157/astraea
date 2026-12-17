@@ -79,7 +79,7 @@ describe('Verify stage ruleset summary & provenance', () => {
     const provenance = document.querySelector('[data-run-provenance]');
     expect(provenance).not.toBeNull();
     expect(provenance!.textContent).toContain('Astraea 1.1 RANS-calibrated');
-    expect(provenance!.textContent).toContain('US76 atmosphere (0–86 km)');
+    expect(provenance!.textContent).toContain('US76 atmosphere (0–1000 km; >100 km rarefied)');
     expect(document.querySelector('[data-empirical-mach-caution]')?.textContent).toContain('3.45');
   });
 

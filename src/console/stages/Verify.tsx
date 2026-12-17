@@ -434,7 +434,7 @@ export function VerifyStage() {
               <div data-run-provenance className="flex basis-full flex-wrap items-center gap-x-2.5 gap-y-1 pt-1 text-[11px]" style={{ color: C.dim, borderTop: `1px solid ${C.line}` }}>
                 <span className="pt-2">Transonic / boattail <strong className="font-medium" style={{ color: C.muted }}>{transonicModelLabel(s.design.vehicle)}</strong></span>
                 <span className="pt-2" aria-hidden="true">·</span>
-                <span className="pt-2">US76 atmosphere (0–86 km)</span>
+                <span className="pt-2">US76 atmosphere (0–1000 km; &gt;100 km rarefied)</span>
                 <span className="pt-2" aria-hidden="true">·</span>
                 {aboveMachScope
                   ? <span data-empirical-mach-caution className="pt-2 font-geist-mono" style={{ color: C.warn }}>Caution: peak M {maxMach.toFixed(2)} &gt; M {DEV_EMPIRICAL_MACH_MAX.toFixed(2)} dev empirical scope (blind ≤ M {BLIND_VALIDATED_MACH_MAX.toFixed(2)})</span>

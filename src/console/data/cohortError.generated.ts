@@ -4,7 +4,7 @@
 // error| by the flight's own peak-Mach regime, then averaged across airframes.
 // Includes both documented site-temperature runs and standard-day (blank temperature) runs.
 export const cohortError = {
-  "engineSha256": "6471daa4c93170368a867755bbe5fd8ae86ee7f5d16b4e3bb3499bfc6b43a1ee",
+  "engineSha256": "bdc0adb16c4a9a590efe46072f2e64adbc2761c98abd7f77eb50066490006e35",
   "subsonic": {
     "airframes": 14,
     "flights": 40,
@@ -29,14 +29,14 @@ export const cohortError = {
     "subsonic": {
       "airframes": 13,
       "flights": 39,
-      "mae": 8.026482085640328,
+      "mae": 8.026549500832335,
       "maximum": 36.23916922966448
     },
     "transonic": {
       "airframes": 9,
       "flights": 15,
-      "mae": 6.473765954762515,
-      "maximum": 10.910296673407888
+      "mae": 6.474332724917123,
+      "maximum": 10.911089372428995
     },
     "supersonic": {
       "airframes": 6,
