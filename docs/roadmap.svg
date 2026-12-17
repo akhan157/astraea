@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1020" height="758" viewBox="0 0 1020 758" role="img" aria-labelledby="title desc">
-  <title id="title">Astraea roadmap · Stable 1.0 and development through 1.5</title>
-  <desc id="desc">Astraea roadmap through stable 1.0, with 1.5 in product QA, followed by design iteration, accuracy and validation, advanced flight simulation, and calibration and intelligence.</desc>
+  <title id="title">Astraea roadmap · Stable 2.0, 2.1 validation merged, and 2.2 recovery frontier</title>
+  <desc id="desc">Astraea roadmap through stable 2.0 and 2.1 validation, with 2.2 recovery and 3D landing-site prediction next, followed by design iteration, accuracy and validation, advanced flight simulation, and calibration and intelligence.</desc>
   <defs>
     <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse">
       <circle cx="10" cy="10" r="1" fill="#262b32"/>
@@ -25,17 +25,17 @@
   <path d="M45 26 57 57 45 50 33 57Z" fill="#6cc6de"/>
   <text x="72" y="52" font-size="29" font-weight="600" letter-spacing="-.8">Astraea roadmap</text>
   <rect x="548" y="23" width="238" height="36" rx="18" fill="#10252d" stroke="#235361"/>
-  <text x="667" y="46" text-anchor="middle" class="label blue">1.5 · IN PRODUCT QA</text>
+  <text x="667" y="46" text-anchor="middle" class="label blue">2.2 · NEXT FRONTIER</text>
   <rect x="802" y="23" width="184" height="36" rx="18" fill="#10251f" stroke="#235641"/>
   <circle cx="822" cy="41" r="4.5" fill="#4cc98f"/>
-  <text x="836" y="46" class="label green">1.0 · SHIPPED</text>
+  <text x="836" y="46" class="label green">2.0 · SHIPPED</text>
   <path d="M36 80H984" stroke="#292d33"/>
   <g class="label">
     <text x="40" y="119" class="label muted">0.10–0.11</text>
     <text x="234" y="119" class="label muted">0.12–0.13</text>
     <text x="428" y="119" class="label muted">0.14–0.15</text>
     <text x="622" y="119" class="label muted">0.16</text>
-    <text x="816" y="119" class="label green">1.0</text>
+    <text x="816" y="119" class="label green">2.0–2.1</text>
   </g>
   <path d="M46 144H822" stroke="#4cc98f" stroke-width="2"/>
   <use href="#node" x="46" y="144"/><use href="#node" x="240" y="144"/>
@@ -49,7 +49,7 @@
     <text x="234" y="182">Blind tests on<tspan x="234" dy="24">14 vehicles</tspan></text>
     <text x="428" y="182">Two stages and<tspan x="428" dy="24">calibrated drag</tspan></text>
     <text x="622" y="182">Five connected<tspan x="622" dy="24">workspaces</tspan></text>
-    <text x="816" y="182">Stable web and<tspan x="816" dy="24">desktop apps</tspan></text>
+    <text x="816" y="182">Validated 2.0–2.1<tspan x="816" dy="24">web &amp; desktop</tspan></text>
   </g>
   <g transform="translate(34 259)">
     <rect width="466" height="226" rx="12" fill="#111317" stroke="#30343a"/>
@@ -69,15 +69,15 @@
     <text x="22" y="115" class="label green">MERGED</text><text x="119" y="115" class="item">Release-binary flight benchmarks</text>
     <text x="22" y="145" class="label green">MERGED</text><text x="119" y="145" class="item">Time to apogee and descent rates</text>
     <text x="22" y="175" class="label gold">PLANNED</text><text x="119" y="175" class="item">Low-power and steep-boattail tests</text>
-    <text x="22" y="205" class="label gold">PLANNED</text><text x="119" y="205" class="item">GPS drift and independent checks</text>
+    <text x="22" y="205" class="label blue">NEXT</text><text x="119" y="205" class="item">GPS drift and independent checks</text>
   </g>
   <g transform="translate(34 501)">
     <rect width="466" height="226" rx="12" fill="#111317" stroke="#30343a"/>
     <text x="22" y="38" class="heading">Advanced flight simulation</text>
     <path d="M22 55H444" stroke="#30343a"/>
-    <text x="22" y="85" class="label gold">PLANNED</text><text x="119" y="85" class="item">Component inertia and roll damping</text>
-    <text x="22" y="115" class="label gold">PLANNED</text><text x="119" y="115" class="item">CFD transonic and supersonic aero</text>
-    <text x="22" y="145" class="label gold">PLANNED</text><text x="119" y="145" class="item">Recovery and canopy dynamics</text>
+    <text x="22" y="85" class="label green">MERGED</text><text x="119" y="85" class="item">Component inertia and roll damping</text>
+    <text x="22" y="115" class="label green">MERGED</text><text x="119" y="115" class="item">CFD transonic and supersonic aero</text>
+    <text x="22" y="145" class="label blue">NEXT</text><text x="119" y="145" class="item">Recovery and canopy dynamics</text>
     <text x="22" y="175" class="label purple">RESEARCH</text><text x="119" y="175" class="item">Three or more stages</text>
     <text x="22" y="205" class="label purple">RESEARCH</text><text x="119" y="205" class="item">High-altitude and hybrid motors</text>
   </g>
@@ -86,7 +86,7 @@
     <text x="22" y="38" class="heading">Calibration &amp; intelligence</text>
     <path d="M22 55H444" stroke="#30343a"/>
     <text x="22" y="85" class="label green">MERGED</text><text x="119" y="85" class="item">Prediction vs. flight summaries</text>
-    <text x="22" y="115" class="label blue">NEXT</text><text x="119" y="115" class="item">Regime warnings and evidence tags</text>
+    <text x="22" y="115" class="label green">MERGED</text><text x="119" y="115" class="item">Regime warnings and evidence tags</text>
     <text x="22" y="145" class="label gold">PLANNED</text><text x="119" y="145" class="item">Automated design feedback</text>
     <text x="22" y="175" class="label gold">PLANNED</text><text x="119" y="175" class="item">Prediction interval refinement</text>
     <text x="22" y="205" class="label purple">RESEARCH</text><text x="119" y="205" class="item">Multi-flight calibration</text>

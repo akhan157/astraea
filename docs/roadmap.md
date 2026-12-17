@@ -2,9 +2,9 @@
 
 [README](../README.md) · [Release history](../CHANGELOG.md) · [Flight evidence](accuracy.md)
 
-**Stable release · 2.0.0** (matching [README](../README.md)). The [development milestones](#priorities-after-10) through 1.5 and the 2.0 validation realignment are on `main`; 2.1 frontier physics and Waves 1–5 validation are tracked below and in [accuracy.md](accuracy.md). The [product QA campaign](reviews/v1.5/product-qa-campaign.md) is still open. The [2.0+ staged roadmap](#20-and-staged-envelope-expansion) sequences formula hygiene and baseline parity ahead of compute and flight-data validation expansion.
+**Stable release · 2.0.0** (matching [README](../README.md)). The [development milestones](#priorities-after-10) through 1.5, the 2.0 validation realignment, and the 2.1 frontier & Waves 1–5 validation are merged on `main` (see [accuracy.md](accuracy.md)). The next multi-wave push is **2.2 · Calibrated recovery, 3D landing-site prediction & remaining frontiers** ([2.2 frontier plan](internal/2.2-frontier-plan.md)). The [product QA campaign](reviews/v1.5/product-qa-campaign.md) remains open. The [2.0+ staged roadmap](#20-and-staged-envelope-expansion) sequences formula hygiene and baseline parity ahead of compute, recovery/landing-zone, and multi-class blind flight validation expansion.
 
-![Astraea roadmap through stable 1.0, with 1.5 in product QA, followed by design iteration, accuracy and validation, advanced flight simulation, and calibration and intelligence.](roadmap.svg)
+![Astraea roadmap through stable 2.0, with 2.1 validation merged and 2.2 recovery and 3D landing-site frontier next, followed by design iteration, accuracy and validation, advanced flight simulation, and calibration and intelligence.](roadmap.svg)
 
 ## Release history
 
@@ -146,21 +146,30 @@ Match or beat OpenRocket and RASAero on the core collegiate workflow while fixin
 - **Guardrails at point of use:** Surface contextual in-sim regime warnings (Mach > 2.0, steep boattails `L/ΔD < 3`, low-power black-powder flights, legacy drag fallback, high AoA) alongside the three-tier provenance label and clean mass/CG/Cd overrides.
 - **Core workflow parity:** Maintain `.ork`/`.rkt` fidelity, expand certified motor database coverage and deliver clean competition-ready flight profile exports.
 
-### 2.1 · Compute and wind-tunnel frontier
+### 2.1 · Compute and wind-tunnel frontier (merged on `main`)
 
-Push past peer tools where compute and literature control the pace:
+Completed across 2.1 Tracks 1–4 and Waves 1–5 on unified WASM `6471daa4…`:
 
-- Expand SU2 RANS and wind-tunnel coverage to address ARCAS short-body transonic drag, supersonic axial force, transonic/supersonic CP travel and steep boattails.
-- Upgrade 6-DOF rotational dynamics from uniform-cylinder dry inertia and hardcoded roll/pitch damping constants to component-derived inertia tensors and physical aerodynamic damping.
-- Cross-check secondary engineering models against higher-order references (FEA for fin flutter and structural loads; OpenMotor/BurnSim for coupled grain ballistics).
+- Restored finite-wing supersonic CP travel (`3.61 pp` over 19 ARCAS points) and matched double-wedge sonic bridge (all 4 ARCAS CA bands `< 15%`), plus 24 axisymmetric viscous SST SU2 screening runs and a packaged 3D ARCAS setup ([Wave 4](internal/2.1-validation/wave4-su2-rans-frontier.md)).
+- Upgraded 6-DOF rotational dynamics to component-derived dry inertia tensors and physical Barrowman/jet/fin-strip damping, plus strip-integrated `FreeformFinSet` aerodynamics verified on pre-sealed blind `B28` (`−1.98%`).
+- Unified 61-flight corpus + standard-day band (Wave 1), phase-separated recovery & GPS/RAOB baseline audit (Wave 2), `B28–B31` blind cohorts + `staging.ts` fix (Wave 3), and NASA CEA2 `16/27` frozen-exit (`<= 0.005%`) + BATES/6-DOF/TN-4197 cross-checks + 10-pill UI provenance audit (Wave 5).
 
-### 2.2+ · Flight-data and community frontier
+### 2.2 · Calibrated recovery, 3D landing-site prediction & remaining frontiers (next multi-wave push)
 
-Expand end-to-end physical flight validation one axis at a time as real-world logs accumulate:
+> **Multi-wave execution plan & binary exit gates:** See [2.2 frontier plan](internal/2.2-frontier-plan.md) for Waves 1–5, Gate 0 vs. Gate 1 criteria, and verification requirements.
 
-- Phase-specific recovery validation (drogue descent, main descent and touchdown separately across canopy types) and GPS landing dispersion against measured winds aloft.
-- Dedicated blind flight cohorts for two-stage vehicles, motor clusters, airbrakes and Mach > 2.5 flights.
-- Refitted per-regime prediction intervals with audited individual-flight and airframe-level out-of-sample coverage.
+Follows a strict **Prove-It-First** architecture—proving **85–90% out-of-sample landing-zone capture** on unseen blind GPS tracks **before** building the 3D terrain map UI—then closes the remaining calibration and multi-class blind flight frontiers:
+
+- **Wave 1 · Recovery physics, canopy dynamics, DEM touchdown & 6-DOF roll fix:** Add tumbling-airframe crossflow drag under drogue (fixing Wave 2's `+6.08 m/s` fast drogue bias), canopy-class `Cd` presets & inflation dynamics (fixing `−1.51 m/s` collegiate main bias), 30 m Copernicus/USGS DEM terrain touchdown (`z_ground(x, y)`), and the physical fin-strip canted-fin roll torque fix (`six_dof.rs:2937`).
+- **Wave 2 (Gate 0) · High-res ensemble winds, 2D conformal contours & blind GPS proof (`B32+`):** Ingest zero-key Open-Meteo **HRRR 3 km** (CONUS) / **ICON-D2 / AROME / ECMWF IFS** (global) upper-air bands + **GEFS / ECMWF-ENS** ensemble spread + optional pad handheld-anemometer blend (`0–400 m` AGL); switch to vertically correlated `(u, v)` perturbations + non-circular **2D Mahalanobis / KDE `50% / 85% / 90% / 99%` contours**; fix filtered-subset shrinkage (`B24`); split-conformal calibrate on Wave 2 tracks; and **pass ≥ 85–90% capture on `≥ 6–10` unseen SHA-256 pre-sealed blind GPS tracks (`B32+`)** before upgrading provenance or starting Wave 3.
+- **Wave 3 (Gate 1) · Interactive 3D terrain recovery & landing-site map UI (unlocked by Gate 0):** **MapLibre GL JS** 3D DEM terrain + satellite default (zero API-key wall) with an optional **Google Photorealistic 3D Tiles (BYO API key)** toggle; click pad + pick launch date/time → auto-fetch elevation, upper-air winds, and ensemble spread; 3D color-coded trajectory ribbon, terrain-draped `50/85/90/99%` contours, FAA waiver circle, rail azimuth/tilt centering assist, and one-tap Google/Apple Maps / GPX / KML walk-out handoff.
+- **Wave 4 · Built-up 1-flight drag calibration, per-regime intervals & sensitivity ranking:** Upgrade `CalibrationCard` from legacy to built-up drag with transonic/noise rejection and multi-flight out-of-sample verification (`>= 6` airframes); refit per-regime prediction intervals; ship sensitivity analysis tornado ranking in Verify.
+- **Wave 5 · Multi-class blind flight cohorts (`B35+`) & high-Mach / 3D RANS frontier:** Pre-sealed blind cohorts targeting `n >= 3` per class for freeform fins (`B28` + `>= 2`), two-stage, clusters, airbrakes, liquid/hybrid, low-power black-powder (`B26`), steep subsonic boattails (`B25`), and `M > 2.5`; optional HPC execution of the Wave 4 3D ARCAS anisotropic prism-layer SU2 RANS package.
+
+### 2.3+ · Community & extended-staging frontier
+
+- Three-or-more-stage flight simulation with dedicated blind validation.
+- Multi-variable design optimization and automated design-change feedback with undoable variant previews.
 
 ## Priority tracks
 
@@ -181,28 +190,28 @@ Expand end-to-end physical flight validation one axis at a time as real-world lo
 | Merged | **Formula hygiene and safety bounds** | 4F BP constants + ground-test warnings, coupled BATES + static-test warning, fail-closed flutter, and 10 audited `ProvenancePill` surfaces (`provenanceAudit.test.ts`). |
 | Merged | **Release-binary flight benchmarks** | Unified 2.1 WASM (`6471daa4…`) 61-flight corpus + standard-day band (Wave 1, PR #107), `B28–B31` pre-sealed blind cohorts (Wave 3, PR #110), and `evidence:sync`. |
 | Merged | **Time to apogee and descent rates** | Wave 2 (PR #108) separated drogue (`+6.08 m/s`), collegiate main (`−1.51 m/s`), small single-deploy (`0.70 m/s` MAE), and 42 clean touchdowns (`1.05 m/s` MAE); `Recovery` stays `Engineering model`. |
-| Planned | **Low-power and steep-boattail tests** | B25 (`+19.35 %`), B26 (`−17.06 %`, launch-lug diagnosed in Wave 3), and Wave 4 24-run viscous SST SU2 screening tracked; await unseen blind cohorts (`n >= 3`) per class. |
-| Planned | **GPS drift and independent checks** | Wave 2 (PR #108) audited 8 complete GPS tracks + NOAA/IEM RAOB soundings (`880 m` median, `0/8` recommended R90); `Monte Carlo` stays `Engineering model` pending on-site soundings and independent custody. |
+| Planned | **Low-power and steep-boattail tests** | 2.2 Wave 5: B25 (`+19.35 %`), B26 (`−17.06 %`, launch-lug diagnosed in Wave 3), and Wave 4 24-run viscous SST SU2 screening tracked; await unseen blind cohorts (`n >= 3`) per class. |
+| Next | **GPS drift and independent checks** | 2.2 Waves 2–3 ([plan](internal/2.2-frontier-plan.md)): Prove 85–90% capture on unseen blind GPS tracks (`B32+`) via HRRR/ensemble `(u, v)` winds + 2D conformal contours (Gate 0) before unlocking the 3D terrain landing-site map UI (Gate 1); `Monte Carlo` stays `Engineering model` until Gate 0 passes. |
 
 ### Advanced flight simulation
 
 | Status | Work | How to verify progress |
 | --- | --- | --- |
-| Planned | **Component inertia and roll damping** | Replace uniform-cylinder inertia and hardcoded roll/pitch damping constants with component-derived inertia and physical aerodynamic damping, verified against analytical and cross-code cases. |
-| Planned | **CFD transonic and supersonic aero** | Compare SU2 RANS surrogates and wind-tunnel measurements for ARCAS short-body drag, supersonic axial force and transonic/supersonic CP travel. |
-| Planned | **Recovery and canopy dynamics** | Compare descent rates across canopy types and deployment phases using flights held out from calibration. |
+| Merged | **Component inertia and roll damping** | 2.1 Track 1 + Wave 5 shipped component-derived dry inertia and physical Barrowman/jet/fin-strip damping; fin-strip canted roll torque fix (`six_dof.rs:2937`) scheduled in 2.2 Wave 1. |
+| Merged | **CFD transonic and supersonic aero** | 2.1 Track 4 + Wave 4 cleared all 4 ARCAS CA bands (`< 15 %`), cut 19-pt CP MAE to `3.61 pp`, and completed 24 axisymmetric viscous SST SU2 runs; 3D ARCAS anisotropic prism-layer HPC runs tracked in 2.2 Wave 5. |
+| Next | **Recovery and canopy dynamics** | 2.2 Wave 1 ([plan](internal/2.2-frontier-plan.md)): Add tumbling-airframe drogue crossflow drag, canopy-class `Cd` presets, and 30 m DEM terrain touchdown; close `+6.08 m/s` drogue and `−1.51 m/s` collegiate main biases before Gate 0 GPS proof. |
 | Research | **Three or more stages** | Evaluate extended staging separately from the existing two-stage model. Publish flight comparisons for each supported configuration. |
-| Research | **High-altitude and hybrid motors** | Check high-altitude atmosphere predictions against reference profiles and evaluate hybrid/liquid propulsion against dedicated flight records. |
+| Research | **High-altitude and hybrid motors** | 2.2 Wave 5: Check high-altitude atmosphere predictions against reference profiles and evaluate `M > 2.5` and hybrid/liquid propulsion against dedicated blind flight records (`B35+`). |
 
 ### Calibration & intelligence
 
 | Status | Work | How to verify progress |
 | --- | --- | --- |
 | Merged | **Prediction vs. flight summaries** | Extend the existing overlay with a phase-by-phase summary of errors and gaps in the log. |
-| Next | **Regime warnings and evidence tags** | Show contextual in-sim warnings when runs leave tested envelopes and display each result's provenance tier (`Benchmarked`, `Engineering model`, or `Labs`). |
+| Merged | **Regime warnings and evidence tags** | 2.0/2.1 Wave 5 shipped contextual in-sim regime warnings and 10 audited 3-tier `ProvenancePill` surfaces (`Benchmarked`, `Engineering model`, `Labs`) verified by `provenanceAudit.test.ts`. |
 | Planned | **Automated design feedback** | Preview how a suggested change affects every check. Keep the original variant and make the change undoable. |
-| Planned | **Prediction interval refinement** | Report how often held-out flights fall inside the interval by flight type, alongside sample size, bias and interval width. |
-| Research | **Multi-flight calibration** | Compare single-flight and pooled calibration on an unseen flight of the same airframe. |
+| Planned | **Prediction interval refinement** | 2.2 Wave 4: Report how often held-out flights fall inside the interval by flight type, alongside sample size, bias and interval width. |
+| Research | **Multi-flight calibration** | 2.2 Wave 4: Upgrade `CalibrationCard` to built-up drag with noise/transonic guards and validate 1-flight out-of-sample transfer across `>= 6` multi-flight airframes. |
 
 Existing two-stage, cluster and airbrake features also need separate blind flight comparisons. Record each configuration independently so that new results apply only to the flights they cover.
 
