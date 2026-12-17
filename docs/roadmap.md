@@ -2,7 +2,7 @@
 
 [README](../README.md) · [Release history](../CHANGELOG.md) · [Flight evidence](accuracy.md)
 
-**Stable release · 1.0.0.** The [development milestones](#priorities-after-10) through 1.5 are on `main`. The [product QA campaign](reviews/v1.5/product-qa-campaign.md) is still open. The [2.0+ staged roadmap](#20-and-staged-envelope-expansion) sequences formula hygiene and baseline parity ahead of compute and flight-data validation expansion.
+**Stable release · 2.0.0** (matching [README](../README.md)). The [development milestones](#priorities-after-10) through 1.5 and the 2.0 validation realignment are on `main`; 2.1 frontier physics and Waves 1–5 validation are tracked below and in [accuracy.md](accuracy.md). The [product QA campaign](reviews/v1.5/product-qa-campaign.md) is still open. The [2.0+ staged roadmap](#20-and-staged-envelope-expansion) sequences formula hygiene and baseline parity ahead of compute and flight-data validation expansion.
 
 ![Astraea roadmap through stable 1.0, with 1.5 in product QA, followed by design iteration, accuracy and validation, advanced flight simulation, and calibration and intelligence.](roadmap.svg)
 
@@ -43,8 +43,8 @@ Eight of the nine successful predictions used an earlier engine. **Only B27 was 
 | Apogee | Low-power black-powder flights | **Known miss** | B26 is −17.3%. It sits outside the high-power envelope. |
 | Apogee | Freeform fins and other shapes that fall back to legacy drag | **Limited** | About 26% low across 10 development flights of one vehicle. Blind B6 also had a custom motor. |
 | Apogee | Mach 2.5 and above | **Outside scope** | About 12% low on Qu8k and Proteus 6. Flagged in Aero and Verify. |
-| Descent rate | Main parachute | **Biased** | Three blind flights in B1, all predicted too slow. Effective-Cd guidance only. |
-| Time to apogee, landing drift | Any | **Partial** | Frozen differences exist. Timing and GPS extraction need review. |
+| Descent rate | Main parachute (1.0 baseline; see Wave 2 audit below) | **Biased** | Three blind flights in B1, all predicted too slow. Wave 2 audited 42 clean touchdowns (`1.05 m/s` MAE), drogues (`+6.08 m/s` fast), and collegiate mains (`−1.51 m/s` slow). |
+| Time to apogee, landing drift | Any (1.0 baseline; see Wave 2 audit below) | **Partial** | Wave 2 audited 8 complete GPS tracks (`880 m` median, `0/8` recommended R90); apogee timing and on-site soundings remain open. |
 | Rail-exit speed, in-flight stability | Any | **Numerical and wind tunnel only** | No flight comparison. |
 | Two-stage, cluster, airbrake | In flight | **Untested** | Features exist. No flight record has been scored. |
 | Transonic drag | ARCAS short body, wind tunnel | **Failing research target** | 15.7% CA error against a 15% target. CP travel through the transonic rise is understated. |

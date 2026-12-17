@@ -1,5 +1,5 @@
 {
- "source": "NASA CEA2 (Glenn, May 21, 2004): 14 original cases + 13 full 3-station frozen-exit cases (16/27 total with complete frozen exit stations)",
+ "source": "Original 14 cases: NASA CEA2 (Glenn, 2002) via RocketCEA (preserved verbatim); 13 added 3-station frozen-exit cases: compiled NASA-Glenn FCEA2 (May 21, 2004)",
  "columns": "0 = chamber, 1 = throat, 2 = exit (extra columns ignored)",
  "ingredients": {
   "ammonium_perchlorate": {
@@ -6373,5 +6373,24 @@
     ]
    }
   }
- ]
+ ],
+ "wave5ExpansionProvenance": {
+  "addedCaseNames": [
+   "AP/HTPB 84/16",
+   "AP/HTPB 75/25",
+   "AP/HTPB 80/20 eps 8",
+   "AP/HTPB 80/20 low Pc",
+   "AN/HTPB 85/15",
+   "AN/HTPB 75/25",
+   "AN/HTPB 80/20 eps 6",
+   "KP/HTPB 80/20 eps 6",
+   "KNSB 65/35 eps 2",
+   "KNDX 65/35 eps 3",
+   "KNSU 65/35 eps 3",
+   "APCP 70/18/12 eps 3",
+   "AP/Al/HTPB/Fe2O3 eps 3"
+  ],
+  "fcea2BinarySha256": "6c4adfabfeda7fdd3114490827c01a6b5a9c62dde86f725c20e18a0e6a130963",
+  "thermoLibSha256": "bd29483abff95844872c16c656334a9767ca871726577614135b3f183cf61111"
+ }
 }

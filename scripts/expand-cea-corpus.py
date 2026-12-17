@@ -8,6 +8,7 @@ bringing full 3-station frozen-exit verification from 3/14 -> 16/27 while preser
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -159,7 +160,18 @@ def main():
             continue
         base["cases"].append(run_fcea2(base["ingredients"], name, rec, pc, ex, args.fcea2, args.cea_lib_dir, args.ld_library_path))
         added += 1
-    base["source"] = "NASA CEA2 (Glenn, May 21, 2004): 14 original cases + 13 full 3-station frozen-exit cases (16/27 total with complete frozen exit stations)"
+    fcea2_sha = hashlib.sha256(open(args.fcea2, "rb").read()).hexdigest() if os.path.isfile(args.fcea2) else None
+    thermo_path = os.path.join(args.cea_lib_dir, "thermo.lib")
+    thermo_sha = hashlib.sha256(open(thermo_path, "rb").read()).hexdigest() if os.path.isfile(thermo_path) else None
+    base["source"] = (
+        "Original 14 cases: NASA CEA2 (Glenn, 2002) via RocketCEA (preserved verbatim); "
+        "13 added 3-station frozen-exit cases: compiled NASA-Glenn FCEA2 (May 21, 2004)"
+    )
+    base["wave5ExpansionProvenance"] = {
+        "addedCaseNames": [c[0] for c in NEW_CASES],
+        "fcea2BinarySha256": fcea2_sha,
+        "thermoLibSha256": thermo_sha,
+    }
     with open(args.dst, "w", encoding="utf-8") as f:
         json.dump(base, f, indent=1)
         f.write("\n")
