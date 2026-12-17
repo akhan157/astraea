@@ -1,0 +1,23 @@
+{
+  "cohort": "B31",
+  "supplementDatedUtc": "2026-12-16T23:24:00Z",
+  "purpose": "Documents the two SRAD motor .eng files consumed by scripts/blind-cohort/predict-b31.mjs that were downloaded from the same pinned prs2026/Procyon commit prior to prediction commit e9a8830 but omitted from the original B31-SEALED-MANIFEST.json. The original frozen manifest is preserved untouched; B31 remains excluded (single-burn Nov 2024 flight).",
+  "pinnedRepo": "prs2026/Procyon",
+  "pinnedCommit": "ce3d9233a44a756f5d5a79573b4f903393d459c1",
+  "additionalInputs": [
+    {
+      "id": "B31-Procyon-Relapse",
+      "repoPath": "rocketpy/simulations/L1081SomeKindaPropellent.eng",
+      "local": "B31-Procyon-Relapse/L1081.eng",
+      "bytes": 4461,
+      "sha256": "064be6b25014a9116d20f6f644cd0e70f19999d4f8c423602876b5b42f23e77f"
+    },
+    {
+      "id": "B31-Procyon-Relapse",
+      "repoPath": "rocketpy/simulations/L1553chasebismuth.eng",
+      "local": "B31-Procyon-Relapse/L1553.eng",
+      "bytes": 1073,
+      "sha256": "8043b1e25d9633b8622a20a731291b2a33e2984f64956563067a170f39dffb68"
+    }
+  ]
+}

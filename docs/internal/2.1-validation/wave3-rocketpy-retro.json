@@ -1,0 +1,72 @@
+{
+  "engineSha256": "6471daa4c93170368a867755bbe5fd8ae86ee7f5d16b4e3bb3499bfc6b43a1ee",
+  "disclosure": "Retrospective/exposed RocketPy public datasets (already on disk); not blind. All four runs use constant surface-wind approximations instead of the notebooks' ERA5/reanalysis upper-air profiles.",
+  "results": [
+    {
+      "id": "Camoes-airbrakes-closed-baseline",
+      "category": "active-airbrakes-integration",
+      "mode": "airbrakes-closed-baseline",
+      "measuredApogeeM": 3015.996337890625,
+      "predictedApogeeM": 4081.3117354979054,
+      "errorPct": 35.32217145702363,
+      "maxMach": 1.004802258220114,
+      "dragSource": "calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); nose tipRadius none (sharp); design nozzle exit 2.677165354330709 in; method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model",
+      "note": "Airbrakes locked closed (Astraea built-up drag baseline; constant 3.5 m/s wind approximation vs notebook reanalysis)."
+    },
+    {
+      "id": "Camoes-airbrakes-recorded-replay",
+      "category": "active-airbrakes-integration",
+      "mode": "airbrakes-recorded-replay",
+      "measuredApogeeM": 3015.996337890625,
+      "predictedApogeeM": 3080.508636283859,
+      "errorPct": 2.139004533352762,
+      "maxMach": 1.004802258220114,
+      "dragSource": "team-cfd-airbrakes-table-override (overrideAirframeDrag=true)",
+      "note": "Integration/replay check: recorded actuation.csv (zero for t < 3.8 s) with team full-vehicle drag_airbrakes.csv replacing Astraea airframe drag; exercises mass/thrust/schedule integration, not Astraea drag prediction."
+    },
+    {
+      "id": "Camoes-airbrakes-closed-loop-3000m",
+      "category": "active-airbrakes-integration",
+      "mode": "airbrakes-closed-loop-3000m",
+      "measuredApogeeM": 3015.996337890625,
+      "predictedApogeeM": 3074.5400663826044,
+      "errorPct": 1.9411074130456285,
+      "maxMach": 1.004802258220114,
+      "dragSource": "team-cfd-airbrakes-table-override (overrideAirframeDrag=true)",
+      "note": "Controller integration check: Astraea closed-loop controller targeting 3,000 m with team drag_airbrakes.csv (targeting 3,000 m vs 3,016 m flight tests controller convergence, not predictive drag accuracy)."
+    },
+    {
+      "id": "Halcyon-Hybrid",
+      "category": "hybrid-motor",
+      "mode": "built-up-drag-hotfire-thrust-5s",
+      "measuredApogeeM": 3470.8251953125,
+      "predictedApogeeM": 3575.1063467721265,
+      "errorPct": 3.0045060062506845,
+      "maxMach": 0.8434110398768903,
+      "dragSource": "calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); nose tipRadius none (sharp); design nozzle exit 1.110236220472441 in; method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model",
+      "note": "N2O (4.2 kg) + paraffin (1.20 kg) lumped propellant with 4th hotfire thrust cropped to burn_time=5.0 s per notebook; rail 85 deg/90 deg; constant 3.5 m/s wind approximation vs notebook reanalysis."
+    },
+    {
+      "id": "Hedy-Liquid-Freeform",
+      "category": "liquid-motor-and-freeform",
+      "mode": "built-up-freeform-drag",
+      "measuredApogeeM": 5231.5341796875,
+      "predictedApogeeM": 5168.249277624764,
+      "errorPct": -1.20968151767894,
+      "maxMach": 1.131053453066304,
+      "dragSource": "calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); fin set 'he-fins' (freeform) modelled via strip-integrated polygon planform (root 0.2500 m, tip 0.0550 m, span 0.1080 m, area 0.0165 m²); fin set 'he-fins': double-wedge bevels not given, symmetric double wedge assumed (bevels at half the root chord); nose tipRadius none (sharp); design nozzle exit 2.952755905511811 in; method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model",
+      "note": "Ethanol/LOX/N2 cropped to RocketPy notebook burn_time=7.825 s (after 1.4 s holddown deduction; 8.14 kg), 0.561 m LV-Haack nose, CG 1.894 m from nose, 4x Track 3 freeform fins; constant 3.0 m/s wind approximation vs notebook reanalysis."
+    },
+    {
+      "id": "NDRT-2020-Boattail",
+      "category": "aft-boattail-hpr",
+      "mode": "built-up-drag-aft-boattail",
+      "measuredApogeeM": 1320.3570240000001,
+      "predictedApogeeM": 1634.949411623411,
+      "errorPct": 23.826312270476535,
+      "maxMach": 0.5391518963271821,
+      "dragSource": "calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); nose tipRadius none (sharp); design nozzle exit 1.9488188976377954 in; method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model",
+      "note": "Faithful RocketPy acceptance geometry: 203 mm body (L=2.651 m), 3 fins ahead of 0.127 m aft boattail (203->155 mm, L/dD=2.65), liftoff 23.321 kg, Cesaroni L1395-P; constant 1.0 m/s wind approximation vs ERA5 reanalysis."
+    }
+  ]
+}

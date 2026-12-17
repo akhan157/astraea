@@ -1,0 +1,72 @@
+{
+  "cohort": "B31",
+  "sealedAtUtc": "2026-12-16T23:03:48.194Z",
+  "protocol": "Pre-sealed blind harvest: raw Raven flight logs downloaded directly to chmod 0400 quarantine without inspection prior to prediction commit.",
+  "inputs": [
+    {
+      "id": "B31-Procyon-Relapse",
+      "path": "sim files/relapse.ork",
+      "local": "B31-Procyon-Relapse/relapse.ork",
+      "repo": "prs2026/Procyon",
+      "commit": "51e79cce477c654812eaec98f2136d10b662ff38",
+      "bytes": 4947,
+      "sha256": "7575fffb2de5d13b74429b369a7b0137fd4bc9675fb04b135f910e6b099398bc"
+    },
+    {
+      "id": "B31-Procyon-Relapse",
+      "path": "sim files/relapsebooster.ork",
+      "local": "B31-Procyon-Relapse/relapsebooster.ork",
+      "repo": "prs2026/Procyon",
+      "commit": "51e79cce477c654812eaec98f2136d10b662ff38",
+      "bytes": 2043,
+      "sha256": "8c6e1bbce53407468b3c4c0dfa7d779b629eddeac694e62d30c9bd4c1fa115bb"
+    },
+    {
+      "id": "B31-Procyon-Relapse",
+      "path": "sim files/relap sustainer.ork",
+      "local": "B31-Procyon-Relapse/relap_sustainer.ork",
+      "repo": "prs2026/Procyon",
+      "commit": "51e79cce477c654812eaec98f2136d10b662ff38",
+      "bytes": 2160,
+      "sha256": "4aefb83e05506b1511afdb443bdd158f64b1b11f026c94fab7e46c0e14a5f1a2"
+    }
+  ],
+  "sealedOutcomes": [
+    {
+      "id": "B31-Procyon-Relapse",
+      "path": "flight logs/relapse flight 1/raven low rate log.txt",
+      "local": "B31-Procyon-Relapse/raven_low_rate_log.txt",
+      "repo": "prs2026/Procyon",
+      "commit": "51e79cce477c654812eaec98f2136d10b662ff38",
+      "bytes": 6092830,
+      "sha256": "ddadb17f2ccd3a59ce4dd19672c13cb875b221ad01a785df89cb2e30b5096245"
+    },
+    {
+      "id": "B31-Procyon-Relapse",
+      "path": "flight logs/relapse flight 1/raven high rate data.txt",
+      "local": "B31-Procyon-Relapse/raven_high_rate_data.txt",
+      "repo": "prs2026/Procyon",
+      "commit": "51e79cce477c654812eaec98f2136d10b662ff38",
+      "bytes": 26495999,
+      "sha256": "610352b849a6d766693aae06e707c528333d875a49f646cfc4f08b0f479a38cd"
+    },
+    {
+      "id": "B31-Procyon-Relapse",
+      "path": "flight logs/relapse flight 1/COM10_2025_06_23.13.46.48.466.txt",
+      "local": "B31-Procyon-Relapse/COM10_134648.txt",
+      "repo": "prs2026/Procyon",
+      "commit": "51e79cce477c654812eaec98f2136d10b662ff38",
+      "bytes": 15416,
+      "sha256": "b56a4154e2ea312c761a234cd95dc712b0d41d87268d1d00f7e87d3b5e25fc04"
+    },
+    {
+      "id": "B31-Procyon-Relapse",
+      "path": "flight logs/relapse flight 1/COM10_2025_06_23.13.48.05.059.txt",
+      "local": "B31-Procyon-Relapse/COM10_134805.txt",
+      "repo": "prs2026/Procyon",
+      "commit": "51e79cce477c654812eaec98f2136d10b662ff38",
+      "bytes": 284155,
+      "sha256": "6c847a30abe45a88755117afd2036100d5fa3aede2d610ecc78be48662453db5"
+    }
+  ]
+}

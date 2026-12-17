@@ -260,5 +260,70 @@ describe('serial staging from an ORK (coverage-10pct R8)', () => {
     const [fs1] = flightStagesOf(wideSustainer, booster);
     expect(fs1.boosterRecovery?.refDiameterOverride).toBeCloseTo(0.05, 9);
   });
+
+  it('honors an explicit upstream isMotorMount body tube ahead of a short fin-can sleeve', async () => {
+    const { vehicle, stages } = await load();
+    // Append a short non-mount fin-can sleeve aft of the sustainer motor tube (like Relapse B31).
+    const sustainerIds = [...stages[0].componentIds];
+    const finCanSleeve = {
+      id: 'sustainer-fincan-sleeve',
+      name: 'Fin-Can Sleeve',
+      type: 'bodytube' as const,
+      length: 0.06,
+      outerDiameter: 0.055,
+      innerDiameter: 0.052,
+      isMotorMount: false,
+      materialId: 'cardboard',
+    };
+    const sustainerMountIdx = vehicle.components.findIndex((c) => c.id === sustainerIds[1]);
+    const modifiedComps = [
+      ...vehicle.components.slice(0, sustainerMountIdx + 1).map((c, i) =>
+        i === sustainerMountIdx && c.type === 'bodytube' ? { ...c, isMotorMount: true } : c,
+      ),
+      finCanSleeve,
+      ...vehicle.components.slice(sustainerMountIdx + 1),
+    ];
+    const modifiedStages = [
+      { ...stages[0], componentIds: [...sustainerIds, finCanSleeve.id] },
+      stages[1],
+    ];
+    const [stackFlightStage, sustainerFlightStage] = stagedFromOrk(
+      { ...vehicle, components: modifiedComps },
+      modifiedStages,
+      [sustainer, booster],
+    );
+    const activeMount = sustainerFlightStage.vehicle.components.find((c) => c.type === 'bodytube' && c.isMotorMount);
+    expect(activeMount?.id).toBe(sustainerIds[1]);
+    expect(activeMount?.id).not.toBe(finCanSleeve.id);
+
+    // Combined stack (stage 1) must also seat the unburned sustainer motor dead mass at the
+    // upstream isMotorMount tube station, NOT shifted aft by the fin-can sleeve length.
+    const roll = aggregateVehicleMass({ ...vehicle, components: modifiedComps });
+    const sustMountRec = roll.components.find((r) => r.id === sustainerIds[1])!;
+    const boosterTubeId = stages[1].componentIds.find((id) =>
+      modifiedComps.find((c) => c.id === id)?.type === 'bodytube',
+    )!;
+    const boosterRec = roll.components.find((r) => r.id === boosterTubeId)!;
+    const unburned = stackFlightStage.vehicle.components.find((c) => c.id === 'staging-unburned-0');
+    expect(unburned?.type).toBe('masscomponent');
+    if (unburned?.type === 'masscomponent') {
+      const expectedOffset = sustMountRec.axialStart + sustMountRec.length - sustainer.length - boosterRec.axialStart;
+      expect(unburned.axialOffset).toBeCloseTo(expectedOffset, 9);
+    }
+
+    // If two body tubes in the same stage are flagged isMotorMount, tubeOf deterministically picks
+    // the aftmost flagged tube and clears competing flags in the built stage vehicle.
+    const bothFlaggedComps = modifiedComps.map((c) =>
+      c.id === finCanSleeve.id && c.type === 'bodytube' ? { ...c, isMotorMount: true } : c,
+    );
+    const [, dupSustainerStage] = stagedFromOrk(
+      { ...vehicle, components: bothFlaggedComps },
+      modifiedStages,
+      [sustainer, booster],
+    );
+    const flaggedMounts = dupSustainerStage.vehicle.components.filter((c) => c.type === 'bodytube' && c.isMotorMount);
+    expect(flaggedMounts).toHaveLength(1);
+    expect(flaggedMounts[0].id).toBe(finCanSleeve.id);
+  });
 });
 

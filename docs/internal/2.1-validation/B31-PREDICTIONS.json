@@ -1,0 +1,33 @@
+{
+  "cohort": "B31",
+  "frozenAtUtc": "2026-12-16T23:06:41.197Z",
+  "engineSha256": "6471daa4c93170368a867755bbe5fd8ae86ee7f5d16b4e3bb3499bfc6b43a1ee",
+  "predictions": [
+    {
+      "id": "B31-Procyon-Relapse",
+      "class": "two-stage-and-high-mach",
+      "source": "prs2026/Procyon",
+      "design": "sim files/relapse.ork",
+      "motors": "L1553ChBNC -> 4.0s -> L1081",
+      "staging": {
+        "separationDelayS": 0,
+        "sustainerIgnitionDelayAfterBurnoutS": 4
+      },
+      "environment": {
+        "launchAltitudeASL": 609.6,
+        "railLength": 3.66,
+        "railElevationDeg": 84,
+        "railAzimuthDeg": 143,
+        "windSpeedSurface": 2,
+        "windAzimuthDeg": 0,
+        "mainDeployAltitudeAGL": 800
+      },
+      "predictedApogeeM": 13686.576483440012,
+      "predictedMaxMach": 3.577280634621794,
+      "predictedMaxVelocityMs": 1153.6151251249937,
+      "predictedApogeeTimeS": 45.529395813566325,
+      "dragSource": "stage 1: calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); cross-phase nearest fill; sub-cm/flat step transition 'ork-transition-fkr4rma' (length 19.0 mm, 57.1->57.1 mm) smoothed into adjacent body run for calibrated drag; nose tipRadius none (sharp); design nozzle exit none (method default); method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model | stage 2: calibrated build-up axial drag (alpha = 0) from the in-repo method port; 25-station table at the run's own ascent altitudes (median AGL per Mach bin over the baseline pass, minimum 5 rows per bin, nearest-station fill); nose tipRadius none (sharp); design nozzle exit none (method default); method reference air at altitude above sea level; Niskanen square-fin pressure above Mach 0.9; not a validated model",
+      "importSkipped": []
+    }
+  ]
+}
