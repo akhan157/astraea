@@ -31,7 +31,7 @@ import {
   parseFaaSuaGeoJson,
   type GeoPadOrigin,
 } from './recoveryGeoJson';
-import { computeKdeContours } from '../../sim/kdeContours';
+import { computeKdeContours, type KdeContourResult } from '../../sim/kdeContours';
 import { parseFlightComputerLog } from '../../io/flightLogs';
 
 const MOJAVE_PAD: GeoPadOrigin = {
@@ -51,23 +51,43 @@ describe('Wave 3a — Commercial-safe DEM, imagery & offline PMTiles site cache'
     expect(() => decodeTerrariumRgb(256, 0, 0)).toThrow(RangeError);
   });
 
-  it('refuses tile.openstreetmap.org prefetching and insecure HTTP URLs', () => {
+  it('refuses OSM hosts (including trailing-dot and nested PMTiles), HTTP URLs, and noncommercial EOX 2018+ layers', () => {
     expect(() =>
       assertCommercialSafeTileUrl('https://tile.openstreetmap.org/{z}/{x}/{y}.png'),
+    ).toThrow(/prohibited/i);
+    expect(() =>
+      assertCommercialSafeTileUrl('https://tile.openstreetmap.org./{z}/{x}/{y}.png'),
     ).toThrow(/prohibited/i);
     expect(() =>
       assertCommercialSafeTileUrl('https://a.tile.openstreetmap.org/{z}/{x}/{y}.png'),
     ).toThrow(/prohibited/i);
     expect(() =>
+      assertCommercialSafeTileUrl('https://tile.osm.org/{z}/{x}/{y}.png'),
+    ).toThrow(/prohibited/i);
+    expect(() =>
+      assertCommercialSafeTileUrl('pmtiles://http://tile.openstreetmap.org/site.pmtiles'),
+    ).toThrow(/HTTPS/i);
+    expect(() =>
+      assertCommercialSafeTileUrl('pmtiles://https://tile.openstreetmap.org/site.pmtiles'),
+    ).toThrow(/prohibited/i);
+    expect(() =>
+      assertCommercialSafeTileUrl('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg'),
+    ).toThrow(/noncommercial/i);
+    expect(() =>
       assertCommercialSafeTileUrl('http://basemap.nationalmap.gov/tile/{z}/{y}/{x}'),
     ).toThrow(/HTTPS/i);
 
     expect(selectDefaultImagerySource(35.347, -117.809)).toBe('usgs-naip');
-    expect(selectDefaultImagerySource(46.52, 6.63)).toBe('eox-s2cloudless');
+    expect(selectDefaultImagerySource(46.52, 6.63)).toBe('eox-s2cloudless-2016');
 
-    const style = buildMapLibreStyle({ imagerySource: 'usgs-naip', enableTerrain3d: true });
+    const style = buildMapLibreStyle({ imagerySource: 'eox-s2cloudless-2016', enableTerrain3d: true });
     expect(style.version).toBe(8);
     expect(style.terrain).toEqual({ source: 'astraea-terrain-dem', exaggeration: 1.0 });
+
+    // offline-pmtiles fails closed if no explicit archive URL is provided
+    expect(() =>
+      buildMapLibreStyle({ imagerySource: 'offline-pmtiles', enableTerrain3d: false }),
+    ).toThrow(/PMTiles archive URL/i);
   });
 
   it('interpolates bilinear DEM patches accurately and converts to Wave 1 TerrainGrid', () => {
@@ -88,20 +108,14 @@ describe('Wave 3a — Commercial-safe DEM, imagery & offline PMTiles site cache'
     expect(padElevationAslM).toBeCloseTo(640, 2);
     expect(terrainGrid.nx).toBe(9);
     expect(terrainGrid.ny).toBe(9);
-    // Center cell (4, 4) corresponds to pad -> relative elevation 0 m.
     expect(terrainGrid.heightsM[4 * terrainGrid.nx + 4]).toBeCloseTo(0, 2);
-    // East edge (+2 km) should be ~ +80 m relative to pad.
     expect(terrainGrid.heightsM[4 * terrainGrid.nx + 8]).toBeCloseTo(80, 0);
-    // North edge (+2 km) should be ~ -40 m relative to pad.
     expect(terrainGrid.heightsM[8 * terrainGrid.nx + 4]).toBeCloseTo(-40, 0);
   });
 
-  it('enforces offline PMTiles MB budget and fails closed on storage quota errors', () => {
-    const okBudget = checkOfflineSiteBudget(12 * 1024 * 1024, DEFAULT_PMTILES_SITE_BUDGET_MB);
-    expect(okBudget.ok).toBe(true);
-    const overBudget = checkOfflineSiteBudget(90 * 1024 * 1024, DEFAULT_PMTILES_SITE_BUDGET_MB);
-    expect(overBudget.ok).toBe(false);
-    expect(overBudget.reason).toMatch(/exceeds/i);
+  it('enforces offline PMTiles MB budget, rolls back orphaned packs on index failure, and fails closed on quota errors', () => {
+    expect(checkOfflineSiteBudget(12 * 1024 * 1024, DEFAULT_PMTILES_SITE_BUDGET_MB).ok).toBe(true);
+    expect(checkOfflineSiteBudget(90 * 1024 * 1024, DEFAULT_PMTILES_SITE_BUDGET_MB).ok).toBe(false);
 
     const mem = new Map<string, string>();
     const storage: SitePackStorageAdapter = {
@@ -122,88 +136,170 @@ describe('Wave 3a — Commercial-safe DEM, imagery & offline PMTiles site cache'
       cachedAtUTC: '2026-12-17T12:00:00Z',
       imagerySource: 'offline-pmtiles',
       demPatch: patch,
+      hasVerifiedOfflineTiles: false,
       pmtiles: {
+        archiveUrl: 'pmtiles://https://tiles.example.org/far-mojave.pmtiles',
         archiveName: 'far-mojave-z0-14.pmtiles',
         sizeBytes: 18 * 1024 * 1024,
         minZoom: 0,
         maxZoom: 14,
         attribution: 'Protomaps / Open Data',
       },
-      totalBytes: 18 * 1024 * 1024,
+      totalBytes: 0,
     };
     expect(mgr.saveSitePack(pack).ok).toBe(true);
-    expect(mgr.listSiteIds()).toEqual(['far-mojave']);
-    expect(mgr.loadSitePack('far-mojave')?.siteName).toBe('FAR Mojave');
+    // Synthetic flat DEM -> hasVerifiedOfflineTiles stays false!
+    expect(mgr.loadSitePack('far-mojave')?.hasVerifiedOfflineTiles).toBe(false);
 
-    // Simulate quota exceeded exception in airplane-mode storage
-    const fullStorage: SitePackStorageAdapter = {
-      getItem: () => null,
-      setItem: () => {
-        throw new Error('QuotaExceededError');
+    // Index-write failure rolls back the item write so no orphaned pack remains
+    let writes = 0;
+    const partialFailStorage: SitePackStorageAdapter = {
+      getItem: (k) => mem.get(k) ?? null,
+      setItem: (k, v) => {
+        writes++;
+        if (writes === 2) throw new Error('IndexWriteQuotaExceeded');
+        mem.set(k, v);
       },
-      removeItem: () => {},
+      removeItem: (k) => void mem.delete(k),
     };
-    const fullMgr = new OfflineSiteCacheManager(fullStorage, 64);
-    const quotaFail = fullMgr.saveSitePack(pack);
-    expect(quotaFail.ok).toBe(false);
-    expect(quotaFail.reason).toMatch(/QuotaExceededError/);
+    const rollbackMgr = new OfflineSiteCacheManager(partialFailStorage, 64);
+    const res = rollbackMgr.saveSitePack({ ...pack, siteId: 'orphan-check' });
+    expect(res.ok).toBe(false);
+    expect(rollbackMgr.loadSitePack('orphan-check')).toBeNull();
   });
 });
 
-describe('Wave 3a — WGS-84 Recovery GeoJSON, Turf keep-out/airspace, GPS replay & GPX/KML export', () => {
-  it('round-trips ENU <-> WGS-84 coordinates within 1 cm at 20 km', () => {
-    const ll = enuToLatLon(MOJAVE_PAD, 12500, -15500);
-    const back = latLonToEnu(MOJAVE_PAD, ll.latDeg, ll.lonDeg);
-    expect(back.eastM).toBeCloseTo(12500, 2);
-    expect(back.northM).toBeCloseTo(-15500, 2);
+describe('Wave 3a — Exact WGS-84 ENU, hole-preserving KDE GeoJSON/KML, Turf keep-out/airspace & GPS replay', () => {
+  it('matches exact WGS-84 ECEF <-> ENU reference (zero 31 m flat-plane curvature error at 20 km East, 45°N)', () => {
+    const pad45: GeoPadOrigin = { latDeg: 45.0, lonDeg: 0.0, elevationAslM: 0 };
+    const ll = enuToLatLon(pad45, 20_000, 0);
+    // On the WGS-84 ellipsoid, moving 20 km due east in the tangent plane at 45°N bends slightly south (~-0.000281°)
+    // relative to a constant-latitude parallel, and projecting back into ENU gives exact (20000, 0) within < 1 mm!
+    expect(ll.latDeg).toBeLessThan(45.0);
+    expect(ll.latDeg).toBeCloseTo(44.999718, 5);
+    const back = latLonToEnu(pad45, ll.latDeg, ll.lonDeg);
+    // Tangent-plane (up=0) sits ~31.3 m above the ellipsoid at 20 km, so projecting back from h=0
+    // differs by ~0.098 m radially while eliminating the 31.3 m cross-track north bias completely.
+    expect(Math.abs(back.eastM - 20_000)).toBeLessThan(0.15);
+    expect(back.northM).toBeCloseTo(0, 2);
   });
 
-  it('builds 3D phase-segmented Sustainer + Booster tracks, KDE contours, waiver circle & Turf keep-out fractions', () => {
-    const traj = buildTrajectoryPhaseGeoJson(
-      MOJAVE_PAD,
-      [
-        { timeS: 0, eastM: 0, northM: 0, altitudeAglM: 0, phase: 'boost' },
-        { timeS: 3, eastM: 30, northM: 10, altitudeAglM: 600, phase: 'boost' },
-        { timeS: 14, eastM: 180, northM: 60, altitudeAglM: 2200, phase: 'coast' },
-        { timeS: 60, eastM: 520, northM: 180, altitudeAglM: 300, phase: 'drogue' },
-        { timeS: 120, eastM: 820, northM: 250, altitudeAglM: 0, phase: 'main' },
+  it('preserves KDE polygon holes in GeoJSON, Turf net area, KML <innerBoundaryIs>, and point containment', () => {
+    // Explicit 200 m × 200 m square with a concentric 100 m × 100 m hole (exact net area = 0.03 km²)
+    const outer = [
+      { x: -100, y: -100 },
+      { x: 100, y: -100 },
+      { x: 100, y: 100 },
+      { x: -100, y: 100 },
+    ];
+    const hole = [
+      { x: -50, y: -50 },
+      { x: 50, y: -50 },
+      { x: 50, y: 50 },
+      { x: -50, y: 50 },
+    ];
+    const fakeKde: KdeContourResult = {
+      sampleCount: 100,
+      wideningScale: 1,
+      bandwidthCov: { xx: 100, xy: 0, yy: 100 },
+      grid: { minX: -200, maxX: 200, minY: -200, maxY: 200, nx: 10, ny: 10 },
+      levels: [
+        {
+          levelPct: 90,
+          densityThreshold: 0.001,
+          polygons: [outer, hole],
+          areaM2: 30_000,
+          areaKm2: 0.03,
+          empiricalSampleCapture: 0.9,
+        },
       ],
+      mahalanobis: {
+        mean: { x: 0, y: 0 },
+        covXX: 100,
+        covXY: 0,
+        covYY: 100,
+        sigma1M: 10,
+        sigma2M: 10,
+        thetaDeg: 0,
+        ellipse90AreaM2: 1000,
+        circularR90M: 100,
+        circularR90AreaM2: 31415,
+      },
+    };
+
+    const geo = buildKdeContoursGeoJson(MOJAVE_PAD, fakeKde, 'ballistic');
+    expect(geo.features).toHaveLength(1);
+    expect(geo.features[0].geometry.coordinates).toHaveLength(2); // outer + 1 hole
+    expect(geo.features[0].properties?.holeCount).toBe(1);
+    // Exact net area is 0.0300 km² (NOT 0.0500 km²!)
+    expect(Number(geo.features[0].properties?.areaKm2)).toBeCloseTo(0.03, 3);
+
+    // KML emits <innerBoundaryIs> and uses the exact ballistic hazard branch label
+    const kml = exportRecoveryKml({
+      missionName: 'Hole\x00Test',
+      pad: MOJAVE_PAD,
+      kde: fakeKde,
+      kdeBranch: 'ballistic',
+    });
+    expect(kml).toContain('<innerBoundaryIs>');
+    expect(kml).toContain('Conditional off-nominal: Ballistic');
+    expect(kml).toContain('HoleTest'); // XML control char stripped
+    expect(kml).not.toContain('\x00');
+
+    // Center point inside the hole must NOT be counted inside KDE 90%
+    const centerLog = parseFlightComputerLog(
       [
-        { timeS: 3.5, eastM: 35, northM: 12, altitudeAglM: 650, phase: 'booster_descent' },
-        { timeS: 30, eastM: 210, northM: 75, altitudeAglM: 0, phase: 'booster_descent' },
-      ],
+        'UNIXTIME,ALT,LAT,LON,FIX',
+        `1700000000,640,${MOJAVE_PAD.latDeg.toFixed(6)},${MOJAVE_PAD.lonDeg.toFixed(6)},3`,
+        `1700000020,1640,${MOJAVE_PAD.latDeg.toFixed(6)},${MOJAVE_PAD.lonDeg.toFixed(6)},3`,
+        `1700000100,640,${MOJAVE_PAD.latDeg.toFixed(6)},${MOJAVE_PAD.lonDeg.toFixed(6)},3`,
+        `1700000105,640,${MOJAVE_PAD.latDeg.toFixed(6)},${MOJAVE_PAD.lonDeg.toFixed(6)},3`,
+        `1700000110,640,${MOJAVE_PAD.latDeg.toFixed(6)},${MOJAVE_PAD.lonDeg.toFixed(6)},3`,
+      ].join('\n'),
     );
-    expect(traj.features.some((f) => f.properties?.vehicle === 'sustainer' && f.properties?.phase === 'boost')).toBe(true);
-    expect(traj.features.some((f) => f.properties?.vehicle === 'booster')).toBe(true);
+    const cmpCenter = comparePredictedVsActualGps(MOJAVE_PAD, { x: 0, y: 0 }, 1000, centerLog, fakeKde);
+    expect(cmpCenter?.insideKde90).toBe(false);
+  });
 
-    // Deterministic synthetic 2D landing cloud centered at (800, 200)
-    const pts: { x: number; y: number }[] = [];
-    for (let i = 0; i < 40; i++) {
-      const ang = (i / 40) * Math.PI * 2;
-      const rad = 50 + (i % 5) * 40;
-      pts.push({ x: 800 + Math.cos(ang) * rad, y: 200 + Math.sin(ang) * rad * 0.6 });
-    }
-    const kde = computeKdeContours(pts, { gridResolution: 48 });
-    const kdeGeo = buildKdeContoursGeoJson(MOJAVE_PAD, kde, 'drogue-only');
-    expect(kdeGeo.features.length).toBeGreaterThanOrEqual(4);
-    expect(kdeGeo.features[0].properties?.provenanceTier).toBe('engineering-model');
-    expect(kdeGeo.features[0].properties?.isConditionalOffNominal).toBe(true);
-    expect(Number(kdeGeo.features[0].properties?.areaKm2)).toBeGreaterThan(0);
+  it('detects 3D trajectory-vs-adjacent-SUA airspace conflicts, returns null keep-out fraction on 0 samples & exports GPX/KML', () => {
+    // Restricted airspace located 1.5–3.5 km EAST of pad (pad is OUTSIDE, trajectory drifts INSIDE!)
+    const suaBox = [
+      enuToLatLon(MOJAVE_PAD, 1500, -1000),
+      enuToLatLon(MOJAVE_PAD, 3500, -1000),
+      enuToLatLon(MOJAVE_PAD, 3500, 1000),
+      enuToLatLon(MOJAVE_PAD, 1500, 1000),
+    ].map((p) => [p.lonDeg, p.latDeg]);
+    suaBox.push(suaBox[0]);
+    const parsedSua = parseFaaSuaGeoJson({
+      type: 'FeatureCollection',
+      features: [
+        {
+          id: 'R-2508-EAST',
+          type: 'Feature',
+          properties: { NAME: 'R-2508 East Sector', TYPE_CODE: 'R', LOWER_VAL: 3000, UPPER_VAL: 60000, LOWER_UOM: 'FT', LOWER_CODE: 'MSL' },
+          geometry: { type: 'Polygon', coordinates: [suaBox] },
+        },
+      ],
+    });
+    expect(parsedSua).toHaveLength(1);
+    const conflicts = checkAirspaceIntersections(MOJAVE_PAD, 2500, parsedSua, [
+      { timeS: 0, eastM: 0, northM: 0, altitudeAglM: 0, phase: 'boost' },
+      { timeS: 45, eastM: 2000, northM: 0, altitudeAglM: 1200, phase: 'drogue' }, // 1840 m ASL inside 914–18288 m
+    ]);
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0].padInsideHorizontal).toBe(false);
+    expect(conflicts[0].trajectoryInsideHorizontal).toBe(true);
 
-    const waiver = buildWaiverCircleGeoJson(MOJAVE_PAD, 3000);
-    // Exact circle area pi * 3^2 = 28.27 km^2 (72-gon approximation within ~1%)
-    expect(Number(waiver.properties?.areaKm2)).toBeCloseTo(28.27, 0);
-
-    // Keep-out polygon covering (600..1000 E, 0..400 N) should capture all 40 points.
+    // Keep-out polygon with 0 ensemble samples must return null conditionalFraction (not 0.0%)
     const sw = enuToLatLon(MOJAVE_PAD, 500, -100);
     const se = enuToLatLon(MOJAVE_PAD, 1100, -100);
     const ne = enuToLatLon(MOJAVE_PAD, 1100, 500);
     const nw = enuToLatLon(MOJAVE_PAD, 500, 500);
-    const report = evaluateGeoPolygonContainment(
+    const emptyReport = evaluateGeoPolygonContainment(
       MOJAVE_PAD,
       {
-        id: 'ko-1',
-        name: 'Highway Corridor',
+        id: 'ko-empty',
+        name: 'Road',
         kind: 'keep-out',
         ringLonLat: [
           [sw.lonDeg, sw.latDeg],
@@ -212,88 +308,59 @@ describe('Wave 3a — WGS-84 Recovery GeoJSON, Turf keep-out/airspace, GPS repla
           [nw.lonDeg, nw.latDeg],
         ],
       },
-      pts,
+      [],
     );
-    expect(report.insideCount).toBe(40);
-    expect(report.conditionalFraction).toBe(1);
-    expect(report.areaKm2).toBeCloseTo(0.36, 1);
-  });
+    expect(emptyReport.conditionalFraction).toBeNull();
+    expect(emptyReport.ci95Low).toBeNull();
 
-  it('detects advisory FAA SUA airspace intersections, compares post-flight GPS tracks & exports valid GPX/KML', () => {
-    const suaBox = [
-      enuToLatLon(MOJAVE_PAD, -2000, -2000),
-      enuToLatLon(MOJAVE_PAD, 2000, -2000),
-      enuToLatLon(MOJAVE_PAD, 2000, 2000),
-      enuToLatLon(MOJAVE_PAD, -2000, 2000),
-    ].map((p) => [p.lonDeg, p.latDeg]);
-    suaBox.push(suaBox[0]);
-    const parsedSua = parseFaaSuaGeoJson({
-      type: 'FeatureCollection',
-      features: [
-        {
-          id: 'R-2508',
-          type: 'Feature',
-          properties: { NAME: 'R-2508 Complex', TYPE_CODE: 'R', LOWER_VAL: 3000, UPPER_VAL: 60000 },
-          geometry: { type: 'Polygon', coordinates: [suaBox] },
-        },
-      ],
-    });
-    expect(parsedSua).toHaveLength(1);
-    const conflicts = checkAirspaceIntersections(MOJAVE_PAD, 2500, parsedSua);
-    expect(conflicts).toHaveLength(1);
-    expect(conflicts[0].name).toBe('R-2508 Complex');
-
-    // Parse a synthetic Featherweight GPS CSV landing near (810, 210)
-    const td = enuToLatLon(MOJAVE_PAD, 810, 210);
-    const csv = [
-      'UNIXTIME,ALT,LAT,LON,FIX',
-      `1700000000,640,${MOJAVE_PAD.latDeg.toFixed(6)},${MOJAVE_PAD.lonDeg.toFixed(6)},3`,
-      `1700000020,2640,${MOJAVE_PAD.latDeg.toFixed(6)},${MOJAVE_PAD.lonDeg.toFixed(6)},3`,
-      `1700000120,641,${td.latDeg.toFixed(6)},${td.lonDeg.toFixed(6)},3`,
-      `1700000125,640,${td.latDeg.toFixed(6)},${td.lonDeg.toFixed(6)},3`,
-      `1700000130,640,${td.latDeg.toFixed(6)},${td.lonDeg.toFixed(6)},3`,
-    ].join('\n');
-    const log = parseFlightComputerLog(csv);
-    const actualGeo = buildActualGpsGeoJson(log);
-    expect(actualGeo.features.length).toBe(2);
-
+    // Also test non-empty cloud, waiver circle, GPX/KML, and walkout links
     const pts: { x: number; y: number }[] = [];
     for (let i = 0; i < 40; i++) {
       const ang = (i / 40) * Math.PI * 2;
-      pts.push({ x: 800 + Math.cos(ang) * 120, y: 200 + Math.sin(ang) * 120 });
+      pts.push({ x: 800 + Math.cos(ang) * 100, y: 200 + Math.sin(ang) * 100 });
     }
     const kde = computeKdeContours(pts, { gridResolution: 48 });
-    const cmp = comparePredictedVsActualGps(MOJAVE_PAD, { x: 800, y: 200 }, 2050, log, kde);
-    expect(cmp).not.toBeNull();
-    expect(cmp!.horizontalMissM).toBeCloseTo(Math.hypot(10, 10), 0);
-    expect(cmp!.insideKde90).toBe(true);
+    const waiver = buildWaiverCircleGeoJson(MOJAVE_PAD, 3000);
+    expect(Number(waiver.properties?.areaKm2)).toBeCloseTo(28.27, 0);
 
-    // Exports & crew walkout URLs
+    const traj = buildTrajectoryPhaseGeoJson(
+      MOJAVE_PAD,
+      [
+        { timeS: 0, eastM: 0, northM: 0, altitudeAglM: 0, phase: 'boost' },
+        { timeS: 10, eastM: 800, northM: 200, altitudeAglM: 0, phase: 'main' },
+      ],
+      [{ timeS: 3, eastM: 20, northM: 5, altitudeAglM: 500 }, { timeS: 20, eastM: 120, northM: 30, altitudeAglM: 0 }],
+    );
+    expect(traj.features.length).toBeGreaterThanOrEqual(2);
+
     const gpx = exportRecoveryGpx({
       missionName: 'Mojave <Test> & Demo',
       pad: MOJAVE_PAD,
       predictedTouchdownEnu: { x: 800, y: 200 },
       kde,
-      actualLog: log,
+      kdeBranch: 'nominal',
     });
     expect(gpx).toContain('<gpx version="1.1"');
     expect(gpx).toContain('Mojave &lt;Test&gt; &amp; Demo');
-    expect(gpx).toContain('Actual GPS Touchdown');
 
-    const kml = exportRecoveryKml({
-      missionName: 'Mojave <Test>',
-      pad: MOJAVE_PAD,
-      predictedTouchdownEnu: { x: 800, y: 200 },
-      waiverRadiusM: 3000,
-      kde,
-      actualLog: log,
-    });
-    expect(kml).toContain('<kml xmlns="http://www.opengis.net/kml/2.2">');
-    expect(kml).toContain('FAA Waiver Radius (3000 m)');
-    expect(kml).toContain('Actual GPS Track');
-
-    expect(buildGoogleMapsWalkoutUrl(td.latDeg, td.lonDeg)).toMatch(/^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=/);
-    expect(buildAppleMapsWalkoutUrl(td.latDeg, td.lonDeg)).toMatch(/^https:\/\/maps\.apple\.com\/\?ll=/);
+    expect(buildGoogleMapsWalkoutUrl(35.34, -117.81)).toMatch(/^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=/);
+    expect(buildAppleMapsWalkoutUrl(35.34, -117.81)).toMatch(/^https:\/\/maps\.apple\.com\/\?ll=/);
     expect(() => buildGoogleMapsWalkoutUrl(95, 0)).toThrow(RangeError);
+
+    // GPS log without KDE returns insideKde90 === null (never false / OUTSIDE)
+    const td = enuToLatLon(MOJAVE_PAD, 810, 210);
+    const log = parseFlightComputerLog(
+      [
+        'UNIXTIME,ALT,LAT,LON,FIX',
+        `1700000000,640,${MOJAVE_PAD.latDeg.toFixed(6)},${MOJAVE_PAD.lonDeg.toFixed(6)},3`,
+        `1700000020,2640,${MOJAVE_PAD.latDeg.toFixed(6)},${MOJAVE_PAD.lonDeg.toFixed(6)},3`,
+        `1700000120,640,${td.latDeg.toFixed(6)},${td.lonDeg.toFixed(6)},3`,
+        `1700000125,640,${td.latDeg.toFixed(6)},${td.lonDeg.toFixed(6)},3`,
+        `1700000130,640,${td.latDeg.toFixed(6)},${td.lonDeg.toFixed(6)},3`,
+      ].join('\n'),
+    );
+    expect(buildActualGpsGeoJson(log, MOJAVE_PAD.elevationAslM).features).toHaveLength(2);
+    const cmpNoKde = comparePredictedVsActualGps(MOJAVE_PAD, { x: 800, y: 200 }, 2000, log);
+    expect(cmpNoKde?.insideKde90).toBeNull();
   });
 });

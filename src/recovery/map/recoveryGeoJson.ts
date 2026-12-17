@@ -1,25 +1,30 @@
 /**
- * Wave 3a — WGS-84 Geodetic Recovery GeoJSON, Turf.js Keep-Out / Waiver / Airspace
- * Evaluation, Post-Flight GPS Residual Overlay, and Field-Recovery GPX 1.1 / KML 2.2
- * & Crew Walk-Out Handoff.
+ * Wave 3a — Exact WGS-84 ECEF <-> ENU Recovery GeoJSON, Nested Hole-Aware KDE
+ * Polygons, Turf.js Keep-Out / Waiver / Trajectory-vs-SUA Airspace Evaluation,
+ * Post-Flight GPS Residual Overlay, and Field-Recovery GPX 1.1 / KML 2.2 Export.
  *
  * Scientific honesty invariants:
  * - Every contour & keep-out fraction carries explicit provenance (`engineering-model`)
  *   and a mandatory disclaimer that conditional simulation fractions never constitute
  *   operational flight approval, FAA waiver approval, or Part 450 E_c clearance.
+ * - Multi-ring KDE levels preserve exact shell/hole nesting (GeoJSON interior rings,
+ *   KML `<innerBoundaryIs>`, and even-odd containment/area).
  */
 
 import turfArea from '@turf/area';
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import turfCircle from '@turf/circle';
-import type { Feature, FeatureCollection, LineString, Point, Polygon } from 'geojson';
-import type { KdeContourResult } from '../../sim/kdeContours';
+import type { Feature, FeatureCollection, LineString, MultiPolygon, Point, Polygon } from 'geojson';
+import type { KdeContourResult, Point2D } from '../../sim/kdeContours';
 import { clopperPearsonCI } from '../../sim/kdeContours';
 import type { ParsedFlightLog } from '../../io/flightLogs';
 import type { HazardBranchKind } from '../../sim/monteCarlo';
 
 const WGS84_A_M = 6378137.0;
-const WGS84_E2 = 0.00669437999014;
+const WGS84_F = 1 / 298.257223563;
+const WGS84_B_M = WGS84_A_M * (1 - WGS84_F);
+const WGS84_E2 = WGS84_F * (2 - WGS84_F);
+const WGS84_EP2 = (WGS84_A_M * WGS84_A_M - WGS84_B_M * WGS84_B_M) / (WGS84_B_M * WGS84_B_M);
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
 
@@ -52,7 +57,8 @@ export interface FaaSuaAirspaceFeature {
   typeCode: 'R' | 'MOA' | 'W' | 'P' | 'A' | 'OTHER';
   lowerAltAslM: number;
   upperAltAslM: number;
-  ringLonLat: [number, number][];
+  /** Supports both Polygon (outer + holes) and MultiPolygon geometries. */
+  geometry: Polygon | MultiPolygon;
 }
 
 export interface AirspaceConflict {
@@ -60,6 +66,7 @@ export interface AirspaceConflict {
   name: string;
   typeCode: string;
   padInsideHorizontal: boolean;
+  trajectoryInsideHorizontal: boolean;
   verticalOverlap: boolean;
   advisory: string;
 }
@@ -71,9 +78,9 @@ export interface GeoContainmentReport {
   areaKm2: number;
   insideCount: number;
   totalCount: number;
-  conditionalFraction: number;
-  ci95Low: number;
-  ci95High: number;
+  conditionalFraction: number | null;
+  ci95Low: number | null;
+  ci95High: number | null;
   disclaimer: string;
 }
 
@@ -88,10 +95,11 @@ export interface GpsComparisonResult {
   bearingErrorDeg: number;
   actualMaxAltAglM: number | null;
   apogeeResidualM: number | null;
-  insideKde50: boolean;
-  insideKde85: boolean;
-  insideKde90: boolean;
-  insideKde99: boolean;
+  /** Null when no matching KDE contour is available for comparison. */
+  insideKde50: boolean | null;
+  insideKde85: boolean | null;
+  insideKde90: boolean | null;
+  insideKde99: boolean | null;
   reachedGround: boolean;
 }
 
@@ -107,49 +115,116 @@ export function assertValidLatLon(latDeg: number, lonDeg: number): void {
   }
 }
 
-function wgs84CurvatureRadii(latDeg: number): { rN: number; rM: number } {
-  const sinLat = Math.sin(latDeg * DEG2RAD);
-  const denom = Math.sqrt(1 - WGS84_E2 * sinLat * sinLat);
-  const rN = WGS84_A_M / denom;
-  const rM = (WGS84_A_M * (1 - WGS84_E2)) / (denom * denom * denom);
-  return { rN, rM };
+function geodeticToEcef(latDeg: number, lonDeg: number, hM: number): [number, number, number] {
+  const lat = latDeg * DEG2RAD;
+  const lon = lonDeg * DEG2RAD;
+  const sinLat = Math.sin(lat);
+  const cosLat = Math.cos(lat);
+  const sinLon = Math.sin(lon);
+  const cosLon = Math.cos(lon);
+  const n = WGS84_A_M / Math.sqrt(1 - WGS84_E2 * sinLat * sinLat);
+  return [
+    (n + hM) * cosLat * cosLon,
+    (n + hM) * cosLat * sinLon,
+    (n * (1 - WGS84_E2) + hM) * sinLat,
+  ];
 }
 
-/** Convert local tangent-plane ENU offset (meters) to WGS-84 `(latDeg, lonDeg)`. */
+function ecefToGeodetic(x: number, y: number, z: number): { latDeg: number; lonDeg: number; hM: number } {
+  const p = Math.hypot(x, y);
+  if (p < 1e-12) {
+    return {
+      latDeg: z >= 0 ? 90 : -90,
+      lonDeg: 0,
+      hM: Math.abs(z) - WGS84_B_M,
+    };
+  }
+  const lon = Math.atan2(y, x);
+  // Bowring initial estimate + 4 Newton-Raphson iterations (< 1e-12 rad accuracy)
+  const theta = Math.atan2(z * WGS84_A_M, p * WGS84_B_M);
+  const sinT = Math.sin(theta);
+  const cosT = Math.cos(theta);
+  let lat = Math.atan2(
+    z + WGS84_EP2 * WGS84_B_M * sinT * sinT * sinT,
+    p - WGS84_E2 * WGS84_A_M * cosT * cosT * cosT,
+  );
+  let n = WGS84_A_M;
+  for (let i = 0; i < 4; i++) {
+    const sinLat = Math.sin(lat);
+    n = WGS84_A_M / Math.sqrt(1 - WGS84_E2 * sinLat * sinLat);
+    lat = Math.atan2(z + WGS84_E2 * n * sinLat, p);
+  }
+  const cosLat = Math.cos(lat);
+  const hM =
+    Math.abs(cosLat) > 1e-6
+      ? p / cosLat - n
+      : z / Math.sin(lat) - n * (1 - WGS84_E2);
+  let lonDeg = lon * RAD2DEG;
+  if (lonDeg > 180) lonDeg -= 360;
+  if (lonDeg < -180) lonDeg += 360;
+  return { latDeg: lat * RAD2DEG, lonDeg, hM };
+}
+
+/**
+ * Exact WGS-84 local ENU (meters East, North, Up) to geodetic `(latDeg, lonDeg)`
+ * via ECEF rotation and ellipsoidal inversion (eliminates flat-plane curvature drift).
+ */
 export function enuToLatLon(
-  pad: Pick<GeoPadOrigin, 'latDeg' | 'lonDeg'>,
+  pad: Pick<GeoPadOrigin, 'latDeg' | 'lonDeg'> & { elevationAslM?: number },
   eastM: number,
   northM: number,
+  upM: number = 0,
 ): { latDeg: number; lonDeg: number } {
   assertValidLatLon(pad.latDeg, pad.lonDeg);
-  const { rN, rM } = wgs84CurvatureRadii(pad.latDeg);
-  const dLatDeg = (northM / rM) * RAD2DEG;
-  const cosLat = Math.max(1e-6, Math.cos(pad.latDeg * DEG2RAD));
-  const dLonDeg = (eastM / (rN * cosLat)) * RAD2DEG;
-  const latDeg = Math.max(-90, Math.min(90, pad.latDeg + dLatDeg));
-  let lonDeg = pad.lonDeg + dLonDeg;
-  while (lonDeg > 180) lonDeg -= 360;
-  while (lonDeg < -180) lonDeg += 360;
-  return { latDeg, lonDeg };
+  if (!Number.isFinite(eastM) || !Number.isFinite(northM) || !Number.isFinite(upM)) {
+    throw new RangeError(`ENU offsets must be finite (got east=${eastM}, north=${northM}, up=${upM}).`);
+  }
+  const h0 = Number.isFinite(pad.elevationAslM) ? pad.elevationAslM! : 0;
+  const [x0, y0, z0] = geodeticToEcef(pad.latDeg, pad.lonDeg, h0);
+  const lat0 = pad.latDeg * DEG2RAD;
+  const lon0 = pad.lonDeg * DEG2RAD;
+  const sinLat = Math.sin(lat0);
+  const cosLat = Math.cos(lat0);
+  const sinLon = Math.sin(lon0);
+  const cosLon = Math.cos(lon0);
+
+  const dx = -sinLon * eastM - sinLat * cosLon * northM + cosLat * cosLon * upM;
+  const dy = cosLon * eastM - sinLat * sinLon * northM + cosLat * sinLon * upM;
+  const dz = cosLat * northM + sinLat * upM;
+  const geo = ecefToGeodetic(x0 + dx, y0 + dy, z0 + dz);
+  return { latDeg: geo.latDeg, lonDeg: geo.lonDeg };
 }
 
-/** Convert WGS-84 `(latDeg, lonDeg)` to local tangent-plane ENU offset (meters) from pad. */
+/**
+ * Exact WGS-84 geodetic `(latDeg, lonDeg)` to local tangent-plane ENU offset (meters)
+ * relative to pad via ECEF difference projection.
+ */
 export function latLonToEnu(
-  pad: Pick<GeoPadOrigin, 'latDeg' | 'lonDeg'>,
+  pad: Pick<GeoPadOrigin, 'latDeg' | 'lonDeg'> & { elevationAslM?: number },
   latDeg: number,
   lonDeg: number,
+  altAslM?: number,
 ): { eastM: number; northM: number } {
   assertValidLatLon(pad.latDeg, pad.lonDeg);
   assertValidLatLon(latDeg, lonDeg);
-  const { rN, rM } = wgs84CurvatureRadii(pad.latDeg);
-  const dLatRad = (latDeg - pad.latDeg) * DEG2RAD;
-  let dLonDeg = lonDeg - pad.lonDeg;
-  if (dLonDeg > 180) dLonDeg -= 360;
-  if (dLonDeg < -180) dLonDeg += 360;
-  const dLonRad = dLonDeg * DEG2RAD;
+  const h0 = Number.isFinite(pad.elevationAslM) ? pad.elevationAslM! : 0;
+  const h1 = altAslM !== undefined && Number.isFinite(altAslM) ? altAslM : h0;
+  const [x0, y0, z0] = geodeticToEcef(pad.latDeg, pad.lonDeg, h0);
+  const [x1, y1, z1] = geodeticToEcef(latDeg, lonDeg, h1);
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const dz = z1 - z0;
+
+  const lat0 = pad.latDeg * DEG2RAD;
+  const lon0 = pad.lonDeg * DEG2RAD;
+  const sinLat = Math.sin(lat0);
+  const cosLat = Math.cos(lat0);
+  const sinLon = Math.sin(lon0);
+  const cosLon = Math.cos(lon0);
+
   return {
-    eastM: dLonRad * rN * Math.cos(pad.latDeg * DEG2RAD),
-    northM: dLatRad * rM,
+    eastM: -sinLon * dx + cosLon * dy,
+    northM: -sinLat * cosLon * dx - sinLat * sinLon * dy + cosLat * dz,
   };
 }
 
@@ -164,6 +239,79 @@ function closeRing(ring: [number, number][]): [number, number][] {
   return out;
 }
 
+/** 2D ray-casting point-in-ring test in local ENU meters (for shell/hole nesting). */
+function pointInRingEnu(pt: Point2D, ring: readonly Point2D[]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i].x;
+    const yi = ring[i].y;
+    const xj = ring[j].x;
+    const yj = ring[j].y;
+    const intersect = yi > pt.y !== yj > pt.y && pt.x < ((xj - xi) * (pt.y - yi)) / (yj - yi + 1e-30) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function ringAbsAreaEnu(ring: readonly Point2D[]): number {
+  let sum = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    sum += a.x * b.y - b.x * a.y;
+  }
+  return Math.abs(sum) * 0.5;
+}
+
+/**
+ * Group marching-squares rings by nesting depth into proper `(outer, holes[])` polygons:
+ * - Depth 0, 2, 4, ... -> exterior shells
+ * - Depth 1, 3, 5, ... -> interior holes attached to their smallest enclosing shell at depth - 1
+ */
+function groupRingsWithHoles(rings: readonly Point2D[][]): Array<{ outer: Point2D[]; holes: Point2D[][] }> {
+  const valid = rings.filter((r) => r.length >= 3).map((r) => ({ ring: r, area: ringAbsAreaEnu(r) }));
+  if (valid.length === 0) return [];
+
+  // Determine nesting depth and direct parent shell for each ring.
+  const depths = new Array<number>(valid.length).fill(0);
+  const directParent = new Array<number>(valid.length).fill(-1);
+
+  for (let i = 0; i < valid.length; i++) {
+    const probe = valid[i].ring[0];
+    let depth = 0;
+    let bestParent = -1;
+    let bestParentArea = Infinity;
+    for (let j = 0; j < valid.length; j++) {
+      if (i === j) continue;
+      if (valid[j].area > valid[i].area && pointInRingEnu(probe, valid[j].ring)) {
+        depth++;
+        if (valid[j].area < bestParentArea) {
+          bestParentArea = valid[j].area;
+          bestParent = j;
+        }
+      }
+    }
+    depths[i] = depth;
+    directParent[i] = bestParent;
+  }
+
+  const shellMap = new Map<number, { outer: Point2D[]; holes: Point2D[][] }>();
+  for (let i = 0; i < valid.length; i++) {
+    if (depths[i] % 2 === 0) {
+      shellMap.set(i, { outer: valid[i].ring, holes: [] });
+    }
+  }
+  for (let i = 0; i < valid.length; i++) {
+    if (depths[i] % 2 === 1 && directParent[i] >= 0) {
+      const parentShell = shellMap.get(directParent[i]);
+      if (parentShell) {
+        parentShell.holes.push(valid[i].ring);
+      }
+    }
+  }
+  return [...shellMap.values()];
+}
+
 /** Phase colors matching Astraea's flight telemetry palette. */
 export const PHASE_COLORS: Record<NonNullable<TrajectoryPointEnu['phase']>, string> = {
   boost: '#f97316',
@@ -171,6 +319,15 @@ export const PHASE_COLORS: Record<NonNullable<TrajectoryPointEnu['phase']>, stri
   drogue: '#facc15',
   main: '#34d399',
   booster_descent: '#c084fc',
+};
+
+/** KML 2.2 colors use `aabbggrr` byte order. */
+const KML_PHASE_STYLES: Record<NonNullable<TrajectoryPointEnu['phase']>, string> = {
+  boost: 'ff1673f9',
+  coast: 'fff8bd38',
+  drogue: 'ff15ccfa',
+  main: 'ff99d334',
+  booster_descent: 'fffc84c0',
 };
 
 /**
@@ -194,7 +351,7 @@ export function buildTrajectoryPhaseGeoJson(
     let coords: [number, number, number][] = [];
 
     const toCoord = (p: TrajectoryPointEnu): [number, number, number] => {
-      const ll = enuToLatLon(pad, p.eastM, p.northM);
+      const ll = enuToLatLon(pad, p.eastM, p.northM, p.altitudeAglM);
       return [ll.lonDeg, ll.latDeg, pad.elevationAslM + p.altitudeAglM];
     };
 
@@ -204,7 +361,6 @@ export function buildTrajectoryPhaseGeoJson(
       const phase = p.phase ?? defaultPhase;
       const coord = toCoord(p);
       if (phase !== currentPhase) {
-        // Connect phase transition seamlessly.
         coords.push(coord);
         if (coords.length >= 2) {
           features.push({
@@ -245,8 +401,9 @@ export function buildTrajectoryPhaseGeoJson(
 }
 
 /**
- * Convert a Wave 2 `KdeContourResult` into terrain-draped WGS-84 GeoJSON polygons
- * with exact `@turf/area` geodesic areas and explicit per-branch `engineering-model` provenance.
+ * Convert a Wave 2 `KdeContourResult` into terrain-draped WGS-84 GeoJSON Polygons
+ * preserving exact shell/hole nesting (`[outerRing, ...holeRings]`), exact hole-subtracted
+ * `@turf/area` geodesic areas, and per-branch `engineering-model` provenance.
  */
 export function buildKdeContoursGeoJson(
   pad: GeoPadOrigin,
@@ -263,17 +420,21 @@ export function buildKdeContoursGeoJson(
           ? 'Conditional off-nominal: Ballistic'
           : 'Conditional off-nominal: Stage-2 No-Light';
 
+  const toGeoRing = (ring: readonly Point2D[]): [number, number][] =>
+    closeRing(
+      ring.map((pt) => {
+        const ll = enuToLatLon(pad, pt.x, pt.y);
+        return [ll.lonDeg, ll.latDeg] as [number, number];
+      }),
+    );
+
   for (const level of kde.levels) {
-    for (let ringIdx = 0; ringIdx < level.polygons.length; ringIdx++) {
-      const polyEnu = level.polygons[ringIdx];
-      if (polyEnu.length < 3) continue;
-      const ringLonLat = closeRing(
-        polyEnu.map((pt) => {
-          const ll = enuToLatLon(pad, pt.x, pt.y);
-          return [ll.lonDeg, ll.latDeg] as [number, number];
-        }),
-      );
-      if (ringLonLat.length < 4) continue;
+    const grouped = groupRingsWithHoles(level.polygons);
+    for (let shellIdx = 0; shellIdx < grouped.length; shellIdx++) {
+      const { outer, holes } = grouped[shellIdx];
+      const outerGeo = toGeoRing(outer);
+      if (outerGeo.length < 4) continue;
+      const holeGeos = holes.map(toGeoRing).filter((r) => r.length >= 4);
       const feature: Feature<Polygon> = {
         type: 'Feature',
         properties: {
@@ -284,11 +445,12 @@ export function buildKdeContoursGeoJson(
           provenanceTier: 'engineering-model',
           isConditionalOffNominal: branch !== 'nominal',
           disclaimer: RECOVERY_MAP_DISCLAIMER,
-          ringIndex: ringIdx,
+          shellIndex: shellIdx,
+          holeCount: holeGeos.length,
         },
         geometry: {
           type: 'Polygon',
-          coordinates: [ringLonLat],
+          coordinates: [outerGeo, ...holeGeos],
         },
       };
       feature.properties!.areaKm2 = turfArea(feature) / 1e6;
@@ -325,6 +487,7 @@ export function buildWaiverCircleGeoJson(
 /**
  * Evaluate conditional landing containment inside a WGS-84 keep-out or waiver polygon
  * using `@turf/boolean-point-in-polygon` and `@turf/area`.
+ * Returns `null` fraction/CI when `landingPointsEnu` is empty (never reports `0.0%` on 0 samples).
  */
 export function evaluateGeoPolygonContainment(
   pad: GeoPadOrigin,
@@ -354,10 +517,21 @@ export function evaluateGeoPolygonContainment(
     }
   }
   const totalCount = landingPointsEnu.length;
-  const ci =
-    totalCount > 0
-      ? clopperPearsonCI(insideCount, totalCount)
-      : { ci95Low: 0, ci95High: 1 };
+  if (totalCount === 0) {
+    return {
+      polygonId: polygon.id,
+      polygonName: polygon.name,
+      kind: polygon.kind,
+      areaKm2,
+      insideCount: 0,
+      totalCount: 0,
+      conditionalFraction: null,
+      ci95Low: null,
+      ci95High: null,
+      disclaimer: RECOVERY_MAP_DISCLAIMER,
+    };
+  }
+  const ci = clopperPearsonCI(insideCount, totalCount);
   return {
     polygonId: polygon.id,
     polygonName: polygon.name,
@@ -365,19 +539,61 @@ export function evaluateGeoPolygonContainment(
     areaKm2,
     insideCount,
     totalCount,
-    conditionalFraction: totalCount > 0 ? insideCount / totalCount : 0,
+    conditionalFraction: insideCount / totalCount,
     ci95Low: ci.ci95Low,
     ci95High: ci.ci95High,
     disclaimer: RECOVERY_MAP_DISCLAIMER,
   };
 }
 
+function parseAltitudeMeters(
+  val: unknown,
+  unit: unknown,
+  ref: unknown,
+  padElevationAslM: number,
+  fallbackM: number,
+): number {
+  if (val === undefined || val === null || val === '') return fallbackM;
+  const str = String(val).trim().toUpperCase();
+  if (str === 'SFC' || str === 'SURFACE' || str === 'GND') return padElevationAslM;
+  if (str === 'UNL' || str === 'UNLIMITED') return 100_000;
+  let numeric = Number(str.replace(/^FL/, ''));
+  if (!Number.isFinite(numeric)) return fallbackM;
+  const unitStr = String(unit ?? (str.startsWith('FL') ? 'FL' : 'FT')).trim().toUpperCase();
+  let meters =
+    unitStr === 'M' || unitStr === 'METERS'
+      ? numeric
+      : unitStr === 'FL' || str.startsWith('FL')
+        ? numeric * 100 * 0.3048
+        : numeric * 0.3048;
+  const refStr = String(ref ?? 'MSL').trim().toUpperCase();
+  if (refStr === 'AGL') {
+    meters += padElevationAslM;
+  }
+  return meters;
+}
+
+function parseRingList(ringsRaw: unknown): [number, number][][] | null {
+  if (!Array.isArray(ringsRaw) || ringsRaw.length === 0) return null;
+  const rings: [number, number][][] = [];
+  for (const r of ringsRaw) {
+    if (!Array.isArray(r) || r.length < 4) continue;
+    const coords: [number, number][] = [];
+    for (const c of r) {
+      if (Array.isArray(c) && c.length >= 2 && Number.isFinite(Number(c[0])) && Number.isFinite(Number(c[1]))) {
+        coords.push([Number(c[0]), Number(c[1])]);
+      }
+    }
+    if (coords.length >= 4) rings.push(closeRing(coords));
+  }
+  return rings.length > 0 ? rings : null;
+}
+
 /**
  * Parse normalized FAA NASR / Special Use Airspace (SUA) GeoJSON features.
- * Supports standard GeoJSON FeatureCollection with `Polygon` geometries and
- * `UPPER_VAL` / `LOWER_VAL` (ft or m) or `upperAltAslM` / `lowerAltAslM` properties.
+ * Supports both `Polygon` (with holes) and `MultiPolygon`, normalizing FT/M/FL and MSL/AGL units.
  */
-export function parseFaaSuaGeoJson(raw: unknown): FaaSuaAirspaceFeature[] {
+export function parseFaaSuaGeoJson(raw: unknown, padElevationAslM: number = 0): FaaSuaAirspaceFeature[] {
   if (!raw || typeof raw !== 'object') return [];
   const fc = raw as { type?: string; features?: unknown[] };
   if (fc.type !== 'FeatureCollection' || !Array.isArray(fc.features)) return [];
@@ -388,18 +604,21 @@ export function parseFaaSuaGeoJson(raw: unknown): FaaSuaAirspaceFeature[] {
       properties?: Record<string, unknown>;
       geometry?: { type?: string; coordinates?: unknown };
     };
-    if (!feat?.geometry || feat.geometry.type !== 'Polygon' || !Array.isArray(feat.geometry.coordinates)) {
-      continue;
-    }
-    const outer = feat.geometry.coordinates[0];
-    if (!Array.isArray(outer) || outer.length < 4) continue;
-    const ring: [number, number][] = [];
-    for (const c of outer) {
-      if (Array.isArray(c) && c.length >= 2 && Number.isFinite(Number(c[0])) && Number.isFinite(Number(c[1]))) {
-        ring.push([Number(c[0]), Number(c[1])]);
+    if (!feat?.geometry || !Array.isArray(feat.geometry.coordinates)) continue;
+    let geometry: Polygon | MultiPolygon | null = null;
+    if (feat.geometry.type === 'Polygon') {
+      const rings = parseRingList(feat.geometry.coordinates);
+      if (rings) geometry = { type: 'Polygon', coordinates: rings };
+    } else if (feat.geometry.type === 'MultiPolygon') {
+      const polys: [number, number][][][] = [];
+      for (const polyRaw of feat.geometry.coordinates) {
+        const rings = parseRingList(polyRaw);
+        if (rings) polys.push(rings);
       }
+      if (polys.length > 0) geometry = { type: 'MultiPolygon', coordinates: polys };
     }
-    if (ring.length < 4) continue;
+    if (!geometry) continue;
+
     const props = feat.properties ?? {};
     const name = String(props.NAME ?? props.name ?? `SUA-${i + 1}`);
     const rawType = String(props.TYPE_CODE ?? props.typeCode ?? 'OTHER').toUpperCase();
@@ -410,32 +629,32 @@ export function parseFaaSuaGeoJson(raw: unknown): FaaSuaAirspaceFeature[] {
     const lowerAltAslM =
       typeof props.lowerAltAslM === 'number'
         ? props.lowerAltAslM
-        : Number.isFinite(Number(props.LOWER_VAL))
-          ? Number(props.LOWER_VAL) * 0.3048
-          : 0;
+        : parseAltitudeMeters(props.LOWER_VAL, props.LOWER_UOM ?? props.UNIT, props.LOWER_CODE ?? props.LOWER_REF, padElevationAslM, 0);
     const upperAltAslM =
       typeof props.upperAltAslM === 'number'
         ? props.upperAltAslM
-        : Number.isFinite(Number(props.UPPER_VAL))
-          ? Number(props.UPPER_VAL) * 0.3048
-          : 18288;
+        : parseAltitudeMeters(props.UPPER_VAL, props.UPPER_UOM ?? props.UNIT, props.UPPER_CODE ?? props.UPPER_REF, padElevationAslM, 18288);
     out.push({
       id: String(feat.id ?? props.IDENT ?? `sua-${i}`),
       name,
       typeCode,
       lowerAltAslM,
       upperAltAslM,
-      ringLonLat: closeRing(ring),
+      geometry,
     });
   }
   return out;
 }
 
-/** Check advisory horizontal + vertical intersection of a pad & apogee against FAA SUA polygons. */
+/**
+ * Check advisory 3D intersection of pad column AND sampled sustainer/booster
+ * trajectory points against FAA SUA Polygon/MultiPolygon boundaries (respecting holes).
+ */
 export function checkAirspaceIntersections(
   pad: GeoPadOrigin,
   maxApogeeAglM: number,
   airspaces: FaaSuaAirspaceFeature[],
+  trajectoryPointsEnu?: TrajectoryPointEnu[],
 ): AirspaceConflict[] {
   assertValidLatLon(pad.latDeg, pad.lonDeg);
   const padPt: Feature<Point> = {
@@ -444,42 +663,83 @@ export function checkAirspaceIntersections(
     geometry: { type: 'Point', coordinates: [pad.lonDeg, pad.latDeg] },
   };
   const peakAslM = pad.elevationAslM + Math.max(0, maxApogeeAglM);
+  const trajPtsGeo = (trajectoryPointsEnu ?? []).map((p) => {
+    const ll = enuToLatLon(pad, p.eastM, p.northM, p.altitudeAglM);
+    return {
+      pt: { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [ll.lonDeg, ll.latDeg] } } as Feature<Point>,
+      altAslM: pad.elevationAslM + p.altitudeAglM,
+    };
+  });
+
   const conflicts: AirspaceConflict[] = [];
   for (const sua of airspaces) {
-    const poly: Feature<Polygon> = {
+    const polyFeat: Feature<Polygon | MultiPolygon> = {
       type: 'Feature',
       properties: {},
-      geometry: { type: 'Polygon', coordinates: [closeRing(sua.ringLonLat)] },
+      geometry: sua.geometry,
     };
-    const padInsideHorizontal = booleanPointInPolygon(padPt, poly);
-    const verticalOverlap = peakAslM >= sua.lowerAltAslM && pad.elevationAslM <= sua.upperAltAslM;
-    if (padInsideHorizontal && verticalOverlap) {
+    const padInsideHorizontal = booleanPointInPolygon(padPt, polyFeat);
+    const padVerticalOverlap = peakAslM >= sua.lowerAltAslM && pad.elevationAslM <= sua.upperAltAslM;
+
+    let trajectoryInsideHorizontal = false;
+    let trajectoryVerticalOverlap = false;
+    for (const tp of trajPtsGeo) {
+      if (booleanPointInPolygon(tp.pt, polyFeat)) {
+        trajectoryInsideHorizontal = true;
+        if (tp.altAslM >= sua.lowerAltAslM && tp.altAslM <= sua.upperAltAslM) {
+          trajectoryVerticalOverlap = true;
+          break;
+        }
+      }
+    }
+
+    const hitPad = padInsideHorizontal && padVerticalOverlap;
+    const hitTraj = trajectoryInsideHorizontal && trajectoryVerticalOverlap;
+    if (hitPad || hitTraj) {
+      const scope = hitPad && hitTraj ? 'pad and trajectory' : hitPad ? 'pad column' : 'trajectory';
       conflicts.push({
         airspaceId: sua.id,
         name: sua.name,
         typeCode: sua.typeCode,
         padInsideHorizontal,
-        verticalOverlap,
-        advisory: `Advisory: pad/trajectory overlaps ${sua.name} (${sua.typeCode}, ${Math.round(sua.lowerAltAslM)}–${Math.round(sua.upperAltAslM)} m ASL). Verify active NOTAMs, TFRs, and FAA COA.`,
+        trajectoryInsideHorizontal,
+        verticalOverlap: true,
+        advisory: `Advisory: ${scope} intersects ${sua.name} (${sua.typeCode}, ${Math.round(sua.lowerAltAslM)}–${Math.round(sua.upperAltAslM)} m ASL). Verify active NOTAMs, TFRs, and FAA COA.`,
       });
     }
   }
   return conflicts;
 }
 
-/** Convert an imported Wave 2 `ParsedFlightLog` GPS track into WGS-84 GeoJSON. */
-export function buildActualGpsGeoJson(log: ParsedFlightLog): FeatureCollection<LineString | Point> {
+/**
+ * Convert an imported Wave 2 `ParsedFlightLog` GPS track into WGS-84 GeoJSON.
+ * Uses true MSL altitude (`gpsAltMslM`) when available, or adds `padElevationAslM`
+ * to AGL altitude so KML/GeoJSON Z values are never raw AGL mistaken for MSL.
+ */
+export function buildActualGpsGeoJson(
+  log: ParsedFlightLog,
+  padElevationAslM?: number,
+): FeatureCollection<LineString | Point> {
   const features: Feature<LineString | Point>[] = [];
   const gpsSamples = log.samples.filter(
     (s) => s.latDeg !== undefined && s.lonDeg !== undefined && Number.isFinite(s.latDeg) && Number.isFinite(s.lonDeg),
   );
   if (gpsSamples.length >= 2) {
+    const baseAsl = padElevationAslM ?? log.gpsTrack?.padAltMslM;
     features.push({
       type: 'Feature',
       properties: { kind: 'actual-gps-track', format: log.format, color: '#ffffff' },
       geometry: {
         type: 'LineString',
-        coordinates: gpsSamples.map((s) => [s.lonDeg!, s.latDeg!, s.gpsAltMslM ?? s.altitudeAglM ?? 0]),
+        coordinates: gpsSamples.map((s) => {
+          if (s.gpsAltMslM !== undefined && Number.isFinite(s.gpsAltMslM)) {
+            return [s.lonDeg!, s.latDeg!, s.gpsAltMslM];
+          }
+          if (baseAsl !== undefined && Number.isFinite(baseAsl) && Number.isFinite(s.altitudeAglM)) {
+            return [s.lonDeg!, s.latDeg!, baseAsl + s.altitudeAglM];
+          }
+          return [s.lonDeg!, s.latDeg!];
+        }),
       },
     });
   }
@@ -501,7 +761,7 @@ export function buildActualGpsGeoJson(log: ParsedFlightLog): FeatureCollection<L
   return { type: 'FeatureCollection', features };
 }
 
-/** Check whether a geographic point falls inside a KDE level polygon (with even-odd hole parity). */
+/** Check whether a geographic point falls inside a KDE level (using proper hole-aware GeoJSON polygons). */
 function pointInKdeGeoLevel(
   pad: GeoPadOrigin,
   kde: KdeContourResult,
@@ -509,36 +769,23 @@ function pointInKdeGeoLevel(
   latDeg: number,
   lonDeg: number,
 ): boolean {
-  const level = kde.levels.find((l) => Math.abs(l.levelPct - levelPct) < 1e-6);
-  if (!level) return false;
+  const fc = buildKdeContoursGeoJson(pad, kde, 'nominal');
   const pt: Feature<Point> = {
     type: 'Feature',
     properties: {},
     geometry: { type: 'Point', coordinates: [lonDeg, latDeg] },
   };
-  let insideCount = 0;
-  for (const polyEnu of level.polygons) {
-    if (polyEnu.length < 3) continue;
-    const ring = closeRing(
-      polyEnu.map((p) => {
-        const ll = enuToLatLon(pad, p.x, p.y);
-        return [ll.lonDeg, ll.latDeg] as [number, number];
-      }),
-    );
-    if (ring.length < 4) continue;
-    const poly: Feature<Polygon> = {
-      type: 'Feature',
-      properties: {},
-      geometry: { type: 'Polygon', coordinates: [ring] },
-    };
-    if (booleanPointInPolygon(pt, poly)) {
-      insideCount++;
+  for (const feat of fc.features) {
+    if (Math.abs(Number(feat.properties?.levelPct) - levelPct) < 1e-6) {
+      if (booleanPointInPolygon(pt, feat)) {
+        return true;
+      }
     }
   }
-  return insideCount % 2 === 1;
+  return false;
 }
 
-/** Compare predicted nominal touchdown & KDE contours against an imported post-flight GPS log. */
+/** Compare predicted nominal touchdown & optional KDE contours against an imported post-flight GPS log. */
 export function comparePredictedVsActualGps(
   pad: GeoPadOrigin,
   predictedTouchdownEnu: { x: number; y: number },
@@ -548,7 +795,7 @@ export function comparePredictedVsActualGps(
 ): GpsComparisonResult | null {
   const td = log.gpsTrack?.touchdownEnu;
   if (!td) return null;
-  const actualEnu = latLonToEnu(pad, td.latDeg, td.lonDeg);
+  const actualEnu = latLonToEnu(pad, td.latDeg, td.lonDeg, td.altMslM);
   const dx = actualEnu.eastM - predictedTouchdownEnu.x;
   const dy = actualEnu.northM - predictedTouchdownEnu.y;
   const horizontalMissM = Math.hypot(dx, dy);
@@ -575,10 +822,10 @@ export function comparePredictedVsActualGps(
     bearingErrorDeg,
     actualMaxAltAglM,
     apogeeResidualM,
-    insideKde50: kde ? pointInKdeGeoLevel(pad, kde, 50, td.latDeg, td.lonDeg) : false,
-    insideKde85: kde ? pointInKdeGeoLevel(pad, kde, 85, td.latDeg, td.lonDeg) : false,
-    insideKde90: kde ? pointInKdeGeoLevel(pad, kde, 90, td.latDeg, td.lonDeg) : false,
-    insideKde99: kde ? pointInKdeGeoLevel(pad, kde, 99, td.latDeg, td.lonDeg) : false,
+    insideKde50: kde ? pointInKdeGeoLevel(pad, kde, 50, td.latDeg, td.lonDeg) : null,
+    insideKde85: kde ? pointInKdeGeoLevel(pad, kde, 85, td.latDeg, td.lonDeg) : null,
+    insideKde90: kde ? pointInKdeGeoLevel(pad, kde, 90, td.latDeg, td.lonDeg) : null,
+    insideKde99: kde ? pointInKdeGeoLevel(pad, kde, 99, td.latDeg, td.lonDeg) : null,
     reachedGround: log.gpsTrack?.reachedGround ?? false,
   };
 }
@@ -595,8 +842,11 @@ export function buildAppleMapsWalkoutUrl(latDeg: number, lonDeg: number, label: 
   return `https://maps.apple.com/?ll=${latDeg.toFixed(6)},${lonDeg.toFixed(6)}&q=${encodeURIComponent(label)}`;
 }
 
+/** Escape XML special entities and strip XML 1.0 illegal control characters. */
 function escapeXml(text: string): string {
-  return text
+  // Strip C0 control characters disallowed by XML 1.0 (keeping TAB 0x09, LF 0x0A, CR 0x0D).
+  const sanitized = text.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+  return sanitized
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -609,9 +859,11 @@ export interface RecoveryExportInput {
   pad: GeoPadOrigin;
   sustainerPoints?: TrajectoryPointEnu[];
   boosterPoints?: TrajectoryPointEnu[];
-  predictedTouchdownEnu?: { x: number; y: number };
-  boosterTouchdownEnu?: { x: number; y: number };
+  predictedTouchdownEnu?: { x: number; y: number } | null;
+  boosterTouchdownEnu?: { x: number; y: number } | null;
   kde?: KdeContourResult;
+  /** Exact hazard branch corresponding to `kde` (never silently relabeled). */
+  kdeBranch?: HazardBranchKind;
   waiverRadiusM?: number;
   keepOuts?: GeoKeepOutPolygon[];
   actualLog?: ParsedFlightLog | null;
@@ -622,6 +874,7 @@ export interface RecoveryExportInput {
  */
 export function exportRecoveryGpx(input: RecoveryExportInput): string {
   assertValidLatLon(input.pad.latDeg, input.pad.lonDeg);
+  const branch = input.kdeBranch ?? 'nominal';
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<gpx version="1.1" creator="Astraea Workstation" xmlns="http://www.topografix.com/GPX/1/1">',
@@ -676,7 +929,7 @@ export function exportRecoveryGpx(input: RecoveryExportInput): string {
     addTrack(
       'Sustainer 3D Trajectory',
       input.sustainerPoints.map((p) => {
-        const ll = enuToLatLon(input.pad, p.eastM, p.northM);
+        const ll = enuToLatLon(input.pad, p.eastM, p.northM, p.altitudeAglM);
         return [ll.lonDeg, ll.latDeg, input.pad.elevationAslM + p.altitudeAglM];
       }),
     );
@@ -685,19 +938,22 @@ export function exportRecoveryGpx(input: RecoveryExportInput): string {
     addTrack(
       'Booster 3D Trajectory',
       input.boosterPoints.map((p) => {
-        const ll = enuToLatLon(input.pad, p.eastM, p.northM);
+        const ll = enuToLatLon(input.pad, p.eastM, p.northM, p.altitudeAglM);
         return [ll.lonDeg, ll.latDeg, input.pad.elevationAslM + p.altitudeAglM];
       }),
     );
   }
   if (input.kde) {
-    const fc = buildKdeContoursGeoJson(input.pad, input.kde, 'nominal');
+    const fc = buildKdeContoursGeoJson(input.pad, input.kde, branch);
     for (const f of fc.features) {
-      const ring = f.geometry.coordinates[0];
-      addTrack(
-        `KDE ${String(f.properties?.label ?? '')} Contour`,
-        ring.map(([lon, lat]) => [lon, lat, input.pad.elevationAslM]),
-      );
+      for (let rIdx = 0; rIdx < f.geometry.coordinates.length; rIdx++) {
+        const ring = f.geometry.coordinates[rIdx];
+        const ringRole = rIdx === 0 ? 'Outer' : `Hole ${rIdx}`;
+        addTrack(
+          `KDE ${String(f.properties?.label ?? '')} (${branch}, ${ringRole})`,
+          ring.map(([lon, lat]) => [lon, lat, input.pad.elevationAslM]),
+        );
+      }
     }
   }
 
@@ -706,22 +962,32 @@ export function exportRecoveryGpx(input: RecoveryExportInput): string {
 }
 
 /**
- * Export 3D phase-colored trajectories, terrain-draped KDE contours, waiver circle,
- * keep-out polygons, and crew waypoints as valid KML 2.2 XML (Google Earth / GIS ready).
+ * Export 3D phase-colored trajectories (with KML `aabbggrr` styles), terrain-draped
+ * hole-preserving KDE contours (`<innerBoundaryIs>`), waiver circle, keep-out polygons,
+ * actual GPS track, and crew waypoints as valid KML 2.2 XML.
  */
 export function exportRecoveryKml(input: RecoveryExportInput): string {
   assertValidLatLon(input.pad.latDeg, input.pad.lonDeg);
+  const branch = input.kdeBranch ?? 'nominal';
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<kml xmlns="http://www.opengis.net/kml/2.2">',
     '  <Document>',
     `    <name>${escapeXml(input.missionName)} — Astraea Recovery Map</name>`,
     `    <description>${escapeXml(RECOVERY_MAP_DISCLAIMER)}</description>`,
-    '    <Style id="kde90"><LineStyle><color>ff22d3ee</color><width>2</width></LineStyle><PolyStyle><color>4422d3ee</color></PolyStyle></Style>',
-    '    <Style id="waiver"><LineStyle><color>ff34d399</color><width>2</width></LineStyle><PolyStyle><color>1a34d399</color></PolyStyle></Style>',
+    // KML color order is aabbggrr: cyan (#22d3ee -> eed322), amber (#f59e0b -> 0b9ef5), emerald (#34d399 -> 99d334), red (#ef4444 -> 4444ef)
+    '    <Style id="kde_nominal"><LineStyle><color>ffeed322</color><width>2</width></LineStyle><PolyStyle><color>44eed322</color></PolyStyle></Style>',
+    '    <Style id="kde_hazard"><LineStyle><color>ff0b9ef5</color><width>2</width></LineStyle><PolyStyle><color>440b9ef5</color></PolyStyle></Style>',
+    '    <Style id="waiver"><LineStyle><color>ff99d334</color><width>2</width></LineStyle><PolyStyle><color>1a99d334</color></PolyStyle></Style>',
     '    <Style id="keepout"><LineStyle><color>ff4444ef</color><width>2</width></LineStyle><PolyStyle><color>444444ef</color></PolyStyle></Style>',
-    '    <Style id="track"><LineStyle><color>ff38bdf8</color><width>3</width></LineStyle></Style>',
+    '    <Style id="actual_gps"><LineStyle><color>ffffffff</color><width>2.5</width></LineStyle></Style>',
   ];
+
+  for (const [phase, kmlColor] of Object.entries(KML_PHASE_STYLES)) {
+    lines.push(
+      `    <Style id="phase_${phase}"><LineStyle><color>${kmlColor}</color><width>3</width></LineStyle></Style>`,
+    );
+  }
 
   const addPin = (name: string, lat: number, lon: number, altM: number) => {
     lines.push('    <Placemark>');
@@ -749,16 +1015,21 @@ export function exportRecoveryKml(input: RecoveryExportInput): string {
     );
   }
   if (input.actualLog) {
-    const actualFc = buildActualGpsGeoJson(input.actualLog);
+    const actualFc = buildActualGpsGeoJson(input.actualLog, input.pad.elevationAslM);
     for (const f of actualFc.features) {
       if (f.geometry.type === 'LineString' && f.geometry.coordinates.length >= 2) {
+        const hasZ = f.geometry.coordinates.every((c) => c.length >= 3 && Number.isFinite(c[2]));
         const coords = f.geometry.coordinates
-          .map(([lon, lat, alt]) => `${lon.toFixed(6)},${lat.toFixed(6)},${(alt ?? input.pad.elevationAslM).toFixed(1)}`)
+          .map((c) =>
+            hasZ
+              ? `${c[0].toFixed(6)},${c[1].toFixed(6)},${c[2].toFixed(1)}`
+              : `${c[0].toFixed(6)},${c[1].toFixed(6)},0`,
+          )
           .join(' ');
         lines.push('    <Placemark>');
         lines.push(`      <name>Actual GPS Track (${escapeXml(input.actualLog.format)})</name>`);
-        lines.push('      <styleUrl>#track</styleUrl>');
-        lines.push('      <LineString><extrude>0</extrude><altitudeMode>absolute</altitudeMode>');
+        lines.push('      <styleUrl>#actual_gps</styleUrl>');
+        lines.push(`      <LineString><extrude>0</extrude><altitudeMode>${hasZ ? 'absolute' : 'clampToGround'}</altitudeMode>`);
         lines.push(`        <coordinates>${coords}</coordinates>`);
         lines.push('      </LineString>');
         lines.push('    </Placemark>');
@@ -768,50 +1039,59 @@ export function exportRecoveryKml(input: RecoveryExportInput): string {
 
   const trajFc = buildTrajectoryPhaseGeoJson(input.pad, input.sustainerPoints ?? [], input.boosterPoints);
   for (const f of trajFc.features) {
-    const label = `${String(f.properties?.vehicle ?? 'vehicle')} (${String(f.properties?.phase ?? 'phase')})`;
+    const phase = String(f.properties?.phase ?? 'coast');
+    const label = `${String(f.properties?.vehicle ?? 'vehicle')} (${phase})`;
     const coords = f.geometry.coordinates.map(([lon, lat, alt]) => `${lon.toFixed(6)},${lat.toFixed(6)},${alt.toFixed(1)}`).join(' ');
     lines.push('    <Placemark>');
     lines.push(`      <name>${escapeXml(label)}</name>`);
-    lines.push('      <styleUrl>#track</styleUrl>');
+    lines.push(`      <styleUrl>#phase_${escapeXml(phase)}</styleUrl>`);
     lines.push('      <LineString><extrude>0</extrude><altitudeMode>absolute</altitudeMode>');
     lines.push(`        <coordinates>${coords}</coordinates>`);
     lines.push('      </LineString>');
     lines.push('    </Placemark>');
   }
 
-  const addPolygon = (name: string, styleId: string, ring: [number, number][]) => {
-    const closed = closeRing(ring);
-    if (closed.length < 4) return;
-    const coords = closed.map(([lon, lat]) => `${lon.toFixed(6)},${lat.toFixed(6)},0`).join(' ');
+  const addPolygonWithHoles = (name: string, styleId: string, rings: [number, number][][]) => {
+    if (rings.length === 0) return;
+    const outer = closeRing(rings[0]);
+    if (outer.length < 4) return;
+    const fmtRing = (r: [number, number][]) =>
+      r.map(([lon, lat]) => `${lon.toFixed(6)},${lat.toFixed(6)},0`).join(' ');
     lines.push('    <Placemark>');
     lines.push(`      <name>${escapeXml(name)}</name>`);
     lines.push(`      <styleUrl>#${styleId}</styleUrl>`);
-    lines.push('      <Polygon><altitudeMode>clampToGround</altitudeMode><outerBoundaryIs><LinearRing>');
-    lines.push(`        <coordinates>${coords}</coordinates>`);
-    lines.push('      </LinearRing></outerBoundaryIs></Polygon>');
+    lines.push('      <Polygon><altitudeMode>clampToGround</altitudeMode>');
+    lines.push(`        <outerBoundaryIs><LinearRing><coordinates>${fmtRing(outer)}</coordinates></LinearRing></outerBoundaryIs>`);
+    for (let h = 1; h < rings.length; h++) {
+      const hole = closeRing(rings[h]);
+      if (hole.length < 4) continue;
+      lines.push(`        <innerBoundaryIs><LinearRing><coordinates>${fmtRing(hole)}</coordinates></LinearRing></innerBoundaryIs>`);
+    }
+    lines.push('      </Polygon>');
     lines.push('    </Placemark>');
   };
 
   if (input.kde) {
-    const fc = buildKdeContoursGeoJson(input.pad, input.kde, 'nominal');
+    const fc = buildKdeContoursGeoJson(input.pad, input.kde, branch);
+    const styleId = branch === 'nominal' ? 'kde_nominal' : 'kde_hazard';
     for (const f of fc.features) {
-      addPolygon(
+      addPolygonWithHoles(
         `KDE ${String(f.properties?.label ?? '')} (${String(f.properties?.branchLabel ?? '')})`,
-        'kde90',
-        f.geometry.coordinates[0] as [number, number][],
+        styleId,
+        f.geometry.coordinates as [number, number][][],
       );
     }
   }
   if (input.waiverRadiusM && input.waiverRadiusM > 0) {
     const waiver = buildWaiverCircleGeoJson(input.pad, input.waiverRadiusM);
-    addPolygon(
+    addPolygonWithHoles(
       `FAA Waiver Radius (${Math.round(input.waiverRadiusM)} m)`,
       'waiver',
-      waiver.geometry.coordinates[0] as [number, number][],
+      waiver.geometry.coordinates as [number, number][][],
     );
   }
   for (const ko of input.keepOuts ?? []) {
-    addPolygon(ko.name, 'keepout', ko.ringLonLat);
+    addPolygonWithHoles(ko.name, 'keepout', [ko.ringLonLat]);
   }
 
   lines.push('  </Document>');

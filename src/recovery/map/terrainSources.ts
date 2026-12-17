@@ -4,18 +4,20 @@
  * bilinear DEM sampling bridging directly into Wave 1's `TerrainGrid`.
  *
  * Licensing & ToS invariants:
- * - Zero `tile.openstreetmap.org` prefetching or offline caching (OSM volunteer
- *   tile usage policy prohibits bulk tile downloading).
- * - Commercial-safe open sources only: USGS 3DEP / NAIP (Public Domain),
- *   AWS Open Data Terrarium RGB DEM (USGS 3DEP / SRTM / Copernicus GLO-30),
- *   EOX Sentinel-2 Cloudless (CC-BY 4.0, attribution retained), and
- *   self-hosted/offline Protomaps PMTiles archives (`BSD-3-Clause` protocol).
+ * - Zero OpenStreetMap volunteer tile prefetching or offline caching (`tile.openstreetmap.org`,
+ *   `tile.osm.org`, regional OSM tile mirrors).
+ * - Commercial-safe open sources only:
+ *   - USGS National Map Imagery (NAIP, U.S. Public Domain)
+ *   - EOX Sentinel-2 Cloudless 2016 (`s2cloudless_3857`, CC-BY 4.0 commercial-safe;
+ *     2018+ CC-BY-NC-SA layers are expressly excluded)
+ *   - AWS Open Data Terrarium RGB DEM (`elevation-tiles-prod/terrarium`, USGS 3DEP / SRTM / GLO-30)
+ *   - User-supplied HTTPS Protomaps PMTiles archives (`BSD-3-Clause` reader)
  */
 
 import type { TerrainGrid } from '../../sim/sixDofSimulator';
 
-export type ImagerySourceId = 'usgs-naip' | 'eox-s2cloudless' | 'offline-pmtiles';
-export type DemSourceId = 'aws-terrarium' | 'usgs-3dep-epqs' | 'offline-dem-patch';
+export type ImagerySourceId = 'usgs-naip' | 'eox-s2cloudless-2016' | 'offline-pmtiles';
+export type DemSourceId = 'aws-terrarium' | 'offline-dem-patch';
 
 export interface MapTileSourceSpec {
   id: ImagerySourceId | DemSourceId;
@@ -29,17 +31,18 @@ export interface MapTileSourceSpec {
   commercialSafe: true;
 }
 
-/** Forbidden tile hosts whose usage policies prohibit bulk prefetching or offline caching. */
-const FORBIDDEN_TILE_HOSTS = [
-  'tile.openstreetmap.org',
-  'a.tile.openstreetmap.org',
-  'b.tile.openstreetmap.org',
-  'c.tile.openstreetmap.org',
+/** Forbidden tile host suffixes whose usage policies prohibit bulk prefetching or offline caching. */
+const FORBIDDEN_TILE_HOST_SUFFIXES = [
+  'openstreetmap.org',
+  'tile.osm.org',
+  'tile.openstreetmap.fr',
+  'tile.openstreetmap.de',
 ];
 
 /** Default & maximum offline PMTiles + DEM cache budget per launch site (MB). */
 export const DEFAULT_PMTILES_SITE_BUDGET_MB = 64;
 export const MAX_PMTILES_SITE_BUDGET_MB = 256;
+export const INTERNAL_LOCAL_DEM_URI = 'local://astraea-dem-patch';
 
 export const IMAGERY_SOURCES: Record<ImagerySourceId, MapTileSourceSpec> = {
   'usgs-naip': {
@@ -53,23 +56,24 @@ export const IMAGERY_SOURCES: Record<ImagerySourceId, MapTileSourceSpec> = {
     region: 'CONUS',
     commercialSafe: true,
   },
-  'eox-s2cloudless': {
-    id: 'eox-s2cloudless',
-    label: 'Sentinel-2 Cloudless (EOX)',
+  'eox-s2cloudless-2016': {
+    id: 'eox-s2cloudless-2016',
+    label: 'Sentinel-2 Cloudless 2016 (EOX)',
     tileUrlTemplate:
-      'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg',
-    attribution: 'Sentinel-2 cloudless by EOX IT Services GmbH (Copernicus Sentinel data, CC-BY 4.0)',
-    license: 'CC-BY 4.0 (attribution required)',
+      'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg',
+    attribution:
+      'Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017, CC-BY 4.0)',
+    license: 'CC-BY 4.0 (commercial use permitted with attribution)',
     maxZoom: 14,
     region: 'Global',
     commercialSafe: true,
   },
   'offline-pmtiles': {
     id: 'offline-pmtiles',
-    label: 'Offline PMTiles Site Pack',
-    tileUrlTemplate: 'pmtiles://astraea-site-pack/{z}/{x}/{y}',
-    attribution: 'Offline launch-site pack (Protomaps / Open Data, cached locally)',
-    license: 'BSD-3-Clause PMTiles reader + user/site archive attribution',
+    label: 'User-Supplied PMTiles Archive',
+    tileUrlTemplate: '',
+    attribution: 'User-supplied Protomaps / PMTiles archive (retain upstream dataset attribution)',
+    license: 'BSD-3-Clause PMTiles reader + archive dataset license',
     maxZoom: 15,
     region: 'Local',
     commercialSafe: true,
@@ -88,22 +92,12 @@ export const DEM_SOURCES: Record<DemSourceId, MapTileSourceSpec> = {
     encoding: 'terrarium',
     commercialSafe: true,
   },
-  'usgs-3dep-epqs': {
-    id: 'usgs-3dep-epqs',
-    label: 'USGS 3DEP Elevation Point Query',
-    tileUrlTemplate: 'https://epqs.nationalmap.gov/v1/json?x={lon}&y={lat}&wkid=4326&units=Meters',
-    attribution: 'Elevation: USGS 3D Elevation Program (3DEP / Public Domain)',
-    license: 'Public Domain (U.S. Government)',
-    maxZoom: 16,
-    region: 'CONUS',
-    commercialSafe: true,
-  },
   'offline-dem-patch': {
     id: 'offline-dem-patch',
-    label: 'Cached Local 30 m DEM Patch',
-    tileUrlTemplate: 'local://astraea-dem-patch',
-    attribution: 'Cached local launch-site DEM patch (offline)',
-    license: 'Derived from cached open DEM source',
+    label: 'Local Synthetic / Cached DEM Reference Patch',
+    tileUrlTemplate: INTERNAL_LOCAL_DEM_URI,
+    attribution: 'Local launch-site DEM reference patch (synthetic flat fallback unless real DEM imported)',
+    license: 'Local site metadata / derived open DEM',
     maxZoom: 15,
     region: 'Local',
     commercialSafe: true,
@@ -112,14 +106,23 @@ export const DEM_SOURCES: Record<DemSourceId, MapTileSourceSpec> = {
 
 /**
  * Fail-closed guard refusing tile URLs on volunteer servers that forbid bulk
- * caching / prefetching (notably `tile.openstreetmap.org`).
+ * caching / prefetching (notably `openstreetmap.org`, trailing-dot variants,
+ * and nested insecure `pmtiles://http://...` URLs).
  */
 export function assertCommercialSafeTileUrl(url: string): void {
   const trimmed = url.trim();
   if (!trimmed) {
     throw new Error('Tile URL must not be empty.');
   }
-  if (trimmed.startsWith('pmtiles://') || trimmed.startsWith('local://')) {
+  if (trimmed === INTERNAL_LOCAL_DEM_URI) {
+    return;
+  }
+  if (trimmed.startsWith('pmtiles://')) {
+    const inner = trimmed.slice('pmtiles://'.length).trim();
+    if (!inner) {
+      throw new Error('PMTiles archive URL must specify an explicit HTTPS archive path.');
+    }
+    assertCommercialSafeTileUrl(inner);
     return;
   }
   let parsed: URL;
@@ -129,21 +132,32 @@ export function assertCommercialSafeTileUrl(url: string): void {
   } catch {
     throw new Error(`Invalid tile URL: ${url}`);
   }
-  const host = parsed.hostname.toLowerCase();
-  if (FORBIDDEN_TILE_HOSTS.some((bad) => host === bad || host.endsWith('.' + bad))) {
-    throw new Error(
-      `Tile host "${host}" is prohibited for prefetching/offline caching under its usage policy. Use USGS NAIP, Sentinel-2 Cloudless, or a self-built PMTiles archive.`,
-    );
-  }
   if (parsed.protocol !== 'https:') {
     throw new Error(`Tile URL must use HTTPS (got ${parsed.protocol}).`);
+  }
+  // Normalize DNS trailing dot(s) before host policy check.
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
+  if (
+    FORBIDDEN_TILE_HOST_SUFFIXES.some(
+      (bad) => host === bad || host.endsWith('.' + bad),
+    )
+  ) {
+    throw new Error(
+      `Tile host "${host}" is prohibited for prefetching/offline caching under its usage policy. Use USGS NAIP, EOX Sentinel-2 Cloudless 2016, or a self-hosted PMTiles archive.`,
+    );
+  }
+  // Reject noncommercial EOX 2018+ layers explicitly.
+  if (host === 'tiles.maps.eox.at' && /s2cloudless-20(1[89]|[2-9]\d)/i.test(parsed.pathname)) {
+    throw new Error(
+      'EOX Sentinel-2 Cloudless 2018+ mosaics are CC-BY-NC-SA (noncommercial) and prohibited as commercial-safe defaults. Use s2cloudless_3857 (2016, CC-BY 4.0).',
+    );
   }
 }
 
 /** Select the default commercial-safe imagery source for a pad coordinate. */
 export function selectDefaultImagerySource(latDeg: number, lonDeg: number): ImagerySourceId {
   const inConus = latDeg >= 24.0 && latDeg <= 50.0 && lonDeg >= -125.0 && lonDeg <= -66.5;
-  return inConus ? 'usgs-naip' : 'eox-s2cloudless';
+  return inConus ? 'usgs-naip' : 'eox-s2cloudless-2016';
 }
 
 /**
@@ -170,10 +184,12 @@ export function encodeTerrariumRgb(elevationM: number): [number, number, number]
   return [r, g, b];
 }
 
-/** Regular geodetic DEM patch stored for offline desert-launch operations. */
+/** Regular geodetic DEM patch stored for local/offline recovery reference. */
 export interface TerrainDemPatch {
   /** Source identifier & attribution retained for provenance. */
   sourceId: DemSourceId;
+  /** Distinguishes real imported DEM elevation data from a flat synthetic placeholder. */
+  isSyntheticFlat: boolean;
   attribution: string;
   /** Minimum (south) latitude in degrees. */
   southLatDeg: number;
@@ -192,6 +208,12 @@ export interface TerrainDemPatch {
 }
 
 export function validateDemPatch(patch: TerrainDemPatch): void {
+  if (!Number.isFinite(patch.southLatDeg) || patch.southLatDeg < -90 || patch.southLatDeg > 90) {
+    throw new RangeError(`DEM patch southLatDeg out of range: ${patch.southLatDeg}`);
+  }
+  if (!Number.isFinite(patch.westLonDeg) || patch.westLonDeg < -180 || patch.westLonDeg > 180) {
+    throw new RangeError(`DEM patch westLonDeg out of range: ${patch.westLonDeg}`);
+  }
   if (!Number.isInteger(patch.nLon) || !Number.isInteger(patch.nLat) || patch.nLon < 2 || patch.nLat < 2) {
     throw new RangeError('DEM patch requires integer grid dimensions nLon >= 2 and nLat >= 2.');
   }
@@ -210,12 +232,8 @@ export function validateDemPatch(patch: TerrainDemPatch): void {
   }
 }
 
-/**
- * Deterministic bilinear elevation sampler (meters ASL) from a `TerrainDemPatch`.
- * Clamps out-of-bounds queries cleanly to the edge cell, matching Rust `TerrainGrid`.
- */
-export function sampleDemPatchAslM(patch: TerrainDemPatch, latDeg: number, lonDeg: number): number {
-  validateDemPatch(patch);
+/** Private O(1) bilinear sampler assuming caller has already run `validateDemPatch`. */
+function sampleDemPatchUnchecked(patch: TerrainDemPatch, latDeg: number, lonDeg: number): number {
   const fx = Math.max(0, Math.min(patch.nLon - 1, (lonDeg - patch.westLonDeg) / patch.dLonDeg));
   const fy = Math.max(0, Math.min(patch.nLat - 1, (latDeg - patch.southLatDeg) / patch.dLatDeg));
   const ix0 = Math.min(Math.floor(fx), patch.nLon - 2);
@@ -234,25 +252,47 @@ export function sampleDemPatchAslM(patch: TerrainDemPatch, latDeg: number, lonDe
 }
 
 /**
+ * Deterministic bilinear elevation sampler (meters ASL) from a `TerrainDemPatch`.
+ * Clamps out-of-bounds queries cleanly to the edge cell, matching Rust `TerrainGrid`.
+ */
+export function sampleDemPatchAslM(patch: TerrainDemPatch, latDeg: number, lonDeg: number): number {
+  validateDemPatch(patch);
+  if (!Number.isFinite(latDeg) || !Number.isFinite(lonDeg)) {
+    throw new RangeError(`Query coordinates must be finite (got lat=${latDeg}, lon=${lonDeg}).`);
+  }
+  return sampleDemPatchUnchecked(patch, latDeg, lonDeg);
+}
+
+/**
  * Convert a geodetic `TerrainDemPatch` centered around `(padLatDeg, padLonDeg)` into
  * Wave 1's local ENU `TerrainGrid` (`heightsM` relative to pad elevation).
+ * Validates the patch once in O(N) before sampling.
  */
 export function demPatchToEngineTerrainGrid(
   patch: TerrainDemPatch,
   padLatDeg: number,
   padLonDeg: number,
   options?: { halfExtentM?: number; gridStepM?: number },
-): { padElevationAslM: number; terrainGrid: TerrainGrid } {
+): { padElevationAslM: number; terrainGrid: TerrainGrid; clampedToPatchEdges: boolean } {
   validateDemPatch(patch);
-  const padElevationAslM = sampleDemPatchAslM(patch, padLatDeg, padLonDeg);
-  const halfExtentM = Math.max(250, options?.halfExtentM ?? 5000);
-  const gridStepM = Math.max(15, options?.gridStepM ?? 100);
-  const nx = Math.max(2, Math.floor((2 * halfExtentM) / gridStepM) + 1);
+  if (!Number.isFinite(padLatDeg) || !Number.isFinite(padLonDeg)) {
+    throw new RangeError('Pad coordinates must be finite.');
+  }
+  const halfExtentM = options?.halfExtentM ?? 5000;
+  const gridStepM = options?.gridStepM ?? 100;
+  if (!Number.isFinite(halfExtentM) || halfExtentM <= 0 || !Number.isFinite(gridStepM) || gridStepM <= 0) {
+    throw new RangeError('Terrain grid halfExtentM and gridStepM must be finite positive numbers.');
+  }
+  const clampedHalf = Math.max(250, halfExtentM);
+  const clampedStep = Math.max(15, gridStepM);
+
+  const padElevationAslM = sampleDemPatchUnchecked(patch, padLatDeg, padLonDeg);
+  const nx = Math.max(2, Math.floor((2 * clampedHalf) / clampedStep) + 1);
   const ny = nx;
-  const dxM = (2 * halfExtentM) / (nx - 1);
-  const dyM = (2 * halfExtentM) / (ny - 1);
-  const originXM = -halfExtentM;
-  const originYM = -halfExtentM;
+  const dxM = (2 * clampedHalf) / (nx - 1);
+  const dyM = (2 * clampedHalf) / (ny - 1);
+  const originXM = -clampedHalf;
+  const originYM = -clampedHalf;
 
   const latRad = (padLatDeg * Math.PI) / 180;
   const a = 6378137.0;
@@ -264,14 +304,20 @@ export function demPatchToEngineTerrainGrid(
   const mPerDegLat = (rM * Math.PI) / 180;
   const mPerDegLon = Math.max(1e-3, (rN * Math.cos(latRad) * Math.PI) / 180);
 
+  const patchNorthLat = patch.southLatDeg + (patch.nLat - 1) * patch.dLatDeg;
+  const patchEastLon = patch.westLonDeg + (patch.nLon - 1) * patch.dLonDeg;
+  let clampedToPatchEdges = false;
+
   const heightsM: number[] = new Array(nx * ny);
   for (let iy = 0; iy < ny; iy++) {
     const northM = originYM + iy * dyM;
     const lat = padLatDeg + northM / mPerDegLat;
+    if (lat < patch.southLatDeg || lat > patchNorthLat) clampedToPatchEdges = true;
     for (let ix = 0; ix < nx; ix++) {
       const eastM = originXM + ix * dxM;
       const lon = padLonDeg + eastM / mPerDegLon;
-      heightsM[iy * nx + ix] = sampleDemPatchAslM(patch, lat, lon) - padElevationAslM;
+      if (lon < patch.westLonDeg || lon > patchEastLon) clampedToPatchEdges = true;
+      heightsM[iy * nx + ix] = sampleDemPatchUnchecked(patch, lat, lon) - padElevationAslM;
     }
   }
 
@@ -286,10 +332,11 @@ export function demPatchToEngineTerrainGrid(
       ny,
       heightsM,
     },
+    clampedToPatchEdges,
   };
 }
 
-/** Offline desert-launch site bundle stored locally for airplane-mode recovery operations. */
+/** Launch-site metadata & optional offline PMTiles/DEM bundle stored locally. */
 export interface OfflineLaunchSitePack {
   schemaVersion: 1;
   siteId: string;
@@ -301,8 +348,11 @@ export interface OfflineLaunchSitePack {
   cachedAtUTC: string;
   imagerySource: ImagerySourceId;
   demPatch: TerrainDemPatch;
-  /** Optional PMTiles archive metadata (no OSM tile scraping!). */
+  /** True only when real DEM tiles + a verified offline PMTiles archive are actually present. */
+  hasVerifiedOfflineTiles: boolean;
+  /** Optional PMTiles archive metadata (user-supplied HTTPS archive; zero OSM scraping). */
   pmtiles?: {
+    archiveUrl: string;
     archiveName: string;
     sizeBytes: number;
     minZoom: number;
@@ -311,7 +361,7 @@ export interface OfflineLaunchSitePack {
   };
   /** Optional cached FAA SUA GeoJSON features for offline airspace display. */
   faaSuaFeatureCount?: number;
-  /** Total estimated storage footprint in bytes. */
+  /** Total estimated storage footprint in bytes (metadata + DEM + archive sizeBytes). */
   totalBytes: number;
 }
 
@@ -371,9 +421,9 @@ export function checkOfflineSiteBudget(
 }
 
 /**
- * Deterministic offline site-pack store backed by `localStorage` (or injected storage
- * adapter in Node/Vitest) with explicit per-site MB budget enforcement and fail-closed
- * quota error handling for airplane-mode recovery operations.
+ * Deterministic site-pack metadata store backed by `localStorage` (or injected storage
+ * adapter in Node/Vitest) with explicit per-site MB budget enforcement, atomic rollback
+ * on index failure, and fail-closed quota handling.
  */
 export interface SitePackStorageAdapter {
   getItem(key: string): string | null;
@@ -406,21 +456,43 @@ export class OfflineSiteCacheManager {
 
   saveSitePack(pack: OfflineLaunchSitePack, availableStorageBytes?: number): OfflineQuotaCheck {
     validateDemPatch(pack.demPatch);
-    assertCommercialSafeTileUrl(IMAGERY_SOURCES[pack.imagerySource].tileUrlTemplate);
+    if (pack.imagerySource === 'offline-pmtiles') {
+      if (pack.pmtiles) {
+        assertCommercialSafeTileUrl(pack.pmtiles.archiveUrl);
+      }
+    } else {
+      assertCommercialSafeTileUrl(IMAGERY_SOURCES[pack.imagerySource].tileUrlTemplate);
+    }
     const serialized = JSON.stringify(pack);
-    const actualBytes = Math.max(pack.totalBytes, new TextEncoder().encode(serialized).byteLength);
+    const metadataBytes = new TextEncoder().encode(serialized).byteLength;
+    const pmtilesBytes = pack.pmtiles && Number.isFinite(pack.pmtiles.sizeBytes) ? Math.max(0, pack.pmtiles.sizeBytes) : 0;
+    const actualBytes = Math.max(pack.totalBytes, metadataBytes + pmtilesBytes);
     const quota = checkOfflineSiteBudget(actualBytes, this.budgetMb, availableStorageBytes);
     if (!quota.ok) {
       return quota;
     }
+    const itemKey = SITE_PACK_STORAGE_PREFIX + pack.siteId;
+    let wroteItem = false;
     try {
-      const updatedPack: OfflineLaunchSitePack = { ...pack, totalBytes: actualBytes };
-      this.storage.setItem(SITE_PACK_STORAGE_PREFIX + pack.siteId, JSON.stringify(updatedPack));
+      const updatedPack: OfflineLaunchSitePack = {
+        ...pack,
+        totalBytes: actualBytes,
+        hasVerifiedOfflineTiles: Boolean(pack.pmtiles && !pack.demPatch.isSyntheticFlat),
+      };
+      this.storage.setItem(itemKey, JSON.stringify(updatedPack));
+      wroteItem = true;
       const ids = new Set(this.listSiteIds());
       ids.add(pack.siteId);
       this.storage.setItem(SITE_PACK_INDEX_KEY, JSON.stringify([...ids]));
       return quota;
     } catch (err) {
+      if (wroteItem) {
+        try {
+          this.storage.removeItem(itemKey);
+        } catch {
+          // Best-effort rollback of orphaned pack.
+        }
+      }
       return {
         ok: false,
         budgetBytes: quota.budgetBytes,
@@ -432,9 +504,9 @@ export class OfflineSiteCacheManager {
   }
 
   loadSitePack(siteId: string): OfflineLaunchSitePack | null {
-    const raw = this.storage.getItem(SITE_PACK_STORAGE_PREFIX + siteId);
-    if (!raw) return null;
     try {
+      const raw = this.storage.getItem(SITE_PACK_STORAGE_PREFIX + siteId);
+      if (!raw) return null;
       const parsed = JSON.parse(raw) as OfflineLaunchSitePack;
       if (parsed.schemaVersion !== 1 || !parsed.demPatch) return null;
       validateDemPatch(parsed.demPatch);
@@ -445,15 +517,19 @@ export class OfflineSiteCacheManager {
   }
 
   deleteSitePack(siteId: string): void {
-    this.storage.removeItem(SITE_PACK_STORAGE_PREFIX + siteId);
-    const ids = this.listSiteIds().filter((id) => id !== siteId);
-    this.storage.setItem(SITE_PACK_INDEX_KEY, JSON.stringify(ids));
+    try {
+      this.storage.removeItem(SITE_PACK_STORAGE_PREFIX + siteId);
+      const ids = this.listSiteIds().filter((id) => id !== siteId);
+      this.storage.setItem(SITE_PACK_INDEX_KEY, JSON.stringify(ids));
+    } catch {
+      // Storage unavailable or blocked.
+    }
   }
 
   listSiteIds(): string[] {
-    const raw = this.storage.getItem(SITE_PACK_INDEX_KEY);
-    if (!raw) return [];
     try {
+      const raw = this.storage.getItem(SITE_PACK_INDEX_KEY);
+      if (!raw) return [];
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
     } catch {
@@ -462,7 +538,7 @@ export class OfflineSiteCacheManager {
   }
 }
 
-/** Build a deterministic flat or sloped local DEM patch around a launch pad (offline fallback). */
+/** Build a deterministic flat or sloped synthetic local DEM reference patch around a launch pad. */
 export function buildLocalSyntheticDemPatch(
   padLatDeg: number,
   padLonDeg: number,
@@ -491,6 +567,7 @@ export function buildLocalSyntheticDemPatch(
   }
   return {
     sourceId: 'offline-dem-patch',
+    isSyntheticFlat: slopeNorth === 0 && slopeEast === 0,
     attribution: DEM_SOURCES['offline-dem-patch'].attribution,
     southLatDeg,
     westLonDeg,
@@ -509,10 +586,17 @@ export function buildMapLibreStyle(options: {
   pmtilesUrl?: string;
 }): Record<string, unknown> {
   const imgSpec = IMAGERY_SOURCES[options.imagerySource];
-  const imageryTileUrl =
-    options.imagerySource === 'offline-pmtiles' && options.pmtilesUrl
-      ? options.pmtilesUrl
-      : imgSpec.tileUrlTemplate;
+  let imageryTileUrl: string;
+  if (options.imagerySource === 'offline-pmtiles') {
+    if (!options.pmtilesUrl || !options.pmtilesUrl.trim()) {
+      throw new Error(
+        'Offline PMTiles imagery requires a configured HTTPS PMTiles archive URL (no default archive bundled).',
+      );
+    }
+    imageryTileUrl = options.pmtilesUrl.trim();
+  } else {
+    imageryTileUrl = imgSpec.tileUrlTemplate;
+  }
   assertCommercialSafeTileUrl(imageryTileUrl);
 
   const sources: Record<string, unknown> = {
@@ -525,7 +609,8 @@ export function buildMapLibreStyle(options: {
     },
   };
 
-  if (options.enableTerrain3d && options.imagerySource !== 'offline-pmtiles') {
+  const useTerrainDem = options.enableTerrain3d && options.imagerySource !== 'offline-pmtiles';
+  if (useTerrainDem) {
     const demSpec = DEM_SOURCES['aws-terrarium'];
     assertCommercialSafeTileUrl(demSpec.tileUrlTemplate);
     sources['astraea-terrain-dem'] = {
@@ -541,9 +626,7 @@ export function buildMapLibreStyle(options: {
   return {
     version: 8,
     sources,
-    ...(options.enableTerrain3d && options.imagerySource !== 'offline-pmtiles'
-      ? { terrain: { source: 'astraea-terrain-dem', exaggeration: 1.0 } }
-      : {}),
+    ...(useTerrainDem ? { terrain: { source: 'astraea-terrain-dem', exaggeration: 1.0 } } : {}),
     layers: [
       {
         id: 'astraea-imagery-layer',

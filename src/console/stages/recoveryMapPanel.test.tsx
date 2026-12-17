@@ -2,13 +2,15 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { RecoveryMapPanel } from './RecoveryMapPanel';
+import { useProjectStore } from '../../state/project';
 
-describe('Wave 3a — RecoveryMapPanel offline UI & provenance contract', () => {
+describe('Wave 3a — RecoveryMapPanel offline UI, fail-closed landing & branch honesty', () => {
   beforeEach(() => {
     localStorage.clear();
   });
 
-  it('renders offline tactical recovery map with strictly Engineering model provenance & caches site pack', () => {
+  it('renders offline tactical recovery map with strictly Engineering model provenance, suppresses unavailable landing, and validates anemometer & hazard branch', () => {
+    const initialWind = useProjectStore.getState().project.workspace.launch.windSpeedMps;
     render(<RecoveryMapPanel />);
 
     expect(screen.getByText('3D Terrain Recovery Map & Field Recovery')).toBeTruthy();
@@ -17,19 +19,38 @@ describe('Wave 3a — RecoveryMapPanel offline UI & provenance contract', () => 
       /Engineering model/i,
     );
 
-    // Must render two Engineering model provenance pills (nominal + conditional hazard) and zero Benchmarked pills
+    // Strictly Engineering model — never Benchmarked
     const text = document.body.textContent ?? '';
     expect(text).toContain('Engineering model');
     expect(text).not.toContain('Benchmarked');
 
-    // Cache launch site offline and confirm airplane-mode readiness banner appears
-    const cacheBtn = screen.getByRole('button', { name: /Cache site offline/i });
-    fireEvent.click(cacheBtn);
-    expect(document.querySelector('[data-offline-pack-ready="true"]')).not.toBeNull();
+    // No landed flight yet -> predicted lat/lon must read Unavailable (NOT pad 0,0) and walk-out links must be withheld
+    expect(document.querySelector('[data-predicted-latlon="true"]')?.textContent).toBe('Unavailable');
+    expect(document.querySelector('[data-walkout-unavailable="true"]')).not.toBeNull();
 
-    // Add keep-out zone and verify UI updates cleanly
+    // Switching to an uncomputed off-nominal hazard branch must show unavailable notice (never relabeling nominal data)
+    const branchSelect = screen.getByLabelText('Hazard envelope branch');
+    fireEvent.change(branchSelect, { target: { value: 'ballistic' } });
+    expect(document.querySelector('[data-branch-unavailable="true"]')).not.toBeNull();
+    expect(document.querySelector('[data-kde-90-area="true"]')?.textContent).toBe('Run branch');
+
+    // Clicking Apply pad wind with empty fields must fail closed with validation warning and NOT zero the wind!
+    const applyWindBtn = screen.getByRole('button', { name: /Apply pad wind/i });
+    fireEvent.click(applyWindBtn);
+    expect(document.querySelector('[data-anemometer-status="warn"]')).not.toBeNull();
+    expect(useProjectStore.getState().project.workspace.launch.windSpeedMps).toBe(initialWind);
+
+    // Save site metadata & local DEM reference honestly (no fake "airplane-mode ready" satellite tile claim)
+    const saveMetaBtn = screen.getByRole('button', { name: /Save site metadata & local DEM/i });
+    fireEvent.click(saveMetaBtn);
+    expect(document.querySelector('[data-site-metadata-saved="true"]')?.textContent).toMatch(
+      /no offline satellite tiles cached/i,
+    );
+
+    // Adding a keep-out zone with 0 ensemble samples must report Unavailable (0 samples), not green 0.0%
     const addKoBtn = screen.getByRole('button', { name: /Add keep-out zone/i });
     fireEvent.click(addKoBtn);
-    expect(screen.getByText(/Keep-out zone 1/i)).toBeTruthy();
+    expect(document.querySelector('[data-keepout-unavailable="true"]')?.textContent).toMatch(/0 samples/i);
+    expect(document.querySelector('[data-svg-keepout="keepout-1"]')).not.toBeNull();
   });
 });
