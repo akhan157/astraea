@@ -3,11 +3,12 @@
  * (University Lab Bridge for OpenVSP / VSPAERO / SU2 / Wind-Tunnel Tables).
  *
  * Fail-closed contract:
- * - Parses headered CSV containing `Mach`, `Cd_off` (or `Cd`), optional `Cd_on`,
- *   optional `CNa` (per rad), and optional `CP` (m from nose tip).
- * - Strips UTF-8 BOM, ignores `#` comment lines, rejects non-finite/negative Mach,
- *   negative Cd, duplicate Mach rows, or tables with `< 2` rows.
- * - Always labeled `engineering-model` (external user-supplied table, not Astraea benchmarked).
+ * - RFC-4180 quote-aware CSV row parsing with strict column-count verification.
+ * - Strips UTF-8 BOM, ignores `#` comments and blank lines while preserving physical
+ *   1-based line numbers in error messages.
+ * - Requires explicit `Mach` and `Cd_off` (or `Cd`) headers; rejects negative/non-finite
+ *   values, duplicate Mach rows, partial optional columns, or `< 2` rows.
+ * - Always labeled `engineering-model` (external user-supplied table).
  */
 
 export interface CustomAeroRow {
@@ -51,20 +52,60 @@ function normHeader(h: string): string {
   return h.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+/** RFC-4180 quote-aware single-line CSV splitter (throws on unclosed quotes). */
+function parseCsvRow(line: string, lineNumber: number): string[] {
+  const fields: string[] = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (i + 1 < line.length && line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      if (cur.trim().length > 0) {
+        throw new Error(`Line ${lineNumber}: unexpected quote inside unquoted CSV field.`);
+      }
+      cur = '';
+      inQuotes = true;
+    } else if (ch === ',') {
+      fields.push(cur);
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  if (inQuotes) {
+    throw new Error(`Line ${lineNumber}: unclosed quoted CSV field.`);
+  }
+  fields.push(cur);
+  return fields;
+}
+
 /** Parse a user-supplied custom CSV aero table (`Mach, Cd_off, [Cd_on], [CNa], [CP]`). */
 export function parseCustomAeroCsv(csvText: string, sourceLabel: string = 'custom-aero.csv'): CustomAeroTable {
   const cleaned = csvText.replace(/^\uFEFF/, '');
-  const rawLines = cleaned
+  const indexedLines = cleaned
     .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0 && !l.startsWith('#'));
+    .map((text, i) => ({ lineNo: i + 1, text: text.trim() }))
+    .filter((l) => l.text.length > 0 && !l.text.startsWith('#'));
 
-  if (rawLines.length < 3) {
+  if (indexedLines.length < 3) {
     throw new Error('Custom aero CSV requires a header row plus at least 2 Mach data rows.');
   }
 
-  const headers = rawLines[0].split(',').map(normHeader);
-  const idxMach = headers.findIndex((h) => h === 'mach' || h === 'm');
+  const headerFields = parseCsvRow(indexedLines[0].text, indexedLines[0].lineNo);
+  const headers = headerFields.map(normHeader);
+  const expectedCols = headers.length;
+  const idxMach = headers.findIndex((h) => h === 'mach' || h === 'machnumber');
   const idxCdOff = headers.findIndex((h) => h === 'cdoff' || h === 'cdpoweroff' || h === 'cd');
   const idxCdOn = headers.findIndex((h) => h === 'cdon' || h === 'cdpoweron');
   const idxCna = headers.findIndex((h) => h === 'cna' || h === 'cnalpha' || h === 'cnalphaperrad');
@@ -75,39 +116,54 @@ export function parseCustomAeroCsv(csvText: string, sourceLabel: string = 'custo
   }
 
   const rows: CustomAeroRow[] = [];
-  for (let i = 1; i < rawLines.length; i++) {
-    const cols = rawLines[i].split(',');
+  let cdOnFilledCount = 0;
+  let cnaFilledCount = 0;
+  let cpFilledCount = 0;
+
+  for (let i = 1; i < indexedLines.length; i++) {
+    const { lineNo, text } = indexedLines[i];
+    const cols = parseCsvRow(text, lineNo);
+    if (cols.length !== expectedCols) {
+      throw new Error(`Line ${lineNo}: expected ${expectedCols} CSV columns, got ${cols.length}.`);
+    }
     const mach = parseStrictFinite(cols[idxMach]);
     const cdOff = parseStrictFinite(cols[idxCdOff]);
     if (!Number.isFinite(mach) || mach < 0 || mach > 20) {
-      throw new RangeError(`Row ${i + 1}: invalid Mach value "${cols[idxMach] ?? ''}" (expected finite in [0, 20]).`);
+      throw new RangeError(`Line ${lineNo}: invalid Mach value "${cols[idxMach]}" (expected finite in [0, 20]).`);
     }
     if (!Number.isFinite(cdOff) || cdOff <= 0 || cdOff > 20) {
-      throw new RangeError(`Row ${i + 1}: invalid Cd_off value "${cols[idxCdOff] ?? ''}" (expected finite in (0, 20]).`);
+      throw new RangeError(`Line ${lineNo}: invalid Cd_off value "${cols[idxCdOff]}" (expected finite in (0, 20]).`);
     }
+
     let cdOn = cdOff;
-    if (idxCdOn >= 0 && cols[idxCdOn] !== undefined && cols[idxCdOn].trim() !== '') {
+    if (idxCdOn >= 0 && cols[idxCdOn].trim() !== '') {
       cdOn = parseStrictFinite(cols[idxCdOn]);
       if (!Number.isFinite(cdOn) || cdOn <= 0 || cdOn > 20) {
-        throw new RangeError(`Row ${i + 1}: invalid Cd_on value "${cols[idxCdOn]}".`);
+        throw new RangeError(`Line ${lineNo}: invalid Cd_on value "${cols[idxCdOn]}".`);
       }
+      cdOnFilledCount++;
     }
+
     let cnAlphaPerRad: number | undefined;
-    if (idxCna >= 0 && cols[idxCna] !== undefined && cols[idxCna].trim() !== '') {
+    if (idxCna >= 0 && cols[idxCna].trim() !== '') {
       const v = parseStrictFinite(cols[idxCna]);
       if (!Number.isFinite(v) || v < 0) {
-        throw new RangeError(`Row ${i + 1}: invalid CNa value "${cols[idxCna]}".`);
+        throw new RangeError(`Line ${lineNo}: invalid CNa value "${cols[idxCna]}".`);
       }
       cnAlphaPerRad = v;
+      cnaFilledCount++;
     }
+
     let cpFromNoseM: number | undefined;
-    if (idxCp >= 0 && cols[idxCp] !== undefined && cols[idxCp].trim() !== '') {
+    if (idxCp >= 0 && cols[idxCp].trim() !== '') {
       const v = parseStrictFinite(cols[idxCp]);
       if (!Number.isFinite(v) || v < 0) {
-        throw new RangeError(`Row ${i + 1}: invalid CP value "${cols[idxCp]}".`);
+        throw new RangeError(`Line ${lineNo}: invalid CP value "${cols[idxCp]}".`);
       }
       cpFromNoseM = v;
+      cpFilledCount++;
     }
+
     rows.push({
       mach,
       cdPowerOff: cdOff,
@@ -115,6 +171,17 @@ export function parseCustomAeroCsv(csvText: string, sourceLabel: string = 'custo
       ...(cnAlphaPerRad !== undefined ? { cnAlphaPerRad } : {}),
       ...(cpFromNoseM !== undefined ? { cpFromNoseM } : {}),
     });
+  }
+
+  // Reject partially filled optional columns so interpolation never has silent gaps or mixed Cd_on/Cd_off semantics.
+  if (cdOnFilledCount > 0 && cdOnFilledCount < rows.length) {
+    throw new Error(`Partial Cd_on column: ${cdOnFilledCount}/${rows.length} rows populated. Fill all rows or omit Cd_on.`);
+  }
+  if (cnaFilledCount > 0 && cnaFilledCount < rows.length) {
+    throw new Error(`Partial CNa column: ${cnaFilledCount}/${rows.length} rows populated. Fill all rows or omit CNa.`);
+  }
+  if (cpFilledCount > 0 && cpFilledCount < rows.length) {
+    throw new Error(`Partial CP column: ${cpFilledCount}/${rows.length} rows populated. Fill all rows or omit CP.`);
   }
 
   rows.sort((a, b) => a.mach - b.mach);
@@ -130,9 +197,9 @@ export function parseCustomAeroCsv(csvText: string, sourceLabel: string = 'custo
     rows,
     minMach: rows[0].mach,
     maxMach: rows[rows.length - 1].mach,
-    hasPowerOnCd: idxCdOn >= 0,
-    hasCnAlpha: rows.every((r) => r.cnAlphaPerRad !== undefined),
-    hasCp: rows.every((r) => r.cpFromNoseM !== undefined),
+    hasPowerOnCd: cdOnFilledCount === rows.length,
+    hasCnAlpha: cnaFilledCount === rows.length,
+    hasCp: cpFilledCount === rows.length,
   };
 }
 

@@ -3,8 +3,8 @@
  *
  * Recommends a conservative rail tilt (`[minElevationDeg, 90°]`) and rail azimuth
  * to offset modeled recovery drift (or pull a landing closer to a recovery target)
- * while respecting NAR / TRA / IREC safe tilt limits, weathercocking sensitivity,
- * and minimum rail-exit speed constraints.
+ * while strictly enforcing configured tilt limits and prohibited spectator/flight-line
+ * azimuth sectors AFTER integer/half-degree quantization.
  *
  * Strictly advisory (`Engineering model`) — never overrides RSO rail setup limits.
  */
@@ -18,9 +18,9 @@ export interface RailAssistInput {
   apogeeAglM: number;
   /** Modeled rail-exit speed (m/s). */
   railExitSpeedMps: number;
-  /** Surface wind speed at pad (m/s). */
+  /** Surface wind speed at pad (m/s, finite >= 0). */
   surfaceWindMps: number;
-  /** Surface wind direction FROM (deg clockwise from north). */
+  /** Surface wind direction FROM (deg clockwise from north, finite). */
   surfaceWindFromDeg: number;
   /** Minimum allowable rail elevation from horizontal (deg, default 80°; hard floor 75°). */
   minElevationDeg?: number;
@@ -32,7 +32,7 @@ export interface RailAssistInput {
 
 export interface RailAssistRecommendation {
   provenanceTier: 'engineering-model';
-  /** Recommended rail elevation from horizontal (deg, in [75, 90]). */
+  /** Recommended rail elevation from horizontal (deg, strictly >= max(75, minElevationDeg) and <= 90). */
   recommendedElevationDeg: number;
   /** Recommended rail tilt from vertical (deg, `90 - elevation`). */
   recommendedTiltFromVerticalDeg: number;
@@ -40,11 +40,11 @@ export interface RailAssistRecommendation {
   recommendedAzimuthDeg: number;
   /** Baseline drift magnitude to target (m). */
   baselineMissM: number;
-  /** First-order estimated drift after rail centering (m). */
+  /** First-order estimated drift after applying the returned quantized rail tilt & azimuth (m). */
   estimatedPostAssistMissM: number;
-  /** Estimated lateral ballistic offset per degree of rail tilt (m/deg). */
+  /** First-order lateral ballistic offset per degree of rail tilt `0.85 * H * tan(1°)` (m/deg). */
   sensitivityMPerDeg: number;
-  /** Estimated rail-exit crosswind angle of attack (deg). */
+  /** Conservative vertical-rail crosswind incidence angle `atan2(surfaceWind, railExitSpeed)` (deg). */
   railExitCrosswindAoaDeg: number;
   /** Advisory notes (weathercocking, prohibited azimuth clamping, or speed warnings). */
   advisories: string[];
@@ -52,7 +52,7 @@ export interface RailAssistRecommendation {
 }
 
 export const RAIL_ASSIST_DISCLAIMER =
-  'Engineering model — first-order rail centering estimate only. Always verify final trajectory in 6-DOF simulation and obey RSO/range maximum tilt and flight-line pointing rules.';
+  'Engineering model — first-order rail centering estimate only (heuristic 0.85·H·tan(θ) screen). Always verify final trajectory in 6-DOF simulation and obey RSO/range maximum tilt and flight-line pointing rules.';
 
 function normalizeAzimuth(deg: number): number {
   return ((deg % 360) + 360) % 360;
@@ -65,7 +65,7 @@ function angularDiffDeg(a: number, b: number): number {
 
 /**
  * Compute an advisory launch-rail elevation and azimuth recommendation to reduce
- * modeled recovery drift toward the target recovery point within safe tilt limits.
+ * modeled recovery drift toward the target recovery point within safe tilt & sector bounds.
  */
 export function computeRailCenteringAssist(input: RailAssistInput): RailAssistRecommendation {
   if (!Number.isFinite(input.apogeeAglM) || input.apogeeAglM <= 0) {
@@ -77,19 +77,45 @@ export function computeRailCenteringAssist(input: RailAssistInput): RailAssistRe
   if (!Number.isFinite(input.baselineLandingEnuM.eastM) || !Number.isFinite(input.baselineLandingEnuM.northM)) {
     throw new RangeError('baselineLandingEnuM coordinates must be finite.');
   }
-
+  if (!Number.isFinite(input.surfaceWindMps) || input.surfaceWindMps < 0) {
+    throw new RangeError(`surfaceWindMps must be finite >= 0 (got ${input.surfaceWindMps}).`);
+  }
+  if (!Number.isFinite(input.surfaceWindFromDeg)) {
+    throw new RangeError(`surfaceWindFromDeg must be finite (got ${input.surfaceWindFromDeg}).`);
+  }
   const target = input.targetLandingEnuM ?? { eastM: 0, northM: 0 };
+  if (!Number.isFinite(target.eastM) || !Number.isFinite(target.northM)) {
+    throw new RangeError('targetLandingEnuM coordinates must be finite.');
+  }
+
+  const rawMinElev = input.minElevationDeg ?? 80;
+  const rawMaxTilt = input.maxTiltFromVerticalDeg ?? 10;
+  if (!Number.isFinite(rawMinElev) || rawMinElev < 0 || rawMinElev > 90) {
+    throw new RangeError(`minElevationDeg must be finite in [0, 90] (got ${rawMinElev}).`);
+  }
+  if (!Number.isFinite(rawMaxTilt) || rawMaxTilt < 0 || rawMaxTilt > 90) {
+    throw new RangeError(`maxTiltFromVerticalDeg must be finite in [0, 90] (got ${rawMaxTilt}).`);
+  }
+
+  if (input.prohibitedAzimuthSector) {
+    const { centerDeg, halfWidthDeg } = input.prohibitedAzimuthSector;
+    if (!Number.isFinite(centerDeg) || !Number.isFinite(halfWidthDeg) || halfWidthDeg < 0 || halfWidthDeg > 180) {
+      throw new RangeError(
+        `prohibitedAzimuthSector requires finite centerDeg and halfWidthDeg in [0, 180] (got center=${centerDeg}, halfWidth=${halfWidthDeg}).`,
+      );
+    }
+  }
+
   const errEast = input.baselineLandingEnuM.eastM - target.eastM;
   const errNorth = input.baselineLandingEnuM.northM - target.northM;
   const baselineMissM = Math.hypot(errEast, errNorth);
 
   // Hard safety clamp: never recommend steeper than 15° from vertical (75° elevation).
-  const minElev = Math.max(75, Math.min(90, input.minElevationDeg ?? 80));
-  const maxTilt = Math.max(0, Math.min(90 - minElev, input.maxTiltFromVerticalDeg ?? 10));
+  const minElev = Math.max(75, Math.min(90, rawMinElev));
+  const maxTilt = Math.max(0, Math.min(90 - minElev, rawMaxTilt));
 
   const advisories: string[] = [];
-  const windSpd = Math.max(0, Number.isFinite(input.surfaceWindMps) ? input.surfaceWindMps : 0);
-  const railExitCrosswindAoaDeg = (Math.atan2(windSpd, input.railExitSpeedMps) * 180) / Math.PI;
+  const railExitCrosswindAoaDeg = (Math.atan2(input.surfaceWindMps, input.railExitSpeedMps) * 180) / Math.PI;
 
   if (input.railExitSpeedMps < 15.24) {
     advisories.push(
@@ -98,39 +124,49 @@ export function computeRailCenteringAssist(input: RailAssistInput): RailAssistRe
   }
   if (railExitCrosswindAoaDeg > 12) {
     advisories.push(
-      `High rail-exit crosswind incidence (${railExitCrosswindAoaDeg.toFixed(1)}°); verify stability margin and wind-cocking in 6-DOF before tilting rail.`,
+      `High conservative vertical-rail crosswind incidence (${railExitCrosswindAoaDeg.toFixed(1)}°); verify stability margin and wind-cocking in 6-DOF before tilting rail.`,
     );
   }
 
-  // First-order ballistic horizontal shift per degree of rail tilt:
-  // A rocket climbing to apogee H at tilt angle θ shifts apogee horizontally by ~ k * H * tan(θ),
-  // with k ≈ 0.85 accounting for gravity turn / drag curvature.
-  const sensitivityMPerDeg = Math.max(1, 0.85 * input.apogeeAglM * (Math.PI / 180));
+  // First-order ballistic horizontal shift per degree of rail tilt: 0.85 * H * tan(1°).
+  const sensitivityMPerDeg = Math.max(1, 0.85 * input.apogeeAglM * Math.tan(Math.PI / 180));
 
-  // Desired pointing direction is directly opposite the baseline drift error vector.
   const rawAzimuth =
     baselineMissM > 1
       ? normalizeAzimuth((Math.atan2(-errEast, -errNorth) * 180) / Math.PI)
       : normalizeAzimuth(input.surfaceWindFromDeg);
 
-  let recommendedAzimuthDeg = rawAzimuth;
+  let chosenAzimuthDeg = normalizeAzimuth(Math.round(rawAzimuth));
   let desiredTiltDeg = Math.min(maxTilt, baselineMissM / sensitivityMPerDeg);
 
-  // Respect prohibited azimuth sector (e.g., never point rail over spectator/flight line!).
+  // Enforce prohibited azimuth sector AFTER integer degree quantization!
   if (input.prohibitedAzimuthSector) {
-    const { centerDeg, halfWidthDeg } = input.prohibitedAzimuthSector;
-    const hw = Math.max(0, Math.min(180, halfWidthDeg));
-    if (angularDiffDeg(recommendedAzimuthDeg, centerDeg) < hw) {
-      const edgeA = normalizeAzimuth(centerDeg - hw);
-      const edgeB = normalizeAzimuth(centerDeg + hw);
-      recommendedAzimuthDeg =
-        angularDiffDeg(rawAzimuth, edgeA) <= angularDiffDeg(rawAzimuth, edgeB) ? edgeA : edgeB;
-      // Project correction onto allowed azimuth direction (clamp >= 0 so we never worsen drift).
-      const cosProj = Math.cos((angularDiffDeg(rawAzimuth, recommendedAzimuthDeg) * Math.PI) / 180);
-      desiredTiltDeg = Math.max(0, desiredTiltDeg * Math.max(0, cosProj));
-      advisories.push(
-        `Clamped rail azimuth to ${recommendedAzimuthDeg.toFixed(0)}° to stay outside prohibited safety sector (${normalizeAzimuth(centerDeg).toFixed(0)}° ± ${hw.toFixed(0)}°).`,
-      );
+    const center = normalizeAzimuth(input.prohibitedAzimuthSector.centerDeg);
+    const hw = input.prohibitedAzimuthSector.halfWidthDeg;
+    if (hw >= 180) {
+      desiredTiltDeg = 0;
+      advisories.push('Prohibited azimuth sector spans the full 360° circle; keeping rail strictly vertical (90°).');
+    } else if (angularDiffDeg(chosenAzimuthDeg, center) < hw) {
+      // Quantize strictly OUTWARD from prohibited sector center so integer azimuth never falls inside.
+      const edgeCCW = normalizeAzimuth(Math.floor(center - hw));
+      const edgeCW = normalizeAzimuth(Math.ceil(center + hw));
+      const candidates = [edgeCCW, edgeCW].filter((az) => angularDiffDeg(az, center) >= hw - 1e-9);
+      if (candidates.length === 0) {
+        desiredTiltDeg = 0;
+        advisories.push('No integer rail azimuth clears the prohibited sector; keeping rail strictly vertical (90°).');
+      } else {
+        chosenAzimuthDeg =
+          candidates.length === 1
+            ? candidates[0]
+            : angularDiffDeg(rawAzimuth, candidates[0]) <= angularDiffDeg(rawAzimuth, candidates[1])
+              ? candidates[0]
+              : candidates[1];
+        const cosProj = Math.cos((angularDiffDeg(rawAzimuth, chosenAzimuthDeg) * Math.PI) / 180);
+        desiredTiltDeg = Math.max(0, desiredTiltDeg * Math.max(0, cosProj));
+        advisories.push(
+          `Clamped rail azimuth to ${chosenAzimuthDeg}° to stay strictly outside prohibited safety sector (${center.toFixed(0)}° ± ${hw.toFixed(1)}°).`,
+        );
+      }
     }
   }
 
@@ -139,20 +175,20 @@ export function computeRailCenteringAssist(input: RailAssistInput): RailAssistRe
     desiredTiltDeg = 0;
   }
 
-  // Round to practical 0.5° launcher increments.
-  const recommendedTiltFromVerticalDeg = Math.round(desiredTiltDeg * 2) / 2;
+  // Floor (never round up!) to 0.5° launcher increments so elevation is strictly >= minElev!
+  const recommendedTiltFromVerticalDeg = Math.floor(Math.min(maxTilt, desiredTiltDeg) * 2 + 1e-9) / 2;
   const recommendedElevationDeg = 90 - recommendedTiltFromVerticalDeg;
 
-  // Estimate residual miss after applying the recommended tilt vector.
-  const azRad = (recommendedAzimuthDeg * Math.PI) / 180;
-  const shiftM = recommendedTiltFromVerticalDeg * sensitivityMPerDeg;
+  // Estimate residual miss using the ACTUAL returned quantized azimuth & tilt!
+  const azRad = (chosenAzimuthDeg * Math.PI) / 180;
+  const shiftM = 0.85 * input.apogeeAglM * Math.tan((recommendedTiltFromVerticalDeg * Math.PI) / 180);
   const postEast = errEast + Math.sin(azRad) * shiftM;
   const postNorth = errNorth + Math.cos(azRad) * shiftM;
   const estimatedPostAssistMissM = Math.hypot(postEast, postNorth);
 
-  if (recommendedTiltFromVerticalDeg >= maxTilt - 1e-6 && baselineMissM / sensitivityMPerDeg > maxTilt) {
+  if (recommendedTiltFromVerticalDeg >= Math.floor(maxTilt * 2) / 2 - 1e-6 && baselineMissM / sensitivityMPerDeg > maxTilt) {
     advisories.push(
-      `Tilt capped at ${maxTilt.toFixed(1)}° from vertical (${minElev.toFixed(0)}° min elevation); consider lower main deploy altitude or waiting for calmer winds.`,
+      `Tilt capped at ${recommendedTiltFromVerticalDeg.toFixed(1)}° from vertical (strictly respecting ${minElev.toFixed(1)}° minimum elevation); consider lower main deploy altitude or waiting for calmer winds.`,
     );
   }
 
@@ -160,7 +196,7 @@ export function computeRailCenteringAssist(input: RailAssistInput): RailAssistRe
     provenanceTier: 'engineering-model',
     recommendedElevationDeg,
     recommendedTiltFromVerticalDeg,
-    recommendedAzimuthDeg: Math.round(recommendedAzimuthDeg),
+    recommendedAzimuthDeg: chosenAzimuthDeg,
     baselineMissM,
     estimatedPostAssistMissM,
     sensitivityMPerDeg,

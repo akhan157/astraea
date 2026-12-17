@@ -568,14 +568,28 @@ export interface OfflineMotorStorageAdapter {
 const OFFLINE_MOTOR_PREFIX = 'astraea.thrustcurve.offline.v1:';
 const OFFLINE_MOTOR_INDEX_KEY = 'astraea.thrustcurve.offline.index.v1';
 
+function canonicalMotorProfileUrl(motorId: string): string {
+  return `https://www.thrustcurve.org/motors/${encodeURIComponent(motorId)}/`;
+}
+
 export class OfflineThrustCurveCache {
   private readonly storage: OfflineMotorStorageAdapter;
 
   constructor(storage?: OfflineMotorStorageAdapter) {
     if (storage) {
       this.storage = storage;
-    } else if (typeof globalThis.localStorage !== 'undefined') {
-      this.storage = globalThis.localStorage;
+      return;
+    }
+    let browserStorage: OfflineMotorStorageAdapter | null = null;
+    try {
+      if (typeof globalThis.localStorage !== 'undefined') {
+        browserStorage = globalThis.localStorage;
+      }
+    } catch {
+      browserStorage = null;
+    }
+    if (browserStorage) {
+      this.storage = browserStorage;
     } else {
       const mem = new Map<string, string>();
       this.storage = {
@@ -590,28 +604,41 @@ export class OfflineThrustCurveCache {
     if (!nonEmptyString(summary.id) || !nonEmptyString(simfileText)) {
       throw new ThrustCurveApiError('Offline motor cache requires a valid motor summary and non-empty simfile.');
     }
+    if (!Number.isFinite(Date.parse(cachedAtISO))) {
+      throw new ThrustCurveApiError(`Offline motor cache requires a valid ISO timestamp (got ${cachedAtISO}).`);
+    }
     const record: CachedThrustCurveMotor = {
       schemaVersion: 1,
       summary,
       simfileText,
-      profileUrl: `https://www.thrustcurve.org/motors/${encodeURIComponent(summary.id)}/`,
+      profileUrl: canonicalMotorProfileUrl(summary.id),
       cachedAtISO,
     };
     const key = OFFLINE_MOTOR_PREFIX + summary.id;
-    let wrote = false;
+    let previousRaw: string | null = null;
+    try {
+      previousRaw = this.storage.getItem(key);
+    } catch {
+      previousRaw = null;
+    }
+    let wroteItem = false;
     try {
       this.storage.setItem(key, JSON.stringify(record));
-      wrote = true;
+      wroteItem = true;
       const ids = new Set(this.listMotorIds());
       ids.add(summary.id);
       this.storage.setItem(OFFLINE_MOTOR_INDEX_KEY, JSON.stringify([...ids]));
       return record;
     } catch (err) {
-      if (wrote) {
+      if (wroteItem) {
         try {
-          this.storage.removeItem(key);
+          if (previousRaw !== null) {
+            this.storage.setItem(key, previousRaw);
+          } else {
+            this.storage.removeItem(key);
+          }
         } catch {
-          // Best-effort rollback.
+          // Best-effort restore of previous record.
         }
       }
       throw new ThrustCurveApiError(
@@ -625,7 +652,16 @@ export class OfflineThrustCurveCache {
       const raw = this.storage.getItem(OFFLINE_MOTOR_PREFIX + motorId);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as CachedThrustCurveMotor;
-      if (parsed.schemaVersion !== 1 || !parsed.summary || !nonEmptyString(parsed.simfileText)) return null;
+      if (
+        parsed.schemaVersion !== 1 ||
+        !parsed.summary ||
+        parsed.summary.id !== motorId ||
+        !nonEmptyString(parsed.simfileText) ||
+        parsed.profileUrl !== canonicalMotorProfileUrl(motorId) ||
+        !Number.isFinite(Date.parse(parsed.cachedAtISO))
+      ) {
+        return null;
+      }
       return parsed;
     } catch {
       return null;
@@ -667,12 +703,15 @@ export interface OfflineAwareSimfileResult {
   cachedAtISO: string | null;
   profileUrl: string;
   networkError?: string;
+  cacheWriteWarning?: string;
 }
 
 /**
- * Download a ThrustCurve simfile online (saving it into the optional offline cache on success),
- * falling back fail-closed to a previously cached local snapshot ONLY if the network fails and
- * a verified cached snapshot exists for that exact `motorId`.
+ * Download a ThrustCurve simfile online (persisting it into the optional offline cache on success).
+ * - Storage quota errors during persistence NEVER discard the freshly downloaded simfile or return
+ *   stale cached data; they surface `cacheWriteWarning` instead.
+ * - Falls back to a verified cached local snapshot ONLY on transport/network or 5xx errors
+ *   (never on 4xx client errors or "no usable simfile").
  */
 export async function downloadMotorSimfileWithOfflineFallback(
   summary: MotorSummary,
@@ -680,9 +719,31 @@ export async function downloadMotorSimfileWithOfflineFallback(
   cache: OfflineThrustCurveCache,
   options: ThrustCurveApiOptions = {},
 ): Promise<OfflineAwareSimfileResult> {
-  const profileUrl = `https://www.thrustcurve.org/motors/${encodeURIComponent(summary.id)}/`;
+  const profileUrl = canonicalMotorProfileUrl(summary.id);
+  let simfileText: string;
   try {
-    const simfileText = await downloadMotorSimfile(summary.id, fetchImpl, options);
+    simfileText = await downloadMotorSimfile(summary.id, fetchImpl, options);
+  } catch (err) {
+    const isOfflineOrServerFailure =
+      !(err instanceof ThrustCurveApiError) ||
+      (err.status === 0 && !/no usable simfile|requires a motorId|response is not an object|download failed/i.test(err.message)) ||
+      err.status >= 500;
+    if (isOfflineOrServerFailure) {
+      const cached = cache.loadMotor(summary.id);
+      if (cached) {
+        return {
+          simfileText: cached.simfileText,
+          servedFromOfflineCache: true,
+          cachedAtISO: cached.cachedAtISO,
+          profileUrl: cached.profileUrl,
+          networkError: err instanceof Error ? err.message : String(err),
+        };
+      }
+    }
+    throw err;
+  }
+
+  try {
     const saved = cache.saveMotor(summary, simfileText);
     return {
       simfileText,
@@ -690,17 +751,13 @@ export async function downloadMotorSimfileWithOfflineFallback(
       cachedAtISO: saved.cachedAtISO,
       profileUrl,
     };
-  } catch (err) {
-    const cached = cache.loadMotor(summary.id);
-    if (cached) {
-      return {
-        simfileText: cached.simfileText,
-        servedFromOfflineCache: true,
-        cachedAtISO: cached.cachedAtISO,
-        profileUrl: cached.profileUrl,
-        networkError: err instanceof Error ? err.message : String(err),
-      };
-    }
-    throw err;
+  } catch (saveErr) {
+    return {
+      simfileText,
+      servedFromOfflineCache: false,
+      cachedAtISO: null,
+      profileUrl,
+      cacheWriteWarning: saveErr instanceof Error ? saveErr.message : String(saveErr),
+    };
   }
 }

@@ -16,6 +16,8 @@ import { verificationReportHtml, verificationReportMarkdown } from '../../applic
 import { buildReadinessPacketHtml } from '../../formats/readinessPacket';
 import { expectedErrorLine } from '../data/expectedError';
 import { useProjectStore } from '../../state/project';
+import { flightWindSource, flightWindTable } from '../../application/flightWind';
+import { weatherSnapshot } from '../../application/weatherSnapshots';
 import { downloadText, projectFileName } from '../../io/files';
 import { CopilotAdvisories } from './CopilotAdvisories';
 import { GateStatusText } from '../kit/Status';
@@ -306,10 +308,16 @@ export function VerifyStage() {
     const inputs = buildReportInputs(verification);
     const base = projectFileName(inputs.vehicleName).replace(/\.astraea\.json$/, '');
     const motor = s.motor();
-    const run = s.committed?.run;
+    // Strictly use verification.run (which is undefined when the flight is stale or unrun!).
+    const freshRun = verification.run;
     const site = project.workspace.site;
-    const dryMassKg = verification.stab?.totalMass.value ?? 0;
-    const loadedMassKg = inputs.vehicle.liftoffMassKg ?? dryMassKg + (motor?.totalMass ?? 0);
+    const dryMassKg = verification.stab ? verification.stab.totalMass.value : null;
+    const loadedMassKg = inputs.vehicle.liftoffMassKg ?? (dryMassKg !== null && motor ? dryMassKg + motor.totalMass : null);
+    const flownWindTable = flightWindTable(project.workspace, project.snapshots);
+    const flownWindKind = flownWindTable ? flightWindSource(project.snapshots) : null;
+    const forecastSnap = weatherSnapshot(project, 'forecast');
+    const forecastSourceText = forecastSnap?.source ?? null;
+    const validMatch = forecastSourceText?.match(/\bvalid\s+([^\s·]+)/i);
     const sectionLimitJ = ruleset.thresholds.sectionEnergyMaxJ;
     const sectionRows = verification.sections
       .filter((sec) => sec.energyJ !== null && Number.isFinite(sec.energyJ) && sec.massKg > 0)
@@ -329,36 +337,41 @@ export function VerifyStage() {
       dryMassKg,
       loadedMassKg,
       staticMarginCalibers: typeof inputs.vehicle.marginCal === 'number' ? inputs.vehicle.marginCal : null,
-      wasmSha256: run?.engineIdentity?.sha256 ?? 'unavailable',
-      flightProvenanceTier: run && expectedErrorLine(run).startsWith('Average') ? 'benchmarked' : 'engineering-model',
+      wasmSha256: freshRun?.engineIdentity?.sha256 ?? 'unavailable',
+      flightProvenanceTier: freshRun && expectedErrorLine(freshRun).startsWith('Average') ? 'benchmarked' : 'engineering-model',
+      runStaleNotice: inputs.runNote ?? null,
       site: {
-        name: inputs.vehicleName,
+        name: null,
         latDeg: site.latDeg,
         lonDeg: site.lonDeg,
         elevationAslM: site.altitudeASLM,
         waiverRadiusM: project.workspace.waiverRadiusM,
       },
       weather: {
-        source: project.workspace.windModel === 'profile' ? 'Saved upper-air profile' : 'Surface wind + 1/7 power-law shear',
-        forecastValidISO: site.launchTimeISO,
+        source:
+          flownWindKind === 'forecast'
+            ? `Saved forecast sounding (${forecastSourceText ?? 'forecast'})`
+            : flownWindKind === 'manual'
+              ? 'Saved manual upper-air wind table'
+              : 'Surface wind + 1/7 power-law shear',
+        forecastValidISO: flownWindKind === 'forecast' && validMatch ? validMatch[1] : null,
         forecastIssuedISO: null,
         leadTimeHours: null,
         surfaceWindMps: s.design.options.windSpeedSurface,
         surfaceWindFromDeg: s.design.options.windAzimuthDeg,
       },
       ascent: {
-        apogeeAglM: typeof run?.summary.apogee.value === 'number' ? run.summary.apogee.value : null,
-        maxMach: typeof run?.summary.maxMach.value === 'number' ? run.summary.maxMach.value : null,
-        maxDynamicPressurePa: typeof run?.summary.maxQ?.value === 'number' ? run.summary.maxQ.value : null,
-        effectiveRailExitSpeedMps: typeof run?.summary.railExitSpeed.value === 'number' ? run.summary.railExitSpeed.value : null,
-        effectiveRailLengthM: s.design.options.railLength,
-        railExitAoaDeg: typeof run?.summary.weathercockAngleDeg?.value === 'number' ? run.summary.weathercockAngleDeg.value : null,
+        apogeeAglM: typeof freshRun?.summary.apogee.value === 'number' ? freshRun.summary.apogee.value : null,
+        maxMach: typeof freshRun?.summary.maxMach.value === 'number' ? freshRun.summary.maxMach.value : null,
+        maxDynamicPressurePa: typeof freshRun?.summary.maxQ?.value === 'number' ? freshRun.summary.maxQ.value : null,
+        railExitSpeedMps: typeof freshRun?.summary.railExitSpeed.value === 'number' ? freshRun.summary.railExitSpeed.value : null,
+        configuredRailLengthM: s.design.options.railLength,
+        railExitAoaDeg: typeof freshRun?.summary.weathercockAngleDeg?.value === 'number' ? freshRun.summary.weathercockAngleDeg.value : null,
       },
       recovery: {
         landingSpeedMps: typeof inputs.flight?.landingSpeedMps === 'number' ? inputs.flight.landingSpeedMps : null,
         driftM: typeof inputs.flight?.driftM === 'number' ? inputs.flight.driftM : null,
         sections: sectionRows,
-        ejectionWarningRequired: true,
       },
       hazards: [],
     });
