@@ -1,0 +1,312 @@
+{
+  "summary": {
+    "datasetRole": "DEVELOPMENT_DATA_ONLY (NOT distribution-free conformal calibration; n=8 across 6 airframes)",
+    "engineSha256": "c22456bfff9beae10193ea14977f010ec16f8e2b5763ada60efc21e3e1423b0a",
+    "nRuns": 120,
+    "completeTracks": 8,
+    "excludedTracks": 1,
+    "medianNominalErrorM": 938.3065655155563,
+    "medianBearingErrorDeg": 89.94973280422329,
+    "circularR90Hits": 3,
+    "kde10_90Hits": 4,
+    "kde10_90CI": {
+      "rate": 0.5,
+      "ci95Low": 0.15701277048705758,
+      "ci95High": 0.8429872295129419,
+      "oneSidedLower80": 0.303225844664082
+    },
+    "kde10_medianSharpnessVsCircR90": 1.1613996063052936,
+    "kde15_90Hits": 4,
+    "kde15_90CI": {
+      "rate": 0.5,
+      "ci95Low": 0.15701277048705758,
+      "ci95High": 0.8429872295129419,
+      "oneSidedLower80": 0.303225844664082
+    },
+    "kde15_medianSharpnessVsCircR90": 1.4307768123966298
+  },
+  "sigmas": {
+    "windUvSigmaMps": 4,
+    "windGustFloorMps": 1.5,
+    "railAngleDegSigma": 1.5,
+    "impulsePctSigma": 3,
+    "dragPctSigma": 8,
+    "dryMassPctSigma": 2,
+    "chuteCdPctSigma": 15,
+    "mainDeployAltSigmaM": 25,
+    "drogueDelaySigmaS": 1
+  },
+  "excluded": [
+    {
+      "id": "DDVulcanite-J270",
+      "airframe": "ddvulcanite",
+      "reason": "airborne at log end (91.7 m AGL)"
+    }
+  ],
+  "rows": [
+    {
+      "id": "Adventurer-J510W",
+      "airframe": "adventurer",
+      "site": "Lucerne, CA",
+      "raob": "KVEF (185 km)",
+      "actualTd": {
+        "x": 35.7320649236128,
+        "y": 141.82912893496018
+      },
+      "nominalTd": {
+        "x": 220.86635867011185,
+        "y": -596.9350024387087
+      },
+      "nominalErrorM": 761.6082644807017,
+      "bearingErrorDeg": 145.5548198543388,
+      "outcomeCounts": {
+        "requested": 120,
+        "supportedNominalTerminal": 72,
+        "unsupportedNominalTouchdown": 48,
+        "nonNominalImpact": 0,
+        "timeLimitEndpoint": 0,
+        "computationalFailure": 0
+      },
+      "circularR90M": 1056.5283643302794,
+      "circularR90AreaKm2": 3.5068096628010372,
+      "circularR90Hit": true,
+      "kde10_90AreaKm2": 3.9351292130496,
+      "kde10_90SharpnessRatio": 1.122139377791735,
+      "kde10_90Hit": true,
+      "kde15_90AreaKm2": 4.822769677464506,
+      "kde15_90SharpnessRatio": 1.375258466013338,
+      "kde15_90Hit": true
+    },
+    {
+      "id": "Adventurer-J530",
+      "airframe": "adventurer",
+      "site": "Lucerne, CA",
+      "raob": "KVEF (185 km)",
+      "actualTd": {
+        "x": 830.1342521779738,
+        "y": 671.6395959185805
+      },
+      "nominalTd": {
+        "x": 47.44823304135645,
+        "y": -583.5901574781491
+      },
+      "nominalErrorM": 1479.2562787983495,
+      "bearingErrorDeg": 124.32724893495345,
+      "outcomeCounts": {
+        "requested": 120,
+        "supportedNominalTerminal": 68,
+        "unsupportedNominalTouchdown": 52,
+        "nonNominalImpact": 0,
+        "timeLimitEndpoint": 0,
+        "computationalFailure": 0
+      },
+      "circularR90M": 1024.4545854664073,
+      "circularR90AreaKm2": 3.2971241021309896,
+      "circularR90Hit": false,
+      "kde10_90AreaKm2": 3.712538438384803,
+      "kde10_90SharpnessRatio": 1.125992933048933,
+      "kde10_90Hit": false,
+      "kde15_90AreaKm2": 4.576216713922134,
+      "kde15_90SharpnessRatio": 1.3879419069984187,
+      "kde15_90Hit": false
+    },
+    {
+      "id": "MiniDX3-G77R",
+      "airframe": "minidx3-std",
+      "site": "Lucerne, CA",
+      "raob": "KVEF (185 km)",
+      "actualTd": {
+        "x": -137.37545930007968,
+        "y": 301.7830309130478
+      },
+      "nominalTd": {
+        "x": 245.6155451850787,
+        "y": -536.1689507194852
+      },
+      "nominalErrorM": 921.32818964712,
+      "bearingErrorDeg": 179.86341860739952,
+      "outcomeCounts": {
+        "requested": 120,
+        "supportedNominalTerminal": 51,
+        "unsupportedNominalTouchdown": 69,
+        "nonNominalImpact": 0,
+        "timeLimitEndpoint": 0,
+        "computationalFailure": 0
+      },
+      "circularR90M": 895.3888825341342,
+      "circularR90AreaKm2": 2.518681592260742,
+      "circularR90Hit": false,
+      "kde10_90AreaKm2": 3.1136155653446713,
+      "kde10_90SharpnessRatio": 1.2362084889618472,
+      "kde10_90Hit": true,
+      "kde15_90AreaKm2": 3.903342719824823,
+      "kde15_90SharpnessRatio": 1.5497563216481143,
+      "kde15_90Hit": true
+    },
+    {
+      "id": "B10-NUSTARS-FT1",
+      "airframe": "B10-NUSTARS",
+      "site": "Three Oaks, MI",
+      "raob": "KDTX (260 km)",
+      "actualTd": {
+        "x": 1936.6786956676344,
+        "y": 147.5556676569184
+      },
+      "nominalTd": {
+        "x": 1791.7778375471842,
+        "y": 569.5965946706675
+      },
+      "nominalErrorM": 446.22281738910164,
+      "bearingErrorDeg": 13.278230900994117,
+      "outcomeCounts": {
+        "requested": 120,
+        "supportedNominalTerminal": 68,
+        "unsupportedNominalTouchdown": 52,
+        "nonNominalImpact": 0,
+        "timeLimitEndpoint": 0,
+        "computationalFailure": 0
+      },
+      "circularR90M": 1075.3687364509558,
+      "circularR90AreaKm2": 3.6329940398659644,
+      "circularR90Hit": true,
+      "kde10_90AreaKm2": 4.06741923481158,
+      "kde10_90SharpnessRatio": 1.1195777340063138,
+      "kde10_90Hit": true,
+      "kde15_90AreaKm2": 5.015802611233882,
+      "kde15_90SharpnessRatio": 1.380625059164406,
+      "kde15_90Hit": true
+    },
+    {
+      "id": "B10-NUSTARS-Midland",
+      "airframe": "B10-NUSTARS",
+      "site": "Midland, TX",
+      "raob": "KMAF (150 km)",
+      "actualTd": {
+        "x": 342.8035970189902,
+        "y": -603.4103889293443
+      },
+      "nominalTd": {
+        "x": 936.4318598327558,
+        "y": 145.03787569803058
+      },
+      "nominalErrorM": 955.2849413839926,
+      "bearingErrorDeg": 69.20286774096508,
+      "outcomeCounts": {
+        "requested": 120,
+        "supportedNominalTerminal": 53,
+        "unsupportedNominalTouchdown": 67,
+        "nonNominalImpact": 0,
+        "timeLimitEndpoint": 0,
+        "computationalFailure": 0
+      },
+      "circularR90M": 1087.0021908344654,
+      "circularR90AreaKm2": 3.712023453134887,
+      "circularR90Hit": true,
+      "kde10_90AreaKm2": 4.2846492648212315,
+      "kde10_90SharpnessRatio": 1.1542624444365375,
+      "kde10_90Hit": true,
+      "kde15_90AreaKm2": 5.242010324347295,
+      "kde15_90SharpnessRatio": 1.412170583114258,
+      "kde15_90Hit": true
+    },
+    {
+      "id": "B9-Reserve-FS3",
+      "airframe": "B9-Reserve",
+      "site": "Monterey, VA",
+      "raob": "KRNK (140 km)",
+      "actualTd": {
+        "x": -80.79975646251563,
+        "y": 403.58198625669223
+      },
+      "nominalTd": {
+        "x": 548.4498310823118,
+        "y": 988.7551063081614
+      },
+      "nominalErrorM": 859.2919316833519,
+      "bearingErrorDeg": 40.33788372034064,
+      "outcomeCounts": {
+        "requested": 120,
+        "supportedNominalTerminal": 43,
+        "unsupportedNominalTouchdown": 77,
+        "nonNominalImpact": 0,
+        "timeLimitEndpoint": 0,
+        "computationalFailure": 0
+      },
+      "circularR90M": 645.5959028752362,
+      "circularR90AreaKm2": 1.3093971877726613,
+      "circularR90Hit": false,
+      "kde10_90AreaKm2": 1.5515334100232552,
+      "kde10_90SharpnessRatio": 1.1849219049129605,
+      "kde10_90Hit": false,
+      "kde15_90AreaKm2": 1.9389316998797943,
+      "kde15_90SharpnessRatio": 1.4807819338439219,
+      "kde15_90Hit": false
+    },
+    {
+      "id": "B24-UTRGV-Itzamina",
+      "airframe": "B24-UTRGV",
+      "site": "Seymour, TX",
+      "raob": "KFWD (195 km)",
+      "actualTd": {
+        "x": 2598.177840067893,
+        "y": -529.2878508286042
+      },
+      "nominalTd": {
+        "x": 846.5361934772872,
+        "y": 1852.9256431741287
+      },
+      "nominalErrorM": 2956.8884979111667,
+      "bearingErrorDeg": 76.96046936557218,
+      "outcomeCounts": {
+        "requested": 120,
+        "supportedNominalTerminal": 19,
+        "unsupportedNominalTouchdown": 101,
+        "nonNominalImpact": 0,
+        "timeLimitEndpoint": 0,
+        "computationalFailure": 0
+      },
+      "circularR90M": 1253.100279811739,
+      "circularR90AreaKm2": 4.933118258091417,
+      "circularR90Hit": false,
+      "kde10_90AreaKm2": 5.7645300663305425,
+      "kde10_90SharpnessRatio": 1.1685367681740497,
+      "kde10_90Hit": false,
+      "kde15_90AreaKm2": 7.149977945874758,
+      "kde15_90SharpnessRatio": 1.449383041679002,
+      "kde15_90Hit": false
+    },
+    {
+      "id": "B27-BYU-FAR",
+      "airframe": "B27-BYU-FAR",
+      "site": "FAR Mojave, CA",
+      "raob": "KVEF (245 km)",
+      "actualTd": {
+        "x": -669.3428039601575,
+        "y": 381.3985983910142
+      },
+      "nominalTd": {
+        "x": 2668.810891152697,
+        "y": 2900.8928438035978
+      },
+      "nominalErrorM": 4182.238795772275,
+      "bearingErrorDeg": 102.9389962428744,
+      "outcomeCounts": {
+        "requested": 120,
+        "supportedNominalTerminal": 114,
+        "unsupportedNominalTouchdown": 6,
+        "nonNominalImpact": 0,
+        "timeLimitEndpoint": 0,
+        "computationalFailure": 0
+      },
+      "circularR90M": 2265.7489999241866,
+      "circularR90AreaKm2": 16.127738262245877,
+      "circularR90Hit": false,
+      "kde10_90AreaKm2": 20.16681176406333,
+      "kde10_90SharpnessRatio": 1.2504426495606449,
+      "kde10_90Hit": false,
+      "kde15_90AreaKm2": 24.86929214160134,
+      "kde15_90SharpnessRatio": 1.5420198255460869,
+      "kde15_90Hit": false
+    }
+  ]
+}

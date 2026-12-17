@@ -1741,7 +1741,7 @@ impl Vehicle {
     /// True when this vehicle carries a dual-deploy drogue distinct from (and
     /// smaller in drag area than) its main canopy, or a drogue-only recovery.
     /// Single-deploy rockets (where `drogue` mirrors `main_chute`) return false.
-    pub(crate) fn has_distinct_drogue(&self) -> bool {
+    pub fn has_distinct_drogue(&self) -> bool {
         let Some(d) = self.drogue.as_ref() else { return false };
         match self.main_chute.as_ref() {
             None => true,

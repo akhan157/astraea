@@ -24,7 +24,7 @@ import type { AeroModelSelection } from '../application/aeroModel';
 import type { MotorSpec } from '../propulsion/motorDatabase';
 import type { SixDofOptions, SixDofSimulationResult } from '../sim/sixDofSimulator';
 import type { MonteCarloSimInput, PerturbationSigmas, DispersionResult, SamplingVersion } from '../sim/monteCarlo';
-import type { ClassifiedDispersionResult, MonteCarloChunkResult } from '../sim/monteCarlo';
+import type { ClassifiedDispersionResult, MonteCarloChunkResult, StagedClassifiedDispersionResult } from '../sim/monteCarlo';
 import type { ApcpEquilibrium } from '../propulsion/nozzleChemistry';
 import type { AeroCurveResult } from '../aero/transonicAero';
 import type { VehicleMassRollup } from '../core/mass';
@@ -270,6 +270,42 @@ export async function runEnsembleClassified(
       vehicle: vehicleDto(flown),
       motor: motorDto(baseInput.motor),
       options: deriveRunOptions('runEnsembleClassified', flown, baseInput.options),
+      sigmas: perturbations,
+      nRuns,
+      seed,
+      version,
+    },
+  }, { lane: 'batch' });
+}
+
+/**
+ * Dual-stage classified Monte Carlo dispersion ensemble (Astraea 2.2 Wave 2).
+ * Returns complete sustainer outcome accounting, independent booster landings &
+ * statistics, lockout count, and conditional off-nominal branch labeling.
+ */
+export async function runStagedEnsembleClassified(
+  stages: readonly StagedFlightStage[],
+  options: SixDofOptions,
+  perturbations: PerturbationSigmas,
+  nRuns: number,
+  seed: number,
+  version: SamplingVersion = 'per-run-v2',
+): Promise<StagedClassifiedDispersionResult> {
+  if (stages.length === 0) throw new Error('runStagedEnsembleClassified: at least one stage is required');
+  const first = dispatchVehicle(stages[0].vehicle, options);
+  return getInvoke()<StagedClassifiedDispersionResult>('run_staged_ensemble_classified', {
+    req: {
+      stages: stages.map((st) => ({
+        vehicle: vehicleDto(dispatchVehicle(st.vehicle, options)),
+        motor: motorDto(st.motor),
+        ignitionDelayS: st.ignitionDelayS ?? 0,
+        separationDelayS: st.separationDelayS ?? 0,
+        ...(st.maxIgnitionTiltDeg === undefined ? {} : { maxIgnitionTiltDeg: st.maxIgnitionTiltDeg }),
+        ...(st.boosterRecovery === undefined ? {} : { boosterRecovery: st.boosterRecovery }),
+        ...(st.nozzleExitDiameter === undefined ? {} : { nozzleExitDiameter: st.nozzleExitDiameter }),
+        ...(st.thrustReferencePressurePa === undefined ? {} : { thrustReferencePressurePa: st.thrustReferencePressurePa }),
+      })),
+      options: deriveRunOptions('runStagedEnsembleClassified', first, options),
       sigmas: perturbations,
       nRuns,
       seed,

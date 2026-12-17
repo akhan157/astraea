@@ -41,6 +41,15 @@ pub struct PerturbedParams {
     pub main_deploy_offset_m: f64,
     /// Drogue deployment delay after physical apogee, s (clamped >= 0).
     pub drogue_deploy_delay_s: f64,
+    /// Vertically correlated ENU wind vector standard-normal draws (low-altitude & upper-level shear).
+    pub wind_u_low_z: f64,
+    pub wind_v_low_z: f64,
+    pub wind_u_high_z: f64,
+    pub wind_v_high_z: f64,
+    /// Additive staging separation delay jitter, s.
+    pub separation_delay_offset_s: f64,
+    /// Additive upper-stage ignition delay jitter, s.
+    pub ignition_delay_offset_s: f64,
 }
 
 impl Default for PerturbedParams {
@@ -55,6 +64,12 @@ impl Default for PerturbedParams {
             chute_cd_scale: 1.0,
             main_deploy_offset_m: 0.0,
             drogue_deploy_delay_s: 0.0,
+            wind_u_low_z: 0.0,
+            wind_v_low_z: 0.0,
+            wind_u_high_z: 0.0,
+            wind_v_high_z: 0.0,
+            separation_delay_offset_s: 0.0,
+            ignition_delay_offset_s: 0.0,
         }
     }
 }
@@ -74,8 +89,18 @@ pub struct PerturbationSigmas {
     pub chute_cd_pct_sigma: f64,
     pub main_deploy_alt_sigma_m: f64,
     /// 1σ drogue deployment delay after apogee, s (clamped >= 0). Drawn last
-    /// so ensembles leaving it at 0 replay bit for bit.
+    /// among 2.1 fields so ensembles leaving it at 0 replay bit for bit.
     pub drogue_delay_sigma_s: f64,
+    /// 2.2 Wave 2: Vertically correlated ENU `(u(z), v(z))` wind vector uncertainty (m/s).
+    /// Drawn AFTER all 2.1 fields only when > 0 (or `wind_gust_floor_mps > 0`).
+    pub wind_uv_sigma_mps: f64,
+    /// 2.2 Wave 2: Irreducible local gust floor `σ_floor` (m/s), combined in quadrature
+    /// with ensemble spread / `wind_uv_sigma_mps`.
+    pub wind_gust_floor_mps: f64,
+    /// 2.2 Wave 2: Staging separation delay jitter (1σ, s) for dual-stage ensembles.
+    pub separation_delay_sigma_s: f64,
+    /// 2.2 Wave 2: Upper-stage ignition delay jitter (1σ, s) for dual-stage ensembles.
+    pub ignition_delay_sigma_s: f64,
 }
 
 impl Default for PerturbationSigmas {
@@ -90,6 +115,10 @@ impl Default for PerturbationSigmas {
             chute_cd_pct_sigma: 0.0,
             main_deploy_alt_sigma_m: 0.0,
             drogue_delay_sigma_s: 0.0,
+            wind_uv_sigma_mps: 0.0,
+            wind_gust_floor_mps: 0.0,
+            separation_delay_sigma_s: 0.0,
+            ignition_delay_sigma_s: 0.0,
         }
     }
 }
@@ -458,6 +487,10 @@ fn validate_sigmas(sigmas: &PerturbationSigmas) -> Result<(), String> {
         ("chuteCdPctSigma", sigmas.chute_cd_pct_sigma),
         ("mainDeployAltSigmaM", sigmas.main_deploy_alt_sigma_m),
         ("drogueDelaySigmaS", sigmas.drogue_delay_sigma_s),
+        ("windUvSigmaMps", sigmas.wind_uv_sigma_mps),
+        ("windGustFloorMps", sigmas.wind_gust_floor_mps),
+        ("separationDelaySigmaS", sigmas.separation_delay_sigma_s),
+        ("ignitionDelaySigmaS", sigmas.ignition_delay_sigma_s),
     ] {
         if !value.is_finite() || value < 0.0 {
             return Err(format!(
@@ -565,7 +598,97 @@ pub fn apply_perturbations(
         // Drogue deployment occurs at or after apogee; clamp negative draws at 0.
         out.drogue_deploy_delay_s = (out.drogue_deploy_delay_s + sigmas.drogue_delay_sigma_s * z).max(0.0);
     }
+    if sigmas.wind_uv_sigma_mps > 0.0 || sigmas.wind_gust_floor_mps > 0.0 {
+        out.wind_u_low_z = gaussian(rng);
+        out.wind_v_low_z = gaussian(rng);
+        out.wind_u_high_z = gaussian(rng);
+        out.wind_v_high_z = gaussian(rng);
+    }
+    if sigmas.separation_delay_sigma_s > 0.0 {
+        let z = gaussian(rng);
+        out.separation_delay_offset_s += sigmas.separation_delay_sigma_s * z;
+    }
+    if sigmas.ignition_delay_sigma_s > 0.0 {
+        let z = gaussian(rng);
+        out.ignition_delay_offset_s += sigmas.ignition_delay_sigma_s * z;
+    }
     out
+}
+
+/// Vertical correlation length scale (m) for upper-air `(u(z), v(z))` vector perturbations.
+pub const WIND_VERTICAL_CORRELATION_LENGTH_M: f64 = 2500.0;
+
+/// Apply a vertically correlated ENU `(u(z), v(z))` vector perturbation to a
+/// layered wind table `[[alt_asl_m, speed_mps, dir_from_deg], ...]`.
+///
+/// Uses an exact stationary 2-mode vertical correlation kernel:
+/// `w(z) = exp(-max(z_agl, 0) / L_z)`,
+/// `z_eff(z) = w(z) * z_low + sqrt(1 - w(z)^2) * z_high`,
+/// so every altitude has exact unit marginal variance (`w^2 + (1 - w^2) = 1`)
+/// while boundary-layer and upper-troposphere wind errors decorrelate smoothly
+/// across `L_z = 2500 m`. Per-layer spread `[alt_asl_m, u_sigma_mps, v_sigma_mps]`
+/// (from live GEFS/ECMWF-ENS members) is linearly interpolated by altitude and
+/// combined in quadrature with `wind_gust_floor_mps`.
+pub fn perturb_wind_table_uv(
+    base_layers: &[[f64; 3]],
+    pad_altitude_asl_m: f64,
+    p: &PerturbedParams,
+    base_uv_sigma_mps: f64,
+    gust_floor_mps: f64,
+    layer_spreads: Option<&[[f64; 3]]>,
+) -> Vec<[f64; 3]> {
+    let interp_spread = |alt_asl: f64| -> (f64, f64) {
+        let Some(sp) = layer_spreads.filter(|s| !s.is_empty()) else {
+            let s = base_uv_sigma_mps.hypot(gust_floor_mps);
+            return (s, s);
+        };
+        let (su_ens, sv_ens) = if sp.len() == 1 || alt_asl <= sp[0][0] {
+            (sp[0][1], sp[0][2])
+        } else if alt_asl >= sp[sp.len() - 1][0] {
+            (sp[sp.len() - 1][1], sp[sp.len() - 1][2])
+        } else {
+            let mut i = 0;
+            while i + 1 < sp.len() && sp[i + 1][0] < alt_asl {
+                i += 1;
+            }
+            let a = sp[i];
+            let b = sp[i + 1];
+            let f = if (b[0] - a[0]).abs() > 1e-9 {
+                ((alt_asl - a[0]) / (b[0] - a[0])).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            (a[1] + f * (b[1] - a[1]), a[2] + f * (b[2] - a[2]))
+        };
+        (
+            su_ens.hypot(base_uv_sigma_mps).hypot(gust_floor_mps),
+            sv_ens.hypot(base_uv_sigma_mps).hypot(gust_floor_mps),
+        )
+    };
+
+    base_layers
+        .iter()
+        .map(|&[alt_asl, spd, from_deg]| {
+            let from_rad = from_deg * (PI / 180.0);
+            let u0 = -spd * from_rad.sin();
+            let v0 = -spd * from_rad.cos();
+            let z_agl = (alt_asl - pad_altitude_asl_m).max(0.0);
+            let w = (-z_agl / WIND_VERTICAL_CORRELATION_LENGTH_M).exp();
+            let w_orth = (1.0 - w * w).max(0.0).sqrt();
+            let zu = w * p.wind_u_low_z + w_orth * p.wind_u_high_z;
+            let zv = w * p.wind_v_low_z + w_orth * p.wind_v_high_z;
+            let (su, sv) = interp_spread(alt_asl);
+            let u = u0 + su * zu;
+            let v = v0 + sv * zv;
+            let new_spd = u.hypot(v);
+            let new_from_deg = if new_spd > 1e-9 {
+                ((-u).atan2(-v).to_degrees() + 360.0) % 360.0
+            } else {
+                from_deg
+            };
+            [alt_asl, new_spd, new_from_deg]
+        })
+        .collect()
 }
 
 fn run_single_landing(
@@ -1745,6 +1868,7 @@ mod engineering_dispersion_tests {
             chute_cd_pct_sigma: 10.0,
             main_deploy_alt_sigma_m: 15.0,
             drogue_delay_sigma_s: 0.0,
+            ..Default::default()
         };
         let with_drogue = PerturbationSigmas { drogue_delay_sigma_s: 1.5, ..prev_all };
         let mut ra = Mulberry32::new(99);
@@ -1769,5 +1893,55 @@ mod engineering_dispersion_tests {
         let zeros = draws.iter().filter(|&&d| d == 0.0).count();
         let positives = draws.iter().filter(|&&d| d > 0.0).count();
         assert!(zeros > 350 && positives > 350, "half-clamped Gaussian should have both 0 and >0 draws (zeros={zeros}, pos={positives})");
+    }
+
+    #[test]
+    fn wave2_uv_wind_perturbation_preserves_legacy_stream_and_vertical_stationarity() {
+        let base = PerturbedParams::default();
+        let legacy = PerturbationSigmas {
+            wind_azimuth_deg_sigma: 10.0,
+            rail_angle_deg_sigma: 1.5,
+            impulse_pct_sigma: 2.0,
+            drogue_delay_sigma_s: 0.5,
+            ..Default::default()
+        };
+        let with_w2 = PerturbationSigmas {
+            wind_uv_sigma_mps: 2.0,
+            wind_gust_floor_mps: 1.0,
+            separation_delay_sigma_s: 0.2,
+            ignition_delay_sigma_s: 0.3,
+            ..legacy
+        };
+        let mut r1 = Mulberry32::new(77);
+        let mut r2 = Mulberry32::new(77);
+        let p1 = apply_perturbations(&base, &legacy, &mut r1);
+        let p2 = apply_perturbations(&base, &with_w2, &mut r2);
+        assert_eq!(p1.wind_azimuth_deg, p2.wind_azimuth_deg);
+        assert_eq!(p1.rail_elevation_deg, p2.rail_elevation_deg);
+        assert_eq!(p1.impulse_scale, p2.impulse_scale);
+        assert_eq!(p1.drogue_deploy_delay_s, p2.drogue_deploy_delay_s);
+        assert_ne!(p2.wind_u_low_z, 0.0);
+        assert_ne!(p2.separation_delay_offset_s, 0.0);
+        assert_ne!(p2.ignition_delay_offset_s, 0.0);
+
+        // Verify stationary variance at surface (0 m AGL) and aloft (5000 m AGL)
+        let layers = [[500.0, 5.0, 270.0], [5500.0, 15.0, 270.0]];
+        let mut rng = Mulberry32::new(12345);
+        let mut u_low = Vec::new();
+        let mut u_high = Vec::new();
+        let target_sigma = 2.0_f64.hypot(1.0); // sqrt(5) = 2.236 m/s
+        for _ in 0..2000 {
+            let p = apply_perturbations(&base, &with_w2, &mut rng);
+            let out = perturb_wind_table_uv(&layers, 500.0, &p, 2.0, 1.0, None);
+            let to_u = |row: [f64; 3]| -row[1] * row[2].to_radians().sin();
+            u_low.push(to_u(out[0]) - 5.0);
+            u_high.push(to_u(out[1]) - 15.0);
+        }
+        let std_of = |xs: &[f64]| {
+            let m = xs.iter().sum::<f64>() / xs.len() as f64;
+            (xs.iter().map(|x| (x - m).powi(2)).sum::<f64>() / (xs.len() as f64 - 1.0)).sqrt()
+        };
+        assert!((std_of(&u_low) - target_sigma).abs() < 0.15);
+        assert!((std_of(&u_high) - target_sigma).abs() < 0.15);
     }
 }

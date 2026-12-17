@@ -434,6 +434,25 @@ pub struct SigmasDto {
     pub chute_cd_pct_sigma: Option<f64>,
     pub main_deploy_alt_sigma_m: Option<f64>,
     pub drogue_delay_sigma_s: Option<f64>,
+    /// 2.2 Wave 2: Vertically correlated ENU `(u(z), v(z))` wind vector spread (m/s).
+    #[serde(default)]
+    pub wind_uv_sigma_mps: Option<f64>,
+    /// 2.2 Wave 2: Irreducible local gust floor `σ_floor` (m/s).
+    #[serde(default)]
+    pub wind_gust_floor_mps: Option<f64>,
+    /// 2.2 Wave 2: Per-layer ensemble spread `[[alt_asl_m, u_sigma_mps, v_sigma_mps], ...]`.
+    #[serde(default)]
+    pub wind_layer_spreads: Option<Vec<[f64; 3]>>,
+    /// 2.2 Wave 2: Staging separation delay jitter (1σ, s) for dual-stage ensembles.
+    #[serde(default)]
+    pub separation_delay_sigma_s: Option<f64>,
+    /// 2.2 Wave 2: Upper-stage ignition delay jitter (1σ, s) for dual-stage ensembles.
+    #[serde(default)]
+    pub ignition_delay_sigma_s: Option<f64>,
+    /// 2.2 Wave 2: Conditional off-nominal hazard branch (`"nominal"` | `"drogue-only"` | `"ballistic"` | `"stage2-no-light"`).
+    /// Always unweighted `Engineering model` conditional envelope; never assigns failure probabilities.
+    #[serde(default)]
+    pub hazard_branch: Option<String>,
 }
 
 /// One absolute run range of a `per-run-v2` ensemble (S5 background host).
@@ -547,6 +566,22 @@ pub struct ClassifiedDispersionResultDto {
     pub outcome_policy: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StagedClassifiedDispersionResultDto {
+    pub hazard_branch: String,
+    pub sustainer: ClassifiedDispersionResultDto,
+    /// Complete-cloud statistics over ALL finite endpoints (supported + unsupported nominal),
+    /// reported alongside strict `sustainer.statistics` so unsupported-Mach flights never
+    /// silently collapse footprints.
+    pub all_endpoints_statistics: Option<DispersionStatisticsDto>,
+    /// Separated booster landing points (East/North m relative to pad) from every run with a booster trajectory.
+    pub booster_landings: Vec<LandingPointDto>,
+    pub booster_statistics: Option<DispersionStatisticsDto>,
+    /// Number of staged runs where upper-stage ignition was locked out by tilt lockout or `stage2-no-light`.
+    pub locked_out_runs: i64,
+}
+
 pub const CLASSIFIED_OUTCOME_POLICY: &str = "classified-v1";
 
 pub fn to_run_outcome_dto(r: &astraea_core::monte_carlo::ClassifiedRun) -> RunOutcomeDto {
@@ -581,6 +616,27 @@ fn to_indexed_endpoint_dto(e: &astraea_core::monte_carlo::IndexedEndpoint) -> In
     IndexedLandingDto {
         run_index: e.run_index,
         point: LandingPointDto { x: e.point.x, y: e.point.y },
+    }
+}
+
+pub fn to_dispersion_statistics_dto(
+    s: &astraea_core::monte_carlo::DispersionStatistics,
+) -> DispersionStatisticsDto {
+    DispersionStatisticsDto {
+        mean: LandingPointDto { x: s.mean.x, y: s.mean.y },
+        covariance: CovarianceDto {
+            xx: s.covariance.xx,
+            xy: s.covariance.xy,
+            yy: s.covariance.yy,
+        },
+        sigma1: s.sigma1,
+        sigma2: s.sigma2,
+        theta_deg: s.theta_deg,
+        containment_radii: ContainmentDto {
+            r50: s.containment.r50,
+            r90: s.containment.r90,
+            r99: s.containment.r99,
+        },
     }
 }
 

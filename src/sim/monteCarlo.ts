@@ -71,6 +71,30 @@ export interface PerturbationSigmas {
   mainDeployAltSigmaM?: number;
   /** 1σ drogue deployment delay after physical apogee, s (clamped >= 0). */
   drogueDelaySigmaS?: number;
+  /** 2.2 Wave 2: Vertically correlated ENU `(u(z), v(z))` wind vector spread (m/s). */
+  windUvSigmaMps?: number;
+  /** 2.2 Wave 2: Irreducible local gust floor `σ_floor` (m/s). */
+  windGustFloorMps?: number;
+  /** 2.2 Wave 2: Per-layer ensemble spread `[[altAslM, uSigmaMps, vSigmaMps], ...]`. */
+  windLayerSpreads?: Array<[number, number, number]>;
+  /** 2.2 Wave 2: Staging separation delay jitter (1σ, s) for dual-stage ensembles. */
+  separationDelaySigmaS?: number;
+  /** 2.2 Wave 2: Upper-stage ignition delay jitter (1σ, s) for dual-stage ensembles. */
+  ignitionDelaySigmaS?: number;
+  /** 2.2 Wave 2: Conditional unweighted off-nominal hazard branch (Engineering model). */
+  hazardBranch?: HazardBranchKind;
+}
+
+export type HazardBranchKind = 'nominal' | 'drogue-only' | 'ballistic' | 'stage2-no-light';
+
+export interface StagedClassifiedDispersionResult {
+  hazardBranch: HazardBranchKind;
+  sustainer: ClassifiedDispersionResult;
+  /** Statistics over all finite endpoints (supported + unsupported nominal). */
+  allEndpointsStatistics: DispersionStatistics | null;
+  boosterLandings: LandingPoint[];
+  boosterStatistics: DispersionStatistics | null;
+  lockedOutRuns: number;
 }
 
 /** Symmetric 2x2 covariance matrix of the landing cloud (East, North). */

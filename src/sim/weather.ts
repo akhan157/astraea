@@ -333,3 +333,429 @@ export function windToENU(
     north: speedMs * Math.cos(toward),
   };
 }
+
+// ---------------------------------------------------------------------------
+// Astraea 2.2 Wave 2: Pluggable Forecast-Led Upper-Air, Live Ensemble Spread,
+// Pad Anemometer Blend, Stale-Forecast Guards & NOAA HRRR Archive Descriptor
+// ---------------------------------------------------------------------------
+
+export type WeatherProviderId =
+  | 'open-meteo-noncommercial'
+  | 'open-meteo-commercial-byo'
+  | 'noaa-hrrr-s3-archive';
+
+export type ForecastModelId =
+  | 'ncep_hrrr_conus'
+  | 'icon_d2'
+  | 'ecmwf_ifs025'
+  | 'gfs_seamless';
+
+export type EnsembleModelId = 'gfs_ensemble' | 'ecmwf_ifs025_ensemble';
+
+export interface WeatherProviderConfig {
+  provider: WeatherProviderId;
+  /** Optional customer commercial API key (only for `open-meteo-commercial-byo`). */
+  apiKey?: string;
+  /** Explicit user location-sharing consent required before issuing remote HTTP requests. */
+  locationSharingConsent: boolean;
+}
+
+export interface WindEnsembleLayer extends WindLayer {
+  /** Mean horizontal air velocity components (TOWARD East +x, North +y), m/s. */
+  uMeanMps: number;
+  vMeanMps: number;
+  /** 1-sigma ensemble spread in ENU components (m/s), including irreducible gust floor. */
+  uSigmaMps: number;
+  vSigmaMps: number;
+  /** Number of ensemble members contributing to this layer's spread (0 if floor-only). */
+  memberCount: number;
+}
+
+export interface PadAnemometerReading {
+  /** Measured pad surface wind speed (m/s). */
+  speedMs: number;
+  /** Meteorological direction wind is coming FROM (deg clockwise from North). */
+  directionFromDeg: number;
+  /** Launch pad elevation ASL (m). */
+  padAltitudeAslM: number;
+  /** Optional measurement height AGL (m, default 2.0 m). */
+  sensorHeightAglM?: number;
+}
+
+export interface ForecastStalenessStatus {
+  stale: boolean;
+  leadHours: number;
+  forecastAgeHours: number;
+  warning: string | null;
+}
+
+export interface ForecastEnsembleProfile {
+  provider: WeatherProviderId;
+  deterministicModel: ForecastModelId;
+  ensembleModel: EnsembleModelId;
+  launchTimeUTC: string;
+  issuedAtUTC: string;
+  staleness: ForecastStalenessStatus;
+  layers: WindEnsembleLayer[];
+}
+
+const OPEN_METEO_ENSEMBLE_ENDPOINT = 'https://ensemble-api.open-meteo.com/v1/ensemble';
+const OPEN_METEO_CUSTOMER_FORECAST_ENDPOINT = 'https://customer-api.open-meteo.com/v1/forecast';
+const OPEN_METEO_CUSTOMER_ENSEMBLE_ENDPOINT = 'https://customer-ensemble-api.open-meteo.com/v1/ensemble';
+
+/** Select the highest-resolution supported open NWP model for `(lat, lon)`. */
+export function selectRegionalForecastModel(lat: number, lon: number): {
+  deterministic: ForecastModelId;
+  ensemble: EnsembleModelId;
+  surfaceHeightsM: readonly number[];
+} {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+    throw new RangeError(`selectRegionalForecastModel: invalid coordinates (${lat}, ${lon})`);
+  }
+  // CONUS HRRR 3 km domain
+  if (lat >= 21 && lat <= 53 && lon >= -134 && lon <= -60) {
+    return {
+      deterministic: 'ncep_hrrr_conus',
+      ensemble: 'gfs_ensemble',
+      surfaceHeightsM: [10, 80],
+    };
+  }
+  // Central Europe ICON-D2 2.2 km domain
+  if (lat >= 43 && lat <= 58 && lon >= -4 && lon <= 20) {
+    return {
+      deterministic: 'icon_d2',
+      ensemble: 'ecmwf_ifs025_ensemble',
+      surfaceHeightsM: [10, 80, 120],
+    };
+  }
+  return {
+    deterministic: 'ecmwf_ifs025',
+    ensemble: 'ecmwf_ifs025_ensemble',
+    surfaceHeightsM: [10, 80, 120],
+  };
+}
+
+/** Fail-closed consent guard before transmitting launch coordinates to an external weather host. */
+export function assertLocationConsent(config: WeatherProviderConfig): void {
+  if (!config.locationSharingConsent) {
+    throw new Error(
+      'Weather fetch blocked: explicit location-sharing consent is required before sending pad coordinates to an external weather API.',
+    );
+  }
+  if (config.provider === 'open-meteo-commercial-byo' && (!config.apiKey || config.apiKey.trim().length === 0)) {
+    throw new Error('Weather fetch blocked: open-meteo-commercial-byo requires a non-empty apiKey');
+  }
+}
+
+/**
+ * Evaluate forecast staleness and lead time. Flags forecasts older than 6 hours
+ * or launch times > 6 hours out so field crews re-fetch on launch morning.
+ */
+export function evaluateForecastStaleness(
+  issuedAtISO: string,
+  launchTimeISO: string,
+  nowISO: string = new Date().toISOString(),
+  maxAgeHours = 6.0,
+): ForecastStalenessStatus {
+  const issuedMs = Date.parse(issuedAtISO);
+  const launchMs = Date.parse(launchTimeISO);
+  const nowMs = Date.parse(nowISO);
+  if (!Number.isFinite(issuedMs) || !Number.isFinite(launchMs) || !Number.isFinite(nowMs)) {
+    throw new TypeError('evaluateForecastStaleness: timestamps must be valid ISO-8601 strings');
+  }
+  const forecastAgeHours = (nowMs - issuedMs) / HOUR_MS;
+  const leadHours = (launchMs - issuedMs) / HOUR_MS;
+  if (forecastAgeHours > maxAgeHours) {
+    return {
+      stale: true,
+      leadHours,
+      forecastAgeHours,
+      warning: `Forecast is ${forecastAgeHours.toFixed(1)} h old (> ${maxAgeHours} h); refresh weather before launch.`,
+    };
+  }
+  if (leadHours > 24) {
+    return {
+      stale: true,
+      leadHours,
+      forecastAgeHours,
+      warning: `Launch is ${leadHours.toFixed(1)} h after forecast issuance; re-fetch within T-3 h of launch.`,
+    };
+  }
+  return { stale: false, leadHours, forecastAgeHours, warning: null };
+}
+
+/** Convert ENU air-velocity vector `(u East, v North)` back to meteorological `(speedMs, directionFromDeg)`. */
+export function enuToWind(east: number, north: number): { speedMs: number; directionFromDeg: number } {
+  const speedMs = Math.hypot(east, north);
+  if (!(speedMs > 1e-9)) return { speedMs: 0, directionFromDeg: 0 };
+  const directionFromDeg = (((Math.atan2(-east, -north) * 180) / Math.PI) + 360) % 360;
+  return { speedMs, directionFromDeg };
+}
+
+/**
+ * Parse Open-Meteo ensemble member wind speed & direction arrays (`wind_speed_<p>hPa_member01`, ...)
+ * into per-pressure-level `(uSigmaMps, vSigmaMps)` 1-sigma ENU vector spreads.
+ */
+export function parseOpenMeteoEnsembleSpread(
+  json: unknown,
+  launchTimeISO: string,
+): Map<number, { uMeanMps: number; vMeanMps: number; uSigmaMps: number; vSigmaMps: number; memberCount: number }> {
+  if (typeof json !== 'object' || json === null || Array.isArray(json)) {
+    throw new TypeError('parseOpenMeteoEnsembleSpread: response must be a JSON object');
+  }
+  const root = json as Record<string, unknown>;
+  const hourly = root.hourly;
+  if (typeof hourly !== 'object' || hourly === null || Array.isArray(hourly)) {
+    throw new TypeError('parseOpenMeteoEnsembleSpread: response.hourly must be an object');
+  }
+  const times = (hourly as Record<string, unknown>).time;
+  if (!Array.isArray(times) || times.length === 0 || !times.every((t) => typeof t === 'string')) {
+    throw new TypeError('parseOpenMeteoEnsembleSpread: hourly.time must be a non-empty string array');
+  }
+  const hour = forecastHourUTC(launchTimeISO).slice(0, 16);
+  const index = (times as string[]).indexOf(hour);
+  if (index < 0) {
+    throw new TypeError(`parseOpenMeteoEnsembleSpread: forecast hour ${hour} UTC not found`);
+  }
+
+  const memberRe = /^(wind_speed|wind_direction)_(\d{3,4})hPa_member(\d+)$/;
+  const byLevel = new Map<number, Map<string, { speed?: number; dir?: number }>>();
+  for (const [key, val] of Object.entries(hourly)) {
+    const m = memberRe.exec(key);
+    if (!m || !Array.isArray(val)) continue;
+    const family = m[1];
+    const level = Number(m[2]);
+    const member = m[3];
+    const v = val[index];
+    if (!isFiniteNumber(v)) continue;
+    if (!byLevel.has(level)) byLevel.set(level, new Map());
+    const members = byLevel.get(level)!;
+    const rec = members.get(member) ?? {};
+    if (family === 'wind_speed') rec.speed = v;
+    else rec.dir = v;
+    members.set(member, rec);
+  }
+
+  const out = new Map<number, { uMeanMps: number; vMeanMps: number; uSigmaMps: number; vSigmaMps: number; memberCount: number }>();
+  for (const [level, members] of byLevel) {
+    const us: number[] = [];
+    const vs: number[] = [];
+    for (const rec of members.values()) {
+      if (rec.speed !== undefined && rec.dir !== undefined) {
+        const enu = windToENU(rec.speed, rec.dir);
+        us.push(enu.east);
+        vs.push(enu.north);
+      }
+    }
+    if (us.length < 2) continue;
+    const n = us.length;
+    const uMean = us.reduce((a, b) => a + b, 0) / n;
+    const vMean = vs.reduce((a, b) => a + b, 0) / n;
+    const uVar = us.reduce((a, b) => a + (b - uMean) ** 2, 0) / (n - 1);
+    const vVar = vs.reduce((a, b) => a + (b - vMean) ** 2, 0) / (n - 1);
+    out.set(level, {
+      uMeanMps: uMean,
+      vMeanMps: vMean,
+      uSigmaMps: Math.sqrt(uVar),
+      vSigmaMps: Math.sqrt(vVar),
+      memberCount: n,
+    });
+  }
+  return out;
+}
+
+/**
+ * Blend a pad handheld anemometer reading into an upper-air wind profile across
+ * `[padAltitudeAslM, padAltitudeAslM + blendTopAglM]` (default `400 m` AGL)
+ * using a C¹ smoothstep weight in ENU vector space so boundary-layer shear
+ * transitions smoothly into the upper-air forecast.
+ */
+export function blendPadAnemometer<T extends WindLayer>(
+  layers: readonly T[],
+  padReading: PadAnemometerReading,
+  blendTopAglM = 400,
+): T[] {
+  if (layers.length === 0) {
+    throw new RangeError('blendPadAnemometer: layers must be non-empty');
+  }
+  if (!Number.isFinite(blendTopAglM) || blendTopAglM <= 0) {
+    throw new RangeError(`blendPadAnemometer: blendTopAglM must be positive finite (got ${blendTopAglM})`);
+  }
+  const padVec = windToENU(padReading.speedMs, padReading.directionFromDeg);
+  const padAlt = padReading.padAltitudeAslM;
+  if (!Number.isFinite(padAlt)) {
+    throw new RangeError(`blendPadAnemometer: padAltitudeAslM must be finite (got ${padAlt})`);
+  }
+  const sorted = [...layers].sort((a, b) => a.altitudeM - b.altitudeM);
+
+  const blended: T[] = sorted.map((layer) => {
+    const agl = layer.altitudeM - padAlt;
+    if (agl >= blendTopAglM) return { ...layer };
+    const t = Math.max(0, Math.min(1, agl / blendTopAglM));
+    // Smoothstep: wPad = 1 at pad (agl <= 0), 0 at agl >= blendTopAglM
+    const wForecast = t * t * (3 - 2 * t);
+    const wPad = 1 - wForecast;
+    const fcVec = windToENU(layer.speedMs, layer.directionFromDeg);
+    const u = wPad * padVec.east + wForecast * fcVec.east;
+    const v = wPad * padVec.north + wForecast * fcVec.north;
+    const { speedMs, directionFromDeg } = enuToWind(u, v);
+    const out: T = { ...layer, speedMs, directionFromDeg };
+    if ('uMeanMps' in out && 'vMeanMps' in out) {
+      (out as unknown as WindEnsembleLayer).uMeanMps = u;
+      (out as unknown as WindEnsembleLayer).vMeanMps = v;
+    }
+    return out;
+  });
+
+  // Ensure a ground-level knot exists right at padAltitudeAslM if lowest layer was above pad
+  if (blended[0].altitudeM > padAlt + 1) {
+    const base = blended[0];
+    const padKnot: T = {
+      ...base,
+      altitudeM: padAlt,
+      speedMs: padReading.speedMs,
+      directionFromDeg: padReading.directionFromDeg,
+    };
+    if ('uMeanMps' in padKnot && 'vMeanMps' in padKnot) {
+      (padKnot as unknown as WindEnsembleLayer).uMeanMps = padVec.east;
+      (padKnot as unknown as WindEnsembleLayer).vMeanMps = padVec.north;
+    }
+    blended.unshift(padKnot);
+  }
+  return blended;
+}
+
+/**
+ * Build a NOAA AWS Open Data HRRR S3 archive descriptor for a forecast-lead
+ * run issued `leadHours` (typically 3 or 6 h) before launch — guaranteeing zero
+ * hindsight analysis leakage for prospective Gate 0 validation.
+ */
+export function buildNoaaHrrrArchiveDescriptor(
+  launchTimeISO: string,
+  leadHours: 3 | 6 = 3,
+): {
+  cycleDateYmd: string;
+  cycleHourUtc: number;
+  forecastHour: number;
+  s3BucketUrl: string;
+  gribKey: string;
+  issuedAtUTC: string;
+} {
+  const launchMs = Date.parse(forecastHourUTC(launchTimeISO));
+  const issuedMs = launchMs - leadHours * HOUR_MS;
+  const d = new Date(issuedMs);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  const cycleHourUtc = d.getUTCHours();
+  const hh = String(cycleHourUtc).padStart(2, '0');
+  const ff = String(leadHours).padStart(2, '0');
+  const cycleDateYmd = `${y}${m}${day}`;
+  const gribKey = `hrrr.${cycleDateYmd}/conus/hrrr.t${hh}z.wrfprsf${ff}.grib2`;
+  return {
+    cycleDateYmd,
+    cycleHourUtc,
+    forecastHour: leadHours,
+    s3BucketUrl: `https://noaa-hrrr-bdp-pds.s3.amazonaws.com/${gribKey}`,
+    gribKey,
+    issuedAtUTC: d.toISOString(),
+  };
+}
+
+/**
+ * Fetch a deterministic upper-air profile + live ensemble spread from the
+ * configured weather provider, enforcing location-sharing consent and applying
+ * an irreducible local gust floor (`gustFloorMps`, default `1.2 m/s`).
+ */
+export async function fetchForecastEnsembleProfile(
+  lat: number,
+  lon: number,
+  launchTimeISO: string,
+  config: WeatherProviderConfig,
+  gustFloorMps = 1.2,
+  fetchImpl: FetchLike = fetch,
+): Promise<ForecastEnsembleProfile> {
+  assertLocationConsent(config);
+  if (!Number.isFinite(gustFloorMps) || gustFloorMps < 0) {
+    throw new RangeError(`fetchForecastEnsembleProfile: gustFloorMps must be finite nonnegative (got ${gustFloorMps})`);
+  }
+  const region = selectRegionalForecastModel(lat, lon);
+  const hourUTC = forecastHourUTC(launchTimeISO);
+  const hourParam = hourUTC.slice(0, 16);
+
+  const detEndpoint =
+    config.provider === 'open-meteo-commercial-byo'
+      ? OPEN_METEO_CUSTOMER_FORECAST_ENDPOINT
+      : OPEN_METEO_ENDPOINT;
+  const ensEndpoint =
+    config.provider === 'open-meteo-commercial-byo'
+      ? OPEN_METEO_CUSTOMER_ENSEMBLE_ENDPOINT
+      : OPEN_METEO_ENSEMBLE_ENDPOINT;
+
+  const detUrl = new URL(detEndpoint);
+  detUrl.searchParams.set('latitude', String(lat));
+  detUrl.searchParams.set('longitude', String(lon));
+  detUrl.searchParams.set('wind_speed_unit', 'ms');
+  detUrl.searchParams.set('timezone', 'UTC');
+  detUrl.searchParams.set('start_hour', hourParam);
+  detUrl.searchParams.set('end_hour', hourParam);
+  detUrl.searchParams.set('models', region.deterministic);
+  detUrl.searchParams.set(
+    'hourly',
+    PRESSURE_LEVELS_HPA.flatMap((p) => [`temperature_${p}hPa`, `wind_speed_${p}hPa`, `wind_direction_${p}hPa`]).join(','),
+  );
+  if (config.apiKey) detUrl.searchParams.set('apikey', config.apiKey);
+
+  const ensUrl = new URL(ensEndpoint);
+  ensUrl.searchParams.set('latitude', String(lat));
+  ensUrl.searchParams.set('longitude', String(lon));
+  ensUrl.searchParams.set('wind_speed_unit', 'ms');
+  ensUrl.searchParams.set('timezone', 'UTC');
+  ensUrl.searchParams.set('start_hour', hourParam);
+  ensUrl.searchParams.set('end_hour', hourParam);
+  ensUrl.searchParams.set('models', region.ensemble);
+  const ensLevels = [1000, 925, 850, 700, 500, 300, 200] as const;
+  ensUrl.searchParams.set(
+    'hourly',
+    ensLevels.flatMap((p) => [`wind_speed_${p}hPa`, `wind_direction_${p}hPa`]).join(','),
+  );
+  if (config.apiKey) ensUrl.searchParams.set('apikey', config.apiKey);
+
+  const [detRes, ensRes] = await Promise.all([
+    fetchImpl(detUrl.toString(), { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }),
+    fetchImpl(ensUrl.toString(), { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }),
+  ]);
+  if (!detRes.ok) {
+    throw new Error(`fetchForecastEnsembleProfile: deterministic forecast HTTP ${detRes.status}`);
+  }
+  const detLayers = parseOpenMeteoSounding(await detRes.json(), launchTimeISO);
+  const spreadMap = ensRes.ok
+    ? parseOpenMeteoEnsembleSpread(await ensRes.json(), launchTimeISO)
+    : new Map<number, { uMeanMps: number; vMeanMps: number; uSigmaMps: number; vSigmaMps: number; memberCount: number }>();
+
+  const layers: WindEnsembleLayer[] = detLayers.map((layer) => {
+    const enu = windToENU(layer.speedMs, layer.directionFromDeg);
+    const sp = spreadMap.get(layer.pressureHpa);
+    const uSigmaMps = Math.hypot(sp?.uSigmaMps ?? 0, gustFloorMps);
+    const vSigmaMps = Math.hypot(sp?.vSigmaMps ?? 0, gustFloorMps);
+    return {
+      ...layer,
+      uMeanMps: enu.east,
+      vMeanMps: enu.north,
+      uSigmaMps,
+      vSigmaMps,
+      memberCount: sp?.memberCount ?? 0,
+    };
+  });
+
+  const issuedAtUTC = new Date().toISOString();
+  return {
+    provider: config.provider,
+    deterministicModel: region.deterministic,
+    ensembleModel: region.ensemble,
+    launchTimeUTC: hourUTC,
+    issuedAtUTC,
+    staleness: evaluateForecastStaleness(issuedAtUTC, hourUTC, issuedAtUTC),
+    layers,
+  };
+}
