@@ -16,7 +16,7 @@ import React, { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { Variable } from 'lucide-react';
 import { calibrateCd, MIN_VELOCITY_MS, type CalibrationResult, type CoastPoint } from '../../evidence/calibration';
 import { WINDOW_HALF_WIDTH_ALTITUDE_S, WINDOW_HALF_WIDTH_VELOCITY_S } from '../../evidence/coastWindow';
-import { fitDragScale, refitDragScaleWithinEvents, DRAG_SCALE_MAX, DRAG_SCALE_MIN, type DragFit } from '../../evidence/dragFit';
+import { fitDragScale, refitDragScaleWithinEvents, screenCalibrationAbstention, DRAG_SCALE_MAX, DRAG_SCALE_MIN, type CalibrationAbstentionResult, type DragFit } from '../../evidence/dragFit';
 import { type LogProvenance, UNAVAILABLE_HASH } from '../../evidence/logProvenance';
 import { buildDragCalibration, describeDragCalibration } from '../../application/dragCalibration';
 import { calibrationEngineStatus } from '../../application/calibrationApplicability';
@@ -60,6 +60,7 @@ interface FitState {
   modelKey: string;
   modelEvents: CalibrationSideEvidence;
   normalizedLogKey: string;
+  abstention: CalibrationAbstentionResult;
 }
 
 const gramsOf = (kg: number): string => `${(kg * 1000).toFixed(1)} g`;
@@ -299,6 +300,7 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
         launchElevationM: design.options.launchAltitudeASL,
         modelTelemetry: flight.telemetry,
       });
+      const abstention = screenCalibrationAbstention(fit, flight.telemetry, log.samples);
       let logApogeeM = -Infinity;
       for (const sample of log.samples) logApogeeM = Math.max(logApogeeM, sample.altitudeM);
       if (seq.current === mine) {
@@ -318,6 +320,7 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
           modelKey,
           modelEvents: modelCalibrationEventEvidence(flight.events),
           normalizedLogKey: `fnv1a32:${hashHex(contentKeyOf(log.samples))}`,
+          abstention,
         });
       }
     } catch (err) {
@@ -449,6 +452,14 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
             </Well>
           </div>
           {shown.fit.warning !== null && <Notice tone="warn" role="status">{shown.fit.warning}</Notice>}
+          {!shown.abstention.eligible && (
+            <div data-calibration-abstention="true">
+              <Notice tone="warn" role="status">
+                Wave 4 regime/sensor abstention advisory (peak coast M {shown.abstention.peakCoastMach.toFixed(2)}, {shown.abstention.baroSpikeCount} spikes):{' '}
+                {shown.abstention.reasons.map((r) => r.detail).join(' ')}
+              </Notice>
+            </div>
+          )}
           <Note>
             Applies to powered and coast airframe drag (a lower fitted Cd raises apogee). Does not verify whole-flight accuracy.
           </Note>

@@ -129,6 +129,7 @@ try {
         continue;
       }
 
+      const abstention = dragFit.screenCalibrationAbstention(fit, base1.raw.telemetry, log1.samples);
       const cal1 = await simOne(vehicle1, motor1, f1, elev1, dragSource, fit.scale);
       const heldOut = [];
       for (const f of flights.slice(1)) {
@@ -151,38 +152,83 @@ try {
           calErrPct,
         });
       }
+      const rawMaePct = mean(heldOut.map((h) => Math.abs(h.rawErrPct)));
+      const calMaePct = mean(heldOut.map((h) => Math.abs(h.calErrPct)));
       airframes.push({
         airframe: afId,
         fitFlight: f1.id,
         fitMotor: f1.motor,
         scale: fit.scale,
         warning: fit.warning,
+        abstention,
+        abstained: !abstention.eligible,
         fittedCd: fit.fittedCd,
         modelCd: fit.modelCd,
         fitPoints: fit.logWindow.used,
         fitRawErrPct: 100 * (base1.indicatedM / m1.apogeeM - 1),
         fitCalErrPct: 100 * (cal1.indicatedM / m1.apogeeM - 1),
         heldOutCount: heldOut.length,
-        rawMaePct: mean(heldOut.map((h) => Math.abs(h.rawErrPct))),
-        calMaePct: mean(heldOut.map((h) => Math.abs(h.calErrPct))),
+        rawMaePct,
+        calMaePct,
+        maeDeltaPp: calMaePct - rawMaePct,
         rawRmsePct: rmse(heldOut.map((h) => h.rawErrPct)),
         calRmsePct: rmse(heldOut.map((h) => h.calErrPct)),
         heldOut,
       });
     }
+    const totalAirframes = airframes.length;
     const valid = airframes.filter((a) => !a.error);
+    const eligible = valid.filter((a) => !a.abstained);
+    const totalRefusedOrAbstained = totalAirframes - eligible.length;
+    const abstentionRate = totalAirframes > 0 ? totalRefusedOrAbstained / totalAirframes : 1;
     const allHeld = valid.flatMap((a) => a.heldOut);
+    const eligibleHeld = eligible.flatMap((a) => a.heldOut);
+    const airframeWeightedRawMaePct = valid.length > 0 ? mean(valid.map((a) => a.rawMaePct)) : 0;
+    const airframeWeightedCalMaePct = valid.length > 0 ? mean(valid.map((a) => a.calMaePct)) : 0;
+    const eligibleAirframeRawMaePct = eligible.length > 0 ? mean(eligible.map((a) => a.rawMaePct)) : 0;
+    const eligibleAirframeCalMaePct = eligible.length > 0 ? mean(eligible.map((a) => a.calMaePct)) : 0;
+    const eligibleImprovementPp = eligibleAirframeRawMaePct - eligibleAirframeCalMaePct;
+    const worstEligibleWorseningPp =
+      eligible.length > 0 ? Math.max(...eligible.map((a) => a.maeDeltaPp)) : null;
+
+    // Pre-registered Wave 4 binary exit gate (docs/internal/2.2-frontier-plan.md:142)
+    const wave4Gate = {
+      totalAttemptedAirframes: totalAirframes,
+      eligibleAirframes: eligible.length,
+      minAirframesMet: eligible.length >= 6,
+      maeImprovementPp: eligibleImprovementPp,
+      maeImprovementMet: eligibleImprovementPp >= 2.0,
+      abstentionRate,
+      abstentionRateMet: abstentionRate <= 0.25,
+      worstAirframeWorseningPp: worstEligibleWorseningPp,
+      noAirframeRegressionMet: worstEligibleWorseningPp !== null && worstEligibleWorseningPp <= 2.0,
+      passed:
+        eligible.length >= 6 &&
+        eligibleImprovementPp >= 2.0 &&
+        abstentionRate <= 0.25 &&
+        worstEligibleWorseningPp !== null &&
+        worstEligibleWorseningPp <= 2.0,
+    };
+
     results[dragSource] = {
+      totalAttemptedAirframes: totalAirframes,
       airframes: valid.length,
+      eligibleAirframes: eligible.length,
+      abstainedOrRefusedAirframes: totalRefusedOrAbstained,
+      abstentionRate,
       heldOutFlights: allHeld.length,
+      eligibleHeldOutFlights: eligibleHeld.length,
       flightWeightedRawMaePct: mean(allHeld.map((h) => Math.abs(h.rawErrPct))),
       flightWeightedCalMaePct: mean(allHeld.map((h) => Math.abs(h.calErrPct))),
       flightWeightedRawRmsePct: rmse(allHeld.map((h) => h.rawErrPct)),
       flightWeightedCalRmsePct: rmse(allHeld.map((h) => h.calErrPct)),
-      airframeWeightedRawMaePct: mean(valid.map((a) => a.rawMaePct)),
-      airframeWeightedCalMaePct: mean(valid.map((a) => a.calMaePct)),
-      airframeWeightedRawRmsePct: mean(valid.map((a) => a.rawRmsePct)),
-      airframeWeightedCalRmsePct: mean(valid.map((a) => a.calRmsePct)),
+      airframeWeightedRawMaePct,
+      airframeWeightedCalMaePct,
+      eligibleAirframeRawMaePct,
+      eligibleAirframeCalMaePct,
+      airframeWeightedRawRmsePct: rmse(valid.map((a) => a.rawRmsePct)),
+      airframeWeightedCalRmsePct: rmse(valid.map((a) => a.calRmsePct)),
+      wave4Gate,
       perAirframe: airframes,
     };
   }

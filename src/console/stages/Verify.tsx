@@ -18,6 +18,13 @@ import { expectedErrorLine } from '../data/expectedError';
 import { useProjectStore } from '../../state/project';
 import { flightWindSource, flightWindTable } from '../../application/flightWind';
 import { weatherSnapshot } from '../../application/weatherSnapshots';
+import {
+  buildAnalyticalMarginEvaluator,
+  computeMarginSensitivityTornado,
+  MARGIN_SENSITIVITY_DISCLAIMER,
+  type SensitivityMetricId,
+} from '../../sim/marginSensitivity';
+import { Disclosure } from '../kit/Disclosure';
 import { downloadText, projectFileName } from '../../io/files';
 import { CopilotAdvisories } from './CopilotAdvisories';
 import { GateStatusText } from '../kit/Status';
@@ -492,7 +499,27 @@ export function VerifyStage() {
                   </Card>
                 )}
               </div>
-              <div className="min-w-0"><CopilotAdvisories /></div>
+              <div className="min-w-0 space-y-3">
+                <CopilotAdvisories />
+                {activeRun && (
+                  <MarginSensitivityDisclosure
+                    apogeeM={typeof activeRun.summary.apogee.value === 'number' ? activeRun.summary.apogee.value : null}
+                    railExitSpeedMps={typeof activeRun.summary.railExitSpeed.value === 'number' ? activeRun.summary.railExitSpeed.value : null}
+                    staticMarginCal={typeof verification.liftoff?.margin.value === 'number' ? verification.liftoff.margin.value : null}
+                    maxQPa={typeof activeRun.summary.maxQ?.value === 'number' ? activeRun.summary.maxQ.value : null}
+                    landingEnergyJ={(() => {
+                      const energies = verification.sections
+                        .map((sec) => sec.energyJ)
+                        .filter((v): v is number => v !== null && Number.isFinite(v));
+                      return energies.length > 0 ? Math.max(...energies) : null;
+                    })()}
+                    driftM={typeof activeRun.summary.drift.value === 'number' ? activeRun.summary.drift.value : null}
+                    surfaceWindMps={s.design.options.windSpeedSurface}
+                    sectionLimitJ={ruleset.thresholds.sectionEnergyMaxJ}
+                    railExitMinMps={ruleset.thresholds.railExitMinMps}
+                  />
+                )}
+              </div>
             </div>
             </div>
           )}
@@ -510,6 +537,104 @@ export function VerifyStage() {
           </section>
         </div>
       </div>
+    </div>
+  );
+}
+
+function MarginSensitivityDisclosure(props: {
+  apogeeM: number | null;
+  railExitSpeedMps: number | null;
+  staticMarginCal: number | null;
+  maxQPa: number | null;
+  landingEnergyJ: number | null;
+  driftM: number | null;
+  surfaceWindMps: number;
+  sectionLimitJ?: number;
+  railExitMinMps?: number;
+}) {
+  const [metric, setMetric] = useState<SensitivityMetricId>('apogeeM');
+  if (props.apogeeM === null || props.railExitSpeedMps === null) return null;
+  const evaluator = buildAnalyticalMarginEvaluator({
+    apogeeM: props.apogeeM,
+    railExitSpeedMps: props.railExitSpeedMps,
+    staticMarginCal: props.staticMarginCal ?? 1.5,
+    maxQPa: props.maxQPa ?? 10000,
+    landingEnergyJ: props.landingEnergyJ ?? 50,
+    driftM: props.driftM ?? 200,
+    surfaceWindMps: props.surfaceWindMps,
+  });
+  const meta: Record<SensitivityMetricId, { label: string; unit: string; base: number; limit?: { min?: number; max?: number; label: string } }> = {
+    apogeeM: { label: 'Apogee AGL', unit: 'm', base: props.apogeeM },
+    railExitSpeedMps: {
+      label: 'Rail-exit speed',
+      unit: 'm/s',
+      base: props.railExitSpeedMps,
+      ...(props.railExitMinMps !== undefined ? { limit: { min: props.railExitMinMps, label: 'Min rail-exit speed' } } : {}),
+    },
+    staticMarginCal: { label: 'Liftoff static margin', unit: 'cal', base: props.staticMarginCal ?? 1.5, limit: { min: 1.0, label: 'Min stability' } },
+    maxQPa: { label: 'Sampled Max-Q', unit: 'Pa', base: props.maxQPa ?? 10000 },
+    landingEnergyJ: {
+      label: 'Largest section landing KE',
+      unit: 'J',
+      base: props.landingEnergyJ ?? 50,
+      ...(props.sectionLimitJ !== undefined ? { limit: { max: props.sectionLimitJ, label: 'Max section KE' } } : {}),
+    },
+    driftM: { label: 'Modeled drift', unit: 'm', base: props.driftM ?? 200 },
+  };
+  const active = meta[metric];
+  const tornado = computeMarginSensitivityTornado({
+    metricId: metric,
+    metricLabel: active.label,
+    unit: active.unit,
+    baselineValue: active.base,
+    limit: active.limit,
+    evaluate: (paramId, delta) => evaluator(metric, paramId, delta),
+  });
+  const maxSpan = Math.max(1e-9, ...tornado.bars.map((b) => b.swingSpan));
+  return (
+    <div className="ws-card px-3.5 py-2.5 text-[11.5px]" data-margin-sensitivity="true">
+      <Disclosure summary="Decision-margin sensitivity tornado (Engineering model)" summaryClassName="font-medium text-[12px]">
+        <div className="mt-2 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span style={{ color: C.dim }}>Ranked one-at-a-time margin swing</span>
+            <select
+              aria-label="Sensitivity target metric"
+              value={metric}
+              onChange={(e) => setMetric(e.target.value as SensitivityMetricId)}
+              className="rounded px-2 py-0.5 text-[11px]"
+              style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.fg }}
+            >
+              {(Object.keys(meta) as SensitivityMetricId[]).map((k) => (
+                <option key={k} value={k}>{meta[k].label}</option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            {tornado.bars.filter((b) => b.swingSpan > 0).map((bar) => (
+              <div key={bar.parameterId} className="space-y-0.5">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span style={{ color: bar.crossesLimit ? C.warn : C.fg }}>
+                    {bar.parameterLabel} ({bar.perturbationLabel}){bar.crossesLimit ? ' · crosses limit' : ''}
+                  </span>
+                  <span className="font-geist-mono" style={{ color: C.muted }}>
+                    ±{(bar.swingSpan / 2).toFixed(1)} {tornado.unit}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded" style={{ background: C.sunken }}>
+                  <div
+                    className="h-full rounded"
+                    style={{
+                      width: `${Math.max(4, (bar.swingSpan / maxSpan) * 100).toFixed(1)}%`,
+                      background: bar.crossesLimit ? C.warn : C.accent,
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="text-[10.5px]" style={{ color: C.dim }}>{MARGIN_SENSITIVITY_DISCLAIMER}</p>
+        </div>
+      </Disclosure>
     </div>
   );
 }
