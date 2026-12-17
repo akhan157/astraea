@@ -65,9 +65,9 @@
     <rect width="466" height="226" rx="12" fill="#111317" stroke="#30343a"/>
     <text x="22" y="38" class="heading">Accuracy &amp; validation</text>
     <path d="M22 55H444" stroke="#30343a"/>
-    <text x="22" y="85" class="label blue">NEXT</text><text x="119" y="85" class="item">Formula hygiene and safety bounds</text>
-    <text x="22" y="115" class="label blue">NEXT</text><text x="119" y="115" class="item">Release-binary flight benchmarks</text>
-    <text x="22" y="145" class="label blue">NEXT</text><text x="119" y="145" class="item">Time to apogee and descent rates</text>
+    <text x="22" y="85" class="label green">MERGED</text><text x="119" y="85" class="item">Formula hygiene and safety bounds</text>
+    <text x="22" y="115" class="label green">MERGED</text><text x="119" y="115" class="item">Release-binary flight benchmarks</text>
+    <text x="22" y="145" class="label green">MERGED</text><text x="119" y="145" class="item">Time to apogee and descent rates</text>
     <text x="22" y="175" class="label gold">PLANNED</text><text x="119" y="175" class="item">Low-power and steep-boattail tests</text>
     <text x="22" y="205" class="label gold">PLANNED</text><text x="119" y="205" class="item">GPS drift and independent checks</text>
   </g>

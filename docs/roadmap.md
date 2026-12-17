@@ -2,7 +2,7 @@
 
 [README](../README.md) · [Release history](../CHANGELOG.md) · [Flight evidence](accuracy.md)
 
-**Stable release · 1.0.0.** The [development milestones](#priorities-after-10) through 1.5 are on `main`. The [product QA campaign](reviews/v1.5/product-qa-campaign.md) is still open. The [2.0+ staged roadmap](#20-and-staged-envelope-expansion) sequences formula hygiene and baseline parity ahead of compute and flight-data validation expansion.
+**Stable release · 2.0.0** (matching [README](../README.md)). The [development milestones](#priorities-after-10) through 1.5 and the 2.0 validation realignment are on `main`; 2.1 frontier physics and Waves 1–5 validation are tracked below and in [accuracy.md](accuracy.md). The [product QA campaign](reviews/v1.5/product-qa-campaign.md) is still open. The [2.0+ staged roadmap](#20-and-staged-envelope-expansion) sequences formula hygiene and baseline parity ahead of compute and flight-data validation expansion.
 
 ![Astraea roadmap through stable 1.0, with 1.5 in product QA, followed by design iteration, accuracy and validation, advanced flight simulation, and calibration and intelligence.](roadmap.svg)
 
@@ -18,6 +18,7 @@
 | **0.15 · Transonic drag rework** | RANS-calibrated transonic and supersonic boattail drag became the default. Rail-button and collegiate `.ork`/`.rse` imports were hardened. | Subsonic drag remained bit-for-bit unchanged, which kept the earlier evidence valid below Mach 0.80. |
 | **0.16 · Workstation** | Design, Aero, Flight, Verify and Build share one project. Staged 3D parachute and plume playback. Usability fixes from a student trial. | Physics was unchanged from 0.15. The release focused on making the existing model usable. |
 | **1.0 · Stable** | Subsonic steep-boattail separation drag. Four real-world import fixes surfaced by blind files. Full B15–B27 record published. Beta banner removed. | Nine of 13 vehicles, selected after audit, had apogee errors within ±10%. The table below separates those results from misses and exclusions. |
+| **2.0–2.1 · Validation realignment & frontier** | Formula hygiene (`bpMass` 4F BP, coupled Saint-Robert BATES, fail-closed flutter), 3-tier UI provenance pills, component inertia & physical 6-DOF damping, strip-integrated freeform fins, ARCAS transonic/CP fixes, and Waves 1–5 end-to-end validation expansion on unified WASM `6471daa4…`. | All 4 ARCAS CA bands `< 15 %`, 19-pt CP `3.61 pp`, standard-day band (`86.2 %` LOAO), blind `B28` liquid+freeform pass (`−1.98 %`), NASA CEA2 `16/27` frozen-exit (`<= 0.005 %`), and honest phase-separated recovery/GPS/SU2 limits documented in [accuracy.md](accuracy.md). |
 
 ### What 1.0 already gives a team
 
@@ -42,8 +43,8 @@ Eight of the nine successful predictions used an earlier engine. **Only B27 was 
 | Apogee | Low-power black-powder flights | **Known miss** | B26 is −17.3%. It sits outside the high-power envelope. |
 | Apogee | Freeform fins and other shapes that fall back to legacy drag | **Limited** | About 26% low across 10 development flights of one vehicle. Blind B6 also had a custom motor. |
 | Apogee | Mach 2.5 and above | **Outside scope** | About 12% low on Qu8k and Proteus 6. Flagged in Aero and Verify. |
-| Descent rate | Main parachute | **Biased** | Three blind flights in B1, all predicted too slow. Effective-Cd guidance only. |
-| Time to apogee, landing drift | Any | **Partial** | Frozen differences exist. Timing and GPS extraction need review. |
+| Descent rate | Main parachute (1.0 baseline; see Wave 2 audit below) | **Biased** | Three blind flights in B1, all predicted too slow. Wave 2 audited 42 clean touchdowns (`1.05 m/s` MAE), drogues (`+6.08 m/s` fast), and collegiate mains (`−1.51 m/s` slow). |
+| Time to apogee, landing drift | Any (1.0 baseline; see Wave 2 audit below) | **Partial** | Wave 2 audited 8 complete GPS tracks (`880 m` median, `0/8` recommended R90); apogee timing and on-site soundings remain open. |
 | Rail-exit speed, in-flight stability | Any | **Numerical and wind tunnel only** | No flight comparison. |
 | Two-stage, cluster, airbrake | In flight | **Untested** | Features exist. No flight record has been scored. |
 | Transonic drag | ARCAS short body, wind tunnel | **Failing research target** | 15.7% CA error against a 15% target. CP travel through the transonic rise is understated. |
@@ -177,11 +178,11 @@ Expand end-to-end physical flight validation one axis at a time as real-world lo
 
 | Status | Work | How to verify progress |
 | --- | --- | --- |
-| Next | **Formula hygiene and safety bounds** | Fix `bpMass` 4F BP constants with ground-test warnings, couple or fence BATES `Pc` (`n = 0`), remove silent fallbacks and assign each calculation a provenance label. |
-| Next | **Release-binary flight benchmarks** | Freeze the release candidate, inputs, eligibility rules and scorer across a living public benchmark corpus plus blind checks on new vehicles; publish raw scores, exclusions and corrections separately. |
-| Next | **Time to apogee and descent rates** | Report errors for each flight phase, including missing observations. Break results down by engine version, airframe, source and flight type. |
-| Planned | **Low-power and steep-boattail tests** | Track B25 and B26 as regression cases. Measure improvement on fresh vehicles in each group separately. |
-| Planned | **GPS drift and independent checks** | Compare measured landing positions with predicted regions and have an independent custodian hold unseen logs until predictions are frozen. |
+| Merged | **Formula hygiene and safety bounds** | 4F BP constants + ground-test warnings, coupled BATES + static-test warning, fail-closed flutter, and 10 audited `ProvenancePill` surfaces (`provenanceAudit.test.ts`). |
+| Merged | **Release-binary flight benchmarks** | Unified 2.1 WASM (`6471daa4…`) 61-flight corpus + standard-day band (Wave 1, PR #107), `B28–B31` pre-sealed blind cohorts (Wave 3, PR #110), and `evidence:sync`. |
+| Merged | **Time to apogee and descent rates** | Wave 2 (PR #108) separated drogue (`+6.08 m/s`), collegiate main (`−1.51 m/s`), small single-deploy (`0.70 m/s` MAE), and 42 clean touchdowns (`1.05 m/s` MAE); `Recovery` stays `Engineering model`. |
+| Planned | **Low-power and steep-boattail tests** | B25 (`+19.35 %`), B26 (`−17.06 %`, launch-lug diagnosed in Wave 3), and Wave 4 24-run viscous SST SU2 screening tracked; await unseen blind cohorts (`n >= 3`) per class. |
+| Planned | **GPS drift and independent checks** | Wave 2 (PR #108) audited 8 complete GPS tracks + NOAA/IEM RAOB soundings (`880 m` median, `0/8` recommended R90); `Monte Carlo` stays `Engineering model` pending on-site soundings and independent custody. |
 
 ### Advanced flight simulation
 

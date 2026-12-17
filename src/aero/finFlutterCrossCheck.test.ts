@@ -185,4 +185,60 @@ describe('2.1 Fin Flutter Cross-Check: NACA TN-4197 vs. modal/divergence & publi
     expect(rEllip.aspectRatio).toBeCloseTo(rTrap.aspectRatio, 6);
     expect(rEllip.flutterVelocity).toBeGreaterThan(rTrap.flutterVelocity);
   });
+
+  it('matches Martin (1958) NACA TN-4197 p. 7 Fig. 4 stiffness parameter X = 1.25e6 psi and material ordering (Mg < Al < Steel)', () => {
+    // Primary source: Martin, D. J. (1958), NACA TN-4197, p. 7 (Figs. 3 & 4):
+    // Untapered exposed panel (lambda = 1.0), AR = 2.0, t/c = 4.0%, sea-level ground launch (P/P0 = 1.0).
+    // Martin reads X ≈ 1.25e6 psi from Fig. 4, where Eq. (18) gives 2 * G / M_f^2 = X (since lambda + 1 = 2),
+    // and notes solid Mg plots unsafe, solid Al marginal, and solid Steel safe.
+    const P = 101325;
+    const a = 340.294;
+    const PSI_TO_PA = 6894.757293168;
+    const cr = 0.25;
+    const span = 0.50; // AR = 2.0 for rectangular panel (ct = cr)
+    const thickness = 0.04 * cr; // t/c = 4%
+    const baseFin = makeTrapFin({ rootChord: cr, tipChord: cr, span, thickness });
+
+    const mg = computeTrapezoidFinFlutter(baseFin, 17e9, a, P); // Solid magnesium (G ~ 17 GPa)
+    const al = computeTrapezoidFinFlutter(baseFin, 26e9, a, P); // Solid aluminum (G ~ 26 GPa)
+    const steel = computeTrapezoidFinFlutter(baseFin, 79e9, a, P); // Solid steel (G ~ 79 GPa)
+
+    // Independent numerical check against Martin's explicitly printed Fig. 4 reading X = 1.25e6 psi:
+    const xImpliedPsi = (2 * (17e9 / PSI_TO_PA)) / Math.pow(mg.flutterMach, 2);
+    expect(Math.abs(xImpliedPsi - 1.25e6) / 1.25e6).toBeLessThan(0.02); // 1.228e6 vs 1.25e6 (-1.76%)
+
+    expect(mg.aspectRatio).toBeCloseTo(2.0, 6);
+    expect(mg.taperRatio).toBeCloseTo(1.0, 6);
+    expect(mg.flutterVelocity).toBeLessThan(al.flutterVelocity);
+    expect(al.flutterVelocity).toBeLessThan(steel.flutterVelocity);
+  });
+
+  it('maintains constant flutter margin across Martin (1958) NACA TN-4197 p. 7 Titanium locus (AR = 1, 2, 3)', () => {
+    // Primary source: NACA TN-4197, p. 7 (Fig. 4 ordinate = 0.8, untapered ground-launched titanium):
+    //   AR = 1 -> t/c = 2.5%, AR = 2 -> t/c = 4.5%, AR = 3 -> t/c = 6.5%
+    // Consistency check: Martin's hand-read points on the constant-ordinate curve must yield
+    // closely matched flutter speeds across a 3x span in aspect ratio.
+    const P = 101325;
+    const a = 340.294;
+    const gTi = 44e9; // Solid titanium (G ~ 44 GPa)
+    const cr = 0.20;
+    const locus = [
+      { ar: 1, tc: 0.025 },
+      { ar: 2, tc: 0.045 },
+      { ar: 3, tc: 0.065 },
+    ];
+    const vfs = locus.map(({ ar, tc }) =>
+      computeTrapezoidFinFlutter(
+        makeTrapFin({ rootChord: cr, tipChord: cr, span: ar * cr, thickness: tc * cr }),
+        gTi,
+        a,
+        P,
+      ).flutterVelocity,
+    );
+    const meanVf = vfs.reduce((s, v) => s + v, 0) / vfs.length;
+    for (const vf of vfs) {
+      // Every point on Martin's hand-read Fig. 4 locus stays within +/-3.5% of the locus mean
+      expect(Math.abs(vf - meanVf) / meanVf).toBeLessThan(0.035);
+    }
+  });
 });

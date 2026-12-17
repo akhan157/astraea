@@ -32,7 +32,7 @@
 
 ## What’s on main
 
-**The [v2.0.0 release](https://github.com/akhan157/astraea/releases/tag/v2.0.0) is the latest desktop download.** It ships the workstation milestones below plus the 2.0 validation realignment; 2.1 compute and wind-tunnel research stays tracked on the [roadmap](docs/roadmap.md).
+**The [v2.0.0 release](https://github.com/akhan157/astraea/releases/tag/v2.0.0) is the latest desktop download.** It ships the workstation milestones below plus the 2.0 validation realignment; 2.1 frontier physics and Waves 1–5 end-to-end validation records (unified 2.1 WASM corpus & standard-day band, phase-specific recovery/GPS audits, `B28–B31` blind cohorts, Phase 4b viscous SST SU2 screening, and `16/27` NASA CEA2 frozen-exit cross-checks) are documented in [docs/accuracy.md](docs/accuracy.md) and the [roadmap](docs/roadmap.md).
 
 | Milestone | What you can try on `main` |
 | --- | --- |
