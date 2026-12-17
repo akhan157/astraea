@@ -644,8 +644,10 @@ mod tests {
     fn cea_propellant_corpus_within_bands() {
         let root = CorpusParser::parse(include_str!("../../../scripts/cea-propellant-corpus.json"));
         let cases = root.get("cases").arr();
-        assert!(cases.len() >= 14);
+        assert!(cases.len() >= 27, "expected >= 27 NASA CEA2 cases, got {}", cases.len());
         let mut w = Worst::default();
+        let mut eq_exit_cases = 0usize;
+        let mut frozen_exit_cases = 0usize;
         for c in cases {
             let name = match c.get("name") {
                 Json::Str(s) => s.clone(),
@@ -665,8 +667,15 @@ mod tests {
             let r = rocket_performance(&rec, pc, exit, 101_325.0)
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let eq = c.get("equilibrium");
+            let frz = c.get("frozen");
+            if eq.get("t").arr().len() >= 3 {
+                eq_exit_cases += 1;
+            }
+            if frz.get("t").arr().len() >= 3 {
+                frozen_exit_cases += 1;
+            }
             check(&r.equilibrium, eq, &name, false, &mut w);
-            check(&r.frozen, c.get("frozen"), &name, true, &mut w);
+            check(&r.frozen, frz, &name, true, &mut w);
             // Chamber composition: every CEA species above 1e-3 matches to 2e-3.
             for (sp, vals) in eq.get("species").obj() {
                 let x = vals.arr()[0].num();
@@ -681,6 +690,14 @@ mod tests {
                 w.abs("chamber mole fraction", ours, x, 2e-3, &name);
             }
         }
+        assert!(
+            eq_exit_cases >= 27,
+            "expected >= 27 equilibrium 3-station cases, got {eq_exit_cases}"
+        );
+        assert!(
+            frozen_exit_cases >= 16,
+            "expected >= 16 frozen 3-station exit cases (up from 3/14), got {frozen_exit_cases}"
+        );
         for (what, d, case) in &w.0 {
             println!("max deviation {what:22} {d:.2e}  ({case})");
         }

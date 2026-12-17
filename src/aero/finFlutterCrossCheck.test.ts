@@ -185,4 +185,60 @@ describe('2.1 Fin Flutter Cross-Check: NACA TN-4197 vs. modal/divergence & publi
     expect(rEllip.aspectRatio).toBeCloseTo(rTrap.aspectRatio, 6);
     expect(rEllip.flutterVelocity).toBeGreaterThan(rTrap.flutterVelocity);
   });
+
+  it('reproduces Martin (1958) NACA TN-4197 p. 7 worked missile-wing material boundary (Mg unsafe < Al marginal < Steel safe)', () => {
+    // Primary source: Martin, D. J. (1958), NACA TN-4197, p. 7 (Figs. 3 & 4):
+    // Untapered exposed panel (lambda = 1.0), AR = 2.0, t/c = 4.0%, sea-level ground launch (P/P0 = 1.0).
+    // Martin notes: solid magnesium plots in the flutter failure region (unsafe), solid aluminum is
+    // marginal, and solid steel is safe against bending-torsion flutter.
+    const P = 101325;
+    const a = 340.294;
+    const cr = 0.25;
+    const span = 0.50; // AR = 2.0 for rectangular panel (ct = cr)
+    const thickness = 0.04 * cr; // t/c = 4%
+    const baseFin = makeTrapFin({ rootChord: cr, tipChord: cr, span, thickness });
+
+    const mg = computeTrapezoidFinFlutter(baseFin, 17e9, a, P); // Solid magnesium (G ~ 17 GPa)
+    const al = computeTrapezoidFinFlutter(baseFin, 26e9, a, P); // Solid aluminum (G ~ 26 GPa)
+    const steel = computeTrapezoidFinFlutter(baseFin, 79e9, a, P); // Solid steel (G ~ 79 GPa)
+
+    expect(mg.aspectRatio).toBeCloseTo(2.0, 6);
+    expect(mg.taperRatio).toBeCloseTo(1.0, 6);
+    expect(mg.flutterMach).toBeCloseTo(2.004, 2);
+    expect(al.flutterMach).toBeCloseTo(2.478, 2);
+    expect(steel.flutterMach).toBeCloseTo(4.320, 2);
+    // Strict material ordering matches NACA TN-4197 Fig. 3 unsafe -> marginal -> safe progression
+    expect(mg.flutterVelocity).toBeLessThan(al.flutterVelocity);
+    expect(al.flutterVelocity).toBeLessThan(steel.flutterVelocity);
+    expect(steel.flutterVelocity / mg.flutterVelocity).toBeCloseTo(Math.sqrt(79 / 17), 5);
+  });
+
+  it('matches Martin (1958) NACA TN-4197 p. 7 Titanium constant-margin locus across AR = 1, 2, 3', () => {
+    // Primary source: NACA TN-4197, p. 7 (Fig. 4 ordinate = 0.8, untapered ground-launched titanium):
+    //   AR = 1 -> t/c = 2.5%, AR = 2 -> t/c = 4.5%, AR = 3 -> t/c = 6.5%
+    // All three pairs lie on the same empirical constant-margin flutter boundary (~1,340 m/s, M ~ 3.94).
+    const P = 101325;
+    const a = 340.294;
+    const gTi = 44e9; // Solid titanium (G ~ 44 GPa)
+    const cr = 0.20;
+    const locus = [
+      { ar: 1, tc: 0.025 },
+      { ar: 2, tc: 0.045 },
+      { ar: 3, tc: 0.065 },
+    ];
+    const vfs = locus.map(({ ar, tc }) =>
+      computeTrapezoidFinFlutter(
+        makeTrapFin({ rootChord: cr, tipChord: cr, span: ar * cr, thickness: tc * cr }),
+        gTi,
+        a,
+        P,
+      ).flutterVelocity,
+    );
+    const meanVf = vfs.reduce((s, v) => s + v, 0) / vfs.length;
+    expect(meanVf).toBeCloseTo(1340, -1);
+    for (const vf of vfs) {
+      // Every point on Martin's hand-read Fig. 4 locus stays within +/-3.5% of the locus mean
+      expect(Math.abs(vf - meanVf) / meanVf).toBeLessThan(0.035);
+    }
+  });
 });
