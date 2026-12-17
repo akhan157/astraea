@@ -563,17 +563,432 @@ pub fn run_ensemble_classified(req: EnsembleRequest) -> Result<ClassifiedDispers
         parts.version,
         &fly,
     )?;
-    Ok(models::to_classified_dispersion_dto(
+    let mut dto = models::to_classified_dispersion_dto(
         &result,
         parts.vehicle.normal_law_identity(),
         &parts.axial_drag,
-    ))
+    );
+    if parts.hazard_branch != "nominal" {
+        dto.hazard_branch = Some(parts.hazard_branch.clone());
+    }
+    Ok(dto)
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StagedEnsembleRequest {
+    pub stages: Vec<FrontendStage>,
+    pub options: FlightOptionsDto,
+    pub sigmas: SigmasDto,
+    pub n_runs: i64,
+    pub seed: i64,
+    pub version: String,
+}
+
+fn validate_and_apply_hazard_branch(
+    vehicle: &mut Vehicle,
+    branch: Option<&str>,
+    allow_stage2_no_light: bool,
+) -> Result<String, String> {
+    let b = branch.unwrap_or("nominal");
+    match b {
+        "nominal" => Ok("nominal".to_string()),
+        "drogue-only" => {
+            // Conditional unweighted off-nominal branch: main chute fails to deploy;
+            // drogue-only descent continues to touchdown. Fail closed on single-deploy
+            // vehicles that have no distinct drogue canopy.
+            if vehicle.has_distinct_drogue() {
+                vehicle.main_chute = None;
+                Ok("drogue-only".to_string())
+            } else {
+                Err("runMonteCarlo: hazardBranch 'drogue-only' requires a dual-deploy vehicle with a distinct drogue canopy; use 'ballistic' for single-deploy no-chute descent".to_string())
+            }
+        }
+        "ballistic" => {
+            vehicle.drogue = None;
+            vehicle.main_chute = None;
+            Ok("ballistic".to_string())
+        }
+        "stage2-no-light" if allow_stage2_no_light => Ok("stage2-no-light".to_string()),
+        other => Err(format!(
+            "runMonteCarlo: unsupported hazardBranch '{other}' (expected 'nominal', 'drogue-only', 'ballistic'{})",
+            if allow_stage2_no_light { ", or 'stage2-no-light'" } else { "" }
+        )),
+    }
+}
+
+fn validate_wind_layer_spreads(spreads: Option<&Vec<[f64; 3]>>) -> Result<(), String> {
+    let Some(rows) = spreads else { return Ok(()) };
+    for (i, row) in rows.iter().enumerate() {
+        if !row[0].is_finite() || !row[1].is_finite() || !row[2].is_finite() || row[1] < 0.0 || row[2] < 0.0 {
+            return Err(format!(
+                "runMonteCarlo: windLayerSpreads[{i}] must hold finite [altAslM, uSigmaMps >= 0, vSigmaMps >= 0]"
+            ));
+        }
+        if i > 0 && row[0] <= rows[i - 1][0] {
+            return Err(format!(
+                "runMonteCarlo: windLayerSpreads altitudes must be strictly increasing at index {i}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Apply Wave 2 vertically correlated ENU `(u(z), v(z))` wind perturbation to `options`
+/// when `wind_uv_sigma_mps > 0` or `wind_gust_floor_mps > 0`.
+fn apply_uv_wind_perturbation(
+    o: &mut astraea_core::six_dof::SixDofOptions,
+    p: &PerturbedParams,
+    sigmas: &PerturbationSigmas,
+    layer_spreads: Option<&[[f64; 3]]>,
+) {
+    if !(sigmas.wind_uv_sigma_mps > 0.0
+        || sigmas.wind_gust_floor_mps > 0.0
+        || sigmas.enable_layer_spread_draws)
+    {
+        return;
+    }
+    let pad_asl = o.launch_altitude_asl.unwrap_or(0.0);
+    let base_layers: Vec<[f64; 3]> = if let Some(tbl) = o.wind_table.as_ref() {
+        let scale = o.wind_speed_scale.unwrap_or(1.0);
+        tbl.iter().map(|&[alt, spd, dir]| [alt, spd * scale, dir]).collect()
+    } else {
+        // Match six_dof.rs::wind_vector_at's exact power-law `v_surf * (h / 2)^0.14`
+        // across dense knots up to 25 km AGL so zero-draw mean stays unbiased!
+        let v_surf = o.wind_speed_surface.unwrap_or(3.0);
+        let dir = o.wind_azimuth_deg.unwrap_or(astraea_core::monte_carlo::DEFAULT_WIND_AZIMUTH_DEG);
+        [
+            0.0_f64, 2.0, 10.0, 50.0, 150.0, 350.0, 750.0, 1500.0, 3000.0, 6000.0, 10_000.0,
+            16_000.0, 25_000.0,
+        ]
+        .into_iter()
+        .map(|agl| {
+            let speed = if agl <= 2.0 {
+                v_surf
+            } else {
+                v_surf * (agl / 2.0).powf(0.14)
+            };
+            [pad_asl + agl, speed, dir]
+        })
+        .collect()
+    };
+    let perturbed = astraea_core::monte_carlo::perturb_wind_table_uv(
+        &base_layers,
+        pad_asl,
+        p,
+        sigmas.wind_uv_sigma_mps,
+        sigmas.wind_gust_floor_mps,
+        layer_spreads,
+    );
+    o.wind_table = Some(perturbed);
+    // Speed scale has already been baked into `perturbed` above.
+    o.wind_speed_scale = None;
+}
+
+/// Dual-stage classified Monte Carlo ensemble (Astraea 2.2 Wave 2).
+///
+/// Runs `simulate_staged_flight` with complete fail-closed outcome accounting for
+/// the sustainer, independent booster landing cloud & statistics, staging delay
+/// jitter (`separation_delay_sigma_s`, `ignition_delay_sigma_s`), vertically
+/// correlated `(u(z), v(z))` wind perturbations, and optional conditional off-nominal
+/// hazard branches (`"nominal"`, `"drogue-only"`, `"ballistic"`, `"stage2-no-light"`).
+pub fn run_staged_ensemble_classified(
+    req: StagedEnsembleRequest,
+) -> Result<models::StagedClassifiedDispersionResultDto, String> {
+    if req.n_runs < 1 {
+        return Err(format!(
+            "runStagedMonteCarlo: nRuns must be a positive integer (got {})",
+            req.n_runs
+        ));
+    }
+    if req.stages.is_empty() {
+        return Err("runStagedMonteCarlo: at least one stage is required".to_string());
+    }
+    validate_wind_layer_spreads(req.sigmas.wind_layer_spreads.as_ref())?;
+    let version = astraea_core::monte_carlo::parse_sampling_version(&req.version)?;
+    let core_options = opts(&req.options);
+    let physics = astraea_core::six_dof::flight_physics_inputs(&core_options)?;
+
+    let mut base_specs = Vec::with_capacity(req.stages.len());
+    let mut drags = Vec::with_capacity(req.stages.len());
+    for (idx, st) in req.stages.iter().enumerate() {
+        let mut stage_nozzle_opts = req.options.clone();
+        if st.nozzle_exit_diameter.is_some() {
+            stage_nozzle_opts.nozzle_exit_diameter = st.nozzle_exit_diameter;
+        }
+        models::validate_nozzle_geometry(&st.vehicle, &stage_nozzle_opts)?;
+        let vehicle = models::prepare_flight_vehicle(&st.vehicle, &st.motor)?;
+        let motor = models::to_motor(&st.motor)?;
+        drags.push(models::resolve_flight_drag(&st.vehicle, &req.options, &physics)?);
+        let mut booster_recovery = st.booster_recovery.as_ref().map(|r| astraea_core::six_dof::BoosterRecovery {
+            drogue: r.drogue.as_ref().map(|c| astraea_core::six_dof::Parachute { diameter: c.diameter, cd: c.cd }),
+            main_chute: r.main_chute.as_ref().map(|c| astraea_core::six_dof::Parachute { diameter: c.diameter, cd: c.cd }),
+            dry_mass_override: r.dry_mass_override,
+            ref_diameter_override: r.ref_diameter_override,
+            main_deploy_altitude_agl: r.main_deploy_altitude_agl,
+            length_override: r.length_override,
+        });
+        if idx + 1 < req.stages.len()
+            && booster_recovery.as_ref().and_then(|r| r.ref_diameter_override).is_none()
+        {
+            let upper_ids: std::collections::HashSet<&str> = req.stages[idx + 1]
+                .vehicle
+                .components
+                .iter()
+                .map(|c| c.id.as_str())
+                .collect();
+            let mut booster_max_d = 0.0_f64;
+            for c in &st.vehicle.components {
+                if upper_ids.contains(c.id.as_str()) { continue; }
+                match c.kind.as_str() {
+                    "bodytube" => if let Some(d) = c.outer_diameter.filter(|v| v.is_finite() && *v > 0.0) { booster_max_d = booster_max_d.max(d); },
+                    "nosecone" => if let Some(d) = c.base_diameter.filter(|v| v.is_finite() && *v > 0.0) { booster_max_d = booster_max_d.max(d); },
+                    "transition" => for d in [c.fore_diameter, c.aft_diameter].into_iter().flatten() {
+                        if d.is_finite() && d > 0.0 { booster_max_d = booster_max_d.max(d); }
+                    },
+                    _ => {}
+                }
+            }
+            if booster_max_d > 0.0 {
+                let rec = booster_recovery.get_or_insert_with(Default::default);
+                rec.ref_diameter_override = Some(booster_max_d);
+            }
+        }
+        base_specs.push(astraea_core::six_dof::StageSpec {
+            vehicle,
+            motor,
+            ignition_delay_s: st.ignition_delay_s,
+            separation_delay_s: st.separation_delay_s,
+            max_ignition_tilt_deg: st.max_ignition_tilt_deg,
+            booster_recovery,
+            nozzle_exit_diameter: st.nozzle_exit_diameter,
+            thrust_reference_pressure_pa: st.thrust_reference_pressure_pa,
+        });
+    }
+
+    if drags.iter().any(|d| matches!(d, models::ResolvedFlightDrag::Calibrated { .. })) {
+        let mut pass1_options = core_options.clone();
+        pass1_options.record_telemetry = true;
+        pass1_options.record_moment_arm_history = false;
+        let pass1 = astraea_core::six_dof::simulate_staged_flight(&base_specs, &pass1_options).map_err(|e| {
+            format!("runStagedMonteCarlo: calibrated axial drag baseline pass failed ({e})")
+        })?;
+        let tl = astraea_core::six_dof::stage_timeline(&base_specs);
+        for (k, drag) in drags.iter().enumerate() {
+            let (stage_start, stage_ign, stage_burnout, stage_end) = tl[k];
+            if let (Some((mut powered, mut coasting)), models::ResolvedFlightDrag::Calibrated { design, .. }) =
+                (drag.tables_for_stage(&pass1, stage_start, stage_ign, stage_burnout, stage_end)?, drag)
+            {
+                let ratio = design.max_diameter * 0.0254 / base_specs[k].vehicle.ref_diameter;
+                for cd in powered.iter_mut().chain(coasting.iter_mut()) { *cd *= ratio * ratio; }
+                base_specs[k].vehicle.aero_powered_cd = powered;
+                base_specs[k].vehicle.aero_coasting_cd = coasting;
+            }
+        }
+    }
+
+    // Apply conditional off-nominal hazard branch to the upper/sustainer stage
+    let last_idx = base_specs.len() - 1;
+    let is_multi_stage = base_specs.len() > 1;
+    let hazard_branch = validate_and_apply_hazard_branch(
+        &mut base_specs[last_idx].vehicle,
+        req.sigmas.hazard_branch.as_deref(),
+        is_multi_stage,
+    )?;
+    let force_lockout_from_stage = if hazard_branch == "stage2-no-light" { Some(1) } else { None };
+
+    let base = PerturbedParams {
+        wind_azimuth_deg: req.options.wind_azimuth_deg,
+        rail_elevation_deg: req.options.rail_elevation_deg,
+        ..PerturbedParams::default()
+    };
+    let has_layer_spreads = req.sigmas.wind_layer_spreads.as_ref().is_some_and(|v| !v.is_empty());
+    let sigmas = PerturbationSigmas {
+        wind_azimuth_deg_sigma: req.sigmas.wind_azimuth_deg_sigma.unwrap_or(0.0),
+        rail_angle_deg_sigma: req.sigmas.rail_angle_deg_sigma.unwrap_or(0.0),
+        impulse_pct_sigma: req.sigmas.impulse_pct_sigma.unwrap_or(0.0),
+        wind_speed_pct_sigma: req.sigmas.wind_speed_pct_sigma.unwrap_or(0.0),
+        drag_pct_sigma: req.sigmas.drag_pct_sigma.unwrap_or(0.0),
+        dry_mass_pct_sigma: req.sigmas.dry_mass_pct_sigma.unwrap_or(0.0),
+        chute_cd_pct_sigma: req.sigmas.chute_cd_pct_sigma.unwrap_or(0.0),
+        main_deploy_alt_sigma_m: req.sigmas.main_deploy_alt_sigma_m.unwrap_or(0.0),
+        drogue_delay_sigma_s: req.sigmas.drogue_delay_sigma_s.unwrap_or(0.0),
+        wind_uv_sigma_mps: req.sigmas.wind_uv_sigma_mps.unwrap_or(0.0),
+        wind_gust_floor_mps: req.sigmas.wind_gust_floor_mps.unwrap_or(0.0),
+        separation_delay_sigma_s: req.sigmas.separation_delay_sigma_s.unwrap_or(0.0),
+        ignition_delay_sigma_s: req.sigmas.ignition_delay_sigma_s.unwrap_or(0.0),
+        enable_layer_spread_draws: has_layer_spreads,
+    };
+    let layer_spreads = req.sigmas.wind_layer_spreads.as_deref();
+    let booster_landings: std::cell::RefCell<Vec<LandingPoint>> = std::cell::RefCell::new(Vec::new());
+    let booster_counts: std::cell::Cell<models::BoosterOutcomeCountsDto> = std::cell::Cell::new(models::BoosterOutcomeCountsDto {
+        requested: req.n_runs,
+        touched_down: 0,
+        timed_out: 0,
+        missing_or_failed: 0,
+    });
+    let locked_out_runs: std::cell::Cell<i64> = std::cell::Cell::new(0);
+
+    let fly = |p: &PerturbedParams| -> Result<RunObservation, String> {
+        let mut o = core_options.clone();
+        if let (Some(table), Some(drawn)) = (o.wind_table.as_mut(), p.wind_azimuth_deg) {
+            let delta = drawn - core_options.wind_azimuth_deg.unwrap_or(astraea_core::monte_carlo::DEFAULT_WIND_AZIMUTH_DEG);
+            if delta != 0.0 {
+                for row in table.iter_mut() { row[2] += delta; }
+            }
+        }
+        o.wind_azimuth_deg = p.wind_azimuth_deg;
+        o.rail_elevation_deg = p.rail_elevation_deg;
+        if p.wind_speed_scale != 1.0 {
+            o.wind_speed_surface = Some(o.wind_speed_surface.unwrap_or(3.0) * p.wind_speed_scale);
+            if o.wind_table.is_some() { o.wind_speed_scale = Some(p.wind_speed_scale); }
+        }
+        apply_uv_wind_perturbation(&mut o, p, &sigmas, layer_spreads);
+        if p.drag_scale != 1.0 {
+            o.drag_cd_scale = Some(o.drag_cd_scale.unwrap_or(1.0) * p.drag_scale);
+        }
+        if p.main_deploy_offset_m != 0.0 {
+            let b = o.main_deploy_altitude_agl.unwrap_or(250.0);
+            o.main_deploy_altitude_agl = Some((b + p.main_deploy_offset_m).max(1.0));
+        }
+        if p.drogue_deploy_delay_s != 0.0 {
+            let b = o.drogue_deploy_delay_s.unwrap_or(0.0);
+            o.drogue_deploy_delay_s = Some((b + p.drogue_deploy_delay_s).max(0.0));
+        }
+
+        let mut specs_run = base_specs.clone();
+        for (k, sp) in specs_run.iter_mut().enumerate() {
+            if p.dry_mass_scale != 1.0 || p.chute_cd_scale != 1.0 {
+                sp.vehicle.dry_mass *= p.dry_mass_scale;
+                if let Some(i) = &mut sp.vehicle.dry_inertia_b {
+                    i.x *= p.dry_mass_scale;
+                    i.y *= p.dry_mass_scale;
+                    i.z *= p.dry_mass_scale;
+                }
+                if let Some(c) = sp.vehicle.drogue.as_mut() { c.cd *= p.chute_cd_scale; }
+                if let Some(c) = sp.vehicle.main_chute.as_mut() { c.cd *= p.chute_cd_scale; }
+            }
+            if p.impulse_scale != 1.0 {
+                sp.motor = scaled_motor(&sp.motor, p.impulse_scale)?.into_owned();
+            }
+            if k + 1 < base_specs.len() && p.separation_delay_offset_s != 0.0 {
+                sp.separation_delay_s = (sp.separation_delay_s + p.separation_delay_offset_s).max(0.0);
+            }
+            if k > 0 && p.ignition_delay_offset_s != 0.0 {
+                sp.ignition_delay_s = (sp.ignition_delay_s + p.ignition_delay_offset_s).max(0.0);
+            }
+        }
+
+        let r = match astraea_core::six_dof::simulate_staged_flight_with_forced_lockout(
+            &specs_run,
+            &o,
+            force_lockout_from_stage,
+        ) {
+            Ok(res) => res,
+            Err(e) => {
+                let mut bc = booster_counts.get();
+                bc.missing_or_failed += 1;
+                booster_counts.set(bc);
+                return Err(e);
+            }
+        };
+        if r.ignition_locked_out {
+            locked_out_runs.set(locked_out_runs.get() + 1);
+        }
+        let mut bc = booster_counts.get();
+        match r.booster_trajectory.as_ref() {
+            Some(b) if b.terminated && b.landing_position.x.is_finite() && b.landing_position.y.is_finite() => {
+                bc.touched_down += 1;
+                booster_landings.borrow_mut().push(LandingPoint {
+                    x: b.landing_position.x,
+                    y: b.landing_position.y,
+                });
+            }
+            Some(b) if !b.terminated => {
+                bc.timed_out += 1;
+            }
+            _ => {
+                bc.missing_or_failed += 1;
+            }
+        }
+        booster_counts.set(bc);
+        Ok(RunObservation {
+            endpoint: LandingPoint { x: r.landing_position.x, y: r.landing_position.y },
+            terminated: r.terminated,
+            termination_reason: if r.terminated { "touchdown".to_string() } else { "timeout".to_string() },
+            touchdown_nominal: if r.terminated { r.touchdown_nominal } else { false },
+            validity: r.validity,
+            enveloped: r.enveloped,
+            off_nominal_excursion: r.off_nominal_excursion,
+            apogee_m: r.apogee_altitude,
+            landing_speed_mps: r.landing_velocity,
+        })
+    };
+
+    let result = astraea_core::monte_carlo::run_ensemble_classified(
+        &base,
+        &sigmas,
+        req.n_runs,
+        req.seed,
+        version,
+        &fly,
+    )?;
+    let axial_texts: Vec<String> = drags
+        .iter()
+        .enumerate()
+        .map(|(k, d)| format!("stage {}: {}", k + 1, d.manifest_text(models::FlightDragScope::Ensemble)))
+        .collect();
+    let mut sustainer = models::to_classified_dispersion_dto(
+        &result,
+        base_specs[last_idx].vehicle.normal_law_identity(),
+        &axial_texts.join(" | "),
+    );
+    if hazard_branch != "nominal" {
+        sustainer.hazard_branch = Some(hazard_branch.clone());
+    }
+    // Exclude mid-air time-limit endpoints; include only actual terminal touchdowns.
+    let terminal_landings: Vec<LandingPoint> = result
+        .runs
+        .iter()
+        .filter(|r| r.terminated == Some(true))
+        .filter_map(|r| r.endpoint)
+        .collect();
+    let all_endpoints_statistics = if terminal_landings.is_empty() {
+        None
+    } else {
+        astraea_core::monte_carlo::compute_dispersion_statistics(&terminal_landings)
+            .ok()
+            .map(|s| models::to_dispersion_statistics_dto(&s))
+    };
+    let b_pts = booster_landings.into_inner();
+    let booster_statistics = if b_pts.is_empty() {
+        None
+    } else {
+        astraea_core::monte_carlo::compute_dispersion_statistics(&b_pts)
+            .ok()
+            .map(|s| models::to_dispersion_statistics_dto(&s))
+    };
+
+    Ok(models::StagedClassifiedDispersionResultDto {
+        hazard_branch,
+        sustainer,
+        all_endpoints_statistics,
+        booster_landings: b_pts
+            .into_iter()
+            .map(|p| models::LandingPointDto { x: p.x, y: p.y })
+            .collect(),
+        booster_outcome_counts: booster_counts.get(),
+        booster_statistics,
+        locked_out_runs: locked_out_runs.get(),
+    })
 }
 
 /// Prepared ensemble inputs shared by the whole-ensemble and chunk commands.
 struct EnsembleParts {
     base: PerturbedParams,
     sigmas: PerturbationSigmas,
+    wind_layer_spreads: Option<Vec<[f64; 3]>>,
+    hazard_branch: String,
     vehicle: Vehicle,
     options: astraea_core::six_dof::SixDofOptions,
     motor: MotorSpec,
@@ -606,6 +1021,7 @@ impl EnsembleParts {
                 o.wind_speed_scale = Some(p.wind_speed_scale);
             }
         }
+        apply_uv_wind_perturbation(&mut o, p, &self.sigmas, self.wind_layer_spreads.as_deref());
         if p.drag_scale != 1.0 {
             o.drag_cd_scale = Some(o.drag_cd_scale.unwrap_or(1.0) * p.drag_scale);
         }
@@ -686,8 +1102,14 @@ fn ensemble_parts(
     version: &str,
 ) -> Result<EnsembleParts, String> {
     models::validate_nozzle_geometry(vehicle, options)?;
+    validate_wind_layer_spreads(sigmas.wind_layer_spreads.as_ref())?;
     let expanded_motor = models::to_motor(motor)?;
     let mut flight_vehicle = models::prepare_flight_vehicle(vehicle, motor)?;
+    let hazard_branch = validate_and_apply_hazard_branch(
+        &mut flight_vehicle,
+        sigmas.hazard_branch.as_deref(),
+        false,
+    )?;
     let core_options = opts(options);
     // R44: one drag decision and one altitude ladder per command. The ladder is
     // sampled from the nominal (unperturbed) flight and shared by every member,
@@ -695,6 +1117,7 @@ fn ensemble_parts(
     let physics = astraea_core::six_dof::flight_physics_inputs(&core_options)?;
     let drag = models::resolve_flight_drag(vehicle, options, &physics)?;
     apply_tables((vehicle, motor, options), &drag, &mut flight_vehicle, &expanded_motor, &core_options)?;
+    let has_layer_spreads = sigmas.wind_layer_spreads.as_ref().is_some_and(|v| !v.is_empty());
     Ok(EnsembleParts {
         base: PerturbedParams {
             wind_azimuth_deg: options.wind_azimuth_deg,
@@ -711,7 +1134,14 @@ fn ensemble_parts(
             chute_cd_pct_sigma: sigmas.chute_cd_pct_sigma.unwrap_or(0.0),
             main_deploy_alt_sigma_m: sigmas.main_deploy_alt_sigma_m.unwrap_or(0.0),
             drogue_delay_sigma_s: sigmas.drogue_delay_sigma_s.unwrap_or(0.0),
+            wind_uv_sigma_mps: sigmas.wind_uv_sigma_mps.unwrap_or(0.0),
+            wind_gust_floor_mps: sigmas.wind_gust_floor_mps.unwrap_or(0.0),
+            separation_delay_sigma_s: sigmas.separation_delay_sigma_s.unwrap_or(0.0),
+            ignition_delay_sigma_s: sigmas.ignition_delay_sigma_s.unwrap_or(0.0),
+            enable_layer_spread_draws: has_layer_spreads,
         },
+        wind_layer_spreads: sigmas.wind_layer_spreads.clone(),
+        hazard_branch,
         vehicle: flight_vehicle,
         options: core_options,
         motor: expanded_motor,
@@ -1940,5 +2370,121 @@ mod two_stage_and_lockout_tests {
             base_opts(),
         );
         assert!(bad_nozzle.is_err(), "oversized stage nozzle must fail closed");
+    }
+
+    #[test]
+    fn wave2_dual_stage_monte_carlo_uv_wind_and_conditional_hazard_branches() {
+        let stages = vec![
+            FrontendStage {
+                vehicle: booster_stack_vehicle(),
+                motor: motor_d12("Booster D12"),
+                ignition_delay_s: 0.0,
+                separation_delay_s: 0.3,
+                max_ignition_tilt_deg: None,
+                booster_recovery: Some(FrontendBoosterRecovery {
+                    drogue: None,
+                    main_chute: Some(FrontendParachuteSpec { diameter: 0.45, cd: 0.85 }),
+                    main_deploy_altitude_agl: Some(120.0),
+                    dry_mass_override: None,
+                    ref_diameter_override: None,
+                    length_override: None,
+                }),
+                nozzle_exit_diameter: None,
+                thrust_reference_pressure_pa: None,
+            },
+            FrontendStage {
+                vehicle: sustainer_vehicle(),
+                motor: motor_c6("Sustainer C6"),
+                ignition_delay_s: 0.4,
+                separation_delay_s: 0.0,
+                max_ignition_tilt_deg: None,
+                booster_recovery: None,
+                nozzle_exit_diameter: None,
+                thrust_reference_pressure_pa: None,
+            },
+        ];
+
+        // 1. Nominal dual-stage ensemble with vertically correlated (u, v) winds + staging delay jitter
+        let nom = run_staged_ensemble_classified(StagedEnsembleRequest {
+            stages: stages.clone(),
+            options: FlightOptionsDto {
+                wind_speed_surface: Some(4.0),
+                wind_azimuth_deg: Some(270.0),
+                ..base_opts()
+            },
+            sigmas: SigmasDto {
+                wind_uv_sigma_mps: Some(2.0),
+                wind_gust_floor_mps: Some(1.0),
+                separation_delay_sigma_s: Some(0.1),
+                ignition_delay_sigma_s: Some(0.1),
+                ..SigmasDto::default()
+            },
+            n_runs: 6,
+            seed: 2026,
+            version: "per-run-v2".to_string(),
+        })
+        .unwrap();
+        assert_eq!(nom.hazard_branch, "nominal");
+        assert_eq!(nom.sustainer.counts.requested, 6);
+        assert_eq!(nom.sustainer.runs.len(), 6);
+        assert_eq!(nom.booster_landings.len(), 6);
+        assert!(nom.booster_statistics.is_some());
+        assert!(nom.all_endpoints_statistics.is_some());
+        assert_eq!(nom.locked_out_runs, 0);
+
+        // 2. Conditional stage2-no-light branch forces all 6 runs locked out
+        let nolight = run_staged_ensemble_classified(StagedEnsembleRequest {
+            stages: stages.clone(),
+            options: FlightOptionsDto {
+                wind_speed_surface: Some(4.0),
+                wind_azimuth_deg: Some(270.0),
+                ..base_opts()
+            },
+            sigmas: SigmasDto {
+                wind_uv_sigma_mps: Some(1.5),
+                hazard_branch: Some("stage2-no-light".to_string()),
+                ..SigmasDto::default()
+            },
+            n_runs: 6,
+            seed: 2026,
+            version: "per-run-v2".to_string(),
+        })
+        .unwrap();
+        assert_eq!(nolight.hazard_branch, "stage2-no-light");
+        assert_eq!(nolight.locked_out_runs, 6);
+        let mean_nom_apo: f64 = nom.sustainer.runs.iter().filter_map(|r| r.apogee_m).sum::<f64>() / 6.0;
+        let mean_nl_apo: f64 = nolight.sustainer.runs.iter().filter_map(|r| r.apogee_m).sum::<f64>() / 6.0;
+        assert!(mean_nl_apo < mean_nom_apo * 0.75, "stage2-no-light must cut apogee ({mean_nl_apo} vs {mean_nom_apo})");
+
+        // 3. Conditional ballistic branch lands much faster than nominal recovery
+        let ball = run_staged_ensemble_classified(StagedEnsembleRequest {
+            stages: stages.clone(),
+            options: base_opts(),
+            sigmas: SigmasDto {
+                hazard_branch: Some("ballistic".to_string()),
+                ..SigmasDto::default()
+            },
+            n_runs: 3,
+            seed: 7,
+            version: "per-run-v2".to_string(),
+        })
+        .unwrap();
+        assert_eq!(ball.hazard_branch, "ballistic");
+        let ball_v: f64 = ball.sustainer.runs.iter().filter_map(|r| r.landing_speed_mps).sum::<f64>() / 3.0;
+        assert!(ball_v > 20.0, "ballistic touchdown must be high speed (got {ball_v})");
+
+        // 4. Unknown hazard branch fails closed
+        let bad = run_staged_ensemble_classified(StagedEnsembleRequest {
+            stages,
+            options: base_opts(),
+            sigmas: SigmasDto {
+                hazard_branch: Some("magic".to_string()),
+                ..SigmasDto::default()
+            },
+            n_runs: 2,
+            seed: 1,
+            version: "per-run-v2".to_string(),
+        });
+        assert!(bad.is_err());
     }
 }

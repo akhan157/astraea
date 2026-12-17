@@ -1,0 +1,163 @@
+import { describe, expect, it } from 'vitest';
+import {
+  clopperPearsonCI,
+  computeKdeContours,
+  computeVarianceAttribution,
+  evaluateConditionalPolygonContainment,
+  isPointInKdeContour,
+  polygonAreaM2,
+} from './kdeContours';
+import type { LandingPoint } from './monteCarlo';
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function gaussian(rng: () => number): number {
+  const u1 = 1 - rng();
+  const u2 = rng();
+  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+}
+
+describe('Wave 2 2D KDE iso-probability contours, Clopper-Pearson CI & variance attribution', () => {
+  it('produces monotonic 50/85/90/99% closed contours tighter than circular R90 on elongated shear clouds', () => {
+    const rng = mulberry32(42);
+    const pts: LandingPoint[] = [];
+    // Elongated downwind ellipse (sigma_x = 400 m downwind, sigma_y = 60 m crosswind)
+    for (let i = 0; i < 400; i++) {
+      pts.push({
+        x: 600 + 400 * gaussian(rng),
+        y: -100 + 60 * gaussian(rng),
+      });
+    }
+    const kde = computeKdeContours(pts, { gridResolution: 64, wideningScale: 1.0 });
+    expect(kde.levels.map((l) => l.levelPct)).toEqual([50, 85, 90, 99]);
+
+    // Areas must be strictly increasing with probability mass
+    for (let i = 1; i < kde.levels.length; i++) {
+      expect(kde.levels[i].areaM2).toBeGreaterThan(kde.levels[i - 1].areaM2);
+      expect(kde.levels[i].polygons.length).toBeGreaterThanOrEqual(1);
+    }
+
+    // Center mean must lie inside every contour level
+    for (const lv of kde.levels) {
+      expect(isPointInKdeContour(kde.mahalanobis.mean, lv)).toBe(true);
+    }
+
+    // Elongated cloud: 90% KDE area must be dramatically smaller than circular pi * R90^2!
+    const lv90 = kde.levels.find((l) => l.levelPct === 90)!;
+    expect(lv90.areaM2).toBeLessThan(0.5 * kde.mahalanobis.circularR90AreaM2);
+    expect(lv90.empiricalSampleCapture).toBeGreaterThan(0.82);
+  });
+
+  it('captures multi-lobed bimodal distributions with multiple polygons at 50% level', () => {
+    const rng = mulberry32(99);
+    const pts: LandingPoint[] = [];
+    for (let i = 0; i < 150; i++) {
+      pts.push({ x: -300 + 25 * gaussian(rng), y: 0 + 25 * gaussian(rng) });
+      pts.push({ x: 300 + 25 * gaussian(rng), y: 0 + 25 * gaussian(rng) });
+    }
+    const kde = computeKdeContours(pts, { gridResolution: 64, wideningScale: 0.65 });
+    const lv50 = kde.levels.find((l) => l.levelPct === 50)!;
+    expect(lv50.polygons.length).toBeGreaterThanOrEqual(2);
+    expect(isPointInKdeContour({ x: -300, y: 0 }, lv50)).toBe(true);
+    expect(isPointInKdeContour({ x: 300, y: 0 }, lv50)).toBe(true);
+    expect(isPointInKdeContour({ x: 0, y: 0 }, lv50)).toBe(false);
+  });
+
+  it('subtracts interior hole area and excludes interior holes in ring-shaped KDE contours', () => {
+    const pts: LandingPoint[] = [];
+    // 200-point circular ring at radius 1000 m around origin -> empty hole in center!
+    for (let i = 0; i < 200; i++) {
+      const ang = (2 * Math.PI * i) / 200;
+      pts.push({ x: 1000 * Math.cos(ang), y: 1000 * Math.sin(ang) });
+    }
+    const kde = computeKdeContours(pts, { gridResolution: 64, wideningScale: 0.45 });
+    const lv90 = kde.levels.find((l) => l.levelPct === 90)!;
+    expect(lv90.polygons.length).toBeGreaterThanOrEqual(2);
+    // Empty center of ring MUST be classified OUTSIDE (even-odd ring parity)
+    expect(isPointInKdeContour({ x: 0, y: 0 }, lv90)).toBe(false);
+    // Point on the ring MUST be classified INSIDE
+    expect(isPointInKdeContour({ x: 1000, y: 0 }, lv90)).toBe(true);
+    // Net area MUST be strictly less than unsigned sum of outer + inner rings (hole subtracted!)
+    const unsignedSum = lv90.polygons.reduce((s, p) => s + polygonAreaM2(p), 0);
+    expect(lv90.areaM2).toBeLessThan(unsignedSum * 0.92);
+  });
+
+  it('computes exact Clopper-Pearson 95% CI and 80% one-sided lower bound for Gate 0', () => {
+    // 9/10: exact 95% CI is [0.5550, 0.9975], one-sided 80% lower bound is 0.7290 (< 0.75 at 9/10, >= 0.75 at 10/10)
+    const ci9 = clopperPearsonCI(9, 10);
+    expect(ci9.rate).toBeCloseTo(0.9, 10);
+    expect(ci9.ci95Low).toBeCloseTo(0.555, 2);
+    expect(ci9.ci95High).toBeCloseTo(0.9975, 3);
+    expect(ci9.oneSidedLower80).toBeCloseTo(0.729, 3);
+
+    const ci10 = clopperPearsonCI(10, 10);
+    expect(ci10.ci95Low).toBeCloseTo(0.6915, 3);
+    expect(ci10.ci95High).toBe(1);
+    expect(ci10.oneSidedLower80).toBeGreaterThan(0.8);
+  });
+
+  it('decomposes variance attribution across independent perturbation factors accurately', () => {
+    const rng = mulberry32(7);
+    const windU: number[] = [];
+    const chuteCd: number[] = [];
+    const impulse: number[] = [];
+    const landings: LandingPoint[] = [];
+    for (let i = 0; i < 500; i++) {
+      const w = gaussian(rng);
+      const c = gaussian(rng);
+      const imp = gaussian(rng);
+      windU.push(w);
+      chuteCd.push(c);
+      impulse.push(imp);
+      // Wind contributes 80% of variance, chute 16%, impulse 4%
+      landings.push({
+        x: 100 * w + 40 * c + 20 * imp,
+        y: 20 * w,
+      });
+    }
+    const attr = computeVarianceAttribution(landings, { windU, chuteCd, impulse });
+    expect(attr.explainedFraction).toBeGreaterThan(0.95);
+    expect(attr.factors[0].name).toBe('windU');
+    expect(attr.factors[0].normalizedShare).toBeGreaterThan(0.75);
+    expect(attr.factors[1].name).toBe('chuteCd');
+  });
+
+  it('evaluates conditional waiver & keep-out polygon containment with explicit non-approval disclaimer', () => {
+    const landings: LandingPoint[] = [
+      { x: 0, y: 0 },
+      { x: 50, y: 50 },
+      { x: 500, y: 500 }, // outside waiver
+      { x: 10, y: 10 }, // inside keep-out
+    ];
+    const waiver = [
+      { x: -200, y: -200 },
+      { x: 200, y: -200 },
+      { x: 200, y: 200 },
+      { x: -200, y: 200 },
+    ];
+    const spectator = [
+      { x: 5, y: 5 },
+      { x: 20, y: 5 },
+      { x: 20, y: 20 },
+      { x: 5, y: 20 },
+    ];
+    expect(polygonAreaM2(waiver)).toBeCloseTo(160_000, 6);
+    const res = evaluateConditionalPolygonContainment('Nominal Sustainer', landings, waiver, [
+      { id: 'spectator', name: 'Spectator Line', polygon: spectator },
+    ]);
+    expect(res.waiverInsideFraction).toBeCloseTo(0.75, 10);
+    expect(res.waiverBreachCount).toBe(1);
+    expect(res.keepOuts[0].insideKeepOutCount).toBe(1);
+    expect(res.keepOuts[0].insideKeepOutFraction).toBeCloseTo(0.25, 10);
+    expect(res.disclaimer).toContain('Engineering model');
+    expect(res.disclaimer).toContain('not represent Part 450');
+  });
+});

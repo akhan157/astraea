@@ -129,6 +129,9 @@ fn dispatch_as<O: Output>(cmd: &str, args: &Value) -> Result<O, String> {
         "run_ensemble_classified" => {
             O::encode(commands::run_ensemble_classified(arg(args, "req", cmd)?)?)
         }
+        "run_staged_ensemble_classified" => {
+            O::encode(commands::run_staged_ensemble_classified(arg(args, "req", cmd)?)?)
+        }
         "run_ensemble_chunk" => O::encode(commands::run_ensemble_chunk(arg(args, "req", cmd)?)?),
         "solve_chamber" => O::encode(commands::solve_chamber(arg(args, "pressure", cmd)?)?),
         "nozzle_performance" => O::encode(commands::nozzle_performance(
