@@ -156,6 +156,7 @@ fn core_options(o: &FlightOptionsDto, telemetry: bool) -> SixDofOptions {
         wind_speed_scale: None,
         record_telemetry: telemetry,
         record_moment_arm_history: false,
+        ..SixDofOptions::default()
     }
 }
 

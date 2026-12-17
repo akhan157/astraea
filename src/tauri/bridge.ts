@@ -129,8 +129,12 @@ export async function simulateFlightRecorded(
 export interface BoosterRecoverySpec {
   drogue?: { diameter: number; cd: number };
   mainChute?: { diameter: number; cd: number };
+  /** Independent booster main-chute deployment altitude AGL (m). */
+  mainDeployAltitudeAGL?: number;
   dryMassOverride?: number;
   refDiameterOverride?: number;
+  /** Booster physical airframe length (m) for broadside tumbling drag. */
+  lengthOverride?: number;
 }
 
 /** One stage of a serial staged flight (coverage-10pct R8). */
@@ -146,6 +150,10 @@ export interface StagedFlightStage {
   maxIgnitionTiltDeg?: number;
   /** Optional separated booster recovery / mass metadata for lower stages. */
   boosterRecovery?: BoosterRecoverySpec;
+  /** Per-stage nozzle exit diameter (m) for altitude back-pressure thrust gain. */
+  nozzleExitDiameter?: number;
+  /** Per-stage static-test reference ambient pressure (Pa, default 101325 Pa). */
+  thrustReferencePressurePa?: number;
 }
 
 /**
@@ -173,6 +181,8 @@ export async function simulateStagedFlightRecorded(
       separationDelayS: st.separationDelayS ?? 0,
       ...(st.maxIgnitionTiltDeg === undefined ? {} : { maxIgnitionTiltDeg: st.maxIgnitionTiltDeg }),
       ...(st.boosterRecovery === undefined ? {} : { boosterRecovery: st.boosterRecovery }),
+      ...(st.nozzleExitDiameter === undefined ? {} : { nozzleExitDiameter: st.nozzleExitDiameter }),
+      ...(st.thrustReferencePressurePa === undefined ? {} : { thrustReferencePressurePa: st.thrustReferencePressurePa }),
     })),
     options: deriveRunOptions('simulateStagedFlight', first, options),
   }, { signal });

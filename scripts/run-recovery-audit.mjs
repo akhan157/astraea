@@ -8,7 +8,10 @@ import { createServer } from 'vite';
 
 const argv = process.argv.slice(2).filter((a) => a !== '--');
 const opt = (flag, fallback) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : fallback);
+const hasFlag = (flag) => argv.includes(flag);
 const out = opt('--out', undefined);
+const enableCanopyInflation = hasFlag('--inflation');
+const disableDrogueTumble = hasFlag('--no-drogue-tumble');
 const root = resolve(new URL('..', import.meta.url).pathname);
 const server = await createServer({ configFile: join(root, 'vite.config.ts'), root, server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
 
@@ -258,7 +261,17 @@ try {
     const { phases: pred } = await simDescent(
       { ...vehicle, launchSite: { altitudeM: elev, ...(f.tempC !== undefined ? { temperatureC: f.tempC } : {}) } },
       motor,
-      { launchAltitudeASL: elev, railLength: 1.83, railElevationDeg: 88, railAzimuthDeg: 0, windSpeedSurface: f.windMs, windAzimuthDeg: 0, mainDeployAltitudeAGL: mainDeployM ?? 150 },
+      {
+        launchAltitudeASL: elev,
+        railLength: 1.83,
+        railElevationDeg: 88,
+        railAzimuthDeg: 0,
+        windSpeedSurface: f.windMs,
+        windAzimuthDeg: 0,
+        mainDeployAltitudeAGL: mainDeployM ?? 150,
+        ...(enableCanopyInflation ? { enableCanopyInflation: true } : {}),
+        ...(disableDrogueTumble ? { enableDrogueTumbleDrag: false } : {}),
+      },
       mainDeployM,
     );
     const mainChute = chutes.ok ? chutes.main : null;
@@ -406,8 +419,15 @@ try {
       const dualMainAlt = isDualCfg ? spec.mainAlt : null;
       const meas = extractDescentPhases(agl, dualMainAlt);
       const { phases: pred } = await simDescent(v, motor, {
-        launchAltitudeASL: spec.siteAlt, railLength: spec.railLen, railElevationDeg: spec.railElev, railAzimuthDeg: 0,
-        windSpeedSurface: 3, windAzimuthDeg: 0, mainDeployAltitudeAGL: spec.mainAlt,
+        launchAltitudeASL: spec.siteAlt,
+        railLength: spec.railLen,
+        railElevationDeg: spec.railElev,
+        railAzimuthDeg: 0,
+        windSpeedSurface: 3,
+        windAzimuthDeg: 0,
+        mainDeployAltitudeAGL: spec.mainAlt,
+        ...(enableCanopyInflation ? { enableCanopyInflation: true } : {}),
+        ...(disableDrogueTumble ? { enableDrogueTumbleDrag: false } : {}),
       }, dualMainAlt);
       rows.push({
         source: 'collegiate',
@@ -480,7 +500,52 @@ try {
     allCleanTouchdown: summarisePhase(allCleanTouchdown, 'touchdownPredMps', 'touchdownMeasMps'),
   };
 
-  const payload = { engineSha256, exclusions: EXCLUSIONS, stratifiedSummary, unfilteredSummary, rows };
+  // Airframe-grouped drogue diagnostics: each airframe carries equal weight so
+  // multi-flight airframes (e.g., adventurer with 4 flights) cannot dominate
+  // single-flight collegiate HPR airframes.
+  const summariseByAirframe = (list, pk, mk) => {
+    const valid = list.filter((r) => !r.error && Number.isFinite(r[pk]) && Number.isFinite(r[mk]));
+    const groups = new Map();
+    for (const r of valid) {
+      if (!groups.has(r.airframe)) groups.set(r.airframe, []);
+      groups.get(r.airframe).push(r);
+    }
+    const perAirframe = [];
+    for (const [airframe, rs] of groups.entries()) {
+      const diffs = rs.map((r) => r[pk] - r[mk]);
+      const mean = diffs.reduce((a, b) => a + b, 0) / diffs.length;
+      const mae = diffs.reduce((a, b) => a + Math.abs(b), 0) / diffs.length;
+      perAirframe.push({ airframe, n: rs.length, meanDiffMps: mean, maeMps: mae });
+    }
+    if (perAirframe.length === 0) return { airframes: 0, meanOfAirframeBiasMps: null, meanOfAirframeMaeMps: null, perAirframe: [] };
+    const meanOfAirframeBiasMps = perAirframe.reduce((a, g) => a + g.meanDiffMps, 0) / perAirframe.length;
+    const meanOfAirframeMaeMps = perAirframe.reduce((a, g) => a + g.maeMps, 0) / perAirframe.length;
+    return { airframes: perAirframe.length, meanOfAirframeBiasMps, meanOfAirframeMaeMps, perAirframe };
+  };
+
+  // Pre-specified airframe-grouped holdout:
+  //   - Diagnostic/small-drogue reference group: DOFPro adventurer + DDVulcanite (2 airframes, 5 flights)
+  //   - Held-out collegiate HPR group: B1–B27 dual-deploy airframes (10 airframes, 12 flights)
+  const drogueDofRef = dualDrogueClean.filter((r) => r.airframe === 'adventurer' || r.airframe === 'ddvulcanite');
+  const drogueCollegiateHeldOut = dualDrogueClean.filter((r) => r.airframe !== 'adventurer' && r.airframe !== 'ddvulcanite');
+
+  const airframeGroupedSummary = {
+    dualDeployCleanDrogueAll: summariseByAirframe(dualDrogueClean, 'droguePredMps', 'drogueMeasMps'),
+    dualDeployCleanDrogueDofRef: summariseByAirframe(drogueDofRef, 'droguePredMps', 'drogueMeasMps'),
+    dualDeployCleanDrogueCollegiateHeldOut: summariseByAirframe(drogueCollegiateHeldOut, 'droguePredMps', 'drogueMeasMps'),
+    dualDeployCollegiateMain: summariseByAirframe(dualCollegiate, 'mainPredMps', 'mainMeasMps'),
+    singleDeployCleanMain: summariseByAirframe(singleClean, 'mainPredMps', 'mainMeasMps'),
+  };
+
+  const payload = {
+    engineSha256,
+    options: { enableCanopyInflation, enableDrogueTumbleDrag: !disableDrogueTumble },
+    exclusions: EXCLUSIONS,
+    stratifiedSummary,
+    airframeGroupedSummary,
+    unfilteredSummary,
+    rows,
+  };
   if (out) await writeFile(out, JSON.stringify(payload, null, 2) + '\n');
 
   console.log(`=== Phase-Specific Recovery Descent Audit (WASM ${engineSha256.slice(0, 12)}) ===`);

@@ -9,10 +9,11 @@
  *   2. Verifies live 6-DOF calm vs. 4 m/s crosswind weathercocking apogee reduction
  *      and smooth rail-exit AoA settling (note: AoA drop combines airspeed rise,
  *      weathercock turning into the wind, and pitch-yaw damping).
- *   3. Regression check for canted-fin roll spin boundedness (note: Wave 5 review
- *      identified that `six_dof.rs:2937-2938`'s simplified body-radius driving torque
- *      `q*S*r_body*sin(delta)*4` under-predicts steady canted spin by ~30x relative to
- *      a fin-area/span helix estimate; tracked as a 2.2+ rotational-model follow-up).
+ *   3. Verifies physical fin-strip canted-fin roll torque (Astraea 2.2 Wave 1):
+ *      replaces the 2.1 placeholder body-radius torque with strip-integrated
+ *      `q * sin(delta) * sum(2 * cna_i * r_i)` matched against fin roll damping
+ *      `C_l_p = sum(2 * cna_i * r_i^2)`, yielding the physical fin-helix equilibrium
+ *      `p_eq = V * sin(delta) / r_eff` (~45–90 rad/s on Estes Alpha at 1.5 deg cant).
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -128,11 +129,9 @@ describe('Wave 5 — 6-DOF live WASM stability & rotational regression checks', 
     const cantedBoostPts = canted.telemetry.filter((p) => p.time >= 0.5 && p.time <= 2.2);
     const cantedPeakRoll = Math.max(...cantedBoostPts.map((p) => Math.abs(p.angularVelocity.p)));
 
-    // Regression guard: uncanted fins stay non-spinning; canted fins spin finitely without divergence.
-    // Note: actual magnitude (~2.07 rad/s at 1.5 deg) reflects six_dof.rs:2937's simplified roll-torque
-    // model and is tracked for 2.2+ fin-area/span torque upgrade, not cited as physical spin validation.
+    // Physical fin-strip equilibrium p_eq = V * sin(delta) / r_eff (~66.8 rad/s on Estes Alpha at 1.5 deg cant).
     expect(uncantedPeakRoll).toBeLessThan(0.05);
-    expect(cantedPeakRoll).toBeGreaterThan(1.0);
-    expect(cantedPeakRoll).toBeLessThan(150.0);
+    expect(cantedPeakRoll).toBeGreaterThan(40.0);
+    expect(cantedPeakRoll).toBeLessThan(120.0);
   });
 });

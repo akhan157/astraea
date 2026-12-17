@@ -47,10 +47,24 @@ interface RunInputPayload {
  * must archive exactly the pre-bundle payload. `atmosphereTable` is a research
  * input no console path sets, so archives never carry it.
  */
-export type ArchivedEngineOptions = Required<
-  Omit<SixDofOptions, 'launchSiteTemperatureC' | 'nozzleExitDiameter' | 'flightDragSource' | 'atmosphereTable' | 'windTable' | 'drogueDeployDelayS'>
-> &
-  Pick<SixDofOptions, 'launchSiteTemperatureC' | 'nozzleExitDiameter' | 'flightDragSource' | 'windTable' | 'drogueDeployDelayS'>;
+type OptionalPhysicsOptions =
+  | 'launchSiteTemperatureC'
+  | 'nozzleExitDiameter'
+  | 'thrustReferencePressurePa'
+  | 'upperRailButtonOffsetM'
+  | 'enableDrogueTumbleDrag'
+  | 'mainInflationTimeS'
+  | 'enableCanopyInflation'
+  | 'enableGeodeticHighAlt'
+  | 'launchLatitudeDeg'
+  | 'terrainGrid'
+  | 'flightDragSource'
+  | 'atmosphereTable'
+  | 'windTable'
+  | 'drogueDeployDelayS';
+
+export type ArchivedEngineOptions = Required<Omit<SixDofOptions, OptionalPhysicsOptions>> &
+  Pick<SixDofOptions, Exclude<OptionalPhysicsOptions, 'atmosphereTable'>>;
 
 /** Which wind a legacy archive flew: the surface power law, or a layered profile (`engineOptions.windTable`). */
 export type ArchivedWeatherModel = 'surface-power-law-only' | 'layered-profile';

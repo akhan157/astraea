@@ -338,6 +338,18 @@ pub struct FrontendMotorMassPoint {
     pub cg_from_aft_m: f64,
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TerrainGridDto {
+    pub origin_x_m: f64,
+    pub origin_y_m: f64,
+    pub dx_m: f64,
+    pub dy_m: f64,
+    pub nx: usize,
+    pub ny: usize,
+    pub heights_m: Vec<f64>,
+}
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FlightOptionsDto {
@@ -365,6 +377,22 @@ pub struct FlightOptionsDto {
     /// (that one stays the aero method's design input): the flight path never
     /// reads the vehicle field, so no existing project changes.
     pub nozzle_exit_diameter: Option<f64>,
+    /// Static-test reference ambient pressure (Pa) for `ThrustPressureTerm` (default 101325 Pa).
+    pub thrust_reference_pressure_pa: Option<f64>,
+    /// Distance from rocket aft end to forward/upper rail button (m, default 0).
+    pub upper_rail_button_offset_m: Option<f64>,
+    /// Enable tumbling-airframe broadside drag under distinct dual-deploy drogues (default true).
+    pub enable_drogue_tumble_drag: Option<bool>,
+    /// Optional explicit main canopy opening/inflation duration (s).
+    pub main_inflation_time_s: Option<f64>,
+    /// Opt-in Knacke main canopy opening inflation ramp.
+    pub enable_canopy_inflation: Option<bool>,
+    /// Opt-in inverse-square altitude gravity g(h).
+    pub enable_geodetic_high_alt: Option<bool>,
+    /// Optional launch-site geodetic latitude (deg, [-90, 90]) for ENU Coriolis & g(h).
+    pub launch_latitude_deg: Option<f64>,
+    /// Optional local 3D DEM heightgrid for terrain-surface touchdown z_ground(x, y).
+    pub terrain_grid: Option<TerrainGridDto>,
     /// Measured atmosphere column `[[altitude m ASL, pressure Pa, temperature K], ...]`
     /// (a radiosonde sounding). Absent keeps every other path bit for bit; present
     /// replaces the flight air. The first knot must be at or below the launch site.
@@ -1439,6 +1467,10 @@ pub struct BoosterTrajectoryDto {
     pub landing_position: Vec3Dto,
     pub landing_distance: f64,
     pub landing_velocity: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub landing_elevation_rel_m: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub landing_terrain_slope_deg: Option<f64>,
     pub impact_time: f64,
     pub descent_time: f64,
     pub booster_mass: f64,
@@ -1449,7 +1481,7 @@ pub struct BoosterTrajectoryDto {
 
 fn to_booster_trajectory_dto(b: &astraea_core::six_dof::BoosterTrajectory) -> BoosterTrajectoryDto {
     let final_z = if b.terminated {
-        0.0
+        b.landing_elevation_rel_m
     } else {
         b.points.last().map(|p| p.altitude).unwrap_or(0.0)
     };
@@ -1461,6 +1493,16 @@ fn to_booster_trajectory_dto(b: &astraea_core::six_dof::BoosterTrajectory) -> Bo
         landing_position: Vec3Dto { x: b.landing_position.x, y: b.landing_position.y, z: final_z },
         landing_distance: b.landing_distance,
         landing_velocity: b.landing_velocity,
+        landing_elevation_rel_m: if b.landing_elevation_rel_m != 0.0 || b.landing_terrain_slope_deg != 0.0 {
+            Some(b.landing_elevation_rel_m)
+        } else {
+            None
+        },
+        landing_terrain_slope_deg: if b.landing_elevation_rel_m != 0.0 || b.landing_terrain_slope_deg != 0.0 {
+            Some(b.landing_terrain_slope_deg)
+        } else {
+            None
+        },
         impact_time: b.impact_time,
         descent_time: b.descent_time,
         booster_mass: b.booster_mass,
@@ -1503,6 +1545,8 @@ pub struct FlightResultDto {
     pub burnout_time: f64,
     #[serde(rename = "railExitVelocity")]
     pub rail_exit_velocity: f64,
+    #[serde(rename = "effectiveRailLengthM", skip_serializing_if = "Option::is_none")]
+    pub effective_rail_length_m: Option<f64>,
     #[serde(rename = "isRailExitSafe")]
     pub is_rail_exit_safe: bool,
     #[serde(rename = "weathercockAngleDeg")]
@@ -1515,6 +1559,14 @@ pub struct FlightResultDto {
     pub landing_velocity: f64,
     #[serde(rename = "landingKineticEnergy")]
     pub landing_kinetic_energy: f64,
+    #[serde(rename = "landingElevationRelM", skip_serializing_if = "Option::is_none")]
+    pub landing_elevation_rel_m: Option<f64>,
+    #[serde(rename = "landingTerrainSlopeDeg", skip_serializing_if = "Option::is_none")]
+    pub landing_terrain_slope_deg: Option<f64>,
+    #[serde(rename = "drogueOpeningShockN", skip_serializing_if = "Option::is_none")]
+    pub drogue_opening_shock_n: Option<f64>,
+    #[serde(rename = "mainOpeningShockN", skip_serializing_if = "Option::is_none")]
+    pub main_opening_shock_n: Option<f64>,
     #[serde(rename = "isLandingSafe")]
     pub is_landing_safe: bool,
     #[serde(rename = "isLandingVelocitySafe")]
@@ -1648,16 +1700,29 @@ pub fn to_flight_dto(r: &astraea_core::six_dof::SimulationResult) -> FlightResul
         burnout_velocity: r.burnout_velocity,
         burnout_time: r.burnout_time,
         rail_exit_velocity: r.rail_exit_velocity,
+        effective_rail_length_m: Some(r.effective_rail_length_m),
         is_rail_exit_safe: certified && r.rail_exit_velocity >= 15.0,
         weathercock_angle_deg: r.weathercock_angle_deg,
         landing_position: Vec3Dto {
             x: r.landing_position.x,
             y: r.landing_position.y,
-            z: 0.0,
+            z: r.landing_elevation_rel_m,
         },
         landing_distance: r.landing_distance,
         landing_velocity: r.landing_velocity,
         landing_kinetic_energy: r.landing_kinetic_energy,
+        landing_elevation_rel_m: if r.landing_elevation_rel_m != 0.0 || r.landing_terrain_slope_deg != 0.0 {
+            Some(r.landing_elevation_rel_m)
+        } else {
+            None
+        },
+        landing_terrain_slope_deg: if r.landing_elevation_rel_m != 0.0 || r.landing_terrain_slope_deg != 0.0 {
+            Some(r.landing_terrain_slope_deg)
+        } else {
+            None
+        },
+        drogue_opening_shock_n: r.drogue_opening_shock_n,
+        main_opening_shock_n: r.main_opening_shock_n,
         is_landing_safe: certified && r.terminated && r.landing_kinetic_energy <= 20.0,
         is_landing_velocity_safe: certified && r.terminated && r.landing_velocity <= 6.0,
         terminated: r.terminated,
@@ -2925,21 +2990,10 @@ mod dto_tests {
             rail_length: Some(1.0),
             rail_elevation_deg: Some(90.0),
             rail_azimuth_deg: Some(0.0),
-            launch_altitude_asl: None,
             wind_speed_surface: Some(0.0),
             wind_azimuth_deg: Some(90.0),
             main_deploy_altitude_agl: Some(250.0),
-            drogue_deploy_delay_s: None,
-            time_step: None,
-            fin_cant_angle_deg: None,
-            drag_cd_scale: None,
-            launch_site_temperature_c: None,
-            nozzle_exit_diameter: None,
-            atmosphere_table: None,
-            wind_table: None,
-            wind_speed_scale: None,
-            record_telemetry: false,
-            record_moment_arm_history: false,
+            ..astraea_core::six_dof::SixDofOptions::default()
         }
     }
 

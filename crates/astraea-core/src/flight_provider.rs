@@ -209,6 +209,7 @@ impl CandidateOptions {
             wind_speed_scale: None,
             record_telemetry: false,
             record_moment_arm_history: false,
+            ..SixDofOptions::default()
         })
     }
 }
@@ -2457,7 +2458,7 @@ mod tests {
             launch_altitude_asl: None, wind_speed_surface: Some(0.0), wind_azimuth_deg: Some(90.0),
             main_deploy_altitude_agl: Some(250.0), drogue_deploy_delay_s: None, time_step: None, fin_cant_angle_deg: None,
             drag_cd_scale: None, launch_site_temperature_c: None, nozzle_exit_diameter: None, atmosphere_table: None, wind_table: None, wind_speed_scale: None,
-            record_telemetry: false, record_moment_arm_history: false,
+            record_telemetry: false, record_moment_arm_history: false, ..SixDofOptions::default()
         };
         let before = simulate_flight(&vehicle, &motor, &legacy_options).unwrap();
         assert_eq!(before.validity, "PASS");

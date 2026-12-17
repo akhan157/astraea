@@ -57,6 +57,7 @@ fn options_of(v: &serde_json::Value) -> astraea_core::six_dof::SixDofOptions {
         wind_speed_scale: None,
         record_telemetry: true,
         record_moment_arm_history: false,
+        ..astraea_core::six_dof::SixDofOptions::default()
     }
 }
 
@@ -75,10 +76,13 @@ fn fly(doc: &serde_json::Value, case: &serde_json::Value, ts_reference: bool) ->
         .unwrap_or_else(|e| panic!("{label}: {e}"));
     if ts_reference { ts_dynamics::apply(&mut prepared); }
     let core_motor = models::to_motor(&motor).unwrap_or_else(|e| panic!("{label}: {e}"));
+    let mut opts = options_of(&case["options"]);
+    // Legacy TS 6-DOF oracle predates Wave 1 drogue airframe tumbling broadside drag.
+    if ts_reference { opts.enable_drogue_tumble_drag = Some(false); }
     let result = astraea_core::six_dof::simulate_flight(
         &prepared,
         &core_motor,
-        &options_of(&case["options"]),
+        &opts,
     )
     .unwrap_or_else(|e| panic!("{label}: {e}"));
     Flown { result }
