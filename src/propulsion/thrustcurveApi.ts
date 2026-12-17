@@ -541,3 +541,166 @@ export async function downloadMotorSimfile(
   }
   throw new ThrustCurveApiError(`ThrustCurve has no usable simfile for motor ${motorId}`);
 }
+
+/**
+ * Wave 3b — Optional persistent offline motor-snapshot cache for field launches.
+ *
+ * Rules & attribution:
+ * - Only caches motors explicitly fetched by the user (never pre-scrapes or bundles
+ *   third-party simfiles without verified redistribution provenance).
+ * - Always retains the canonical ThrustCurve.org profile URL (`https://www.thrustcurve.org/motors/<motorId>/`)
+ *   and `cachedAtISO` so stale offline fallback is transparently disclosed.
+ */
+export interface CachedThrustCurveMotor {
+  schemaVersion: 1;
+  summary: MotorSummary;
+  simfileText: string;
+  profileUrl: string;
+  cachedAtISO: string;
+}
+
+export interface OfflineMotorStorageAdapter {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+const OFFLINE_MOTOR_PREFIX = 'astraea.thrustcurve.offline.v1:';
+const OFFLINE_MOTOR_INDEX_KEY = 'astraea.thrustcurve.offline.index.v1';
+
+export class OfflineThrustCurveCache {
+  private readonly storage: OfflineMotorStorageAdapter;
+
+  constructor(storage?: OfflineMotorStorageAdapter) {
+    if (storage) {
+      this.storage = storage;
+    } else if (typeof globalThis.localStorage !== 'undefined') {
+      this.storage = globalThis.localStorage;
+    } else {
+      const mem = new Map<string, string>();
+      this.storage = {
+        getItem: (k) => mem.get(k) ?? null,
+        setItem: (k, v) => void mem.set(k, v),
+        removeItem: (k) => void mem.delete(k),
+      };
+    }
+  }
+
+  saveMotor(summary: MotorSummary, simfileText: string, cachedAtISO: string = new Date().toISOString()): CachedThrustCurveMotor {
+    if (!nonEmptyString(summary.id) || !nonEmptyString(simfileText)) {
+      throw new ThrustCurveApiError('Offline motor cache requires a valid motor summary and non-empty simfile.');
+    }
+    const record: CachedThrustCurveMotor = {
+      schemaVersion: 1,
+      summary,
+      simfileText,
+      profileUrl: `https://www.thrustcurve.org/motors/${encodeURIComponent(summary.id)}/`,
+      cachedAtISO,
+    };
+    const key = OFFLINE_MOTOR_PREFIX + summary.id;
+    let wrote = false;
+    try {
+      this.storage.setItem(key, JSON.stringify(record));
+      wrote = true;
+      const ids = new Set(this.listMotorIds());
+      ids.add(summary.id);
+      this.storage.setItem(OFFLINE_MOTOR_INDEX_KEY, JSON.stringify([...ids]));
+      return record;
+    } catch (err) {
+      if (wrote) {
+        try {
+          this.storage.removeItem(key);
+        } catch {
+          // Best-effort rollback.
+        }
+      }
+      throw new ThrustCurveApiError(
+        `Offline motor cache write failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  loadMotor(motorId: string): CachedThrustCurveMotor | null {
+    try {
+      const raw = this.storage.getItem(OFFLINE_MOTOR_PREFIX + motorId);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as CachedThrustCurveMotor;
+      if (parsed.schemaVersion !== 1 || !parsed.summary || !nonEmptyString(parsed.simfileText)) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  listMotorIds(): string[] {
+    try {
+      const raw = this.storage.getItem(OFFLINE_MOTOR_INDEX_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+
+  searchCached(query: string): CachedThrustCurveMotor[] {
+    const q = query.trim().toLowerCase();
+    const out: CachedThrustCurveMotor[] = [];
+    for (const id of this.listMotorIds()) {
+      const rec = this.loadMotor(id);
+      if (!rec) continue;
+      if (
+        !q ||
+        rec.summary.designation.toLowerCase().includes(q) ||
+        rec.summary.manufacturer.toLowerCase().includes(q)
+      ) {
+        out.push(rec);
+      }
+    }
+    return out;
+  }
+}
+
+export interface OfflineAwareSimfileResult {
+  simfileText: string;
+  servedFromOfflineCache: boolean;
+  cachedAtISO: string | null;
+  profileUrl: string;
+  networkError?: string;
+}
+
+/**
+ * Download a ThrustCurve simfile online (saving it into the optional offline cache on success),
+ * falling back fail-closed to a previously cached local snapshot ONLY if the network fails and
+ * a verified cached snapshot exists for that exact `motorId`.
+ */
+export async function downloadMotorSimfileWithOfflineFallback(
+  summary: MotorSummary,
+  fetchImpl: FetchImpl,
+  cache: OfflineThrustCurveCache,
+  options: ThrustCurveApiOptions = {},
+): Promise<OfflineAwareSimfileResult> {
+  const profileUrl = `https://www.thrustcurve.org/motors/${encodeURIComponent(summary.id)}/`;
+  try {
+    const simfileText = await downloadMotorSimfile(summary.id, fetchImpl, options);
+    const saved = cache.saveMotor(summary, simfileText);
+    return {
+      simfileText,
+      servedFromOfflineCache: false,
+      cachedAtISO: saved.cachedAtISO,
+      profileUrl,
+    };
+  } catch (err) {
+    const cached = cache.loadMotor(summary.id);
+    if (cached) {
+      return {
+        simfileText: cached.simfileText,
+        servedFromOfflineCache: true,
+        cachedAtISO: cached.cachedAtISO,
+        profileUrl: cached.profileUrl,
+        networkError: err instanceof Error ? err.message : String(err),
+      };
+    }
+    throw err;
+  }
+}
