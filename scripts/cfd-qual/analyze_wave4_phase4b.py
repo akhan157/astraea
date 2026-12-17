@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """
-Wave 4 — Analytical vs. Converged Viscous SST SU2 Phase 4b Comparison.
+Wave 4 — Controlled Smooth-Wall Analytical Diagnostics vs. Viscous SST SU2 Phase 4b.
 
 Reads `docs/internal/2.1-validation/wave4-su2-phase4b-results.json` and computes
-exact analytical comparisons against Astraea's shipped calibrated drag equations:
-  1. Subsonic steep boattail (`crates/astraea-core/src/calibrated/drag_subsonic.rs`):
-     Niskanen §3.4.3 linear factor gamma(L/dD) * Hoerner forebody base pressure
-     (0.029 / sqrt(ms + mt)) * annular_area_ratio vs. SU2 SST surface-integrated
-     boattail pressure drag `surface_cd_p_boattail` and separation fraction.
-  2. High-Mach supersonic coast (`crates/astraea-core/src/calibrated/friction.rs` &
-     `drag_supersonic.rs`): turbulent flat-plate compressible skin friction
-     Cf_inc / (1 + 0.144 M^2)^0.65 vs. SU2 SST viscous skin-friction drag `cd_forebody_friction`,
-     plus wave pressure drag trends from M = 2.5 to M = 5.0.
+controlled analytical diagnostics against the smooth, forced-turbulent branch of
+Astraea's shipped calibrated drag equations (roughness cutoffs and the laminar-
+turbulent `-1700/Re` transition term in `friction.rs` are explicitly omitted so
+comparisons match the smooth-wall SST boundary condition):
+  1. Subsonic afterbody comparison (`drag_subsonic.rs:344-385`, `RansMatrixA`):
+     compares total SU2 afterbody drag (`surface_cd_p_boattail + base_cd_annulus`)
+     against Astraea's smooth forced-turbulent `mt_boattail + mr_annulus` using
+     exact `ms + mt` (`mt = ms * (60 / (L/D)^3 + 0.0025 * (L/D))`).
+  2. High-Mach coast diagnostic (`friction.rs:30-48` smooth forced-turbulent branch
+     & `drag_supersonic.rs:61-72` power-off base pressure): compares smooth-wall
+     compressible skin friction `Cf_inc / (1 + 0.144 M^2)^0.65` and sting-annulus
+     base drag, plus Richardson extrapolation of the 3-level M=4.0 base sequence.
 """
 
 from __future__ import annotations
@@ -22,22 +25,59 @@ import math
 from typing import Dict, List
 
 
-def astraea_subsonic_boattail_model(l_over_dd: float, base_ratio: float, cd_f_forebody: float) -> Dict[str, float]:
-    """Reproduce crates/astraea-core/src/calibrated/drag_subsonic.rs:365-384 (RansMatrixA)."""
+def astraea_smooth_forced_turb_cf(re_l: float, mach: float) -> float:
+    """Smooth, forced-turbulent branch of crates/astraea-core/src/calibrated/friction.rs."""
+    cf = 0.455 / (math.log10(max(re_l, 1e4)) ** 2.58)
+    if mach >= 1.05:
+        if mach <= 2.0:
+            cf *= 1.0 - 0.256 * (mach - 1.0)
+        elif mach <= 10.0:
+            cf /= (1.0 + 0.144 * mach * mach) ** 0.65
+        else:
+            cf *= 0.1691
+    return cf
+
+
+def astraea_subsonic_afterbody_diagnostic(
+    l_over_dd: float,
+    base_ratio: float,
+    sting_ratio: float,
+    re_l: float,
+    mach: float,
+    fineness_ld: float,
+    wetted_over_ref: float,
+) -> Dict[str, float]:
+    """Smooth forced-turbulent branch of drag_subsonic.rs:344-385 (ms + mt, mr, mt_boattail)."""
+    cf = astraea_smooth_forced_turb_cf(re_l, mach)
+    ms = cf * wetted_over_ref
+    mt = ms * (60.0 / (fineness_ld ** 3) + 0.0025 * fineness_ld)
+    ms_plus_mt = ms + mt
+
     if l_over_dd <= 1.0:
         gamma = 1.0
     elif l_over_dd >= 3.0:
         gamma = 0.0
     else:
         gamma = (3.0 - l_over_dd) / 2.0
-    cd_base_fore = 0.029 / math.sqrt(max(cd_f_forebody, 1e-4))
-    annular_area_ratio = 1.0 - base_ratio ** 2
-    cd_bt = gamma * cd_base_fore * annular_area_ratio
+
+    cd_base_fore = 0.029 / math.sqrt(max(ms_plus_mt, 1e-6))
+    annular_bt_ratio = 1.0 - base_ratio ** 2
+    mt_boattail = gamma * cd_base_fore * annular_bt_ratio
+    # Full base drag mr = 0.029 * (D_B/D)^3 / sqrt(ms + mt), scaled to sting-annulus fraction
+    # (1 - (d_sting / D_B)^2) for direct comparison against SU2's sting-annulus base integral.
+    mr_full_base = 0.029 * (base_ratio ** 3) / math.sqrt(max(ms_plus_mt, 1e-6))
+    sting_area_factor = 1.0 - (sting_ratio / base_ratio) ** 2 if base_ratio > 0 else 1.0
+    mr_annulus = mr_full_base * sting_area_factor
+
     return {
+        "ms_smooth_turb": round(ms, 5),
+        "mt_body_pressure": round(mt, 5),
+        "ms_plus_mt": round(ms_plus_mt, 5),
         "gamma": round(gamma, 4),
-        "cd_base_fore": round(cd_base_fore, 5),
-        "annular_area_ratio": round(annular_area_ratio, 4),
-        "astraea_cd_boattail": round(cd_bt, 5),
+        "astraea_mt_boattail": round(mt_boattail, 5),
+        "astraea_mr_full_base": round(mr_full_base, 5),
+        "astraea_mr_annulus": round(mr_annulus, 5),
+        "astraea_afterbody_annulus": round(mt_boattail + mr_annulus, 5),
     }
 
 
@@ -49,17 +89,7 @@ def astraea_supersonic_base_cd(mach: float, base_ratio: float, sting_ratio: floa
         cp_b = -(0.34464 - 0.14358 * mach + 0.024909 * mach * mach - 0.0015993 * mach ** 3)
     else:
         cp_b = -0.0344
-    # Full base area ratio vs annulus outside sting
     return -cp_b * (base_ratio ** 2 - sting_ratio ** 2)
-
-
-def astraea_supersonic_friction(mach: float, re_l: float, wetted_over_ref: float) -> float:
-    """Reproduce crates/astraea-core/src/calibrated/friction.rs turbulent compressible Cf."""
-    # Prandtl-Schlichting incompressible turbulent Cf for smooth body at Re_L:
-    cf_inc = 0.455 / (math.log10(re_l) ** 2.58)
-    # Barrowman/RASAero compressibility factor in friction.rs above M 2:
-    comp = (1.0 + 0.144 * mach * mach) ** (-0.65)
-    return cf_inc * comp * wetted_over_ref
 
 
 def main() -> None:
@@ -71,87 +101,136 @@ def main() -> None:
     data = json.load(open(args.axi_json, "r", encoding="utf-8"))
     cases: List[Dict[str, object]] = data["cases"]
 
+    # Mesh-integrated forebody wetted-area / frontal-area ratios (2*pi*y*ds / pi*R^2)
+    # Note: shipped frustum/ogive approximations give ~33.413 for vk_cyl_ld10 and ~36.132 for togive_cyl_ld10.
+    wetted_ratio = {
+        "bt_steep_ld096": 32.92,
+        "bt_steep_ld200": 32.78,
+        "bt_steep_ld300": 32.66,
+        "rma57i09_boattail": 31.86,
+        "vk_cyl_ld10": 33.0707,
+        "togive_cyl_ld10": 36.1317,
+    }
+
     boattail_cmp = []
     high_mach_cmp = []
-
-    # Exact mesh-integrated forebody wetted-area / frontal-area ratios (2*pi*y*ds / pi*R^2):
-    # vk_cyl_ld10: 33.0707 (Von Karman fn=5 + 5D cylinder); togive_cyl_ld10: 36.1317 (3:1 tangent ogive + 7D cylinder).
-    wetted_ratio = {"vk_cyl_ld10": 33.0707, "togive_cyl_ld10": 36.1317}
+    by_id = {str(c["case_id"]): c for c in cases}
 
     for c in cases:
+        fam = str(c["family"])
+        m = float(c["mach"])
+        re_l = float(c["reynolds_L"])
         if c["group"] == "steep_subsonic_boattail" and c["grid_level"] == "medium":
-            model = astraea_subsonic_boattail_model(
-                float(c["boattail_L_over_dD"]),
-                float(c["base_diameter_ratio"]),
-                float(c["cd_forebody_friction"]),
+            base_r = float(c["base_diameter_ratio"])
+            sting_r = 0.4347826 * base_r  # matched d_sting / D_B = 0.435 across all 4 subsonic bodies
+            diag = astraea_subsonic_afterbody_diagnostic(
+                l_over_dd=float(c["boattail_L_over_dD"]),
+                base_ratio=base_r,
+                sting_ratio=sting_r,
+                re_l=re_l,
+                mach=m,
+                fineness_ld=float(c["length_m"]) / float(c["diameter_m"]),
+                wetted_over_ref=wetted_ratio[fam],
             )
             su2_bt = float(c["surface_cd_p_boattail"])
-            delta = su2_bt - model["astraea_cd_boattail"]
+            su2_base = float(c["base_cd_annulus"])
+            su2_aft = float(c["cd_afterbody_total"])
             boattail_cmp.append({
                 "case_id": c["case_id"],
                 "L_over_dD": c["boattail_L_over_dD"],
                 "half_angle_deg": c["boattail_half_angle_deg"],
-                "mach": c["mach"],
+                "mach": m,
+                "rms_rho": c["rms_rho"],
                 "su2_cd_forebody": c["cd_forebody_total"],
                 "su2_cd_p_boattail": su2_bt,
-                "su2_sep_fraction": c["boattail_sep_fraction"],
-                **model,
-                "su2_minus_astraea_bt": round(delta, 5),
-                "ratio_su2_over_astraea": round(su2_bt / model["astraea_cd_boattail"], 3) if model["astraea_cd_boattail"] > 1e-6 else None,
+                "su2_cd_base_annulus": su2_base,
+                "su2_cd_afterbody": su2_aft,
+                "su2_sep_fraction_area": c["boattail_sep_fraction_area"],
+                **diag,
+                "su2_minus_astraea_afterbody": round(su2_aft - diag["astraea_afterbody_annulus"], 5),
+                "su2_minus_astraea_bt_only": round(su2_bt - diag["astraea_mt_boattail"], 5),
             })
         elif c["group"] == "high_mach_coast" and c["grid_level"] == "medium":
-            fam = str(c["family"])
-            m = float(c["mach"])
-            re_l = float(c["reynolds_L"])
-            cd_f_model = astraea_supersonic_friction(m, re_l, wetted_ratio[fam])
+            cd_f_model = astraea_smooth_forced_turb_cf(re_l, m) * wetted_ratio[fam]
             cd_f_su2 = float(c["cd_forebody_friction"])
-            # vk_cyl_ld10 and togive_cyl_ld10 both have base_ratio=1.0, sting_ratio=0.25 (annulus area ratio = 0.9375)
             sting_ratio = 0.25 * float(c["base_diameter_ratio"])
             cd_base_model = astraea_supersonic_base_cd(m, float(c["base_diameter_ratio"]), sting_ratio)
-            ann_ratio = float(c["base_diameter_ratio"]) ** 2 - sting_ratio ** 2
-            su2_minus_cp_b = -float(c["base_cp_avg"]) if c.get("base_cp_avg") is not None else None
-            astraea_minus_cp_b = cd_base_model / ann_ratio if ann_ratio > 0 else None
+            cd_base_su2 = float(c["base_cd_annulus"])
+            cd_wave_su2 = float(c["cd_forebody_pressure"])
+            # Hybrid total holding SU2 wave pressure fixed (no analytical wave model compared here)
+            su2_total = float(c["cd_forebody_total"]) + cd_base_su2
+            hybrid_total = cd_wave_su2 + cd_f_model + cd_base_model
             high_mach_cmp.append({
                 "case_id": c["case_id"],
                 "family": fam,
                 "mach": m,
                 "wetted_over_ref": wetted_ratio[fam],
                 "su2_cd_forebody": c["cd_forebody_total"],
-                "su2_cd_wave_pressure": c["cd_forebody_pressure"],
+                "su2_cd_wave_pressure": cd_wave_su2,
                 "su2_cd_friction": cd_f_su2,
-                "su2_cd_base_annulus": c["base_cd_annulus"],
-                "su2_minus_cp_base": round(su2_minus_cp_b, 5) if su2_minus_cp_b is not None else None,
+                "su2_cd_base_annulus": cd_base_su2,
+                "astraea_smooth_turb_friction_est": round(cd_f_model, 5),
                 "astraea_cd_base_annulus_est": round(cd_base_model, 5),
-                "astraea_minus_cp_base": round(astraea_minus_cp_b, 5) if astraea_minus_cp_b is not None else None,
-                "astraea_cd_friction_est": round(cd_f_model, 5),
-                "friction_diff_pct": round(100.0 * (cd_f_model / cd_f_su2 - 1.0), 2) if cd_f_su2 > 0 else None,
-                "base_diff_pct": round(100.0 * (cd_base_model / float(c["base_cd_annulus"]) - 1.0), 2) if c.get("base_cd_annulus") else None,
+                "friction_diff_pct": round(100.0 * (cd_f_model / cd_f_su2 - 1.0), 2),
+                "base_diff_pct": round(100.0 * (cd_base_model / cd_base_su2 - 1.0), 2),
+                "hybrid_su2_wave_plus_astraea_fric_base_diff_pct": round(100.0 * (hybrid_total / su2_total - 1.0), 2),
             })
 
+    # Richardson extrapolation for vk_cyl_ld10 @ M=4.0 base drag (coarse/medium/fine)
+    vk_c = by_id.get("vk_cyl_ld10_M400_coarse")
+    vk_m = by_id.get("vk_cyl_ld10_M400_medium")
+    vk_f = by_id.get("vk_cyl_ld10_M400_fine")
+    m4_base_richardson = None
+    if vk_c and vk_m and vk_f:
+        bc, bm, bf = float(vk_c["base_cd_annulus"]), float(vk_m["base_cd_annulus"]), float(vk_f["base_cd_annulus"])
+        p_b = math.log((bc - bm) / (bm - bf)) / math.log(2.0)
+        b_ext = bf + (bf - bm) / (2.0**p_b - 1.0)
+        b_ast = astraea_supersonic_base_cd(4.0, 1.0, 0.25)
+        m4_base_richardson = {
+            "coarse": bc,
+            "medium": bm,
+            "fine": bf,
+            "observed_order_p": round(p_b, 3),
+            "richardson_extrapolated_base_cd": round(b_ext, 5),
+            "astraea_cd_base_annulus_est": round(b_ast, 5),
+            "astraea_vs_extrapolated_pct": round(100.0 * (b_ast / b_ext - 1.0), 2),
+        }
+
     out = {
-        "steep_subsonic_boattail_comparison": boattail_cmp,
-        "high_mach_coast_comparison": high_mach_cmp,
+        "diagnostic_note": "Controlled smooth forced-turbulent branch of friction.rs / drag_subsonic.rs / drag_supersonic.rs; excludes roughness cutoffs and -1700/Re transition.",
+        "steep_subsonic_afterbody_diagnostic": boattail_cmp,
+        "high_mach_coast_diagnostic": high_mach_cmp,
+        "vk_m400_base_richardson": m4_base_richardson,
     }
     if args.out_json:
         with open(args.out_json, "w", encoding="utf-8") as f:
             json.dump(out, f, indent=2)
             f.write("\n")
 
-    print("=== Steep Subsonic Boattail: SU2 Viscous SST vs Astraea RansMatrixA ===")
-    print("| Case | L/dD | Angle | Mach | SU2 CD_tot | SU2 bt_p | Sep% | Astraea bt_p | Diff | Ratio |")
-    print("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+    print("=== Steep Subsonic Afterbody (Boattail + Base): SU2 SST vs Astraea Smooth Forced-Turb ===")
+    print("| Case | L/dD | Mach | rms[Rho] | SU2 bt_p | SU2 base | SU2 aft | Ast bt | Ast aft | Aft Diff | Sep Area |")
+    print("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
     for r in boattail_cmp:
-        sep = f"{100*r['su2_sep_fraction']:.1f}%" if r["su2_sep_fraction"] is not None else "—"
-        rat = f"{r['ratio_su2_over_astraea']:.2f}x" if r["ratio_su2_over_astraea"] is not None else "inf"
-        print(f"| {r['case_id']} | {r['L_over_dD']} | {r['half_angle_deg']}° | {r['mach']:.2f} | {r['su2_cd_forebody']:.5f} | {r['su2_cd_p_boattail']:.5f} | {sep} | {r['astraea_cd_boattail']:.5f} | {r['su2_minus_astraea_bt']:+.5f} | {rat} |")
+        print(
+            f"| {r['case_id']} | {r['L_over_dD']} | {r['mach']:.2f} | {r['rms_rho']:.2f} | "
+            f"{r['su2_cd_p_boattail']:.5f} | {r['su2_cd_base_annulus']:.5f} | {r['su2_cd_afterbody']:.5f} | "
+            f"{r['astraea_mt_boattail']:.5f} | {r['astraea_afterbody_annulus']:.5f} | "
+            f"{r['su2_minus_astraea_afterbody']:+.5f} | {100*r['su2_sep_fraction_area']:.1f}% |"
+        )
 
-    print("\n=== High-Mach Coast (M 2.5–5.0): SU2 Viscous SST vs Astraea Compressible Friction & Base ===")
-    print("| Case | Mach | SU2 CD_tot | SU2 Wave | SU2 Friction | Astraea Cf Est | Fric Diff | SU2 Base Ann | Astraea Base Ann | Base Diff |")
+    print("\n=== High-Mach Coast (M 2.5-5.0): SU2 SST vs Astraea Smooth Forced-Turb Friction & Base ===")
+    print("| Case | Mach | SU2 Wave | SU2 Fric | Ast Fric | Fric Diff | SU2 Base | Ast Base | Base Diff | Hybrid Tot Diff |")
     print("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
     for r in high_mach_cmp:
-        bd = f"{r['su2_cd_base_annulus']:.5f}" if r["su2_cd_base_annulus"] is not None else "—"
-        bdiff = f"{r['base_diff_pct']:+.2f}%" if r["base_diff_pct"] is not None else "—"
-        print(f"| {r['case_id']} | {r['mach']:.2f} | {r['su2_cd_forebody']:.5f} | {r['su2_cd_wave_pressure']:.5f} | {r['su2_cd_friction']:.5f} | {r['astraea_cd_friction_est']:.5f} | {r['friction_diff_pct']:+.2f}% | {bd} | {r['astraea_cd_base_annulus_est']:.5f} | {bdiff} |")
+        print(
+            f"| {r['case_id']} | {r['mach']:.2f} | {r['su2_cd_wave_pressure']:.5f} | {r['su2_cd_friction']:.5f} | "
+            f"{r['astraea_smooth_turb_friction_est']:.5f} | {r['friction_diff_pct']:+.2f}% | "
+            f"{r['su2_cd_base_annulus']:.5f} | {r['astraea_cd_base_annulus_est']:.5f} | {r['base_diff_pct']:+.2f}% | "
+            f"{r['hybrid_su2_wave_plus_astraea_fric_base_diff_pct']:+.2f}% |"
+        )
+    if m4_base_richardson:
+        print("\n=== vk_cyl_ld10 @ M=4.00 Base Drag Richardson Extrapolation ===")
+        print(json.dumps(m4_base_richardson, indent=2))
 
 
 if __name__ == "__main__":

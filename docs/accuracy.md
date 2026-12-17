@@ -46,10 +46,10 @@ airframe weighted equally.
   - Because no out-of-scope class yet reaches `n >= 3` qualifying unseen blind vehicles within `±10 %`, **all class exclusions in `expectedError.ts` and `validationScope.ts` remain intact** (`M ≤ 2.50` ceiling preserved).
   Full Wave 3 record: `docs/internal/2.1-validation/wave3-multi-class-validation.md`.
 - **Phase 4b viscous SST SU2 RANS aerodynamic frontier (Wave 4, same binary `6471daa4c9317036`):**
-  - **24/24 axisymmetric viscous Menter SST (`V1994m`, `Re_L = 8e6`, wall-resolved `y+ ≤ 1.14`) runs converged** across the 12-case steep subsonic boattail matrix (`L/ΔD = 0.963, 2.0, 3.0, 4.71` × `M = 0.60, 0.80, 0.87`), 8-case high-Mach coast matrix (`vk_cyl_ld10`, `togive_cyl_ld10` × `M = 2.5, 3.0, 4.0, 5.0`), and two 3-level grid-independence checks.
-  - **Steep subsonic boattails:** at `L/ΔD = 0.963` (`27.4°`, `B25-DM3`), medium-grid SU2 excess boattail pressure drag over the gentle control (`+0.0398` to `+0.0454`) already agrees with shipped `RansMatrixA` (`0.0477–0.0485`), while the fine grid reveals `24.75 %` separated-wake sensitivity (`CD = 0.1636 → 0.1583 → 0.1269`) in steady RANS — confirming that `B25` should not drive an ad-hoc steady-RANS retune. At intermediate slopes (`L/ΔD = 2.0–3.0`), viscous conical expansion suction (`bt_p = 0.0356–0.0699`) exceeds Niskanen §3.4.3's linear cutoff (`0.024` → `0.000`), matching the direction of exposed `NDRT_2020` (`L/ΔD = 2.65`, `+23.83 %`).
-  - **High-Mach coast (`M 2.5–5.0`, `< 0.90 %` 3-level grid convergence at `M = 4.0`):** Astraea's calibrated body skin friction (`friction.rs`) is **`−2.7 %` to `−5.6 %` lower** than adiabatic turbulent SST at `M = 2.5–3.0` (`−8.5 %` to `−15.2 %` at `M = 4–5`), ruling out body friction overprediction as the cause of `Qu8k` / `Proteus 6`, while `drag_supersonic.rs` base drag sits `+17 %` to `+36 %` above sting-annulus SU2 (`d/D = 0.25` sting caveat).
-  - **3D Finned ARCAS (`M = 0.90–1.20`, `AoA = 0°, ±1°`, 16 cases):** packaged in `scripts/cfd-qual/arcas_3d_phase4b_package.py` and verified locally via Gmsh OCC + `SU2_CFD -d` dryrun; full wall-resolved `3–6M` prism-cell runs deferred to Colab/HPC (`>= 32 GiB` RAM). No shipped drag code, WASM bytes, or `M ≤ 2.50` scope bounds changed.
+  - **24/24 axisymmetric viscous Menter SST (`V1994m`, `Re_L = 8e6`) screening runs completed** across the 12-case steep subsonic boattail matrix (`L/ΔD = 0.963–4.71` × `M = 0.60–0.87`), 8-case high-Mach coast matrix (`vk_cyl_ld10`, `togive_cyl_ld10` × `M = 2.5–5.0`), and two 3-level grid-refinement checks. All 24 met `< 1 %` last-500-iteration forebody `CD` span (max `0.538 %`; median `y+ = 0.05–1.14`, max `y+ = 1.89` medium / `3.37` coarse), while `0/24` reached the `rms[Rho] = −7.8` residual target (stopping at `−4.86` to `−0.46`; the four `M = 0.60` cases stayed at `−0.87` to `−0.46`).
+  - **Steep subsonic afterbody (`bt_steep_ld096 @ M = 0.87`):** forebody and base splits shift across grids, but **total afterbody drag (`boattail + base = 0.0965–0.1007`, `±2.1 %`) and `forebody + base` (`0.1890–0.1923`, `±1.7 %`) stay consistent**, sitting `+0.0195` (`M 0.80`) to `+0.0280–0.0310` (`M 0.87`) above Astraea's smooth forced-turbulent `mt_boattail + mr_annulus` (`0.0685`). At `L/ΔD = 2.0–3.0`, total afterbody drag sits near or below Astraea except at `L/ΔD = 2.0, M = 0.87` (`+0.0274`).
+  - **High-Mach coast (`M 2.5–5.0`, `d/D = 0.25` sting):** on `vk_cyl_ld10 @ M = 4.0`, forebody `CD` changes monotonically (`0.85–0.90 %`/level, `p = −0.086`, non-asymptotic), whereas base drag converges asymptotically (`0.0380 → 0.0494 → 0.0552`, `p = 0.984`) toward Richardson-extrapolated **`0.06114`** — within **`+1.99 %`** of Astraea's `drag_supersonic.rs` annulus estimate (`0.06235`). Smooth forced-turbulent `friction.rs` sits `−2.7 %` to `−15.2 %` below adiabatic SST (transition/roughness excluded).
+  - **3D Finned ARCAS (`L = 40.950 / 53.500 in`, 16 cases):** standalone screening package in `scripts/cfd-qual/arcas_3d_phase4b_package.py` locally verified via Gmsh OCC isotropic dryrun meshes + `SU2_CFD -d`; anisotropic prism-layer (`y+ ≤ 1`) production runs deferred to HPC (`>= 32 GiB` RAM). No shipped drag code, WASM bytes, or `M ≤ 2.50` scope bounds changed.
   Full Wave 4 record: `docs/internal/2.1-validation/wave4-su2-rans-frontier.md`.
 
 Development data: the model was chosen on these flights. Monte Carlo bands
@@ -233,11 +233,12 @@ Every vehicle outside the selected subset is published without suppression:
   **−15.6 %** and **−20.3 %** on the shipped 2.1 WASM binary (`−16.7 %` /
   `−20.4 %` with measured soundings; earlier pre-1.0 isothermal-stratosphere
   runs were ~12 % low). `DontDebateThis N5800` (17 km, M 3.11) is `+2.0 %`
-  (`+0.4 %` with sounding). Wave 4 viscous SST SU2 coast runs (`M 2.5–5.0`,
-  `< 0.9 %` 3-level grid convergence) rule out body skin-friction overprediction
-  (`friction.rs` sits `−2.7 %` to `−15.2 %` below adiabatic SST), pointing
-  toward fin friction/wave drag, free-flight base pressure, and flight-input
-  uncertainty. Outside the current blind-validated and empirical
+  (`+0.4 %` with sounding). Wave 4 viscous SST SU2 screening runs (`M 2.5–5.0`,
+  `Re_L = 8e6`, sting-supported) found Astraea's smooth forced-turbulent body
+  friction `−2.7 %` to `−15.2 %` below adiabatic SST and `M = 4.0` base drag
+  within `+2.0 %` of Richardson-extrapolated SU2 (`0.06114`), leaving fin
+  friction/wave drag, roughness/transition, free-flight wake pressure, and
+  flight inputs unresolved. Outside the current blind-validated and empirical
   (`M ≤ 2.50`) ranges; Aero and Verify flag runs above `DEV_EMPIRICAL_MACH_MAX`.
 
 ## Legacy model blind test (October 2026)

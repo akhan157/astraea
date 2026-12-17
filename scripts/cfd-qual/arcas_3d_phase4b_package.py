@@ -1,28 +1,30 @@
 #!/usr/bin/env python3
 """
-Wave 4 — Self-Contained Reproducible 3D Finned ARCAS Viscous SST Package Generator
-(NASA TN D-4013 / TN D-4014 half-scale wind-tunnel model, Phase 4b).
+Wave 4 — 3D Finned ARCAS Screening Package Generator (NASA TN D-4013 / TN D-4014
+half-scale wind-tunnel model, Phase 4b).
 
 Generates:
-  1. Exact 16-case SU2 v8.6.0 Menter SST (V1994m) config suite matching
+  1. 16-case SU2 v8.6.0 Menter SST (V1994m) configuration suite matching
      docs/internal/2.1-track4-transonic-supersonic-audit.md:
        - 8 zero-incidence (AoA = 0 deg) cases: Short & Long ARCAS x M = 0.90, 0.95, 1.00, 1.20
        - 8 moment-slope (AoA = +1 deg, -1 deg) cases: Short & Long ARCAS x M = 1.00, 1.20
   2. Watertight 3D CAD/mesh generator via Gmsh (OpenCASCADE) for half-symmetry (y >= 0,
-     symmetry plane y = 0, pitch AoA = 0 and +/-1 deg in the x-z plane so CP_x/L = -CM_y/CN_z).
-     NOTE: `dryrun`/`coarse`/`medium`/`fine` generate isotropic tetrahedral grids suitable for
-     topology verification and Euler/wall-function screening; true wall-resolved y+ <= 1.0 3D
-     SST production runs at Re/m = 9.8e6 (dy_wall ~ 3e-6 m) require anisotropic prism boundary
-     layers (e.g. Gmsh BoundaryLayer extrusion or Pointwise/snappyHexMesh) on >= 32 GiB RAM /
-     >= 16-core HPC nodes (~3-6M cells, ~8-16 CPU-hours across all 16 cases).
-  3. Self-contained Colab / HPC runner script (`run_arcas_3d_colab.sh`) that installs
-     SU2 v8.6.0 OpenMP + Gmsh user-local, generates wall-resolved 3D SST meshes, runs all
-     16 cases sequentially with convergence verification, and emits a JSON summary readable
-     by `verify_phase4b_results.py`.
+     symmetry plane y = 0, pitch AoA = 0 and +/-1 deg in the x-z plane so paired slopes
+     yield CP_x/L = -dCM_y / dCF_z).
+     IMPORTANT SCOPE CAVEAT: `dryrun`/`coarse`/`medium`/`fine` generate isotropic
+     tetrahedral grids for geometry, boundary-marker, and SU2-config screening only.
+     Production wall-resolved y+ <= 1.0 3D SST runs at Re/m = 9.8e6 (dy_wall ~ 3e-6 m)
+     require anisotropic prism boundary layers, residual/force convergence verification,
+     and 3D -dCM_y/dCF_z post-processing on >= 32 GiB RAM / >= 16-core HPC nodes
+     (~3-6M cells, ~8-16 CPU-hours across 16 cases).
+  3. Self-contained screening runner script (`run_arcas_3d_colab.sh`) alongside a copy of
+     this generator in `--outdir` so the output directory runs standalone.
 
-Geometry matches src/validation/arcas/arcas-vehicle.ts (half-scale NASA TN D-4013/D-4014):
+Geometry matches src/validation/arcas/arcas-vehicle.ts (half-scale NASA TN D-4013/D-4014,
+retaining its tangent-ogive nose, constant-thickness double-wedge fin, and base-diameter
+reconstruction approximations):
   - D = 2.25 in (0.05715 m), Nose = 10.60 in ogive, Boattail = 1.810 in (2.25 -> 1.50 in)
-  - Body tube: 28.54 in (Short, L = 40.95 in) / 41.09 in (Long, L = 53.50 in)
+  - Body tube: 28.54 in (Short, L = 40.950 in) / 41.09 in (Long, L = 53.500 in)
   - 4 trapezoidal double-wedge fins: cr = 3.380 in, ct = 2.165 in, span = 2.103 in, t = 0.125 in
   - Re/m = 9.8e6 m^-1 (ARCAS_TUNNEL_REYNOLDS_PER_METER)
 """
@@ -33,6 +35,7 @@ import argparse
 import json
 import math
 import os
+import shutil
 import stat
 from typing import Dict, List
 
@@ -118,33 +121,31 @@ def build_gmsh_3d_mesh(model: str, out_su2: str, density: str = "dryrun") -> Dic
     body_vols = [e for e in rev if e[0] == 3]
 
     # 2. Fins in cruciform orientation (z = +r, z = -r, and y = +r half-model -> 3 half/full fins on y >= 0)
-    # Build one symmetric diamond-section trapezoidal fin aligned with +z, then copy/rotate to +y and -z.
+    # Two-section watertight fin:
+    #   (a) Straight vertical root plug from z = 0.50*R_BASE (inside the aft boattail radius)
+    #       to z = R_BODY at exact x_fin_le and FIN_ROOT so there is zero aft chord shift on
+    #       the cylinder and zero root gap where the fin overlaps the conical boattail.
+    #   (b) Exposed swept trapezoidal double-wedge panel from z = R_BODY to z = R_BODY + FIN_SPAN.
     sweep = FIN_ROOT - FIN_TIP
     half_t = 0.5 * FIN_THICK
-    r_root = R_BODY * 0.85  # embed cleanly inside body for robust boolean fuse
+    r_embed = R_BASE * 0.50
     r_tip = R_BODY + FIN_SPAN
 
+    def make_section_wire(x_le: float, chord: float, z_val: float) -> int:
+        pts_s = [
+            occ.addPoint(x_le, 0.0, z_val),
+            occ.addPoint(x_le + 0.5 * chord, half_t, z_val),
+            occ.addPoint(x_le + chord, 0.0, z_val),
+            occ.addPoint(x_le + 0.5 * chord, -half_t, z_val),
+        ]
+        lines_s = [occ.addLine(pts_s[i], pts_s[(i + 1) % 4]) for i in range(4)]
+        return occ.addCurveLoop(lines_s)
+
     def make_fin_box_z() -> int:
-        # Root diamond section at z = r_root, tip diamond section at z = r_tip
-        x0r, x1r, x2r = x_fin_le, x_fin_le + 0.5 * FIN_ROOT, x_fin_le + FIN_ROOT
-        x0t, x1t, x2t = x_fin_le + sweep, x_fin_le + sweep + 0.5 * FIN_TIP, x_fin_le + sweep + FIN_TIP
-        p_r = [
-            occ.addPoint(x0r, 0.0, r_root),
-            occ.addPoint(x1r, half_t, r_root),
-            occ.addPoint(x2r, 0.0, r_root),
-            occ.addPoint(x1r, -half_t, r_root),
-        ]
-        p_t = [
-            occ.addPoint(x0t, 0.0, r_tip),
-            occ.addPoint(x1t, half_t, r_tip),
-            occ.addPoint(x2t, 0.0, r_tip),
-            occ.addPoint(x1t, -half_t, r_tip),
-        ]
-        lr = [occ.addLine(p_r[i], p_r[(i + 1) % 4]) for i in range(4)]
-        lt = [occ.addLine(p_t[i], p_t[(i + 1) % 4]) for i in range(4)]
-        wr = occ.addCurveLoop(lr)
-        wt = occ.addCurveLoop(lt)
-        fin_tag = occ.addThruSections([wr, wt], makeSolid=True, makeRuled=True)[0][1]
+        w_embed = make_section_wire(x_fin_le, FIN_ROOT, r_embed)
+        w_body = make_section_wire(x_fin_le, FIN_ROOT, R_BODY)
+        w_tip = make_section_wire(x_fin_le + sweep, FIN_TIP, r_tip)
+        fin_tag = occ.addThruSections([w_embed, w_body, w_tip], makeSolid=True, makeRuled=True)[0][1]
         return fin_tag
 
     # Cruciform fins at phi = 0 (+z), 90 (+y), 180 (-z); cut with y >= 0 half-space
@@ -329,49 +330,60 @@ def main() -> None:
             mesh_reports[model] = build_gmsh_3d_mesh(model, su2_file, density=args.build_mesh)
 
     cases = []
+    mesh_density_name = args.build_mesh if args.build_mesh != "none" else "medium"
     for model, mach, aoa, note in MATRIX_16:
         aoa_tag = "a0" if aoa == 0 else (f"ap{int(aoa)}" if aoa > 0 else f"am{int(abs(aoa))}")
         cid = f"arcas_{model}_M{int(round(mach * 100)):03d}_{aoa_tag}"
-        mesh_rel = f"../meshes/arcas_{model}_{args.build_mesh if args.build_mesh != 'none' else 'medium'}.su2"
+        # Relative from runs/<case_id>/ where run_arcas_3d_colab.sh launches SU2_CFD
+        mesh_rel = f"../../meshes/arcas_{model}_{mesh_density_name}.su2"
         cfg_path = os.path.join(cfg_dir, f"{cid}.cfg")
         with open(cfg_path, "w", encoding="utf-8") as f:
             f.write(render_su2_cfg(model, mach, aoa, mesh_rel))
         cases.append({"case_id": cid, "model": model, "mach": mach, "aoa_deg": aoa, "note": note, "cfg": cfg_path})
 
+    # Copy this generator script into outdir so the generated package is genuinely standalone
+    self_src = os.path.abspath(__file__)
+    self_dst = os.path.abspath(os.path.join(args.outdir, os.path.basename(__file__)))
+    if self_src != self_dst:
+        shutil.copy2(self_src, self_dst)
+
     runner_sh = os.path.join(args.outdir, "run_arcas_3d_colab.sh")
     with open(runner_sh, "w", encoding="utf-8") as f:
         f.write("""#!/usr/bin/env bash
 set -euo pipefail
-# Self-contained Colab / HPC runner for the 16-case 3D Finned ARCAS Viscous SST matrix.
-# Recommended compute: >= 32 GiB RAM, >= 16 CPU cores (or MPI cluster with SU2_CFD).
+# Self-contained screening runner for the 16-case 3D Finned ARCAS matrix.
+# NOTE: Generates isotropic tetrahedral screening meshes. For production wall-resolved
+# y+ <= 1.0 3D SST runs at Re/m = 9.8e6, replace meshes/*.su2 with anisotropic prism-layer
+# meshes (>= 32 GiB RAM, >= 16 CPU cores) and post-process -dCM_y / dCF_z across +/-1 deg.
+ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 THREADS="${THREADS:-16}"
 DENSITY="${DENSITY:-medium}"
-SU2_BIN="${SU2_BIN:-./su2-8.6.0/bin/SU2_CFD}"
+SU2_BIN="${SU2_BIN:-$ROOT_DIR/su2-8.6.0/bin/SU2_CFD}"
 
 if [ ! -x "$SU2_BIN" ]; then
-  curl -fsSL -o su2.zip https://github.com/su2code/SU2/releases/download/v8.6.0/SU2_v8.6.0_linux64-omp.zip
-  mkdir -p su2-8.6.0 && unzip -q -o su2.zip -d su2-8.6.0 && rm -f su2.zip
+  curl -fsSL -o "$ROOT_DIR/su2.zip" https://github.com/su2code/SU2/releases/download/v8.6.0/SU2_v8.6.0_linux64-omp.zip
+  mkdir -p "$ROOT_DIR/su2-8.6.0" && unzip -q -o "$ROOT_DIR/su2.zip" -d "$ROOT_DIR/su2-8.6.0" && rm -f "$ROOT_DIR/su2.zip"
 fi
 
 python3 -c "import gmsh" 2>/dev/null || pip install -q gmsh
-python3 "$(dirname "$0")/arcas_3d_phase4b_package.py" --outdir "$(dirname "$0")" --build-mesh "$DENSITY"
+python3 "$ROOT_DIR/arcas_3d_phase4b_package.py" --outdir "$ROOT_DIR" --build-mesh "$DENSITY"
 
-for cfg in "$(dirname "$0")"/configs/*.cfg; do
+for cfg in "$ROOT_DIR"/configs/*.cfg; do
   cid="$(basename "$cfg" .cfg)"
-  mkdir -p "$(dirname "$0")/runs/$cid"
+  mkdir -p "$ROOT_DIR/runs/$cid"
   echo "=== Running $cid ($THREADS threads) ==="
-  (cd "$(dirname "$0")/runs/$cid" && "$SU2_BIN" -t "$THREADS" "../../configs/$cid.cfg" > su2.log 2>&1)
+  (cd "$ROOT_DIR/runs/$cid" && "$SU2_BIN" -t "$THREADS" "../../configs/$cid.cfg" > su2.log 2>&1)
 done
-echo "All 16 3D ARCAS viscous SST cases completed."
+echo "All 16 3D ARCAS screening runs finished."
 """)
     os.chmod(runner_sh, os.stat(runner_sh).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
     manifest = {
-        "package": "Astraea 2.1 Phase 4b — 3D Finned ARCAS Viscous SST (16-case Colab/Cluster Matrix)",
+        "package": "Astraea 2.1 Phase 4b — 3D Finned ARCAS Screening Package (16-case Colab/HPC Matrix)",
         "casesCount": len(cases),
         "meshDensityBuilt": args.build_mesh,
-        "meshTypeNote": "Isotropic tetrahedral Gmsh mesh for topology/SU2-config verification; production wall-resolved y+<=1 3D SST runs at Re/m=9.8e6 require anisotropic prism layers on >=32 GiB RAM / >=16-core HPC compute.",
-        "symmetryConvention": "Half-model y >= 0, symmetry plane y = 0; SU2 AoA acts in x-z plane (v_y = 0) so CM_y and CN_z yield exact pitch moment slope CP_x/L = -CM_y/CN_z.",
+        "meshTypeNote": "Isotropic tetrahedral Gmsh mesh for geometry/topology/SU2-config screening only; production wall-resolved y+ <= 1.0 3D SST runs at Re/m = 9.8e6 require anisotropic prism layers, convergence verification, and -dCM_y/dCF_z post-processing on >= 32 GiB RAM / >= 16-core HPC nodes.",
+        "symmetryConvention": "Half-model y >= 0, symmetry plane y = 0; SU2 AoA acts in x-z plane (v_y = 0) so paired +/-1 deg slopes yield CP_x/L = -dCM_y / dCF_z.",
         "meshReports": mesh_reports,
         "cases": cases,
     }

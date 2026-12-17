@@ -1,7 +1,8 @@
 {
   "solver": "SU2 v8.6.0 Harrier OpenMP (RANS, AXISYMMETRIC=YES, SST V1994m, HLLC, Venkatakrishnan-Wang)",
-  "generatedAtUtc": "2026-12-17T00:13:12Z",
-  "totalWallSeconds": 0.0,
+  "generatedAtUtc": "2026-12-17T00:22:03Z",
+  "sumCaseWallSeconds": 1959.6,
+  "collectionWallSeconds": 0.0,
   "threadsPerCase": 6,
   "casesCount": 24,
   "cases": [
@@ -31,12 +32,15 @@
       "surface_cd_p_boattail": 0.05652,
       "surface_cd_v_forebody": 0.096094,
       "boattail_sep_x_over_Lbt": 0.1456,
-      "boattail_sep_fraction": 0.575,
+      "boattail_sep_fraction_area": 0.7371,
+      "boattail_sep_fraction_segments": 0.575,
       "base_cp_avg": -0.05311,
       "base_cd_annulus": 0.021106,
+      "cd_afterbody_total": 0.077626,
       "yplus_median": 0.586,
       "yplus_p95": 0.789,
-      "yplus_max": 1.891
+      "yplus_max": 1.891,
+      "cd_forebody_plus_base": 0.172367
     },
     {
       "case_id": "bt_steep_ld096_M080_medium",
@@ -64,12 +68,15 @@
       "surface_cd_p_boattail": 0.060787,
       "surface_cd_v_forebody": 0.093749,
       "boattail_sep_x_over_Lbt": 0.1456,
-      "boattail_sep_fraction": 0.4,
+      "boattail_sep_fraction_area": 0.6807,
+      "boattail_sep_fraction_segments": 0.4,
       "base_cp_avg": -0.06858,
       "base_cd_annulus": 0.027252,
+      "cd_afterbody_total": 0.088039,
       "yplus_median": 0.538,
       "yplus_p95": 0.761,
-      "yplus_max": 1.824
+      "yplus_max": 1.824,
+      "cd_forebody_plus_base": 0.181113
     },
     {
       "case_id": "bt_steep_ld096_M087_medium",
@@ -97,12 +104,15 @@
       "surface_cd_p_boattail": 0.065795,
       "surface_cd_v_forebody": 0.092861,
       "boattail_sep_x_over_Lbt": 0.1456,
-      "boattail_sep_fraction": 0.45,
+      "boattail_sep_fraction_area": 0.6828,
+      "boattail_sep_fraction_segments": 0.45,
       "base_cp_avg": -0.07738,
       "base_cd_annulus": 0.030747,
+      "cd_afterbody_total": 0.096542,
       "yplus_median": 0.519,
       "yplus_p95": 0.75,
-      "yplus_max": 1.812
+      "yplus_max": 1.812,
+      "cd_forebody_plus_base": 0.189017
     },
     {
       "case_id": "bt_steep_ld200_M060_medium",
@@ -130,12 +140,15 @@
       "surface_cd_p_boattail": 0.052798,
       "surface_cd_v_forebody": 0.098002,
       "boattail_sep_x_over_Lbt": null,
-      "boattail_sep_fraction": 0.0,
+      "boattail_sep_fraction_area": 0.0,
+      "boattail_sep_fraction_segments": 0.0,
       "base_cp_avg": 0.08606,
       "base_cd_annulus": -0.034198,
+      "cd_afterbody_total": 0.0186,
       "yplus_median": 0.603,
       "yplus_p95": 0.795,
-      "yplus_max": 1.882
+      "yplus_max": 1.882,
+      "cd_forebody_plus_base": 0.114648
     },
     {
       "case_id": "bt_steep_ld200_M080_medium",
@@ -163,12 +176,15 @@
       "surface_cd_p_boattail": 0.066794,
       "surface_cd_v_forebody": 0.093273,
       "boattail_sep_x_over_Lbt": 0.0803,
-      "boattail_sep_fraction": 0.075,
+      "boattail_sep_fraction_area": 0.1806,
+      "boattail_sep_fraction_segments": 0.075,
       "base_cp_avg": 0.0863,
       "base_cd_annulus": -0.034294,
+      "cd_afterbody_total": 0.0325,
       "yplus_median": 0.559,
       "yplus_p95": 0.76,
-      "yplus_max": 1.817
+      "yplus_max": 1.817,
+      "cd_forebody_plus_base": 0.124579
     },
     {
       "case_id": "bt_steep_ld200_M087_medium",
@@ -196,12 +212,15 @@
       "surface_cd_p_boattail": 0.069927,
       "surface_cd_v_forebody": 0.089888,
       "boattail_sep_x_over_Lbt": 0.0803,
-      "boattail_sep_fraction": 0.8,
+      "boattail_sep_fraction_area": 0.9143,
+      "boattail_sep_fraction_segments": 0.8,
       "base_cp_avg": -0.0099,
       "base_cd_annulus": 0.003936,
+      "cd_afterbody_total": 0.073863,
       "yplus_median": 0.537,
       "yplus_p95": 0.75,
-      "yplus_max": 1.811
+      "yplus_max": 1.811,
+      "cd_forebody_plus_base": 0.163086
     },
     {
       "case_id": "bt_steep_ld300_M060_medium",
@@ -229,12 +248,15 @@
       "surface_cd_p_boattail": 0.035572,
       "surface_cd_v_forebody": 0.097425,
       "boattail_sep_x_over_Lbt": null,
-      "boattail_sep_fraction": 0.0,
+      "boattail_sep_fraction_area": 0.0,
+      "boattail_sep_fraction_segments": 0.0,
       "base_cp_avg": 0.039,
       "base_cd_annulus": -0.015498,
+      "cd_afterbody_total": 0.020074,
       "yplus_median": 0.6,
       "yplus_p95": 0.794,
-      "yplus_max": 1.883
+      "yplus_max": 1.883,
+      "cd_forebody_plus_base": 0.115531
     },
     {
       "case_id": "bt_steep_ld300_M080_medium",
@@ -262,12 +284,15 @@
       "surface_cd_p_boattail": 0.041835,
       "surface_cd_v_forebody": 0.094779,
       "boattail_sep_x_over_Lbt": null,
-      "boattail_sep_fraction": 0.0,
+      "boattail_sep_fraction_area": 0.0,
+      "boattail_sep_fraction_segments": 0.0,
       "base_cp_avg": 0.05181,
       "base_cd_annulus": -0.02059,
+      "cd_afterbody_total": 0.021246,
       "yplus_median": 0.558,
       "yplus_p95": 0.76,
-      "yplus_max": 1.816
+      "yplus_max": 1.816,
+      "cd_forebody_plus_base": 0.114706
     },
     {
       "case_id": "bt_steep_ld300_M087_medium",
@@ -295,12 +320,15 @@
       "surface_cd_p_boattail": 0.056595,
       "surface_cd_v_forebody": 0.092234,
       "boattail_sep_x_over_Lbt": 0.0972,
-      "boattail_sep_fraction": 0.05,
+      "boattail_sep_fraction_area": 0.0973,
+      "boattail_sep_fraction_segments": 0.05,
       "base_cp_avg": 0.06081,
       "base_cd_annulus": -0.024164,
+      "cd_afterbody_total": 0.032431,
       "yplus_median": 0.541,
       "yplus_p95": 0.75,
-      "yplus_max": 1.811
+      "yplus_max": 1.811,
+      "cd_forebody_plus_base": 0.123726
     },
     {
       "case_id": "rma57i09_boattail_M060_medium",
@@ -328,12 +356,15 @@
       "surface_cd_p_boattail": 0.016734,
       "surface_cd_v_forebody": 0.093653,
       "boattail_sep_x_over_Lbt": null,
-      "boattail_sep_fraction": 0.0,
+      "boattail_sep_fraction_area": 0.0,
+      "boattail_sep_fraction_segments": 0.0,
       "base_cp_avg": -0.00225,
       "base_cd_annulus": 0.000603,
+      "cd_afterbody_total": 0.017337,
       "yplus_median": 0.587,
       "yplus_p95": 0.789,
-      "yplus_max": 1.881
+      "yplus_max": 1.881,
+      "cd_forebody_plus_base": 0.108462
     },
     {
       "case_id": "rma57i09_boattail_M080_medium",
@@ -361,12 +392,15 @@
       "surface_cd_p_boattail": 0.018908,
       "surface_cd_v_forebody": 0.091434,
       "boattail_sep_x_over_Lbt": null,
-      "boattail_sep_fraction": 0.0,
+      "boattail_sep_fraction_area": 0.0,
+      "boattail_sep_fraction_segments": 0.0,
       "base_cp_avg": 0.00373,
       "base_cd_annulus": -0.001001,
+      "cd_afterbody_total": 0.017907,
       "yplus_median": 0.546,
       "yplus_p95": 0.76,
-      "yplus_max": 1.812
+      "yplus_max": 1.812,
+      "cd_forebody_plus_base": 0.107451
     },
     {
       "case_id": "rma57i09_boattail_M087_medium",
@@ -394,12 +428,15 @@
       "surface_cd_p_boattail": 0.020432,
       "surface_cd_v_forebody": 0.090473,
       "boattail_sep_x_over_Lbt": null,
-      "boattail_sep_fraction": 0.0,
+      "boattail_sep_fraction_area": 0.0,
+      "boattail_sep_fraction_segments": 0.0,
       "base_cp_avg": 0.00825,
       "base_cd_annulus": -0.002212,
+      "cd_afterbody_total": 0.018221,
       "yplus_median": 0.534,
       "yplus_p95": 0.75,
-      "yplus_max": 1.801
+      "yplus_max": 1.801,
+      "cd_forebody_plus_base": 0.107109
     },
     {
       "case_id": "bt_steep_ld096_M087_coarse",
@@ -427,12 +464,15 @@
       "surface_cd_p_boattail": 0.072754,
       "surface_cd_v_forebody": 0.092234,
       "boattail_sep_x_over_Lbt": 0.2598,
-      "boattail_sep_fraction": 0.4,
+      "boattail_sep_fraction_area": 0.5987,
+      "boattail_sep_fraction_segments": 0.4,
       "base_cp_avg": -0.07023,
       "base_cd_annulus": 0.027908,
+      "cd_afterbody_total": 0.100662,
       "yplus_median": 1.136,
       "yplus_p95": 1.674,
-      "yplus_max": 3.368
+      "yplus_max": 3.368,
+      "cd_forebody_plus_base": 0.191539
     },
     {
       "case_id": "bt_steep_ld096_M087_fine",
@@ -460,12 +500,15 @@
       "surface_cd_p_boattail": 0.034165,
       "surface_cd_v_forebody": 0.093343,
       "boattail_sep_x_over_Lbt": 0.0776,
-      "boattail_sep_fraction": 0.4,
+      "boattail_sep_fraction_area": 0.7285,
+      "boattail_sep_fraction_segments": 0.4,
       "base_cp_avg": -0.1646,
       "base_cd_annulus": 0.065406,
+      "cd_afterbody_total": 0.099571,
       "yplus_median": 0.247,
       "yplus_p95": 0.366,
-      "yplus_max": 0.884
+      "yplus_max": 0.884,
+      "cd_forebody_plus_base": 0.192279
     },
     {
       "case_id": "vk_cyl_ld10_M250_medium",
@@ -493,12 +536,15 @@
       "surface_cd_p_boattail": 0.0,
       "surface_cd_v_forebody": 0.070467,
       "boattail_sep_x_over_Lbt": null,
-      "boattail_sep_fraction": null,
+      "boattail_sep_fraction_area": null,
+      "boattail_sep_fraction_segments": null,
       "base_cp_avg": -0.09945,
       "base_cd_annulus": 0.093235,
+      "cd_afterbody_total": 0.093235,
       "yplus_median": 0.236,
       "yplus_p95": 0.553,
-      "yplus_max": 1.644
+      "yplus_max": 1.644,
+      "cd_forebody_plus_base": 0.19678
     },
     {
       "case_id": "vk_cyl_ld10_M300_medium",
@@ -526,12 +572,15 @@
       "surface_cd_p_boattail": 0.0,
       "surface_cd_v_forebody": 0.06357,
       "boattail_sep_x_over_Lbt": null,
-      "boattail_sep_fraction": null,
+      "boattail_sep_fraction_area": null,
+      "boattail_sep_fraction_segments": null,
       "base_cp_avg": -0.07991,
       "base_cd_annulus": 0.074911,
+      "cd_afterbody_total": 0.074911,
       "yplus_median": 0.181,
       "yplus_p95": 0.512,
-      "yplus_max": 1.492
+      "yplus_max": 1.492,
+      "cd_forebody_plus_base": 0.170609
     },
     {
       "case_id": "vk_cyl_ld10_M400_medium",
@@ -559,12 +608,15 @@
       "surface_cd_p_boattail": 0.0,
       "surface_cd_v_forebody": 0.052901,
       "boattail_sep_x_over_Lbt": null,
-      "boattail_sep_fraction": null,
+      "boattail_sep_fraction_area": null,
+      "boattail_sep_fraction_segments": null,
       "base_cp_avg": -0.05273,
       "base_cd_annulus": 0.049437,
+      "cd_afterbody_total": 0.049437,
       "yplus_median": 0.109,
       "yplus_p95": 0.608,
-      "yplus_max": 1.759
+      "yplus_max": 1.759,
+      "cd_forebody_plus_base": 0.133055
     },
     {
       "case_id": "vk_cyl_ld10_M500_medium",
@@ -592,12 +644,15 @@
       "surface_cd_p_boattail": 0.0,
       "surface_cd_v_forebody": 0.045056,
       "boattail_sep_x_over_Lbt": null,
-      "boattail_sep_fraction": null,
+      "boattail_sep_fraction_area": null,
+      "boattail_sep_fraction_segments": null,
       "base_cp_avg": -0.03657,
       "base_cd_annulus": 0.034283,
+      "cd_afterbody_total": 0.034283,
       "yplus_median": 0.074,
       "yplus_p95": 0.524,
-      "yplus_max": 1.573
+      "yplus_max": 1.573,
+      "cd_forebody_plus_base": 0.109073
     },
     {
       "case_id": "togive_cyl_ld10_M250_medium",
@@ -625,12 +680,15 @@
       "surface_cd_p_boattail": 0.0,
       "surface_cd_v_forebody": 0.076153,
       "boattail_sep_x_over_Lbt": null,
-      "boattail_sep_fraction": null,
+      "boattail_sep_fraction_area": null,
+      "boattail_sep_fraction_segments": null,
       "base_cp_avg": -0.0985,
       "base_cd_annulus": 0.092344,
+      "cd_afterbody_total": 0.092344,
       "yplus_median": 0.256,
       "yplus_p95": 0.624,
-      "yplus_max": 1.358
+      "yplus_max": 1.358,
+      "cd_forebody_plus_base": 0.265191
     },
     {
       "case_id": "togive_cyl_ld10_M300_medium",
@@ -658,12 +716,15 @@
       "surface_cd_p_boattail": 0.0,
       "surface_cd_v_forebody": 0.068724,
       "boattail_sep_x_over_Lbt": null,
-      "boattail_sep_fraction": null,
+      "boattail_sep_fraction_area": null,
+      "boattail_sep_fraction_segments": null,
       "base_cp_avg": -0.07906,
       "base_cd_annulus": 0.074117,
+      "cd_afterbody_total": 0.074117,
       "yplus_median": 0.2,
       "yplus_p95": 0.564,
-      "yplus_max": 1.235
+      "yplus_max": 1.235,
+      "cd_forebody_plus_base": 0.236066
     },
     {
       "case_id": "togive_cyl_ld10_M400_medium",
@@ -691,12 +752,15 @@
       "surface_cd_p_boattail": 0.0,
       "surface_cd_v_forebody": 0.056525,
       "boattail_sep_x_over_Lbt": null,
-      "boattail_sep_fraction": null,
+      "boattail_sep_fraction_area": null,
+      "boattail_sep_fraction_segments": null,
       "base_cp_avg": -0.05257,
       "base_cd_annulus": 0.049284,
+      "cd_afterbody_total": 0.049284,
       "yplus_median": 0.128,
       "yplus_p95": 0.467,
-      "yplus_max": 1.038
+      "yplus_max": 1.038,
+      "cd_forebody_plus_base": 0.194128
     },
     {
       "case_id": "togive_cyl_ld10_M500_medium",
@@ -724,12 +788,15 @@
       "surface_cd_p_boattail": 0.0,
       "surface_cd_v_forebody": 0.049139,
       "boattail_sep_x_over_Lbt": null,
-      "boattail_sep_fraction": null,
+      "boattail_sep_fraction_area": null,
+      "boattail_sep_fraction_segments": null,
       "base_cp_avg": -0.03817,
       "base_cd_annulus": 0.03578,
+      "cd_afterbody_total": 0.03578,
       "yplus_median": 0.091,
       "yplus_p95": 0.535,
-      "yplus_max": 0.879
+      "yplus_max": 0.879,
+      "cd_forebody_plus_base": 0.170091
     },
     {
       "case_id": "vk_cyl_ld10_M400_coarse",
@@ -757,12 +824,15 @@
       "surface_cd_p_boattail": 0.0,
       "surface_cd_v_forebody": 0.053874,
       "boattail_sep_x_over_Lbt": null,
-      "boattail_sep_fraction": null,
+      "boattail_sep_fraction_area": null,
+      "boattail_sep_fraction_segments": null,
       "base_cp_avg": -0.04054,
       "base_cd_annulus": 0.038004,
+      "cd_afterbody_total": 0.038004,
       "yplus_median": 0.244,
       "yplus_p95": 1.309,
-      "yplus_max": 3.137
+      "yplus_max": 3.137,
+      "cd_forebody_plus_base": 0.122322
     },
     {
       "case_id": "vk_cyl_ld10_M400_fine",
@@ -790,12 +860,15 @@
       "surface_cd_p_boattail": 0.0,
       "surface_cd_v_forebody": 0.052242,
       "boattail_sep_x_over_Lbt": null,
-      "boattail_sep_fraction": null,
+      "boattail_sep_fraction_area": null,
+      "boattail_sep_fraction_segments": null,
       "base_cp_avg": -0.0589,
       "base_cd_annulus": 0.055219,
+      "cd_afterbody_total": 0.055219,
       "yplus_median": 0.054,
       "yplus_p95": 0.291,
-      "yplus_max": 0.976
+      "yplus_max": 0.976,
+      "cd_forebody_plus_base": 0.138094
     }
   ]
 }

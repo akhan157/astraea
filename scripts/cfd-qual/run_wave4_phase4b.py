@@ -197,9 +197,12 @@ def parse_surface_flow(sf_path: str, body: mab.BodySpec) -> Dict[str, Optional[f
     cd_v_tot = 0.0
     yplus_vals: List[float] = []
     bt_sep_x: Optional[float] = None
-    bt_sep_frac: float = 0.0
+    bt_sep_frac_seg: float = 0.0
+    bt_sep_frac_area: float = 0.0
     bt_pts_total = 0
     bt_pts_sep = 0
+    bt_area_total = 0.0
+    bt_area_sep = 0.0
 
     for p0, p1 in fb_segs:
         x0, y0, cp0, cf0, yp0 = p0[ix], p0[iy], p0[icp], p0[icfx], p0[iyp]
@@ -226,14 +229,19 @@ def parse_surface_flow(sf_path: str, body: mab.BodySpec) -> Dict[str, Optional[f
             cd_p_cyl += d_cdp
         else:
             cd_p_bt += d_cdp
+            d_area = 2.0 * math.pi * ym * ds
             bt_pts_total += 1
+            bt_area_total += d_area
             if cfm < 0.0:
                 bt_pts_sep += 1
+                bt_area_sep += d_area
                 if bt_sep_x is None:
                     bt_sep_x = xm
 
     if bt_pts_total > 0:
-        bt_sep_frac = bt_pts_sep / bt_pts_total
+        bt_sep_frac_seg = bt_pts_sep / bt_pts_total
+    if bt_area_total > 0.0:
+        bt_sep_frac_area = bt_area_sep / bt_area_total
 
     cp_base_area_avg: Optional[float] = None
     cd_base_annulus: Optional[float] = None
@@ -259,9 +267,11 @@ def parse_surface_flow(sf_path: str, body: mab.BodySpec) -> Dict[str, Optional[f
         "surface_cd_p_boattail": round(cd_p_bt, 6),
         "surface_cd_v_forebody": round(cd_v_tot, 6),
         "boattail_sep_x_over_Lbt": round((bt_sep_x - x_bt_start) / body.boattail_length, 4) if (bt_sep_x is not None and body.boattail_length > 0) else None,
-        "boattail_sep_fraction": round(bt_sep_frac, 4) if body.boattail_length > 0 else None,
+        "boattail_sep_fraction_area": round(bt_sep_frac_area, 4) if body.boattail_length > 0 else None,
+        "boattail_sep_fraction_segments": round(bt_sep_frac_seg, 4) if body.boattail_length > 0 else None,
         "base_cp_avg": round(cp_base_area_avg, 5) if cp_base_area_avg is not None else None,
         "base_cd_annulus": round(cd_base_annulus, 6) if cd_base_annulus is not None else None,
+        "cd_afterbody_total": round(cd_p_bt + cd_base_annulus, 6) if cd_base_annulus is not None else None,
         "yplus_median": round(float(np.median(yplus_arr)), 3),
         "yplus_p95": round(float(np.percentile(yplus_arr, 95)), 3),
         "yplus_max": round(float(np.max(yplus_arr)), 3),
@@ -374,7 +384,7 @@ def main() -> None:
                     "--set", "CFL_ADAPT_PARAM= ( 0.5, 1.05, 0.2, 8.0 )",
                     "--set", "VENKAT_LIMITER_COEFF= 0.05",
                 ])
-            # Retry once with half CFL if first attempt fails or diverges
+            # Retry once with half CFL if first attempt fails or exceeds force-span acceptance (0.6%)
             for attempt in (1, 2):
                 if attempt == 2:
                     cmd = [c if not c.startswith("CFL_NUMBER=") else f"CFL_NUMBER={cfl * 0.5:.1f}" for c in cmd]
@@ -382,7 +392,7 @@ def main() -> None:
                 proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
                 if proc.returncode == 0 and os.path.exists(fb_path):
                     pchk = json.load(open(prof_path, "r", encoding="utf-8"))
-                    if pchk.get("cd_last500_span_pct", 999.0) < 0.5 and math.isfinite(pchk.get("CD", float("nan"))):
+                    if pchk.get("cd_last500_span_pct", 999.0) < 0.6 and math.isfinite(pchk.get("CD", float("nan"))):
                         break
 
         prof = json.load(open(prof_path, "r", encoding="utf-8")) if os.path.exists(prof_path) else {"returncode": -1}
@@ -411,20 +421,26 @@ def main() -> None:
             "cd_last500_span_pct": prof.get("cd_last500_span_pct"),
             **fb,
             **sf,
+            "cd_forebody_plus_base": round(fb["cd_forebody_total"] + sf["base_cd_annulus"], 6)
+            if ("cd_forebody_total" in fb and sf.get("base_cd_annulus") is not None)
+            else None,
         }
         results.append(rec)
         print(
             f"[{idx_j:2d}/{len(jobs)}] {case_id:28s} CD={rec.get('cd_forebody_total', float('nan')):.5f} "
             f"(p={rec.get('cd_forebody_pressure', float('nan')):.5f}, v={rec.get('cd_forebody_friction', float('nan')):.5f}, "
-            f"bt_p={rec.get('surface_cd_p_boattail', 0):.5f}, sep={rec.get('boattail_sep_fraction')}) "
+            f"bt_p={rec.get('surface_cd_p_boattail', 0):.5f}, base={rec.get('base_cd_annulus', float('nan')):.5f}, "
+            f"sep_area={rec.get('boattail_sep_fraction_area')}) "
             f"span={rec.get('cd_last500_span_pct', 99):.2e}% y+50={rec.get('yplus_median')} t={rec.get('wall_seconds')}s",
             flush=True,
         )
 
+    sum_solver_s = round(sum(float(r.get("wall_seconds") or 0.0) for r in results), 1)
     payload = {
         "solver": "SU2 v8.6.0 Harrier OpenMP (RANS, AXISYMMETRIC=YES, SST V1994m, HLLC, Venkatakrishnan-Wang)",
         "generatedAtUtc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "totalWallSeconds": round(time.perf_counter() - t_all, 1),
+        "sumCaseWallSeconds": sum_solver_s,
+        "collectionWallSeconds": round(time.perf_counter() - t_all, 1),
         "threadsPerCase": args.threads,
         "casesCount": len(results),
         "cases": results,
@@ -433,7 +449,10 @@ def main() -> None:
     with open(args.out_json, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
         f.write("\n")
-    print(f"\nWrote {args.out_json} ({len(results)} cases in {payload['totalWallSeconds']} s)")
+    print(
+        f"\nWrote {args.out_json} ({len(results)} cases, sum solver wall {payload['sumCaseWallSeconds']} s, "
+        f"collection {payload['collectionWallSeconds']} s)"
+    )
 
 
 if __name__ == "__main__":
