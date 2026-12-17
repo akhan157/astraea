@@ -2247,6 +2247,7 @@ pub fn apply_flight_physics(
             )),
         );
     }
+    let p_ref = physics.thrust_reference_pressure_pa.unwrap_or(101_325.0);
     let pressure_text = match (physics.nozzle_exit_diameter_m, physics.exit_area_m2) {
         (None, _) => {
             "no back-pressure term: no flight nozzleExitDiameter supplied (A_e = 0)".to_string()
@@ -2255,7 +2256,7 @@ pub fn apply_flight_physics(
             format!("no back-pressure term: nozzleExitDiameter = {d} m (A_e = 0)")
         }
         (Some(d), Some(a)) => format!(
-            "A_e = {a} m^2 from nozzleExitDiameter {d} m; p_ref = 101325 Pa; \
+            "A_e = {a} m^2 from nozzleExitDiameter {d} m; p_ref = {p_ref} Pa; \
              p_amb from the {} atmosphere at altitude ASL, while motor thrust > 0",
             if measured.is_some() {
                 "measured-table"
@@ -2269,6 +2270,17 @@ pub fn apply_flight_physics(
     dto.run_manifest.insert(
         "thrustPressure".to_string(),
         serde_json::Value::String(pressure_text),
+    );
+    dto.run_manifest.insert(
+        "recoveryTumbleDrag".to_string(),
+        serde_json::Value::String(if physics.drogue_tumble_drag_enabled {
+            format!(
+                "enabled (Cd_tumble = {} on D*L under distinct dual-deploy drogue and unrecovered booster; single-deploy unchanged)",
+                astraea_core::six_dof::DROGUE_BODY_TUMBLE_CD
+            )
+        } else {
+            "disabled (enableDrogueTumbleDrag = false)".to_string()
+        }),
     );
 }
 

@@ -250,7 +250,11 @@ pub fn simulate_staged_flight(stages: Vec<FrontendStage>, options: FlightOptions
     let mut specs = Vec::with_capacity(stages.len());
     let mut drags = Vec::with_capacity(stages.len());
     for (idx, st) in stages.iter().enumerate() {
-        models::validate_nozzle_geometry(&st.vehicle, &options)?;
+        let mut stage_nozzle_opts = options.clone();
+        if st.nozzle_exit_diameter.is_some() {
+            stage_nozzle_opts.nozzle_exit_diameter = st.nozzle_exit_diameter;
+        }
+        models::validate_nozzle_geometry(&st.vehicle, &stage_nozzle_opts)?;
         let vehicle = models::prepare_flight_vehicle(&st.vehicle, &st.motor)?;
         let motor = models::to_motor(&st.motor)?;
         drags.push(models::resolve_flight_drag(&st.vehicle, &options, &physics)?);
@@ -338,6 +342,24 @@ pub fn simulate_staged_flight(stages: Vec<FrontendStage>, options: FlightOptions
     let result = astraea_core::six_dof::simulate_staged_flight(&specs, &core_options)?;
     let mut dto = models::to_flight_dto(&result);
     models::apply_flight_physics(&mut dto, &physics);
+    if stages.iter().any(|s| s.nozzle_exit_diameter.is_some() || s.thrust_reference_pressure_pa.is_some()) {
+        let per_stage_pressure: Vec<String> = stages.iter().enumerate().map(|(k, s)| {
+            let eff_d = s.nozzle_exit_diameter.or(options.nozzle_exit_diameter);
+            let eff_p = s.thrust_reference_pressure_pa.or(options.thrust_reference_pressure_pa).unwrap_or(101_325.0);
+            match eff_d {
+                Some(d) if d > 0.0 => {
+                    let ae = std::f64::consts::PI * (d / 2.0).powi(2);
+                    format!("stage {}: A_e = {ae} m^2 (nozzleExitDiameter {d} m, p_ref = {eff_p} Pa)", k + 1)
+                }
+                Some(d) => format!("stage {}: A_e = 0 (nozzleExitDiameter {d} m)", k + 1),
+                None => format!("stage {}: no back-pressure term (A_e = 0)", k + 1),
+            }
+        }).collect();
+        dto.run_manifest.insert(
+            "thrustPressure".to_string(),
+            serde_json::Value::String(per_stage_pressure.join(" | ")),
+        );
+    }
     let texts: Vec<String> = drags.iter().enumerate().map(|(k, d)| format!("stage {}: {}", k + 1, d.manifest_text(models::FlightDragScope::Single))).collect();
     models::apply_axial_drag(&mut dto, &texts.join(" | "));
     dto.run_manifest.insert("staging".to_string(), serde_json::Value::String(format!(
@@ -1794,17 +1816,17 @@ mod two_stage_and_lockout_tests {
     fn wave1_dto_wire_terrain_rail_button_geodetic_shock_and_booster_main_deploy() {
         // 1. Sloped TerrainGrid (+10 m per 100 m east) + upper rail button offset + geodetic + inflation
         let terrain = models::TerrainGridDto {
-            origin_x_m: -500.0,
-            origin_y_m: -500.0,
-            dx_m: 500.0,
-            dy_m: 500.0,
+            origin_x_m: -1000.0,
+            origin_y_m: -1000.0,
+            dx_m: 1000.0,
+            dy_m: 1000.0,
             nx: 3,
             ny: 3,
-            // heights_m[iy * nx + ix]: x = -500 -> -50 m, x = 0 -> 0 m, x = +500 -> +50 m (slope = 0.1 = 5.71 deg)
+            // heights_m[iy * nx + ix]: x = -1000 -> -100 m, x = 0 -> 0 m, x = +1000 -> +100 m (slope = 0.1 = 5.71 deg)
             heights_m: vec![
-                -50.0, 0.0, 50.0,
-                -50.0, 0.0, 50.0,
-                -50.0, 0.0, 50.0,
+                -100.0, 0.0, 100.0,
+                -100.0, 0.0, 100.0,
+                -100.0, 0.0, 100.0,
             ],
         };
         let flat = simulate_flight(
@@ -1844,9 +1866,16 @@ mod two_stage_and_lockout_tests {
         assert!(with_wave1.terminated);
         assert!((with_wave1.effective_rail_length_m.unwrap() - 1.0).abs() < 1e-9);
         assert!(with_wave1.rail_exit_velocity < flat.rail_exit_velocity);
-        assert!(with_wave1.landing_elevation_rel_m.unwrap() > 1.0, "downwind slope is uphill");
+        let td_elev = with_wave1.landing_elevation_rel_m.unwrap();
+        assert!(td_elev > 1.0, "downwind slope is uphill");
         assert!((with_wave1.landing_terrain_slope_deg.unwrap() - 0.1_f64.atan().to_degrees()).abs() < 0.05);
         assert!(with_wave1.main_opening_shock_n.unwrap() > 0.0);
+        // Terminal telemetry point and touchdown event must agree with terrain elevation.
+        let last_pt = with_wave1.telemetry.last().unwrap();
+        assert!((last_pt.altitude - td_elev).abs() < 1e-9, "telemetry last alt {} vs td_elev {}", last_pt.altitude, td_elev);
+        let td_ev = with_wave1.events.iter().find(|e| e.name == "Ground Touchdown").unwrap();
+        assert!((td_ev.altitude - td_elev).abs() < 1e-9, "touchdown event alt {} vs td_elev {}", td_ev.altitude, td_elev);
+        assert!(with_wave1.run_manifest["recoveryTumbleDrag"].as_str().unwrap().contains("enabled"));
 
         // 2. Staged flight with per-stage nozzle exit diameter, terrain grid, and dual-deploy booster
         let staged = simulate_staged_flight(
@@ -1866,7 +1895,7 @@ mod two_stage_and_lockout_tests {
                         length_override: Some(0.28),
                     }),
                     nozzle_exit_diameter: Some(0.012),
-                    thrust_reference_pressure_pa: Some(101_325.0),
+                    thrust_reference_pressure_pa: Some(95_000.0),
                 },
                 FrontendStage {
                     vehicle: sustainer_vehicle(),
@@ -1882,7 +1911,7 @@ mod two_stage_and_lockout_tests {
             FlightOptionsDto {
                 wind_speed_surface: Some(4.0),
                 wind_azimuth_deg: Some(270.0),
-                terrain_grid: Some(terrain),
+                terrain_grid: Some(terrain.clone()),
                 ..base_opts()
             },
         )
@@ -1892,5 +1921,24 @@ mod two_stage_and_lockout_tests {
         assert!(booster.has_recovery);
         assert!(booster.landing_elevation_rel_m.unwrap().is_finite());
         assert!(booster.landing_velocity < 10.0);
+        let tp_manifest = staged.run_manifest["thrustPressure"].as_str().unwrap();
+        assert!(tp_manifest.contains("stage 1:") && tp_manifest.contains("95000 Pa"), "{tp_manifest}");
+        assert!(tp_manifest.contains("stage 2:") && tp_manifest.contains("0.008 m"), "{tp_manifest}");
+
+        // 3. Oversized stage nozzleExitDiameter must fail closed against that stage's aft body diameter.
+        let bad_nozzle = simulate_staged_flight(
+            vec![FrontendStage {
+                vehicle: sustainer_vehicle(),
+                motor: motor_c6("Sustainer C6"),
+                ignition_delay_s: 0.0,
+                separation_delay_s: 0.0,
+                max_ignition_tilt_deg: None,
+                booster_recovery: None,
+                nozzle_exit_diameter: Some(0.50),
+                thrust_reference_pressure_pa: None,
+            }],
+            base_opts(),
+        );
+        assert!(bad_nozzle.is_err(), "oversized stage nozzle must fail closed");
     }
 }

@@ -523,9 +523,9 @@ try {
     return { airframes: perAirframe.length, meanOfAirframeBiasMps, meanOfAirframeMaeMps, perAirframe };
   };
 
-  // Pre-specified airframe-grouped holdout:
-  //   - Diagnostic/small-drogue reference group: DOFPro adventurer + DDVulcanite (2 airframes, 5 flights)
-  //   - Held-out collegiate HPR group: B1–B27 dual-deploy airframes (10 airframes, 12 flights)
+  // Retrospective airframe-grouped diagnostic split:
+  //   - DOFPro small-drogue reference group: adventurer + DDVulcanite (2 airframes, 6 flights)
+  //   - Collegiate HPR group: B1–B27 dual-deploy airframes (8 airframes, 11 flights)
   const drogueDofRef = dualDrogueClean.filter((r) => r.airframe === 'adventurer' || r.airframe === 'ddvulcanite');
   const drogueCollegiateHeldOut = dualDrogueClean.filter((r) => r.airframe !== 'adventurer' && r.airframe !== 'ddvulcanite');
 

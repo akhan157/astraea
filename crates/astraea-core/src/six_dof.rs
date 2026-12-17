@@ -1078,11 +1078,18 @@ pub fn detect_events(prev: &EventState, prev_s: &EventSamplePair, inp: &EventInp
 /// Derived from Hoerner finite-cylinder crossflow (`Cd_c ≈ 0.77` for `L/D ~ 10–20`
 /// including nose taper) × 3D sphere-averaged crossflow projection
 /// `<sin^3(theta)> = (1/2) * integral_0^pi sin^4(theta) dtheta = 3*pi/16 ≈ 0.589`,
-/// yielding `Cd_tumble ≈ 0.45` (consistent with OpenRocket tumble-drag theory).
+/// yielding `Cd_tumble ≈ 0.45`.
 pub const DROGUE_BODY_TUMBLE_CD: f64 = 0.45;
 
-/// Standard Knacke opening-shock factor `Cx` used for screening canopy opening-load estimates.
+/// Finite-mass screening Knacke opening-shock factor `Cx` used for canopy opening-load
+/// estimates (Engineering model screening estimate only; infinite-mass flat circular
+/// canopies in Knacke Table 5-2 reach ~1.7, so never use for structural certification).
 pub const DEFAULT_OPENING_SHOCK_CX: f64 = 1.2;
+
+/// Screening Knacke canopy filling time `t_f = clamp(4 * D_0 / max(|V_rel|, 5), 0.4, 3.5)` s.
+pub fn knacke_filling_time_s(diameter_m: f64, airspeed_mps: f64) -> f64 {
+    (4.0 * diameter_m.max(0.0) / airspeed_mps.abs().max(5.0)).clamp(0.4, 3.5)
+}
 
 /// Mean Earth radius (m) for optional high-altitude inverse-square gravity `g(h)`.
 const EARTH_MEAN_RADIUS_M: f64 = 6_371_008.8;
@@ -1152,7 +1159,13 @@ impl TerrainGrid {
     }
 
     /// Local terrain slope angle (deg) from exact bilinear surface gradient at `(x, y)`.
+    /// Returns `0.0` strictly outside the grid domain where elevation is edge-clamped flat.
     pub fn slope_deg_at(&self, x: f64, y: f64) -> f64 {
+        let max_x = self.origin_x_m + ((self.nx - 1) as f64) * self.dx_m;
+        let max_y = self.origin_y_m + ((self.ny - 1) as f64) * self.dy_m;
+        if x < self.origin_x_m || x > max_x || y < self.origin_y_m || y > max_y {
+            return 0.0;
+        }
         let fx = ((x - self.origin_x_m) / self.dx_m).clamp(0.0, (self.nx - 1) as f64);
         let fy = ((y - self.origin_y_m) / self.dy_m).clamp(0.0, (self.ny - 1) as f64);
         let ix0 = (fx.floor() as usize).min(self.nx - 2);
@@ -2430,6 +2443,10 @@ pub struct FlightPhysicsInputs {
     pub nozzle_exit_diameter_m: Option<f64>,
     /// `Some` when a positive exit diameter adds the back-pressure term.
     pub exit_area_m2: Option<f64>,
+    /// Static-test reference ambient pressure (Pa) used by `ThrustPressureTerm` (default 101325 Pa).
+    pub thrust_reference_pressure_pa: Option<f64>,
+    /// Whether tumbling-airframe broadside drag under distinct dual-deploy drogues is enabled.
+    pub drogue_tumble_drag_enabled: bool,
     /// `None` when both inputs are absent.
     pub terms: Option<DiagnosticTerms>,
 }
@@ -2550,10 +2567,13 @@ pub fn flight_physics_inputs(options: &SixDofOptions) -> Result<FlightPhysicsInp
             Some(lat * PI / 180.0)
         }
     };
-    let enable_geodetic = options.enable_geodetic_high_alt.unwrap_or(false);
-    let geodetic = if enable_geodetic || launch_latitude_rad.is_some() {
+    let enable_gravity_alt = match options.enable_geodetic_high_alt {
+        Some(flag) => flag,
+        None => launch_latitude_rad.is_some(),
+    };
+    let geodetic = if enable_gravity_alt || launch_latitude_rad.is_some() {
         Some(GeodeticTerms {
-            enable_gravity_alt: enable_geodetic || launch_latitude_rad.is_some(),
+            enable_gravity_alt,
             launch_latitude_rad,
         })
     } else {
@@ -2583,6 +2603,8 @@ pub fn flight_physics_inputs(options: &SixDofOptions) -> Result<FlightPhysicsInp
         site_temperature_k,
         nozzle_exit_diameter_m,
         exit_area_m2,
+        thrust_reference_pressure_pa: Some(ref_pressure_pa),
+        drogue_tumble_drag_enabled: !disable_drogue_tumble_drag,
         terms,
     })
 }
@@ -3069,7 +3091,10 @@ fn compute_flight_loads_full(
         if !live.main && !disable_tumble && vehicle.has_distinct_drogue() {
             // Separated airframe tumbles broadside below a distinct dual-deploy drogue.
             cda += vehicle.drogue_tumble_cda();
-        } else if live.main && main_inflation_duration_s > 0.0 {
+        } else if (live.main || !vehicle.has_distinct_drogue()) && main_inflation_duration_s > 0.0 {
+            // Smooth cubic canopy inflation ramp: for dual-deploy, ramps main from
+            // drogue+tumble CdA to main CdA; for single-deploy mirrored chutes, ramps
+            // once at apogee deployment from 10% to 100% CdA.
             if let Some(elapsed) = main_elapsed_s {
                 if elapsed < main_inflation_duration_s {
                     let s = (elapsed / main_inflation_duration_s).clamp(0.0, 1.0);
@@ -3758,8 +3783,10 @@ fn propagate_booster_trajectory(
     let mut apogee_time = t;
     let mut apogee_reached = vel.z <= 0.0;
     let mut drogue_open = apogee_reached && drogue.is_some();
+    // Main deployment altitude is pad-relative barometric AGL (matching real barometric altimeters).
     let mut main_open = apogee_reached && main_chute.is_some() && pos.z <= main_deploy_alt;
-    let mut terminated = pos.z <= 0.0;
+    let g_init = ground_z_at(terrain, &pos);
+    let mut terminated = pos.z <= g_init;
     if !(is_vec_finite(pos) && is_vec_finite(vel) && t.is_finite() && booster_mass.is_finite() && booster_mass > 0.0) {
         return None;
     }
@@ -3770,7 +3797,7 @@ fn propagate_booster_trajectory(
         time: t,
         x: pos.x,
         y: pos.y,
-        altitude: pos.z.max(0.0),
+        altitude: pos.z.max(g_init),
         speed: speed_of(vel),
     });
 
@@ -3974,7 +4001,11 @@ pub fn simulate_staged_flight(stages: &[StageSpec], options: &SixDofOptions) -> 
             }
         }
     }
-    if stages.len() == 1 && stages[0].ignition_delay_s == 0.0 {
+    if stages.len() == 1
+        && stages[0].ignition_delay_s == 0.0
+        && stages[0].nozzle_exit_diameter.is_none()
+        && stages[0].thrust_reference_pressure_pa.is_none()
+    {
         return simulate_flight(&stages[0].vehicle, &stages[0].motor, options);
     }
     let tl = stage_timeline(stages);
@@ -4778,15 +4809,28 @@ fn simulate_driver(
                         is_drogue_deployed = true;
                         drogue_deploy_target = None;
                         if let Some(d_chute) = vehicle.drogue.as_ref() {
-                            let (rho_d, _) = atmosphere_at(launch_altitude_asl + e_state.r.z.max(0.0));
-                            let v_d = e_state.v.norm();
                             let d_cda = (PI / 4.0) * d_chute.diameter * d_chute.diameter * d_chute.cd;
-                            drogue_opening_shock_n = Some(DEFAULT_OPENING_SHOCK_CX * 0.5 * rho_d * v_d * v_d * d_cda);
+                            let dl = evaluator(
+                                LoadContext {
+                                    phase: LoadPhase::EventRefinement(AstraeaEvent::ApogeeDrogue), time: target_t,
+                                    drogue_deployed: false, main_deployed: false, rail_bound: false,
+                                    launch_altitude_asl, wind_speed_surface, wind_azimuth_deg,
+                                    fin_cant_rad, drag_cd_scale,
+                                    main_deploy_time: None, main_inflation_duration_s: 0.0,
+                                },
+                                &e_state,
+                            )?;
+                            drogue_opening_shock_n = Some(DEFAULT_OPENING_SHOCK_CX * dl.q_inf * d_cda);
+                            if !vehicle.has_distinct_drogue() && enable_canopy_inflation && main_deploy_time.is_none() {
+                                main_deploy_time = Some(target_t);
+                                main_inflation_duration_s = explicit_main_inflation_s
+                                    .unwrap_or_else(|| knacke_filling_time_s(d_chute.diameter, dl.airspeed));
+                            }
                             events.push(SimEvent {
                                 time: target_t,
                                 name: "Apogee & Drogue Deployment".to_string(),
                                 altitude: e_state.r.z,
-                                velocity: v_d,
+                                velocity: e_state.v.norm(),
                                 description: format!(
                                     "Physical peak {:.0}m ({:.0} ft) AGL at {:.2}s; recovery activated at {:.2}s (alt {:.0}m, delay {:.2}s). High-speed drogue parachute ejected.",
                                     peak_alt, peak_alt * 3.28084, peak_time, target_t, e_state.r.z, drogue_deploy_delay_s
@@ -4999,15 +5043,28 @@ fn simulate_driver(
                         } else {
                             is_drogue_deployed = true;
                             if let Some(d_chute) = vehicle.drogue.as_ref() {
-                                let (rho_d, _) = atmosphere_at(launch_altitude_asl + serve_root.r.z.max(0.0));
-                                let v_d = serve_root.v.norm();
                                 let d_cda = (PI / 4.0) * d_chute.diameter * d_chute.diameter * d_chute.cd;
-                                drogue_opening_shock_n = Some(DEFAULT_OPENING_SHOCK_CX * 0.5 * rho_d * v_d * v_d * d_cda);
+                                let dl = evaluator(
+                                    LoadContext {
+                                        phase: LoadPhase::EventRefinement(AstraeaEvent::ApogeeDrogue), time: ev_time,
+                                        drogue_deployed: false, main_deployed: false, rail_bound: false,
+                                        launch_altitude_asl, wind_speed_surface, wind_azimuth_deg,
+                                        fin_cant_rad, drag_cd_scale,
+                                        main_deploy_time: None, main_inflation_duration_s: 0.0,
+                                    },
+                                    &serve_root,
+                                )?;
+                                drogue_opening_shock_n = Some(DEFAULT_OPENING_SHOCK_CX * dl.q_inf * d_cda);
+                                if !vehicle.has_distinct_drogue() && enable_canopy_inflation && main_deploy_time.is_none() {
+                                    main_deploy_time = Some(ev_time);
+                                    main_inflation_duration_s = explicit_main_inflation_s
+                                        .unwrap_or_else(|| knacke_filling_time_s(d_chute.diameter, dl.airspeed));
+                                }
                                 events.push(SimEvent {
                                     time: ev_time,
                                     name: "Apogee & Drogue Deployment".to_string(),
                                     altitude: serve_root.r.z,
-                                    velocity: v_d,
+                                    velocity: serve_root.v.norm(),
                                     description: format!(
                                         "Physical peak {:.0}m ({:.0} ft) AGL at {:.2}s; recovery activated at {:.2}s (alt {:.0}m). High-speed drogue parachute ejected.",
                                         served_peak.0, served_peak.0 * 3.28084, served_peak.1, ev_time, serve_root.r.z
@@ -5018,15 +5075,26 @@ fn simulate_driver(
                     }
                     AstraeaEvent::MainDeploy => {
                         is_main_deployed = true;
-                        main_deploy_time = Some(serve_at);
+                        let first_main_opening = main_deploy_time.is_none();
+                        if first_main_opening {
+                            main_deploy_time = Some(serve_at);
+                        }
                         if let Some(m_chute) = vehicle.main_chute.as_ref() {
-                            let v_m = serve_root.v.norm();
-                            let (rho_m, _) = atmosphere_at(launch_altitude_asl + serve_root.r.z.max(0.0));
                             let m_cda = (PI / 4.0) * m_chute.diameter * m_chute.diameter * m_chute.cd;
-                            main_opening_shock_n = Some(DEFAULT_OPENING_SHOCK_CX * 0.5 * rho_m * v_m * v_m * m_cda);
-                            if enable_canopy_inflation {
+                            let dl = evaluator(
+                                LoadContext {
+                                    phase: LoadPhase::EventRefinement(AstraeaEvent::MainDeploy), time: serve_at,
+                                    drogue_deployed: is_drogue_deployed, main_deployed: false, rail_bound: false,
+                                    launch_altitude_asl, wind_speed_surface, wind_azimuth_deg,
+                                    fin_cant_rad, drag_cd_scale,
+                                    main_deploy_time: None, main_inflation_duration_s: 0.0,
+                                },
+                                &serve_root,
+                            )?;
+                            main_opening_shock_n = Some(DEFAULT_OPENING_SHOCK_CX * dl.q_inf * m_cda);
+                            if enable_canopy_inflation && first_main_opening {
                                 main_inflation_duration_s = explicit_main_inflation_s
-                                    .unwrap_or_else(|| (4.0 * m_chute.diameter / v_m.max(5.0)).clamp(0.4, 3.5));
+                                    .unwrap_or_else(|| knacke_filling_time_s(m_chute.diameter, dl.airspeed));
                             }
                             events.push(SimEvent {
                                 time: serve_at,
@@ -5289,11 +5357,11 @@ fn simulate_driver(
             (f.x * f.x + f.y * f.y + f.z * f.z).sqrt() / touchdown_loads.loads.mass;
         telemetry.push(TelemetryPoint {
             time: t,
-            position: Vec3 { x: pos.x, y: pos.y, z: 0.0 },
+            position: Vec3 { x: pos.x, y: pos.y, z: pos.z },
             velocity: vel,
             speed: touchdown_loads.airspeed,
             mach: touchdown_loads.mach,
-            altitude: 0.0,
+            altitude: pos.z,
             acceleration: touchdown_accel,
             angular_velocity: BodyRates { p: omega_p, q: omega_q, r: omega_r },
             angle_of_attack_deg: touchdown_loads.alpha_total_deg,
@@ -5571,7 +5639,7 @@ fn push_touchdown_event(events: &mut Vec<SimEvent>, time: f64, e_ground: &RigidS
     events.push(SimEvent {
         time,
         name: "Ground Touchdown".to_string(),
-        altitude: 0.0,
+        altitude: e_ground.r.z,
         velocity: speed,
         description: format!(
             "Touchdown at {:.1} m/s. Total lateral wind drift: {:.0}m from pad.",

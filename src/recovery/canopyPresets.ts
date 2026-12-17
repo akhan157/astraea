@@ -159,7 +159,7 @@ export function resolveCanopyDragArea(
 }
 
 /**
- * Screening Knacke canopy filling time t_f = clamp(n_f * D_0 / V, 0.4, 3.5) s.
+ * Screening Knacke canopy filling time t_f = clamp(n_f * D_0 / max(|V_rel|, 5), 0.4, 3.5) s.
  * Matches `crates/astraea-core/src/six_dof.rs::knacke_filling_time_s` for n_f = 4.0.
  */
 export function estimateKnackeFillingTimeS(
@@ -167,7 +167,7 @@ export function estimateKnackeFillingTimeS(
   deploymentSpeedMps: number,
   fillingFactorNf = 4.0,
 ): number {
-  const v = Math.max(Math.abs(deploymentSpeedMps), 1.0);
+  const v = Math.max(Math.abs(deploymentSpeedMps), 5.0);
   const raw = (fillingFactorNf * Math.max(nominalDiameterM, 0)) / v;
   return Math.max(0.4, Math.min(3.5, raw));
 }
@@ -238,6 +238,9 @@ export const IREC_MAX_MAIN_DEPLOY_AGL_M = 457.0;
 /**
  * Evaluate per-section landing kinetic energy (2027 NASA USLI 75 ft·lbf/section)
  * and 2027 IREC DTEG REV P1 (§6.3–6.4) drogue/main/landing envelopes.
+ *
+ * Fail-closed: throws RangeError on empty `sections`, negative/non-finite masses,
+ * non-finite velocities, or negative/non-finite deployment altitude.
  */
 export function evaluateSectionLandingSafety(
   sections: readonly RecoverySectionInput[],
@@ -245,13 +248,32 @@ export function evaluateSectionLandingSafety(
   drogueVelocityMps: number | null = null,
   mainDeployAltitudeAglM: number | null = null,
 ): CompetitionRecoveryAudit {
+  if (!Array.isArray(sections) || sections.length === 0) {
+    throw new RangeError('evaluateSectionLandingSafety: at least one recovery section is required');
+  }
+  if (!Number.isFinite(landingVelocityMps)) {
+    throw new RangeError(`evaluateSectionLandingSafety: landingVelocityMps must be finite (got ${landingVelocityMps})`);
+  }
+  if (drogueVelocityMps !== null && !Number.isFinite(drogueVelocityMps)) {
+    throw new RangeError(`evaluateSectionLandingSafety: drogueVelocityMps must be finite when present (got ${drogueVelocityMps})`);
+  }
+  if (mainDeployAltitudeAglM !== null && (!Number.isFinite(mainDeployAltitudeAglM) || mainDeployAltitudeAglM < 0)) {
+    throw new RangeError(
+      `evaluateSectionLandingSafety: mainDeployAltitudeAglM must be finite and nonnegative (got ${mainDeployAltitudeAglM})`,
+    );
+  }
   const vMain = Math.abs(landingVelocityMps);
   const vMainFps = vMain / MPS_PER_FPS;
   const vDrogue = drogueVelocityMps === null ? null : Math.abs(drogueVelocityMps);
   const vDrogueFps = vDrogue === null ? null : vDrogue / MPS_PER_FPS;
 
   const evaluated: SectionLandingCheck[] = sections.map((sec) => {
-    const m = Math.max(0, sec.massKg);
+    if (!Number.isFinite(sec.massKg) || sec.massKg < 0) {
+      throw new RangeError(
+        `evaluateSectionLandingSafety: section '${sec.id}' massKg must be finite and nonnegative (got ${sec.massKg})`,
+      );
+    }
+    const m = sec.massKg;
     const keJ = 0.5 * m * vMain * vMain;
     const keFtLbf = keJ / JOULES_PER_FT_LBF;
     return {

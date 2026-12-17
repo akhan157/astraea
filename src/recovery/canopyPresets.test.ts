@@ -49,8 +49,10 @@ describe('Wave 1 canopyPresets, diameter-basis conversion & competition KE safet
     expect(estimateKnackeFillingTimeS(1.5, 25)).toBe(0.4);
     // 2.0 m canopy at 10 m/s: 4 * 2 / 10 = 0.8 s
     expect(estimateKnackeFillingTimeS(2.0, 10)).toBeCloseTo(0.8, 10);
-    // Very slow speed clamps at 3.5 s
-    expect(estimateKnackeFillingTimeS(2.0, 1.0)).toBe(3.5);
+    // Very slow speed uses unified 5 m/s floor (matching Rust six_dof.rs::knacke_filling_time_s):
+    // 4 * 5.0 / 5.0 = 4.0 -> clamped to 3.5 s; 4 * 2.0 / 5.0 = 1.6 s
+    expect(estimateKnackeFillingTimeS(2.0, 1.0)).toBeCloseTo(1.6, 10);
+    expect(estimateKnackeFillingTimeS(5.0, 1.0)).toBe(3.5);
 
     const shock = estimateKnackeOpeningShockN(1.225, 22.0, 1.5, 1.2);
     expect(shock).toBeCloseTo(0.5 * 1.225 * 484 * 1.5 * 1.2, 8);
@@ -84,5 +86,11 @@ describe('Wave 1 canopyPresets, diameter-basis conversion & competition KE safet
     expect(single.passesIrecMainSpeed).toBe(false);
     expect(single.passesIrecDrogueWindow).toBeNull();
     expect(single.passesIrecMainDeployAlt).toBeNull();
+
+    // Fail-closed validation on empty sections, negative mass, or negative deploy altitude
+    expect(() => evaluateSectionLandingSafety([], 5.0)).toThrow(RangeError);
+    expect(() => evaluateSectionLandingSafety([{ id: 'bad', name: 'Bad', massKg: -1 }], 5.0)).toThrow(RangeError);
+    expect(() => evaluateSectionLandingSafety(sections, 5.0, 20.0, -10)).toThrow(RangeError);
+    expect(() => evaluateSectionLandingSafety(sections, Number.NaN)).toThrow(RangeError);
   });
 });
