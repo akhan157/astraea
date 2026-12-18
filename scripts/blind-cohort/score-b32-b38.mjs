@@ -130,7 +130,7 @@ function walkJsonFiles(dir, out = []) {
 }
 
 /** Hash-based overlap scan across ALL prior JSON manifests in docs/internal/. */
-function auditPriorManifestOverlaps(preregFlights) {
+function auditPriorManifestOverlaps(preregFlights, amendedCustody = []) {
   const internalDir = join(ROOT, 'docs/internal');
   const priorFiles = walkJsonFiles(internalDir).filter((p) => {
     const rel = relative(ROOT, p);
@@ -167,7 +167,28 @@ function auditPriorManifestOverlaps(preregFlights) {
       overlaps.push({ id: f.id, airframe: f.airframe, matched });
     }
   }
-  return { priorManifestCountScanned: priorFiles.length, overlaps };
+  const amendedOverlaps = [];
+  for (const item of amendedCustody) {
+    const fields = [
+      ['zipSha256', item.zipSha256],
+      ['memberSha256', item.memberSha256],
+    ];
+    const matched = [];
+    for (const [field, h] of fields) {
+      if (h && hashIndex.has(h)) {
+        matched.push({ field, sha256: h, priorManifests: hashIndex.get(h) });
+      }
+    }
+    if (matched.length > 0) {
+      amendedOverlaps.push({ id: item.hwId, matched });
+    }
+  }
+  return {
+    priorManifestCountScanned: priorFiles.length,
+    overlaps,
+    amendedHashesScanned: amendedCustody.length * 2,
+    amendedOverlaps,
+  };
 }
 
 function isOpenRocketSimExport(rawTxt) {
@@ -266,19 +287,23 @@ function filterCompanionGpsByTracker(rawTxt, assoc) {
   if (uniqueTrackers.length > 1 && !assoc) {
     throw new Error(`Refusing unfiltered multi-tracker companion GPS CSV (${uniqueTrackers.join(', ')})`);
   }
+  const filteredCsv = kept.join('\n');
   return {
-    filteredCsv: kept.join('\n'),
-    trackerCounts,
-    uniqueTrackerCount: uniqueTrackers.length,
-    selectedRows: kept.length - 1,
-    filtered: true,
-    association: assoc,
+    filteredCsv,
+    metadata: {
+      trackerCounts,
+      uniqueTrackerCount: uniqueTrackers.length,
+      selectedRows: kept.length - 1,
+      filteredCsvSha256: sha256Text(filteredCsv),
+      filtered: true,
+      association: assoc,
+    },
   };
 }
 
 /** Compute programmatic forensic telemetry summary for a flight log (zero hardcoded prose numbers). */
 function computeLogForensics(id, rawTxt) {
-  const lines = rawTxt.split(/\r?\n/).filter(Boolean);
+  const lines = rawTxt.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length < 2) return null;
   const hdr = lines[0].replace(/^\uFEFF/, '').replace(/^#/, '').split(',').map((s) => s.trim());
   const lower = hdr.map((h) => h.toLowerCase());
@@ -314,10 +339,12 @@ function computeLogForensics(id, rawTxt) {
         }
       }
     }
+    const parsedStageRows = Object.values(stageCounts).reduce((a, b) => a + b, 0);
     const launched = Object.keys(stageCounts).some((k) => k !== 'GROUND');
     return {
       kind: 'srad-acs-csv',
-      totalRows: lines.length - 1,
+      totalRows: parsedStageRows,
+      rawNonEmptyLines: lines.length - 1,
       launched,
       stageCounts,
       predictedApogeeField: predTarget,
@@ -855,8 +882,14 @@ try {
       if (!gpsLog?.gpsTrack?.reachedGround && f.sealedCustody.companionLog) {
         const compRaw = readFileSync(f.sealedCustody.companionLog, 'utf8');
         const assoc = COMPANION_TRACKER_ASSOCIATION[f.id] ?? null;
-        companionFilterInfo = filterCompanionGpsByTracker(compRaw, assoc);
-        const compFl = parseFlightComputerLog(companionFilterInfo.filteredCsv);
+        const filteredResult = filterCompanionGpsByTracker(compRaw, assoc);
+        companionFilterInfo = filteredResult.metadata ?? {
+          trackerCounts: filteredResult.trackerCounts,
+          selectedRows: filteredResult.selectedRows,
+          filteredCsvSha256: sha256Text(filteredResult.filteredCsv),
+          filtered: filteredResult.filtered,
+        };
+        const compFl = parseFlightComputerLog(filteredResult.filteredCsv);
         if (compFl.gpsTrack?.reachedGround) {
           gpsLog = compFl;
           usedCompanion = true;
@@ -1175,6 +1208,23 @@ try {
     (r) => r.recoveryClass === 'dual-deploy' && exploratoryMotorMatchedIds.has(r.id),
   );
 
+  const b32cCal = calibRuns.find((c) => c.fitFlight === 'B32c-hw1');
+  const fullOverlapAudit = auditPriorManifestOverlaps(prereg.flights, b32HwCustody);
+  if (fullOverlapAudit.amendedOverlaps.length > 0) {
+    throw new Error(`Unexpected historical overlap on amended B32 hardware: ${JSON.stringify(fullOverlapAudit.amendedOverlaps)}`);
+  }
+
+  const fmt = (v, d = 2) => (v === null || v === undefined || !Number.isFinite(v) ? '—' : v.toFixed(d));
+  const fmtSigned = (v, d = 2) => (v === null || v === undefined || !Number.isFinite(v) ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(d)}`);
+  const pct = (v, d = 1) => (v === null || v === undefined || !Number.isFinite(v) ? '—' : `${(v * 100).toFixed(d)}%`);
+
+  const b32cRawStr = fmt(b32cCal?.rawMaePct, 2);
+  const b32cCalStr = fmt(b32cCal?.calMaePct, 2);
+  const b32cDeltaStr = fmtSigned(b32cCal?.deltaMaePp, 2);
+  const b32cScaleStr = fmt(b32cCal?.scale, 3);
+  const b32cInvScaleStr = fmt(1 / b32cCal?.scale, 3);
+  const b32cSimRatioStr = fmt(b32cCal?.heldOut?.[0]?.calPredM / b32cCal?.heldOut?.[0]?.rawPredM, 3);
+
   const scored = {
     schema: 'astraea-blind-scored-v2.2.2-audit-corrected',
     scoredAtUtc: new Date().toISOString(),
@@ -1192,7 +1242,7 @@ try {
         'B34 and B38 carried packageBlindSafe=false from catalog scouting because repository/forum prose mentioned flight summaries while raw telemetry files remained chmod 0400 uninspected. B34 design file (03_NASA_25-26_ACTUAL_Subscale_Rocket.ork) sits alongside a Subscale Flight Analysis folder in the same repo as B9-Reserve and may reflect post-flight mass/drag tuning.',
       ],
     },
-    historicalOverlapAudit: overlapAudit,
+    historicalOverlapAudit: fullOverlapAudit,
     dualDeploy250mFallbackDisclosure: dualDeployFallbackAudit,
     disqualifiedSimulationExports,
     b32PostUnsealHardwareAmendment: b32HwCustody,
@@ -1231,8 +1281,8 @@ try {
       validFreshEligible: 0,
       validFreshAbstained: 1,
       combinedWithDofproNote: 'Wave 4 dofpro-mirror had 2/6 eligible (4/6 abstained). Adding tpring-ptoy (0/1 eligible on chronological B32a-hw fit) gives 2/7 valid attempted multi-flight airframes eligible; B35 is excluded from multi-flight count because B35b never launched.',
-      exploratoryScreenFailureNote: 'Exploratory subsonic fit on B32c-hw1 (H250G, M=0.71) passed EVERY abstention screen (ELIGIBLE, scale=0.793) yet worsened held-out cross-motor MAE by +11.09 pp (5.86% -> 16.95%), violating the <= 2.0 pp no-regression gate in 2.2-frontier-plan.md:142. Physics check: on this drag-dominated 48.5 mm airframe, 1/0.793 = 1.261 closely matches the simulated apogee ratio 1497.4/1189.3 = 1.259; the low inferred Cd reflects fitting a Seymour TX (~418 m ASL) flight under standard-day 140 m assumptions.',
-      gateVerdict: 'HOLD — cal-e1 remains Engineering model. Abstention screen FAILED to prevent a +11.09 pp held-out regression on the eligible exploratory subsonic fit under unmodeled site/weather differences, and eligible airframe count (2/7 combined) is far below the >= 6 eligible / <= 25% abstention exit gate.',
+      exploratoryScreenFailureNote: `Exploratory subsonic fit on B32c-hw1 (H250G, M=0.71) passed EVERY abstention screen (ELIGIBLE, scale=${b32cScaleStr}) yet worsened held-out mixed-motor MAE by ${b32cDeltaStr} pp (${b32cRawStr}% -> ${b32cCalStr}% across one same-motor H250G and two higher-impulse motors), violating the <= 2.0 pp no-regression gate in 2.2-frontier-plan.md:142. Physics sensitivity check: on this drag-dominated 48.5 mm airframe, 1/${b32cScaleStr} = ${b32cInvScaleStr} closely matches the simulated apogee ratio ${b32cSimRatioStr}; one plausible contributor to the low inferred Cd is fitting a higher-elevation Seymour TX (~418 m ASL) flight under standard-day 140 m assumptions, though other unmodeled effects were not isolated in a controlled comparison.`,
+      gateVerdict: `HOLD — cal-e1 remains Engineering model. Abstention screen FAILED to prevent a ${b32cDeltaStr} pp held-out mixed-motor regression on the eligible exploratory subsonic fit, and eligible airframe count (2/7 combined) is far below the >= 6 eligible / <= 25% abstention exit gate.`,
       runs: calibRuns,
     },
     gate3BlindApogee: {
@@ -1254,10 +1304,6 @@ try {
   // ============================================================================
   // 5. PROGRAMMATIC MARKDOWN REPORT (ZERO HARDCODED NUMBERS!)
   // ============================================================================
-  const fmt = (v, d = 2) => (v === null || v === undefined || !Number.isFinite(v) ? '—' : v.toFixed(d));
-  const fmtSigned = (v, d = 2) => (v === null || v === undefined || !Number.isFinite(v) ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(d)}`);
-  const pct = (v, d = 1) => (v === null || v === undefined || !Number.isFinite(v) ? '—' : `${(v * 100).toFixed(d)}%`);
-
   const g0 = scored.gate0RetrospectiveWeatherDiagnostic;
   const g1 = scored.gate1Recovery;
   const g2 = scored.gate2DragCalibration;
@@ -1275,7 +1321,6 @@ try {
   const b33Gps = gpsNovelRows.find((r) => r.id === 'B33');
   const b34Gps = gpsNovelRows.find((r) => r.id === 'B34');
   const b32aCal = calibRuns.find((c) => c.fitFlight === 'B32a-hw');
-  const b32cCal = calibRuns.find((c) => c.fitFlight === 'B32c-hw1');
 
   const md = [
     '# Astraea 2.2 Phase 2 — Blind Validation Audit Report (`B32–B38`)',
@@ -1376,7 +1421,7 @@ try {
     '',
     `- **Valid fresh multi-flight airframes:** **${g2.validFreshMultiFlightAirframesAttempted}** (\`tpring-ptoy\` post-unseal amended hardware; \`B35\` is NOT a valid multi-flight airframe because \`B35b\` remained in \`GROUND\` and never launched).`,
     `- **Eligibility:** **${g2.validFreshEligible}/${g2.validFreshMultiFlightAirframesAttempted}** fresh primary eligible (combined with Wave 4 \`dofpro-mirror\` = **2/7** valid attempted multi-flight airframes, far below the \`>= 6\` eligible & \`<= 25%\` abstention exit gate).`,
-    `- **Abstention-screen failure on exploratory subsonic fit:** \`${b32cCal?.fitFlight}\` (\`H250G\`, subsonic) passed **every** abstention screen (**ELIGIBLE**, \`scale = ${fmt(b32cCal?.scale, 3)}\`), yet **worsened held-out cross-motor MAE by ${fmtSigned(b32cCal?.deltaMaePp)} pp** (\`${fmt(b32cCal?.rawMaePct)}%\` -> \`${fmt(b32cCal?.calMaePct)}%\`), violating the \`<= 2.0 pp\` no-regression gate (\`2.2-frontier-plan.md:142\`). Physics check: on this drag-dominated 48.5 mm airframe (\`coastMassKg = ${fmt(b32cCal?.coastMassKg, 3)}\`), \`1 / ${fmt(b32cCal?.scale, 3)} = ${fmt(1 / b32cCal?.scale, 3)}\` matches the simulated apogee ratio \`${fmt(b32cCal?.heldOut?.[0]?.calPredM / b32cCal?.heldOut?.[0]?.rawPredM, 3)}\`; fitting a Seymour TX (~418 m ASL) flight under standard-day 140 m assumptions underestimated \`Cd\` and caused severe overshoot.`,
+    `- **Abstention-screen failure on exploratory subsonic fit:** \`${b32cCal?.fitFlight}\` (\`H250G\`, subsonic) passed **every** abstention screen (**ELIGIBLE**, \`scale = ${b32cScaleStr}\`), yet **worsened held-out mixed-motor MAE by ${b32cDeltaStr} pp** (\`${b32cRawStr}%\` -> \`${b32cCalStr}%\` across one same-motor \`H250G\` and two higher-impulse motors), violating the \`<= 2.0 pp\` no-regression gate (\`2.2-frontier-plan.md:142\`). Physics sensitivity check: on this drag-dominated 48.5 mm airframe (\`coastMassKg = ${fmt(b32cCal?.coastMassKg, 3)}\`), \`1 / ${b32cScaleStr} = ${b32cInvScaleStr}\` closely matches the simulated apogee ratio \`${b32cSimRatioStr}\`; one plausible contributor to the low inferred \`Cd\` is fitting a higher-elevation Seymour TX (~418 m ASL) flight under standard-day 140 m assumptions, though other unmodeled effects were not isolated in a controlled comparison.`,
     '- **Disposition:** `cal-e1` remains **`Engineering model`**.',
     '',
     '| Run | Mode | Fit Flight | Status | Scale | Fit Pts | Raw Held-Out MAE | Cal Held-Out MAE | Δ MAE (pp) | Abstention / Diagnostic Reason |',

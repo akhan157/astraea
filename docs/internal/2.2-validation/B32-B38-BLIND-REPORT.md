@@ -1,6 +1,6 @@
 # Astraea 2.2 Phase 2 — Blind Validation Audit Report (`B32–B38`)
 
-- **Scored At (UTC):** `2026-12-18T19:23:34.278Z`
+- **Scored At (UTC):** `2026-12-18T19:28:04.466Z`
 - **Pre-Registration Digest:** `ae2f93d944d3fd23ab65bec59c6086633d4c60ecca49307cb279bfb446587934` (commit `82b1e57`, byte-identical; revised from initial draft `efeedb8` before predictions ran — see Custody Disclosures)
 - **Frozen Predictions Digest:** `eed3dbbfbde5aae610ea34e7f88de3a879e9818d20f080d6eeef2f256a3c5395` (commit `bb9e878`, byte-identical)
 - **Pinned WASM Binary:** `a7f44c6e31204980c00f292afdf06e874cf5052cd7c9c62ae2b38753e3902390` (local gitignored binary)
@@ -101,7 +101,7 @@ Main parachute deployment altitude is extracted directly from recorded hardware 
 
 - **Valid fresh multi-flight airframes:** **1** (`tpring-ptoy` post-unseal amended hardware; `B35` is NOT a valid multi-flight airframe because `B35b` remained in `GROUND` and never launched).
 - **Eligibility:** **0/1** fresh primary eligible (combined with Wave 4 `dofpro-mirror` = **2/7** valid attempted multi-flight airframes, far below the `>= 6` eligible & `<= 25%` abstention exit gate).
-- **Abstention-screen failure on exploratory subsonic fit:** `B32c-hw1` (`H250G`, subsonic) passed **every** abstention screen (**ELIGIBLE**, `scale = 0.793`), yet **worsened held-out cross-motor MAE by +11.10 pp** (`5.85%` -> `16.95%`), violating the `<= 2.0 pp` no-regression gate (`2.2-frontier-plan.md:142`). Physics check: on this drag-dominated 48.5 mm airframe (`coastMassKg = 0.805`), `1 / 0.793 = 1.261` matches the simulated apogee ratio `1.259`; fitting a Seymour TX (~418 m ASL) flight under standard-day 140 m assumptions underestimated `Cd` and caused severe overshoot.
+- **Abstention-screen failure on exploratory subsonic fit:** `B32c-hw1` (`H250G`, subsonic) passed **every** abstention screen (**ELIGIBLE**, `scale = 0.793`), yet **worsened held-out mixed-motor MAE by +11.10 pp** (`5.85%` -> `16.95%` across one same-motor `H250G` and two higher-impulse motors), violating the `<= 2.0 pp` no-regression gate (`2.2-frontier-plan.md:142`). Physics sensitivity check: on this drag-dominated 48.5 mm airframe (`coastMassKg = 0.805`), `1 / 0.793 = 1.261` closely matches the simulated apogee ratio `1.259`; one plausible contributor to the low inferred `Cd` is fitting a higher-elevation Seymour TX (~418 m ASL) flight under standard-day 140 m assumptions, though other unmodeled effects were not isolated in a controlled comparison.
 - **Disposition:** `cal-e1` remains **`Engineering model`**.
 
 | Run | Mode | Fit Flight | Status | Scale | Fit Pts | Raw Held-Out MAE | Cal Held-Out MAE | Δ MAE (pp) | Abstention / Diagnostic Reason |
@@ -148,7 +148,7 @@ SHA-256 scanning across `281` prior manifests in `docs/internal/` matched `B37` 
 ### 3. Programmatic Forensics on Novel Log Anomalies & Configuration Mismatches
 
 - **`B35a` (`03_ACS_20250412180910.csv`):** Parsed via fallback `missileworks-rrc3` header heuristic. Recorded `Predicted_Apogee = 5100`, `maxServoAngle = 40`, `maxAltitudeColumn = 5662.6`, `BMP390` `117.6–1846.5 m`, stages `{"GROUND":13407,"BURN":44,"COAST":46,"OVERSHOOT":62,"DESCENT":953}`. Consistent with a higher-altitude active-ACS flight (likely full-scale NASA USLI) rather than the repository's `01_Rocket_Subscale.ork` + `I600R`.
-- **`B35b` (`04_ACS_20250412200947.csv`):** All `17804` rows remained in `Stage = GROUND` (`BMP390` `128.9–133.6 m`, `maxServoAngle = 0`). **Zero-launch pad standby log**; excluded from launched-flight aggregates while preserved in the full attempted-log table.
+- **`B35b` (`04_ACS_20250412200947.csv`):** All `17803` rows remained in `Stage = GROUND` (`BMP390` `128.9–133.6 m`, `maxServoAngle = 0`). **Zero-launch pad standby log**; excluded from launched-flight aggregates while preserved in the full attempted-log table.
 - **`B36` (`first-flight.pf2`):** PerfectFlite Pnut `SN 7323` recorded header apogee `465 ft` (`141.7 m`) and OLS descent rate `19.36 m/s` vs predicted `5.09 m/s` — consistent with a reefed or undeployed parachute (and possibly lower impulse or higher ballast than the default `F44W` `.ork`).
 - **`B38` (`03_BlRv_SN0827_LR_07-12-2025_11_03_31.csv`):** Blue Raven recorded burnout at `1.26 s`, peak upward velocity `511 ft/s` (`155.8 m/s`), and apogee `2597.3 ft` (`791.7 m`). This burn duration and velocity profile are consistent with a substantially smaller motor than the `AeroTech M1500G` saved in `01_LEM-IV.ork` (which also parses as 2 stages due to an unpowered stub and contains a `Dummy chuite to simulate tumbling`). Main chute descent after `Main_fired` at `70.7 m` was `5.52 m/s` vs predicted `7.08 m/s` (`+1.57 m/s`).
 
