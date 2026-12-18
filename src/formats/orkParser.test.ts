@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import JSZip from 'jszip';
-import { parseOrkFile, parseOrkFileWithReport, exportToOrk, InvalidOrkFileError, MAX_ORK_XML_BYTES } from './orkParser';
+import { parseOrkFile, parseOrkFileWithReport, exportToOrk, InvalidOrkFileError, MAX_ORK_XML_BYTES, readBoundedGzipText } from './orkParser';
 import { describeImportLosses } from './importLosses';
 import { RocketVehicle } from '../core/types';
 import { aggregateVehicleMass } from '../core/mass';
@@ -730,6 +730,140 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
         expect(resolved.main?.deployRole).toBe('main');
         expect(resolved.main?.cgOverride).toBe(0);
       }
+    });
+
+    it('imports gzip-compressed legacy .ork archives and rejects bombs, truncated trailers, corrupt streams, and Git LFS pointers', async () => {
+      const { gzipSync } = await import('fflate');
+      const gz = gzipSync(new TextEncoder().encode(sampleOrkXml));
+      const { vehicle } = await parseOrkFileWithReport(gz);
+      expect(vehicle.components.length).toBeGreaterThan(2);
+
+      // Truncated gzip (missing 8-byte CRC32/ISIZE trailer) must fail closed
+      const truncated = gz.subarray(0, gz.length - 8);
+      await expect(parseOrkFileWithReport(truncated)).rejects.toThrow(InvalidOrkFileError);
+
+      // Corrupted gzip CRC must fail closed
+      const badCrc = new Uint8Array(gz);
+      badCrc[badCrc.length - 6] ^= 0xff;
+      await expect(parseOrkFileWithReport(badCrc)).rejects.toThrow(InvalidOrkFileError);
+
+      // Single-member gzip bomb must abort streaming decompression as soon as limit is crossed
+      const bomb20MiB = gzipSync(new Uint8Array(20 * 1024 * 1024).fill(0x41));
+      await expect(readBoundedGzipText(bomb20MiB, 64 * 1024)).rejects.toThrow(/expands past/i);
+
+      // Concatenated multi-member gzip exceeding limit must always fail closed
+      // (either as WHATWG trailing-member rejection on Node 24/browsers or byte-limit abort).
+      const member40KiB = gzipSync(new Uint8Array(40 * 1024).fill(0x42));
+      const multiBomb = new Uint8Array(member40KiB.length * 2);
+      multiBomb.set(member40KiB, 0);
+      multiBomb.set(member40KiB, member40KiB.length);
+      await expect(readBoundedGzipText(multiBomb, 64 * 1024)).rejects.toThrow(InvalidOrkFileError);
+
+      // Git LFS pointer error
+      const lfs = new TextEncoder().encode('version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 1234\n');
+      await expect(parseOrkFileWithReport(lfs)).rejects.toThrow(/Git LFS pointer/);
+    });
+
+    it('preserves exact station, mass, and disclosures for phantom tubes, transitions, inner tubes, and parachutes without leaking ownCg', async () => {
+      const xml = `<?xml version="1.0" encoding="utf-8"?>
+<openrocket version="1.9"><rocket><name>PhantomStation</name><subcomponents><stage><name>Sustainer</name><subcomponents>
+  <nosecone><name>Nose</name><length>0.10</length><thickness>0.002</thickness><shape>ogive</shape><aftradius>0.025</aftradius></nosecone>
+  <bodytube><name>RealTube</name><length>0.40</length><radius>0.025</radius><thickness>0.002</thickness><subcomponents>
+    <innertube><name>PhantomMMT</name><length>0.10</length><outerradius>0.0</outerradius><thickness>0.001</thickness><overridemass>0.04</overridemass><motormount/><axialoffset method="top">0.20</axialoffset><subcomponents>
+      <masscomponent><name>InnerChild</name><mass>0.02</mass><length>0.01</length><axialoffset method="top">0.03</axialoffset></masscomponent>
+    </subcomponents></innertube>
+    <parachute><name>ZeroChute</name><diameter>0.0</diameter><mass>0.035</mass><deployevent>apogee</deployevent></parachute>
+  </subcomponents></bodytube>
+  <transition><name>PhantomTrans</name><length>0.0</length><foreradius>0.025</foreradius><aftradius>0.025</aftradius><overridemass>0.20</overridemass><overridecg>0.05</overridecg><subcomponents>
+    <masscomponent><name>TransChild</name><mass>0.05</mass><length>0.02</length><axialoffset method="top">0.01</axialoffset></masscomponent>
+  </subcomponents></transition>
+  <bodytube><name>PhantomSpacer</name><length>0.15</length><radius>0.0</radius><motormount/></bodytube>
+</subcomponents></stage></subcomponents></rocket></openrocket>`;
+      const { vehicle, losses } = await parseOrkFileWithReport(new TextEncoder().encode(xml));
+
+      // TransChild sits 10 mm behind PhantomTrans front (0.40 m behind RealTube front => 0.41 m)
+      const transChild = vehicle.components.find((c) => c.name === 'TransChild');
+      expect(transChild?.type).toBe('masscomponent');
+      if (transChild?.type === 'masscomponent') {
+        expect(transChild.axialOffset).toBeCloseTo(0.41, 6);
+        expect(transChild.cgOverride).toBeUndefined();
+      }
+
+      // PhantomTrans 200 g mass override is preserved
+      const transMass = vehicle.components.find((c) => c.name === 'PhantomTrans (mass)');
+      expect(transMass?.type === 'masscomponent' && transMass.mass).toBeCloseTo(0.2, 6);
+
+      // PhantomMMT child, 40 g mass override, and dropped motor mount flag are preserved/disclosed
+      const innerChild = vehicle.components.find((c) => c.name === 'InnerChild');
+      expect(innerChild?.type).toBe('masscomponent');
+      if (innerChild?.type === 'masscomponent') {
+        expect(innerChild.axialOffset).toBeCloseTo(0.23, 6);
+      }
+      const mmtMass = vehicle.components.find((c) => c.name === 'PhantomMMT (mass)');
+      expect(mmtMass?.type === 'masscomponent' && mmtMass.mass).toBeCloseTo(0.04, 6);
+      expect(losses.defaulted.some((d) => d.includes('PhantomMMT') && d.includes('motor mount'))).toBe(true);
+      // PhantomSpacer (0.15 m, zero radius) discloses axial shift and motor-mount loss
+      expect(losses.defaulted.some((d) => d.includes('PhantomSpacer') && d.includes('150.0 mm') && d.includes('shift forward'))).toBe(true);
+      expect(losses.defaulted.some((d) => d.includes('PhantomSpacer') && d.includes('motor mount'))).toBe(true);
+
+      // ZeroChute mass preserved and apogee deploy event drop disclosed
+      const chuteMass = vehicle.components.find((c) => c.name === 'ZeroChute (mass)');
+      expect(chuteMass?.type === 'masscomponent' && chuteMass.mass).toBeCloseTo(0.035, 6);
+      expect(losses.defaulted.some((d) => d.includes('ZeroChute') && d.includes('apogee'))).toBe(true);
+
+      // Phantom tube with overridesubcomponentsmass=true and zero children preserves group mass
+      const groupPhantomXml = `<?xml version="1.0" encoding="utf-8"?>
+<openrocket version="1.9"><rocket><name>GroupPhantom</name><subcomponents><stage><name>Sustainer</name><subcomponents>
+  <bodytube><name>Main</name><length>0.40</length><radius>0.025</radius><thickness>0.002</thickness></bodytube>
+  <bodytube><name>EmptyGroupTube</name><length>0.0</length><radius>0.025</radius><overridemass>0.5</overridemass><overridesubcomponentsmass>true</overridesubcomponentsmass></bodytube>
+</subcomponents></stage></subcomponents></rocket></openrocket>`;
+      const groupRes = await parseOrkFileWithReport(new TextEncoder().encode(groupPhantomXml));
+      const groupMass = groupRes.vehicle.components.find((c) => c.name === 'EmptyGroupTube (group mass)');
+      expect(groupMass?.type === 'masscomponent' && groupMass.mass).toBeCloseTo(0.5, 6);
+      expect(groupRes.losses.defaulted.some((d) => d.includes('EmptyGroupTube') && d.includes('500.0 g'))).toBe(true);
+    });
+
+    it('normalizes solid-equivalent hollow nosecones, forward-swept fins, and boattail-overhanging freeform fins with exact geometry and disclosures', async () => {
+      const { computeRocketStability } = await import('../aero/barrowman');
+      const xml = `<?xml version="1.0" encoding="utf-8"?>
+<openrocket version="1.9"><rocket><name>EdgeCaseRocket</name><subcomponents><stage><name>Sustainer</name><subcomponents>
+  <nosecone><name>Stubby</name><length>0.04</length><thickness>0.03</thickness><shape>ogive</shape><aftradius>0.025</aftradius></nosecone>
+  <bodytube><name>Main</name><length>0.40</length><radius>0.025</radius><thickness>0.002</thickness><subcomponents>
+    <trapezoidfinset><name>ForwardSweep</name><fincount>3</fincount><rootchord>0.08</rootchord><tipchord>0.03</tipchord><height>0.05</height><sweeplength>-0.02</sweeplength><thickness>0.0</thickness></trapezoidfinset>
+    <freeformfinset><name>BoattailOverhang</name><fincount>3</fincount><thickness>0.003</thickness><finpoints>
+      <point x="0.0" y="0.0"/><point x="0.05" y="0.06"/><point x="0.10" y="0.06"/><point x="0.12" y="-0.01"/>
+    </finpoints></freeformfinset>
+  </subcomponents></bodytube>
+</subcomponents></stage></subcomponents></rocket></openrocket>`;
+      const { vehicle, losses } = await parseOrkFileWithReport(new TextEncoder().encode(xml));
+      const nose = vehicle.components.find((c) => c.type === 'nosecone');
+      expect(nose?.type === 'nosecone' && nose.isHollow).toBe(false);
+
+      // Forward-swept trapezoid converted and disclosed
+      const fwdFin = vehicle.components.find((c) => c.name === 'ForwardSweep');
+      expect(fwdFin?.type).toBe('freeformfinset');
+      expect(losses.defaulted.some((d) => d.includes('ForwardSweep') && d.includes('freeform'))).toBe(true);
+
+      // Boattail overhang clipped to exact x-intercept: from (0.10, 0.06) to (0.12, -0.01) => t = 6/7 => x = 0.10 + 0.02 * 6/7
+      const boatFin = vehicle.components.find((c) => c.name === 'BoattailOverhang');
+      expect(boatFin?.type).toBe('freeformfinset');
+      if (boatFin?.type === 'freeformfinset') {
+        const lastPt = boatFin.points[boatFin.points.length - 1];
+        expect(lastPt.y).toBe(0);
+        expect(lastPt.x).toBeCloseTo(0.10 + (0.02 * 6) / 7, 6);
+      }
+      expect(losses.defaulted.some((d) => d.includes('BoattailOverhang') && d.includes('planform area removed'))).toBe(true);
+
+      const stab = computeRocketStability(vehicle);
+      expect(Number.isFinite(stab.totalMass) && stab.totalMass > 0).toBe(true);
+      expect(Number.isFinite(stab.cg) && Number.isFinite(stab.cp)).toBe(true);
+
+      // Multiple points below y = 0 still fail closed
+      const multiNegXml = xml.replace(
+        '<point x="0.10" y="0.06"/><point x="0.12" y="-0.01"/>',
+        '<point x="0.10" y="-0.01"/><point x="0.12" y="-0.02"/>',
+      );
+      await expect(parseOrkFileWithReport(new TextEncoder().encode(multiNegXml))).rejects.toThrow(InvalidOrkFileError);
     });
   });
 });
