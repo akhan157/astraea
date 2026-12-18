@@ -275,6 +275,9 @@ describe('Wave 2 native flight-computer parsers & companion GPS pairing', () => 
     expect(pMetB.samples[1].timeS).toBeCloseTo(10, 6);
     expect(pMetB.samples[1].velocityMps).toBeCloseTo(20, 6);
 
+    const pf2MetricAgl = ['PerfectFlite SLCF', 'Data: (Time, Altitude (m AGL))', '0,0', '10,100'].join('\n');
+    expect(parseFlightComputerLog(pf2MetricAgl).apogeeAglM).toBeCloseTo(100, 6);
+
     // Headerless multi-column .pf2 and malformed/unbalanced Data: declarations must fail closed
     const pf2Ambiguous = ['PerfectFlite SL100', 'Apogee 1000', '0.00,0', '0.05,3', '0.10,8'].join('\n');
     expect(() => parseFlightComputerLog(pf2Ambiguous)).toThrow(/multi-column/);

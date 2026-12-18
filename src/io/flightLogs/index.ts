@@ -810,9 +810,9 @@ function parsePerfectFlitePf2(lines: string[]): ParsedFlightLog {
       if (timeCol < 0 || altCol < 0) {
         throw new Error('parsePerfectFlitePf2: malformed Data:(...) header schema (requires Time and Altitude columns)');
       }
-      if (/\(m\)|\[m\]|\bmeters?\b|\bmetres?\b/i.test(cols[altCol])) {
+      if (/\(m(?:\s+(?:agl|msl|asl))?\)|\[m(?:\s+(?:agl|msl|asl))?\]|\bmeters?\b|\bmetres?\b|\bm\s+(?:agl|msl|asl)\b/i.test(cols[altCol])) {
         altToM = 1.0;
-      } else if (/\(ft\)|\[ft\]|\bfeet\b/i.test(cols[altCol])) {
+      } else if (/\(ft(?:\s+(?:agl|msl|asl))?\)|\[ft(?:\s+(?:agl|msl|asl))?\]|\bfeet\b|\bft\s+(?:agl|msl|asl)\b/i.test(cols[altCol])) {
         altToM = FT_TO_M;
       }
       if (velCol >= 0) {
