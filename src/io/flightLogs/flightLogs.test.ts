@@ -282,6 +282,10 @@ describe('Wave 2 native flight-computer parsers & companion GPS pairing', () => 
     expect(() => parseFlightComputerLog(pf2Unbalanced)).toThrow(/malformed|unbalanced/);
     const pf2NoParens = ['PerfectFlite SLCF', 'Data: Time, Altitude', '0,0', '10,100'].join('\n');
     expect(() => parseFlightComputerLog(pf2NoParens)).toThrow(/malformed/);
+    const pf2Duplicate = ['PerfectFlite SLCF', 'Data: (Time, Altitude)', '0,0', 'Data: Time, Altitude', '10,100'].join('\n');
+    expect(() => parseFlightComputerLog(pf2Duplicate)).toThrow(/duplicate/);
+    const pf2LateMalformed = ['PerfectFlite SLCF', ...Array.from({ length: 65 }, (_, i) => `Note ${i}: info`), 'Data: (Time, Altitude (m)', '0,100'].join('\n');
+    expect(() => parseFlightComputerLog(pf2LateMalformed)).toThrow(/malformed|unbalanced/);
 
     // Units: m single-column stream parses in meters
     const pf2SingleMetric = ['PerfectFlite SL100', 'Units: m', 'Sample Rate: 10', '0', '150', '300'].join('\n');

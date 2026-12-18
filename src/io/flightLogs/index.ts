@@ -776,18 +776,12 @@ function parsePerfectFlitePf2(lines: string[]): ParsedFlightLog {
   let velCol = -1;
   let sampleRateHz = 20;
 
-  for (let i = 0; i < Math.min(lines.length, 60); i++) {
+  for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
-    const sr = /(?:sample\s*rate|rate|hz)\s*[=:]\s*([\d.]+)/i.exec(l);
-    if (sr && Number(sr[1]) > 0) sampleRateHz = Number(sr[1]);
-    if ((/\b(?:meters|metres|m\s+agl|metric)\b/i.test(l) || /\bunits\s*[:=]\s*m\b/i.test(l)) && !/\bfeet\b|'/i.test(l)) {
-      altToM = 1.0;
-      velToMps = 1.0;
-    } else if (/\bfeet\b|'\s*agl\b|\bunits\s*[:=]\s*ft\b/i.test(l)) {
-      altToM = FT_TO_M;
-      velToMps = FT_TO_M;
-    }
     if (/^Data\s*:/i.test(l)) {
+      if (dataHdrIdx >= 0) {
+        throw new Error('parsePerfectFlitePf2: duplicate Data:(...) header declaration');
+      }
       const dm = /^Data\s*:\s*\((.+)\)\s*$/i.exec(l);
       if (!dm) {
         throw new Error('parsePerfectFlitePf2: malformed Data:(...) header declaration');
@@ -835,7 +829,18 @@ function parsePerfectFlitePf2(lines: string[]): ParsedFlightLog {
           velToMps = altToM;
         }
       }
-      break;
+      continue;
+    }
+    if (dataHdrIdx < 0 && i < 60) {
+      const sr = /(?:sample\s*rate|rate|hz)\s*[=:]\s*([\d.]+)/i.exec(l);
+      if (sr && Number(sr[1]) > 0) sampleRateHz = Number(sr[1]);
+      if ((/\b(?:meters|metres|m\s+agl|metric)\b/i.test(l) || /\bunits\s*[:=]\s*m\b/i.test(l)) && !/\bfeet\b|'/i.test(l)) {
+        altToM = 1.0;
+        velToMps = 1.0;
+      } else if (/\bfeet\b|'\s*agl\b|\bunits\s*[:=]\s*ft\b/i.test(l)) {
+        altToM = FT_TO_M;
+        velToMps = FT_TO_M;
+      }
     }
   }
 
