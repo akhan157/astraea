@@ -26,6 +26,130 @@ export interface ModelTelemetryPoint {
   time: number;
   altitude: number;
   velocity: { z: number };
+  /** Optional engine Mach number for transonic-regime abstention screening. */
+  mach?: number;
+}
+
+/** Wave 4 — Pre-registered abstention thresholds for 1-flight coast drag calibration. */
+export const CALIBRATION_TRANSONIC_MACH_LIMIT = 0.80;
+export const CALIBRATION_BARO_SPIKE_STEP_M = 15.0;
+export const CALIBRATION_MAX_BARO_SPIKE_FRACTION = 0.08;
+export const CALIBRATION_MAX_NONPOSITIVE_DECEL_FRACTION = 0.40;
+
+export type CalibrationAbstentionCode =
+  | 'transonic-regime'
+  | 'baro-spike'
+  | 'baro-lag-or-powered'
+  | 'insufficient-points';
+
+export interface CalibrationAbstentionReason {
+  code: CalibrationAbstentionCode;
+  detail: string;
+}
+
+export interface CalibrationAbstentionResult {
+  eligible: boolean;
+  reasons: CalibrationAbstentionReason[];
+  peakCoastMach: number;
+  baroSpikeCount: number;
+  baroSpikeFraction: number;
+  nonPositiveDecelFraction: number;
+}
+
+/**
+ * Screen a fitted 1-flight coast drag calibration against Wave 4 transonic,
+ * barometric-spike, and barometric-lag/powered-coast abstention criteria.
+ *
+ * Every abstained flight is reported explicitly with its structured reason so
+ * benchmark abstention rates remain auditable.
+ */
+export function screenCalibrationAbstention(
+  fit: DragFit,
+  modelTelemetry: ReadonlyArray<ModelTelemetryPoint>,
+  logSamples: ReadonlyArray<TrajectorySample>,
+): CalibrationAbstentionResult {
+  const reasons: CalibrationAbstentionReason[] = [];
+
+  // 1. Peak coast Mach check (from model telemetry Mach in coast window, else ISA sound speed).
+  const winStart = fit.modelWindow.windowStartS;
+  const winEnd = fit.modelWindow.windowEndS;
+  let peakCoastMach = 0;
+  for (const pt of modelTelemetry) {
+    if (pt.time < winStart || pt.time > winEnd) continue;
+    const altAsl = Math.max(0, fit.launchElevationM + pt.altitude);
+    const tempK = Math.max(216.65, 288.15 - 0.0065 * Math.min(altAsl, 11000));
+    const speedOfSound = Math.sqrt(1.4 * 287.05287 * tempK);
+    const m =
+      pt.mach !== undefined && Number.isFinite(pt.mach)
+        ? pt.mach
+        : Math.abs(pt.velocity.z) / speedOfSound;
+    if (m > peakCoastMach) peakCoastMach = m;
+  }
+  if (peakCoastMach === 0 && fit.modelWindow.maxSpeedMs > 0) {
+    const tempK = Math.max(216.65, 288.15 - 0.0065 * Math.min(Math.max(0, fit.launchElevationM), 11000));
+    peakCoastMach = fit.modelWindow.maxSpeedMs / Math.sqrt(1.4 * 287.05287 * tempK);
+  }
+  if (peakCoastMach >= CALIBRATION_TRANSONIC_MACH_LIMIT) {
+    reasons.push({
+      code: 'transonic-regime',
+      detail: `Peak coast Mach ${peakCoastMach.toFixed(2)} >= ${CALIBRATION_TRANSONIC_MACH_LIMIT.toFixed(2)}; nonlinear transonic wave drag cannot be represented by a single scalar multiplier.`,
+    });
+  }
+
+  // 2. Barometric spike detection inside the logged coast window.
+  const coastLog = logSamples
+    .filter((s) => Number.isFinite(s.timeS) && Number.isFinite(s.altitudeM))
+    .filter((s) => s.timeS >= fit.logWindow.windowStartS && s.timeS <= fit.logWindow.windowEndS)
+    .sort((a, b) => a.timeS - b.timeS);
+
+  let baroSpikeCount = 0;
+  for (let i = 1; i < coastLog.length - 1; i++) {
+    const prev = coastLog[i - 1];
+    const curr = coastLog[i];
+    const next = coastLog[i + 1];
+    const dt = next.timeS - prev.timeS;
+    if (!(dt > 1e-6)) continue;
+    const interp = prev.altitudeM + ((curr.timeS - prev.timeS) / dt) * (next.altitudeM - prev.altitudeM);
+    const residualM = Math.abs(curr.altitudeM - interp);
+    const stepRate =
+      curr.timeS > prev.timeS ? Math.abs((curr.altitudeM - prev.altitudeM) / (curr.timeS - prev.timeS)) : 0;
+    if (residualM > CALIBRATION_BARO_SPIKE_STEP_M || stepRate > 600) {
+      baroSpikeCount++;
+    }
+  }
+  const baroSpikeFraction = coastLog.length > 2 ? baroSpikeCount / (coastLog.length - 2) : 0;
+  if (baroSpikeFraction > CALIBRATION_MAX_BARO_SPIKE_FRACTION) {
+    reasons.push({
+      code: 'baro-spike',
+      detail: `Barometric spikes detected on ${baroSpikeCount}/${Math.max(1, coastLog.length - 2)} coast samples (${(baroSpikeFraction * 100).toFixed(1)}% > ${(CALIBRATION_MAX_BARO_SPIKE_FRACTION * 100).toFixed(0)}%).`,
+    });
+  }
+
+  // 3. Barometric lag / residual thrust / non-positive coast deceleration fraction.
+  const nonPositiveDecelFraction =
+    fit.logWindow.used > 0 ? fit.logWindow.nonPositiveKept / fit.logWindow.used : 1;
+  if (nonPositiveDecelFraction > CALIBRATION_MAX_NONPOSITIVE_DECEL_FRACTION) {
+    reasons.push({
+      code: 'baro-lag-or-powered',
+      detail: `${fit.logWindow.nonPositiveKept}/${fit.logWindow.used} coast points (${(nonPositiveDecelFraction * 100).toFixed(1)}%) show non-positive drag deceleration (possible baro lag, Mach dip, or residual thrust).`,
+    });
+  }
+
+  if (fit.logWindow.used < MIN_COAST_POINTS) {
+    reasons.push({
+      code: 'insufficient-points',
+      detail: `Only ${fit.logWindow.used} coast points retained (minimum ${MIN_COAST_POINTS}).`,
+    });
+  }
+
+  return {
+    eligible: reasons.length === 0,
+    reasons,
+    peakCoastMach,
+    baroSpikeCount,
+    baroSpikeFraction,
+    nonPositiveDecelFraction,
+  };
 }
 
 export interface DragFitInputs {

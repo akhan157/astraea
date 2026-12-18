@@ -1,0 +1,627 @@
+{
+  "engineSha256": "eaf20ff92247e3a6bda8e38bea9952259e0d59de9fe02c790e7cdea37c147c93",
+  "results": {
+    "legacy": {
+      "totalAttemptedAirframes": 6,
+      "airframes": 3,
+      "eligibleAirframes": 2,
+      "abstainedOrRefusedAirframes": 4,
+      "abstentionRate": 0.6666666666666666,
+      "heldOutFlights": 19,
+      "eligibleHeldOutFlights": 15,
+      "flightWeightedRawMaePct": 22.124762992988632,
+      "flightWeightedCalMaePct": 18.581077286235423,
+      "flightWeightedRawRmsePct": 32.88900082920617,
+      "flightWeightedCalRmsePct": 26.053396898212647,
+      "airframeWeightedRawMaePct": 15.127828369419701,
+      "airframeWeightedCalMaePct": 20.031533295295247,
+      "eligibleAirframeRawMaePct": 21.521382795150036,
+      "eligibleAirframeCalMaePct": 10.818190686515974,
+      "airframeWeightedRawRmsePct": 26.254028185988748,
+      "airframeWeightedCalRmsePct": 27.0087420272591,
+      "wave4Gate": {
+        "totalAttemptedAirframes": 6,
+        "eligibleAirframes": 2,
+        "minAirframesMet": false,
+        "maeImprovementPp": 10.703192108634061,
+        "maeImprovementMet": true,
+        "abstentionRate": 0.6666666666666666,
+        "abstentionRateMet": false,
+        "worstAirframeWorseningPp": -0.4527635529582241,
+        "noAirframeRegressionMet": true,
+        "passed": false
+      },
+      "perAirframe": [
+        {
+          "airframe": "minidx3-mod",
+          "fitFlight": "g69n-30JUN2017-1",
+          "fitMotor": "G69N",
+          "scale": 1.3590226374389505,
+          "warning": null,
+          "abstention": {
+            "eligible": true,
+            "reasons": [],
+            "peakCoastMach": 0.598,
+            "baroSpikeCount": 0,
+            "baroSpikeFraction": 0,
+            "nonPositiveDecelFraction": 0.25654450261780104
+          },
+          "abstained": false,
+          "fittedCd": 0.7829399800668781,
+          "modelCd": 0.5761051791913577,
+          "fitPoints": 191,
+          "fitRawErrPct": 35.81112718716888,
+          "fitCalErrPct": 15.103633277931227,
+          "heldOutCount": 10,
+          "rawMaePct": 39.158758168689516,
+          "calMaePct": 18.205137504379618,
+          "maeDeltaPp": -20.9536206643099,
+          "rawRmsePct": 45.21242335170824,
+          "calRmsePct": 26.211574706635833,
+          "heldOut": [
+            {
+              "id": "g69n-30JUN2017-2",
+              "motor": "G69N",
+              "measuredM": 998.5308960000001,
+              "rawPredM": 1158.933535216198,
+              "calPredM": 982.2263985015145,
+              "rawErrPct": 16.06386340760735,
+              "calErrPct": -1.632848574220347
+            },
+            {
+              "id": "g69n-30JUN2017-3",
+              "motor": "G69N",
+              "measuredM": 743.343192,
+              "rawPredM": 1159.1551386770655,
+              "calPredM": 982.4320604805796,
+              "rawErrPct": 55.93808501269832,
+              "calErrPct": 32.16399518468711
+            },
+            {
+              "id": "g69n-30JUN2017-4",
+              "motor": "G69N",
+              "measuredM": 907.83156,
+              "rawPredM": 1159.3256881330053,
+              "calPredM": 982.5903496128958,
+              "rawErrPct": 27.702730243593354,
+              "calErrPct": 8.23487449730167
+            },
+            {
+              "id": "g69n-30JUN2017-5",
+              "motor": "G69N",
+              "measuredM": 961.8360240000001,
+              "rawPredM": 1159.4621814819996,
+              "calPredM": 982.7170374783926,
+              "rawErrPct": 20.54676187528608,
+              "calErrPct": 2.170953567693834
+            },
+            {
+              "id": "g69n-30JUN2017-6",
+              "motor": "G69N",
+              "measuredM": 588.1512240000001,
+              "rawPredM": 1159.7182352595041,
+              "calPredM": 982.9547108038671,
+              "rawErrPct": 97.18028084210941,
+              "calErrPct": 67.1261863775135
+            },
+            {
+              "id": "g69n-22OCT2018-1",
+              "motor": "G69N",
+              "measuredM": 970.678272,
+              "rawPredM": 1180.5440799504827,
+              "calPredM": 999.3666135416237,
+              "rawErrPct": 21.62053215820645,
+              "calErrPct": 2.9554943557677182
+            },
+            {
+              "id": "g69n-22OCT2018-2",
+              "motor": "G69N",
+              "measuredM": 863.1509280000001,
+              "rawPredM": 1181.2945014214272,
+              "calPredM": 1000.0382085569616,
+              "rawErrPct": 36.85839441296726,
+              "calErrPct": 15.859020261281763
+            },
+            {
+              "id": "g69n-22OCT2018-3",
+              "motor": "G69N",
+              "measuredM": 894.868416,
+              "rawPredM": 1181.8183441344377,
+              "calPredM": 1000.5070624990109,
+              "rawErrPct": 32.06615889038569,
+              "calErrPct": 11.804936302390502
+            },
+            {
+              "id": "g69n-22OCT2018-4",
+              "motor": "G69N",
+              "measuredM": 799.938456,
+              "rawPredM": 1182.1147282089191,
+              "calPredM": 1000.7723485598747,
+              "rawErrPct": 47.77570941143991,
+              "calErrPct": 25.106167987487616
+            },
+            {
+              "id": "g69n-22OCT2018-5",
+              "motor": "G69N",
+              "measuredM": 870.2070480000001,
+              "rawPredM": 1182.046313049909,
+              "calPredM": 1000.711110815671,
+              "rawErrPct": 35.835065432601375,
+              "calErrPct": 14.996897935452115
+            }
+          ]
+        },
+        {
+          "airframe": "minidx3-std",
+          "fitFlight": "dx3std-g77r",
+          "error": "drag fit: the scale 7.17 is outside 0.25-4. Check the mass, diameter, motor, launch elevation and log units before trusting a drag scale."
+        },
+        {
+          "airframe": "top-shot",
+          "fitFlight": "topshot-e12-1",
+          "fitMotor": "E12",
+          "scale": 0.926654187009359,
+          "warning": null,
+          "abstention": {
+            "eligible": true,
+            "reasons": [],
+            "peakCoastMach": 0.225,
+            "baroSpikeCount": 0,
+            "baroSpikeFraction": 0,
+            "nonPositiveDecelFraction": 0.33
+          },
+          "abstained": false,
+          "fittedCd": 0.6536696139021028,
+          "modelCd": 0.7054083638382145,
+          "fitPoints": 100,
+          "fitRawErrPct": -2.2968135394908717,
+          "fitCalErrPct": 0.44878626344033723,
+          "heldOutCount": 5,
+          "rawMaePct": 3.8840074216105536,
+          "calMaePct": 3.4312438686523294,
+          "maeDeltaPp": -0.4527635529582241,
+          "rawRmsePct": 3.97162831016434,
+          "calRmsePct": 4.567785725101016,
+          "heldOut": [
+            {
+              "id": "topshot-e12-2",
+              "motor": "E12",
+              "measuredM": 318.610488,
+              "rawPredM": 301.9312274200726,
+              "calPredM": 310.416893391808,
+              "rawErrPct": -5.235000481191743,
+              "calErrPct": -2.571665063389872
+            },
+            {
+              "id": "topshot-e12-3",
+              "motor": "E12",
+              "measuredM": 310.551576,
+              "rawPredM": 301.91714688283383,
+              "calPredM": 310.4032443643286,
+              "rawErrPct": -2.780352696444266,
+              "calErrPct": -0.04776392945158303
+            },
+            {
+              "id": "topshot-e12-4",
+              "motor": "E12",
+              "measuredM": 312.215784,
+              "rawPredM": 301.91245390256375,
+              "calPredM": 310.39869482004394,
+              "rawErrPct": -3.3000670130874044,
+              "calErrPct": -0.5819978595175801
+            },
+            {
+              "id": "topshot-e12-5",
+              "motor": "E12",
+              "measuredM": 290.0882184,
+              "rawPredM": 301.8983764810823,
+              "calPredM": 310.38504762889096,
+              "rawErrPct": 4.071229830091672,
+              "calErrPct": 6.996778201072562
+            },
+            {
+              "id": "topshot-e12-6",
+              "motor": "E12",
+              "measuredM": 290.18697360000004,
+              "rawPredM": 301.89133752202827,
+              "calPredM": 310.3782246903134,
+              "rawErrPct": 4.033387087237683,
+              "calErrPct": 6.95801428983005
+            }
+          ]
+        },
+        {
+          "airframe": "adventurer",
+          "fitFlight": "adventurer-j510w",
+          "fitMotor": "J510W",
+          "scale": 2.506923735109954,
+          "warning": "A scale of 2.51 is unusual (typical 0.7-1.4). Part of it may be a mass or geometry error in the design, which the scale absorbs.",
+          "abstention": {
+            "eligible": false,
+            "reasons": [
+              {
+                "code": "transonic-regime",
+                "detail": "Peak coast Mach 1.01 >= 0.80; nonlinear transonic wave drag cannot be represented by a single scalar multiplier."
+              }
+            ],
+            "peakCoastMach": 1.008,
+            "baroSpikeCount": 0,
+            "baroSpikeFraction": 0,
+            "nonPositiveDecelFraction": 0.2893401015228426
+          },
+          "abstained": true,
+          "fittedCd": 1.5781238061444314,
+          "modelCd": 0.6295061090381414,
+          "fitPoints": 394,
+          "fitRawErrPct": -7.75041017957383,
+          "fitCalErrPct": -44.34520343932904,
+          "heldOutCount": 4,
+          "rawMaePct": 2.3407195179590334,
+          "calMaePct": 38.45821851285379,
+          "maeDeltaPp": 36.11749899489476,
+          "rawRmsePct": 2.8080119664779644,
+          "calRmsePct": 38.47733258235435,
+          "heldOut": [
+            {
+              "id": "adventurer-j530",
+              "motor": "J530",
+              "measuredM": 2730.599568,
+              "rawPredM": 2817.045518494187,
+              "calPredM": 1696.3796935103835,
+              "rawErrPct": 3.1658230488003536,
+              "calErrPct": -37.875193661116725
+            },
+            {
+              "id": "u-adventurer-j825r",
+              "motor": "J825R",
+              "measuredM": 2561.031798504948,
+              "rawPredM": 2555.8580998818907,
+              "calPredM": 1534.6897298437727,
+              "rawErrPct": -0.20201618059085824,
+              "calErrPct": -40.075334842008694
+            },
+            {
+              "id": "u-adventurer-j570w",
+              "motor": "J570W",
+              "measuredM": 2662.4322509661415,
+              "rawPredM": 2777.4911921109724,
+              "calPredM": 1681.39441277558,
+              "rawErrPct": 4.321572543416963,
+              "calErrPct": -36.847429181890476
+            },
+            {
+              "id": "u-adventurer-j530",
+              "motor": "J530",
+              "measuredM": 2856.529235315273,
+              "rawPredM": 2904.332289390155,
+              "calPredM": 1741.4854373282117,
+              "rawErrPct": 1.6734662990279592,
+              "calErrPct": -39.03491636639927
+            }
+          ]
+        },
+        {
+          "airframe": "emerald-streak",
+          "fitFlight": "emerald-C6-5-1",
+          "error": "drag fit: the scale -0.12 is outside 0.25-4. Check the mass, diameter, motor, launch elevation and log units before trusting a drag scale."
+        },
+        {
+          "airframe": "vulcanite-std",
+          "fitFlight": "u-vulcanite-g78g",
+          "error": "drag fit: the scale 0.01 is outside 0.25-4. Check the mass, diameter, motor, launch elevation and log units before trusting a drag scale."
+        }
+      ]
+    },
+    "calibrated": {
+      "totalAttemptedAirframes": 6,
+      "airframes": 3,
+      "eligibleAirframes": 2,
+      "abstainedOrRefusedAirframes": 4,
+      "abstentionRate": 0.6666666666666666,
+      "heldOutFlights": 19,
+      "eligibleHeldOutFlights": 15,
+      "flightWeightedRawMaePct": 22.797151335112197,
+      "flightWeightedCalMaePct": 18.04729220257399,
+      "flightWeightedRawRmsePct": 30.826608587176572,
+      "flightWeightedCalRmsePct": 25.728009539546136,
+      "airframeWeightedRawMaePct": 17.997035296802427,
+      "airframeWeightedCalMaePct": 20.139003230931877,
+      "eligibleAirframeRawMaePct": 20.792613519730626,
+      "eligibleAirframeCalMaePct": 9.980516033352687,
+      "airframeWeightedRawRmsePct": 25.34468056907539,
+      "airframeWeightedCalRmsePct": 27.374706896820225,
+      "wave4Gate": {
+        "totalAttemptedAirframes": 6,
+        "eligibleAirframes": 2,
+        "minAirframesMet": false,
+        "maeImprovementPp": 10.812097486377938,
+        "maeImprovementMet": true,
+        "abstentionRate": 0.6666666666666666,
+        "abstentionRateMet": false,
+        "worstAirframeWorseningPp": -2.758846221751188,
+        "noAirframeRegressionMet": true,
+        "passed": false
+      },
+      "perAirframe": [
+        {
+          "airframe": "minidx3-mod",
+          "fitFlight": "g69n-30JUN2017-1",
+          "fitMotor": "G69N",
+          "scale": 1.3323543051912168,
+          "warning": null,
+          "abstention": {
+            "eligible": true,
+            "reasons": [],
+            "peakCoastMach": 0.594,
+            "baroSpikeCount": 0,
+            "baroSpikeFraction": 0,
+            "nonPositiveDecelFraction": 0.25654450261780104
+          },
+          "abstained": false,
+          "fittedCd": 0.7829399800668781,
+          "modelCd": 0.5876364695309122,
+          "fitPoints": 191,
+          "fitRawErrPct": 31.899762032212962,
+          "fitCalErrPct": 12.843170225327615,
+          "heldOutCount": 10,
+          "rawMaePct": 35.11924495320826,
+          "calMaePct": 16.253896202203567,
+          "maeDeltaPp": -18.865348751004692,
+          "rawRmsePct": 41.41589952910462,
+          "calRmsePct": 24.386730294306783,
+          "heldOut": [
+            {
+              "id": "g69n-30JUN2017-2",
+              "motor": "G69N",
+              "measuredM": 998.5308960000001,
+              "rawPredM": 1125.5569069145104,
+              "calPredM": 962.9376856055429,
+              "rawErrPct": 12.721289989459695,
+              "calErrPct": -3.5645577454878397
+            },
+            {
+              "id": "g69n-30JUN2017-3",
+              "motor": "G69N",
+              "measuredM": 743.343192,
+              "rawPredM": 1125.762865855687,
+              "calPredM": 963.1295241787718,
+              "rawErrPct": 51.44591057957615,
+              "calErrPct": 29.567275861829877
+            },
+            {
+              "id": "g69n-30JUN2017-4",
+              "motor": "G69N",
+              "measuredM": 907.83156,
+              "rawPredM": 1125.9214664835833,
+              "calPredM": 963.2772564436142,
+              "rawErrPct": 24.023168624318746,
+              "calErrPct": 6.107487213114093
+            },
+            {
+              "id": "g69n-30JUN2017-5",
+              "motor": "G69N",
+              "measuredM": 961.8360240000001,
+              "rawPredM": 1126.0484241485808,
+              "calPredM": 963.3954189275148,
+              "rawErrPct": 17.07280618017075,
+              "calErrPct": 0.1621268998669434
+            },
+            {
+              "id": "g69n-30JUN2017-6",
+              "motor": "G69N",
+              "measuredM": 588.1512240000001,
+              "rawPredM": 1126.2864968983977,
+              "calPredM": 963.6171708920555,
+              "rawErrPct": 91.49607293827506,
+              "calErrPct": 63.83833469537341
+            },
+            {
+              "id": "g69n-22OCT2018-1",
+              "motor": "G69N",
+              "measuredM": 970.678272,
+              "rawPredM": 1146.051235232039,
+              "calPredM": 979.4068172480767,
+              "rawErrPct": 18.067053553253842,
+              "calErrPct": 0.89922124558246
+            },
+            {
+              "id": "g69n-22OCT2018-2",
+              "motor": "G69N",
+              "measuredM": 863.1509280000001,
+              "rawPredM": 1146.7486277977941,
+              "calPredM": 980.0340815444567,
+              "rawErrPct": 32.85609626289991,
+              "calErrPct": 13.54145025543627
+            },
+            {
+              "id": "g69n-22OCT2018-3",
+              "motor": "G69N",
+              "measuredM": 894.868416,
+              "rawPredM": 1147.2339173504392,
+              "calPredM": 980.4721225105112,
+              "rawErrPct": 28.201408926520788,
+              "calErrPct": 9.566066360141967
+            },
+            {
+              "id": "g69n-22OCT2018-4",
+              "motor": "G69N",
+              "measuredM": 799.938456,
+              "rawPredM": 1147.5093504769245,
+              "calPredM": 980.7198767108724,
+              "rawErrPct": 43.4497043953747,
+              "calErrPct": 22.599416161944387
+            },
+            {
+              "id": "g69n-22OCT2018-5",
+              "motor": "G69N",
+              "measuredM": 870.2070480000001,
+              "rawPredM": 1147.4457726095477,
+              "calPredM": 980.662651229958,
+              "rawErrPct": 31.85893808223299,
+              "calErrPct": 12.693025583258422
+            }
+          ]
+        },
+        {
+          "airframe": "minidx3-std",
+          "fitFlight": "dx3std-g77r",
+          "error": "drag fit: the scale 7.04 is outside 0.25-4. Check the mass, diameter, motor, launch elevation and log units before trusting a drag scale."
+        },
+        {
+          "airframe": "top-shot",
+          "fitFlight": "topshot-e12-1",
+          "fitMotor": "E12",
+          "scale": 0.8262615140879125,
+          "warning": null,
+          "abstention": {
+            "eligible": true,
+            "reasons": [],
+            "peakCoastMach": 0.219,
+            "baroSpikeCount": 0,
+            "baroSpikeFraction": 0,
+            "nonPositiveDecelFraction": 0.33
+          },
+          "abstained": false,
+          "fittedCd": 0.6536696139021028,
+          "modelCd": 0.7911171012529499,
+          "fitPoints": 100,
+          "fitRawErrPct": -8.02341387076595,
+          "fitCalErrPct": -1.223221377810002,
+          "heldOutCount": 5,
+          "rawMaePct": 6.465982086252995,
+          "calMaePct": 3.707135864501807,
+          "maeDeltaPp": -2.758846221751188,
+          "rawRmsePct": 7.444578036520051,
+          "calRmsePct": 3.988534009783646,
+          "heldOut": [
+            {
+              "id": "topshot-e12-2",
+              "motor": "E12",
+              "measuredM": 318.610488,
+              "rawPredM": 284.2340518549825,
+              "calPredM": 305.2506918529347,
+              "rawErrPct": -10.789486674091364,
+              "calErrPct": -4.193143870099236
+            },
+            {
+              "id": "topshot-e12-3",
+              "motor": "E12",
+              "measuredM": 310.551576,
+              "rawPredM": 284.2205306125565,
+              "calPredM": 305.2379512946279,
+              "rawErrPct": -8.47879947240825,
+              "calErrPct": -1.7110280919560017
+            },
+            {
+              "id": "topshot-e12-4",
+              "motor": "E12",
+              "measuredM": 312.215784,
+              "rawPredM": 284.21602269061043,
+              "calPredM": 305.233711593405,
+              "rawErrPct": -8.968080008853608,
+              "calErrPct": -2.236297062609416
+            },
+            {
+              "id": "topshot-e12-5",
+              "motor": "E12",
+              "measuredM": 290.0882184,
+              "rawPredM": 284.20250821796844,
+              "calPredM": 305.220974144669,
+              "rawErrPct": -2.0289380294362114,
+              "calErrPct": 5.216604737736219
+            },
+            {
+              "id": "topshot-e12-6",
+              "motor": "E12",
+              "measuredM": 290.18697360000004,
+              "rawPredM": 284.1957552165961,
+              "calPredM": 305.2146123495593,
+              "rawErrPct": -2.064606246475542,
+              "calErrPct": 5.178605560108163
+            }
+          ]
+        },
+        {
+          "airframe": "adventurer",
+          "fitFlight": "adventurer-j510w",
+          "fitMotor": "J510W",
+          "scale": 3.1322720061235327,
+          "warning": "A scale of 3.13 is unusual (typical 0.7-1.4). Part of it may be a mass or geometry error in the design, which the scale absorbs.",
+          "abstention": {
+            "eligible": false,
+            "reasons": [
+              {
+                "code": "transonic-regime",
+                "detail": "Peak coast Mach 1.03 >= 0.80; nonlinear transonic wave drag cannot be represented by a single scalar multiplier."
+              }
+            ],
+            "peakCoastMach": 1.032,
+            "baroSpikeCount": 0,
+            "baroSpikeFraction": 0,
+            "nonPositiveDecelFraction": 0.2893401015228426
+          },
+          "abstained": true,
+          "fittedCd": 1.5781238061444314,
+          "modelCd": 0.5038271909525192,
+          "fitPoints": 394,
+          "fitRawErrPct": 0.8031533081064524,
+          "fitCalErrPct": -46.66402240157663,
+          "heldOutCount": 4,
+          "rawMaePct": 12.405878850946028,
+          "calMaePct": 40.45597762609026,
+          "maeDeltaPp": 28.05009877514423,
+          "rawRmsePct": 12.504400165488851,
+          "calRmsePct": 40.46606868805011,
+          "heldOut": [
+            {
+              "id": "adventurer-j530",
+              "motor": "J530",
+              "measuredM": 2730.599568,
+              "rawPredM": 3095.8037983226227,
+              "calPredM": 1637.0444298428788,
+              "rawErrPct": 13.37450699847993,
+              "calErrPct": -40.0481693095002
+            },
+            {
+              "id": "u-adventurer-j825r",
+              "motor": "J825R",
+              "measuredM": 2561.031798504948,
+              "rawPredM": 2818.73906528969,
+              "calPredM": 1497.7543081997835,
+              "rawErrPct": 10.062634401305903,
+              "calErrPct": -41.517543473137394
+            },
+            {
+              "id": "u-adventurer-j570w",
+              "motor": "J570W",
+              "measuredM": 2662.4322509661415,
+              "rawPredM": 3040.454803842046,
+              "calPredM": 1618.9939532453168,
+              "rawErrPct": 14.198391442213332,
+              "calErrPct": -39.191168051024874
+            },
+            {
+              "id": "u-adventurer-j530",
+              "motor": "J530",
+              "measuredM": 2856.529235315273,
+              "rawPredM": 3198.969461917157,
+              "calPredM": 1683.4375266961708,
+              "rawErrPct": 11.98798256178495,
+              "calErrPct": -41.067029670698574
+            }
+          ]
+        },
+        {
+          "airframe": "emerald-streak",
+          "fitFlight": "emerald-C6-5-1",
+          "error": "drag fit: the scale -0.12 is outside 0.25-4. Check the mass, diameter, motor, launch elevation and log units before trusting a drag scale."
+        },
+        {
+          "airframe": "vulcanite-std",
+          "fitFlight": "u-vulcanite-g78g",
+          "error": "drag fit: the scale 0.01 is outside 0.25-4. Check the mass, diameter, motor, launch elevation and log units before trusting a drag scale."
+        }
+      ]
+    }
+  }
+}

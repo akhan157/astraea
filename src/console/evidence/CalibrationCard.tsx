@@ -16,7 +16,8 @@ import React, { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { Variable } from 'lucide-react';
 import { calibrateCd, MIN_VELOCITY_MS, type CalibrationResult, type CoastPoint } from '../../evidence/calibration';
 import { WINDOW_HALF_WIDTH_ALTITUDE_S, WINDOW_HALF_WIDTH_VELOCITY_S } from '../../evidence/coastWindow';
-import { fitDragScale, refitDragScaleWithinEvents, DRAG_SCALE_MAX, DRAG_SCALE_MIN, type DragFit } from '../../evidence/dragFit';
+import { fitDragScale, refitDragScaleWithinEvents, screenCalibrationAbstention, DRAG_SCALE_MAX, DRAG_SCALE_MIN, type CalibrationAbstentionResult, type DragFit, type ModelTelemetryPoint } from '../../evidence/dragFit';
+import type { TrajectorySample } from '../../evidence/altimetry';
 import { type LogProvenance, UNAVAILABLE_HASH } from '../../evidence/logProvenance';
 import { buildDragCalibration, describeDragCalibration } from '../../application/dragCalibration';
 import { calibrationEngineStatus } from '../../application/calibrationApplicability';
@@ -60,6 +61,9 @@ interface FitState {
   modelKey: string;
   modelEvents: CalibrationSideEvidence;
   normalizedLogKey: string;
+  modelTelemetry: ReadonlyArray<ModelTelemetryPoint>;
+  logSamples: ReadonlyArray<TrajectorySample>;
+  abstention: CalibrationAbstentionResult;
 }
 
 const gramsOf = (kg: number): string => `${(kg * 1000).toFixed(1)} g`;
@@ -181,7 +185,7 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [review, setReview] = useState(emptyCalibrationReview);
-  const [refit, setRefit] = useState<{ fit: DragFit; key: string; eventKey: string } | null>(null);
+  const [refit, setRefit] = useState<{ fit: DragFit; abstention: CalibrationAbstentionResult; key: string; eventKey: string } | null>(null);
   const seq = useRef(0);
 
   // What the fit depends on: the log, and the design/motor/site without any calibration.
@@ -218,7 +222,7 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
     }
   })();
   const currentRefit = original !== null && refit?.key === original.key && refit.eventKey === eventReview?.key ? refit : null;
-  const shown = original === null ? null : currentRefit === null ? original : { ...original, fit: currentRefit.fit };
+  const shown = original === null ? null : currentRefit === null ? original : { ...original, fit: currentRefit.fit, abstention: currentRefit.abstention };
   useEffect(() => {
     setReview(emptyCalibrationReview());
     setRefit(null);
@@ -299,6 +303,7 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
         launchElevationM: design.options.launchAltitudeASL,
         modelTelemetry: flight.telemetry,
       });
+      const abstention = screenCalibrationAbstention(fit, flight.telemetry, log.samples);
       let logApogeeM = -Infinity;
       for (const sample of log.samples) logApogeeM = Math.max(logApogeeM, sample.altitudeM);
       if (seq.current === mine) {
@@ -318,6 +323,9 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
           modelKey,
           modelEvents: modelCalibrationEventEvidence(flight.events),
           normalizedLogKey: `fnv1a32:${hashHex(contentKeyOf(log.samples))}`,
+          modelTelemetry: flight.telemetry,
+          logSamples: log.samples,
+          abstention,
         });
       }
     } catch (err) {
@@ -331,7 +339,7 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
   };
 
   const handleApply = () => {
-    if (shown === null || eligibility?.status !== 'conditional' || eligibility.evidence === null) return;
+    if (shown === null || eligibility?.status !== 'conditional' || eligibility.evidence === null || !shown.abstention.eligible) return;
     try {
       consoleActions.setDragCalibration(buildDragCalibration(shown.fit, shown.provenance, new Date().toISOString(), shown.flightModel, eligibility.evidence, shown.modelKey, shown.normalizedLogKey, shown.engineIdentity), 'Apply drag calibration');
     } catch (err) {
@@ -345,7 +353,8 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
     setRefit(null);
     try {
       const fit = refitDragScaleWithinEvents(original.fit, eventReview.evidence);
-      setRefit({ fit, key: original.key, eventKey: eventReview.key });
+      const abstention = screenCalibrationAbstention(fit, original.modelTelemetry, original.logSamples);
+      setRefit({ fit, abstention, key: original.key, eventKey: eventReview.key });
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error));
     }
@@ -449,6 +458,14 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
             </Well>
           </div>
           {shown.fit.warning !== null && <Notice tone="warn" role="status">{shown.fit.warning}</Notice>}
+          {!shown.abstention.eligible && (
+            <div data-calibration-abstention="true">
+              <Notice tone="warn" role="status">
+                Fit blocked by regime/sensor abstention gate (peak coast M {shown.abstention.peakCoastMach.toFixed(2)}, {shown.abstention.baroSpikeCount} spikes):{' '}
+                {shown.abstention.reasons.map((r) => r.detail).join(' ')}
+              </Notice>
+            </div>
+          )}
           <Note>
             Applies to powered and coast airframe drag (a lower fitted Cd raises apogee). Does not verify whole-flight accuracy.
           </Note>
@@ -464,7 +481,7 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
               : `Analysis-only preview — ${eligibility.status}. ${eligibility.reasons.join('; ')}.`}
           </Notice></div>}
           <div className="flex flex-wrap items-center gap-2">
-            <Button primary disabled={alreadyApplied || eligibility?.status !== 'conditional'} onClick={handleApply}>Apply to this project</Button>
+            <Button primary disabled={alreadyApplied || eligibility?.status !== 'conditional' || !shown.abstention.eligible} onClick={handleApply}>Apply to this project</Button>
             {alreadyApplied && <Note>This fit is already applied.</Note>}
           </div>
         </div>
