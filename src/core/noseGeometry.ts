@@ -238,11 +238,11 @@ export function evaluateNoseconeRadius(
       return baseRadius * t;
     case 'ogive': {
       if (!(length > 0) || !(baseRadius > 0)) return 0;
+      if (xc <= 0 && length >= baseRadius) return 0;
       if (xc >= length) return baseRadius;
       const rho = (baseRadius * baseRadius + length * length) / (2 * baseRadius);
       const b = rho - baseRadius;
       if (b >= 0) {
-        if (xc <= 0) return 0;
         if (!Number.isFinite(rho)) return baseRadius * t;
         const dx = length - xc;
         const rad = Math.sqrt(Math.max(0, rho * rho - dx * dx));

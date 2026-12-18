@@ -341,6 +341,7 @@ describe('exportStep', () => {
     expect(noseconeRadius('ogive', 0.02, 0.04, 0)).toBeCloseTo(0.03, 12);
     expect(noseconeRadius('ogive', 0.02, 0.04, 1e-15)).toBeCloseTo(0.03, 12);
     expect(noseconeRadius('ogive', 0.04, 0.04, 0)).toBe(0);
+    expect(noseconeRadius('ogive', 0.0128, 0.0128, 0)).toBe(0);
     expect(noseconeRadius('ogive', 0.12065000000000001, 0.020800000000000003, 0)).toBe(0);
     expect(Number.isFinite(noseconeRadius('ogive', 1e200, 0.05, 5e199))).toBe(true);
   });
