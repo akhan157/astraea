@@ -4,6 +4,7 @@
  */
 
 import JSZip from 'jszip';
+import { Gunzip } from 'fflate';
 import { analyzeFreeformPlanform } from '../aero/finPlanform';
 import { XMLParser } from 'fast-xml-parser';
 import {
@@ -49,6 +50,36 @@ interface JSZipStream {
   on(event: 'end', cb: () => void): JSZipStream;
   pause(): JSZipStream;
   resume(): JSZipStream;
+}
+
+function readBoundedGzipText(bytes: Uint8Array, limit: number): string {
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let overflow = false;
+  const gunzip = new Gunzip((chunk) => {
+    if (overflow) return;
+    total += chunk.length;
+    if (total > limit) {
+      overflow = true;
+      return;
+    }
+    chunks.push(chunk);
+  });
+  try {
+    gunzip.push(bytes, true);
+  } catch (err) {
+    throw new InvalidOrkFileError(`Corrupted gzip .ork archive: ${(err as Error).message}`);
+  }
+  if (overflow) {
+    throw new InvalidOrkFileError(`XML exceeds ${limit} bytes`);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.length;
+  }
+  return new TextDecoder('utf-8').decode(merged);
 }
 
 async function readBoundedText(entry: JSZip.JSZipObject, limit: number): Promise<string> {
@@ -620,7 +651,15 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
   let xmlText: string;
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   const isZip = bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b;
-  if (!isZip) {
+  const isGzip = bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+  if (isGzip) {
+    const decoded = readBoundedGzipText(bytes, MAX_ORK_XML_BYTES).replace(/^\uFEFF/, '');
+    if (/^(<\?xml\b|<openrocket\b|<rocket\b)/i.test(decoded.trimStart())) {
+      xmlText = decoded;
+    } else {
+      throw new InvalidOrkFileError('Gzip archive does not contain OpenRocket XML');
+    }
+  } else if (!isZip) {
     if (bytes.byteLength > MAX_ORK_XML_BYTES) {
       throw new InvalidOrkFileError(`XML exceeds ${MAX_ORK_XML_BYTES} bytes`);
     }
@@ -628,6 +667,8 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
     const trimmed = decoded.trimStart();
     if (/^(<\?xml\b|<openrocket\b|<rocket\b)/i.test(trimmed)) {
       xmlText = decoded;
+    } else if (/^version https:\/\/git-lfs\.github\.com\/spec\/v1/i.test(trimmed)) {
+      throw new InvalidOrkFileError('File is a Git LFS pointer, not an OpenRocket (.ork) archive');
     } else {
       throw new InvalidOrkFileError('Not a valid .ork archive (expected zipped OpenRocket file)');
     }
@@ -858,6 +899,13 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         const aftRadius = nextRadius().aft;
         recordFinish(sub, Math.PI * aftRadius * Math.hypot(aftRadius, length));
         const thickness = parseNum(sub.thickness, 0.002);
+        const isFilled = String(sub.filled ?? '').trim().toLowerCase() === 'true';
+        const hollowValid = !isFilled && thickness > 0 && thickness < aftRadius && length - thickness > 0;
+        if (!isFilled && thickness > 0 && !hollowValid) {
+          losses.defaulted.push(
+            `Nose cone “${name || 'Nose Cone'}” wall thickness (${(thickness * 1000).toFixed(1)} mm) leaves no interior cavity; imported as solid.`,
+          );
+        }
         const mapped = mapNoseconeShape(sub.shape as string, sub.shapeparameter);
 
         const nose: NoseconeComponent = {
@@ -867,8 +915,8 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           shape: mapped.shape,
           length,
           baseDiameter: aftRadius * 2,
-          wallThickness: thickness,
-          isHollow: thickness > 0,
+          wallThickness: hollowValid ? thickness : 0,
+          isHollow: hollowValid,
           materialId: resolveMaterialId(sub, 'cardboard'),
           massOverride: ownMass,
           ...(mapped.shapeParameter !== undefined ? { shapeParameter: mapped.shapeParameter } : {}),
@@ -905,11 +953,36 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
       } else if (key === 'bodytube') {
         const length = parseNum(sub.length, 0.4);
         const radius = nextRadius().aft;
+        // OpenRocket builders frequently use zero-length or zero-diameter phantom
+        // body tubes as invisible structural containers. Skip the illegal empty
+        // cylinder while preserving its children and any explicit mass override.
+        if (!(length > 0) || !(radius > 0)) {
+          losses.skippedParts.push({ kind: 'phantom-bodytube', name: name || 'Body Tube' });
+          if (ownMass !== undefined && ownMass > 0) {
+            const phantomMass: MassComponent = {
+              id: `${id}-mass`,
+              name: `${name || 'Body Tube'} (mass)`,
+              type: 'masscomponent',
+              mass: ownMass,
+              length: 0.01,
+              axialOffset: Math.max(0, chainX - hostFront),
+              materialId: 'cardboard',
+            };
+            components.push(phantomMass);
+            stageOf[phantomMass.id] = Math.max(0, currentStage);
+          }
+          if (sub.subcomponents) {
+            traverseSubcomponents(sub.subcomponents, parentBodyTube);
+          }
+          childrenDone = true;
+        } else {
         recordFinish(sub, 2 * Math.PI * radius * length);
         const rawThick = parseNum(sub.thickness, 0.0015);
-        const thickness = rawThick > 0 ? rawThick : Math.min(0.002, radius * 0.5);
+        const thickness = rawThick > 0 && rawThick < radius ? rawThick : Math.min(0.002, radius * 0.5);
         if (!(rawThick > 0)) {
           losses.defaulted.push(`Body tube “${name || 'Body Tube'}” had zero wall thickness; defaulted to ${(thickness * 1000).toFixed(1)} mm (outer diameter preserved).`);
+        } else if (rawThick >= radius) {
+          losses.defaulted.push(`Body tube “${name || 'Body Tube'}” wall thickness exceeded radius; defaulted to ${(thickness * 1000).toFixed(1)} mm (outer diameter preserved).`);
         }
 
         const tube: BodyTubeComponent = {
@@ -938,13 +1011,27 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           resolvePendingRings(ctx);
         }
         childrenDone = true; // Already traversed children
+        }
       } else if (key === 'transition') {
         const length = parseNum(sub.length, 0.05);
         const r = nextRadius();
         const foreRadius = r.fore;
         const aftRadius = r.aft;
+        if (!(length > 0) || !(Math.max(foreRadius, aftRadius) > 0)) {
+          losses.skippedParts.push({ kind: 'phantom-transition', name: name || 'Transition' });
+          if (sub.subcomponents && typeof sub.subcomponents === 'object') {
+            traverseSubcomponents(sub.subcomponents, parentBodyTube);
+          }
+          childrenDone = true;
+        } else {
         recordFinish(sub, Math.PI * (foreRadius + aftRadius) * Math.hypot(foreRadius - aftRadius, length));
         const thickness = parseNum(sub.thickness, 0.0015);
+        const isFilled = String(sub.filled ?? '').trim().toLowerCase() === 'true';
+        const rMax = Math.max(foreRadius, aftRadius);
+        const hollowValid = !isFilled && thickness > 0 && thickness < rMax;
+        if (!isFilled && thickness > 0 && !hollowValid) {
+          losses.defaulted.push(`Transition “${name || 'Transition'}” wall thickness exceeded radius; imported as solid.`);
+        }
         const rawShape = typeof sub.shape === 'string' ? sub.shape.trim().toLowerCase() : '';
         const transitionShape: TransitionShape | undefined =
           rawShape === 'ogive'
@@ -964,8 +1051,8 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           length,
           foreDiameter: foreRadius * 2,
           aftDiameter: aftRadius * 2,
-          wallThickness: thickness,
-          isHollow: thickness > 0,
+          wallThickness: hollowValid ? thickness : 0,
+          isHollow: hollowValid,
           ...(transitionShape ? { shape: transitionShape } : {}),
           materialId: resolveMaterialId(sub, 'cardboard'),
           massOverride: ownMass,
@@ -980,79 +1067,128 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           resolvePendingRings(ctx);
           childrenDone = true;
         }
+        }
       } else if (key === 'trapezoidfinset') {
         const finName = name || 'Trapezoidal Fins';
         checkFinCantAndFillets(sub, finName);
         const finCount = Math.max(1, Math.min(24, Math.round(parseNum(sub.fincount, 3))));
         const rootChord = parseNum(sub.rootchord, 0.08);
-        const tipChord = parseNum(sub.tipchord, 0.03);
+        const tipChord = Math.max(0, parseNum(sub.tipchord, 0.03));
         const span = parseNum(sub.height, 0.06);
-        recordFinish(sub, finCount * (rootChord + tipChord) * span);
-        const sweepLength = parseNum(sub.sweeplength, 0.02);
-        const thickness = parseNum(sub.thickness, 0.002);
-        const crossSection = mapFinCrossSection(sub.crosssection as string);
+        if (!(rootChord > 0) || !(span > 0)) {
+          losses.skippedParts.push({ kind: 'phantom-finset', name: finName });
+        } else {
+          recordFinish(sub, finCount * (rootChord + tipChord) * span);
+          const sweepLength = parseNum(sub.sweeplength, 0.02);
+          const rawThickness = parseNum(sub.thickness, 0.002);
+          const thickness = rawThickness > 0 ? rawThickness : 0.002;
+          if (!(rawThickness > 0)) {
+            losses.defaulted.push(`Fin set “${finName}” had zero thickness; defaulted to 2.0 mm.`);
+          }
+          const crossSection = mapFinCrossSection(sub.crosssection as string);
+          const axialOffset = finSeatOffset(sub, parentBodyTube, rootChord, name);
 
-        // Position inside body tube (offset from the tube's front; the
-        // exporter records it explicitly so round-trips keep the design
-        // seat. Third-party files without the element default to the
-        // aft seat (parent length - root chord), as before.
-        const axialOffset = finSeatOffset(sub, parentBodyTube, rootChord, name);
-
-        const fins: TrapezoidFinSetComponent = {
-          id,
-          name: finName,
-          type: 'trapezoidfinset',
-          finCount,
-          rootChord,
-          tipChord,
-          span,
-          sweepLength,
-          thickness,
-          crossSection,
-          axialOffset,
-          materialId: resolveMaterialId(sub, 'balsa'),
-          massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
-        };
-        components.push(fins); stageOf[fins.id] = Math.max(0, currentStage);
-        pushFinTabMass(sub, fins, rootChord);
+          if (sweepLength < 0) {
+            // Forward-swept trapezoid fins are represented losslessly as freeform polygons.
+            const pts: FinPoint[] = tipChord > 1e-6
+              ? [{ x: 0, y: 0 }, { x: sweepLength, y: span }, { x: sweepLength + tipChord, y: span }, { x: rootChord, y: 0 }]
+              : [{ x: 0, y: 0 }, { x: sweepLength, y: span }, { x: rootChord, y: 0 }];
+            const fins: FreeformFinSetComponent = {
+              id,
+              name: finName,
+              type: 'freeformfinset',
+              finCount,
+              points: pts,
+              thickness,
+              crossSection,
+              axialOffset,
+              materialId: resolveMaterialId(sub, 'balsa'),
+              massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
+            };
+            components.push(fins); stageOf[fins.id] = Math.max(0, currentStage);
+            pushFinTabMass(sub, fins, rootChord);
+          } else {
+            const fins: TrapezoidFinSetComponent = {
+              id,
+              name: finName,
+              type: 'trapezoidfinset',
+              finCount,
+              rootChord,
+              tipChord,
+              span,
+              sweepLength,
+              thickness,
+              crossSection,
+              axialOffset,
+              materialId: resolveMaterialId(sub, 'balsa'),
+              massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
+            };
+            components.push(fins); stageOf[fins.id] = Math.max(0, currentStage);
+            pushFinTabMass(sub, fins, rootChord);
+          }
+        }
       } else if (key === 'ellipticalfinset') {
         const finName = name || 'Elliptical Fins';
         checkFinCantAndFillets(sub, finName);
         const finCount = Math.max(1, Math.min(24, Math.round(parseNum(sub.fincount, 3))));
         const rootChord = parseNum(sub.rootchord, 0.08);
         const span = parseNum(sub.height, 0.06);
-        recordFinish(sub, finCount * 0.5 * Math.PI * rootChord * span);
-        const thickness = parseNum(sub.thickness, 0.002);
+        if (!(rootChord > 0) || !(span > 0)) {
+          losses.skippedParts.push({ kind: 'phantom-finset', name: finName });
+        } else {
+          recordFinish(sub, finCount * 0.5 * Math.PI * rootChord * span);
+          const rawThickness = parseNum(sub.thickness, 0.002);
+          const thickness = rawThickness > 0 ? rawThickness : 0.002;
+          if (!(rawThickness > 0)) {
+            losses.defaulted.push(`Fin set “${finName}” had zero thickness; defaulted to 2.0 mm.`);
+          }
 
-        const axialOffset = finSeatOffset(sub, parentBodyTube, rootChord, name);
+          const axialOffset = finSeatOffset(sub, parentBodyTube, rootChord, name);
 
-        const fins: EllipticalFinSetComponent = {
-          id,
-          name: finName,
-          type: 'ellipticalfinset',
-          finCount,
-          rootChord,
-          span,
-          thickness,
-          axialOffset,
-          materialId: resolveMaterialId(sub, 'balsa'),
-          massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
-        };
-        components.push(fins); stageOf[fins.id] = Math.max(0, currentStage);
-        pushFinTabMass(sub, fins, rootChord);
+          const fins: EllipticalFinSetComponent = {
+            id,
+            name: finName,
+            type: 'ellipticalfinset',
+            finCount,
+            rootChord,
+            span,
+            thickness,
+            axialOffset,
+            materialId: resolveMaterialId(sub, 'balsa'),
+            massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
+          };
+          components.push(fins); stageOf[fins.id] = Math.max(0, currentStage);
+          pushFinTabMass(sub, fins, rootChord);
+        }
       } else if (key === 'freeformfinset') {
         const finName = name || 'Freeform Fins';
         checkFinCantAndFillets(sub, finName);
         const points = parseFinPoints(sub.finpoints, name);
-        // OpenRocket allows freeform fins mounted on curved noses/transitions to
-        // end slightly above y = 0 and implicitly closes the outline vertically
-        // back to the body root. Close such outlines explicitly and disclose it.
-        if (points.length >= 2 && points[0].x === 0 && points[0].y === 0) {
-          const lastPt = points[points.length - 1];
-          if (lastPt.x > 0 && lastPt.y > 0) {
+        // OpenRocket allows freeform fins mounted on curved noses/transitions or
+        // overhanging tapering boattails to end slightly above or below y = 0.
+        // Close or project such trailing roots cleanly onto y = 0 and disclose it.
+        if (points.length >= 2) {
+          if (Math.abs(points[0].y) < 1e-6) points[0] = { x: points[0].x, y: 0 };
+          const lastIdx = points.length - 1;
+          const lastPt = points[lastIdx];
+          if (Math.abs(lastPt.y) < 1e-6) {
+            points[lastIdx] = { x: lastPt.x, y: 0 };
+          } else if (points[0].x === 0 && points[0].y === 0 && lastPt.x > 0 && lastPt.y > 0) {
             points.push({ x: lastPt.x, y: 0 });
             losses.defaulted.push(
               `Freeform fin set “${finName}” ended ${(lastPt.y * 1000).toFixed(1)} mm above the body root; closed vertically to y = 0.`,
+            );
+          } else if (points[0].x === 0 && points[0].y === 0 && lastPt.x > 0 && lastPt.y < 0) {
+            const prevPt = points[lastIdx - 1];
+            if (prevPt && prevPt.y > 0) {
+              const t = prevPt.y / (prevPt.y - lastPt.y);
+              const xZero = prevPt.x + t * (lastPt.x - prevPt.x);
+              points[lastIdx] = { x: xZero, y: 0 };
+            } else {
+              points[lastIdx] = { x: lastPt.x, y: 0 };
+            }
+            losses.defaulted.push(
+              `Freeform fin set “${finName}” dipped ${(-lastPt.y * 1000).toFixed(1)} mm below the body root (boattail overhang); clipped trailing edge to y = 0.`,
             );
           }
         }
@@ -1067,13 +1203,18 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         }
         const finCount = Math.max(1, Math.min(24, Math.round(parseNum(sub.fincount, 3))));
         recordFinish(sub, 2 * finCount * planformArea);
+        const rawThickness = parseNum(sub.thickness, 0.002);
+        const thickness = rawThickness > 0 ? rawThickness : 0.002;
+        if (!(rawThickness > 0)) {
+          losses.defaulted.push(`Fin set “${finName}” had zero thickness; defaulted to 2.0 mm.`);
+        }
         const fins: FreeformFinSetComponent = {
           id,
           name: finName,
           type: 'freeformfinset',
           finCount,
           points,
-          thickness: parseNum(sub.thickness, 0.002),
+          thickness,
           crossSection: mapFinCrossSection(sub.crosssection as string),
           axialOffset: finSeatOffset(sub, parentBodyTube, rootChord, name),
           materialId: resolveMaterialId(sub, 'balsa'),
@@ -1154,6 +1295,9 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         }
       } else if (key === 'parachute') {
         const diameter = parseNum(sub.diameter, 0.3);
+        if (!(diameter > 0)) {
+          losses.skippedParts.push({ kind: 'phantom-parachute', name: name || 'Parachute' });
+        } else {
         const cd = parseNum(sub.cd, 0.8);
         // OpenRocket derives a canopy's mass from its surface density and area plus its
         // shroud lines (line density × count × length); an override wins.
@@ -1170,7 +1314,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           name: name || 'Parachute',
           type: 'parachute',
           diameter,
-          cd,
+          cd: cd > 0 ? cd : 0.8,
           mass,
           axialOffset: seatOffset(sub, parentBodyTube, parseNum(sub.length, 0.05), name, 'Parachute', 0.05, losses),
           materialId: resolveMaterialId(sub, 'cardboard'),
@@ -1182,6 +1326,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         const deployAltitude = deployEvent === 'altitude' ? parseNum(sub.deployaltitude, NaN) : NaN;
         parsedChutes.push({ chute: parachute, deployEvent, deployAltitude });
         components.push(parachute); stageOf[parachute.id] = Math.max(0, currentStage);
+        }
       } else if (key === 'masscomponent') {
         const mass = parseNum(sub.overridemass ?? sub.mass, 0.015);
         const length = parseNum(sub.length, 0.03);
@@ -1247,8 +1392,12 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
             internal.stripWidthM = parseNum(sub.stripwidth, 0) || undefined;
           }
         } else {
+          if (!(od > 0)) {
+            losses.skippedParts.push({ kind: `phantom-${part}`, name: name || INTERNAL_PART_LABELS[part] });
+            continue;
+          }
           internal.outerDiameter = od;
-          internal.innerDiameter = Math.min(idia ?? 0, od * 0.999);
+          internal.innerDiameter = Math.max(0, Math.min(idia ?? 0, od * 0.999));
           if (ownMass !== undefined) internal.massOverride = ownMass;
           else {
             // Keep the file's mass when its material is not one Astraea knows within 5 %.

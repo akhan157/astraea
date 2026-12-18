@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { parseRktString, InvalidRktFileError } from './rktParser';
+import { parseRktString, parseRktStringWithReport, InvalidRktFileError } from './rktParser';
+import { computeRocketStability } from '../aero/barrowman';
 
 describe('RockSim (.rkt) XML File Parser', () => {
   const sampleRktXml = `<?xml version="1.0" encoding="utf-8"?>
@@ -91,7 +92,6 @@ describe('RockSim (.rkt) XML File Parser', () => {
   });
 });
 
-// Vendor units are intentionally not inferred for unsupported override fields.
 const minimalRkt = (scope: 'rocket' | 'component', fields: string): string => `
 <RockSimDocument><DesignInformation><RocketDesign><Name>Override fixture</Name>
 ${scope === 'rocket' ? fields : ''}
@@ -99,36 +99,85 @@ ${scope === 'rocket' ? fields : ''}
 ${scope === 'component' ? fields : ''}
 </BodyTube></Stage3Parts></RocketDesign></DesignInformation></RockSimDocument>`;
 
-for (const scope of ['rocket', 'component'] as const) {
-  for (const fields of [
-    '<UseKnownMass>1</UseKnownMass><KnownMass>1234</KnownMass>',
-    '<UseKnownCG>true</UseKnownCG><KnownCG>111</KnownCG>',
-    '<KnownMass>0</KnownMass>',
-    '<KnownCG>0</KnownCG>',
-    '<UseKnownMass>unknown</UseKnownMass><KnownMass>1234</KnownMass>',
-    '<UseKnownMass/><KnownMass>1234</KnownMass>',
-    '<UseKnownMass>0</UseKnownMass><KnownCG>111</KnownCG>',
-  ]) {
-    it(`refuses active or ambiguous mass/CG metadata at ${scope}: ${fields}`, () => {
-      expect(() => parseRktString(minimalRkt(scope, fields))).toThrow(InvalidRktFileError);
-      expect(() => parseRktString(minimalRkt(scope, fields))).toThrow(/Unsupported mass\/CG override/);
-    });
-  }
-  for (const flag of ['0', 'false']) {
-    it(`accepts explicitly disabled override metadata at ${scope} with ${flag}`, () => {
-      const plain = parseRktString(minimalRkt(scope, ''));
-      const disabled = parseRktString(minimalRkt(scope,
-        `<UseKnownMass>${flag}</UseKnownMass><KnownMass>1234</KnownMass><UseKnownCG>${flag}</UseKnownCG><KnownCG>111</KnownCG>`));
-      expect(disabled.components.map(({ id: _id, ...part }) => part)).toEqual(plain.components.map(({ id: _id, ...part }) => part));
-    });
-  }
-}
+describe('RockSim (.rkt) KnownMass/KnownCG override handling & geometry hardening', () => {
+  for (const scope of ['rocket', 'component'] as const) {
+    for (const fields of [
+      '<KnownMass>0</KnownMass>',
+      '<KnownCG>0</KnownCG>',
+      '<UseKnownMass>unknown</UseKnownMass><KnownMass>1234</KnownMass>',
+      '<UseKnownMass/><KnownMass>1234</KnownMass>',
+      '<UseKnownMass>1</UseKnownMass><KnownMass>-5</KnownMass>',
+    ]) {
+      it(`refuses ambiguous or malformed override metadata at ${scope}: ${fields}`, () => {
+        expect(() => parseRktString(minimalRkt(scope, fields))).toThrow(InvalidRktFileError);
+        expect(() => parseRktString(minimalRkt(scope, fields))).toThrow(/Unsupported mass\/CG override/);
+      });
+    }
 
-for (const scope of ['RocketDesign', 'BodyTube']) {
-  for (const attribute of ['KnownMass', 'KnownCG', 'UseKnownMass', 'UseKnownCG']) {
-    it(`refuses unsupported ${attribute} attributes on ${scope} instead of discarding them`, () => {
-      const xml = minimalRkt('component', '').replace(`<${scope}>`, `<${scope} ${attribute}="1">`);
-      expect(() => parseRktString(xml)).toThrow(/Unsupported mass\/CG override attributes/);
-    });
+    for (const flag of ['0', 'false']) {
+      it(`ignores explicitly disabled override metadata at ${scope} with ${flag}`, () => {
+        const plain = parseRktString(minimalRkt(scope, ''));
+        const disabled = parseRktString(minimalRkt(scope,
+          `<UseKnownMass>${flag}</UseKnownMass><KnownMass>1234</KnownMass><UseKnownCG>${flag}</UseKnownCG><KnownCG>111</KnownCG>`));
+        expect(disabled.components.map(({ id: _id, ...part }) => part)).toEqual(plain.components.map(({ id: _id, ...part }) => part));
+      });
+    }
   }
-}
+
+  it('imports standard RockSim component overrides controlled by UseKnownCG (grams & mm)', () => {
+    const xml = minimalRkt('component', '<KnownMass>124.</KnownMass><KnownCG>80.0</KnownCG><UseKnownCG>1</UseKnownCG>');
+    const { vehicle, losses } = parseRktStringWithReport(xml);
+    const tube = vehicle.components[0];
+    expect(tube.type).toBe('bodytube');
+    expect(tube.massOverride).toBeCloseTo(0.124, 6);
+    expect(tube.cgOverride).toBeCloseTo(0.08, 6);
+    expect(losses.overrides?.[0]).toMatchObject({ name: 'Measured tube', targetMassKg: 0.124, targetCgM: 0.08 });
+    const stab = computeRocketStability(vehicle);
+    expect(stab.totalMass).toBeCloseTo(0.124, 6);
+  });
+
+  it('ignores component KnownMass/KnownCG when UseKnownCG is 0 without UseKnownMass tag', () => {
+    const plain = parseRktString(minimalRkt('component', ''));
+    const xml = minimalRkt('component', '<KnownMass>0.</KnownMass><KnownCG>0.</KnownCG><UseKnownCG>0</UseKnownCG>');
+    const parsed = parseRktString(xml);
+    expect(parsed.components.map(({ id: _id, ...p }) => p)).toEqual(plain.components.map(({ id: _id, ...p }) => p));
+  });
+
+  it('records rocket-level UseKnownMass=1 override in losses without crashing', () => {
+    const xml = minimalRkt('rocket', '<UseKnownMass>1</UseKnownMass><KnownMass>550</KnownMass><UseKnownCG>1</UseKnownCG><KnownCG>210</KnownCG>');
+    const { losses } = parseRktStringWithReport(xml);
+    expect(losses.overrides?.[0]).toMatchObject({ name: 'Override fixture', targetMassKg: 0.55, targetCgM: 0.21 });
+  });
+
+  it('accepts signed negative KnownCG on RockSim components and converts forward-swept fins losslessly to freeform', () => {
+    const xml = `<?xml version="1.0" encoding="utf-8"?>
+<RockSimDocument><DesignInformation><RocketDesign><Name>ForwardSweep</Name>
+<UseKnownMass>0</UseKnownMass>
+<Stage3Parts>
+  <NoseCone><PartName>Solid Nose</PartName><ShapeCode>1</ShapeCode><Len>50</Len><AftDia>40</AftDia><WallThickness>25</WallThickness><KnownMass>40</KnownMass><KnownCG>25</KnownCG><UseKnownCG>1</UseKnownCG></NoseCone>
+  <BodyTube><PartName>Main</PartName><Len>300</Len><OD>40</OD><ID>38</ID><KnownMass>0</KnownMass><KnownCG>0</KnownCG><UseKnownCG>0</UseKnownCG>
+    <AttachedParts>
+      <FinSet><PartName>X29 Fins</PartName><FinCount>3</FinCount><RootChord>80</RootChord><TipChord>30</TipChord><SemiSpan>60</SemiSpan><SweepDistance>-25</SweepDistance><Thickness>3</Thickness><KnownMass>0</KnownMass><KnownCG>0</KnownCG><UseKnownCG>0</UseKnownCG></FinSet>
+      <MassObject><PartName>Shock Cord</PartName><Mass>15</Mass><KnownMass>15</KnownMass><KnownCG>-12.7</KnownCG><UseKnownCG>1</UseKnownCG></MassObject>
+    </AttachedParts>
+  </BodyTube>
+</Stage3Parts></RocketDesign></DesignInformation></RockSimDocument>`;
+    const vehicle = parseRktString(xml);
+    expect(vehicle.components[0].type).toBe('nosecone');
+    if (vehicle.components[0].type === 'nosecone') expect(vehicle.components[0].isHollow).toBe(false);
+    const fin = vehicle.components.find((c) => c.type === 'freeformfinset');
+    expect(fin).toBeDefined();
+    const stab = computeRocketStability(vehicle);
+    expect(Number.isFinite(stab.totalMass) && stab.totalMass > 0).toBe(true);
+    expect(Number.isFinite(stab.cp)).toBe(true);
+  });
+
+  for (const scope of ['RocketDesign', 'BodyTube']) {
+    for (const attribute of ['KnownMass', 'KnownCG', 'UseKnownMass', 'UseKnownCG']) {
+      it(`refuses unsupported ${attribute} attributes on ${scope} instead of discarding them`, () => {
+        const xml = minimalRkt('component', '').replace(`<${scope}>`, `<${scope} ${attribute}="1">`);
+        expect(() => parseRktString(xml)).toThrow(/Unsupported mass\/CG override attributes/);
+      });
+    }
+  }
+});

@@ -731,5 +731,39 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
         expect(resolved.main?.cgOverride).toBe(0);
       }
     });
+
+    it('imports gzip-compressed legacy .ork archives and gives a clear error for Git LFS pointers', async () => {
+      const { gzipSync } = await import('fflate');
+      const gz = gzipSync(new TextEncoder().encode(sampleOrkXml));
+      const { vehicle } = await parseOrkFileWithReport(gz);
+      expect(vehicle.components.length).toBeGreaterThan(2);
+
+      const lfs = new TextEncoder().encode('version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 1234\n');
+      await expect(parseOrkFileWithReport(lfs)).rejects.toThrow(/Git LFS pointer/);
+    });
+
+    it('normalizes solid-equivalent hollow nosecones, phantom body tubes, forward-swept fins, and boattail-overhanging freeform fins without stability crashes', async () => {
+      const { computeRocketStability } = await import('../aero/barrowman');
+      const xml = `<?xml version="1.0" encoding="utf-8"?>
+<openrocket version="1.9"><rocket><name>EdgeCaseRocket</name><subcomponents><stage><name>Sustainer</name><subcomponents>
+  <nosecone><name>Stubby</name><length>0.04</length><thickness>0.03</thickness><shape>ogive</shape><aftradius>0.025</aftradius></nosecone>
+  <bodytube><name>Phantom</name><length>0.0</length><radius>0.025</radius><thickness>0.001</thickness><subcomponents>
+    <masscomponent><name>Ballast</name><mass>0.05</mass><length>0.02</length></masscomponent>
+  </subcomponents></bodytube>
+  <bodytube><name>Main</name><length>0.40</length><radius>0.025</radius><thickness>0.002</thickness><subcomponents>
+    <trapezoidfinset><name>ForwardSweep</name><fincount>3</fincount><rootchord>0.08</rootchord><tipchord>0.03</tipchord><height>0.05</height><sweeplength>-0.02</sweeplength><thickness>0.0</thickness></trapezoidfinset>
+    <freeformfinset><name>BoattailOverhang</name><fincount>3</fincount><thickness>0.003</thickness><finpoints>
+      <point x="0.0" y="0.0"/><point x="0.05" y="0.06"/><point x="0.10" y="0.06"/><point x="0.12" y="-0.01"/>
+    </finpoints></freeformfinset>
+  </subcomponents></bodytube>
+</subcomponents></stage></subcomponents></rocket></openrocket>`;
+      const { vehicle, losses } = await parseOrkFileWithReport(new TextEncoder().encode(xml));
+      expect(losses.skippedParts.some((p) => p.kind === 'phantom-bodytube')).toBe(true);
+      const nose = vehicle.components.find((c) => c.type === 'nosecone');
+      expect(nose?.type === 'nosecone' && nose.isHollow).toBe(false);
+      const stab = computeRocketStability(vehicle);
+      expect(Number.isFinite(stab.totalMass) && stab.totalMass > 0).toBe(true);
+      expect(Number.isFinite(stab.cg) && Number.isFinite(stab.cp)).toBe(true);
+    });
   });
 });
