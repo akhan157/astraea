@@ -2008,7 +2008,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
       id: `vehicle-${Date.now()}`,
       name: rocketName,
       version: '1.0',
-      author: (rocketNode.designer as string) || 'OpenRocket Import',
+      author: asText(rocketNode.designer, 'OpenRocket Import'),
       notes: 'Imported from OpenRocket (.ork)',
       components,
       ...(surfaceFinish !== undefined ? { surfaceFinish } : {}),
@@ -2038,7 +2038,12 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
  * name/material id, all of which are escaped below.
  */
 function escXmlText(value: unknown): string {
-  return String(value).replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'));
+  const str = typeof value === 'string'
+    ? value
+    : typeof value === 'number' || typeof value === 'boolean'
+      ? String(value)
+      : '';
+  return str.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'));
 }
 
 function escXmlAttr(value: unknown): string {
@@ -2081,33 +2086,18 @@ function materialXml(materialId: string | undefined, depth: number): string {
  * Exports a RocketVehicle to an OpenRocket (.ork) ZIP archive containing rocket.ork XML
  */
 export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
-  const isFin = (part: RocketComponent) => part.type === 'trapezoidfinset' || part.type === 'ellipticalfinset' || part.type === 'freeformfinset';
-  const finIndex = vehicle.components.findIndex(isFin);
-  if (finIndex >= 0) {
-    const later = vehicle.components.slice(finIndex + 1);
-    if (later.some(isFin)) {
-      throw new Error('OpenRocket export refuses multiple fin sets; use an Astraea project to preserve all geometry.');
-    }
-    if (!vehicle.components.slice(0, finIndex).some((part) => part.type === 'bodytube') || later.some((part) => part.type === 'bodytube')) {
-      throw new Error('OpenRocket export requires the fin set after the last body tube; refusing to change its attachment.');
-    }
-  }
   const zip = new JSZip();
 
-  // Every kind the importer understands is exported (F2: silently dropped
-  // transitions/parachutes/mass parts drifted length and mass on re-import).
-  // Serialization is a SINGLE ORDERED PASS over vehicle.components so the
-  // .ork document order matches the axial chain — order fixes CG/CP/margin
-  // drift on re-import, which type-grouped serialization caused. As before,
-  // one fin set is written under the last body tube; unsupported counts or
-  // attachment order are refused above rather than changing the geometry.
-  const finSet = vehicle.components.find(isFin) as TrapezoidFinSetComponent | EllipticalFinSetComponent | FreeformFinSetComponent | undefined;
-
+  // Every kind the importer understands is exported in a SINGLE ORDERED PASS
+  // over vehicle.components so the .ork document order matches the axial chain.
+  // Multiple fin sets and fin sets on upper/middle body tubes nest under their
+  // preceding body tube (`finHost`) in exact document order; fin sets ahead of
+  // the first body tube fail closed rather than guessing attachment.
   type ElementSpec = { tag: string; kids: string[]; inner?: string[] };
   const specs: ElementSpec[] = [];
   let finHost: ElementSpec | null = null;
-  // OpenRocket only accepts parachutes and mass parts inside a body tube; Astraea
-  // places them from the start of the body tube before them, which is exactly
+  // OpenRocket only accepts parachutes and mass parts inside a body tube or nose cone;
+  // Astraea places them from the start of the enclosing tube before them, which matches
   // OpenRocket's top-referenced offset inside that tube.
   let innerHost: ElementSpec | null = null;
   const placeInner = (spec: ElementSpec, name: string): void => {
@@ -2130,6 +2120,7 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
         textEl('aftradius', comp.baseDiameter / 2, 6),
         textEl('thickness', comp.wallThickness, 6),
       ];
+      if (!comp.isHollow) kids.push(textEl('filled', 'true', 6));
       if (comp.shape === 'vonkarman') {
         kids.push(textEl('shapeparameter', 0, 6));
       } else if (comp.shape === 'lvhaack') {
@@ -2140,6 +2131,7 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
         kids.push(textEl('shapeparameter', comp.ogiveRadiusRatio ?? 1.5, 6));
       }
       if (comp.massOverride !== undefined) kids.push(textEl('overridemass', comp.massOverride, 6));
+      if (comp.cgOverride !== undefined) kids.push(textEl('overridecg', comp.cgOverride, 6));
       const mat = materialXml(comp.materialId, 6);
       if (mat) kids.push(mat);
       const noseSpec: ElementSpec = { tag: 'nosecone', kids };
@@ -2154,6 +2146,7 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
         textEl('thickness', (comp.outerDiameter - comp.innerDiameter) / 2, 6),
       ];
       if (comp.massOverride !== undefined) kids.push(textEl('overridemass', comp.massOverride, 6));
+      if (comp.cgOverride !== undefined) kids.push(textEl('overridecg', comp.cgOverride, 6));
       const mat = materialXml(comp.materialId, 6);
       if (mat) kids.push(mat);
       if (comp.isMotorMount === true) {
@@ -2171,10 +2164,59 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
         textEl('aftradius', comp.aftDiameter / 2, 6),
         textEl('thickness', comp.wallThickness, 6),
       ];
+      if (!comp.isHollow) kids.push(textEl('filled', 'true', 6));
       if (comp.massOverride !== undefined) kids.push(textEl('overridemass', comp.massOverride, 6));
+      if (comp.cgOverride !== undefined) kids.push(textEl('overridecg', comp.cgOverride, 6));
       const mat = materialXml(comp.materialId, 6);
       if (mat) kids.push(mat);
       specs.push({ tag: 'transition', kids });
+    } else if (comp.type === 'trapezoidfinset' || comp.type === 'ellipticalfinset' || comp.type === 'freeformfinset') {
+      if (!finHost) {
+        throw new Error(`OpenRocket export requires fin set '${comp.name}' after a body tube; refusing to change its attachment.`);
+      }
+      if (comp.type === 'freeformfinset') {
+        // Validate before writing: an outline the engine refuses is not exported.
+        try {
+          analyzeFreeformPlanform(comp.points);
+        } catch (err) {
+          throw new Error(`OpenRocket export refuses freeform fin set '${comp.name}': ${(err as Error).message.replace(/^vehicle geometry: freeform fin /, '')}`);
+        }
+      }
+      const finKids =
+        comp.type === 'freeformfinset'
+          ? [
+              textEl('name', comp.name, 8),
+              textEl('fincount', comp.finCount, 8),
+              textEl('thickness', comp.thickness, 8),
+              textEl('crosssection', comp.crossSection.toLowerCase(), 8),
+              '        <finpoints>',
+              ...comp.points.map((p) => `          <point x="${p.x}" y="${p.y}"/>`),
+              '        </finpoints>',
+            ]
+        : comp.type === 'trapezoidfinset'
+          ? [
+              textEl('name', comp.name, 8),
+              textEl('fincount', comp.finCount, 8),
+              textEl('rootchord', comp.rootChord, 8),
+              textEl('tipchord', comp.tipChord, 8),
+              textEl('height', comp.span, 8),
+              textEl('sweeplength', comp.sweepLength, 8),
+              textEl('thickness', comp.thickness, 8),
+              textEl('crosssection', comp.crossSection.toLowerCase(), 8),
+            ]
+          : [
+              textEl('name', comp.name, 8),
+              textEl('fincount', comp.finCount, 8),
+              textEl('rootchord', comp.rootChord, 8),
+              textEl('height', comp.span, 8),
+              textEl('thickness', comp.thickness, 8),
+            ];
+      if (comp.massOverride !== undefined) finKids.push(textEl('overridemass', comp.massOverride, 8));
+      if (comp.cgOverride !== undefined) finKids.push(textEl('overridecg', comp.cgOverride, 8));
+      if (comp.axialOffset !== undefined) finKids.push(topOffset(comp.axialOffset, 8));
+      const finMat = materialXml(comp.materialId, 8);
+      if (finMat) finKids.push(finMat);
+      (finHost.inner ??= []).push(el(comp.type, undefined, finKids, 7));
     } else if (comp.type === 'parachute') {
       const kids = [
         textEl('name', comp.name, 6),
@@ -2182,6 +2224,7 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
         textEl('cd', comp.cd, 6),
         textEl('overridemass', comp.mass, 6),
       ];
+      if (comp.cgOverride !== undefined) kids.push(textEl('overridecg', comp.cgOverride, 6));
       // Write the event Astraea flies (explicit role, else the list-order rule):
       // without it OpenRocket opens the chute at the motor's ejection charge.
       const roles = recoveryChutes(vehicle.components);
@@ -2197,6 +2240,7 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
         textEl('mass', comp.mass, 6),
         textEl('length', comp.length, 6),
       ];
+      if (comp.cgOverride !== undefined) kids.push(textEl('overridecg', comp.cgOverride, 6));
       if (comp.axialOffset !== undefined) kids.push(topOffset(comp.axialOffset, 6));
       const mat = materialXml(comp.materialId, 6);
       if (mat) kids.push(mat);
@@ -2218,61 +2262,12 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
           kids.push(el('motormount', undefined, [textEl('ignitionevent', 'automatic', 7), textEl('ignitiondelay', 0, 7), textEl('overhang', 0, 7)], 6));
         }
       }
+      if (comp.cgOverride !== undefined) kids.push(textEl('overridecg', comp.cgOverride, 6));
       kids.push(topOffset(comp.axialOffset, 6));
       const mat = materialXml(comp.materialId, 6);
       if (mat) kids.push(mat);
       placeInner({ tag: comp.part, kids }, comp.name);
     }
-    // Fin sets are deferred: the first one nests under the last body tube.
-  }
-
-  if (finSet && finHost) {
-    if (finSet.type === 'freeformfinset') {
-      // Validate before writing: an outline the engine refuses is not exported.
-      try {
-        analyzeFreeformPlanform(finSet.points);
-      } catch (err) {
-        throw new Error(`OpenRocket export refuses freeform fin set '${finSet.name}': ${(err as Error).message.replace(/^vehicle geometry: freeform fin /, '')}`);
-      }
-    }
-    const finKids =
-      finSet.type === 'freeformfinset'
-        ? [
-            textEl('name', finSet.name, 8),
-            textEl('fincount', finSet.finCount, 8),
-            textEl('thickness', finSet.thickness, 8),
-            textEl('crosssection', finSet.crossSection.toLowerCase(), 8),
-            '        <finpoints>',
-            ...finSet.points.map((p) => `          <point x="${p.x}" y="${p.y}"/>`),
-            '        </finpoints>',
-          ]
-      : finSet.type === 'trapezoidfinset'
-        ? [
-            textEl('name', finSet.name, 8),
-            textEl('fincount', finSet.finCount, 8),
-            textEl('rootchord', finSet.rootChord, 8),
-            textEl('tipchord', finSet.tipChord, 8),
-            textEl('height', finSet.span, 8),
-            textEl('sweeplength', finSet.sweepLength, 8),
-            textEl('thickness', finSet.thickness, 8),
-            textEl('crosssection', finSet.crossSection.toLowerCase(), 8),
-          ]
-        : [
-            textEl('name', finSet.name, 8),
-            textEl('fincount', finSet.finCount, 8),
-            textEl('rootchord', finSet.rootChord, 8),
-            textEl('height', finSet.span, 8),
-            textEl('thickness', finSet.thickness, 8),
-          ];
-    // Explicit axial seat offset (m, from the parent tube's front): the
-    // importer restores it verbatim so the fin mass and aero surface do not
-    // drift when the recomputed aft-seat default differs from the design.
-    if (finSet.massOverride !== undefined) finKids.push(textEl('overridemass', finSet.massOverride, 8));
-    if (finSet.axialOffset !== undefined) finKids.push(topOffset(finSet.axialOffset, 8));
-    const finMat = materialXml(finSet.materialId, 8);
-    if (finMat) finKids.push(finMat);
-    const finTag = finSet.type;
-    (finHost.inner ??= []).push(el(finTag, undefined, finKids, 7));
   }
   for (const spec of specs) if (spec.inner?.length) spec.kids.push(el('subcomponents', undefined, spec.inner, 6));
 

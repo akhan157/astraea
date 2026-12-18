@@ -237,9 +237,18 @@ export function evaluateNoseconeRadius(
     case 'conical':
       return baseRadius * t;
     case 'ogive': {
+      if (xc <= 0) return 0;
+      if (xc >= length) return baseRadius;
       const rho = (baseRadius * baseRadius + length * length) / (2 * baseRadius);
       const dx = length - xc;
-      return Math.sqrt(Math.max(0, rho * rho - dx * dx)) + baseRadius - rho;
+      const rad = Math.sqrt(Math.max(0, rho * rho - dx * dx));
+      const b = rho - baseRadius;
+      if (b > 0) {
+        // Rationalized form avoids catastrophic cancellation near x = 0 where
+        // sqrt(rho^2 - L^2) - (rho - R) can underflow to -1e-16 in IEEE-754.
+        return Math.min(baseRadius, (xc * (2 * length - xc)) / (rad + b));
+      }
+      return Math.min(baseRadius, Math.max(0, rad - b));
     }
     case 'parabolic':
       return baseRadius * (2 * t - t * t);

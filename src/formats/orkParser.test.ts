@@ -286,16 +286,43 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
     expect(imported.components.filter((component) => component.type !== 'parachute').map((component) => component.massOverride)).toEqual([mass, mass, mass]);
   });
 
-  it.each([
-    ['trapezoidfinset', /refuses multiple fin sets/],
-    ['bodytube', /refusing to change its attachment/],
-  ] as const)('refuses a lossy export after adding another %s', async (type, reason) => {
+  it('round-trips multiple fin sets, per-tube fin sets, component cgOverrides, and empty <designer/> without CG drift or crashes', async () => {
     const zip = new JSZip();
-    zip.file('rocket.ork', sampleOrkXml);
+    zip.file(
+      'rocket.ork',
+      sampleOrkXml
+        .replace('<designer>Astraea Team</designer>', '<designer/>')
+        .replace('<nosecone>', '<nosecone><overridecg>0.03</overridecg>')
+        .replace('<bodytube>', '<bodytube><overridecg>0.12</overridecg>'),
+    );
     const vehicle = await parseOrkFile(await zip.generateAsync({ type: 'uint8array' }));
-    const part = vehicle.components.find((component) => component.type === type)!;
-    vehicle.components.push({ ...part, id: 'extra-part' });
-    await expect(exportToOrk(vehicle)).rejects.toThrow(reason);
+    expect(typeof vehicle.author).toBe('string');
+    const tube = vehicle.components.find((c) => c.type === 'bodytube')!;
+    const fin = vehicle.components.find((c) => c.type === 'trapezoidfinset')!;
+    // Add forward canards on the first tube AND an aft body tube with its own fin set.
+    vehicle.components.push(
+      { ...fin, id: 'canards', name: 'Forward Canards', axialOffset: 0.05, cgOverride: 0.02 },
+      { ...tube, id: 'aft-tube', name: 'Aft Booster Tube', cgOverride: 0.1 },
+      { ...fin, id: 'booster-fins', name: 'Booster Fins', axialOffset: 0.2 },
+    );
+    const before = aggregateVehicleMass(vehicle);
+    const exported = await exportToOrk(vehicle);
+    const reimported = await parseOrkFile(exported);
+    const after = aggregateVehicleMass(reimported);
+
+    expect(reimported.components.filter((c) => c.type === 'trapezoidfinset')).toHaveLength(3);
+    expect(after.totalMass).toBeCloseTo(before.totalMass, 6);
+    expect(after.cg).toBeCloseTo(before.cg, 6);
+    expect(after.totalLength).toBeCloseTo(before.totalLength, 6);
+    expect(reimported.components.find((c) => c.name === 'Forward Canards')?.cgOverride).toBeCloseTo(0.02, 6);
+    expect(reimported.components.find((c) => c.name === 'Aft Booster Tube')?.cgOverride).toBeCloseTo(0.1, 6);
+
+    // Fin set ahead of any body tube is still refused cleanly.
+    const finBeforeTube: RocketVehicle = {
+      ...vehicle,
+      components: [vehicle.components[0], { ...fin, id: 'nose-fin', name: 'Nose Fin' }],
+    };
+    await expect(exportToOrk(finBeforeTube)).rejects.toThrow(/requires fin set 'Nose Fin' after a body tube/);
   });
 
   it('prefers an explicit mass-component override over its unadjusted mass', async () => {

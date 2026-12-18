@@ -347,9 +347,21 @@ function freeformFinSolidMesh(planform: Array<{ x: number; y: number }>, thickne
   return tris;
 }
 
-/** Removes vertices lying exactly on the line through their neighbours (the outline is unchanged). */
+/** Removes consecutive coincident or collinear vertices (the outline is unchanged). */
 function dropCollinearVertices(pts: Array<{ x: number; y: number }>): Array<{ x: number; y: number }> {
-  const out = [...pts];
+  const deduped: Array<{ x: number; y: number }> = [];
+  for (const p of pts) {
+    const prev = deduped[deduped.length - 1];
+    if (prev && Math.hypot(p.x - prev.x, p.y - prev.y) <= 1e-12) continue;
+    deduped.push(p);
+  }
+  while (
+    deduped.length > 1
+    && Math.hypot(deduped[0].x - deduped[deduped.length - 1].x, deduped[0].y - deduped[deduped.length - 1].y) <= 1e-12
+  ) {
+    deduped.pop();
+  }
+  const out = [...deduped];
   for (let i = 0; i < out.length && out.length > 3; ) {
     const a = out[(i + out.length - 1) % out.length];
     const b = out[i];
@@ -389,6 +401,15 @@ function earClip(pts: Array<{ x: number; y: number }>): Array<[number, number, n
 }
 
 function trapezoidPlanform(fx: number, rootR: number, c: { rootChord: number; tipChord: number; span: number; sweepLength: number }): Array<{ x: number; y: number }> {
+  // Pure delta / triangular fin (tipChord === 0): emit 3 distinct vertices
+  // instead of a collapsed zero-length tip edge that creates degenerate facets.
+  if (c.tipChord <= 1e-9) {
+    return [
+      { x: fx, y: rootR },
+      { x: fx + c.rootChord, y: rootR },
+      { x: fx + c.sweepLength, y: rootR + c.span },
+    ];
+  }
   return [
     { x: fx, y: rootR },
     { x: fx + c.rootChord, y: rootR },

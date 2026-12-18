@@ -352,26 +352,30 @@ describe('describeOrkPreview', () => {
     expect(preview.filename).toBe('estes-alpha-iii-replica.ork');
   });
 
-  it('refuses multiple fin sets (e.g. canards or 2-stage fins)', () => {
-    const fin = PRESET_ESTES_ALPHA.components.find((c) => c.type === 'trapezoidfinset')!;
-    const vehicle: RocketVehicle = {
+  it('allows multiple fin sets (canards or 2-stage fins) and fins on earlier body tubes', () => {
+    const [nose, tube, fin] = PRESET_ESTES_ALPHA.components;
+    const canardVehicle: RocketVehicle = {
       ...PRESET_ESTES_ALPHA,
       components: [...PRESET_ESTES_ALPHA.components, { ...fin, id: 'canards', name: 'Forward Canards' }],
     };
-    const preview = describeOrkPreview(vehicle);
-    expect(preview.canExport).toBe(false);
-    expect(preview.refused[0]).toMatch(/refuses multiple fin sets/);
-  });
+    expect(describeOrkPreview(canardVehicle).canExport).toBe(true);
 
-  it('refuses a fin set placed before a later body tube', () => {
-    const [nose, tube, fin] = PRESET_ESTES_ALPHA.components;
-    const vehicle: RocketVehicle = {
+    const stagedVehicle: RocketVehicle = {
       ...PRESET_ESTES_ALPHA,
       components: [nose, tube, fin, { ...tube, id: 'aft-tube', name: 'Aft Tube' }],
     };
+    expect(describeOrkPreview(stagedVehicle).canExport).toBe(true);
+  });
+
+  it('refuses a fin set placed ahead of the first body tube', () => {
+    const [nose, , fin] = PRESET_ESTES_ALPHA.components;
+    const vehicle: RocketVehicle = {
+      ...PRESET_ESTES_ALPHA,
+      components: [nose, { ...fin, id: 'nose-strake', name: 'Nose Strake' }],
+    };
     const preview = describeOrkPreview(vehicle);
     expect(preview.canExport).toBe(false);
-    expect(preview.refused[0]).toMatch(/after the last body tube/);
+    expect(preview.refused[0]).toMatch(/requires fin set 'Nose Strake' after a body tube/);
   });
 
   it('refuses partial or multiple measured mass overrides', () => {

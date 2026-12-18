@@ -91,10 +91,10 @@ export function isInformationalExportNote(note: string): boolean {
 
 /**
  * OpenRocket (.ork) archive preview mirroring `exportToOrk` refusals and omissions:
- * refuses multiple fin sets, fin sets not placed after the last body tube,
- * internal parts ahead of the nose/first tube, invalid freeform fin outlines,
- * and partial/multiple measured mass overrides; discloses stage flattening and
- * secant-ogive tag caveats.
+ * supports multiple fin sets and per-tube fin placement, while refusing fin sets
+ * ahead of any body tube, internal parts ahead of the nose/first tube, invalid
+ * freeform fin outlines, and partial/multiple measured mass overrides; discloses
+ * stage flattening and secant-ogive tag caveats.
  */
 export function describeOrkPreview(vehicle: RocketVehicle): OmissionPreview {
   const refused: string[] = [];
@@ -102,30 +102,8 @@ export function describeOrkPreview(vehicle: RocketVehicle): OmissionPreview {
   const isFin = (part: RocketComponent) =>
     part.type === 'trapezoidfinset' || part.type === 'ellipticalfinset' || part.type === 'freeformfinset';
 
-  const finIndex = vehicle.components.findIndex(isFin);
-  if (finIndex >= 0) {
-    const later = vehicle.components.slice(finIndex + 1);
-    if (later.some(isFin)) {
-      refused.push('OpenRocket export refuses multiple fin sets; use an Astraea project to preserve all geometry.');
-    } else if (
-      !vehicle.components.slice(0, finIndex).some((part) => part.type === 'bodytube')
-      || later.some((part) => part.type === 'bodytube')
-    ) {
-      refused.push('OpenRocket export requires the fin set after the last body tube; refusing to change its attachment.');
-    }
-    const finSet = vehicle.components[finIndex];
-    if (finSet.type === 'freeformfinset') {
-      try {
-        analyzeFreeformPlanform(finSet.points);
-      } catch (err) {
-        refused.push(
-          `OpenRocket export refuses freeform fin set '${finSet.name}': ${(err as Error).message.replace(/^vehicle geometry: freeform fin /, '')}`,
-        );
-      }
-    }
-  }
-
   let hasInnerHost = false;
+  let hasFinHost = false;
   let secantOgive = 0;
   for (const comp of vehicle.components) {
     if (comp.type === 'nosecone') {
@@ -133,6 +111,22 @@ export function describeOrkPreview(vehicle: RocketVehicle): OmissionPreview {
       if (comp.shape === 'secantogive') secantOgive++;
     } else if (comp.type === 'bodytube') {
       hasInnerHost = true;
+      hasFinHost = true;
+    } else if (isFin(comp)) {
+      if (!hasFinHost) {
+        refused.push(
+          `OpenRocket export requires fin set '${comp.name}' after a body tube; refusing to change its attachment.`,
+        );
+      }
+      if (comp.type === 'freeformfinset') {
+        try {
+          analyzeFreeformPlanform(comp.points);
+        } catch (err) {
+          refused.push(
+            `OpenRocket export refuses freeform fin set '${comp.name}': ${(err as Error).message.replace(/^vehicle geometry: freeform fin /, '')}`,
+          );
+        }
+      }
     } else if (comp.type === 'parachute' || comp.type === 'masscomponent' || comp.type === 'internal') {
       if (!hasInnerHost) {
         refused.push(

@@ -313,4 +313,28 @@ describe('exportStep', () => {
     const finSolids = solids.filter((s) => s.kind === 'trapezoidfinset');
     expect(finSolids.length).toBe(24);
   });
+
+  it('tessellates triangular delta fins (tipChord === 0) and exact-tip tangent ogives without degenerate-facet or negative-radius crashes', () => {
+    const base = fixtureVehicle();
+    const vehicle: RocketVehicle = {
+      ...base,
+      components: base.components.map((c) => {
+        if (c.type === 'nosecone') {
+          // Exact dimensions from ork-2978_Rocket_2.ork & ork-7249_R-Line_54.ork that previously produced -1.55e-16 at x=0
+          return { ...c, shape: 'ogive' as const, length: 0.12065000000000001, baseDiameter: 0.041600000000000005 };
+        }
+        if (c.type === 'trapezoidfinset') {
+          return { ...c, tipChord: 0 };
+        }
+        return c;
+      }),
+    };
+    const { solids } = tessellateVehicle(vehicle);
+    const finSolids = solids.filter((s) => s.kind === 'trapezoidfinset');
+    expect(finSolids.length).toBe(4);
+    // Triangular prism: 2 cap triangles + 3 side quads (6 triangles) = 8 triangles per fin
+    expect(finSolids[0].meshTriangles.length).toBe(8);
+    const step = exportStep(solids);
+    expect(step).toContain('MANIFOLD_SOLID_BREP');
+  });
 });

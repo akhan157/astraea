@@ -115,4 +115,18 @@ describe('printable nose cone', () => {
     expect(() => printableNoseSolid(vehicle(), { shoulderLengthM: 0 })).toThrow(/shoulder length must be a positive number/);
     expect(describePrintableNose(vehicle({ wallThickness: 0.03 }), 0.04).refused[0]).toMatch(/too thick/);
   });
+
+  it('produces a valid closed printable solid for ogive nose cones whose tip previously hit -1e-16 roundoff', () => {
+    for (const [length, baseDiameter, tubeId] of [
+      [0.12065000000000001, 0.041600000000000005, 0.039],
+      [0.29209999999999997, 0.07874, 0.075],
+    ] as const) {
+      const built = printableNoseSolid(
+        vehicle({ shape: 'ogive', length, baseDiameter, wallThickness: 0.002 }, tubeId),
+        { shoulderLengthM: 0.03, radialSlices: 32, axialSteps: 48 },
+      );
+      expect(isClosedManifold(built.solid.meshTriangles)).toBe(true);
+      expect(signedVolume(built.solid.meshTriangles)).toBeGreaterThan(0);
+    }
+  });
 });
