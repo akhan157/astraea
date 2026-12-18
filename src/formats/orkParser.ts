@@ -954,7 +954,9 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         const aftRadius = nextRadius().aft;
         recordFinish(sub, Math.PI * aftRadius * Math.hypot(aftRadius, length));
         const thickness = parseNum(sub.thickness, 0.002);
-        const isFilled = String(sub.filled ?? '').trim().toLowerCase() === 'true';
+        const isFilled =
+          String(sub.filled ?? '').trim().toLowerCase() === 'true'
+          || String(sub.thickness ?? '').trim().toLowerCase() === 'filled';
         const hollowValid = !isFilled && thickness > 0 && thickness < aftRadius && length - thickness > 0;
         if (!isFilled && thickness > 0 && !hollowValid) {
           losses.defaulted.push(
@@ -1139,7 +1141,9 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         } else {
         recordFinish(sub, Math.PI * (foreRadius + aftRadius) * Math.hypot(foreRadius - aftRadius, length));
         const thickness = parseNum(sub.thickness, 0.0015);
-        const isFilled = String(sub.filled ?? '').trim().toLowerCase() === 'true';
+        const isFilled =
+          String(sub.filled ?? '').trim().toLowerCase() === 'true'
+          || String(sub.thickness ?? '').trim().toLowerCase() === 'filled';
         const rMax = Math.max(foreRadius, aftRadius);
         const hollowValid = !isFilled && thickness > 0 && thickness < rMax;
         if (!isFilled && thickness > 0 && !hollowValid) {
@@ -2096,6 +2100,8 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
   type ElementSpec = { tag: string; kids: string[]; inner?: string[] };
   const specs: ElementSpec[] = [];
   let finHost: ElementSpec | null = null;
+  let finHostLength = 0;
+  let lastAxialWasTransition = false;
   // OpenRocket only accepts parachutes and mass parts inside a body tube or nose cone;
   // Astraea places them from the start of the enclosing tube before them, which matches
   // OpenRocket's top-referenced offset inside that tube.
@@ -2118,9 +2124,10 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
         textEl('shape', orkShapeTag, 6),
         textEl('length', comp.length, 6),
         textEl('aftradius', comp.baseDiameter / 2, 6),
-        textEl('thickness', comp.wallThickness, 6),
+        // Native OpenRocket solid encoding (SymmetricComponentSaver.java):
+        // `<thickness>filled</thickness>` rather than a separate `<filled>` tag.
+        textEl('thickness', comp.isHollow ? comp.wallThickness : 'filled', 6),
       ];
-      if (!comp.isHollow) kids.push(textEl('filled', 'true', 6));
       if (comp.shape === 'vonkarman') {
         kids.push(textEl('shapeparameter', 0, 6));
       } else if (comp.shape === 'lvhaack') {
@@ -2136,6 +2143,7 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
       if (mat) kids.push(mat);
       const noseSpec: ElementSpec = { tag: 'nosecone', kids };
       specs.push(noseSpec);
+      lastAxialWasTransition = false;
       // Parts before the first body tube sit inside the nose cone; their offsets are from the nose tip.
       if (!innerHost) innerHost = noseSpec;
     } else if (comp.type === 'bodytube') {
@@ -2154,7 +2162,9 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
       }
       specs.push({ tag: 'bodytube', kids });
       finHost = specs[specs.length - 1];
+      finHostLength = comp.length;
       innerHost = finHost;
+      lastAxialWasTransition = false;
     } else if (comp.type === 'transition') {
       const kids = [
         textEl('name', comp.name, 6),
@@ -2162,17 +2172,20 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
         textEl('length', comp.length, 6),
         textEl('foreradius', comp.foreDiameter / 2, 6),
         textEl('aftradius', comp.aftDiameter / 2, 6),
-        textEl('thickness', comp.wallThickness, 6),
+        textEl('thickness', comp.isHollow ? comp.wallThickness : 'filled', 6),
       ];
-      if (!comp.isHollow) kids.push(textEl('filled', 'true', 6));
       if (comp.massOverride !== undefined) kids.push(textEl('overridemass', comp.massOverride, 6));
       if (comp.cgOverride !== undefined) kids.push(textEl('overridecg', comp.cgOverride, 6));
       const mat = materialXml(comp.materialId, 6);
       if (mat) kids.push(mat);
       specs.push({ tag: 'transition', kids });
+      lastAxialWasTransition = true;
     } else if (comp.type === 'trapezoidfinset' || comp.type === 'ellipticalfinset' || comp.type === 'freeformfinset') {
       if (!finHost) {
         throw new Error(`OpenRocket export requires fin set '${comp.name}' after a body tube; refusing to change its attachment.`);
+      }
+      if (lastAxialWasTransition && comp.axialOffset >= finHostLength - 1e-9) {
+        throw new Error(`OpenRocket export cannot place fin set '${comp.name}' past the aft end of its host body tube across an intervening transition; refusing to reorder geometry.`);
       }
       if (comp.type === 'freeformfinset') {
         // Validate before writing: an outline the engine refuses is not exported.
@@ -2224,7 +2237,6 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
         textEl('cd', comp.cd, 6),
         textEl('overridemass', comp.mass, 6),
       ];
-      if (comp.cgOverride !== undefined) kids.push(textEl('overridecg', comp.cgOverride, 6));
       // Write the event Astraea flies (explicit role, else the list-order rule):
       // without it OpenRocket opens the chute at the motor's ejection charge.
       const roles = recoveryChutes(vehicle.components);
@@ -2240,7 +2252,6 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
         textEl('mass', comp.mass, 6),
         textEl('length', comp.length, 6),
       ];
-      if (comp.cgOverride !== undefined) kids.push(textEl('overridecg', comp.cgOverride, 6));
       if (comp.axialOffset !== undefined) kids.push(topOffset(comp.axialOffset, 6));
       const mat = materialXml(comp.materialId, 6);
       if (mat) kids.push(mat);
@@ -2262,7 +2273,6 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
           kids.push(el('motormount', undefined, [textEl('ignitionevent', 'automatic', 7), textEl('ignitiondelay', 0, 7), textEl('overhang', 0, 7)], 6));
         }
       }
-      if (comp.cgOverride !== undefined) kids.push(textEl('overridecg', comp.cgOverride, 6));
       kids.push(topOffset(comp.axialOffset, 6));
       const mat = materialXml(comp.materialId, 6);
       if (mat) kids.push(mat);

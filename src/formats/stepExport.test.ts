@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { RocketVehicle, RocketComponent, BodyTubeComponent, TrapezoidFinSetComponent } from '../core/types';
-import { tessellateVehicle, exportStep, TessellatedSolid } from './stepExport';
+import { tessellateVehicle, exportStep, noseconeRadius, TessellatedSolid } from './stepExport';
 
 /**
  * A representative vehicle exercising every OML kind plus the two skipped
@@ -336,5 +336,12 @@ describe('exportStep', () => {
     expect(finSolids[0].meshTriangles.length).toBe(8);
     const step = exportStep(solids);
     expect(step).toContain('MANIFOLD_SOLID_BREP');
+
+    // Ogive continuity: blunt (L < R) keeps continuous tip R - L^2/R, hemisphere (L = R) & slender hit 0, extreme L stays finite
+    expect(noseconeRadius('ogive', 0.02, 0.04, 0)).toBeCloseTo(0.03, 12);
+    expect(noseconeRadius('ogive', 0.02, 0.04, 1e-15)).toBeCloseTo(0.03, 12);
+    expect(noseconeRadius('ogive', 0.04, 0.04, 0)).toBe(0);
+    expect(noseconeRadius('ogive', 0.12065000000000001, 0.020800000000000003, 0)).toBe(0);
+    expect(Number.isFinite(noseconeRadius('ogive', 1e200, 0.05, 5e199))).toBe(true);
   });
 });

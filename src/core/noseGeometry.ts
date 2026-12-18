@@ -237,17 +237,24 @@ export function evaluateNoseconeRadius(
     case 'conical':
       return baseRadius * t;
     case 'ogive': {
-      if (xc <= 0) return 0;
+      if (!(length > 0) || !(baseRadius > 0)) return 0;
       if (xc >= length) return baseRadius;
       const rho = (baseRadius * baseRadius + length * length) / (2 * baseRadius);
-      const dx = length - xc;
-      const rad = Math.sqrt(Math.max(0, rho * rho - dx * dx));
       const b = rho - baseRadius;
-      if (b > 0) {
+      if (b >= 0) {
+        if (xc <= 0) return 0;
+        if (!Number.isFinite(rho)) return baseRadius * t;
+        const dx = length - xc;
+        const rad = Math.sqrt(Math.max(0, rho * rho - dx * dx));
+        const denom = rad + b;
         // Rationalized form avoids catastrophic cancellation near x = 0 where
         // sqrt(rho^2 - L^2) - (rho - R) can underflow to -1e-16 in IEEE-754.
-        return Math.min(baseRadius, (xc * (2 * length - xc)) / (rad + b));
+        return denom > 0 ? Math.min(baseRadius, (xc * (2 * length - xc)) / denom) : 0;
       }
+      // Blunt ogive (L < R): preserve the continuous non-zero tip limit R - L^2/R
+      // matching crates/astraea-core/src/aero.rs.
+      const dx = length - xc;
+      const rad = Math.sqrt(Math.max(0, rho * rho - dx * dx));
       return Math.min(baseRadius, Math.max(0, rad - b));
     }
     case 'parabolic':

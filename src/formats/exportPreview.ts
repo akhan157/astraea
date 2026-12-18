@@ -104,18 +104,33 @@ export function describeOrkPreview(vehicle: RocketVehicle): OmissionPreview {
 
   let hasInnerHost = false;
   let hasFinHost = false;
+  let finHostLength = 0;
+  let lastAxialWasTransition = false;
   let secantOgive = 0;
   for (const comp of vehicle.components) {
     if (comp.type === 'nosecone') {
       hasInnerHost = true;
+      lastAxialWasTransition = false;
       if (comp.shape === 'secantogive') secantOgive++;
     } else if (comp.type === 'bodytube') {
       hasInnerHost = true;
       hasFinHost = true;
+      finHostLength = comp.length;
+      lastAxialWasTransition = false;
+    } else if (comp.type === 'transition') {
+      lastAxialWasTransition = true;
     } else if (isFin(comp)) {
       if (!hasFinHost) {
         refused.push(
           `OpenRocket export requires fin set '${comp.name}' after a body tube; refusing to change its attachment.`,
+        );
+      } else if (lastAxialWasTransition && comp.axialOffset >= finHostLength - 1e-9) {
+        refused.push(
+          `OpenRocket export cannot place fin set '${comp.name}' past the aft end of its host body tube across an intervening transition; refusing to reorder geometry.`,
+        );
+      } else if (lastAxialWasTransition) {
+        omissions.push(
+          `Fin set “${comp.name}” sits after a transition in the component list; OpenRocket nests it under its preceding body tube (component order changes on re-import).`,
         );
       }
       if (comp.type === 'freeformfinset') {

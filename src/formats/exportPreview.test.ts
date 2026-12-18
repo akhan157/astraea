@@ -367,15 +367,44 @@ describe('describeOrkPreview', () => {
     expect(describeOrkPreview(stagedVehicle).canExport).toBe(true);
   });
 
-  it('refuses a fin set placed ahead of the first body tube', () => {
-    const [nose, , fin] = PRESET_ESTES_ALPHA.components;
-    const vehicle: RocketVehicle = {
+  it('refuses a fin set placed ahead of the first body tube or after an intervening transition', () => {
+    const nose = PRESET_ESTES_ALPHA.components.find((c) => c.type === 'nosecone')!;
+    const tube = PRESET_ESTES_ALPHA.components.find((c) => c.type === 'bodytube')!;
+    const fin = PRESET_ESTES_ALPHA.components.find((c) => c.type === 'trapezoidfinset')!;
+    const beforeTube: RocketVehicle = {
       ...PRESET_ESTES_ALPHA,
       components: [nose, { ...fin, id: 'nose-strake', name: 'Nose Strake' }],
     };
-    const preview = describeOrkPreview(vehicle);
-    expect(preview.canExport).toBe(false);
-    expect(preview.refused[0]).toMatch(/requires fin set 'Nose Strake' after a body tube/);
+    const preview1 = describeOrkPreview(beforeTube);
+    expect(preview1.canExport).toBe(false);
+    expect(preview1.refused[0]).toMatch(/requires fin set 'Nose Strake' after a body tube/);
+
+    const pastTransition: RocketVehicle = {
+      ...PRESET_ESTES_ALPHA,
+      components: [
+        nose,
+        tube,
+        { id: 'boattail', name: 'Boattail', type: 'transition', length: 0.05, foreDiameter: 0.024, aftDiameter: 0.018, wallThickness: 0, isHollow: false, materialId: 'cardboard' },
+        { ...fin, id: 'tail-fin', name: 'Tail Fin', axialOffset: tube.type === 'bodytube' ? tube.length + 0.01 : 1 },
+      ],
+    };
+    const preview2 = describeOrkPreview(pastTransition);
+    expect(preview2.canExport).toBe(false);
+    expect(preview2.refused[0]).toMatch(/past the aft end of its host body tube across an intervening transition/);
+
+    // Fin seated on the preceding tube but listed after a transition exports with an explicit order-change disclosure
+    const onTubeAfterTransition: RocketVehicle = {
+      ...PRESET_ESTES_ALPHA,
+      components: [
+        nose,
+        tube,
+        { id: 'boattail', name: 'Boattail', type: 'transition', length: 0.05, foreDiameter: 0.024, aftDiameter: 0.018, wallThickness: 0, isHollow: false, materialId: 'cardboard' },
+        { ...fin, id: 'tube-fin', name: 'Tube Fin', axialOffset: 0.1 },
+      ],
+    };
+    const preview3 = describeOrkPreview(onTubeAfterTransition);
+    expect(preview3.canExport).toBe(true);
+    expect(preview3.omissions.some((o) => o.includes('Tube Fin') && o.includes('preceding body tube'))).toBe(true);
   });
 
   it('refuses partial or multiple measured mass overrides', () => {
