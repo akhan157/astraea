@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_ALTIMETRY_CSV_BYTES, MAX_ALTIMETRY_CSV_ROWS, parseAltimeterCsv, parseAltimeterCsvDetailed } from './altimetry';
+import {
+  MAX_ALTIMETRY_CSV_BYTES,
+  MAX_ALTIMETRY_CSV_ROWS,
+  parseAltimeterCsv,
+  parseAltimeterCsvDetailed,
+  parseTrajectoryCsv,
+} from './altimetry';
 import { buildLogProvenance, LOG_ALTITUDE_UNIT_ASSUMPTION, LOG_TIME_UNIT_ASSUMPTION } from './logProvenance';
 
 describe('altimeter log units', () => {
@@ -63,9 +69,31 @@ describe('altimeter log units', () => {
     expect(blueRaven.altitudeUnit).toEqual({ unit: 'ft', basis: 'header' });
     expect(blueRaven.samples[1].altitudeM).toBeCloseTo(304.8, 6);
 
+    // Altus Metrum `#` header must prefer AGL `height` over MSL `altitude`
     const altus = parseAltimeterCsvDetailed('#time,altitude,height\n0.0,300.0,0.0\n5.0,800.0,500.0\n');
     expect(altus.samples).toHaveLength(2);
-    expect(altus.samples[1].timeS).toBe(5);
+    expect(altus.samples[0]).toEqual({ timeS: 0, altitudeM: 0 });
+    expect(altus.samples[1]).toEqual({ timeS: 5, altitudeM: 500 });
+
+    // Blue Raven ASL-only column must NOT be silently accepted as AGL; when ASL+AGL both exist, AGL wins
+    expect(() => parseAltimeterCsvDetailed('Flight_Time_(s),Baro_Altitude_ASL_(feet)\n0,5000\n10,6000\n')).toThrow(/unrecognized header/);
+    const brBoth = parseAltimeterCsvDetailed('Flight_Time_(s),Baro_Altitude_ASL_(feet),Baro_Altitude_AGL_(feet)\n0,5000,0\n10,6000,1000\n');
+    expect(brBoth.samples[1].altitudeM).toBeCloseTo(304.8, 6);
+
+    // Comment lines after data begins must NOT overwrite the header or discard preceding samples
+    const midComment = parseAltimeterCsvDetailed('time,altitude[m]\n0,0\n1,100\n# time,altitude[ft]\n2,100\n');
+    expect(midComment.samples).toHaveLength(3);
+    expect(midComment.samples[2]).toEqual({ timeS: 2, altitudeM: 100 });
+
+    // Velocity selection prefers explicit vertical_velocity and ignores ambiguous `speed`
+    const velTraj = parseTrajectoryCsv('time,altitude,speed,vertical_velocity\n0,0,5,-3\n1,10,8,-2\n');
+    expect(velTraj.hasVelocity).toBe(true);
+    expect(velTraj.samples[0].velocityMs).toBe(-3);
+    const speedOnly = parseTrajectoryCsv('time,altitude,speed\n0,0,5\n1,10,8\n');
+    expect(speedOnly.hasVelocity).toBe(false);
+
+    // Multi-byte UTF-8 > 16 MiB is rejected by exact UTF-8 byte cap
+    expect(() => parseAltimeterCsv('界'.repeat(6 * 1024 * 1024))).toThrow(/size limit/);
 
     const tsv = parseAltimeterCsvDetailed('timestampMs\tpressurePa\taltitude\n0\t101325\t0\n1500\t95000\t520\n');
     expect(tsv.timeUnit).toEqual({ unit: 'ms', basis: 'header' });

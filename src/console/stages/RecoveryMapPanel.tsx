@@ -34,7 +34,7 @@ import { weatherLayers, weatherSnapshot } from '../../application/weatherSnapsho
 import { blendPadAnemometer } from '../../sim/weather';
 import { computeKdeContours } from '../../sim/kdeContours';
 import type { HazardBranchKind, LandingPoint } from '../../sim/monteCarlo';
-import { parseFlightComputerLog, type ParsedFlightLog } from '../../io/flightLogs';
+import { MAX_FLIGHT_LOG_BYTES, parseFlightComputerLog, type ParsedFlightLog } from '../../io/flightLogs';
 import { runEnsembleClassified, runStagedEnsembleClassified } from '../../tauri/bridge';
 import { sixDofOptions } from '../data/adapter';
 import {
@@ -536,6 +536,11 @@ export function RecoveryMapPanel() {
   const handleGpsFileImport = async (file: File | null) => {
     if (!file) return;
     try {
+      if (file.size > MAX_FLIGHT_LOG_BYTES) {
+        setLogError(`GPS log exceeds the ${MAX_FLIGHT_LOG_BYTES / (1024 * 1024)} MB size limit.`);
+        setActualLog(null);
+        return;
+      }
       const text = await file.text();
       const parsed = parseFlightComputerLog(text);
       if (!parsed.capabilities.hasGps) {
@@ -1202,7 +1207,7 @@ export function RecoveryMapPanel() {
               Import GPS log
               <input
                 type="file"
-                accept=".csv,.txt,.nmea,.log"
+                accept=".csv,.txt,.nmea,.log,.kml,.gpx"
                 className="hidden"
                 aria-label="Import post-flight GPS log"
                 onChange={(e) => void handleGpsFileImport(e.target.files?.[0] ?? null)}
@@ -1210,7 +1215,7 @@ export function RecoveryMapPanel() {
             </label>
           </div>
           <p className="text-[11px]" style={{ color: C.dim }}>
-            Supports Featherweight Blue Raven / GPS Ground Station, Altus Metrum TeleMetrum / TeleGPS, CATS / EuRoC CSV, PerfectFlite `.pf2`, KML / GPX tracks, and Eggtimer CSV / NMEA `$GPGGA`.
+            Supports Featherweight Blue Raven / GPS Ground Station, Altus Metrum TeleMetrum / TeleGPS, CATS / EuRoC GPS CSV, KML / GPX tracks, and Eggtimer CSV / NMEA `$GPGGA`.
           </p>
           {logError && (
             <p role="alert" className="text-[11px]" style={{ color: C.warn }}>

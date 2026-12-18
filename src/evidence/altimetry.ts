@@ -79,7 +79,6 @@ export const ALT_HEADERS: Record<string, true> = {
   'height(m)': true,
   'height[m]': true,
   'baro_altitude_agl_(m)': true,
-  'baro_altitude_asl_(m)': true,
   baro_altitude_agl: true,
   altitude_ft: true,
   altitude_feet: true,
@@ -100,8 +99,27 @@ export const ALT_HEADERS: Record<string, true> = {
   'height[ft]': true,
   'baro_altitude_agl_(feet)': true,
   'baro_altitude_agl_(ft)': true,
-  'baro_altitude_asl_(feet)': true,
-  'baro_altitude_asl_(ft)': true,
+};
+
+/** Explicit AGL / height altitude headers ranked above generic `altitude`/`alt` (e.g. Altus Metrum MSL vs AGL). */
+const ALT_AGL_HEADERS: Record<string, true> = {
+  agl: true,
+  height: true,
+  height_m: true,
+  'height (m)': true,
+  'height(m)': true,
+  'height[m]': true,
+  'baro_altitude_agl_(m)': true,
+  baro_altitude_agl: true,
+  agl_ft: true,
+  height_ft: true,
+  'agl (ft)': true,
+  'agl(ft)': true,
+  'height (ft)': true,
+  'height(ft)': true,
+  'height[ft]': true,
+  'baro_altitude_agl_(feet)': true,
+  'baro_altitude_agl_(ft)': true,
 };
 
 /** Altitude headers carrying feet; values are scaled to meters. */
@@ -125,15 +143,20 @@ export const ALT_HEADERS_FT: Record<string, true> = {
   'height[ft]': true,
   'baro_altitude_agl_(feet)': true,
   'baro_altitude_agl_(ft)': true,
-  'baro_altitude_asl_(feet)': true,
-  'baro_altitude_asl_(ft)': true,
+};
+
+/** Explicit vertical-velocity headers ranked above generic `velocity`/`vel`. */
+const VERTICAL_VELOCITY_HEADERS_MS: Record<string, true> = {
+  vertical_velocity: true,
+  'vertical velocity (m/s)': true,
+  'vertical_velocity_(m/s)': true,
+  'vertical_velocity[m/s]': true,
 };
 
 /** Vertical-velocity column aliases (case-insensitive, already unquoted), metres per second. */
 export const VELOCITY_HEADERS_MS: Record<string, true> = {
   velocity: true,
   vel: true,
-  speed: true,
   velocity_m_s: true,
   velocity_ms: true,
   'velocity (m/s)': true,
@@ -145,6 +168,8 @@ export const VELOCITY_HEADERS_MS: Record<string, true> = {
   'vel[m/s]': true,
   vertical_velocity: true,
   'vertical velocity (m/s)': true,
+  'vertical_velocity_(m/s)': true,
+  'vertical_velocity[m/s]': true,
 };
 
 /** Vertical-velocity column aliases carrying feet per second; scaled to m/s. */
@@ -158,6 +183,9 @@ export const VELOCITY_HEADERS_FPS: Record<string, true> = {
   'vel (ft/s)': true,
   'vel(ft/s)': true,
   'vel[ft/s]': true,
+  'vertical velocity (ft/s)': true,
+  'vertical_velocity_(ft/s)': true,
+  'vertical_velocity[ft/s]': true,
 };
 
 /** Headers that state seconds or meters explicitly (the unit came from the file). */
@@ -185,7 +213,6 @@ const ALT_HEADERS_M: Record<string, true> = {
   'height(m)': true,
   'height[m]': true,
   'baro_altitude_agl_(m)': true,
-  'baro_altitude_asl_(m)': true,
 };
 
 const FEET_TO_M = 0.3048;
@@ -271,17 +298,48 @@ export function parseTrajectoryCsv(text: string, overrides: LogUnitOverrides = {
   return { ...parsed, hasVelocity: parsed.samples.some((s) => s.velocityMs !== undefined) };
 }
 
+/** Zero-allocation UTF-8 byte-length cap check. */
+function utf8ByteLengthExceeds(text: string, maxBytes: number): boolean {
+  if (text.length > maxBytes) return true;
+  if (text.length * 3 <= maxBytes) return false;
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        i++;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+    if (bytes > maxBytes) return true;
+  }
+  return false;
+}
+
+function findAltitudeColumn(lowerCells: readonly string[]): number {
+  const aglIdx = lowerCells.findIndex((c) => ALT_AGL_HEADERS[c] === true);
+  if (aglIdx !== -1) return aglIdx;
+  return lowerCells.findIndex((c) => ALT_HEADERS[c] === true);
+}
+
 function parseLogCore(
   text: string,
   overrides: LogUnitOverrides,
 ): { samples: TrajectorySample[]; timeUnit: ResolvedLogUnit<LogTimeUnit>; altitudeUnit: ResolvedLogUnit<LogAltitudeUnit> } {
-  if (text.length > MAX_ALTIMETRY_CSV_BYTES) {
+  if (utf8ByteLengthExceeds(text, MAX_ALTIMETRY_CSV_BYTES)) {
     throw new Error(`Altimetry CSV exceeds the ${MAX_ALTIMETRY_CSV_BYTES / (1024 * 1024)} MB size limit.`);
   }
   const samples: TrajectorySample[] = [];
   let velIdx = -1;
   let velFeet = false;
-  const cleanText = text.replace(/^\uFEFF/, '');
+  const cleanText = text.startsWith('\uFEFF') ? text.slice(1) : text;
   const lines = cleanText.split(/\r?\n/);
   if (lines.length > MAX_ALTIMETRY_CSV_ROWS) {
     throw new Error(`Altimetry CSV exceeds the ${MAX_ALTIMETRY_CSV_ROWS.toLocaleString('en-US')} row limit.`);
@@ -295,19 +353,21 @@ function parseLogCore(
   let headerLineIndex = -1;
   let resolved: Omit<AltimeterParse, 'samples'> | null = null;
 
-  // First pass: locate a recognized time+altitude header pair. Real export
-  // logs (e.g. Altimeter Cloud, Altus Metrum `#time,...`) prefix the data with
-  // metadata rows or a leading `#` on the header row. If no pair exists, the
-  // legacy first-line behavior below still applies (fail closed on a
-  // header-like first line, accept headerless numeric data).
+  // Initial header discovery pass: locate the FIRST recognized time+altitude header
+  // before any numeric data row begins. Real export logs (Altimeter Cloud metadata
+  // preamble, Altus Metrum `#time,...`) may precede data with metadata or a leading
+  // `#` header, but comment lines appearing after data starts are never allowed to
+  // replace the header or discard preceding rows.
   for (let i = 0; i < lines.length; i++) {
     const rawTrimmed = lines[i].trim();
     if (rawTrimmed.length === 0 || rawTrimmed.startsWith(';')) continue;
-    const candidate = rawTrimmed.startsWith('#') ? rawTrimmed.slice(1).trim() : rawTrimmed;
+    const isComment = rawTrimmed.startsWith('#');
+    const candidate = isComment ? rawTrimmed.slice(1).trim() : rawTrimmed;
     if (candidate.length === 0) continue;
-    const lower = splitCsvLine(candidate).map((c) => c.toLowerCase());
+    const cells = splitCsvLine(candidate);
+    const lower = cells.map((c) => c.toLowerCase());
     const tIdx = lower.findIndex((c) => TIME_HEADERS[c] === true);
-    const aIdx = lower.findIndex((c) => ALT_HEADERS[c] === true);
+    const aIdx = findAltitudeColumn(lower);
     if (tIdx !== -1 && aIdx !== -1) {
       timeIdx = tIdx;
       altIdx = aIdx;
@@ -316,6 +376,11 @@ function parseLogCore(
       ({ index: velIdx, feet: velFeet } = findVelocityColumn(lower));
       headerSeen = true;
       headerLineIndex = i;
+      break;
+    }
+    // If a non-comment all-numeric data row appears first (headerless CSV), stop header discovery.
+    if (!isComment && cells.length >= 2 && cells.every((c) => parseFinite(c) !== null)) {
+      break;
     }
   }
 
@@ -335,7 +400,7 @@ function parseLogCore(
     } else {
       const lower = cells.map((c) => c.toLowerCase());
       const tIdx = lower.findIndex((c) => TIME_HEADERS[c] === true);
-      const aIdx = lower.findIndex((c) => ALT_HEADERS[c] === true);
+      const aIdx = findAltitudeColumn(lower);
       if (tIdx !== -1 && aIdx !== -1) {
         timeIdx = tIdx;
         altIdx = aIdx;
@@ -387,6 +452,8 @@ function parseLogCore(
 }
 
 function findVelocityColumn(lowerCells: readonly string[]): { index: number; feet: boolean } {
+  const vMs = lowerCells.findIndex((c) => VERTICAL_VELOCITY_HEADERS_MS[c] === true);
+  if (vMs !== -1) return { index: vMs, feet: false };
   const ms = lowerCells.findIndex((c) => VELOCITY_HEADERS_MS[c] === true);
   if (ms !== -1) return { index: ms, feet: false };
   const fps = lowerCells.findIndex((c) => VELOCITY_HEADERS_FPS[c] === true);

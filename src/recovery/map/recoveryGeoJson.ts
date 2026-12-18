@@ -725,7 +725,7 @@ export function buildActualGpsGeoJson(
     (s) => s.latDeg !== undefined && s.lonDeg !== undefined && Number.isFinite(s.latDeg) && Number.isFinite(s.lonDeg),
   );
   if (gpsSamples.length >= 2) {
-    const baseAsl = padElevationAslM ?? log.gpsTrack?.padAltMslM;
+    const baseAsl = padElevationAslM ?? log.gpsTrack?.padAltMslM ?? undefined;
     features.push({
       type: 'Feature',
       properties: { kind: 'actual-gps-track', format: log.format, color: '#ffffff' },
@@ -795,7 +795,7 @@ export function comparePredictedVsActualGps(
 ): GpsComparisonResult | null {
   const td = log.gpsTrack?.touchdownEnu;
   if (!td) return null;
-  const actualEnu = latLonToEnu(pad, td.latDeg, td.lonDeg, td.altMslM);
+  const actualEnu = latLonToEnu(pad, td.latDeg, td.lonDeg, td.altMslM ?? pad.elevationAslM);
   const dx = actualEnu.eastM - predictedTouchdownEnu.x;
   const dy = actualEnu.northM - predictedTouchdownEnu.y;
   const horizontalMissM = Math.hypot(dx, dy);

@@ -27,6 +27,59 @@
 import { XMLParser } from 'fast-xml-parser';
 
 export const MAX_FLIGHT_LOG_BYTES = 16 * 1024 * 1024;
+export const MAX_FLIGHT_LOG_ROWS = 250_000;
+
+export type AltitudeDatum = 'msl' | 'agl' | 'unknown';
+
+/** Zero-allocation UTF-8 byte-length cap check (rejects multi-byte strings > maxBytes). */
+function utf8ByteLengthExceeds(text: string, maxBytes: number): boolean {
+  if (text.length > maxBytes) return true;
+  if (text.length * 3 <= maxBytes) return false;
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        i++;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+    if (bytes > maxBytes) return true;
+  }
+  return false;
+}
+
+/** Extract up to `maxLines` non-empty trimmed lines without splitting the full payload. */
+function extractFirstNonEmptyLines(text: string, maxLines: number): string[] {
+  const out: string[] = [];
+  let start = 0;
+  const n = text.length;
+  while (start < n && out.length < maxLines) {
+    let end = start;
+    while (end < n) {
+      const ch = text.charCodeAt(end);
+      if (ch === 10 || ch === 13) break;
+      end++;
+    }
+    const line = text.slice(start, end).trim();
+    if (line.length > 0) out.push(line);
+    if (end < n && text.charCodeAt(end) === 13 && end + 1 < n && text.charCodeAt(end + 1) === 10) {
+      start = end + 2;
+    } else {
+      start = end + 1;
+    }
+  }
+  return out;
+}
 
 export type FlightComputerFormat =
   | 'featherweight-blue-raven'
@@ -69,12 +122,15 @@ export interface FlightLogSample {
 export interface GpsTrackSummary {
   padLatDeg: number;
   padLonDeg: number;
-  padAltMslM: number;
+  /** Pad elevation in m MSL when vertical datum is known MSL; null for AGL-only or unknown-datum tracks. */
+  padAltMslM: number | null;
+  /** Provenance of the GPS track's vertical reference datum. */
+  altitudeDatum: AltitudeDatum;
   apogeeAglM: number;
   reachedGround: boolean;
   finalAltAglM: number;
-  /** Touchdown offset relative to pad in ENU meters (`x = East, y = North`); null if airborne at log end. */
-  touchdownEnu: { x: number; y: number; latDeg: number; lonDeg: number; altMslM: number } | null;
+  /** Touchdown offset relative to pad in ENU meters (`x = East, y = North`); null if airborne or timestamp-free. */
+  touchdownEnu: { x: number; y: number; latDeg: number; lonDeg: number; altMslM: number | null } | null;
   /** Track samples in local ENU meters relative to pad. */
   enuPoints: Array<{ timeS: number; x: number; y: number; altAglM: number; latDeg: number; lonDeg: number }>;
 }
@@ -122,6 +178,7 @@ export function latLonToLocalEnu(
 function summarizeGpsPoints(
   pts: Array<{ timeS: number; lat: number; lon: number; altM: number }>,
   hasRealTimestamps = true,
+  altitudeDatum: AltitudeDatum = 'msl',
 ): GpsTrackSummary | null {
   if (pts.length < 3) return null;
   const baseAlt = pts[0].altM;
@@ -131,50 +188,71 @@ function summarizeGpsPoints(
   }
   const padCandidates = pts.slice(0, maxI + 1).filter((p) => p.altM < baseAlt + 15);
   const pad = padCandidates.length > 0 ? padCandidates[padCandidates.length - 1] : pts[0];
-  // Fail-closed touchdown detection: require a post-apogee stable ground plateau
-  // (near pad altitude < pad + 20 m with low vertical rate < 1.5 m/s over >= 1.5 s
-  // when real timestamps exist, or a flat >= 3-point altitude plateau within 3 m
-  // for timestamp-less KML/GPX paths) rather than treating an airborne truncated
-  // drop (e.g. 0 -> 100 -> 20 m) as landed.
+  const aglOf = (p: { altM: number }) => (altitudeDatum === 'agl' ? p.altM : p.altM - pad.altM);
+  const apogeeAglM = aglOf(pts[maxI]);
+  const finalAltAglM = aglOf(pts[pts.length - 1]);
+
+  // Fail-closed touchdown detection:
+  // - Timestamp-free tracks (e.g. KML LineString without <when>) NEVER assert
+  //   reachedGround/touchdownEnu because slow parachute descent or mid-air
+  //   truncation is indistinguishable from ground dwell without time.
+  // - Timestamped tracks require a genuine flight (apogeeAglM >= 5 m) and a
+  //   post-apogee window >= 1.5 s near ground (< 20 m AGL) that is stationary
+  //   both vertically (< 1.0 m/s, range <= 3.0 m) AND horizontally (< 1.0 m/s,
+  //   displacement <= 5.0 m), scanned monotonically in O(N).
   let landI: number | null = null;
-  if (hasRealTimestamps) {
+  if (hasRealTimestamps && apogeeAglM >= 5) {
+    let j = maxI + 1;
     for (let i = maxI + 1; i < pts.length - 1; i++) {
-      if (pts[i].altM >= pad.altM + 20) continue;
-      let j = i + 1;
+      if (j < i + 1) j = i + 1;
       while (j < pts.length - 1 && pts[j].timeS - pts[i].timeS < 1.5) j++;
       const dt = pts[j].timeS - pts[i].timeS;
-      if (dt >= 1.5) {
-        const vz = Math.abs((pts[j].altM - pts[i].altM) / dt);
-        if (vz < 1.5 && pts[j].altM < pad.altM + 20) {
-          landI = i;
+      if (dt < 1.5) break; // sorted timestamps: no later i can reach dt >= 1.5
+      if (aglOf(pts[i]) >= 20 || aglOf(pts[j]) >= 20) continue;
+      if (Math.abs(pts[j].altM - pts[i].altM) / dt >= 1.0) continue;
+      const enuI = latLonToLocalEnu(pad.lat, pad.lon, pts[i].lat, pts[i].lon);
+      const enuJ = latLonToLocalEnu(pad.lat, pad.lon, pts[j].lat, pts[j].lon);
+      const horizDist = Math.hypot(enuJ.x - enuI.x, enuJ.y - enuI.y);
+      if (horizDist > 5.0 || horizDist / dt >= 1.0) continue;
+
+      let stable = true;
+      let minA = pts[i].altM;
+      let maxA = pts[i].altM;
+      for (let k = i + 1; k <= j; k++) {
+        if (aglOf(pts[k]) >= 20) {
+          stable = false;
+          i = k;
+          break;
+        }
+        if (pts[k].altM < minA) minA = pts[k].altM;
+        if (pts[k].altM > maxA) maxA = pts[k].altM;
+        if (maxA - minA > 3.0) {
+          stable = false;
+          break;
+        }
+        const enuK = latLonToLocalEnu(pad.lat, pad.lon, pts[k].lat, pts[k].lon);
+        if (Math.hypot(enuK.x - enuI.x, enuK.y - enuI.y) > 5.0) {
+          stable = false;
           break;
         }
       }
-    }
-  } else {
-    for (let i = maxI + 1; i <= pts.length - 3; i++) {
-      const w0 = pts[i].altM;
-      const w1 = pts[i + 1].altM;
-      const w2 = pts[i + 2].altM;
-      const hi = Math.max(w0, w1, w2);
-      const lo = Math.min(w0, w1, w2);
-      if (hi < pad.altM + 20 && hi - lo <= 3.0) {
+      if (stable) {
         landI = i;
         break;
       }
     }
   }
-  const finalAltAglM = pts[pts.length - 1].altM - pad.altM;
-  if (landI === null && pts.length >= 2 && finalAltAglM <= 5 && maxI < pts.length - 1) {
+  if (hasRealTimestamps && landI === null && apogeeAglM >= 5 && pts.length >= 3 && finalAltAglM <= 5 && maxI < pts.length - 1) {
     const prev = pts[pts.length - 2];
     const last = pts[pts.length - 1];
-    if (hasRealTimestamps) {
-      const dt = last.timeS - prev.timeS;
-      if (dt > 0 && Math.abs((last.altM - prev.altM) / dt) < 2.0) {
+    const dt = last.timeS - prev.timeS;
+    if (dt >= 1.0 && Math.abs(last.altM - prev.altM) / dt < 1.0) {
+      const enuPrev = latLonToLocalEnu(pad.lat, pad.lon, prev.lat, prev.lon);
+      const enuLast = latLonToLocalEnu(pad.lat, pad.lon, last.lat, last.lon);
+      const hDist = Math.hypot(enuLast.x - enuPrev.x, enuLast.y - enuPrev.y);
+      if (hDist <= 5.0 && hDist / dt < 1.0) {
         landI = pts.length - 1;
       }
-    } else if (Math.abs(last.altM - prev.altM) <= 2.0) {
-      landI = pts.length - 1;
     }
   }
   const reachedGround = landI !== null;
@@ -182,7 +260,13 @@ function summarizeGpsPoints(
     ? (() => {
         const td = pts[landI!];
         const enu = latLonToLocalEnu(pad.lat, pad.lon, td.lat, td.lon);
-        return { x: enu.x, y: enu.y, latDeg: td.lat, lonDeg: td.lon, altMslM: td.altM };
+        return {
+          x: enu.x,
+          y: enu.y,
+          latDeg: td.lat,
+          lonDeg: td.lon,
+          altMslM: altitudeDatum === 'msl' ? td.altM : null,
+        };
       })()
     : null;
 
@@ -192,7 +276,7 @@ function summarizeGpsPoints(
       timeS: p.timeS,
       x: enu.x,
       y: enu.y,
-      altAglM: p.altM - pad.altM,
+      altAglM: aglOf(p),
       latDeg: p.lat,
       lonDeg: p.lon,
     };
@@ -201,8 +285,9 @@ function summarizeGpsPoints(
   return {
     padLatDeg: pad.lat,
     padLonDeg: pad.lon,
-    padAltMslM: pad.altM,
-    apogeeAglM: pts[maxI].altM - pad.altM,
+    padAltMslM: altitudeDatum === 'msl' ? pad.altM : null,
+    altitudeDatum,
+    apogeeAglM,
     reachedGround,
     finalAltAglM,
     touchdownEnu,
@@ -237,7 +322,37 @@ function parseClockTimeS(raw: string | undefined): number {
   const min = Number(m[2]);
   const s = Number(m[3]);
   if (!Number.isFinite(h) || !Number.isFinite(min) || !Number.isFinite(s)) return NaN;
+  if (h < 0 || h > 23 || min < 0 || min > 59 || s < 0 || s >= 60) return NaN;
   return h * 3600 + min * 60 + s;
+}
+
+/** Parse ISO `YYYY-MM-DD`, `YYYY/MM/DD`, or US `MM/DD/YYYY` date + `HH:MM:SS(.sss)` clock time into UTC epoch seconds. */
+function parseDateClockEpochS(dateRaw: string | undefined, timeRaw: string | undefined): number {
+  const clkS = parseClockTimeS(timeRaw);
+  if (!Number.isFinite(clkS) || !dateRaw) return NaN;
+  const d = dateRaw.trim();
+  let y: number;
+  let mo: number;
+  let day: number;
+  const iso = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(d);
+  if (iso) {
+    y = Number(iso[1]);
+    mo = Number(iso[2]);
+    day = Number(iso[3]);
+  } else {
+    const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(d);
+    if (!us) return NaN;
+    mo = Number(us[1]);
+    day = Number(us[2]);
+    y = Number(us[3]);
+  }
+  if (mo < 1 || mo > 12 || day < 1 || day > 31) return NaN;
+  const baseMs = Date.UTC(y, mo - 1, day);
+  const verify = new Date(baseMs);
+  if (verify.getUTCFullYear() !== y || verify.getUTCMonth() !== mo - 1 || verify.getUTCDate() !== day) {
+    return NaN;
+  }
+  return baseMs / 1000 + clkS;
 }
 
 function parseFixQuality(raw: string | undefined): number {
@@ -251,35 +366,49 @@ function parseFixQuality(raw: string | undefined): number {
 
 /** Detect the flight-computer format from raw log text. */
 export function detectFlightComputerFormat(text: string): FlightComputerFormat {
-  if (text.length > MAX_FLIGHT_LOG_BYTES) {
+  if (utf8ByteLengthExceeds(text, MAX_FLIGHT_LOG_BYTES)) {
     throw new Error(`detectFlightComputerFormat: log exceeds ${MAX_FLIGHT_LOG_BYTES / (1024 * 1024)} MB size limit`);
   }
-  const clean = text.replace(/^\uFEFF/, '');
-  const lines = clean.split(/\r\n|\n|\r/).map((l) => l.trim()).filter(Boolean);
+  const clean = text.startsWith('\uFEFF') ? text.slice(1) : text;
+  const lines = extractFirstNonEmptyLines(clean, 15);
   if (lines.length === 0) {
     throw new Error('detectFlightComputerFormat: empty log file');
   }
-  const head = lines.slice(0, 15).join('\n');
-  if (/<kml\b/i.test(head)) return 'kml-gps';
-  if (/<gpx\b/i.test(head)) return 'gpx-gps';
+  const head = lines.join('\n');
+  if (/<(?:[a-z_][\w.-]*:)?kml\b/i.test(head)) return 'kml-gps';
+  if (/<(?:[a-z_][\w.-]*:)?gpx\b/i.test(head)) return 'gpx-gps';
   if (/^PerfectFlite\b/im.test(lines.slice(0, 5).join('\n'))) return 'perfectflite-pf2';
   if (/^\$G[NP](GGA|GSV|RMC),/m.test(head)) return 'eggtimer-nmea';
   if (/jolly\s*logic|altimeter(two|three)/i.test(head) || (/^time\s*\(s\)/i.test(lines[0]) && /altitude\s*\((ft|m)\)/i.test(lines[0]))) {
     return 'jolly-logic';
   }
-  if (/rrc3|missile\s*works/i.test(head) || (/^time/i.test(lines[0]) && /altitude/i.test(lines[0]) && /events|temp/i.test(lines[0]) && !/latitude/i.test(lines[0]))) {
+  if (/rrc3|missile\s*works/i.test(head)) {
+    return 'missileworks-rrc3';
+  }
+  const firstNorm = lines[0].replace(/^#/, '').toLowerCase();
+  const cols = firstNorm.split(',').map((c) => c.trim());
+  const hasCol = (name: string) => cols.includes(name);
+  // FlightSketch signature requires pressure + FlightSketch accelerometer columns so it neither
+  // hijacks generic CSVs nor gets misclassified as Missile Works RRC3 when temperature is present.
+  if (
+    hasCol('time')
+    && hasCol('pressure')
+    && hasCol('altitude')
+    && hasCol('velocity')
+    && (hasCol('acc_tot') || (hasCol('acc_x') && hasCol('acc_y') && hasCol('acc_z')))
+  ) {
+    return 'flightsketch-csv';
+  }
+  if (/^time/i.test(lines[0]) && /altitude/i.test(lines[0]) && /events|temp/i.test(lines[0]) && !/latitude/i.test(lines[0]) && !hasCol('pressure')) {
     return 'missileworks-rrc3';
   }
   if (/eggtimer|quantum|proton/i.test(head) || (/^t\s*,\s*alt/i.test(lines[0]) && /f_alt|drogue|main/i.test(lines[0]))) {
     return 'eggtimer-csv';
   }
-  const firstNorm = lines[0].replace(/^#/, '').toLowerCase();
-  const cols = firstNorm.split(',').map((c) => c.trim());
-  const hasCol = (name: string) => cols.includes(name);
   if (
     firstNorm.includes('ts[deciseconds]')
     || ((hasCol('ts') || cols.some((c) => c.startsWith('ts[')))
-      && cols.some((c) => c === 'altitude[m]' || c === 'altitude[ft]' || c === 'height' || c === 'height[m]'))
+      && cols.some((c) => c === 'altitude[m]' || c === 'altitude[ft]' || c === 'height' || c === 'height[m]' || c === 'height[ft]'))
   ) {
     return 'cats-euroc-csv';
   }
@@ -295,9 +424,6 @@ export function detectFlightComputerFormat(text: string): FlightComputerFormat {
   if (firstNorm.includes('time') && (firstNorm.includes('height') || firstNorm.includes('latitude') || firstNorm.includes('state_name'))) {
     return 'altus-metrum-telemetrum';
   }
-  if (hasCol('time') && hasCol('pressure') && hasCol('altitude') && hasCol('velocity')) {
-    return 'flightsketch-csv';
-  }
   throw new Error('detectFlightComputerFormat: unrecognized flight-computer log format');
 }
 
@@ -308,7 +434,9 @@ function parseFeatherweight(lines: string[]): ParsedFlightLog {
   const dateI = lower.indexOf('date');
   const flightTimeI = lower.findIndex((c) => c === 'flight_time_(s)' || c === 'flight_time');
   const clockTimeI = lower.findIndex((c) => c === 'time' || c === 'utctime');
-  const baroI = lower.findIndex((c) => c.includes('baro_alt') || c.includes('altitude agl'));
+  // Prefer explicit AGL barometric column over ASL when both are present.
+  const baroAglI = lower.findIndex((c) => (c.includes('baro_alt') && c.includes('agl')) || c.includes('altitude agl'));
+  const baroI = baroAglI >= 0 ? baroAglI : lower.findIndex((c) => c.includes('baro_alt'));
   // Prefer rocket TRACKER columns on Featherweight GPS Ground Station CSVs so we never read the stationary GS coordinates.
   const trackerAltI = lower.findIndex((c) => c.startsWith('tracker alt'));
   const altI = trackerAltI >= 0 ? trackerAltI : lower.findIndex((c) => c === 'alt' || c === 'alt (ft)' || c === 'alt (m)' || c === 'gps_alt');
@@ -356,10 +484,7 @@ function parseFeatherweight(lines: string[]): ParsedFlightLog {
     } else if (Number.isFinite(fTime)) {
       sortKey = fTime;
     } else if (dateI >= 0 && clockTimeI >= 0) {
-      const dStr = (f[dateI] ?? '').trim();
-      const tStr = (f[clockTimeI] ?? '').trim();
-      const ms = dStr && tStr ? Date.parse(`${dStr}T${tStr}Z`) : NaN;
-      sortKey = Number.isFinite(ms) ? ms / 1000 : NaN;
+      sortKey = parseDateClockEpochS(f[dateI], f[clockTimeI]);
     } else if (clockTimeI >= 0) {
       const cNum = parseStrictNum(f[clockTimeI]);
       if (Number.isFinite(cNum)) {
@@ -408,18 +533,23 @@ function parseFeatherweight(lines: string[]): ParsedFlightLog {
   let hasAccel = false;
 
   const firstBaroAlt = rows.find((r) => Number.isFinite(r.baroRawM))?.baroRawM ?? 0;
-  const firstGpsAlt = rows.find((r) => Number.isFinite(r.gpsAltM))?.gpsAltM ?? 0;
+  // Collect accepted 3D fixes first so an invalid 2D/0-coord row can never contaminate the GPS AGL baseline.
+  const isAcceptedGps = (r: RawRow) => r.fix >= 3 && isValidLatLon(r.lat, r.lon) && Number.isFinite(r.gpsAltM);
+  for (const r of rows) {
+    if (isAcceptedGps(r)) {
+      validGps.push({ timeS: r.sortKey - t0, lat: r.lat, lon: r.lon, altM: r.gpsAltM });
+    }
+  }
+  const gpsTrack = summarizeGpsPoints(validGps, true, 'msl');
+  const gpsPadAlt = gpsTrack?.padAltMslM ?? validGps[0]?.altM ?? 0;
 
   for (const r of rows) {
     const timeS = r.sortKey - t0;
-    const goodGps = r.fix >= 3 && isValidLatLon(r.lat, r.lon) && Number.isFinite(r.gpsAltM);
-    if (goodGps) {
-      validGps.push({ timeS, lat: r.lat, lon: r.lon, altM: r.gpsAltM });
-    }
+    const goodGps = isAcceptedGps(r);
     const baroAglM = Number.isFinite(r.baroRawM) ? (baroIsAsl ? r.baroRawM - firstBaroAlt : r.baroRawM) : NaN;
     if (Number.isFinite(baroAglM)) hasBaro = true;
     if (Number.isFinite(r.acc)) hasAccel = true;
-    const altAglM = Number.isFinite(baroAglM) ? baroAglM : goodGps ? r.gpsAltM - firstGpsAlt : NaN;
+    const altAglM = Number.isFinite(baroAglM) ? baroAglM : goodGps ? r.gpsAltM - gpsPadAlt : NaN;
     if (!Number.isFinite(altAglM)) continue;
     samples.push({
       timeS,
@@ -430,7 +560,9 @@ function parseFeatherweight(lines: string[]): ParsedFlightLog {
     });
   }
 
-  const gpsTrack = summarizeGpsPoints(validGps, true);
+  if (samples.length === 0) {
+    throw new Error('parseFeatherweight: no valid timestamped altitude or GPS samples found (check DATE/TIME and FIX columns)');
+  }
   const apogeeAglM = samples.reduce((mx, s) => Math.max(mx, s.altitudeAglM), 0);
   const finalAltAglM = samples.length > 0 ? samples[samples.length - 1].altitudeAglM : null;
   const reachedGround = gpsTrack ? gpsTrack.reachedGround : (finalAltAglM !== null && finalAltAglM <= 25);
@@ -505,7 +637,7 @@ function parseAltusMetrum(lines: string[]): ParsedFlightLog {
     });
   }
 
-  const gpsTrack = summarizeGpsPoints(validGps);
+  const gpsTrack = summarizeGpsPoints(validGps, true, altI >= 0 ? 'msl' : 'agl');
   const apogeeAglM = samples.reduce((mx, s) => Math.max(mx, s.altitudeAglM), 0);
   const finalAltAglM = samples.length > 0 ? samples[samples.length - 1].altitudeAglM : null;
   const reachedGround = gpsTrack ? gpsTrack.reachedGround : (finalAltAglM !== null && finalAltAglM <= 25);
@@ -552,8 +684,8 @@ function parseNmea(lines: string[]): ParsedFlightLog {
   }
   const t0 = validGps.length > 0 ? validGps[0].timeS : 0;
   const normGps = validGps.map((p) => ({ ...p, timeS: p.timeS - t0 }));
-  const gpsTrack = summarizeGpsPoints(normGps);
-  const padAlt = gpsTrack ? gpsTrack.padAltMslM : (normGps[0]?.altM ?? 0);
+  const gpsTrack = summarizeGpsPoints(normGps, true, 'msl');
+  const padAlt = gpsTrack?.padAltMslM ?? (normGps[0]?.altM ?? 0);
   const samples: FlightLogSample[] = normGps.map((p) => ({
     timeS: p.timeS,
     altitudeAglM: p.altM - padAlt,
@@ -616,30 +748,54 @@ function parseBaroCsv(lines: string[], format: 'eggtimer-csv' | 'missileworks-rr
 }
 
 function parsePerfectFlitePf2(lines: string[]): ParsedFlightLog {
-  let toM = FT_TO_M;
-  let sampleRateHz = 20;
+  let altToM = FT_TO_M;
+  let velToMps = FT_TO_M;
   let dataHdrIdx = -1;
   let timeCol = -1;
   let altCol = -1;
   let velCol = -1;
+  let sampleRateHz = 20;
 
   for (let i = 0; i < Math.min(lines.length, 60); i++) {
     const l = lines[i];
     const sr = /(?:sample\s*rate|rate|hz)\s*[=:]\s*([\d.]+)/i.exec(l);
     if (sr && Number(sr[1]) > 0) sampleRateHz = Number(sr[1]);
-    if (/\b(?:meters|metres|m\s+agl)\b/i.test(l) && !/\bfeet\b|'/i.test(l)) {
-      toM = 1.0;
-    } else if (/\bfeet\b|'\s*agl\b/i.test(l)) {
-      toM = FT_TO_M;
+    if ((/\b(?:meters|metres|m\s+agl|metric)\b/i.test(l) || /\bunits\s*[:=]\s*m\b/i.test(l)) && !/\bfeet\b|'/i.test(l)) {
+      altToM = 1.0;
+      velToMps = 1.0;
+    } else if (/\bfeet\b|'\s*agl\b|\bunits\s*[:=]\s*ft\b/i.test(l)) {
+      altToM = FT_TO_M;
+      velToMps = FT_TO_M;
     }
-    const dm = /^Data\s*:\s*\(([^)]+)\)/i.exec(l);
+    const dm = /^Data\s*:\s*\((.+)\)\s*$/i.exec(l);
     if (dm) {
       dataHdrIdx = i;
       const cols = dm[1].split(',').map((c) => c.trim().toLowerCase());
-      timeCol = cols.findIndex((c) => c === 'time' || c.startsWith('time'));
-      altCol = cols.findIndex((c) => c === 'altitude' || c.startsWith('alt'));
-      velCol = cols.findIndex((c) => c === 'velocity' || c.startsWith('vel'));
-      if (altCol >= 0 && /\(m\)|meters/i.test(cols[altCol])) toM = 1.0;
+      timeCol = cols.findIndex((c) => c === 'time' || /^time\b/.test(c));
+      altCol = cols.findIndex((c) => c === 'altitude' || /^alt(?:itude)?\b/.test(c));
+      velCol = cols.findIndex((c) => c === 'velocity' || /^vel(?:ocity)?\b/.test(c));
+      if (timeCol < 0 || altCol < 0) {
+        throw new Error('parsePerfectFlitePf2: malformed Data:(...) header schema (requires Time and Altitude columns)');
+      }
+      if (/\(m\)|\[m\]|\bmeters?\b|\bmetres?\b/i.test(cols[altCol])) {
+        altToM = 1.0;
+      } else if (/\(ft\)|\[ft\]|\bfeet\b/i.test(cols[altCol])) {
+        altToM = FT_TO_M;
+      }
+      if (velCol >= 0) {
+        const vHdr = cols[velCol];
+        if (/\(m\/s\)|\[m\/s\]|\bm\/s\b/i.test(vHdr)) {
+          velToMps = 1.0;
+        } else if (/\(ft\/s\)|\[ft\/s\]|\bft\/s\b|\bfps\b/i.test(vHdr)) {
+          velToMps = FT_TO_M;
+        } else if (/\bmph\b/i.test(vHdr)) {
+          velToMps = 0.44704;
+        } else if (/\bkm\/h\b|\bkph\b/i.test(vHdr)) {
+          velToMps = 1 / 3.6;
+        } else {
+          velToMps = altToM;
+        }
+      }
       break;
     }
   }
@@ -652,22 +808,25 @@ function parsePerfectFlitePf2(lines: string[]): ParsedFlightLog {
     const l = lines[i];
     if (dataHdrIdx < 0 && /[A-Za-z:=]/.test(l)) continue;
     const f = l.split(',');
-    if (timeCol >= 0 && altCol >= 0) {
+    if (dataHdrIdx >= 0) {
       const t = parseStrictNum(f[timeCol]);
       const a = parseStrictNum(f[altCol]);
       if (!Number.isFinite(t) || !Number.isFinite(a)) continue;
       const v = velCol >= 0 ? parseStrictNum(f[velCol]) : NaN;
       samples.push({
         timeS: t,
-        altitudeAglM: a * toM,
-        ...(Number.isFinite(v) ? { velocityMps: v * toM } : {}),
+        altitudeAglM: a * altToM,
+        ...(Number.isFinite(v) ? { velocityMps: v * velToMps } : {}),
       });
     } else {
       const nums = l.split(/[,\s]+/).map(parseStrictNum).filter(Number.isFinite);
       if (nums.length === 0) continue;
+      if (nums.length > 1) {
+        throw new Error('parsePerfectFlitePf2: multi-column numeric rows without a Data:(...) schema header');
+      }
       samples.push({
         timeS: sampleIdx / sampleRateHz,
-        altitudeAglM: nums[0] * toM,
+        altitudeAglM: nums[0] * altToM,
       });
       sampleIdx++;
     }
@@ -706,7 +865,11 @@ function parseCatsEuroc(lines: string[]): ParsedFlightLog {
   const hdr = lines[0].replace(/^#/, '').split(',').map((s) => s.trim());
   const lower = hdr.map((s) => s.toLowerCase());
   const ti = lower.findIndex((c) => c === 'ts' || c.startsWith('ts['));
-  const ai = lower.findIndex((c) => c === 'altitude[m]' || c === 'altitude[ft]' || c === 'height' || c === 'height[m]' || c === 'height[ft]' || c === 'altitude');
+  // Prefer explicit AGL/height columns over generic altitude columns.
+  const heightI = lower.findIndex((c) => c === 'height' || c === 'height[m]' || c === 'height[ft]' || c.startsWith('height['));
+  const ai = heightI >= 0
+    ? heightI
+    : lower.findIndex((c) => c === 'altitude[m]' || c === 'altitude[ft]' || c === 'altitude' || c.startsWith('altitude['));
   const vi = lower.findIndex((c) => c === 'velocity[m/s]' || c === 'velocity[ft/s]' || c === 'velocity');
   const accI = lower.findIndex((c) => c === 'acceleration' || c.startsWith('acceleration['));
   const latI = lower.findIndex((c) => c === 'latitude' || c === 'lat' || c.startsWith('lat['));
@@ -717,11 +880,37 @@ function parseCatsEuroc(lines: string[]): ParsedFlightLog {
   }
 
   const tHdr = lower[ti];
-  const tScale = tHdr.includes('deciseconds') ? 0.1 : tHdr.includes('[ms]') ? 0.001 : 1.0;
-  const aScale = lower[ai].includes('[ft]') ? FT_TO_M : 1.0;
+  let tScale: number;
+  if (tHdr === 'ts' || tHdr === 'ts[s]') {
+    tScale = 1.0;
+  } else if (tHdr === 'ts[deciseconds]') {
+    tScale = 0.1;
+  } else if (tHdr === 'ts[ms]') {
+    tScale = 0.001;
+  } else {
+    throw new Error(`parseCatsEuroc: unsupported timestamp unit header "${hdr[ti]}"`);
+  }
+
+  const aHdr = lower[ai];
+  let aScale: number;
+  if (aHdr === 'altitude' || aHdr === 'height' || aHdr.endsWith('[m]')) {
+    aScale = 1.0;
+  } else if (aHdr.endsWith('[ft]')) {
+    aScale = FT_TO_M;
+  } else {
+    throw new Error(`parseCatsEuroc: unsupported altitude unit header "${hdr[ai]}"`);
+  }
+
   const vScale = vi >= 0 && lower[vi].includes('[ft/s]') ? FT_TO_M : 1.0;
   const latScale = latI >= 0 && lower[latI].includes('/10000') ? 1e-4 : 1.0;
   const lonScale = lonI >= 0 && lower[lonI].includes('/10000') ? 1e-4 : 1.0;
+
+  const altDatum: AltitudeDatum =
+    aHdr.includes('asl') || aHdr.includes('msl')
+      ? 'msl'
+      : aHdr.startsWith('height') || aHdr.includes('agl')
+        ? 'agl'
+        : 'unknown';
 
   interface RawRow {
     t: number;
@@ -756,27 +945,34 @@ function parseCatsEuroc(lines: string[]): ParsedFlightLog {
   rows.sort((a, b) => a.t - b.t);
   const t0 = rows[0].t;
 
-  const samples: FlightLogSample[] = [];
   const validGps: Array<{ timeS: number; lat: number; lon: number; altM: number }> = [];
-  let hasAccel = false;
+  for (const r of rows) {
+    if (isValidLatLon(r.lat, r.lon)) {
+      validGps.push({ timeS: r.t - t0, lat: r.lat, lon: r.lon, altM: r.altM });
+    }
+  }
+  const gpsTrack = summarizeGpsPoints(validGps, true, altDatum);
+  // Resolve vertical pad reference consistently once across both samples and gpsTrack:
+  // - explicit 'agl' (height) uses 0 baseline directly;
+  // - 'msl' or ambiguous 'unknown' subtracts the initial pad reading so samples.altitudeAglM
+  //   and gpsTrack.apogeeAglM never disagree and MSL is never fabricated from baro/unknown data.
+  const padRefAltM = altDatum === 'agl' ? 0 : (gpsTrack ? validGps[0].altM - gpsTrack.enuPoints[0].altAglM : rows[0].altM);
 
+  const samples: FlightLogSample[] = [];
+  let hasAccel = false;
   for (const r of rows) {
     const timeS = r.t - t0;
     if (Number.isFinite(r.acc)) hasAccel = true;
     const goodGps = isValidLatLon(r.lat, r.lon);
-    if (goodGps) {
-      validGps.push({ timeS, lat: r.lat, lon: r.lon, altM: r.altM });
-    }
     samples.push({
       timeS,
-      altitudeAglM: r.altM,
+      altitudeAglM: r.altM - padRefAltM,
       ...(Number.isFinite(r.velMps) ? { velocityMps: r.velMps } : {}),
       ...(Number.isFinite(r.acc) ? { accelMps2: r.acc } : {}),
-      ...(goodGps ? { latDeg: r.lat, lonDeg: r.lon, gpsAltMslM: r.altM } : {}),
+      ...(goodGps ? { latDeg: r.lat, lonDeg: r.lon, ...(altDatum === 'msl' ? { gpsAltMslM: r.altM } : {}) } : {}),
     });
   }
 
-  const gpsTrack = summarizeGpsPoints(validGps, true);
   const apogeeAglM = samples.reduce((mx, s) => Math.max(mx, s.altitudeAglM), 0);
   const finalAltAglM = samples[samples.length - 1].altitudeAglM;
   const reachedGround = gpsTrack ? gpsTrack.reachedGround : finalAltAglM <= 25;
@@ -855,6 +1051,7 @@ function parseXmlSafely(xmlText: string, label: string): Record<string, unknown>
     attributeNamePrefix: '@_',
     textNodeName: '#text',
     parseTagValue: false,
+    removeNSPrefix: true,
     processEntities: { enabled: true, maxEntityCount: 64, maxTotalExpansions: 10_000 },
   });
   try {
@@ -886,9 +1083,12 @@ function parseKmlCoordinatesText(raw: string): Array<{ lat: number; lon: number;
   const out: Array<{ lat: number; lon: number; altM: number }> = [];
   for (const token of raw.trim().split(/\s+/)) {
     if (!token) continue;
-    // Strip optional trailing comma (some exporters write `lon,lat,alt,` per line)
-    // and support comma-chained triples (`lon,lat,alt,lon,lat,alt,...` from fw2kml).
-    const parts = token.replace(/,+$/, '').split(',');
+    // Strip optional trailing commas in linear time (no regex backtracking) and
+    // support comma-chained triples (`lon,lat,alt,lon,lat,alt,...` from fw2kml).
+    let end = token.length;
+    while (end > 0 && token.charCodeAt(end - 1) === 44) end--;
+    if (end === 0) continue;
+    const parts = (end === token.length ? token : token.slice(0, end)).split(',');
     if (parts.length < 3) continue;
     const step = parts.length >= 6 && parts.length % 3 === 0 ? 3 : parts.length;
     for (let k = 0; k + 2 < parts.length; k += step) {
@@ -897,9 +1097,52 @@ function parseKmlCoordinatesText(raw: string): Array<{ lat: number; lon: number;
       const altM = parseStrictNum(parts[k + 2]);
       if (!isValidLatLon(lat, lon) || !Number.isFinite(altM)) continue;
       out.push({ lat, lon, altM });
+      if (out.length > MAX_FLIGHT_LOG_ROWS) {
+        throw new Error(`parseKml: coordinate count exceeds ${MAX_FLIGHT_LOG_ROWS.toLocaleString('en-US')} point limit`);
+      }
     }
   }
   return out;
+}
+
+function classifyKmlAltitudeMode(rawMode: string): 'absolute' | 'relative' | 'clamped' | 'omitted' {
+  const m = rawMode.trim().toLowerCase();
+  if (!m) return 'omitted';
+  if (m === 'absolute') return 'absolute';
+  if (m === 'relativetoground' || m === 'relativetoseafloor') return 'relative';
+  if (m === 'clamptoground' || m === 'clamptoseafloor') return 'clamped';
+  return 'omitted';
+}
+
+function kmlModeToDatum(mode: 'absolute' | 'relative' | 'omitted'): AltitudeDatum {
+  if (mode === 'absolute') return 'msl';
+  if (mode === 'relative') return 'agl';
+  return 'unknown';
+}
+
+function isFlatZeroAlt(pts: ReadonlyArray<{ altM: number }>): boolean {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const p of pts) {
+    if (p.altM < lo) lo = p.altM;
+    if (p.altM > hi) hi = p.altM;
+  }
+  return hi - lo < 1e-3 && Math.abs(hi) < 1e-3;
+}
+
+function horizontalDistM(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const enu = latLonToLocalEnu(a.lat, a.lon, b.lat, b.lon);
+  return Math.hypot(enu.x, enu.y);
+}
+
+function altExcursionM(pts: ReadonlyArray<{ altM: number }>): number {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const p of pts) {
+    if (p.altM < lo) lo = p.altM;
+    if (p.altM > hi) hi = p.altM;
+  }
+  return Number.isFinite(hi - lo) ? hi - lo : 0;
 }
 
 function parseKml(cleanXml: string): ParsedFlightLog {
@@ -909,37 +1152,45 @@ function parseKml(cleanXml: string): ParsedFlightLog {
     throw new Error('parseKml: missing root <kml> element');
   }
 
-  const gxTracks: Array<Array<{ timeS: number; lat: number; lon: number; altM: number }>> = [];
-  const lineTracks: Array<Array<{ lat: number; lon: number; altM: number }>> = [];
+  interface KmlCandidate<P> {
+    pts: P[];
+    datum: AltitudeDatum;
+  }
+  const gxTracks: Array<KmlCandidate<{ timeS: number; lat: number; lon: number; altM: number }>> = [];
+  const lineTracks: Array<KmlCandidate<{ lat: number; lon: number; altM: number }>> = [];
+  let sawClampedOnly = false;
 
-  const collectLineStrings = (node: unknown, target: Array<{ lat: number; lon: number; altM: number }>): void => {
+  const collectLineSegments = (
+    node: unknown,
+    segments: Array<{ pts: Array<{ lat: number; lon: number; altM: number }>; mode: 'absolute' | 'relative' | 'omitted' }>,
+  ): void => {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) {
-      for (const item of node) collectLineStrings(item, target);
+      for (const item of node) collectLineSegments(item, segments);
       return;
     }
     const rec = node as Record<string, unknown>;
     if (rec.LineString !== undefined) {
       for (const ls of asArray(rec.LineString)) {
         if (!ls || typeof ls !== 'object') continue;
-        const coords = parseKmlCoordinatesText(xmlNodeText((ls as Record<string, unknown>).coordinates));
-        for (let ci = 0; ci < coords.length; ci++) {
-          const pt = coords[ci];
-          // Deduplicate only the shared join vertex between consecutive segments,
-          // preserving stationary ground-plateau vertices within a segment.
-          if (ci === 0 && target.length > 0) {
-            const prev = target[target.length - 1];
-            if (Math.abs(prev.lat - pt.lat) < 1e-9 && Math.abs(prev.lon - pt.lon) < 1e-9 && Math.abs(prev.altM - pt.altM) < 1e-6) {
-              continue;
-            }
-          }
-          target.push(pt);
+        const lsRec = ls as Record<string, unknown>;
+        const mode = classifyKmlAltitudeMode(xmlNodeText(lsRec.altitudeMode));
+        if (mode === 'clamped') {
+          sawClampedOnly = true;
+          continue;
         }
+        const coords = parseKmlCoordinatesText(xmlNodeText(lsRec.coordinates));
+        if (coords.length === 0) continue;
+        if (mode === 'omitted' && isFlatZeroAlt(coords)) {
+          sawClampedOnly = true;
+          continue;
+        }
+        segments.push({ pts: coords, mode });
       }
     }
     for (const [k, v] of Object.entries(rec)) {
       if (k === 'LineString' || k.startsWith('@_') || k === '#text') continue;
-      if (v && typeof v === 'object') collectLineStrings(v, target);
+      if (v && typeof v === 'object') collectLineSegments(v, segments);
     }
   };
 
@@ -950,78 +1201,140 @@ function parseKml(cleanXml: string): ParsedFlightLog {
       return;
     }
     const rec = node as Record<string, unknown>;
-    for (const trackKey of ['gx:Track', 'Track']) {
-      if (rec[trackKey] !== undefined) {
-        for (const tr of asArray(rec[trackKey])) {
-          if (!tr || typeof tr !== 'object') continue;
-          const trRec = tr as Record<string, unknown>;
-          const whens = asArray(trRec.when).map(xmlNodeText);
-          const coords = asArray(trRec['gx:coord'] ?? trRec.coord).map(xmlNodeText);
-          const n = Math.min(whens.length, coords.length);
-          const pts: Array<{ timeS: number; lat: number; lon: number; altM: number }> = [];
-          for (let i = 0; i < n; i++) {
-            const ms = Date.parse(whens[i].trim());
-            const cp = coords[i].trim().split(/\s+/);
-            if (!Number.isFinite(ms) || cp.length < 3) continue;
-            const lon = parseStrictNum(cp[0]);
-            const lat = parseStrictNum(cp[1]);
-            const altM = parseStrictNum(cp[2]);
-            if (!isValidLatLon(lat, lon) || !Number.isFinite(altM)) continue;
-            pts.push({ timeS: ms / 1000, lat, lon, altM });
+    if (rec.Track !== undefined) {
+      for (const tr of asArray(rec.Track)) {
+        if (!tr || typeof tr !== 'object') continue;
+        const trRec = tr as Record<string, unknown>;
+        const mode = classifyKmlAltitudeMode(xmlNodeText(trRec.altitudeMode));
+        if (mode === 'clamped') {
+          sawClampedOnly = true;
+          continue;
+        }
+        const whens = asArray(trRec.when).map(xmlNodeText);
+        const coords = asArray(trRec.coord).map(xmlNodeText);
+        const n = Math.min(whens.length, coords.length);
+        if (n > MAX_FLIGHT_LOG_ROWS) {
+          throw new Error(`parseKml: Track exceeds ${MAX_FLIGHT_LOG_ROWS.toLocaleString('en-US')} point limit`);
+        }
+        const pts: Array<{ timeS: number; lat: number; lon: number; altM: number }> = [];
+        for (let i = 0; i < n; i++) {
+          const ms = Date.parse(whens[i].trim());
+          const cp = coords[i].trim().split(/\s+/);
+          if (!Number.isFinite(ms) || cp.length < 3) continue;
+          const lon = parseStrictNum(cp[0]);
+          const lat = parseStrictNum(cp[1]);
+          const altM = parseStrictNum(cp[2]);
+          if (!isValidLatLon(lat, lon) || !Number.isFinite(altM)) continue;
+          pts.push({ timeS: ms / 1000, lat, lon, altM });
+        }
+        if (pts.length >= 3) {
+          if (mode === 'omitted' && isFlatZeroAlt(pts)) {
+            sawClampedOnly = true;
+            continue;
           }
-          if (pts.length >= 3) {
-            pts.sort((a, b) => a.timeS - b.timeS);
-            const t0 = pts[0].timeS;
-            gxTracks.push(pts.map((p) => ({ ...p, timeS: p.timeS - t0 })));
-          }
+          pts.sort((a, b) => a.timeS - b.timeS);
+          const t0 = pts[0].timeS;
+          gxTracks.push({
+            pts: pts.map((p) => ({ ...p, timeS: p.timeS - t0 })),
+            datum: kmlModeToDatum(mode),
+          });
         }
       }
     }
     if (rec.MultiGeometry !== undefined) {
       for (const mg of asArray(rec.MultiGeometry)) {
-        const merged: Array<{ lat: number; lon: number; altM: number }> = [];
-        collectLineStrings(mg, merged);
-        if (merged.length >= 3) lineTracks.push(merged);
+        const segs: Array<{ pts: Array<{ lat: number; lon: number; altM: number }>; mode: 'absolute' | 'relative' | 'omitted' }> = [];
+        collectLineSegments(mg, segs);
+        // Only merge consecutive LineStrings inside MultiGeometry when spatially continuous and sharing altitudeMode.
+        let curPts: Array<{ lat: number; lon: number; altM: number }> = [];
+        let curMode: 'absolute' | 'relative' | 'omitted' | null = null;
+        for (const seg of segs) {
+          const prev = curPts.length > 0 ? curPts[curPts.length - 1] : null;
+          const first = seg.pts[0];
+          const continuous =
+            prev !== null
+            && curMode === seg.mode
+            && horizontalDistM(prev, first) <= 50
+            && Math.abs(prev.altM - first.altM) <= 50;
+          if (!continuous) {
+            if (curPts.length >= 3 && curMode !== null) {
+              lineTracks.push({ pts: curPts, datum: kmlModeToDatum(curMode) });
+            }
+            curPts = [...seg.pts];
+            curMode = seg.mode;
+          } else {
+            for (let ci = 0; ci < seg.pts.length; ci++) {
+              const pt = seg.pts[ci];
+              if (ci === 0 && Math.abs(prev!.lat - pt.lat) < 1e-9 && Math.abs(prev!.lon - pt.lon) < 1e-9 && Math.abs(prev!.altM - pt.altM) < 1e-6) {
+                continue;
+              }
+              curPts.push(pt);
+              if (curPts.length > MAX_FLIGHT_LOG_ROWS) {
+                throw new Error(`parseKml: MultiGeometry exceeds ${MAX_FLIGHT_LOG_ROWS.toLocaleString('en-US')} point limit`);
+              }
+            }
+          }
+        }
+        if (curPts.length >= 3 && curMode !== null) {
+          lineTracks.push({ pts: curPts, datum: kmlModeToDatum(curMode) });
+        }
       }
     }
     if (rec.LineString !== undefined) {
       for (const ls of asArray(rec.LineString)) {
         if (!ls || typeof ls !== 'object') continue;
-        const pts = parseKmlCoordinatesText(xmlNodeText((ls as Record<string, unknown>).coordinates));
-        if (pts.length >= 3) lineTracks.push(pts);
+        const lsRec = ls as Record<string, unknown>;
+        const mode = classifyKmlAltitudeMode(xmlNodeText(lsRec.altitudeMode));
+        if (mode === 'clamped') {
+          sawClampedOnly = true;
+          continue;
+        }
+        const pts = parseKmlCoordinatesText(xmlNodeText(lsRec.coordinates));
+        if (pts.length >= 3) {
+          if (mode === 'omitted' && isFlatZeroAlt(pts)) {
+            sawClampedOnly = true;
+            continue;
+          }
+          lineTracks.push({ pts, datum: kmlModeToDatum(mode) });
+        }
       }
     }
     for (const [k, v] of Object.entries(rec)) {
-      if (k === 'gx:Track' || k === 'Track' || k === 'MultiGeometry' || k === 'LineString' || k.startsWith('@_') || k === '#text') continue;
+      if (k === 'Track' || k === 'MultiGeometry' || k === 'LineString' || k.startsWith('@_') || k === '#text') continue;
       if (v && typeof v === 'object') walk(v);
     }
   };
   walk(kmlRoot);
 
   let chosen: Array<{ timeS: number; lat: number; lon: number; altM: number }> | null = null;
+  let chosenDatum: AltitudeDatum = 'unknown';
   let hasRealTimestamps = false;
   if (gxTracks.length > 0) {
-    gxTracks.sort((a, b) => b.length - a.length);
-    chosen = gxTracks[0];
+    gxTracks.sort((a, b) => altExcursionM(b.pts) - altExcursionM(a.pts) || b.pts.length - a.pts.length);
+    chosen = gxTracks[0].pts;
+    chosenDatum = gxTracks[0].datum;
     hasRealTimestamps = true;
   } else if (lineTracks.length > 0) {
-    lineTracks.sort((a, b) => b.length - a.length);
-    chosen = lineTracks[0].map((p, idx) => ({ timeS: idx, lat: p.lat, lon: p.lon, altM: p.altM }));
+    lineTracks.sort((a, b) => altExcursionM(b.pts) - altExcursionM(a.pts) || b.pts.length - a.pts.length);
+    chosen = lineTracks[0].pts.map((p, idx) => ({ timeS: idx, lat: p.lat, lon: p.lon, altM: p.altM }));
+    chosenDatum = lineTracks[0].datum;
     hasRealTimestamps = false;
   }
 
   if (!chosen || chosen.length < 3) {
+    if (sawClampedOnly) {
+      throw new Error('parseKml: KML geometry is clamped to ground (no 3D flight altitude data)');
+    }
     throw new Error('parseKml: KML contains fewer than 3 valid 3D GPS fixes (lon,lat,alt)');
   }
 
-  const gpsTrack = summarizeGpsPoints(chosen, hasRealTimestamps);
-  const padAlt = gpsTrack ? gpsTrack.padAltMslM : chosen[0].altM;
-  const samples: FlightLogSample[] = chosen.map((p) => ({
+  const gpsTrack = summarizeGpsPoints(chosen, hasRealTimestamps, chosenDatum);
+  const samples: FlightLogSample[] = chosen.map((p, idx) => ({
     timeS: p.timeS,
-    altitudeAglM: p.altM - padAlt,
+    altitudeAglM: gpsTrack ? gpsTrack.enuPoints[idx].altAglM : (chosenDatum === 'agl' ? p.altM : p.altM - chosen![0].altM),
     latDeg: p.lat,
     lonDeg: p.lon,
-    gpsAltMslM: p.altM,
+    ...(chosenDatum === 'msl' ? { gpsAltMslM: p.altM } : {}),
   }));
 
   return {
@@ -1047,13 +1360,23 @@ function parseGpx(cleanXml: string): ParsedFlightLog {
   if (!gpx || typeof gpx !== 'object') {
     throw new Error('parseGpx: missing root <gpx> element');
   }
-  const rawPts: Array<{ epochS: number | null; lat: number; lon: number; altM: number }> = [];
+  type RawGpxPt = { epochS: number | null; lat: number; lon: number; altM: number };
+  const candidateTracks: RawGpxPt[][] = [];
+  let totalPoints = 0;
+
   for (const trk of asArray(gpx.trk)) {
     if (!trk || typeof trk !== 'object') continue;
+    // Keep <trk> boundaries strictly separate; only merge consecutive <trkseg> within the same <trk> when continuous.
+    let curSeg: RawGpxPt[] = [];
     for (const seg of asArray((trk as Record<string, unknown>).trkseg)) {
       if (!seg || typeof seg !== 'object') continue;
+      const segPts: RawGpxPt[] = [];
       for (const pt of asArray((seg as Record<string, unknown>).trkpt)) {
         if (!pt || typeof pt !== 'object') continue;
+        totalPoints++;
+        if (totalPoints > MAX_FLIGHT_LOG_ROWS) {
+          throw new Error(`parseGpx: GPX track exceeds ${MAX_FLIGHT_LOG_ROWS.toLocaleString('en-US')} point limit`);
+        }
         const rec = pt as Record<string, unknown>;
         const lat = parseStrictNum(String(rec['@_lat'] ?? ''));
         const lon = parseStrictNum(String(rec['@_lon'] ?? ''));
@@ -1061,13 +1384,37 @@ function parseGpx(cleanXml: string): ParsedFlightLog {
         if (!isValidLatLon(lat, lon) || !Number.isFinite(altM)) continue;
         const timeStr = xmlNodeText(rec.time).trim();
         const ms = timeStr ? Date.parse(timeStr) : NaN;
-        rawPts.push({ epochS: Number.isFinite(ms) ? ms / 1000 : null, lat, lon, altM });
+        segPts.push({ epochS: Number.isFinite(ms) ? ms / 1000 : null, lat, lon, altM });
+      }
+      if (segPts.length === 0) continue;
+      if (curSeg.length === 0) {
+        curSeg = segPts;
+      } else {
+        const prev = curSeg[curSeg.length - 1];
+        const first = segPts[0];
+        const timeOk =
+          prev.epochS === null || first.epochS === null
+            ? true
+            : first.epochS >= prev.epochS && first.epochS - prev.epochS <= 300;
+        const continuous =
+          timeOk && horizontalDistM(prev, first) <= 250 && Math.abs(prev.altM - first.altM) <= 100;
+        if (continuous) {
+          curSeg.push(...segPts);
+        } else {
+          if (curSeg.length >= 3) candidateTracks.push(curSeg);
+          curSeg = segPts;
+        }
       }
     }
+    if (curSeg.length >= 3) candidateTracks.push(curSeg);
   }
-  if (rawPts.length < 3) {
+
+  if (candidateTracks.length === 0) {
     throw new Error('parseGpx: GPX track contains fewer than 3 valid 3D GPS fixes');
   }
+  candidateTracks.sort((a, b) => altExcursionM(b) - altExcursionM(a) || b.length - a.length);
+  const rawPts = candidateTracks[0];
+
   const hasRealTimestamps = rawPts.every((p) => p.epochS !== null);
   let pts: Array<{ timeS: number; lat: number; lon: number; altM: number }>;
   if (hasRealTimestamps) {
@@ -1078,8 +1425,8 @@ function parseGpx(cleanXml: string): ParsedFlightLog {
     pts = rawPts.map((p, idx) => ({ timeS: idx, lat: p.lat, lon: p.lon, altM: p.altM }));
   }
 
-  const gpsTrack = summarizeGpsPoints(pts, hasRealTimestamps);
-  const padAlt = gpsTrack ? gpsTrack.padAltMslM : pts[0].altM;
+  const gpsTrack = summarizeGpsPoints(pts, hasRealTimestamps, 'msl');
+  const padAlt = gpsTrack?.padAltMslM ?? pts[0].altM;
   const samples: FlightLogSample[] = pts.map((p) => ({
     timeS: p.timeS,
     altitudeAglM: p.altM - padAlt,
@@ -1107,14 +1454,17 @@ function parseGpx(cleanXml: string): ParsedFlightLog {
 
 /** Auto-detect and parse any supported flight-computer log file. */
 export function parseFlightComputerLog(text: string): ParsedFlightLog {
-  if (text.length > MAX_FLIGHT_LOG_BYTES) {
+  if (utf8ByteLengthExceeds(text, MAX_FLIGHT_LOG_BYTES)) {
     throw new Error(`parseFlightComputerLog: log exceeds ${MAX_FLIGHT_LOG_BYTES / (1024 * 1024)} MB size limit`);
   }
-  const clean = text.replace(/^\uFEFF/, '');
+  const clean = text.startsWith('\uFEFF') ? text.slice(1) : text;
   const format = detectFlightComputerFormat(clean);
   if (format === 'kml-gps') return parseKml(clean);
   if (format === 'gpx-gps') return parseGpx(clean);
   const lines = clean.split(/\r\n|\n|\r/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length > MAX_FLIGHT_LOG_ROWS) {
+    throw new Error(`parseFlightComputerLog: log exceeds ${MAX_FLIGHT_LOG_ROWS.toLocaleString('en-US')} row limit`);
+  }
   switch (format) {
     case 'featherweight-blue-raven':
       return parseFeatherweight(lines);
