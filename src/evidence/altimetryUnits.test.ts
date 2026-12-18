@@ -85,10 +85,13 @@ describe('altimeter log units', () => {
     expect(midComment.samples).toHaveLength(3);
     expect(midComment.samples[2]).toEqual({ timeS: 2, altitudeM: 100 });
 
-    // Velocity selection prefers explicit vertical_velocity and ignores ambiguous `speed`
+    // Velocity selection prefers explicit vertical_velocity (both m/s and ft/s) and ignores ambiguous `speed`
     const velTraj = parseTrajectoryCsv('time,altitude,speed,vertical_velocity\n0,0,5,-3\n1,10,8,-2\n');
     expect(velTraj.hasVelocity).toBe(true);
     expect(velTraj.samples[0].velocityMs).toBe(-3);
+    const velFpsTraj = parseTrajectoryCsv('time,height,velocity,vertical_velocity[ft/s]\n0,0,50,10\n1,10,40,20\n');
+    expect(velFpsTraj.hasVelocity).toBe(true);
+    expect(velFpsTraj.samples[0].velocityMs).toBeCloseTo(3.048, 6);
     const speedOnly = parseTrajectoryCsv('time,altitude,speed\n0,0,5\n1,10,8\n');
     expect(speedOnly.hasVelocity).toBe(false);
 

@@ -207,6 +207,19 @@ describe('Wave 2 native flight-computer parsers & companion GPS pairing', () => 
     ].join('\n');
     expect(parseFlightComputerLog(bothBaro).apogeeAglM).toBeCloseTo(1000, 1);
 
+    // Timestamp-free Featherweight lat/lon/alt/fix stream must fail closed on touchdown
+    const fwNoTime = [
+      'lat,lon,alt (m),fix',
+      '35.0,-117.0,0,3',
+      '35.0,-117.0,100,3',
+      '35.0,-117.0,0,3',
+      '35.0,-117.0,0,3',
+    ].join('\n');
+    const pNoTime = parseFlightComputerLog(fwNoTime);
+    expect(pNoTime.capabilities.hasGps).toBe(true);
+    expect(pNoTime.capabilities.reachedGround).toBe(false);
+    expect(pNoTime.gpsTrack!.touchdownEnu).toBeNull();
+
     // Blue Raven High-Rate IMU-only log fails closed instead of fabricating altitude
     const hrImu = [
       'Year,Month,Day,Time,Flight_Time_(s),Sync,Gyro_X,Gyro_Y,Gyro_Z,Accel_X,Accel_Y,Accel_Z',
@@ -262,9 +275,13 @@ describe('Wave 2 native flight-computer parsers & companion GPS pairing', () => 
     expect(pMetB.samples[1].timeS).toBeCloseTo(10, 6);
     expect(pMetB.samples[1].velocityMps).toBeCloseTo(20, 6);
 
-    // Headerless multi-column .pf2 must refuse instead of reading timestamps as altitude
+    // Headerless multi-column .pf2 and malformed/unbalanced Data: declarations must fail closed
     const pf2Ambiguous = ['PerfectFlite SL100', 'Apogee 1000', '0.00,0', '0.05,3', '0.10,8'].join('\n');
     expect(() => parseFlightComputerLog(pf2Ambiguous)).toThrow(/multi-column/);
+    const pf2Unbalanced = ['PerfectFlite SLCF', 'Data: (Time, Altitude (m)', '0,0', '10,100'].join('\n');
+    expect(() => parseFlightComputerLog(pf2Unbalanced)).toThrow(/malformed|unbalanced/);
+    const pf2NoParens = ['PerfectFlite SLCF', 'Data: Time, Altitude', '0,0', '10,100'].join('\n');
+    expect(() => parseFlightComputerLog(pf2NoParens)).toThrow(/malformed/);
 
     // Units: m single-column stream parses in meters
     const pf2SingleMetric = ['PerfectFlite SL100', 'Units: m', 'Sample Rate: 10', '0', '150', '300'].join('\n');
@@ -308,6 +325,17 @@ describe('Wave 2 native flight-computer parsers & companion GPS pairing', () => 
     expect(pOffset.gpsTrack!.apogeeAglM).toBeCloseTo(1000, 3);
     expect(pOffset.gpsTrack!.padAltMslM).toBeNull();
     expect(pOffset.samples[0].gpsAltMslM).toBeUndefined();
+
+    // Large descent between last two samples (99 m in 100 s) must NOT falsely confirm touchdown
+    const catsLargeDrop = [
+      'ts,height[m],latitude,longitude',
+      '0,0,35.0,-117.0',
+      '1,100,35.0,-117.0',
+      '101,1,35.0,-117.0',
+    ].join('\n');
+    const pDrop = parseFlightComputerLog(catsLargeDrop);
+    expect(pDrop.capabilities.reachedGround).toBe(false);
+    expect(pDrop.gpsTrack!.touchdownEnu).toBeNull();
 
     // height[ft] detected & unsupported ts[us] refused fail-closed
     expect(detectFlightComputerFormat('ts,height[ft]\n0,0\n1,100\n')).toBe('cats-euroc-csv');
@@ -400,6 +428,25 @@ describe('Wave 2 native flight-computer parsers & companion GPS pairing', () => 
     expect(pDrift.capabilities.reachedGround).toBe(false);
     expect(pDrift.gpsTrack!.touchdownEnu).toBeNull();
 
+    // gx:Track nested inside MultiGeometry parses cleanly
+    const kmlMgGx = `<?xml version="1.0"?><kml xmlns:gx="http://www.google.com/kml/ext/2.2"><Document><Placemark><MultiGeometry><gx:Track>
+      <altitudeMode>absolute</altitudeMode>
+      <when>2026-06-01T12:00:00Z</when><gx:coord>-117.0000 35.0000 500</gx:coord>
+      <when>2026-06-01T12:00:10Z</when><gx:coord>-116.9990 35.0010 1300</gx:coord>
+      <when>2026-06-01T12:01:00Z</when><gx:coord>-116.9970 35.0030 501</gx:coord>
+      <when>2026-06-01T12:01:05Z</when><gx:coord>-116.9970 35.0030 501</gx:coord>
+    </gx:Track></MultiGeometry></Placemark></Document></kml>`;
+    const pMgGx = parseFlightComputerLog(kmlMgGx);
+    expect(pMgGx.capabilities.reachedGround).toBe(true);
+    expect(pMgGx.apogeeAglM).toBeCloseTo(800, 1);
+
+    // relativeToGround and relativeToSeaFloor segments inside MultiGeometry must NOT merge
+    const kmlMixedRel = `<?xml version="1.0"?><kml><Document><Placemark><MultiGeometry>
+      <LineString><altitudeMode>relativeToGround</altitudeMode><coordinates>-117.0,35.0,0 -117.0,35.0,100</coordinates></LineString>
+      <LineString><altitudeMode>relativeToSeaFloor</altitudeMode><coordinates>-117.0,35.0,100 -117.0,35.0,0</coordinates></LineString>
+    </MultiGeometry></Placemark></Document></kml>`;
+    expect(() => parseFlightComputerLog(kmlMixedRel)).toThrow(/fewer than 3/);
+
     // GPX track (single valid flight track)
     const gpx = `<?xml version="1.0"?><g:gpx xmlns:g="http://www.topografix.com/GPX/1/1" version="1.1"><g:trk><g:trkseg>
       <g:trkpt lat="40.0000" lon="-105.0000"><g:ele>1600</g:ele><g:time>2026-09-01T12:00:00Z</g:time></g:trkpt>
@@ -446,9 +493,9 @@ describe('Wave 2 native flight-computer parsers & companion GPS pairing', () => 
     expect(parsed.capabilities.hasGps).toBe(false);
     expect(parsed.apogeeAglM).toBeCloseTo(280.5, 3);
 
-    // Adding temperature column to FlightSketch must NOT trigger RRC3 feet conversion
+    // Adding temperature column or leading `#` to FlightSketch must parse cleanly in SI meters
     const fsWithTemp = [
-      'time,pressure,altitude,velocity,temperature,acc_x,acc_y,acc_z,acc_tot',
+      '#time,pressure,altitude,velocity,temperature,acc_x,acc_y,acc_z,acc_tot',
       '0.00,1013.2,0.0,0.0,20.0,0.0,0.0,9.8,9.8',
       '5.00,950.0,1000.0,0.0,15.0,0.0,0.0,9.8,9.8',
     ].join('\n');

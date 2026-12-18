@@ -172,6 +172,15 @@ export const VELOCITY_HEADERS_MS: Record<string, true> = {
   'vertical_velocity[m/s]': true,
 };
 
+/** Explicit vertical-velocity headers carrying feet per second, ranked above generic `velocity`/`vel`. */
+const VERTICAL_VELOCITY_HEADERS_FPS: Record<string, true> = {
+  'vertical velocity (ft/s)': true,
+  'vertical_velocity_(ft/s)': true,
+  'vertical_velocity[ft/s]': true,
+  vertical_velocity_ft_s: true,
+  vertical_velocity_fps: true,
+};
+
 /** Vertical-velocity column aliases carrying feet per second; scaled to m/s. */
 export const VELOCITY_HEADERS_FPS: Record<string, true> = {
   velocity_ft_s: true,
@@ -186,6 +195,8 @@ export const VELOCITY_HEADERS_FPS: Record<string, true> = {
   'vertical velocity (ft/s)': true,
   'vertical_velocity_(ft/s)': true,
   'vertical_velocity[ft/s]': true,
+  vertical_velocity_ft_s: true,
+  vertical_velocity_fps: true,
 };
 
 /** Headers that state seconds or meters explicitly (the unit came from the file). */
@@ -454,6 +465,8 @@ function parseLogCore(
 function findVelocityColumn(lowerCells: readonly string[]): { index: number; feet: boolean } {
   const vMs = lowerCells.findIndex((c) => VERTICAL_VELOCITY_HEADERS_MS[c] === true);
   if (vMs !== -1) return { index: vMs, feet: false };
+  const vFps = lowerCells.findIndex((c) => VERTICAL_VELOCITY_HEADERS_FPS[c] === true);
+  if (vFps !== -1) return { index: vFps, feet: true };
   const ms = lowerCells.findIndex((c) => VELOCITY_HEADERS_MS[c] === true);
   if (ms !== -1) return { index: ms, feet: false };
   const fps = lowerCells.findIndex((c) => VELOCITY_HEADERS_FPS[c] === true);

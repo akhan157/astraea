@@ -192,77 +192,99 @@ function summarizeGpsPoints(
   const apogeeAglM = aglOf(pts[maxI]);
   const finalAltAglM = aglOf(pts[pts.length - 1]);
 
-  // Fail-closed touchdown detection:
-  // - Timestamp-free tracks (e.g. KML LineString without <when>) NEVER assert
-  //   reachedGround/touchdownEnu because slow parachute descent or mid-air
-  //   truncation is indistinguishable from ground dwell without time.
-  // - Timestamped tracks require a genuine flight (apogeeAglM >= 5 m) and a
-  //   post-apogee window >= 1.5 s near ground (< 20 m AGL) that is stationary
-  //   both vertically (< 1.0 m/s, range <= 3.0 m) AND horizontally (< 1.0 m/s,
-  //   displacement <= 5.0 m), scanned monotonically in O(N).
+  // Precompute local ENU coordinates and AGL once in O(N).
+  const n = pts.length;
+  const enuX = new Float64Array(n);
+  const enuY = new Float64Array(n);
+  const agl = new Float64Array(n);
+  for (let k = 0; k < n; k++) {
+    const enu = latLonToLocalEnu(pad.lat, pad.lon, pts[k].lat, pts[k].lon);
+    enuX[k] = enu.x;
+    enuY[k] = enu.y;
+    agl[k] = aglOf(pts[k]);
+  }
+
+  // Fail-closed touchdown detection in strict O(N) time using monotonic sliding-window deques:
+  // - Timestamp-free tracks NEVER assert reachedGround/touchdownEnu.
+  // - Timestamped tracks require a genuine flight (apogeeAglM >= 5 m) and a post-apogee
+  //   window >= 1.5 s where EVERY sample is near ground (< 20 m AGL), vertical spread <= 3.0 m,
+  //   vertical rate < 1.0 m/s, horizontal bounding-box span <= 5.0 m, and horizontal speed < 1.0 m/s.
   let landI: number | null = null;
-  if (hasRealTimestamps && apogeeAglM >= 5) {
-    let j = maxI + 1;
-    for (let i = maxI + 1; i < pts.length - 1; i++) {
-      if (j < i + 1) j = i + 1;
-      while (j < pts.length - 1 && pts[j].timeS - pts[i].timeS < 1.5) j++;
+  if (hasRealTimestamps && apogeeAglM >= 5 && maxI < n - 1) {
+    const start = maxI + 1;
+    const altMin: number[] = [];
+    const altMax: number[] = [];
+    const xMin: number[] = [];
+    const xMax: number[] = [];
+    const yMin: number[] = [];
+    const yMax: number[] = [];
+    let altMinH = 0;
+    let altMaxH = 0;
+    let xMinH = 0;
+    let xMaxH = 0;
+    let yMinH = 0;
+    let yMaxH = 0;
+    let aboveGroundCount = 0;
+
+    const pushIdx = (k: number) => {
+      if (agl[k] >= 20) aboveGroundCount++;
+      const a = pts[k].altM;
+      const x = enuX[k];
+      const y = enuY[k];
+      while (altMin.length > altMinH && pts[altMin[altMin.length - 1]].altM >= a) altMin.pop();
+      altMin.push(k);
+      while (altMax.length > altMaxH && pts[altMax[altMax.length - 1]].altM <= a) altMax.pop();
+      altMax.push(k);
+      while (xMin.length > xMinH && enuX[xMin[xMin.length - 1]] >= x) xMin.pop();
+      xMin.push(k);
+      while (xMax.length > xMaxH && enuX[xMax[xMax.length - 1]] <= x) xMax.pop();
+      xMax.push(k);
+      while (yMin.length > yMinH && enuY[yMin[yMin.length - 1]] >= y) yMin.pop();
+      yMin.push(k);
+      while (yMax.length > yMaxH && enuY[yMax[yMax.length - 1]] <= y) yMax.pop();
+      yMax.push(k);
+    };
+
+    let j = start - 1;
+    for (let i = start; i < n - 1; i++) {
+      if (i > start) {
+        if (agl[i - 1] >= 20) aboveGroundCount--;
+        while (altMinH < altMin.length && altMin[altMinH] < i) altMinH++;
+        while (altMaxH < altMax.length && altMax[altMaxH] < i) altMaxH++;
+        while (xMinH < xMin.length && xMin[xMinH] < i) xMinH++;
+        while (xMaxH < xMax.length && xMax[xMaxH] < i) xMaxH++;
+        while (yMinH < yMin.length && yMin[yMinH] < i) yMinH++;
+        while (yMaxH < yMax.length && yMax[yMaxH] < i) yMaxH++;
+      }
+      while (j < i) {
+        j++;
+        pushIdx(j);
+      }
+      while (j < n - 1 && pts[j].timeS - pts[i].timeS < 1.5) {
+        j++;
+        pushIdx(j);
+      }
       const dt = pts[j].timeS - pts[i].timeS;
       if (dt < 1.5) break; // sorted timestamps: no later i can reach dt >= 1.5
-      if (aglOf(pts[i]) >= 20 || aglOf(pts[j]) >= 20) continue;
+      if (aboveGroundCount > 0) continue;
+      if (pts[altMax[altMaxH]].altM - pts[altMin[altMinH]].altM > 3.0) continue;
       if (Math.abs(pts[j].altM - pts[i].altM) / dt >= 1.0) continue;
-      const enuI = latLonToLocalEnu(pad.lat, pad.lon, pts[i].lat, pts[i].lon);
-      const enuJ = latLonToLocalEnu(pad.lat, pad.lon, pts[j].lat, pts[j].lon);
-      const horizDist = Math.hypot(enuJ.x - enuI.x, enuJ.y - enuI.y);
-      if (horizDist > 5.0 || horizDist / dt >= 1.0) continue;
-
-      let stable = true;
-      let minA = pts[i].altM;
-      let maxA = pts[i].altM;
-      for (let k = i + 1; k <= j; k++) {
-        if (aglOf(pts[k]) >= 20) {
-          stable = false;
-          i = k;
-          break;
-        }
-        if (pts[k].altM < minA) minA = pts[k].altM;
-        if (pts[k].altM > maxA) maxA = pts[k].altM;
-        if (maxA - minA > 3.0) {
-          stable = false;
-          break;
-        }
-        const enuK = latLonToLocalEnu(pad.lat, pad.lon, pts[k].lat, pts[k].lon);
-        if (Math.hypot(enuK.x - enuI.x, enuK.y - enuI.y) > 5.0) {
-          stable = false;
-          break;
-        }
-      }
-      if (stable) {
-        landI = i;
-        break;
-      }
-    }
-  }
-  if (hasRealTimestamps && landI === null && apogeeAglM >= 5 && pts.length >= 3 && finalAltAglM <= 5 && maxI < pts.length - 1) {
-    const prev = pts[pts.length - 2];
-    const last = pts[pts.length - 1];
-    const dt = last.timeS - prev.timeS;
-    if (dt >= 1.0 && Math.abs(last.altM - prev.altM) / dt < 1.0) {
-      const enuPrev = latLonToLocalEnu(pad.lat, pad.lon, prev.lat, prev.lon);
-      const enuLast = latLonToLocalEnu(pad.lat, pad.lon, last.lat, last.lon);
-      const hDist = Math.hypot(enuLast.x - enuPrev.x, enuLast.y - enuPrev.y);
-      if (hDist <= 5.0 && hDist / dt < 1.0) {
-        landI = pts.length - 1;
-      }
+      const dxSpan = enuX[xMax[xMaxH]] - enuX[xMin[xMinH]];
+      const dySpan = enuY[yMax[yMaxH]] - enuY[yMin[yMinH]];
+      if (Math.hypot(dxSpan, dySpan) > 5.0) continue;
+      if (Math.hypot(enuX[j] - enuX[i], enuY[j] - enuY[i]) / dt >= 1.0) continue;
+      landI = i;
+      break;
     }
   }
   const reachedGround = landI !== null;
   const touchdownEnu = reachedGround
     ? (() => {
-        const td = pts[landI!];
-        const enu = latLonToLocalEnu(pad.lat, pad.lon, td.lat, td.lon);
+        const idx = landI!;
+        const td = pts[idx];
         return {
-          x: enu.x,
-          y: enu.y,
+          x: enuX[idx],
+          y: enuY[idx],
           latDeg: td.lat,
           lonDeg: td.lon,
           altMslM: altitudeDatum === 'msl' ? td.altM : null,
@@ -270,17 +292,14 @@ function summarizeGpsPoints(
       })()
     : null;
 
-  const enuPoints = pts.map((p) => {
-    const enu = latLonToLocalEnu(pad.lat, pad.lon, p.lat, p.lon);
-    return {
-      timeS: p.timeS,
-      x: enu.x,
-      y: enu.y,
-      altAglM: aglOf(p),
-      latDeg: p.lat,
-      lonDeg: p.lon,
-    };
-  });
+  const enuPoints = pts.map((p, idx) => ({
+    timeS: p.timeS,
+    x: enuX[idx],
+    y: enuY[idx],
+    altAglM: agl[idx],
+    latDeg: p.lat,
+    lonDeg: p.lon,
+  }));
 
   return {
     padLatDeg: pad.lat,
@@ -540,7 +559,8 @@ function parseFeatherweight(lines: string[]): ParsedFlightLog {
       validGps.push({ timeS: r.sortKey - t0, lat: r.lat, lon: r.lon, altM: r.gpsAltM });
     }
   }
-  const gpsTrack = summarizeGpsPoints(validGps, true, 'msl');
+  const hasRealTimestamps = unixI >= 0 || flightTimeI >= 0 || clockTimeI >= 0;
+  const gpsTrack = summarizeGpsPoints(validGps, hasRealTimestamps, 'msl');
   const gpsPadAlt = gpsTrack?.padAltMslM ?? validGps[0]?.altM ?? 0;
 
   for (const r of rows) {
@@ -767,8 +787,27 @@ function parsePerfectFlitePf2(lines: string[]): ParsedFlightLog {
       altToM = FT_TO_M;
       velToMps = FT_TO_M;
     }
-    const dm = /^Data\s*:\s*\((.+)\)\s*$/i.exec(l);
-    if (dm) {
+    if (/^Data\s*:/i.test(l)) {
+      const dm = /^Data\s*:\s*\((.+)\)\s*$/i.exec(l);
+      if (!dm) {
+        throw new Error('parsePerfectFlitePf2: malformed Data:(...) header declaration');
+      }
+      // Verify parentheses inside the Data:(...) declaration are balanced so truncated
+      // headers like `Data: (Time, Altitude (m)` never silently fall through or corrupt units.
+      let depth = 0;
+      for (let ci = 0; ci < dm[1].length; ci++) {
+        const ch = dm[1][ci];
+        if (ch === '(') depth++;
+        else if (ch === ')') {
+          depth--;
+          if (depth < 0) {
+            throw new Error('parsePerfectFlitePf2: unbalanced parentheses in Data:(...) header');
+          }
+        }
+      }
+      if (depth !== 0) {
+        throw new Error('parsePerfectFlitePf2: unbalanced parentheses in Data:(...) header');
+      }
       dataHdrIdx = i;
       const cols = dm[1].split(',').map((c) => c.trim().toLowerCase());
       timeCol = cols.findIndex((c) => c === 'time' || /^time\b/.test(c));
@@ -995,7 +1034,7 @@ function parseCatsEuroc(lines: string[]): ParsedFlightLog {
 }
 
 function parseFlightSketch(lines: string[]): ParsedFlightLog {
-  const hdr = lines[0].split(',').map((s) => s.trim().toLowerCase());
+  const hdr = lines[0].replace(/^#/, '').split(',').map((s) => s.trim().toLowerCase());
   const ti = hdr.indexOf('time');
   const ai = hdr.indexOf('altitude');
   const vi = hdr.indexOf('velocity');
@@ -1079,7 +1118,10 @@ function xmlNodeText(v: unknown): string {
   return '';
 }
 
-function parseKmlCoordinatesText(raw: string): Array<{ lat: number; lon: number; altM: number }> {
+function parseKmlCoordinatesText(
+  raw: string,
+  budget: { totalPoints: number },
+): Array<{ lat: number; lon: number; altM: number }> {
   const out: Array<{ lat: number; lon: number; altM: number }> = [];
   for (const token of raw.trim().split(/\s+/)) {
     if (!token) continue;
@@ -1096,27 +1138,31 @@ function parseKmlCoordinatesText(raw: string): Array<{ lat: number; lon: number;
       const lat = parseStrictNum(parts[k + 1]);
       const altM = parseStrictNum(parts[k + 2]);
       if (!isValidLatLon(lat, lon) || !Number.isFinite(altM)) continue;
-      out.push({ lat, lon, altM });
-      if (out.length > MAX_FLIGHT_LOG_ROWS) {
+      budget.totalPoints++;
+      if (budget.totalPoints > MAX_FLIGHT_LOG_ROWS) {
         throw new Error(`parseKml: coordinate count exceeds ${MAX_FLIGHT_LOG_ROWS.toLocaleString('en-US')} point limit`);
       }
+      out.push({ lat, lon, altM });
     }
   }
   return out;
 }
 
-function classifyKmlAltitudeMode(rawMode: string): 'absolute' | 'relative' | 'clamped' | 'omitted' {
+type KmlUnclampedMode = 'absolute' | 'relative-ground' | 'relative-seafloor' | 'omitted';
+
+function classifyKmlAltitudeMode(rawMode: string): KmlUnclampedMode | 'clamped' {
   const m = rawMode.trim().toLowerCase();
   if (!m) return 'omitted';
   if (m === 'absolute') return 'absolute';
-  if (m === 'relativetoground' || m === 'relativetoseafloor') return 'relative';
+  if (m === 'relativetoground') return 'relative-ground';
+  if (m === 'relativetoseafloor') return 'relative-seafloor';
   if (m === 'clamptoground' || m === 'clamptoseafloor') return 'clamped';
   return 'omitted';
 }
 
-function kmlModeToDatum(mode: 'absolute' | 'relative' | 'omitted'): AltitudeDatum {
+function kmlModeToDatum(mode: KmlUnclampedMode): AltitudeDatum {
   if (mode === 'absolute') return 'msl';
-  if (mode === 'relative') return 'agl';
+  if (mode === 'relative-ground') return 'agl';
   return 'unknown';
 }
 
@@ -1158,18 +1204,65 @@ function parseKml(cleanXml: string): ParsedFlightLog {
   }
   const gxTracks: Array<KmlCandidate<{ timeS: number; lat: number; lon: number; altM: number }>> = [];
   const lineTracks: Array<KmlCandidate<{ lat: number; lon: number; altM: number }>> = [];
+  const budget = { totalPoints: 0 };
   let sawClampedOnly = false;
 
-  const collectLineSegments = (
+  const parseTrackNode = (tr: unknown): void => {
+    if (!tr || typeof tr !== 'object') return;
+    const trRec = tr as Record<string, unknown>;
+    const mode = classifyKmlAltitudeMode(xmlNodeText(trRec.altitudeMode));
+    if (mode === 'clamped') {
+      sawClampedOnly = true;
+      return;
+    }
+    const whens = asArray(trRec.when).map(xmlNodeText);
+    const coords = asArray(trRec.coord).map(xmlNodeText);
+    const n = Math.min(whens.length, coords.length);
+    if (budget.totalPoints + n > MAX_FLIGHT_LOG_ROWS) {
+      throw new Error(`parseKml: Track exceeds ${MAX_FLIGHT_LOG_ROWS.toLocaleString('en-US')} point limit`);
+    }
+    const pts: Array<{ timeS: number; lat: number; lon: number; altM: number }> = [];
+    for (let i = 0; i < n; i++) {
+      const ms = Date.parse(whens[i].trim());
+      const cp = coords[i].trim().split(/\s+/);
+      if (!Number.isFinite(ms) || cp.length < 3) continue;
+      const lon = parseStrictNum(cp[0]);
+      const lat = parseStrictNum(cp[1]);
+      const altM = parseStrictNum(cp[2]);
+      if (!isValidLatLon(lat, lon) || !Number.isFinite(altM)) continue;
+      budget.totalPoints++;
+      if (budget.totalPoints > MAX_FLIGHT_LOG_ROWS) {
+        throw new Error(`parseKml: Track exceeds ${MAX_FLIGHT_LOG_ROWS.toLocaleString('en-US')} point limit`);
+      }
+      pts.push({ timeS: ms / 1000, lat, lon, altM });
+    }
+    if (pts.length >= 3) {
+      if (mode === 'omitted' && isFlatZeroAlt(pts)) {
+        sawClampedOnly = true;
+        return;
+      }
+      pts.sort((a, b) => a.timeS - b.timeS);
+      const t0 = pts[0].timeS;
+      gxTracks.push({
+        pts: pts.map((p) => ({ ...p, timeS: p.timeS - t0 })),
+        datum: kmlModeToDatum(mode),
+      });
+    }
+  };
+
+  const collectLineSegmentsAndTracks = (
     node: unknown,
-    segments: Array<{ pts: Array<{ lat: number; lon: number; altM: number }>; mode: 'absolute' | 'relative' | 'omitted' }>,
+    segments: Array<{ pts: Array<{ lat: number; lon: number; altM: number }>; mode: KmlUnclampedMode }>,
   ): void => {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) {
-      for (const item of node) collectLineSegments(item, segments);
+      for (const item of node) collectLineSegmentsAndTracks(item, segments);
       return;
     }
     const rec = node as Record<string, unknown>;
+    if (rec.Track !== undefined) {
+      for (const tr of asArray(rec.Track)) parseTrackNode(tr);
+    }
     if (rec.LineString !== undefined) {
       for (const ls of asArray(rec.LineString)) {
         if (!ls || typeof ls !== 'object') continue;
@@ -1179,7 +1272,7 @@ function parseKml(cleanXml: string): ParsedFlightLog {
           sawClampedOnly = true;
           continue;
         }
-        const coords = parseKmlCoordinatesText(xmlNodeText(lsRec.coordinates));
+        const coords = parseKmlCoordinatesText(xmlNodeText(lsRec.coordinates), budget);
         if (coords.length === 0) continue;
         if (mode === 'omitted' && isFlatZeroAlt(coords)) {
           sawClampedOnly = true;
@@ -1189,8 +1282,8 @@ function parseKml(cleanXml: string): ParsedFlightLog {
       }
     }
     for (const [k, v] of Object.entries(rec)) {
-      if (k === 'LineString' || k.startsWith('@_') || k === '#text') continue;
-      if (v && typeof v === 'object') collectLineSegments(v, segments);
+      if (k === 'LineString' || k === 'Track' || k.startsWith('@_') || k === '#text') continue;
+      if (v && typeof v === 'object') collectLineSegmentsAndTracks(v, segments);
     }
   };
 
@@ -1202,52 +1295,15 @@ function parseKml(cleanXml: string): ParsedFlightLog {
     }
     const rec = node as Record<string, unknown>;
     if (rec.Track !== undefined) {
-      for (const tr of asArray(rec.Track)) {
-        if (!tr || typeof tr !== 'object') continue;
-        const trRec = tr as Record<string, unknown>;
-        const mode = classifyKmlAltitudeMode(xmlNodeText(trRec.altitudeMode));
-        if (mode === 'clamped') {
-          sawClampedOnly = true;
-          continue;
-        }
-        const whens = asArray(trRec.when).map(xmlNodeText);
-        const coords = asArray(trRec.coord).map(xmlNodeText);
-        const n = Math.min(whens.length, coords.length);
-        if (n > MAX_FLIGHT_LOG_ROWS) {
-          throw new Error(`parseKml: Track exceeds ${MAX_FLIGHT_LOG_ROWS.toLocaleString('en-US')} point limit`);
-        }
-        const pts: Array<{ timeS: number; lat: number; lon: number; altM: number }> = [];
-        for (let i = 0; i < n; i++) {
-          const ms = Date.parse(whens[i].trim());
-          const cp = coords[i].trim().split(/\s+/);
-          if (!Number.isFinite(ms) || cp.length < 3) continue;
-          const lon = parseStrictNum(cp[0]);
-          const lat = parseStrictNum(cp[1]);
-          const altM = parseStrictNum(cp[2]);
-          if (!isValidLatLon(lat, lon) || !Number.isFinite(altM)) continue;
-          pts.push({ timeS: ms / 1000, lat, lon, altM });
-        }
-        if (pts.length >= 3) {
-          if (mode === 'omitted' && isFlatZeroAlt(pts)) {
-            sawClampedOnly = true;
-            continue;
-          }
-          pts.sort((a, b) => a.timeS - b.timeS);
-          const t0 = pts[0].timeS;
-          gxTracks.push({
-            pts: pts.map((p) => ({ ...p, timeS: p.timeS - t0 })),
-            datum: kmlModeToDatum(mode),
-          });
-        }
-      }
+      for (const tr of asArray(rec.Track)) parseTrackNode(tr);
     }
     if (rec.MultiGeometry !== undefined) {
       for (const mg of asArray(rec.MultiGeometry)) {
-        const segs: Array<{ pts: Array<{ lat: number; lon: number; altM: number }>; mode: 'absolute' | 'relative' | 'omitted' }> = [];
-        collectLineSegments(mg, segs);
+        const segs: Array<{ pts: Array<{ lat: number; lon: number; altM: number }>; mode: KmlUnclampedMode }> = [];
+        collectLineSegmentsAndTracks(mg, segs);
         // Only merge consecutive LineStrings inside MultiGeometry when spatially continuous and sharing altitudeMode.
         let curPts: Array<{ lat: number; lon: number; altM: number }> = [];
-        let curMode: 'absolute' | 'relative' | 'omitted' | null = null;
+        let curMode: KmlUnclampedMode | null = null;
         for (const seg of segs) {
           const prev = curPts.length > 0 ? curPts[curPts.length - 1] : null;
           const first = seg.pts[0];
@@ -1269,9 +1325,6 @@ function parseKml(cleanXml: string): ParsedFlightLog {
                 continue;
               }
               curPts.push(pt);
-              if (curPts.length > MAX_FLIGHT_LOG_ROWS) {
-                throw new Error(`parseKml: MultiGeometry exceeds ${MAX_FLIGHT_LOG_ROWS.toLocaleString('en-US')} point limit`);
-              }
             }
           }
         }
@@ -1289,7 +1342,7 @@ function parseKml(cleanXml: string): ParsedFlightLog {
           sawClampedOnly = true;
           continue;
         }
-        const pts = parseKmlCoordinatesText(xmlNodeText(lsRec.coordinates));
+        const pts = parseKmlCoordinatesText(xmlNodeText(lsRec.coordinates), budget);
         if (pts.length >= 3) {
           if (mode === 'omitted' && isFlatZeroAlt(pts)) {
             sawClampedOnly = true;
@@ -1399,7 +1452,7 @@ function parseGpx(cleanXml: string): ParsedFlightLog {
         const continuous =
           timeOk && horizontalDistM(prev, first) <= 250 && Math.abs(prev.altM - first.altM) <= 100;
         if (continuous) {
-          curSeg.push(...segPts);
+          for (const p of segPts) curSeg.push(p);
         } else {
           if (curSeg.length >= 3) candidateTracks.push(curSeg);
           curSeg = segPts;
