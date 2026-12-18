@@ -55,8 +55,10 @@ interface JSZipStream {
  * Streaming bounded gzip decoder backed by the Web/Node standard
  * `DecompressionStream('gzip')`. Feeds compressed input in 16 KiB slices,
  * aborts immediately when decompressed output crosses `limit` bytes (preventing
- * single-member gzip-bomb allocations), supports multi-member streams, and
- * enforces strict gzip trailer (CRC32 + ISIZE) integrity.
+ * single-member gzip-bomb allocations), and enforces strict gzip trailer
+ * (CRC32 + ISIZE) integrity. Single-member gzip (as written by OpenRocket's
+ * GZIPOutputStream) is guaranteed across all WHATWG-compliant runtimes;
+ * multi-member streams follow host `DecompressionStream` behavior.
  */
 export async function readBoundedGzipText(bytes: Uint8Array, limit: number): Promise<string> {
   if (typeof DecompressionStream !== 'function') {
@@ -1013,8 +1015,10 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         if (!(length > 0) || !(radius > 0)) {
           const tubeLabel = name || 'Body Tube';
           const phantomFront = chainX;
-          if (length > 0) chainX += length;
           losses.skippedParts.push({ kind: 'phantom-bodytube', name: tubeLabel });
+          if (length > 0) {
+            losses.defaulted.push(`Phantom body tube “${tubeLabel}” (${(length * 1000).toFixed(1)} mm long, zero diameter) was dropped; downstream components shift forward by ${(length * 1000).toFixed(1)} mm.`);
+          }
           if (sub.motormount !== undefined) {
             losses.defaulted.push(`Phantom body tube “${tubeLabel}” carried a motor mount flag that was dropped because its length or diameter is zero.`);
           }
@@ -1096,8 +1100,10 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
         if (!(length > 0) || !(Math.max(foreRadius, aftRadius) > 0)) {
           const transLabel = name || 'Transition';
           const phantomFront = chainX;
-          if (length > 0) chainX += length;
           losses.skippedParts.push({ kind: 'phantom-transition', name: transLabel });
+          if (length > 0) {
+            losses.defaulted.push(`Phantom transition “${transLabel}” (${(length * 1000).toFixed(1)} mm long, zero diameter) was dropped; downstream components shift forward by ${(length * 1000).toFixed(1)} mm.`);
+          }
           if (ownMass !== undefined && ownMass > 0) {
             const massLen = 0.01;
             const cgShift = ownCg !== undefined && Number.isFinite(ownCg) ? ownCg - massLen / 2 : 0;
@@ -1796,7 +1802,35 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           components[groupStart].cgOverride = ownCg;
         }
         if (groupMass !== undefined || groupCg !== undefined) {
-          groupOverrides.push({ name, ids: components.slice(groupStart).map((c) => c.id), massKg: groupMass, cgM: groupCg });
+          const memberIds = components.slice(groupStart).map((c) => c.id);
+          if (memberIds.length > 0) {
+            groupOverrides.push({ name, ids: memberIds, massKg: groupMass, cgM: groupCg });
+          } else if (!pushedPrimary && !isAssembly) {
+            // Phantom part with an active group override and zero surviving children:
+            // preserve positive group mass as a point mass instead of silently dropping it.
+            if (groupMass !== undefined && groupMass > 0) {
+              const massLen = 0.01;
+              const cgShift = groupCg !== undefined && Number.isFinite(groupCg) ? groupCg - massLen / 2 : 0;
+              const phantomGroupMass: MassComponent = {
+                id: `${id}-groupmass`,
+                name: `${name} (group mass)`,
+                type: 'masscomponent',
+                mass: groupMass,
+                length: massLen,
+                axialOffset: Math.max(0, chainX - hostFront + cgShift),
+                materialId: 'cardboard',
+              };
+              components.push(phantomGroupMass);
+              stageOf[phantomGroupMass.id] = Math.max(0, currentStage);
+              losses.defaulted.push(
+                `Phantom component “${name}” group mass override (${(groupMass * 1000).toFixed(1)} g) preserved as a point mass at its axial station.`,
+              );
+            } else {
+              losses.defaulted.push(
+                `Phantom component “${name}” group mass/CG override had no surviving child components and was dropped.`,
+              );
+            }
+          }
         }
       }
     }

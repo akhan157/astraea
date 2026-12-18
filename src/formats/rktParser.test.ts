@@ -109,6 +109,8 @@ describe('RockSim (.rkt) KnownMass/KnownCG override handling & geometry hardenin
       '<UseKnownMass/><KnownMass>1234</KnownMass>',
       '<UseKnownMass>1</UseKnownMass><KnownMass>-5</KnownMass>',
       '<UseKnownMass>1</UseKnownMass><KnownMass>124kg</KnownMass>',
+      '<UseKnownMass>0x1</UseKnownMass><KnownMass>10</KnownMass>',
+      '<UseKnownMass>1</UseKnownMass><KnownMass>0x10</KnownMass>',
     ]) {
       it(`refuses ambiguous or malformed override metadata at ${scope}: ${fields}`, () => {
         expect(() => parseRktString(minimalRkt(scope, fields))).toThrow(InvalidRktFileError);
@@ -194,6 +196,30 @@ describe('RockSim (.rkt) KnownMass/KnownCG override handling & geometry hardenin
     // Malformed override inside a skipped Ring still fails closed
     const badRingXml = skippedRingXml.replace('<UseKnownCG>1</UseKnownCG>', '<UseKnownCG>invalid</UseKnownCG>');
     expect(() => parseRktStringWithReport(badRingXml)).toThrow(InvalidRktFileError);
+
+    // Nested overrides under recognized attachments (phantom FinSet or MassObject) are audited
+    const nestedUnderMassXml = `<?xml version="1.0" encoding="utf-8"?>
+<RockSimDocument><DesignInformation><RocketDesign><Name>NestedAttach</Name>
+<Stage3Parts><BodyTube><PartName>Main</PartName><Len>300</Len><OD>40</OD><ID>38</ID><AttachedParts>
+  <MassObject><PartName>Bay</PartName><Mass>10</Mass><AttachedParts>
+    <Ring><PartName>HiddenRing</PartName><KnownMass>42</KnownMass><UseKnownMass>1</UseKnownMass></Ring>
+  </AttachedParts></MassObject>
+</AttachedParts></BodyTube></Stage3Parts></RocketDesign></DesignInformation></RockSimDocument>`;
+    const nestedRes = parseRktStringWithReport(nestedUnderMassXml);
+    expect(nestedRes.losses.defaulted.some((d) => d.includes('HiddenRing') && d.includes('42.0 g') && d.includes('dropped'))).toBe(true);
+
+    const badNestedFinXml = `<?xml version="1.0" encoding="utf-8"?>
+<RockSimDocument><DesignInformation><RocketDesign><Name>BadNestedFin</Name>
+<Stage3Parts><BodyTube><PartName>Main</PartName><Len>300</Len><OD>40</OD><ID>38</ID><AttachedParts>
+  <FinSet><PartName>ZeroFin</PartName><RootChord>0</RootChord><SemiSpan>0</SemiSpan><AttachedParts>
+    <Ring><PartName>BadChild</PartName><UseKnownMass>bogus</UseKnownMass><KnownMass>10</KnownMass></Ring>
+  </AttachedParts></FinSet>
+</AttachedParts></BodyTube></Stage3Parts></RocketDesign></DesignInformation></RockSimDocument>`;
+    expect(() => parseRktStringWithReport(badNestedFinXml)).toThrow(InvalidRktFileError);
+
+    // Active UseKnownMass=1 with KnownMass=0 is disclosed rather than silently ignored
+    const zeroActiveRes = parseRktStringWithReport(minimalRkt('component', '<UseKnownMass>1</UseKnownMass><KnownMass>0</KnownMass>'));
+    expect(zeroActiveRes.losses.defaulted.some((d) => d.includes('KnownMass = 0 g'))).toBe(true);
   });
 
   it('discloses unapplied negative KnownCG on MassObject and converts forward-swept fins with material/seat disclosures', () => {

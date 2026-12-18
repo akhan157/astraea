@@ -811,12 +811,25 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
       const mmtMass = vehicle.components.find((c) => c.name === 'PhantomMMT (mass)');
       expect(mmtMass?.type === 'masscomponent' && mmtMass.mass).toBeCloseTo(0.04, 6);
       expect(losses.defaulted.some((d) => d.includes('PhantomMMT') && d.includes('motor mount'))).toBe(true);
+      // PhantomSpacer (0.15 m, zero radius) discloses axial shift and motor-mount loss
+      expect(losses.defaulted.some((d) => d.includes('PhantomSpacer') && d.includes('150.0 mm') && d.includes('shift forward'))).toBe(true);
       expect(losses.defaulted.some((d) => d.includes('PhantomSpacer') && d.includes('motor mount'))).toBe(true);
 
       // ZeroChute mass preserved and apogee deploy event drop disclosed
       const chuteMass = vehicle.components.find((c) => c.name === 'ZeroChute (mass)');
       expect(chuteMass?.type === 'masscomponent' && chuteMass.mass).toBeCloseTo(0.035, 6);
       expect(losses.defaulted.some((d) => d.includes('ZeroChute') && d.includes('apogee'))).toBe(true);
+
+      // Phantom tube with overridesubcomponentsmass=true and zero children preserves group mass
+      const groupPhantomXml = `<?xml version="1.0" encoding="utf-8"?>
+<openrocket version="1.9"><rocket><name>GroupPhantom</name><subcomponents><stage><name>Sustainer</name><subcomponents>
+  <bodytube><name>Main</name><length>0.40</length><radius>0.025</radius><thickness>0.002</thickness></bodytube>
+  <bodytube><name>EmptyGroupTube</name><length>0.0</length><radius>0.025</radius><overridemass>0.5</overridemass><overridesubcomponentsmass>true</overridesubcomponentsmass></bodytube>
+</subcomponents></stage></subcomponents></rocket></openrocket>`;
+      const groupRes = await parseOrkFileWithReport(new TextEncoder().encode(groupPhantomXml));
+      const groupMass = groupRes.vehicle.components.find((c) => c.name === 'EmptyGroupTube (group mass)');
+      expect(groupMass?.type === 'masscomponent' && groupMass.mass).toBeCloseTo(0.5, 6);
+      expect(groupRes.losses.defaulted.some((d) => d.includes('EmptyGroupTube') && d.includes('500.0 g'))).toBe(true);
     });
 
     it('normalizes solid-equivalent hollow nosecones, forward-swept fins, and boattail-overhanging freeform fins with exact geometry and disclosures', async () => {

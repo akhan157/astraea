@@ -111,6 +111,7 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
     attributeNamePrefix: '@_',
     textNodeName: '#text',
     preserveOrder: true,
+    parseTagValue: false,
     processEntities: { enabled: true, maxEntityCount: 64, maxTotalExpansions: 10_000 },
   });
   // Object-mode XML groups repeated tags (tube/transition/tube becomes
@@ -215,9 +216,21 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
     // On components, RockSim controls both KnownMass and KnownCG via UseKnownCG (or UseKnownMass if present).
     const massActive = useMass === true || (!isRoot && useMass === undefined && useCg === true);
     const cgActive = useCg === true;
+    if (useMass === true && knownMassG === 0) {
+      losses.defaulted.push(`Active RockSim KnownMass = 0 g on “${scope}” was not applied; estimated geometry mass retained.`);
+    }
     const massKg = massActive && knownMassG !== undefined && knownMassG > 0 ? knownMassG / 1000 : undefined;
     const cgM = cgActive && knownCgMm !== undefined ? knownCgMm / 1000 : undefined;
     return { massKg, cgM };
+  }
+
+  /** Audit any nested object children (e.g. AttachedParts) under a recognized attachment. */
+  function auditNestedChildren(rec: Record<string, unknown>): void {
+    for (const [k, v] of entries(rec)) {
+      if (v && typeof v === 'object') {
+        auditSkippedOverrides(v, k, k);
+      }
+    }
   }
 
   /**
@@ -528,6 +541,7 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
             if (ov.cgM !== undefined) {
               losses.defaulted.push(`Phantom fin set “${subName}” carried a measured CG (${(ov.cgM * 1000).toFixed(1)} mm) that was dropped because its chord or span is zero.`);
             }
+            auditNestedChildren(subPart);
             continue;
           }
           const tip = Math.max(0, tipChord);
@@ -598,6 +612,7 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
             };
             components.push(fins);
           }
+          auditNestedChildren(subPart);
         } else if (subKey.toLowerCase() === 'parachute') {
           const ov = readOverride(subPart, subName, false);
           const dia = parseMm(subPart.Dia, 300);
@@ -614,6 +629,7 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
             if (ov.cgM !== undefined) {
               losses.defaulted.push(`Phantom parachute “${subName}” measured CG (${(ov.cgM * 1000).toFixed(1)} mm) was dropped because its diameter is zero.`);
             }
+            auditNestedChildren(subPart);
             continue;
           }
           if (subPart.Cd !== undefined && subPart.Cd !== '' && !validCd) {
@@ -641,6 +657,7 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
             materialId: 'cardboard',
           };
           components.push(chute);
+          auditNestedChildren(subPart);
         } else if (subKey.toLowerCase() === 'massobject') {
           const ov = readOverride(subPart, subName, false);
           const rawMass = parseOptionalGrams(subPart.Mass);
@@ -666,6 +683,7 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
             materialId: 'cardboard',
           };
           components.push(massComp);
+          auditNestedChildren(subPart);
         } else {
           auditSkippedOverrides(subPart, subKey, subName);
           if (reportSkipped) {
