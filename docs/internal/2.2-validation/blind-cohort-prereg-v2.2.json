@@ -1,27 +1,27 @@
 {
-  "preregDigest": "9fefe5928c65d5d310501b965e8c4b563d2fb517226ce6aa19b40ea2aef133a4",
+  "preregDigest": "ae2f93d944d3fd23ab65bec59c6086633d4c60ecca49307cb279bfb446587934",
   "schema": "astraea-blind-prereg-v2.2.0",
-  "preregisteredAtUtc": "2026-12-18T18:48:18.257Z",
+  "preregisteredAtUtc": "2026-12-18T18:56:39.031Z",
   "custodyRule": "ZERO-PEEK: all inputs, motor curves, archived forecast winds, and SHA-256 hashes frozen prior to any unsealing or scoring of telemetry-sealed files.",
   "engineSha256": "a7f44c6e31204980c00f292afdf06e874cf5052cd7c9c62ae2b38753e3902390",
   "summary": {
-    "eligiblePrimaryFlights": 13,
-    "independentAirframes": 8,
+    "eligiblePrimaryFlights": 10,
+    "independentAirframes": 7,
     "byGate": {
-      "gate0GpsPilot": 6,
-      "gate1RecoveryDd": 9,
+      "gate0GpsPilot": 3,
+      "gate1RecoveryDd": 6,
       "gate1RecoverySingle": 1,
-      "gate2DragCalibFlights": 8,
-      "gate2DragCalibAirframes": 3,
-      "gate3BlindApogeeAll": 13
+      "gate2DragCalibFlights": 5,
+      "gate2DragCalibAirframes": 2,
+      "gate3BlindApogeeAll": 10
     },
-    "deferredOrExcludedGroups": 5
+    "deferredOrExcludedGroups": 6
   },
   "binaryExitGates": {
-    "gate0GpsPilot": "Pre-registered capture rule (2.2-frontier-plan.md): full pilot requires n=10 unseen GPS tracks (k >= 9/10, median 90% KDE area <= 0.50x 2.1 circular R90). Current primary manifest supplies n=6 dated forecast-wind tracks across 4 airframes/4 sites (report exact Clopper-Pearson 95% CI; do NOT promote Monte Carlo to Benchmarked until n >= 20 independent flights pass).",
+    "gate0GpsPilot": "Pre-registered capture rule (2.2-frontier-plan.md): full pilot requires n=10 unseen GPS tracks (k >= 9/10, median 90% KDE area <= 0.50x 2.1 circular R90). Current strictly-novel primary manifest supplies n=3 dated forecast-wind tracks across 3 independent airframes/3 sites (report exact Clopper-Pearson 95% CI; do NOT promote Monte Carlo to Benchmarked until n >= 20 independent flights pass).",
     "gate1Recovery": "All strata simultaneously: dual-deploy drogue bias within +-1.5 m/s (MAE <= 2.5 m/s), collegiate main bias within +-1.0 m/s (MAE <= 1.5 m/s), single-deploy MAE <= 0.80 m/s.",
     "gate2DragCalib": "Airframe-weighted out-of-sample MAE improves by >= 2.0 pp over uncalibrated built-up baseline across >= 6 eligible multi-flight airframes, abstention rate <= 25%, worst airframe regression <= 2.0 pp.",
-    "gate3BlindApogee": "Audited blind apogee median absolute % error, signed bias, and 90% prediction-interval coverage reported transparently across all 13 eligible flights; scope widening in validationScope.ts requires >= 3 qualifying unseen vehicles per out-of-scope class."
+    "gate3BlindApogee": "Audited blind apogee median absolute % error, signed bias, and 90% prediction-interval coverage reported transparently across all 10 strictly-novel eligible flights; scope widening in validationScope.ts requires >= 3 qualifying unseen vehicles per out-of-scope class."
   },
   "flights": [
     {
@@ -311,214 +311,6 @@
     },
     {
       "id": "B35a",
-      "airframe": "nasa-25-26-fullscale",
-      "vehicleClass": "single-stage-hpr-dd",
-      "eligible": true,
-      "packageSlug": "saividyud-nasa-25-26-simulations",
-      "packageCanonicalUrl": "https://github.com/saividyud/NASA_25-26_Rocket_Simulations",
-      "packageSealedAtUtc": "2026-12-18T03:41:08.702Z",
-      "packageBlindSafe": false,
-      "gates": [
-        "gate0-gps-pilot",
-        "gate1-recovery-dd",
-        "gate2-drag-calib",
-        "gate3-blind-apogee"
-      ],
-      "inputs": {
-        "designFile": "/home/ak/rocketry-data/flight-library/packages/saividyud-nasa-25-26-simulations/inputs/117_Monte_Carlo_Sims_FRR__Full_Scale_Test_Flight.ork",
-        "designSha256": "731f8f0c4865a6d1801a62fe92e6074120b239abe13ca7b99bcf16464dc6671b",
-        "designName": "Updated FRR",
-        "stages": 1,
-        "chutes": [
-          {
-            "name": "Main Parachute",
-            "diameterM": 2.54,
-            "deployEvent": "apogee"
-          },
-          {
-            "name": "Pilot Parachute",
-            "diameterM": 0.6096,
-            "deployEvent": "apogee"
-          },
-          {
-            "name": "Drogue Parachute",
-            "diameterM": 0.6096,
-            "deployEvent": "apogee"
-          }
-        ],
-        "motorDesignation": "AeroTech L1940X",
-        "motorParsedDesignation": "L1940X",
-        "motorTotalImpulseNs": 4317.02,
-        "motorFile": "/home/ak/rocketry-data/flight-library/packages/saividyud-nasa-25-26-simulations/inputs/135_Rocket_EOM_Solver__AeroTech_L1940X.eng",
-        "motorSha256": "e55d0be026c30aafa82203ea76625a781653ee7dcffd9f5f9c0f821de02b0298",
-        "motorProvenance": "ork-default-and-bundled-eng",
-        "site": {
-          "name": "Tripoli Mid-Ohio, South Charleston OH",
-          "elevationM": 344,
-          "lat": 39.853,
-          "lon": -83.6554,
-          "dateUtc": "2026-02-28",
-          "hourUtc": 20
-        },
-        "weather": {
-          "file": "/home/ak/rocketry-data/flight-library/weather-prereg/B35a_2026-02-28_20Z.json",
-          "sha256": "0c92da3775609f37ac248bcfe345cebb7ffae23034cec78b1d0e430345a9a79a",
-          "elevationM": 329,
-          "surfaceTempC": 14.5,
-          "surfaceWindMps": 1.12,
-          "wind850hPaMps": 3.87
-        }
-      },
-      "sealedCustody": {
-        "sealedLog": "/home/ak/rocketry-data/flight-library/packages/saividyud-nasa-25-26-simulations/telemetry-sealed/177_Full_Scale_Flight_Analysis__Full_Scale_Flight_1.csv",
-        "sealedLogSha256": "091416562386c8ca387838fa8c087638e30273fa3ee0a2cfe38b52be2f33bbc1",
-        "sealedLogBytes": 1238437,
-        "sealedLogModeOctal": "0400",
-        "outcomesInspected": false
-      }
-    },
-    {
-      "id": "B35b",
-      "airframe": "nasa-25-26-fullscale",
-      "vehicleClass": "single-stage-hpr-dd",
-      "eligible": true,
-      "packageSlug": "saividyud-nasa-25-26-simulations",
-      "packageCanonicalUrl": "https://github.com/saividyud/NASA_25-26_Rocket_Simulations",
-      "packageSealedAtUtc": "2026-12-18T03:41:08.702Z",
-      "packageBlindSafe": false,
-      "gates": [
-        "gate0-gps-pilot",
-        "gate1-recovery-dd",
-        "gate2-drag-calib",
-        "gate3-blind-apogee"
-      ],
-      "inputs": {
-        "designFile": "/home/ak/rocketry-data/flight-library/packages/saividyud-nasa-25-26-simulations/inputs/126_Monte_Carlo_Sims_FRR__NASA_25-26_March_29th_FINALIZED_0.584lbs_Ballast_.ork",
-        "designSha256": "e847b79abcb976cabe4ea01f8b85586ac10c386114a85949fd8fbd7d45f85fcc",
-        "designName": "Rocket",
-        "stages": 1,
-        "chutes": [
-          {
-            "name": "Main Parachute",
-            "diameterM": 2.54,
-            "deployEvent": "apogee"
-          },
-          {
-            "name": "Pilot Parachute",
-            "diameterM": 0.9144,
-            "deployEvent": "apogee"
-          },
-          {
-            "name": "Drogue Parachute",
-            "diameterM": 0.6096,
-            "deployEvent": "apogee"
-          }
-        ],
-        "motorDesignation": "AeroTech L1940X",
-        "motorParsedDesignation": "L1940X",
-        "motorTotalImpulseNs": 4317.02,
-        "motorFile": "/home/ak/rocketry-data/flight-library/packages/saividyud-nasa-25-26-simulations/inputs/135_Rocket_EOM_Solver__AeroTech_L1940X.eng",
-        "motorSha256": "e55d0be026c30aafa82203ea76625a781653ee7dcffd9f5f9c0f821de02b0298",
-        "motorProvenance": "ork-default-and-bundled-eng",
-        "site": {
-          "name": "Wright Stuff Rocketeers, Dayton OH",
-          "elevationM": 324,
-          "lat": 39.7282,
-          "lon": -83.7085,
-          "dateUtc": "2026-03-28",
-          "hourUtc": 20
-        },
-        "weather": {
-          "file": "/home/ak/rocketry-data/flight-library/weather-prereg/B35b_2026-03-28_20Z.json",
-          "sha256": "bc7dc42b6d05deeea66ac84b0daf8fbc974ae5725c59a6d71c9e4264c7382687",
-          "elevationM": 324,
-          "surfaceTempC": 7.7,
-          "surfaceWindMps": 1.25,
-          "wind850hPaMps": 1.29
-        }
-      },
-      "sealedCustody": {
-        "sealedLog": "/home/ak/rocketry-data/flight-library/packages/saividyud-nasa-25-26-simulations/telemetry-sealed/159_Full_Scale_Flight_Analysis_2__Primary_Flight_Data_3.csv",
-        "sealedLogSha256": "f931f58145df29ef743a4127e26905cbf6aa9952055481d7aec5ff02dbb65bf0",
-        "sealedLogBytes": 857672,
-        "sealedLogModeOctal": "0400",
-        "companionLog": "/home/ak/rocketry-data/flight-library/packages/saividyud-nasa-25-26-simulations/telemetry-sealed/164_Full_Scale_Flight_Analysis_2__Secondary_Flight_Data_3.csv",
-        "companionLogSha256": "fbf4235ccdda04c5532cba4978e2c799f8ce1f7d09e6cb28dc7210fa1009c1da",
-        "outcomesInspected": false
-      }
-    },
-    {
-      "id": "B35c",
-      "airframe": "nasa-25-26-fullscale",
-      "vehicleClass": "single-stage-hpr-dd",
-      "eligible": true,
-      "packageSlug": "saividyud-nasa-25-26-simulations",
-      "packageCanonicalUrl": "https://github.com/saividyud/NASA_25-26_Rocket_Simulations",
-      "packageSealedAtUtc": "2026-12-18T03:41:08.702Z",
-      "packageBlindSafe": false,
-      "gates": [
-        "gate0-gps-pilot",
-        "gate1-recovery-dd",
-        "gate2-drag-calib",
-        "gate3-blind-apogee"
-      ],
-      "inputs": {
-        "designFile": "/home/ak/rocketry-data/flight-library/packages/saividyud-nasa-25-26-simulations/inputs/126_Monte_Carlo_Sims_FRR__NASA_25-26_THE_FINAL_OPENROCKET_1.34bs_Ballast_.ork",
-        "designSha256": "3391259a2901906c28936cd96f687c76f05eecde70349e773e569acffd12adb6",
-        "designName": "Rocket",
-        "stages": 1,
-        "chutes": [
-          {
-            "name": "Main Parachute",
-            "diameterM": 2.54,
-            "deployEvent": "apogee"
-          },
-          {
-            "name": "Pilot Parachute",
-            "diameterM": 0.9144,
-            "deployEvent": "apogee"
-          },
-          {
-            "name": "Drogue Parachute",
-            "diameterM": 0.6096,
-            "deployEvent": "apogee"
-          }
-        ],
-        "motorDesignation": "AeroTech L1940X",
-        "motorParsedDesignation": "L1940X",
-        "motorTotalImpulseNs": 4317.02,
-        "motorFile": "/home/ak/rocketry-data/flight-library/packages/saividyud-nasa-25-26-simulations/inputs/135_Rocket_EOM_Solver__AeroTech_L1940X.eng",
-        "motorSha256": "e55d0be026c30aafa82203ea76625a781653ee7dcffd9f5f9c0f821de02b0298",
-        "motorProvenance": "ork-default-and-bundled-eng",
-        "site": {
-          "name": "Monterey, VA",
-          "elevationM": 818,
-          "lat": 38.3757,
-          "lon": -79.6075,
-          "dateUtc": "2026-04-04",
-          "hourUtc": 19
-        },
-        "weather": {
-          "file": "/home/ak/rocketry-data/flight-library/weather-prereg/B35c_2026-04-04_19Z.json",
-          "sha256": "544dea8932f795d45b1784843e154a68f8be13d83d32af743cb58f53f8b5d67d",
-          "elevationM": 818,
-          "surfaceTempC": 25,
-          "surfaceWindMps": 4.71,
-          "wind850hPaMps": 8.62
-        }
-      },
-      "sealedCustody": {
-        "sealedLog": "/home/ak/rocketry-data/flight-library/packages/saividyud-nasa-25-26-simulations/telemetry-sealed/170_Full_Scale_Flight_Analysis_3__Primary_Flight_Data_3.csv",
-        "sealedLogSha256": "bcd94259e1ee3013413782f57a9aca3ae2cba000a06c3e87029efe58befc477a",
-        "sealedLogBytes": 1441354,
-        "sealedLogModeOctal": "0400",
-        "companionLog": "/home/ak/rocketry-data/flight-library/packages/saividyud-nasa-25-26-simulations/telemetry-sealed/172_Full_Scale_Flight_Analysis_3__Secondary_Flight_Data_3.csv",
-        "companionLogSha256": "fbc9951b98ece4e173ed9ad28ca8ba824025dbd9b6a05fb3c7af32e0306dadaa",
-        "outcomesInspected": false
-      }
-    },
-    {
-      "id": "B36a",
       "airframe": "notre-dame-subscale-acs",
       "vehicleClass": "single-stage-hpr-airbrakes-candidate",
       "eligible": true,
@@ -567,7 +359,7 @@
       }
     },
     {
-      "id": "B36b",
+      "id": "B35b",
       "airframe": "notre-dame-subscale-acs",
       "vehicleClass": "single-stage-hpr-airbrakes-candidate",
       "eligible": true,
@@ -616,7 +408,7 @@
       }
     },
     {
-      "id": "B37",
+      "id": "B36",
       "airframe": "masa-arc-26-27-v1",
       "vehicleClass": "lpr-mpr-f-class",
       "eligible": true,
@@ -665,7 +457,7 @@
       }
     },
     {
-      "id": "B38",
+      "id": "B37",
       "airframe": "osu-bsli-irec-2026",
       "vehicleClass": "single-stage-hpr-dd-high-mach",
       "eligible": true,
@@ -710,8 +502,8 @@
           "hourUtc": 18
         },
         "weather": {
-          "file": "/home/ak/rocketry-data/flight-library/weather-prereg/B38_2026-04-11_18Z.json",
-          "sha256": "38b913d9fc927f55222768e7d7a0374b23c04235237146ba1c4811f679553a36",
+          "file": "/home/ak/rocketry-data/flight-library/weather-prereg/B37_2026-04-11_18Z.json",
+          "sha256": "b06525172ddda9bb7e8bc93a35b275c31da703d6227b82c7c38666cafe5b8171",
           "elevationM": 329,
           "surfaceTempC": 13.6,
           "surfaceWindMps": 2.78,
@@ -727,9 +519,9 @@
       }
     },
     {
-      "id": "B39",
-      "airframe": "lem-iv-two-stage",
-      "vehicleClass": "two-stage-hpr-dd",
+      "id": "B38",
+      "airframe": "lem-iv",
+      "vehicleClass": "single-stage-hpr-dd",
       "eligible": true,
       "packageSlug": "ds-forum-thread-learning-the-blue-raven-imu-please-visit-and-share-your-knowledge",
       "packageCanonicalUrl": "https://www.rocketryforum.com/threads/learning-the-blue-raven-imu.192838/#1",
@@ -737,7 +529,7 @@
       "packageBlindSafe": false,
       "gates": [
         "gate1-recovery-dd",
-        "gate3-blind-apogee-two-stage"
+        "gate3-blind-apogee"
       ],
       "inputs": {
         "designFile": "/home/ak/rocketry-data/flight-library/packages/ds-forum-thread-learning-the-blue-raven-imu-please-visit-and-share-your-knowledge/inputs/01_LEM-IV.ork",
@@ -782,6 +574,13 @@
     }
   ],
   "excludedOrDeferred": [
+    {
+      "id": "EX-B9-Reserve-FullScale",
+      "packageSlug": "saividyud-nasa-25-26-simulations",
+      "flightCount": 3,
+      "hasGpsLanded": true,
+      "reason": "NASA 25-26 Full-Scale (FS1/FS2/FS3 on L1940X) was already audited as B9-Reserve in B1–B30 (and FS3 in Wave 2 dev GPS). Excluded from fresh blind B32–B38; only the previously unaudited Subscale (B34, HP-I500T) is retained as fresh blind."
+    },
     {
       "id": "EX-Valetudo-Keron",
       "packageSlug": "gh-rocketpy-team-rocketpaper",
