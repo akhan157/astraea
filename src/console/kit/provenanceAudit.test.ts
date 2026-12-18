@@ -2,7 +2,7 @@
  * Wave 5 — Final UI Provenance Tier & Mandatory Hardware-Test Warning Audit.
  *
  * Scans every non-test `.tsx` file under `src/console/` (with comments stripped)
- * and asserts the EXACT count (10) and exact file-by-file inventory of every
+ * and asserts the EXACT count (12) and exact file-by-file inventory of every
  * `<ProvenancePill ... />` call site, preventing any unreviewed `tier="benchmarked"`
  * addition or silent removal/commenting-out of mandatory hardware-test disclosures.
  */

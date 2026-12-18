@@ -19,6 +19,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Compass, Download, Layers, MapPin, Play, ShieldAlert, Upload, WifiOff } from 'lucide-react';
 import { C } from '../kit/theme';
 import { Button } from '../kit/Fields';
+import { Checkbox, Select } from '../kit/Controls';
 import { ProvenancePill } from '../kit/ProvenancePill';
 import { PanelHeader, Stat } from '../kit/Table';
 import { ValueUnit } from '../kit/Value';
@@ -768,19 +769,18 @@ export function RecoveryMapPanel() {
             <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: C.fg }}>
               <Layers size={13} /> Map, Airspace & Site Metadata
             </span>
-            <select
-              aria-label="Recovery map basemap source"
+            <Select
+              ariaLabel="Recovery map basemap source"
               value={imagerySource}
-              onChange={(e) => setImagerySource(e.target.value as ImagerySourceId)}
-              className="rounded px-2 py-1 text-[11px]"
-              style={{ background: C.panel, border: `1px solid ${C.line}`, color: C.fg }}
+              onChange={(value) => setImagerySource(value as ImagerySourceId)}
+              style={{ background: C.panel, fontSize: 11 }}
             >
               {Object.values(IMAGERY_SOURCES).map((src) => (
                 <option key={src.id} value={src.id}>
                   {src.label} ({src.region})
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
           {imagerySource === 'offline-pmtiles' && (
             <input
@@ -794,26 +794,15 @@ export function RecoveryMapPanel() {
             />
           )}
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
-            <label className="inline-flex items-center gap-1">
-              <input
-                type="checkbox"
-                checked={enableTerrain3d}
-                onChange={(e) => setEnableTerrain3d(e.target.checked)}
-              />
+            <Checkbox checked={enableTerrain3d} onChange={setEnableTerrain3d} style={{ gap: 4, fontSize: 11 }}>
               3D DEM Terrain
-            </label>
-            <label className="inline-flex items-center gap-1">
-              <input type="checkbox" checked={showKde} onChange={(e) => setShowKde(e.target.checked)} />
+            </Checkbox>
+            <Checkbox checked={showKde} onChange={setShowKde} style={{ gap: 4, fontSize: 11 }}>
               KDE 50/85/90/99%
-            </label>
-            <label className="inline-flex items-center gap-1">
-              <input
-                type="checkbox"
-                checked={showBooster}
-                onChange={(e) => setShowBooster(e.target.checked)}
-              />
+            </Checkbox>
+            <Checkbox checked={showBooster} onChange={setShowBooster} style={{ gap: 4, fontSize: 11 }}>
               Booster Track
-            </label>
+            </Checkbox>
             <Button
               small
               onClick={() => {
@@ -883,15 +872,14 @@ export function RecoveryMapPanel() {
             <ProvenancePill tier="engineering-model" />
           </div>
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
-            <select
-              aria-label="Hazard envelope branch"
+            <Select
+              ariaLabel="Hazard envelope branch"
               value={hazardBranch}
-              onChange={(e) => {
+              onChange={(value) => {
                 setBranchError(null);
-                setHazardBranch(e.target.value as HazardBranchKind);
+                setHazardBranch(value as HazardBranchKind);
               }}
-              className="rounded px-2 py-1 text-[11px]"
-              style={{ background: C.panel, border: `1px solid ${C.line}`, color: C.fg }}
+              style={{ background: C.panel, fontSize: 11 }}
             >
               <option value="nominal">Nominal recovery</option>
               <option value="drogue-only" disabled={!hasDistinctDrogue}>
@@ -901,7 +889,7 @@ export function RecoveryMapPanel() {
               <option value="stage2-no-light" disabled={!isStaged}>
                 Conditional off-nominal: Stage-2 No-Light{!isStaged ? ' (2-stage only)' : ''}
               </option>
-            </select>
+            </Select>
             {hazardBranch !== 'nominal' && (
               <Button small disabled={branchBusy || !s.native} onClick={() => void handleRunHazardBranch()}>
                 <Play size={11} className="mr-1 inline" />

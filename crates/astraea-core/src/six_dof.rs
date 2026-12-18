@@ -3144,7 +3144,8 @@ fn compute_flight_loads_full(
         None
     };
     // Atmosphere domain: 7-layer US Standard Atmosphere 1976 covers 0–86 km geometric
-    // (84.852 km geopotential); isothermal continuation above 86 km is extrapolated.
+    // (84.852 km geopotential); hydrostatic upper-atmosphere extension covers 86–1000 km
+    // (extrapolated continuum 86–100 km; rarefied Knudsen regime >100 km is Unsupported).
     let altitude_class: Option<StageValidity> = if alt_asl > 100000.0 {
         Some(StageValidity::Unsupported)
     } else if alt_asl > 86000.0 {
@@ -5403,7 +5404,10 @@ fn simulate_driver(
     let landing_ke = 0.5 * landing_mass * landing_speed * landing_speed;
     let drift = (pos.x * pos.x + pos.y * pos.y).sqrt();
     let terminated = event_state.touched_down;
-    let enveloped = max_mach <= DRAG_TABLE_MAX_MACH && max_alpha_deg <= 30.0;
+    let max_altitude_asl = options.launch_altitude_asl.unwrap_or(0.0) + max_altitude;
+    let enveloped = max_mach <= DRAG_TABLE_MAX_MACH
+        && max_alpha_deg <= 30.0
+        && !crate::calibrated::atmosphere::is_rarefied_knudsen_regime(max_altitude_asl);
     let finite_landing = landing_ke.is_finite() && landing_speed.is_finite();
     let off_nominal = saw_unsupported || saw_extrapolated;
     let validity = if saw_unsupported {
