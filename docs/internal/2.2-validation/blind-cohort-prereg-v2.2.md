@@ -1,10 +1,17 @@
 # Astraea 2.2 Phase 2 — Pre-Registered Blind Validation Cohort (`B32–B38`)
 
+> **Post-Scoring Audit Errata (2026-12-18 — Original `82b1e57` JSON & `bb9e878` Predictions Preserved Byte-Identical):**
+> 1. **`B37` Historical Overlap (`B6` OSU Nomad):** Independent SHA-256 verification against `docs/internal/collegiate-1.0/B2-B6-SEALED-MANIFEST.json` revealed that `B37` shares byte-identical design (`e03cc595b77b`), motor (`12ff3e19fe78`), and TeleGPS log (`6fe0e3d3339d`) hashes with `B6-OSU-Nomad-Test`. The "Zero Overlap" statement below was therefore erroneous; `B37` is reclassified as a historical replay and excluded from all novel aggregates in `B32-B38-SCORED.json` / `B32-B38-BLIND-REPORT.md`.
+> 2. **Pre-Reg Draft Revision:** This manifest (`82b1e57`, digest `ae2f93d944d3...`) replaced initial draft `efeedb8` (`9fefe592...`) before predictions ran (removing `B9-Reserve` and reclassifying `LEM-IV` from two-stage to single-stage `B38`).
+> 3. **Gate 1 Airframe Count Typo:** Line 14 below originally stated `6` independent airframes for Gate 1; the actual count across the listed Gate 1 flights (`B32`, `B34`, `B36`, `B37`, `B38`) was **`5`** (`4` excluding `B37` replay).
+> 4. **`B32a/b/c` Simulation Exports & `250 m` Main-Deploy Fallback:** Upon unsealing, the three `B32` `-orx.csv`/`-or-export.csv` files were OpenRocket simulation exports (disqualified in scoring), and `orkParser` did not retain `.ork` parachute deployment altitudes, causing all dual-deploy rows in `bb9e878` to simulate with a `250 m` fallback.
+> 5. **`B34`/`B38` `packageBlindSafe: false` & Retrospective Weather:** `B34` and `B38` carried `packageBlindSafe: false` from catalog scouting (prose mentioned flight summaries while raw CSVs remained `chmod 0400` uninspected), and Open-Meteo Historical Forecast launch-hour queries are retrospective diagnostics rather than prospective T−3h/T−6h forecasts.
+
 - **Pre-Registered At (UTC):** `2026-12-18T18:56:39.031Z`
 - **Manifest SHA-256 Digest:** `ae2f93d944d3fd23ab65bec59c6086633d4c60ecca49307cb279bfb446587934`
 - **Pinned WASM Binary (`src/engine/astraea_engine.wasm`):** `a7f44c6e31204980c00f292afdf06e874cf5052cd7c9c62ae2b38753e3902390`
-- **Custody Status:** **SEALED / ZERO-PEEK** — all design `.ork`, motor `.eng`/`.rse`, archived Open-Meteo operational forecast wind profiles, and sealed hardware telemetry SHA-256 digests are locked *before* any prediction run or outcome unsealing.
-- **Zero Overlap:** Strictly excludes all `B1–B30` vehicles, `dofpro-mirror` (6 development/calibration airframes), and all 8 Wave 2 development GPS tracks.
+- **Custody Status:** **SEALED / ZERO-PEEK (with Errata above)** — all design `.ork`, motor `.eng`/`.rse`, archived Open-Meteo historical-forecast wind profiles, and sealed telemetry SHA-256 digests were locked *before* prediction run `bb9e878`.
+- **Overlap Status (Corrected — see Erratum 1):** Intended to exclude all `B1–B30`, `dofpro-mirror`, and Wave 2 GPS tracks; post-scoring SHA-256 audit identified `B37 = B6` OSU Nomad, which is reclassified out of all novel metrics.
 
 ## 1. Cohort Summary by Scientific Gate
 

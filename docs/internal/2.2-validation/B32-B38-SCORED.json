@@ -1,10 +1,176 @@
 {
-  "schema": "astraea-blind-scored-v2.2.1-hardware-only",
-  "scoredAtUtc": "2026-12-18T19:10:33.047Z",
-  "custodyVerified": true,
-  "preregDigest": "ae2f93d944d3fd23ab65bec59c6086633d4c60ecca49307cb279bfb446587934",
-  "predictionsDigest": "eed3dbbfbde5aae610ea34e7f88de3a879e9818d20f080d6eeef2f256a3c5395",
-  "engineSha256": "a7f44c6e31204980c00f292afdf06e874cf5052cd7c9c62ae2b38753e3902390",
+  "schema": "astraea-blind-scored-v2.2.2-audit-corrected",
+  "scoredAtUtc": "2026-12-18T19:23:34.278Z",
+  "custody": {
+    "verifiedLocalHashes": true,
+    "preregDigest": "ae2f93d944d3fd23ab65bec59c6086633d4c60ecca49307cb279bfb446587934",
+    "predictionsDigest": "eed3dbbfbde5aae610ea34e7f88de3a879e9818d20f080d6eeef2f256a3c5395",
+    "engineSha256": "a7f44c6e31204980c00f292afdf06e874cf5052cd7c9c62ae2b38753e3902390",
+    "preregRevisionHistory": "Initial draft efeedb8 (digest 9fefe592..., B32–B39 incl. B9-Reserve and LEM-IV tagged two-stage) was revised prior to running predictions in 82b1e57 (digest ae2f93d9..., B32–B38, removing B9-Reserve and reclassifying LEM-IV as single-stage).",
+    "localCustodyLimitations": [
+      "src/engine/astraea_engine.wasm is gitignored and verified against local SHA-256.",
+      "External corpus paths under /home/ak/rocketry-data/flight-library/ are local and not tracked in git.",
+      "Pre-reg (82b1e57), frozen predictions (bb9e878), and scoring were pushed together after scoring; digests prove internal consistency and local commit sequence rather than external third-party timestamping.",
+      "B33 and B37 pad coordinates and UTC launch hours were taken from first-row metadata recorded in the package manifest (launch metadata, not flight outcomes).",
+      "B34 and B38 carried packageBlindSafe=false from catalog scouting because repository/forum prose mentioned flight summaries while raw telemetry files remained chmod 0400 uninspected. B34 design file (03_NASA_25-26_ACTUAL_Subscale_Rocket.ork) sits alongside a Subscale Flight Analysis folder in the same repo as B9-Reserve and may reflect post-flight mass/drag tuning."
+    ]
+  },
+  "historicalOverlapAudit": {
+    "priorManifestCountScanned": 281,
+    "overlaps": [
+      {
+        "id": "B37",
+        "airframe": "osu-bsli-irec-2026",
+        "matched": [
+          {
+            "field": "designSha256",
+            "sha256": "e03cc595b77b7a0f8104db42aa43687a0a95875c7e42b1229132adb3d61e885c",
+            "priorManifests": [
+              "docs/internal/collegiate-1.0/B2-B6-PREDICTIONS.json",
+              "docs/internal/collegiate-1.0/B2-B6-SEALED-MANIFEST.json"
+            ]
+          },
+          {
+            "field": "motorSha256",
+            "sha256": "12ff3e19fe78c63fe4a646e89890f847123a58e23c07ab44d47f16a3854efd6e",
+            "priorManifests": [
+              "docs/internal/collegiate-1.0/B2-B6-PREDICTIONS.json",
+              "docs/internal/collegiate-1.0/B2-B6-SEALED-MANIFEST.json"
+            ]
+          },
+          {
+            "field": "sealedLogSha256",
+            "sha256": "6fe0e3d3339d192b0e4fb7469d4311a56dc3489a492f840f682951781690e8eb",
+            "priorManifests": [
+              "docs/internal/collegiate-1.0/B2-B6-SEALED-MANIFEST.json"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "dualDeploy250mFallbackDisclosure": [
+    {
+      "id": "B32a",
+      "airframe": "tpring-ptoy",
+      "historicalOverlap": false,
+      "orkMainChuteName": "Main Chute - 30 inch AeroTech Thin Mill ( CD = 0.800 )",
+      "orkMainDeployAltM": 91.44,
+      "frozenSimMainDeployAltM": 250,
+      "xmlChutes": [
+        {
+          "name": "Main Chute - 30 inch AeroTech Thin Mill ( CD = 0.800 )",
+          "deployEvent": "altitude",
+          "deployAltitudeM": 91.44
+        },
+        {
+          "name": "9-inch Drogue CD = 1.000",
+          "deployEvent": "apogee",
+          "deployAltitudeM": 152.4
+        }
+      ]
+    },
+    {
+      "id": "B32b",
+      "airframe": "tpring-ptoy",
+      "historicalOverlap": false,
+      "orkMainChuteName": "Main Chute - 30 inch AeroTech Thin Mill ( CD = 0.800 )",
+      "orkMainDeployAltM": 91.44,
+      "frozenSimMainDeployAltM": 250,
+      "xmlChutes": [
+        {
+          "name": "Main Chute - 30 inch AeroTech Thin Mill ( CD = 0.800 )",
+          "deployEvent": "altitude",
+          "deployAltitudeM": 91.44
+        },
+        {
+          "name": "9-inch Drogue CD = 1.000",
+          "deployEvent": "apogee",
+          "deployAltitudeM": 152.4
+        }
+      ]
+    },
+    {
+      "id": "B32c",
+      "airframe": "tpring-ptoy",
+      "historicalOverlap": false,
+      "orkMainChuteName": "Main Chute - 30 inch AeroTech Thin Mill ( CD = 1.000 )",
+      "orkMainDeployAltM": 91.44,
+      "frozenSimMainDeployAltM": 250,
+      "xmlChutes": [
+        {
+          "name": "Main Chute - 30 inch AeroTech Thin Mill ( CD = 1.000 )",
+          "deployEvent": "altitude",
+          "deployAltitudeM": 91.44
+        },
+        {
+          "name": "9-inch Drogue CD = 1.000",
+          "deployEvent": "apogee",
+          "deployAltitudeM": 152.4
+        }
+      ]
+    },
+    {
+      "id": "B34",
+      "airframe": "nasa-25-26-subscale",
+      "historicalOverlap": false,
+      "orkMainChuteName": "Main Parachute",
+      "orkMainDeployAltM": 228.60000000000002,
+      "frozenSimMainDeployAltM": 250,
+      "xmlChutes": [
+        {
+          "name": "Main Parachute",
+          "deployEvent": "altitude",
+          "deployAltitudeM": 228.60000000000002
+        },
+        {
+          "name": "Drogue Parachute",
+          "deployEvent": "apogee",
+          "deployAltitudeM": 200
+        }
+      ]
+    },
+    {
+      "id": "B37",
+      "airframe": "osu-bsli-irec-2026",
+      "historicalOverlap": true,
+      "orkMainChuteName": "Main Parachute",
+      "orkMainDeployAltM": 457.20000000000005,
+      "frozenSimMainDeployAltM": 250,
+      "xmlChutes": [
+        {
+          "name": "Main Parachute",
+          "deployEvent": "altitude",
+          "deployAltitudeM": 457.20000000000005
+        },
+        {
+          "name": "Drogue Parachute",
+          "deployEvent": "apogee",
+          "deployAltitudeM": 200
+        }
+      ]
+    },
+    {
+      "id": "B38",
+      "airframe": "lem-iv",
+      "historicalOverlap": false,
+      "orkMainChuteName": "Light HP Parachute [Cd 2.2 (2.2 oz) 6.66 in^3]",
+      "orkMainDeployAltM": 91.44,
+      "frozenSimMainDeployAltM": 250,
+      "xmlChutes": [
+        {
+          "name": "Light HP Parachute [Cd 2.2 (2.2 oz) 6.66 in^3]",
+          "deployEvent": "altitude",
+          "deployAltitudeM": 91.44
+        },
+        {
+          "name": "Dummy chuite to simulate tumbling",
+          "deployEvent": "apogee",
+          "deployAltitudeM": 200
+        }
+      ]
+    }
+  ],
   "disqualifiedSimulationExports": [
     {
       "id": "B32a",
@@ -12,10 +178,10 @@
       "motor": "AeroTech I211W",
       "sealedLog": "/home/ak/rocketry-data/flight-library/packages/ds-forum-thread-openrocket-sims-vs-real-flights-openrocket-sims-vs-real-flights/telemetry-sealed/03_tp-i211w-C40526-orx.csv",
       "sealedLogSha256": "97f90de1c411150076c81052421a24c9c6b149518f1d550c4caa0d9f0895f92c",
-      "reason": "OpenRocket simulation CSV export (`# N data points written for M variables` / `Computation time (s)`), NOT real flight hardware telemetry. Disqualified from hardware validation; scored via real Blue Raven companion ZIPs instead.",
-      "astraeaPredApogeeM": 1891.9,
-      "openRocketExportApogeeM": 2063.31,
-      "astraeaVsOpenRocketPct": -8.31
+      "reason": "OpenRocket simulation CSV export (`# N data points written for M variables` / `Computation time (s)`), NOT real flight hardware telemetry. Disqualified from hardware validation.",
+      "astraeaPredApogeeM": 1891.8963211774,
+      "openRocketExportApogeeM": 2063.30696442684,
+      "astraeaVsOpenRocketPct": -8.307568684868732
     },
     {
       "id": "B32b",
@@ -23,10 +189,10 @@
       "motor": "AeroTech I284W",
       "sealedLog": "/home/ak/rocketry-data/flight-library/packages/ds-forum-thread-openrocket-sims-vs-real-flights-openrocket-sims-vs-real-flights/telemetry-sealed/06_tp-i284w-hutto-C41005-orx.csv",
       "sealedLogSha256": "26fc49076db5cc7f5e81d645eda4951662edf6a068ee48cc6ded385c84b4cca9",
-      "reason": "OpenRocket simulation CSV export (`# N data points written for M variables` / `Computation time (s)`), NOT real flight hardware telemetry. Disqualified from hardware validation; scored via real Blue Raven companion ZIPs instead.",
-      "astraeaPredApogeeM": 2102.88,
-      "openRocketExportApogeeM": 2451.54,
-      "astraeaVsOpenRocketPct": -14.22
+      "reason": "OpenRocket simulation CSV export (`# N data points written for M variables` / `Computation time (s)`), NOT real flight hardware telemetry. Disqualified from hardware validation.",
+      "astraeaPredApogeeM": 2102.8751712302633,
+      "openRocketExportApogeeM": 2451.538880167704,
+      "astraeaVsOpenRocketPct": -14.222238601151188
     },
     {
       "id": "B32c",
@@ -34,17 +200,18 @@
       "motor": "AeroTech H250G",
       "sealedLog": "/home/ak/rocketry-data/flight-library/packages/forum-trf-wfip-graphing/telemetry-sealed/01_tp-h250g-apache-pass-or-export.csv",
       "sealedLogSha256": "7a84b4f52f2be9c88eeb9a35982ffbcc321ec2e2879999176794ccec0bf337ac",
-      "reason": "OpenRocket simulation CSV export (`# N data points written for M variables` / `Computation time (s)`), NOT real flight hardware telemetry. Disqualified from hardware validation; scored via real Blue Raven companion ZIPs instead.",
-      "astraeaPredApogeeM": 1189.3,
-      "openRocketExportApogeeM": 1213.1,
-      "astraeaVsOpenRocketPct": -1.96
+      "reason": "OpenRocket simulation CSV export (`# N data points written for M variables` / `Computation time (s)`), NOT real flight hardware telemetry. Disqualified from hardware validation.",
+      "astraeaPredApogeeM": 1189.295751813768,
+      "openRocketExportApogeeM": 1213.0974382656,
+      "astraeaVsOpenRocketPct": -1.9620589163770665
     }
   ],
-  "b32RealHardwareAmendment": [
+  "b32PostUnsealHardwareAmendment": [
     {
       "hwId": "B32a-hw",
       "preregId": "B32a",
       "flightDate": "2024-05-26",
+      "siteNote": "Same package (openrocket-sims-vs-real-flights), C40526",
       "zipFile": "04_kjh-tp-C40526-i211.zip",
       "zipSha256": "afaa1896c5afad45602393413859240cecd408eba3226ab488396a9ae238f2f9",
       "member": "low_rate_05-26-2024_18_21_52.csv",
@@ -55,6 +222,7 @@
       "hwId": "B32b-hw",
       "preregId": "B32b",
       "flightDate": "2024-10-05",
+      "siteNote": "Same package (openrocket-sims-vs-real-flights), Hutto TX C41005",
       "zipFile": "05_kjh-tp-C41005-i284.zip",
       "zipSha256": "51a1215ac1e3fa1b7ee3365051f2c46acd7942d396a0b843236f84f893a75b10",
       "member": "low_rate_10-05-2024_15_37_40.csv",
@@ -65,6 +233,7 @@
       "hwId": "B32c-hw1",
       "preregId": "B32c",
       "flightDate": "2025-03-22",
+      "siteNote": "Cross-package (openrocket-sims-vs-real-flights vs H250G prereg); Seymour TX (~418 m ASL) vs prereg Apache Pass (140 m)",
       "zipFile": "08_kjh-tp-C50322-h250.zip",
       "zipSha256": "9282942937ef6ba6da455f021998ace990f3e80d272ec03373fdaa4487203dcd",
       "member": "BlRv_SN0827-LR_03-22-2025_10_45_13.csv",
@@ -75,6 +244,7 @@
       "hwId": "B32c-hw2",
       "preregId": "B32c",
       "flightDate": "2025-08-09",
+      "siteNote": "Cross-package (openrocket-sims-vs-real-flights vs H250G prereg); Hearne TX (~84 m ASL) vs prereg Apache Pass (140 m); reuses B32c frozen pred",
       "zipFile": "09_kjh-tp-C50809-h250.zip",
       "zipSha256": "02da70f8c70a0410bfe2e85c0943ad5cfd520b5d977e6efcf6f86d1297058bd7",
       "member": "BlRv_SN0827-LR_08-09-2025_11_17_37.csv",
@@ -82,59 +252,189 @@
       "hardwareLabel": "Blue Raven SN0827 LR (C50809, H250G)"
     }
   ],
-  "gate0Gps": {
-    "attempted": 3,
-    "scoredLanded": 3,
-    "excludedUnconfirmed": 0,
-    "medianNominalErrorM": 363.1,
-    "medianBearingErrorDeg": 46,
+  "forensicsById": {
+    "B33": {
+      "kind": "generic",
+      "launched": true,
+      "totalRows": 366
+    },
+    "B34": {
+      "kind": "generic",
+      "launched": true,
+      "totalRows": 1939
+    },
+    "B35a": {
+      "kind": "srad-acs-csv",
+      "totalRows": 14513,
+      "launched": true,
+      "stageCounts": {
+        "GROUND": 13407,
+        "BURN": 44,
+        "COAST": 46,
+        "OVERSHOOT": 62,
+        "DESCENT": 953
+      },
+      "predictedApogeeField": 5100,
+      "maxServoAngle": 40,
+      "maxAltitudeColumnValue": 5662.555203895104,
+      "bmp390MinM": 117.61645495916962,
+      "bmp390MaxM": 1846.5455749454006
+    },
+    "B35b": {
+      "kind": "srad-acs-csv",
+      "totalRows": 17804,
+      "launched": false,
+      "stageCounts": {
+        "GROUND": 17803
+      },
+      "predictedApogeeField": 5100,
+      "maxServoAngle": 0,
+      "maxAltitudeColumnValue": 6.935451521563834,
+      "bmp390MinM": 128.8743615085627,
+      "bmp390MaxM": 133.6064190240219
+    },
+    "B36": {
+      "kind": "perfectflite-pf2",
+      "launched": true,
+      "serial": "7323",
+      "headerApogeeFt": 465,
+      "headerApogeeM": 141.732
+    },
+    "B37": {
+      "kind": "generic",
+      "launched": true,
+      "totalRows": 311
+    },
+    "B38": {
+      "kind": "blue-raven-lr",
+      "launched": true,
+      "maxBaroAglFt": 2597.3,
+      "maxBaroAglM": 791.65704,
+      "maxVelocityUpFps": 511,
+      "maxVelocityUpMps": 155.7528,
+      "burnoutTimeS": 1.26,
+      "tiltAtBurnoutDeg": 17.9,
+      "apoFiredS": 14.16,
+      "mainFiredS": 59.32,
+      "mainFiredAltM": 70.74408
+    },
+    "B32a-hw": {
+      "kind": "blue-raven-lr",
+      "launched": true,
+      "maxBaroAglFt": 6815.5,
+      "maxBaroAglM": 2077.3644,
+      "maxVelocityUpFps": 1059,
+      "maxVelocityUpMps": 322.7832,
+      "burnoutTimeS": 1.68,
+      "tiltAtBurnoutDeg": 12.7,
+      "apoFiredS": 20.16,
+      "mainFiredS": 149.68,
+      "mainFiredAltM": 112.13592
+    },
+    "B32b-hw": {
+      "kind": "blue-raven-lr",
+      "launched": true,
+      "maxBaroAglFt": 7198.3,
+      "maxBaroAglM": 2194.0418400000003,
+      "maxVelocityUpFps": 1129,
+      "maxVelocityUpMps": 344.11920000000003,
+      "burnoutTimeS": 1.46,
+      "tiltAtBurnoutDeg": 6.5,
+      "apoFiredS": 20.12,
+      "mainFiredS": 140.78,
+      "mainFiredAltM": 111.70920000000001
+    },
+    "B32c-hw1": {
+      "kind": "blue-raven-lr",
+      "launched": true,
+      "maxBaroAglFt": 4344.8,
+      "maxBaroAglM": 1324.2950400000002,
+      "maxVelocityUpFps": 796,
+      "maxVelocityUpMps": 242.6208,
+      "burnoutTimeS": 0.78,
+      "tiltAtBurnoutDeg": 5.2,
+      "apoFiredS": 17.14,
+      "mainFiredS": 96.18,
+      "mainFiredAltM": 69.28104
+    },
+    "B32c-hw2": {
+      "kind": "blue-raven-lr",
+      "launched": true,
+      "maxBaroAglFt": 4084.9,
+      "maxBaroAglM": 1245.07752,
+      "maxVelocityUpFps": 822,
+      "maxVelocityUpMps": 250.5456,
+      "burnoutTimeS": 0.74,
+      "tiltAtBurnoutDeg": 4.6,
+      "apoFiredS": 17.38,
+      "mainFiredS": 94.3,
+      "mainFiredAltM": 67.60464
+    }
+  },
+  "gate0RetrospectiveWeatherDiagnostic": {
+    "classification": "RETROSPECTIVE_ARCHIVED_FORECAST_DIAGNOSTIC (NOT prospective Gate 0 pilot: Open-Meteo Historical Forecast API queries the launch hour without an explicit forecast issuance cycle or enforced T-3h/T-6h lead)",
+    "novelAttempted": 2,
+    "novelScoredLanded": 2,
+    "historicalReclassifiedExcluded": 1,
+    "medianNominalErrorM": 198.79913399685864,
+    "medianBearingErrorDeg": 59.94338763434902,
     "circularR90Hits": 2,
     "kde10_90Hits": 2,
     "kde10_90CI": {
-      "rate": 0.6666666666666666,
-      "ci95Low": 0.09429932405024594,
-      "ci95High": 0.9915962413403874,
-      "oneSidedLower80": 0.2871407254167405
+      "rate": 1,
+      "ci95Low": 0.15811388300841905,
+      "ci95High": 1,
+      "oneSidedLower80": 0.447213595499958
     },
     "kde15_90Hits": 2,
     "kde15_90CI": {
-      "rate": 0.6666666666666666,
-      "ci95Low": 0.09429932405024594,
-      "ci95High": 0.9915962413403874,
-      "oneSidedLower80": 0.2871407254167405
+      "rate": 1,
+      "ci95Low": 0.15811388300841905,
+      "ci95High": 1,
+      "oneSidedLower80": 0.447213595499958
     },
-    "medianKde10Sharpness": 1.275,
-    "gateVerdict": "HOLD — INSUFFICIENT_N_FOR_PROMOTION (n = 3 < 10 pilot / n < 20 confirmation; Monte Carlo & RecoveryMapPanel remain Engineering model)",
-    "exploratoryMotorMatchedSubset": {
-      "ids": [
-        "B33",
-        "B34"
-      ],
-      "n": 2,
-      "circularR90Hits": 2,
-      "kde10_90Hits": 2,
-      "kde15_90Hits": 2,
-      "medianNominalErrorM": 281.6,
-      "medianBearingErrorDeg": 46.400000000000006
-    },
-    "rows": [
+    "medianSameRunKdeToCircAreaRatio": 1.2775562558016396,
+    "sharpnessNote": "sameRunKdeToCircAreaRatio compares KDE 90% area to the same run's circular R90 area (1.220–1.335, median 1.278), NOT the matched v2.1 baseline sharpness ratio required by 2.2-frontier-plan.md:99; both ratios exceed the <= 0.50 target.",
+    "gateVerdict": "HOLD — Monte Carlo and RecoveryMapPanel remain Engineering model (retrospective archived-forecast weather, n = 2 novel tracks < 10/20, one-sided 80% lower bound 44.7% < 75%/80%, sharpness ratio > 0.50, and MC supported fraction 22.5%–38.3%).",
+    "novelRows": [
       {
         "id": "B33",
+        "stratum": "prereg-novel-hardware",
         "airframe": "loc-weasel-e178",
         "site": "Lucerne Valley, CA",
         "status": "scored-landed",
         "usedCompanion": true,
-        "gpsFixCount": 5513,
+        "companionFilterInfo": {
+          "filteredCsv": "TRACKER,DATE,TIME,LAT,LON,ALT,FIX,HORZV,VERTV,HEAD,FLAGS,#TOT,>40,>32,>24,RSSI,BATT\nTkSpjutWea ,2023-02-11,09:20:00.329,34.495770,-116.958723,2846,3,0,0,52,0x03,17,0,5,15,0,0.000\nTkSpjutWea ,2023-02-11,09:20:01.290,34.495770,-116.958723,2846,3,0,0,111,0x03,17,0,5,15,0,0.000\nTkSpjutWea ,2023-02-11,09:20:02.279,34.495770,-116.958723,2846,3,0,0,167,0x03,17,0,5,14,0,0.000\nTkSpjutWea ,2023-02-11,09:20:03.298,34.495770,-116.958723,2846,3,0,0,110,0x03,17,0,5,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:04.289,34.495770,-116.958723,2846,3,0,0,14,0x03,17,0,5,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:05.278,34.495770,-116.958724,2845,3,0,0,-135,0x03,17,0,5,15,0,0.000\nTkSpjutWea ,2023-02-11,09:20:07.290,34.495770,-116.958725,2845,3,0,0,121,0x03,17,0,5,15,0,0.000\nTkSpjutWea ,2023-02-11,09:20:08.278,34.495770,-116.958725,2845,3,0,0,120,0x03,17,0,6,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:09.328,34.495770,-116.958725,2845,3,0,0,85,0x03,17,0,5,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:10.288,34.495770,-116.958725,2845,3,0,0,95,0x03,17,0,5,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:11.278,34.495770,-116.958725,2845,3,0,0,124,0x03,17,0,5,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:12.299,34.495770,-116.958724,2845,3,0,0,-108,0x03,17,0,5,15,0,0.000\nTkSpjutWea ,2023-02-11,09:20:13.290,34.495770,-116.958724,2845,3,0,0,134,0x03,17,0,4,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:14.280,34.495770,-116.958723,2845,3,0,0,2,0x03,17,0,4,15,0,0.000\nTkSpjutWea ,2023-02-11,09:20:16.318,34.495770,-116.958722,2845,3,0,0,-143,0x03,18,0,5,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:21.326,34.495770,-116.958716,2842,3,0,0,139,0x03,18,0,6,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:24.330,34.495770,-116.958715,2840,3,0,0,-66,0x03,18,0,6,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:25.291,34.495770,-116.958714,2840,3,0,0,70,0x03,18,0,6,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:26.278,34.495770,-116.958714,2839,3,0,0,-12,0x03,18,0,7,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:27.299,34.495770,-116.958713,2839,3,0,0,25,0x03,18,0,6,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:28.288,34.495770,-116.958712,2839,3,0,0,-75,0x03,18,0,6,17,0,0.000\nTkSpjutWea ,2023-02-11,09:20:29.278,34.495770,-116.958712,2839,3,0,0,-82,0x03,18,0,6,17,0,0.000\nTkSpjutWea ,2023-02-11,09:20:30.358,34.495770,-116.958712,2839,3,0,0,-164,0x03,18,0,6,17,0,0.000\nTkSpjutWea ,2023-02-11,09:20:31.289,34.495770,-116.958711,2839,3,0,0,120,0x03,18,0,6,17,0,0.000\nTkSpjutWea ,2023-02-11,09:20:32.279,34.495770,-116.958710,2839,3,0,0,-90,0x03,18,0,6,17,0,0.000\nTkSpjutWea ,2023-02-11,09:20:33.298,34.495770,-116.958710,2839,3,0,0,175,0x03,18,0,6,17,0,0.000\nTkSpjutWea ,2023-02-11,09:20:34.290,34.495770,-116.958710,2839,3,0,0,136,0x03,18,0,6,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:35.278,34.495770,-116.958710,2839,3,0,0,-18,0x03,18,0,6,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:36.300,34.495770,-116.958711,2839,3,0,0,-33,0x03,18,0,7,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:37.291,34.495770,-116.958712,2838,3,0,0,72,0x03,18,0,7,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:38.279,34.495770,-116.958712,2838,3,0,0,-39,0x03,18,0,7,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:39.298,34.495770,-116.958713,2838,3,0,0,83,0x03,18,0,6,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:40.289,34.495770,-116.958713,2837,3,0,0,124,0x03,18,0,7,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:41.278,34.495770,-116.958713,2837,3,0,0,115,0x03,18,0,7,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:42.329,34.495770,-116.958714,2837,3,0,0,-149,0x03,18,0,6,17,0,0.000\nTkSpjutWea ,2023-02-11,09:20:43.288,34.495770,-116.958714,2837,3,0,0,97,0x03,18,0,7,17,0,0.000\nTkSpjutWea ,2023-02-11,09:20:44.278,34.495770,-116.958714,2837,3,0,0,111,0x03,18,0,9,17,0,0.000\nTkSpjutWea ,2023-02-11,09:20:45.298,34.495770,-116.958714,2836,3,0,0,-117,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:46.318,34.495770,-116.958714,2837,3,0,0,-43,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:48.298,34.495770,-116.958713,2837,3,0,0,-93,0x03,18,0,7,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:49.318,34.495770,-116.958712,2837,3,0,0,178,0x03,18,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:50.278,34.495770,-116.958712,2837,3,0,0,145,0x03,18,0,7,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:51.298,34.495770,-116.958712,2837,3,0,0,36,0x03,18,0,7,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:52.318,34.495770,-116.958712,2837,3,0,0,-58,0x03,18,0,7,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:53.306,34.495770,-116.958711,2837,3,0,0,-85,0x03,18,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:54.298,34.495770,-116.958711,2837,3,0,0,129,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:55.288,34.495770,-116.958711,2836,3,0,0,48,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:56.307,34.495770,-116.958711,2836,3,0,0,132,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:57.328,34.495770,-116.958710,2836,3,0,0,-76,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:58.289,34.495770,-116.958710,2836,3,0,0,67,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:20:59.280,34.495770,-116.958710,2836,3,0,0,127,0x03,18,0,8,17,0,0.000\nTkSpjutWea ,2023-02-11,09:21:00.300,34.495770,-116.958710,2836,3,0,0,42,0x03,18,0,9,17,0,0.000\nTkSpjutWea ,2023-02-11,09:21:01.289,34.495770,-116.958709,2836,3,0,0,-48,0x03,18,0,8,17,0,0.000\nTkSpjutWea ,2023-02-11,09:21:02.278,34.495770,-116.958710,2836,3,0,0,-162,0x03,18,0,7,17,0,0.000\nTkSpjutWea ,2023-02-11,09:21:03.328,34.495770,-116.958710,2836,3,0,0,-64,0x03,18,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:04.289,34.495770,-116.958709,2836,3,0,0,158,0x03,18,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:05.279,34.495770,-116.958709,2837,3,0,0,-119,0x03,18,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:06.300,34.495770,-116.958709,2837,3,0,0,-90,0x03,18,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:07.319,34.495770,-116.958709,2837,3,0,0,111,0x03,17,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:09.298,34.495770,-116.958709,2837,3,0,0,-38,0x03,18,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:10.336,34.495770,-116.958709,2837,3,0,0,-33,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:11.280,34.495770,-116.958708,2838,3,0,0,2,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:13.289,34.495770,-116.958708,2837,3,0,0,101,0x03,18,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:14.308,34.495770,-116.958707,2837,3,0,0,-67,0x03,18,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:15.299,34.495770,-116.958707,2837,3,0,0,-49,0x03,18,0,7,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:16.288,34.495770,-116.958707,2837,3,0,0,-146,0x03,18,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:17.309,34.495770,-116.958706,2837,3,0,0,-23,0x03,18,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:18.330,34.495770,-116.958706,2838,3,0,0,-94,0x03,18,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:19.320,34.495770,-116.958706,2837,3,0,0,-113,0x03,18,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:20.278,34.495770,-116.958706,2837,3,0,0,127,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:22.288,34.495770,-116.958706,2837,3,0,0,171,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:23.310,34.495770,-116.958706,2837,3,0,0,-153,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:24.329,34.495770,-116.958706,2836,3,0,0,143,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:25.291,34.495770,-116.958706,2836,3,0,0,-41,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:26.278,34.495770,-116.958706,2836,3,0,0,-126,0x03,17,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:27.328,34.495770,-116.958706,2836,3,0,0,-166,0x03,17,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:28.318,34.495770,-116.958706,2836,3,0,0,-143,0x03,17,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:29.279,34.495770,-116.958706,2836,3,0,0,108,0x03,17,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:30.298,34.495770,-116.958706,2836,3,0,0,60,0x03,17,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:32.279,34.495770,-116.958705,2836,3,0,0,-82,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:33.299,34.495770,-116.958705,2836,3,0,0,-16,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:35.280,34.495770,-116.958706,2836,3,0,0,166,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:36.298,34.495770,-116.958706,2836,3,0,0,149,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:38.308,34.495770,-116.958706,2835,3,0,0,160,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:39.299,34.495770,-116.958707,2835,3,0,0,75,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:40.288,34.495770,-116.958707,2834,3,0,0,137,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:41.278,34.495770,-116.958708,2834,3,0,0,90,0x03,17,0,9,17,0,0.000\nTkSpjutWea ,2023-02-11,09:21:42.328,34.495770,-116.958708,2834,3,0,0,92,0x03,17,0,9,17,0,0.000\nTkSpjutWea ,2023-02-11,09:21:43.288,34.495770,-116.958708,2834,3,0,0,168,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:44.278,34.495770,-116.958708,2834,3,0,0,169,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:45.299,34.495770,-116.958708,2834,3,0,0,161,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:46.289,34.495770,-116.958709,2834,3,0,0,105,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:47.278,34.495770,-116.958709,2833,3,0,0,-59,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:48.298,34.495770,-116.958709,2833,3,0,0,-153,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:49.289,34.495770,-116.958710,2833,3,0,0,113,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:50.308,34.495770,-116.958710,2832,3,0,0,-70,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:51.328,34.495770,-116.958710,2832,3,0,0,53,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:52.289,34.495770,-116.958710,2832,3,0,0,105,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:53.309,34.495770,-116.958710,2832,3,0,0,95,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:54.299,34.495770,-116.958709,2832,3,0,0,-94,0x03,17,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:55.348,34.495770,-116.958709,2832,3,0,0,90,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:56.310,34.495770,-116.958709,2832,3,0,0,129,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:57.329,34.495770,-116.958709,2832,3,0,0,21,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:58.289,34.495770,-116.958709,2832,3,0,0,132,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:21:59.279,34.495744,-116.958708,2832,3,0,0,0,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:00.299,34.495744,-116.958708,2832,3,0,0,24,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:01.289,34.495744,-116.958707,2832,3,0,0,78,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:03.298,34.495744,-116.958707,2832,3,0,0,-64,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:04.288,34.495744,-116.958707,2833,3,0,0,82,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:05.279,34.495744,-116.958708,2833,3,0,0,22,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:06.299,34.495744,-116.958708,2833,3,0,0,-105,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:07.320,34.495770,-116.958708,2832,3,0,0,39,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:08.279,34.495770,-116.958709,2832,3,0,0,-45,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:09.329,34.495770,-116.958709,2832,3,0,0,109,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:10.320,34.495770,-116.958709,2831,3,0,0,29,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:11.291,34.495770,-116.958709,2831,3,0,0,2,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:12.378,34.495770,-116.958709,2831,3,0,0,100,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:13.288,34.495770,-116.958709,2831,3,0,0,0,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:14.280,34.495770,-116.958709,2830,3,0,0,109,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:15.300,34.495770,-116.958709,2830,3,0,0,155,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:16.289,34.495770,-116.958708,2831,3,0,0,180,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:17.310,34.495770,-116.958708,2831,3,0,0,62,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:18.300,34.495770,-116.958708,2831,3,0,0,-24,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:19.290,34.495770,-116.958708,2831,3,0,0,22,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:20.280,34.495770,-116.958708,2832,3,0,0,119,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:21.329,34.495770,-116.958709,2831,3,0,0,-121,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:22.290,34.495770,-116.958709,2831,3,0,0,-173,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:23.280,34.495770,-116.958710,2831,3,0,0,-13,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:24.396,34.495770,-116.958711,2831,3,0,0,160,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:25.290,34.495770,-116.958711,2831,3,0,0,-146,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:26.278,34.495770,-116.958711,2831,3,0,0,-141,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:28.290,34.495770,-116.958711,2830,3,0,0,-85,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:29.280,34.495770,-116.958711,2830,3,0,0,64,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:30.301,34.495770,-116.958711,2830,3,0,0,-76,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:31.319,34.495770,-116.958710,2830,3,0,0,156,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:32.280,34.495770,-116.958710,2829,3,0,0,-25,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:34.320,34.495770,-116.958711,2829,3,0,0,-112,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:35.279,34.495770,-116.958712,2828,3,0,0,-161,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:36.299,34.495770,-116.958712,2828,3,0,0,51,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:37.290,34.495770,-116.958712,2828,3,0,0,-64,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:38.309,34.495770,-116.958712,2828,3,0,0,126,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:39.299,34.495770,-116.958713,2828,3,0,0,26,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:40.319,34.495770,-116.958713,2828,3,0,0,135,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:41.279,34.495770,-116.958713,2828,3,0,0,12,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:42.299,34.495770,-116.958713,2828,3,0,0,-138,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:43.320,34.495770,-116.958713,2828,3,0,0,87,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:44.312,34.495770,-116.958713,2828,3,0,0,-148,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:45.330,34.495770,-116.958713,2828,3,0,0,145,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:46.291,34.495770,-116.958714,2827,3,2,0,-147,0x03,18,0,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:22:47.279,34.495744,-116.958843,2794,3,82,-76,-111,0x03,18,0,1,8,0,0.000\nTkSpjutWea ,2023-02-11,09:22:48.299,34.495744,-116.959004,3113,3,13,603,-1,0x03,9,0,7,9,0,0.000\nTkSpjutWea ,2023-02-11,09:22:49.290,34.495795,-116.958924,3797,3,28,575,53,0x03,10,0,9,10,0,0.000\nTkSpjutWea ,2023-02-11,09:22:51.300,34.495846,-116.958546,4722,3,26,343,74,0x03,10,0,8,10,0,0.000\nTkSpjutWea ,2023-02-11,09:22:53.311,34.495898,-116.958247,5319,3,22,194,63,0x03,12,1,10,11,0,0.000\nTkSpjutWea ,2023-02-11,09:22:54.305,34.495949,-116.958152,5528,3,20,152,62,0x03,16,0,10,15,0,0.000\nTkSpjutWea ,2023-02-11,09:22:55.290,34.495974,-116.958070,5689,3,19,114,62,0x03,15,0,10,15,0,0.000\nTkSpjutWea ,2023-02-11,09:22:57.299,34.496051,-116.957927,5891,3,18,45,61,0x03,17,0,13,15,0,0.000\nTkSpjutWea ,2023-02-11,09:22:58.290,34.496077,-116.957869,5931,3,18,13,60,0x03,18,0,13,17,0,0.000\nTkSpjutWea ,2023-02-11,09:23:00.300,34.496128,-116.957777,5915,3,7,-18,55,0x03,17,1,11,16,0,0.000\nTkSpjutWea ,2023-02-11,09:23:01.319,34.496154,-116.957753,5903,3,7,-17,128,0x03,18,0,12,17,0,0.000\nTkSpjutWea ,2023-02-11,09:23:02.281,34.496128,-116.957743,5892,3,6,-15,160,0x03,18,1,9,17,0,0.000\nTkSpjutWea ,2023-02-11,09:23:03.332,34.496128,-116.957716,5882,3,8,-15,110,0x03,18,0,12,17,0,0.000\nTkSpjutWea ,2023-02-11,09:23:04.296,34.496128,-116.957699,5875,3,7,-18,-162,0x03,18,1,14,18,0,0.000\nTkSpjutWea ,2023-02-11,09:23:05.279,34.496128,-116.957718,5857,3,7,-17,-95,0x03,18,1,8,18,0,0.000\nTkSpjutWea ,2023-02-11,09:23:06.301,34.496128,-116.957740,5845,3,7,-16,-104,0x03,18,0,10,18,0,0.000\nTkSpjutWea ,2023-02-11,09:23:07.319,34.496128,-116.957768,5836,3,10,-16,-104,0x03,18,1,10,18,0,0.000\nTkSpjutWea ,2023-02-11,09:23:08.280,34.496128,-116.957798,5821,3,8,-17,-95,0x03,18,0,10,18,0,0.000\nTkSpjutWea ,2023-02-11,09:23:10.348,34.496102,-116.957818,5787,3,7,-17,161,0x03,18,2,12,18,0,0.000\nTkSpjutWea ,2023-02-11,09:23:11.281,34.496077,-116.957806,5771,3,8,-16,136,0x03,18,1,12,18,0,0.000\nTkSpjutWea ,2023-02-11,09:23:13.290,34.496051,-116.957750,5737,3,11,-16,117,0x03,18,1,10,17,0,0.000\nTkSpjutWea ,2023-02-11,09:23:14.282,34.496051,-116.957714,5721,3,12,-17,83,0x03,18,0,11,18,0,0.000\nTkSpjutWea ,2023-02-11,09:23:15.300,34.496051,-116.957670,5704,3,13,-17,77,0x03,18,0,10,17,0,0.000\nTkSpjutWea ,2023-02-11,09:23:16.291,34.496077,-116.957629,5686,3,11,-18,69,0x03,18,1,9,17,0,0.000\nTkSpjutWea ,2023-02-11,09:23:18.300,34.496102,-116.957583,5652,3,8,-17,36,0x03,18,0,12,17,0,0.000\nTkSpjutWea ,2023-02-11,09:23:19.290,34.496128,-116.957565,5635,3,8,-18,38,0x03,18,1,10,18,0,0.000\nTkSpjutWea ,2023-02-11,09:23:20.310,34.496154,-116.957553,5617,3,10,-18,8,0x03,18,0,12,17,0,0.000\nTkSpjutWea ,2023-02-11,09:23:21.330,34.496179,-116.957548,5600,3,9,-19,11,0x03,18,0,11,17,0,0.000\nTkSpjutWea ,2023-02-11,09:23:24.352,34.496230,-116.957611,5544,3,12,-18,-70,0x03,18,0,10,18,0,0.000\nTkSpjutWea ,2023-02-11,09:23:27.329,34.496230,-116.957746,5494,3,13,-18,-99,0x03,18,1,11,18,0,0.000\nTkSpjutWea ,2023-02-11,09:23:28.318,34.496230,-116.957790,5477,3,14,-18,-104,0x03,18,1,11,18,0,0.000\nTkSpjutWea ,2023-02-11,09:23:29.309,34.496230,-116.957836,5459,3,14,-18,-100,0x03,18,1,11,18,0,0.000\nTkSpjutWea ,2023-02-11,09:23:30.299,34.496230,-116.957884,5441,3,14,-18,-94,0x03,18,1,11,18,0,0.000\nTkSpjutWea ,2023-02-11,09:23:31.320,34.496205,-116.957931,5423,3,15,-18,-109,0x03,18,1,11,18,0,0.000\nTkSpjutWea ,2023-02-11,09:23:32.310,34.496205,-116.957976,5405,3,14,-18,-121,0x03,18,2,9,18,0,0.000\nTkSpjutWea ,2023-02-11,09:24:13.291,34.495616,-116.959046,4705,3,13,-16,-27,0x03,18,0,11,18,0,0.000\nTkSpjutWea ,2023-02-11,09:24:17.281,34.495718,-116.959211,4636,3,17,-17,-73,0x03,18,1,11,18,0,0.000\nTkSpjutWea ,2023-02-11,09:24:18.301,34.495744,-116.959268,4618,3,16,-16,-83,0x03,18,1,11,18,0,0.000\nTkSpjutWea ,2023-02-11,09:24:19.290,34.495744,-116.959324,4601,3,16,-16,-92,0x03,18,1,12,18,0,0.000\nTkSpjutWea ,2023-02-11,09:24:20.279,34.495744,-116.959379,4584,3,17,-16,-85,0x03,17,1,10,17,0,0.000\nTkSpjutWea ,2023-02-11,09:24:21.299,34.495744,-116.959436,4568,3,17,-16,-83,0x03,17,1,8,17,0,0.000\nTkSpjutWea ,2023-02-11,09:24:22.289,34.495744,-116.959492,4551,3,16,-17,-108,0x03,17,1,10,17,0,0.000\nTkSpjutWea ,2023-02-11,09:24:23.279,34.495718,-116.959544,4534,3,16,-16,-108,0x03,18,2,11,18,0,0.000\nTkSpjutWea ,2023-02-11,09:24:25.290,34.495667,-116.959627,4502,3,13,-16,-141,0x03,18,1,11,18,0,0.000\nTkSpjutWea ,2023-02-11,09:24:26.308,34.495642,-116.959649,4486,3,10,-16,-149,0x03,17,1,10,17,0,0.000\nTkSpjutWea ,2023-02-11,09:24:29.309,34.495590,-116.959676,4436,3,2,-16,175,0x03,18,1,9,18,0,0.000\nTkSpjutWea ,2023-02-11,09:24:30.299,34.495590,-116.959677,4421,3,0,-16,156,0x03,18,1,9,18,0,0.000\nTkSpjutWea ,2023-02-11,09:24:31.347,34.495590,-116.959677,4405,3,4,-16,-8,0x03,18,1,9,18,0,0.000\nTkSpjutWea ,2023-02-11,09:24:34.318,34.495667,-116.959758,4356,3,19,-16,-56,0x03,18,0,11,18,0,0.000\nTkSpjutWea ,2023-02-11,09:24:35.278,34.495693,-116.959818,4341,3,21,-16,-64,0x03,17,1,10,17,0,0.000\nTkSpjutWea ,2023-02-11,09:24:38.281,34.495744,-116.960029,4295,3,22,-16,-82,0x03,17,1,9,17,0,0.000\nTkSpjutWea ,2023-02-11,09:24:39.299,34.495744,-116.960103,4278,3,21,-16,-96,0x03,18,2,11,18,0,0.000\nTkSpjutWea ,2023-02-11,09:24:42.299,34.495693,-116.960300,4229,3,18,-16,-123,0x03,18,1,10,18,0,0.000\nTkSpjutWea ,2023-02-11,09:24:43.349,34.495667,-116.960346,4212,3,16,-16,-131,0x03,17,1,10,17,0,0.000\nTkSpjutWea ,2023-02-11,09:24:44.309,34.495642,-116.960383,4195,3,15,-16,-138,0x03,17,1,9,17,0,0.000\nTkSpjutWea ,2023-02-11,09:24:45.301,34.495616,-116.960412,4179,3,12,-16,-148,0x03,17,2,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:24:46.289,34.495590,-116.960433,4162,3,10,-16,-149,0x03,17,1,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:24:47.281,34.495565,-116.960448,4146,3,9,-16,-153,0x03,17,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:24:48.299,34.495539,-116.960462,4129,3,8,-16,-154,0x03,17,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:24:49.289,34.495514,-116.960471,4113,3,6,-16,-157,0x03,17,1,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:24:50.279,34.495514,-116.960479,4096,3,5,-16,-152,0x03,17,1,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:24:51.299,34.495488,-116.960487,4080,3,2,-15,-69,0x03,17,1,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:24:52.291,34.495514,-116.960495,4063,3,4,-16,-42,0x03,18,0,12,17,0,0.000\nTkSpjutWea ,2023-02-11,09:24:53.311,34.495514,-116.960505,4047,3,3,-15,-33,0x03,18,1,9,17,0,0.000\nTkSpjutWea ,2023-02-11,09:24:54.336,34.495514,-116.960516,4032,3,8,-16,-34,0x03,18,0,12,17,0,0.000\nTkSpjutWea ,2023-02-11,09:24:55.316,34.495539,-116.960537,4015,3,11,-16,-44,0x03,18,0,12,17,0,0.000\nTkSpjutWea ,2023-02-11,09:24:56.309,34.495565,-116.960571,3999,3,16,-17,-59,0x03,18,0,12,18,0,0.000\nTkSpjutWea ,2023-02-11,09:24:58.318,34.495616,-116.960683,3965,3,20,-16,-78,0x03,18,1,10,18,0,0.000\nTkSpjutWea ,2023-02-11,09:24:59.279,34.495616,-116.960751,3949,3,21,-16,-98,0x03,18,2,11,18,0,0.000\nTkSpjutWea ,2023-02-11,09:25:01.319,34.495565,-116.960882,3918,3,20,-16,-117,0x03,17,2,11,17,0,0.000\nTkSpjutWea ,2023-02-11,09:25:02.279,34.495539,-116.960939,3901,3,19,-17,-126,0x03,18,2,8,18,0,0.000\nTkSpjutWea ,2023-02-11,09:25:03.299,34.495514,-116.960992,3884,3,19,-15,-122,0x03,18,2,10,18,0,0.000\nTkSpjutWea ,2023-02-11,09:25:04.323,34.495488,-116.961046,3868,3,18,-16,-121,0x03,18,2,10,18,0,0.000\nTkSpjutWea ,2023-02-11,09:25:05.338,34.495462,-116.961101,3853,3,19,-16,-114,0x03,18,1,11,18,0,0.000\nTkSpjutWea ,2023-02-11,09:25:06.301,34.495437,-116.961160,3837,3,18,-15,-109,0x03,18,1,11,18,0,0.000\nTkSpjutWea ,2023-02-11,09:25:07.289,34.495411,-116.961217,3822,3,18,-15,-113,0x03,18,2,10,18,0,0.000\nTkSpjutWea ,2023-02-11,09:25:08.309,34.495411,-116.961270,3806,3,17,-16,-116,0x03,18,2,10,18,0,0.000\nTkSpjutWea ,2023-02-11,09:25:09.299,34.495386,-116.961319,3790,3,16,-16,-124,0x03,18,2,9,18,0,0.000\nTkSpjutWea ,2023-02-11,09:25:10.379,34.495360,-116.961362,3773,3,16,-16,-129,0x03,18,2,10,18,0,0.000\nTkSpjutWea ,2023-02-11,09:25:11.309,34.495309,-116.961401,3757,3,15,-16,-137,0x03,18,2,10,18,0,0.000\nTkSpjutWea ,2023-02-11,09:25:12.299,34.495283,-116.961429,3741,3,14,-16,-148,0x03,17,1,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:25:14.299,34.495206,-116.961468,3709,3,13,-16,-165,0x03,17,1,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:25:15.329,34.495181,-116.961483,3693,3,13,-16,-153,0x03,17,1,9,16,0,0.000\nTkSpjutWea ,2023-02-11,09:25:16.289,34.495155,-116.961503,3677,3,12,-16,-153,0x03,17,1,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:25:17.279,34.495130,-116.961527,3661,3,13,-16,-137,0x03,17,1,8,15,0,0.000\nTkSpjutWea ,2023-02-11,09:25:18.329,34.495104,-116.961561,3644,3,13,-16,-139,0x03,17,2,11,17,0,0.000\nTkSpjutWea ,2023-02-11,09:25:19.289,34.495053,-116.961579,3628,3,12,-17,-167,0x03,18,1,9,18,0,0.000\nTkSpjutWea ,2023-02-11,09:25:20.309,34.495027,-116.961591,3612,3,13,-16,-168,0x03,18,0,8,17,0,0.000\nTkSpjutWea ,2023-02-11,09:25:21.329,34.495002,-116.961584,3595,3,12,-16,152,0x03,17,1,12,17,0,0.000\nTkSpjutWea ,2023-02-11,09:25:23.279,34.494950,-116.961533,3562,3,10,-16,122,0x03,17,2,9,17,0,0.000\nTkSpjutWea ,2023-02-11,09:25:24.347,34.494925,-116.961499,3546,3,10,-16,102,0x03,16,1,9,15,0,0.000\nTkSpjutWea ,2023-02-11,09:25:25.319,34.494925,-116.961464,3530,3,11,-16,112,0x03,16,0,9,14,0,0.000\nTkSpjutWea ,2023-02-11,09:25:26.309,34.494925,-116.961428,3513,3,12,-16,114,0x03,17,1,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:25:27.299,34.494899,-116.961390,3498,3,12,-16,98,0x03,16,1,8,15,0,0.000\nTkSpjutWea ,2023-02-11,09:25:28.319,34.494899,-116.961350,3481,3,11,-16,86,0x03,16,1,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:25:29.279,34.494899,-116.961317,3464,3,10,-17,49,0x03,18,0,12,17,0,0.000\nTkSpjutWea ,2023-02-11,09:25:30.299,34.494925,-116.961300,3448,3,8,-17,11,0x03,18,0,12,17,0,0.000\nTkSpjutWea ,2023-02-11,09:25:31.349,34.494950,-116.961305,3432,3,6,-17,-58,0x03,18,1,9,18,0,0.000\nTkSpjutWea ,2023-02-11,09:25:32.279,34.494950,-116.961324,3416,3,8,-17,-120,0x03,17,1,10,17,0,0.000\nTkSpjutWea ,2023-02-11,09:25:33.299,34.494925,-116.961342,3401,3,10,-16,-155,0x03,18,2,10,18,0,0.000\nTkSpjutWea ,2023-02-11,09:25:34.364,34.494899,-116.961345,3385,3,12,-17,172,0x03,18,1,12,18,0,0.000\nTkSpjutWea ,2023-02-11,09:25:35.279,34.494874,-116.961331,3367,3,13,-17,145,0x03,18,2,11,18,0,0.000\nTkSpjutWea ,2023-02-11,09:25:36.301,34.494848,-116.961298,3351,3,13,-16,113,0x03,18,1,10,18,0,0.000\nTkSpjutWea ,2023-02-11,09:25:37.289,34.494848,-116.961255,3334,3,13,-15,93,0x03,18,1,9,18,0,0.000\nTkSpjutWea ,2023-02-11,09:25:38.309,34.494848,-116.961210,3318,3,13,-16,84,0x03,17,1,9,17,0,0.000\nTkSpjutWea ,2023-02-11,09:25:39.299,34.494848,-116.961164,3302,3,13,-16,80,0x03,16,0,9,15,0,0.000\nTkSpjutWea ,2023-02-11,09:25:40.289,34.494848,-116.961122,3285,3,12,-17,59,0x03,17,0,10,17,0,0.000\nTkSpjutWea ,2023-02-11,09:25:41.339,34.494874,-116.961090,3267,3,12,-17,44,0x03,18,0,10,17,0,0.000\nTkSpjutWea ,2023-02-11,09:25:42.299,34.494899,-116.961064,3249,3,11,-16,32,0x03,18,0,11,17,0,0.000\nTkSpjutWea ,2023-02-11,09:25:43.289,34.494925,-116.961052,3232,3,9,-16,13,0x03,17,1,11,17,0,0.000\nTkSpjutWea ,2023-02-11,09:25:44.288,34.494950,-116.961044,3215,3,8,-15,6,0x03,18,0,11,18,0,0.000\nTkSpjutWea ,2023-02-11,09:25:45.361,34.494976,-116.961046,3198,3,5,-16,-29,0x03,17,1,9,17,0,0.000\nTkSpjutWea ,2023-02-11,09:25:46.289,34.494976,-116.961058,3181,3,4,-16,-53,0x03,18,1,11,17,0,0.000\nTkSpjutWea ,2023-02-11,09:25:48.328,34.494950,-116.961086,3147,3,7,-17,-150,0x03,18,2,10,17,0,0.000\nTkSpjutWea ,2023-02-11,09:25:49.289,34.494950,-116.961097,3130,3,9,-16,-166,0x03,18,2,9,17,0,0.000\nTkSpjutWea ,2023-02-11,09:25:50.308,34.494925,-116.961106,3114,3,9,-16,-163,0x03,18,2,11,17,0,0.000\nTkSpjutWea ,2023-02-11,09:25:51.329,34.494874,-116.961109,3096,3,12,-17,166,0x03,18,2,10,18,0,0.000\nTkSpjutWea ,2023-02-11,09:25:52.290,34.494848,-116.961095,3080,3,11,-15,156,0x03,18,1,9,17,0,0.000\nTkSpjutWea ,2023-02-11,09:25:53.279,34.494822,-116.961081,3063,3,13,-16,155,0x03,18,2,11,18,0,0.000\nTkSpjutWea ,2023-02-11,09:25:54.328,34.494771,-116.961053,3046,3,16,-17,135,0x03,17,0,8,17,0,0.000\nTkSpjutWea ,2023-02-11,09:25:55.289,34.494746,-116.961014,3030,3,15,-15,123,0x03,17,0,6,16,0,0.000\nTkSpjutWea ,2023-02-11,09:25:56.281,34.494746,-116.960972,3014,3,15,-16,122,0x03,18,1,9,17,0,0.000\nTkSpjutWea ,2023-02-11,09:25:57.329,34.494720,-116.960926,2998,3,16,-15,116,0x03,17,0,7,16,0,0.000\nTkSpjutWea ,2023-02-11,09:25:58.289,34.494694,-116.960878,2983,3,14,-14,98,0x03,17,0,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:25:59.279,34.494694,-116.960836,2968,3,12,-14,90,0x03,17,1,8,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:00.301,34.494694,-116.960795,2953,3,12,-15,66,0x03,18,1,10,18,0,0.000\nTkSpjutWea ,2023-02-11,09:26:01.291,34.494720,-116.960758,2936,3,13,-15,51,0x03,18,0,12,18,0,0.000\nTkSpjutWea ,2023-02-11,09:26:02.340,34.494746,-116.960720,2921,3,13,-15,59,0x03,18,1,9,18,0,0.000\nTkSpjutWea ,2023-02-11,09:26:03.299,34.494771,-116.960685,2905,3,13,-15,44,0x03,18,0,12,18,0,0.000\nTkSpjutWea ,2023-02-11,09:26:04.289,34.494771,-116.960652,2889,3,12,-15,50,0x03,18,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:05.281,34.494822,-116.960622,2874,3,13,-15,31,0x03,18,0,11,17,0,0.000\nTkSpjutWea ,2023-02-11,09:26:06.302,34.494848,-116.960600,2857,3,12,-16,27,0x03,17,0,10,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:07.289,34.494874,-116.960582,2841,3,12,-12,18,0x03,18,0,11,18,0,0.000\nTkSpjutWea ,2023-02-11,09:26:08.279,34.494874,-116.960579,2841,3,0,0,87,0x03,18,0,11,17,0,0.000\nTkSpjutWea ,2023-02-11,09:26:09.299,34.494874,-116.960579,2841,3,0,0,174,0x03,18,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:10.289,34.494874,-116.960579,2842,3,0,0,175,0x03,18,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:11.280,34.494874,-116.960579,2842,3,0,0,92,0x03,18,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:13.290,34.494874,-116.960578,2841,3,0,0,-128,0x03,16,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:14.281,34.494874,-116.960579,2840,3,0,0,57,0x03,16,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:15.361,34.494874,-116.960578,2839,3,0,0,57,0x03,17,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:16.319,34.494874,-116.960578,2838,3,0,0,22,0x03,17,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:17.281,34.494874,-116.960578,2838,3,0,0,15,0x03,17,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:18.299,34.494874,-116.960577,2838,3,0,0,58,0x03,17,0,11,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:19.319,34.494874,-116.960577,2838,3,0,0,-150,0x03,18,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:20.309,34.494874,-116.960577,2838,3,0,0,172,0x03,18,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:21.301,34.494874,-116.960577,2838,3,0,0,-140,0x03,18,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:22.319,34.494874,-116.960577,2838,3,0,0,80,0x03,18,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:23.280,34.494874,-116.960577,2838,3,0,0,94,0x03,18,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:24.299,34.494874,-116.960577,2837,3,0,0,56,0x03,18,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:25.288,34.494874,-116.960576,2837,3,0,0,34,0x03,18,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:26.337,34.494874,-116.960576,2837,3,0,0,-162,0x03,18,0,11,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:27.328,34.494874,-116.960576,2837,3,0,0,-136,0x03,18,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:28.291,34.494874,-116.960577,2837,3,0,0,116,0x03,18,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:29.279,34.494874,-116.960577,2836,3,0,0,-92,0x03,18,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:30.299,34.494874,-116.960576,2836,3,0,0,-91,0x03,18,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:31.289,34.494874,-116.960577,2836,3,0,0,-82,0x03,18,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:32.280,34.494874,-116.960577,2836,3,0,0,-137,0x03,18,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:33.301,34.494874,-116.960577,2836,3,0,0,116,0x03,18,0,12,16,0,0.000\nTkSpjutWea ,2023-02-11,09:26:34.289,34.494874,-116.960577,2836,3,0,0,153,0x03,18,0,12,16,0,0.000",
+          "trackerCounts": {
+            "TkSpjutVul": 2992,
+            "TkSpjutWea": 2467,
+            "THSustainer": 92,
+            "E178_TK_02": 24,
+            "Langholz T1": 58
+          },
+          "uniqueTrackerCount": 5,
+          "selectedRows": 308,
+          "filtered": true,
+          "association": {
+            "trackerId": "TkSpjutWea",
+            "localTimeStart": "09:20:00",
+            "localTimeEnd": "09:30:00",
+            "rationale": "Onboard Weasel GPS timestamps span 17:22:43–17:25:40 UTC (09:22:43–09:25:40 PST on 2023-02-11); companion GroundGPS.csv contains 5 distinct trackers and must be isolated to TkSpjutWea within [09:20:00, 09:30:00] PST."
+          }
+        },
+        "gpsFixCount": 308,
         "actualTdEnu": {
-          "x": 86.3,
-          "y": 407
+          "x": -159.36796957057766,
+          "y": -96.73971980306668
         },
+        "actualPadDistanceM": 186.4315507434952,
         "nominalTdEnu": {
-          "x": -68.5,
-          "y": 78.6
+          "x": -68.51281562414903,
+          "y": 78.5908224241597
         },
-        "nominalErrorM": 363.1,
-        "bearingErrorDeg": 53.1,
+        "nominalErrorM": 197.47267668293367,
+        "bearingErrorDeg": 80.17781925074951,
         "outcomeCounts": {
           "requested": 120,
           "supportedNominalTerminal": 46,
@@ -143,32 +443,36 @@
           "timeLimitEndpoint": 0,
           "computationalFailure": 0
         },
-        "circularR90M": 653.1,
+        "supportedFraction": 0.38333333333333336,
+        "circularR90M": 653.0500759393584,
         "circularR90Hit": true,
-        "kde10_90AreaKm2": 1.789,
-        "kde10_90SharpnessRatio": 1.335,
+        "kde10_90AreaKm2": 1.7890236196169573,
+        "sameRunKdeToCircAreaRatio": 1.335282733245499,
         "kde10_90Hit": true,
-        "kde15_90AreaKm2": 2.275,
-        "kde15_90SharpnessRatio": 1.698,
+        "kde15_90AreaKm2": 2.2748366474143387,
+        "sameRunKde15ToCircAreaRatio": 1.6978814940949785,
         "kde15_90Hit": true
       },
       {
         "id": "B34",
+        "stratum": "prereg-novel-hardware",
         "airframe": "nasa-25-26-subscale",
         "site": "Wright Stuff Rocketeers, Dayton OH",
         "status": "scored-landed",
         "usedCompanion": false,
+        "companionFilterInfo": null,
         "gpsFixCount": 1939,
         "actualTdEnu": {
-          "x": 221,
-          "y": -217.3
+          "x": 220.9660640664786,
+          "y": -217.28630628423096
         },
+        "actualPadDistanceM": 309.90214643928454,
         "nominalTdEnu": {
-          "x": 208.5,
-          "y": -17.5
+          "x": 208.5311692265704,
+          "y": -17.547412505850332
         },
-        "nominalErrorM": 200.1,
-        "bearingErrorDeg": 39.7,
+        "nominalErrorM": 200.12559131078362,
+        "bearingErrorDeg": 39.70895601794854,
         "outcomeCounts": {
           "requested": 120,
           "supportedNominalTerminal": 27,
@@ -177,32 +481,38 @@
           "timeLimitEndpoint": 0,
           "computationalFailure": 0
         },
-        "circularR90M": 316.2,
+        "supportedFraction": 0.225,
+        "circularR90M": 316.20432829431417,
         "circularR90Hit": true,
-        "kde10_90AreaKm2": 0.383,
-        "kde10_90SharpnessRatio": 1.22,
+        "kde10_90AreaKm2": 0.3831640230979921,
+        "sameRunKdeToCircAreaRatio": 1.2198297783577803,
         "kde10_90Hit": true,
-        "kde15_90AreaKm2": 0.48,
-        "kde15_90SharpnessRatio": 1.529,
+        "kde15_90AreaKm2": 0.4803132689812917,
+        "sameRunKde15ToCircAreaRatio": 1.5291112764360686,
         "kde15_90Hit": true
-      },
+      }
+    ],
+    "reclassifiedHistoricalRows": [
       {
         "id": "B37",
+        "stratum": "reclassified-historical-replay",
         "airframe": "osu-bsli-irec-2026",
         "site": "Tripoli Mid-Ohio, South Charleston OH",
         "status": "scored-landed",
         "usedCompanion": false,
+        "companionFilterInfo": null,
         "gpsFixCount": 311,
         "actualTdEnu": {
-          "x": 124.7,
-          "y": -232.9
+          "x": 124.7074744247725,
+          "y": -232.94257358077252
         },
+        "actualPadDistanceM": 264.2237626782249,
         "nominalTdEnu": {
-          "x": 4304.1,
-          "y": -1219
+          "x": 4304.089707501675,
+          "y": -1218.9665474481737
         },
-        "nominalErrorM": 4294.1,
-        "bearingErrorDeg": 46,
+        "nominalErrorM": 4294.121461626363,
+        "bearingErrorDeg": 46.02459353785457,
         "outcomeCounts": {
           "requested": 120,
           "supportedNominalTerminal": 57,
@@ -211,191 +521,266 @@
           "timeLimitEndpoint": 0,
           "computationalFailure": 0
         },
-        "circularR90M": 2773.9,
+        "supportedFraction": 0.475,
+        "circularR90M": 2773.899152395468,
         "circularR90Hit": false,
-        "kde10_90AreaKm2": 30.821,
-        "kde10_90SharpnessRatio": 1.275,
+        "kde10_90AreaKm2": 30.82103201604674,
+        "sameRunKdeToCircAreaRatio": 1.2750169790821553,
         "kde10_90Hit": false,
-        "kde15_90AreaKm2": 38.646,
-        "kde15_90SharpnessRatio": 1.599,
+        "kde15_90AreaKm2": 38.64634412339751,
+        "sameRunKde15ToCircAreaRatio": 1.5987376707934107,
         "kde15_90Hit": false
       }
     ]
   },
   "gate1Recovery": {
-    "dualDeployDrogue": {
-      "n": 7,
-      "meanBiasMps": 2.6557142857142852,
-      "maeMps": 5.3100000000000005,
-      "rmseMps": 8.377555899971235
+    "preregNovelDualDeploy": {
+      "rowCount": 2,
+      "drogue": {
+        "n": 2,
+        "meanBiasMps": 8.713806315631146,
+        "maeMps": 11.58382590931647,
+        "rmseMps": 14.495359367869593
+      },
+      "main": {
+        "n": 2,
+        "meanBiasMps": 0.7915727534100614,
+        "maeMps": 0.7915727534100614,
+        "rmseMps": 1.1071954045557915
+      }
     },
-    "dualDeployMain": {
-      "n": 7,
-      "meanBiasMps": -0.10857142857142861,
-      "maeMps": 0.9085714285714285,
-      "rmseMps": 1.216587733904018
+    "preregNovelSingleDeploy": {
+      "rowCount": 1,
+      "drogue": {
+        "n": 0,
+        "meanBiasMps": null,
+        "maeMps": null,
+        "rmseMps": null
+      },
+      "main": {
+        "n": 1,
+        "meanBiasMps": -14.269637182569292,
+        "maeMps": 14.269637182569292,
+        "rmseMps": 14.269637182569292
+      }
     },
-    "singleDeployMain": {
-      "n": 1,
-      "meanBiasMps": -14.27,
-      "maeMps": 14.27,
-      "rmseMps": 14.27
+    "amendedB32DualDeploy": {
+      "rowCount": 4,
+      "drogue": {
+        "n": 4,
+        "meanBiasMps": -1.5767126680714183,
+        "maeMps": 1.5767126680714183,
+        "rmseMps": 1.8404739747467065
+      },
+      "main": {
+        "n": 4,
+        "meanBiasMps": 0.02884150427350507,
+        "maeMps": 0.41410682654986264,
+        "rmseMps": 0.49359600398341935
+      }
+    },
+    "combinedNovelDualDeploy": {
+      "rowCount": 6,
+      "drogue": {
+        "n": 6,
+        "meanBiasMps": 1.8534603264961031,
+        "maeMps": 4.912417081819769,
+        "rmseMps": 8.502747244413118
+      },
+      "main": {
+        "n": 6,
+        "meanBiasMps": 0.2830852539856905,
+        "maeMps": 0.5399288021699289,
+        "rmseMps": 0.7556797589292841
+      }
     },
     "exploratoryMotorMatchedDualDeploy": {
-      "n": 5,
-      "drogueBiasMps": -1.858,
-      "drogueMaeMps": 1.858,
-      "mainBiasMps": -0.612,
-      "mainMaeMps": 0.8119999999999999
+      "rowCount": 5,
+      "drogue": {
+        "n": 5,
+        "meanBiasMps": -1.8353740531941996,
+        "maeMps": 1.8353740531941996,
+        "rmseMps": 2.0874094124065565
+      },
+      "main": {
+        "n": 5,
+        "meanBiasMps": 0.026559560295130246,
+        "maeMps": 0.3347718181162163,
+        "rmseMps": 0.44155451027032366
+      }
     },
-    "gateVerdict": "MIXED — Dual-deploy main strong across all 7 real flights; drogue and single-deploy remain outside all-strata Gate 1 target. No tier change.",
-    "rows": [
-      {
-        "id": "B32a-hw",
-        "preregId": "B32a",
-        "sourceKind": "frozen-pred-real-hw-companion-zip",
-        "airframe": "tpring-ptoy",
-        "stratum": "dual-deploy",
-        "predDrogueMps": 13.87,
-        "measDrogueMps": 15.3,
-        "drogueErrMps": -1.42,
-        "predMainMps": 6.31,
-        "measMainMps": 8.9,
-        "mainErrMps": -2.59,
-        "detectedMainM": 269.5,
-        "reachedGround": true,
-        "minAltM": 7.7
-      },
-      {
-        "id": "B32b-hw",
-        "preregId": "B32b",
-        "sourceKind": "frozen-pred-real-hw-companion-zip",
-        "airframe": "tpring-ptoy",
-        "stratum": "dual-deploy",
-        "predDrogueMps": 14.16,
-        "measDrogueMps": 17.32,
-        "drogueErrMps": -3.16,
-        "predMainMps": 6.41,
-        "measMainMps": 6.51,
-        "mainErrMps": -0.1,
-        "detectedMainM": 136.9,
-        "reachedGround": true,
-        "minAltM": 7.2
-      },
-      {
-        "id": "B32c-hw1",
-        "preregId": "B32c",
-        "sourceKind": "frozen-pred-real-hw-companion-zip",
-        "airframe": "tpring-ptoy",
-        "stratum": "dual-deploy",
-        "predDrogueMps": 14.61,
-        "measDrogueMps": 15.94,
-        "drogueErrMps": -1.33,
-        "predMainMps": 5.38,
-        "measMainMps": 6.25,
-        "mainErrMps": -0.87,
-        "detectedMainM": 69.6,
-        "reachedGround": true,
-        "minAltM": 7.9
-      },
-      {
-        "id": "B32c-hw2",
-        "preregId": "B32c",
-        "sourceKind": "frozen-pred-real-hw-companion-zip",
-        "airframe": "tpring-ptoy",
-        "stratum": "dual-deploy",
-        "predDrogueMps": 14.61,
-        "measDrogueMps": 15.18,
-        "drogueErrMps": -0.57,
-        "predMainMps": 5.38,
-        "measMainMps": 5.06,
-        "mainErrMps": 0.32,
-        "detectedMainM": 66.9,
-        "reachedGround": true,
-        "minAltM": 7.9
-      },
+    "gateVerdict": "HOLD — Dual-deploy main descent is accurate on hardware-event-aligned novel flights, but drogue descent remains outside target on mismatched airframes, single-deploy had n = 1 ballistic anomaly (B36), and frozen sims used a 250 m main-deploy fallback. No tier promotion.",
+    "preregNovelRows": [
       {
         "id": "B34",
         "preregId": "B34",
-        "sourceKind": "prereg-direct-hardware",
+        "stratum": "prereg-novel-hardware",
+        "recoveryClass": "dual-deploy",
         "airframe": "nasa-25-26-subscale",
-        "stratum": "dual-deploy",
-        "predDrogueMps": 16.78,
-        "measDrogueMps": 19.59,
-        "drogueErrMps": -2.81,
-        "predMainMps": 7.58,
-        "measMainMps": 7.4,
-        "mainErrMps": 0.18,
-        "detectedMainM": 162.2,
+        "predDrogueMps": 16.781074260368513,
+        "measDrogueMps": 19.651093854053837,
+        "drogueErrMps": -2.870019593685324,
+        "predMainMps": 7.578230443413434,
+        "measMainMps": 7.5607986590318035,
+        "mainErrMps": 0.017431784381630955,
+        "mainDeployEventAltM": 210.37,
+        "mainDetectionSource": "hardware-event (TeleMega:state_name=main)",
         "reachedGround": true,
-        "minAltM": 7.6
+        "minAltM": 7.6,
+        "touchdownMps": 7.479927728171814
       },
       {
         "id": "B36",
         "preregId": "B36",
-        "sourceKind": "prereg-direct-hardware",
+        "stratum": "prereg-novel-hardware",
+        "recoveryClass": "single-deploy",
         "airframe": "masa-arc-26-27-v1",
-        "stratum": "single-deploy",
         "predDrogueMps": null,
         "measDrogueMps": null,
         "drogueErrMps": null,
-        "predMainMps": 5.09,
-        "measMainMps": 19.36,
-        "mainErrMps": -14.27,
-        "detectedMainM": null,
+        "predMainMps": 5.090458941765435,
+        "measMainMps": 19.360096124334728,
+        "mainErrMps": -14.269637182569292,
+        "mainDeployEventAltM": null,
+        "mainDetectionSource": "single-deploy",
         "reachedGround": true,
-        "minAltM": 1.8
-      },
-      {
-        "id": "B37",
-        "preregId": "B37",
-        "sourceKind": "prereg-direct-hardware",
-        "airframe": "osu-bsli-irec-2026",
-        "stratum": "dual-deploy",
-        "predDrogueMps": 27.2,
-        "measDrogueMps": 19.62,
-        "drogueErrMps": 7.59,
-        "predMainMps": 6.83,
-        "measMainMps": 5.92,
-        "mainErrMps": 0.92,
-        "detectedMainM": 377.5,
-        "reachedGround": true,
-        "minAltM": 3
+        "minAltM": 1.8288000000000002,
+        "touchdownMps": 17.632740994854213
       },
       {
         "id": "B38",
         "preregId": "B38",
-        "sourceKind": "prereg-direct-hardware",
+        "stratum": "prereg-novel-hardware",
+        "recoveryClass": "dual-deploy",
         "airframe": "lem-iv",
-        "stratum": "dual-deploy",
-        "predDrogueMps": 36.75,
-        "measDrogueMps": 16.46,
-        "drogueErrMps": 20.29,
-        "predMainMps": 7.08,
-        "measMainMps": 5.7,
-        "mainErrMps": 1.38,
-        "detectedMainM": 63.9,
+        "predDrogueMps": 36.746237285159914,
+        "measDrogueMps": 16.448605060212298,
+        "drogueErrMps": 20.297632224947616,
+        "predMainMps": 7.082701699105658,
+        "measMainMps": 5.516987976667166,
+        "mainErrMps": 1.5657137224384918,
+        "mainDeployEventAltM": 70.74408,
+        "mainDetectionSource": "hardware-event (BlueRaven:Main_fired)",
         "reachedGround": true,
-        "minAltM": 7.4
+        "minAltM": 7.3761600000000005,
+        "touchdownMps": 5.561535214379786
+      }
+    ],
+    "amendedB32Rows": [
+      {
+        "id": "B32a-hw",
+        "preregId": "B32a",
+        "stratum": "post-unseal-amended-hw",
+        "recoveryClass": "dual-deploy",
+        "airframe": "tpring-ptoy",
+        "predDrogueMps": 13.872866439835864,
+        "measDrogueMps": 15.138414554202644,
+        "drogueErrMps": -1.26554811436678,
+        "predMainMps": 6.310514996066367,
+        "measMainMps": 5.975790427544666,
+        "mainErrMps": 0.3347245685217004,
+        "mainDeployEventAltM": 112.13592,
+        "mainDetectionSource": "hardware-event (BlueRaven:Main_fired)",
+        "reachedGround": true,
+        "minAltM": 7.7114400000000005,
+        "touchdownMps": 5.914360566713389
+      },
+      {
+        "id": "B32b-hw",
+        "preregId": "B32b",
+        "stratum": "post-unseal-amended-hw",
+        "recoveryClass": "dual-deploy",
+        "airframe": "tpring-ptoy",
+        "predDrogueMps": 14.162188993562532,
+        "measDrogueMps": 17.301687650174475,
+        "drogueErrMps": -3.139498656611943,
+        "predMainMps": 6.406654095227799,
+        "measMainMps": 6.37282692803357,
+        "mainErrMps": 0.033827167194228736,
+        "mainDeployEventAltM": 111.70920000000001,
+        "mainDetectionSource": "hardware-event (BlueRaven:Main_fired)",
+        "reachedGround": true,
+        "minAltM": 7.193280000000001,
+        "touchdownMps": 6.313860410764815
+      },
+      {
+        "id": "B32c-hw1",
+        "preregId": "B32c",
+        "stratum": "post-unseal-amended-hw",
+        "recoveryClass": "dual-deploy",
+        "airframe": "tpring-ptoy",
+        "predDrogueMps": 14.610193718225242,
+        "measDrogueMps": 15.937184037963089,
+        "drogueErrMps": -1.3269903197378472,
+        "predMainMps": 5.38464052191085,
+        "measMainMps": 6.155171166463565,
+        "mainErrMps": -0.7705306445527151,
+        "mainDeployEventAltM": 69.28104,
+        "mainDetectionSource": "hardware-event (BlueRaven:Main_fired)",
+        "reachedGround": true,
+        "minAltM": 7.9248,
+        "touchdownMps": 6.114824714542866
+      },
+      {
+        "id": "B32c-hw2",
+        "preregId": "B32c",
+        "stratum": "post-unseal-amended-hw",
+        "recoveryClass": "dual-deploy",
+        "airframe": "tpring-ptoy",
+        "predDrogueMps": 14.610193718225242,
+        "measDrogueMps": 15.185007299794345,
+        "drogueErrMps": -0.5748135815691029,
+        "predMainMps": 5.38464052191085,
+        "measMainMps": 4.8672955959800435,
+        "mainErrMps": 0.5173449259308063,
+        "mainDeployEventAltM": 67.60464,
+        "mainDetectionSource": "hardware-event (BlueRaven:Main_fired)",
+        "reachedGround": true,
+        "minAltM": 7.89432,
+        "touchdownMps": 4.833969420828297
+      }
+    ],
+    "reclassifiedHistoricalRows": [
+      {
+        "id": "B37",
+        "preregId": "B37",
+        "stratum": "reclassified-historical-replay",
+        "recoveryClass": "dual-deploy",
+        "airframe": "osu-bsli-irec-2026",
+        "predDrogueMps": 27.20249250139905,
+        "measDrogueMps": 19.616029367701323,
+        "drogueErrMps": 7.586463133697727,
+        "predMainMps": 6.832954767799828,
+        "measMainMps": 5.917455034259428,
+        "mainErrMps": 0.9154997335404005,
+        "mainDeployEventAltM": 377.5,
+        "mainDetectionSource": "inferred-transition",
+        "reachedGround": true,
+        "minAltM": 3,
+        "touchdownMps": 7.610027855153446
       }
     ]
   },
   "gate2DragCalibration": {
-    "primaryAirframesAttempted": 2,
-    "primaryEligible": 0,
-    "primaryAbstained": 2,
-    "gateVerdict": "HOLD — cal-e1 remains Engineering model (0/2 fresh primary eligible; combined 2/8 eligible with Wave 4 dofpro-mirror, below >= 6 eligible / <= 25% abstention exit gate). Fail-closed abstention validated.",
-    "airframes": [
+    "validFreshMultiFlightAirframesAttempted": 1,
+    "validFreshEligible": 0,
+    "validFreshAbstained": 1,
+    "combinedWithDofproNote": "Wave 4 dofpro-mirror had 2/6 eligible (4/6 abstained). Adding tpring-ptoy (0/1 eligible on chronological B32a-hw fit) gives 2/7 valid attempted multi-flight airframes eligible; B35 is excluded from multi-flight count because B35b never launched.",
+    "exploratoryScreenFailureNote": "Exploratory subsonic fit on B32c-hw1 (H250G, M=0.71) passed EVERY abstention screen (ELIGIBLE, scale=0.793) yet worsened held-out cross-motor MAE by +11.09 pp (5.86% -> 16.95%), violating the <= 2.0 pp no-regression gate in 2.2-frontier-plan.md:142. Physics check: on this drag-dominated 48.5 mm airframe, 1/0.793 = 1.261 closely matches the simulated apogee ratio 1497.4/1189.3 = 1.259; the low inferred Cd reflects fitting a Seymour TX (~418 m ASL) flight under standard-day 140 m assumptions.",
+    "gateVerdict": "HOLD — cal-e1 remains Engineering model. Abstention screen FAILED to prevent a +11.09 pp held-out regression on the eligible exploratory subsonic fit under unmodeled site/weather differences, and eligible airframe count (2/7 combined) is far below the >= 6 eligible / <= 25% abstention exit gate.",
+    "runs": [
       {
-        "label": "tpring-ptoy (primary chronological fit on B32a-hw I211W)",
+        "label": "tpring-ptoy (amended-hw chronological fit on B32a-hw I211W)",
         "airframe": "tpring-ptoy",
-        "mode": "primary",
-        "note": "Real Blue Raven LR logs: fit B32a-hw (I211W, transonic) -> test B32b-hw, B32c-hw1, B32c-hw2",
+        "mode": "post-unseal-amended-hw",
+        "note": "Post-unseal amended Blue Raven LR logs: fit B32a-hw (I211W, transonic) -> test B32b-hw, B32c-hw1, B32c-hw2",
         "fitFlight": "B32a-hw",
         "fitMotor": "AeroTech I211W",
-        "scale": 0.6364,
-        "fittedCd": 0.3962,
-        "modelCd": 0.6225,
+        "coastMassKg": 0.8838585224188,
+        "refAreaM2": 0.001848519554495581,
+        "scale": 0.6364290050510059,
+        "fittedCd": 0.39616249484073945,
+        "modelCd": 0.6224771210875115,
         "fitPoints": 791,
         "warning": "A scale of 0.64 is unusual (typical 0.7-1.4). Part of it may be a mass or geometry error in the design, which the scale absorbs.",
         "abstention": {
@@ -412,44 +797,44 @@
           "nonPositiveDecelFraction": 0.38558786346396967
         },
         "abstained": true,
-        "rawMaePct": 6.28,
-        "calMaePct": 31.91,
-        "deltaMaePp": 25.64,
+        "rawMaePct": 6.276475459273519,
+        "calMaePct": 31.912931372171773,
+        "deltaMaePp": 25.636455912898253,
         "heldOut": [
           {
             "id": "B32b-hw",
             "motor": "AeroTech I284W",
-            "measuredM": 2194.04,
-            "rawPredM": 2102.88,
-            "calPredM": 3009.5,
-            "rawErrPct": -4.16,
-            "calErrPct": 37.17
+            "measuredM": 2194.0418400000003,
+            "rawPredM": 2102.8751712302633,
+            "calPredM": 3009.503534969002,
+            "rawErrPct": -4.155192809346653,
+            "calErrPct": 37.16709864425383
           },
           {
             "id": "B32c-hw1",
             "motor": "AeroTech H250G",
-            "measuredM": 1324.3,
-            "rawPredM": 1189.3,
-            "calPredM": 1659.34,
-            "rawErrPct": -10.19,
-            "calErrPct": 25.3
+            "measuredM": 1324.2950400000002,
+            "rawPredM": 1189.295751813768,
+            "calPredM": 1659.3387141235178,
+            "rawErrPct": -10.194049219291212,
+            "calErrPct": 25.2997756544884
           },
           {
             "id": "B32c-hw2",
             "motor": "AeroTech H250G",
-            "measuredM": 1245.08,
-            "rawPredM": 1189.3,
-            "calPredM": 1659.34,
-            "rawErrPct": -4.48,
-            "calErrPct": 33.27
+            "measuredM": 1245.07752,
+            "rawPredM": 1189.295751813768,
+            "calPredM": 1659.3387141235178,
+            "rawErrPct": -4.480184349182692,
+            "calErrPct": 33.27191981777309
           }
         ]
       },
       {
-        "label": "notre-dame-subscale-acs (primary fit on B35a)",
+        "label": "notre-dame-subscale-acs (single-flight upstream screen audit on B35a; B35b never launched)",
         "airframe": "notre-dame-subscale-acs",
-        "mode": "primary",
-        "note": "Fit B35a -> test B35b (B35a is full-scale USLI ACS; B35b is scrubbed pad log)",
+        "mode": "invalid-pair-audit",
+        "note": "Not a valid multi-flight airframe (B35b remained in GROUND for all rows); B35a audited for upstream bounds refusal.",
         "fitFlight": "B35a",
         "fitMotor": "AeroTech I600R",
         "abstained": true,
@@ -460,12 +845,14 @@
         "label": "tpring-ptoy (exploratory subsonic fit on B32c-hw1 H250G)",
         "airframe": "tpring-ptoy",
         "mode": "exploratory-subsonic-fit",
-        "note": "Exploratory non-gating check: fit subsonic H250G (B32c-hw1) -> test B32c-hw2, B32a-hw, B32b-hw",
+        "note": "Exploratory check: fit subsonic H250G (B32c-hw1, Seymour TX) under standard-day 140 m assumptions -> test B32c-hw2, B32a-hw, B32b-hw",
         "fitFlight": "B32c-hw1",
         "fitMotor": "AeroTech H250G",
-        "scale": 0.793,
-        "fittedCd": 0.5068,
-        "modelCd": 0.6391,
+        "coastMassKg": 0.8052341101495295,
+        "refAreaM2": 0.001848519554495581,
+        "scale": 0.7930084574913191,
+        "fittedCd": 0.5068471610243903,
+        "modelCd": 0.6391447105467203,
         "fitPoints": 662,
         "warning": null,
         "abstention": {
@@ -477,138 +864,86 @@
           "nonPositiveDecelFraction": 0.3851963746223565
         },
         "abstained": false,
-        "rawMaePct": 5.86,
-        "calMaePct": 16.95,
-        "deltaMaePp": 11.09,
+        "rawMaePct": 5.854474861185004,
+        "calMaePct": 16.952021475929143,
+        "deltaMaePp": 11.09754661474414,
         "heldOut": [
           {
             "id": "B32c-hw2",
             "motor": "AeroTech H250G",
-            "measuredM": 1245.08,
-            "rawPredM": 1189.3,
-            "calPredM": 1497.39,
-            "rawErrPct": -4.48,
-            "calErrPct": 20.26
+            "measuredM": 1245.07752,
+            "rawPredM": 1189.295751813768,
+            "calPredM": 1497.3901870074797,
+            "rawErrPct": -4.480184349182692,
+            "calErrPct": 20.26481588130189
           },
           {
             "id": "B32a-hw",
             "motor": "AeroTech I211W",
-            "measuredM": 2077.36,
-            "rawPredM": 1891.9,
-            "calPredM": 2296.62,
-            "rawErrPct": -8.93,
-            "calErrPct": 10.55
+            "measuredM": 2077.3644,
+            "rawPredM": 1891.8963211774,
+            "calPredM": 2296.615293640131,
+            "rawErrPct": -8.928047425025664,
+            "calErrPct": 10.554281840977486
           },
           {
             "id": "B32b-hw",
             "motor": "AeroTech I284W",
-            "measuredM": 2194.04,
-            "rawPredM": 2102.88,
-            "calPredM": 2633.66,
-            "rawErrPct": -4.16,
-            "calErrPct": 20.04
+            "measuredM": 2194.0418400000003,
+            "rawPredM": 2102.8751712302633,
+            "calPredM": 2633.6612729857166,
+            "rawErrPct": -4.155192809346653,
+            "calErrPct": 20.036966705508053
           }
         ]
       }
     ]
   },
   "gate3BlindApogee": {
-    "totalHardwareFlights": 11,
-    "allMedianAbsErrorPct": 14.28,
-    "allPi90Hits": 6,
+    "preregNovelAllLogs": {
+      "n": 6,
+      "airframes": 5,
+      "medianAbsErrorPct": 71.22793205732823,
+      "meanSignedErrorPct": 9146.604392037149,
+      "pi90Hits": 2
+    },
+    "preregNovelLaunchedOnly": {
+      "n": 5,
+      "airframes": 5,
+      "medianAbsErrorPct": 33.487194724201025,
+      "meanSignedErrorPct": 134.8463495090141,
+      "pi90Hits": 2
+    },
+    "preregGroundStandbyCount": 1,
+    "amendedB32Hardware": {
+      "n": 4,
+      "airframes": 1,
+      "medianAbsErrorPct": 6.704115887104181,
+      "meanSignedErrorPct": -6.939368450711556,
+      "pi90Hits": 4
+    },
+    "combinedNovelLaunched": {
+      "n": 9,
+      "airframes": 6,
+      "medianAbsErrorPct": 10.194049219291209,
+      "meanSignedErrorPct": 71.83047486024714,
+      "pi90Hits": 6
+    },
     "exploratoryMotorMatched": {
       "n": 6,
       "airframes": 3,
-      "medianAbsErrorPct": 6.705,
-      "meanSignedErrorPct": -6.626666666666666,
+      "medianAbsErrorPct": 6.704115887104181,
+      "meanSignedErrorPct": -6.626166014790542,
       "pi90Hits": 6
     },
-    "gateVerdict": "HOLD — No validationScope.ts class promotions (no out-of-scope class reached n >= 3 qualifying unseen vehicles).",
-    "rows": [
-      {
-        "id": "B32a-hw",
-        "preregId": "B32a",
-        "sourceKind": "frozen-pred-real-hw-companion-zip",
-        "logSourceLabel": "04_kjh-tp-C40526-i211.zip :: low_rate_05-26-2024_18_21_52.csv",
-        "logSha256": "632d9640d30c91a688f187d6ae7c90a44020c38e8ec35083a612d0b76072b9fa",
-        "airframe": "tpring-ptoy",
-        "vehicleClass": "single-stage-hpr-dd",
-        "motor": "AeroTech I211W",
-        "parserUsed": "featherweight-blue-raven",
-        "sampleCount": 9775,
-        "predictedApogeeM": 1891.9,
-        "measuredApogeeM": 2077.36,
-        "errorM": -185.47,
-        "errorPct": -8.93,
-        "absErrorPct": 8.93,
-        "predictedMaxMach": 0.952,
-        "insidePi90": true,
-        "weatherMode": "standard-day"
-      },
-      {
-        "id": "B32b-hw",
-        "preregId": "B32b",
-        "sourceKind": "frozen-pred-real-hw-companion-zip",
-        "logSourceLabel": "05_kjh-tp-C41005-i284.zip :: low_rate_10-05-2024_15_37_40.csv",
-        "logSha256": "4acaa35bbf175a1c5766efadcd91bedb128fdddb22179742ee9ab1c14c5e57c3",
-        "airframe": "tpring-ptoy",
-        "vehicleClass": "single-stage-hpr-dd",
-        "motor": "AeroTech I284W",
-        "parserUsed": "featherweight-blue-raven",
-        "sampleCount": 8185,
-        "predictedApogeeM": 2102.88,
-        "measuredApogeeM": 2194.04,
-        "errorM": -91.17,
-        "errorPct": -4.16,
-        "absErrorPct": 4.16,
-        "predictedMaxMach": 1.199,
-        "insidePi90": true,
-        "weatherMode": "standard-day"
-      },
-      {
-        "id": "B32c-hw1",
-        "preregId": "B32c",
-        "sourceKind": "frozen-pred-real-hw-companion-zip",
-        "logSourceLabel": "08_kjh-tp-C50322-h250.zip :: BlRv_SN0827-LR_03-22-2025_10_45_13.csv",
-        "logSha256": "b0c33cf2ce7b4fe1c3e415cd80ae25d9fd764b24751c6a1d176131ab0a0bd76f",
-        "airframe": "tpring-ptoy",
-        "vehicleClass": "single-stage-hpr-dd",
-        "motor": "AeroTech H250G",
-        "parserUsed": "featherweight-blue-raven",
-        "sampleCount": 35815,
-        "predictedApogeeM": 1189.3,
-        "measuredApogeeM": 1324.3,
-        "errorM": -135,
-        "errorPct": -10.19,
-        "absErrorPct": 10.19,
-        "predictedMaxMach": 0.709,
-        "insidePi90": true,
-        "weatherMode": "standard-day"
-      },
-      {
-        "id": "B32c-hw2",
-        "preregId": "B32c",
-        "sourceKind": "frozen-pred-real-hw-companion-zip",
-        "logSourceLabel": "09_kjh-tp-C50809-h250.zip :: BlRv_SN0827-LR_08-09-2025_11_17_37.csv",
-        "logSha256": "0608648c087e2749687bf5576aa212bfe6d43ccbb622f8e2d7ff1e2c8ac60833",
-        "airframe": "tpring-ptoy",
-        "vehicleClass": "single-stage-hpr-dd",
-        "motor": "AeroTech H250G",
-        "parserUsed": "featherweight-blue-raven",
-        "sampleCount": 5735,
-        "predictedApogeeM": 1189.3,
-        "measuredApogeeM": 1245.08,
-        "errorM": -55.78,
-        "errorPct": -4.48,
-        "absErrorPct": 4.48,
-        "predictedMaxMach": 0.709,
-        "insidePi90": true,
-        "weatherMode": "standard-day"
-      },
+    "gateVerdict": "HOLD — validationScope.ts unchanged (no out-of-scope class reached n >= 3 qualifying unseen vehicles).",
+    "preregNovelRows": [
       {
         "id": "B33",
         "preregId": "B33",
-        "sourceKind": "prereg-direct-hardware",
+        "stratum": "prereg-novel-hardware",
+        "launched": true,
+        "packageBlindSafe": true,
         "logSourceLabel": "05_2023-02-11_1_Weasel_G80T-12_OnBoardGPS.csv",
         "logSha256": "b348b373dbe7073fd7f2e653d04274e681dfecebe05de17faa1beffe370b0914",
         "airframe": "loc-weasel-e178",
@@ -616,19 +951,22 @@
         "motor": "AeroTech G80T",
         "parserUsed": "featherweight-blue-raven",
         "sampleCount": 366,
-        "predictedApogeeM": 822.02,
-        "measuredApogeeM": 958.9,
-        "errorM": -136.89,
-        "errorPct": -14.28,
-        "absErrorPct": 14.28,
-        "predictedMaxMach": 0.541,
+        "predictedApogeeM": 822.0156471785032,
+        "measuredApogeeM": 958.9008,
+        "medianFilteredApogeeM": 958.9008,
+        "errorM": -136.88515282149683,
+        "errorPct": -14.275215206984585,
+        "absErrorPct": 14.275215206984585,
+        "predictedMaxMach": 0.5410167173286339,
         "insidePi90": true,
         "weatherMode": "archived-forecast"
       },
       {
         "id": "B34",
         "preregId": "B34",
-        "sourceKind": "prereg-direct-hardware",
+        "stratum": "prereg-novel-hardware",
+        "launched": true,
+        "packageBlindSafe": false,
         "logSourceLabel": "200_Subscale_Flight_Analysis__Subscale_Telemega.csv",
         "logSha256": "a8de9825932e91406c3eaa6578f497b336190be052e711f01c26d1f01dbba2b2",
         "airframe": "nasa-25-26-subscale",
@@ -636,19 +974,22 @@
         "motor": "AeroTech HP-I500T",
         "parserUsed": "altus-metrum-telemetrum",
         "sampleCount": 1939,
-        "predictedApogeeM": 504.5,
+        "predictedApogeeM": 504.4953104718486,
         "measuredApogeeM": 493.27,
-        "errorM": 11.23,
-        "errorPct": 2.28,
-        "absErrorPct": 2.28,
-        "predictedMaxMach": 0.302,
+        "medianFilteredApogeeM": 491.75,
+        "errorM": 11.225310471848616,
+        "errorPct": 2.2756929210875616,
+        "absErrorPct": 2.2756929210875616,
+        "predictedMaxMach": 0.30198226994107735,
         "insidePi90": true,
         "weatherMode": "archived-forecast"
       },
       {
         "id": "B35a",
         "preregId": "B35a",
-        "sourceKind": "prereg-direct-hardware",
+        "stratum": "prereg-novel-hardware",
+        "launched": true,
+        "packageBlindSafe": true,
         "logSourceLabel": "03_ACS_20250412180910.csv",
         "logSha256": "0b45faecb98259dd39e8ee4a9fa7e83aa9fb3c79e4483a6fa90240cc36c8a269",
         "airframe": "notre-dame-subscale-acs",
@@ -656,19 +997,22 @@
         "motor": "AeroTech I600R",
         "parserUsed": "missileworks-rrc3",
         "sampleCount": 14512,
-        "predictedApogeeM": 1147.98,
-        "measuredApogeeM": 1725.95,
-        "errorM": -577.97,
-        "errorPct": -33.49,
-        "absErrorPct": 33.49,
-        "predictedMaxMach": 0.487,
+        "predictedApogeeM": 1147.9756516391383,
+        "measuredApogeeM": 1725.9468261472277,
+        "medianFilteredApogeeM": 1725.2371374173924,
+        "errorM": -577.9711745080895,
+        "errorPct": -33.487194724201025,
+        "absErrorPct": 33.487194724201025,
+        "predictedMaxMach": 0.48719877438368175,
         "insidePi90": false,
         "weatherMode": "standard-day"
       },
       {
         "id": "B35b",
         "preregId": "B35b",
-        "sourceKind": "prereg-direct-hardware",
+        "stratum": "prereg-novel-hardware",
+        "launched": false,
+        "packageBlindSafe": true,
         "logSourceLabel": "04_ACS_20250412200947.csv",
         "logSha256": "16e792b012ec329632b9bcdf8a129fd1b15511f8c76bc5e35f3e39ff67246f37",
         "airframe": "notre-dame-subscale-acs",
@@ -676,19 +1020,22 @@
         "motor": "AeroTech I600R",
         "parserUsed": "missileworks-rrc3",
         "sampleCount": 17803,
-        "predictedApogeeM": 1147.98,
-        "measuredApogeeM": 2.11,
-        "errorM": 1145.86,
-        "errorPct": 54205.39,
-        "absErrorPct": 54205.39,
-        "predictedMaxMach": 0.487,
+        "predictedApogeeM": 1147.9756516391383,
+        "measuredApogeeM": 2.1139256237726567,
+        "medianFilteredApogeeM": 1.8596675339338,
+        "errorM": 1145.8617260153655,
+        "errorPct": 54205.394604677815,
+        "absErrorPct": 54205.394604677815,
+        "predictedMaxMach": 0.48719877438368175,
         "insidePi90": false,
         "weatherMode": "standard-day"
       },
       {
         "id": "B36",
         "preregId": "B36",
-        "sourceKind": "prereg-direct-hardware",
+        "stratum": "prereg-novel-hardware",
+        "launched": true,
+        "packageBlindSafe": true,
         "logSourceLabel": "101_Y2_26-27___Rocketry__ARC_Files__Flight_Data__first-flight.pf2",
         "logSha256": "979b92e98b844a7e28f477c055867a186fa96138d9c0a7721f78d590919cac9d",
         "airframe": "masa-arc-26-27-v1",
@@ -696,39 +1043,22 @@
         "motor": "AeroTech F44W",
         "parserUsed": "perfectflite-pf2",
         "sampleCount": 384,
-        "predictedApogeeM": 308.28,
-        "measuredApogeeM": 147.52,
-        "errorM": 160.75,
-        "errorPct": 108.97,
-        "absErrorPct": 108.97,
-        "predictedMaxMach": 0.286,
+        "predictedApogeeM": 308.27726808222036,
+        "measuredApogeeM": 147.5232,
+        "medianFilteredApogeeM": 142.3416,
+        "errorM": 160.75406808222036,
+        "errorPct": 108.96866939045545,
+        "absErrorPct": 108.96866939045545,
+        "predictedMaxMach": 0.2856938903707579,
         "insidePi90": false,
         "weatherMode": "standard-day"
       },
       {
-        "id": "B37",
-        "preregId": "B37",
-        "sourceKind": "prereg-direct-hardware",
-        "logSourceLabel": "01_TeleGPS_GPS_data.csv",
-        "logSha256": "6fe0e3d3339d192b0e4fb7469d4311a56dc3489a492f840f682951781690e8eb",
-        "airframe": "osu-bsli-irec-2026",
-        "vehicleClass": "single-stage-hpr-dd-high-mach",
-        "motor": "JP O3267",
-        "parserUsed": "altus-metrum-telemetrum",
-        "sampleCount": 311,
-        "predictedApogeeM": 8836.65,
-        "measuredApogeeM": 1522,
-        "errorM": 7314.65,
-        "errorPct": 480.59,
-        "absErrorPct": 480.59,
-        "predictedMaxMach": 1.642,
-        "insidePi90": false,
-        "weatherMode": "archived-forecast"
-      },
-      {
         "id": "B38",
         "preregId": "B38",
-        "sourceKind": "prereg-direct-hardware",
+        "stratum": "prereg-novel-hardware",
+        "launched": true,
+        "packageBlindSafe": false,
         "logSourceLabel": "03_BlRv_SN0827_LR_07-12-2025_11_03_31.csv",
         "logSha256": "851bbe0e27be057aaddcb71f2c7a548454278e3cf743f34aafe45430c0b38d54",
         "airframe": "lem-iv",
@@ -736,14 +1066,134 @@
         "motor": "AeroTech M1500G",
         "parserUsed": "featherweight-blue-raven",
         "sampleCount": 3930,
-        "predictedApogeeM": 5626.7,
-        "measuredApogeeM": 791.66,
-        "errorM": 4835.04,
-        "errorPct": 610.75,
-        "absErrorPct": 610.75,
-        "predictedMaxMach": 1.476,
+        "predictedApogeeM": 5626.700790207031,
+        "measuredApogeeM": 791.65704,
+        "medianFilteredApogeeM": 789.82824,
+        "errorM": 4835.043750207031,
+        "errorPct": 610.7497951647131,
+        "absErrorPct": 610.7497951647131,
+        "predictedMaxMach": 1.476170367068346,
         "insidePi90": false,
         "weatherMode": "standard-day"
+      }
+    ],
+    "amendedB32Rows": [
+      {
+        "id": "B32a-hw",
+        "preregId": "B32a",
+        "stratum": "post-unseal-amended-hw",
+        "launched": true,
+        "packageBlindSafe": true,
+        "logSourceLabel": "04_kjh-tp-C40526-i211.zip :: low_rate_05-26-2024_18_21_52.csv",
+        "logSha256": "632d9640d30c91a688f187d6ae7c90a44020c38e8ec35083a612d0b76072b9fa",
+        "airframe": "tpring-ptoy",
+        "vehicleClass": "single-stage-hpr-dd",
+        "motor": "AeroTech I211W",
+        "parserUsed": "featherweight-blue-raven",
+        "sampleCount": 9775,
+        "predictedApogeeM": 1891.8963211774,
+        "measuredApogeeM": 2077.3644,
+        "medianFilteredApogeeM": 2076.72432,
+        "errorM": -185.46807882259986,
+        "errorPct": -8.928047425025666,
+        "absErrorPct": 8.928047425025666,
+        "predictedMaxMach": 0.9517547630720087,
+        "insidePi90": true,
+        "weatherMode": "standard-day"
+      },
+      {
+        "id": "B32b-hw",
+        "preregId": "B32b",
+        "stratum": "post-unseal-amended-hw",
+        "launched": true,
+        "packageBlindSafe": true,
+        "logSourceLabel": "05_kjh-tp-C41005-i284.zip :: low_rate_10-05-2024_15_37_40.csv",
+        "logSha256": "4acaa35bbf175a1c5766efadcd91bedb128fdddb22179742ee9ab1c14c5e57c3",
+        "airframe": "tpring-ptoy",
+        "vehicleClass": "single-stage-hpr-dd",
+        "motor": "AeroTech I284W",
+        "parserUsed": "featherweight-blue-raven",
+        "sampleCount": 8185,
+        "predictedApogeeM": 2102.8751712302633,
+        "measuredApogeeM": 2194.0418400000003,
+        "medianFilteredApogeeM": 2193.40176,
+        "errorM": -91.16666876973704,
+        "errorPct": -4.155192809346654,
+        "absErrorPct": 4.155192809346654,
+        "predictedMaxMach": 1.1994296061891876,
+        "insidePi90": true,
+        "weatherMode": "standard-day"
+      },
+      {
+        "id": "B32c-hw1",
+        "preregId": "B32c",
+        "stratum": "post-unseal-amended-hw",
+        "launched": true,
+        "packageBlindSafe": true,
+        "logSourceLabel": "08_kjh-tp-C50322-h250.zip :: BlRv_SN0827-LR_03-22-2025_10_45_13.csv",
+        "logSha256": "b0c33cf2ce7b4fe1c3e415cd80ae25d9fd764b24751c6a1d176131ab0a0bd76f",
+        "airframe": "tpring-ptoy",
+        "vehicleClass": "single-stage-hpr-dd",
+        "motor": "AeroTech H250G",
+        "parserUsed": "featherweight-blue-raven",
+        "sampleCount": 35815,
+        "predictedApogeeM": 1189.295751813768,
+        "measuredApogeeM": 1324.2950400000002,
+        "medianFilteredApogeeM": 1323.8988000000002,
+        "errorM": -134.9992881862322,
+        "errorPct": -10.194049219291209,
+        "absErrorPct": 10.194049219291209,
+        "predictedMaxMach": 0.7093250246879405,
+        "insidePi90": true,
+        "weatherMode": "standard-day"
+      },
+      {
+        "id": "B32c-hw2",
+        "preregId": "B32c",
+        "stratum": "post-unseal-amended-hw",
+        "launched": true,
+        "packageBlindSafe": true,
+        "logSourceLabel": "09_kjh-tp-C50809-h250.zip :: BlRv_SN0827-LR_08-09-2025_11_17_37.csv",
+        "logSha256": "0608648c087e2749687bf5576aa212bfe6d43ccbb622f8e2d7ff1e2c8ac60833",
+        "airframe": "tpring-ptoy",
+        "vehicleClass": "single-stage-hpr-dd",
+        "motor": "AeroTech H250G",
+        "parserUsed": "featherweight-blue-raven",
+        "sampleCount": 5735,
+        "predictedApogeeM": 1189.295751813768,
+        "measuredApogeeM": 1245.07752,
+        "medianFilteredApogeeM": 1244.52888,
+        "errorM": -55.78176818623206,
+        "errorPct": -4.4801843491826965,
+        "absErrorPct": 4.4801843491826965,
+        "predictedMaxMach": 0.7093250246879405,
+        "insidePi90": true,
+        "weatherMode": "standard-day"
+      }
+    ],
+    "reclassifiedHistoricalRows": [
+      {
+        "id": "B37",
+        "preregId": "B37",
+        "stratum": "reclassified-historical-replay",
+        "launched": true,
+        "packageBlindSafe": true,
+        "logSourceLabel": "01_TeleGPS_GPS_data.csv",
+        "logSha256": "6fe0e3d3339d192b0e4fb7469d4311a56dc3489a492f840f682951781690e8eb",
+        "airframe": "osu-bsli-irec-2026",
+        "vehicleClass": "single-stage-hpr-dd-high-mach",
+        "motor": "JP O3267",
+        "parserUsed": "altus-metrum-telemetrum",
+        "sampleCount": 311,
+        "predictedApogeeM": 8836.649465772485,
+        "measuredApogeeM": 1522,
+        "medianFilteredApogeeM": 1520,
+        "errorM": 7314.649465772485,
+        "errorPct": 480.5945772518059,
+        "absErrorPct": 480.5945772518059,
+        "predictedMaxMach": 1.642286477092826,
+        "insidePi90": false,
+        "weatherMode": "archived-forecast"
       }
     ]
   }
