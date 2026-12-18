@@ -16,7 +16,10 @@ import {
   ParachuteComponent,
   MassComponent,
   NoseconeShape,
+  type MeasuredMassGroup,
 } from '../core/types';
+import { aggregateVehicleMass } from '../core/mass';
+import { analyzeFreeformPlanform } from '../aero/finPlanform';
 import { emptyImportLosses, type ImportLosses } from './importLosses';
 
 export class InvalidRktFileError extends Error {
@@ -72,14 +75,19 @@ function parseMm(val: unknown, fallbackMm: number = 0): number {
   return fallbackMm / 1000;
 }
 
-function parseGrams(val: unknown, fallbackGrams: number = 0): number {
-  if (typeof val === 'number') return val / 1000;
+function parseOptionalGrams(val: unknown): number | undefined {
+  if (val === undefined || val === null || val === '') return undefined;
+  if (typeof val === 'number') return Number.isFinite(val) && val >= 0 ? val / 1000 : undefined;
   if (typeof val === 'string') {
-    const num = parseFloat(val);
-    return Number.isFinite(num) ? num / 1000 : fallbackGrams / 1000;
+    const trimmed = val.trim();
+    if (!trimmed) return undefined;
+    const num = Number(trimmed);
+    return Number.isFinite(num) && num >= 0 ? num / 1000 : undefined;
   }
-  return fallbackGrams / 1000;
+  return undefined;
 }
+
+const STRICT_NUMBER_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 /**
  * Parses a RockSim (.rkt) XML string into a normalized RocketVehicle
@@ -119,7 +127,7 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
       // recognized override attributes while constructing that field view.
       const attributes = node[':@'] as Record<string, unknown> | undefined;
       if (attributes && ['@_KnownMass', '@_KnownCG', '@_UseKnownMass', '@_UseKnownCG'].some((key) => key in attributes)) {
-        throw new InvalidRktFileError('Unsupported mass/CG override attributes; only child-element metadata with explicit false/0 flags is supported.');
+        throw new InvalidRktFileError('Unsupported mass/CG override attributes; only child-element KnownMass/KnownCG metadata is supported.');
       }
       for (const [key, children] of Object.entries(node)) {
         if (key === ':@' || key === '#text') continue;
@@ -167,7 +175,16 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
     if (value === '' || value === null || typeof value === 'object') {
       throw new InvalidRktFileError(`Unsupported mass/CG override value ${field} on '${scope}'.`);
     }
-    const n = typeof value === 'number' ? value : parseFloat(String(value));
+    let n: number;
+    if (typeof value === 'number') {
+      n = value;
+    } else {
+      const s = String(value).trim();
+      if (!STRICT_NUMBER_RE.test(s)) {
+        throw new InvalidRktFileError(`Unsupported mass/CG override value ${field} on '${scope}' (got '${String(value)}').`);
+      }
+      n = Number(s);
+    }
     if (!Number.isFinite(n) || (!allowNegative && n < 0)) {
       throw new InvalidRktFileError(`Unsupported mass/CG override value ${field} on '${scope}' (got '${String(value)}').`);
     }
@@ -187,30 +204,56 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
     if (useMass === undefined && useCg === undefined && (knownMassG !== undefined || knownCgMm !== undefined)) {
       throw new InvalidRktFileError(`Unsupported mass/CG override on '${scope}'; KnownMass/KnownCG present without UseKnownMass/UseKnownCG flag.`);
     }
-    // On RocketDesign root, <KnownCG> requires an explicit <UseKnownCG> flag when present without <UseKnownMass> active.
-    if (isRoot && knownCgMm !== undefined && useCg === undefined && useMass !== true) {
+    // KnownCG always requires an explicit governing UseKnownCG flag.
+    if (knownCgMm !== undefined && useCg === undefined) {
       throw new InvalidRktFileError(`Unsupported mass/CG override on '${scope}'; KnownCG present without UseKnownCG flag.`);
+    }
+    // On RocketDesign root, KnownMass requires an explicit UseKnownMass flag.
+    if (isRoot && knownMassG !== undefined && useMass === undefined) {
+      throw new InvalidRktFileError(`Unsupported mass/CG override on '${scope}'; KnownMass present without UseKnownMass flag.`);
     }
     // On components, RockSim controls both KnownMass and KnownCG via UseKnownCG (or UseKnownMass if present).
     const massActive = useMass === true || (!isRoot && useMass === undefined && useCg === true);
     const cgActive = useCg === true;
     const massKg = massActive && knownMassG !== undefined && knownMassG > 0 ? knownMassG / 1000 : undefined;
-    const cgM = cgActive && knownCgMm !== undefined && knownCgMm > 0 ? knownCgMm / 1000 : undefined;
+    const cgM = cgActive && knownCgMm !== undefined ? knownCgMm / 1000 : undefined;
     return { massKg, cgM };
   }
 
-  const rootOverride = readOverride(rocketDesign, vehicleName, true);
-  if (rootOverride.massKg !== undefined || rootOverride.cgM !== undefined) {
-    losses.overrides = losses.overrides ?? [];
-    losses.overrides.push({
-      name: vehicleName,
-      ...(rootOverride.massKg !== undefined ? { targetMassKg: rootOverride.massKg } : {}),
-      ...(rootOverride.cgM !== undefined ? { targetCgM: rootOverride.cgM } : {}),
-    });
-    losses.defaulted.push(
-      `Rocket-level RockSim KnownMass/KnownCG override on “${vehicleName}” was recorded for review; component geometry masses are preserved.`,
-    );
+  /**
+   * Recursively validates override tags on any skipped or unhandled subtree so
+   * malformed flags/numbers still fail closed and valid active overrides on
+   * dropped parts are explicitly disclosed rather than silently ignored.
+   */
+  function auditSkippedOverrides(node: unknown, fallbackKind: string, fallbackName: string): void {
+    if (Array.isArray(node)) {
+      for (const item of node) auditSkippedOverrides(item, fallbackKind, fallbackName);
+      return;
+    }
+    if (!node || typeof node !== 'object') return;
+    const rec = node as Record<string, unknown>;
+    const name = (typeof rec.PartName === 'string' && rec.PartName)
+      || (typeof rec.Name === 'string' && rec.Name)
+      || fallbackName;
+    if ('UseKnownMass' in rec || 'UseKnownCG' in rec || 'KnownMass' in rec || 'KnownCG' in rec) {
+      const ov = readOverride(rec, name, false);
+      if (ov.massKg !== undefined || ov.cgM !== undefined) {
+        const parts: string[] = [];
+        if (ov.massKg !== undefined) parts.push(`mass ${(ov.massKg * 1000).toFixed(1)} g`);
+        if (ov.cgM !== undefined) parts.push(`CG ${(ov.cgM * 1000).toFixed(1)} mm`);
+        losses.defaulted.push(
+          `Skipped ${fallbackKind} “${name}” carried an active RockSim measured override (${parts.join(', ')}) that was dropped with the part.`,
+        );
+      }
+    }
+    for (const [k, v] of entries(rec)) {
+      if (v && typeof v === 'object') {
+        auditSkippedOverrides(v, k, k);
+      }
+    }
   }
+
+  const rootOverride = readOverride(rocketDesign, vehicleName, true);
   const components: RocketComponent[] = [];
 
   // Stages can be Stage3Parts (sustainer), Stage2Parts (booster), Stage1Parts
@@ -240,17 +283,48 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
           const length = parseMm(part.Len, 150);
           const aftDia = parseMm(part.AftDia, 40);
           const thickness = parseMm(part.WallThickness, 2);
+          const ov = readOverride(part, partName, false);
           if (!(length > 0) || !(aftDia > 0)) {
             losses.skippedParts.push({ kind: 'phantom-nosecone', name: partName });
+            if (ov.massKg !== undefined && ov.massKg > 0) {
+              components.push({
+                id: `${id}-mass`,
+                name: `${partName} (mass)`,
+                type: 'masscomponent',
+                mass: ov.massKg,
+                length: 0.01,
+                axialOffset: 0,
+                materialId: 'pla_3dprint',
+              });
+              losses.defaulted.push(`Phantom nose cone “${partName}” measured mass (${(ov.massKg * 1000).toFixed(1)} g) preserved as a point mass.`);
+            }
+            if (ov.cgM !== undefined) {
+              losses.defaulted.push(`Phantom nose cone “${partName}” measured CG (${(ov.cgM * 1000).toFixed(1)} mm) was dropped because its length or diameter is zero.`);
+            }
+            if (part.AttachedParts && typeof part.AttachedParts === 'object') {
+              auditSkippedOverrides(part.AttachedParts, 'AttachedParts', partName);
+            }
             continue;
           }
           const radius = aftDia / 2;
           const isHollow = thickness > 0 && thickness < radius && length - thickness > 0;
+          if (thickness > 0 && !isHollow) {
+            losses.defaulted.push(`Nose cone “${partName}” wall thickness (${(thickness * 1000).toFixed(1)} mm) leaves no interior cavity; imported as solid.`);
+          }
           const mapped = mapShapeCode(part.ShapeCode, part.ShapeParameter);
-          const ov = readOverride(part, partName, false);
-          if (ov.massKg !== undefined || ov.cgM !== undefined) {
+          const appliedCgM = ov.cgM !== undefined && ov.cgM >= 0 && ov.cgM <= length ? ov.cgM : undefined;
+          if (ov.cgM !== undefined && appliedCgM === undefined) {
+            losses.defaulted.push(
+              `Measured CG on “${partName}” (${(ov.cgM * 1000).toFixed(1)} mm from its front) lies outside component length (0–${(length * 1000).toFixed(1)} mm) and was not applied.`,
+            );
+          }
+          if (ov.massKg !== undefined || appliedCgM !== undefined) {
             losses.overrides = losses.overrides ?? [];
-            losses.overrides.push({ name: partName, ...(ov.massKg !== undefined ? { targetMassKg: ov.massKg } : {}), ...(ov.cgM !== undefined ? { targetCgM: ov.cgM } : {}) });
+            losses.overrides.push({
+              name: partName,
+              ...(ov.massKg !== undefined ? { targetMassKg: ov.massKg } : {}),
+              ...(appliedCgM !== undefined ? { targetCgM: appliedCgM } : {}),
+            });
           }
 
           const nose: NoseconeComponent = {
@@ -264,10 +338,13 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
             isHollow,
             materialId: 'pla_3dprint',
             ...(ov.massKg !== undefined ? { massOverride: ov.massKg } : {}),
-            ...(ov.cgM !== undefined && ov.cgM <= length ? { cgOverride: ov.cgM } : {}),
+            ...(appliedCgM !== undefined ? { cgOverride: appliedCgM } : {}),
             ...(mapped.shapeParameter !== undefined ? { shapeParameter: mapped.shapeParameter } : {}),
           };
           components.push(nose);
+          if (part.AttachedParts && typeof part.AttachedParts === 'object') {
+            auditSkippedOverrides(part.AttachedParts, 'AttachedParts', partName);
+          }
         } else if (key.toLowerCase() === 'bodytube') {
           const length = parseMm(part.Len, 400);
           const od = parseMm(part.OD, 40);
@@ -275,16 +352,47 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
           const ov = readOverride(part, partName, false);
           if (!(length > 0) || !(od > 0)) {
             losses.skippedParts.push({ kind: 'phantom-bodytube', name: partName });
+            if (ov.massKg !== undefined && ov.massKg > 0) {
+              components.push({
+                id: `${id}-mass`,
+                name: `${partName} (mass)`,
+                type: 'masscomponent',
+                mass: ov.massKg,
+                length: 0.01,
+                axialOffset: 0,
+                materialId: 'cardboard',
+              });
+              losses.defaulted.push(`Phantom body tube “${partName}” measured mass (${(ov.massKg * 1000).toFixed(1)} g) preserved as a point mass.`);
+            }
+            if (ov.cgM !== undefined) {
+              losses.defaulted.push(`Phantom body tube “${partName}” measured CG (${(ov.cgM * 1000).toFixed(1)} mm) was dropped because its length or diameter is zero.`);
+            }
             if (part.AttachedParts && typeof part.AttachedParts === 'object') {
-              traverseAttached(part.AttachedParts as Record<string, unknown>, lastTubeLen, true);
+              traverseAttached(part.AttachedParts as Record<string, unknown>, 0, true);
             }
             continue;
           }
-          const idDia = rawId >= 0 && rawId < od ? rawId : Math.max(0, od - Math.min(0.002, od * 0.1));
+          const validId = rawId >= 0 && rawId < od;
+          const idDia = validId ? rawId : Math.max(0, od - Math.min(0.002, od * 0.1));
+          if (!validId) {
+            losses.defaulted.push(
+              `Body tube “${partName}” inner diameter (${(rawId * 1000).toFixed(1)} mm) was invalid for outer diameter ${(od * 1000).toFixed(1)} mm; defaulted to ${(idDia * 1000).toFixed(1)} mm.`,
+            );
+          }
           lastTubeLen = length;
-          if (ov.massKg !== undefined || ov.cgM !== undefined) {
+          const appliedCgM = ov.cgM !== undefined && ov.cgM >= 0 && ov.cgM <= length ? ov.cgM : undefined;
+          if (ov.cgM !== undefined && appliedCgM === undefined) {
+            losses.defaulted.push(
+              `Measured CG on “${partName}” (${(ov.cgM * 1000).toFixed(1)} mm from its front) lies outside component length (0–${(length * 1000).toFixed(1)} mm) and was not applied.`,
+            );
+          }
+          if (ov.massKg !== undefined || appliedCgM !== undefined) {
             losses.overrides = losses.overrides ?? [];
-            losses.overrides.push({ name: partName, ...(ov.massKg !== undefined ? { targetMassKg: ov.massKg } : {}), ...(ov.cgM !== undefined ? { targetCgM: ov.cgM } : {}) });
+            losses.overrides.push({
+              name: partName,
+              ...(ov.massKg !== undefined ? { targetMassKg: ov.massKg } : {}),
+              ...(appliedCgM !== undefined ? { targetCgM: appliedCgM } : {}),
+            });
           }
 
           const tube: BodyTubeComponent = {
@@ -296,7 +404,7 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
             innerDiameter: idDia,
             materialId: 'cardboard',
             ...(ov.massKg !== undefined ? { massOverride: ov.massKg } : {}),
-            ...(ov.cgM !== undefined && ov.cgM <= length ? { cgOverride: ov.cgM } : {}),
+            ...(appliedCgM !== undefined ? { cgOverride: appliedCgM } : {}),
           };
           // Motor mount: child <MotorMount> carries the seated motor reference
           // written by rktExport. Absent in legacy files -> unflagged mount.
@@ -327,15 +435,46 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
           const foreDia = parseMm(part.ForeDia, 40);
           const aftDia = parseMm(part.AftDia, 30);
           const thickness = parseMm(part.WallThickness, 2);
+          const ov = readOverride(part, partName, false);
           if (!(length > 0) || !(Math.max(foreDia, aftDia) > 0)) {
             losses.skippedParts.push({ kind: 'phantom-transition', name: partName });
+            if (ov.massKg !== undefined && ov.massKg > 0) {
+              components.push({
+                id: `${id}-mass`,
+                name: `${partName} (mass)`,
+                type: 'masscomponent',
+                mass: ov.massKg,
+                length: 0.01,
+                axialOffset: 0,
+                materialId: 'cardboard',
+              });
+              losses.defaulted.push(`Phantom transition “${partName}” measured mass (${(ov.massKg * 1000).toFixed(1)} g) preserved as a point mass.`);
+            }
+            if (ov.cgM !== undefined) {
+              losses.defaulted.push(`Phantom transition “${partName}” measured CG (${(ov.cgM * 1000).toFixed(1)} mm) was dropped because its length or diameter is zero.`);
+            }
+            if (part.AttachedParts && typeof part.AttachedParts === 'object') {
+              auditSkippedOverrides(part.AttachedParts, 'AttachedParts', partName);
+            }
             continue;
           }
           const isHollow = thickness > 0 && thickness < Math.max(foreDia, aftDia) / 2;
-          const ov = readOverride(part, partName, false);
-          if (ov.massKg !== undefined || ov.cgM !== undefined) {
+          if (thickness > 0 && !isHollow) {
+            losses.defaulted.push(`Transition “${partName}” wall thickness (${(thickness * 1000).toFixed(1)} mm) exceeded radius; imported as solid.`);
+          }
+          const appliedCgM = ov.cgM !== undefined && ov.cgM >= 0 && ov.cgM <= length ? ov.cgM : undefined;
+          if (ov.cgM !== undefined && appliedCgM === undefined) {
+            losses.defaulted.push(
+              `Measured CG on “${partName}” (${(ov.cgM * 1000).toFixed(1)} mm from its front) lies outside component length (0–${(length * 1000).toFixed(1)} mm) and was not applied.`,
+            );
+          }
+          if (ov.massKg !== undefined || appliedCgM !== undefined) {
             losses.overrides = losses.overrides ?? [];
-            losses.overrides.push({ name: partName, ...(ov.massKg !== undefined ? { targetMassKg: ov.massKg } : {}), ...(ov.cgM !== undefined ? { targetCgM: ov.cgM } : {}) });
+            losses.overrides.push({
+              name: partName,
+              ...(ov.massKg !== undefined ? { targetMassKg: ov.massKg } : {}),
+              ...(appliedCgM !== undefined ? { targetCgM: appliedCgM } : {}),
+            });
           }
 
           const trans: TransitionComponent = {
@@ -349,10 +488,14 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
             isHollow,
             materialId: 'cardboard',
             ...(ov.massKg !== undefined ? { massOverride: ov.massKg } : {}),
-            ...(ov.cgM !== undefined && ov.cgM <= length ? { cgOverride: ov.cgM } : {}),
+            ...(appliedCgM !== undefined ? { cgOverride: appliedCgM } : {}),
           };
           components.push(trans);
+          if (part.AttachedParts && typeof part.AttachedParts === 'object') {
+            auditSkippedOverrides(part.AttachedParts, 'AttachedParts', partName);
+          }
         } else {
+          auditSkippedOverrides(part, key, partName);
           losses.skippedParts.push({ kind: key, name: partName });
         }
       }
@@ -379,20 +522,46 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
           const thickness = parseMm(subPart.Thickness, 3);
           if (!(rootChord > 0) || !(span > 0)) {
             losses.skippedParts.push({ kind: subKey, name: subName });
+            if (ov.massKg !== undefined && ov.massKg > 0) {
+              losses.defaulted.push(`Phantom fin set “${subName}” carried a measured mass (${(ov.massKg * 1000).toFixed(1)} g) that was dropped because its chord or span is zero.`);
+            }
+            if (ov.cgM !== undefined) {
+              losses.defaulted.push(`Phantom fin set “${subName}” carried a measured CG (${(ov.cgM * 1000).toFixed(1)} mm) that was dropped because its chord or span is zero.`);
+            }
             continue;
           }
-          if (ov.massKg !== undefined) {
+          const tip = Math.max(0, tipChord);
+          if (tipChord < 0) {
+            losses.defaulted.push(`Fin set “${subName}” had negative tip chord (${(tipChord * 1000).toFixed(1)} mm); clamped to 0.`);
+          }
+          const minFinX = Math.min(0, sweep);
+          const maxFinX = Math.max(rootChord, sweep + tip);
+          const appliedCgM = ov.cgM !== undefined && ov.cgM >= minFinX && ov.cgM <= maxFinX ? ov.cgM : undefined;
+          if (ov.cgM !== undefined && appliedCgM === undefined) {
+            losses.defaulted.push(
+              `Measured CG on fin set “${subName}” (${(ov.cgM * 1000).toFixed(1)} mm from root leading edge) lies outside fin chord span (${(minFinX * 1000).toFixed(1)}–${(maxFinX * 1000).toFixed(1)} mm) and was not applied.`,
+            );
+          }
+          if (ov.massKg !== undefined || appliedCgM !== undefined) {
             losses.overrides = losses.overrides ?? [];
-            losses.overrides.push({ name: subName, targetMassKg: ov.massKg });
+            losses.overrides.push({
+              name: subName,
+              ...(ov.massKg !== undefined ? { targetMassKg: ov.massKg } : {}),
+              ...(appliedCgM !== undefined ? { targetCgM: appliedCgM } : {}),
+            });
           }
 
-          const tip = Math.max(0, tipChord);
           const safeThick = thickness > 0 ? thickness : 0.002;
           const axialOffset = Math.max(0, parentTubeLength - rootChord);
           if (sweep < 0) {
             const pts: FinPoint[] = tip > 1e-6
               ? [{ x: 0, y: 0 }, { x: sweep, y: span }, { x: sweep + tip, y: span }, { x: rootChord, y: 0 }]
               : [{ x: 0, y: 0 }, { x: sweep, y: span }, { x: rootChord, y: 0 }];
+            try {
+              analyzeFreeformPlanform(pts);
+            } catch (err) {
+              throw new InvalidRktFileError(`Forward-swept fin set '${subName}' cannot be imported: ${(err as Error).message.replace(/^vehicle geometry: freeform fin /, '')}`);
+            }
             const fins: FreeformFinSetComponent = {
               id: subId,
               name: subName,
@@ -404,8 +573,12 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
               axialOffset,
               materialId: 'plywood',
               ...(ov.massKg !== undefined ? { massOverride: ov.massKg } : {}),
+              ...(appliedCgM !== undefined ? { cgOverride: appliedCgM } : {}),
             };
             components.push(fins);
+            losses.defaulted.push(
+              `Forward-swept RockSim fin set “${subName}” (sweep ${(sweep * 1000).toFixed(1)} mm) imported as an equivalent freeform polygon.`,
+            );
           } else {
             const fins: TrapezoidFinSetComponent = {
               id: subId,
@@ -421,18 +594,40 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
               axialOffset,
               materialId: 'plywood',
               ...(ov.massKg !== undefined ? { massOverride: ov.massKg } : {}),
+              ...(appliedCgM !== undefined ? { cgOverride: appliedCgM } : {}),
             };
             components.push(fins);
           }
         } else if (subKey.toLowerCase() === 'parachute') {
           const ov = readOverride(subPart, subName, false);
           const dia = parseMm(subPart.Dia, 300);
-          const cd = parseFloat(String(subPart.Cd || 0.8)) || 0.8;
-          const rawMass = parseGrams(subPart.Weight, 0);
-          const mass = ov.massKg ?? (rawMass > 0 ? rawMass : 0.025);
+          const rawCd = subPart.Cd !== undefined && subPart.Cd !== '' ? parseFloat(String(subPart.Cd)) : Number.NaN;
+          const validCd = Number.isFinite(rawCd) && rawCd > 0;
+          const cd = validCd ? rawCd : 0.8;
+          const rawMass = parseOptionalGrams(subPart.Weight);
+          const mass = ov.massKg ?? (rawMass !== undefined ? rawMass : 0.025);
           if (!(dia > 0)) {
             losses.skippedParts.push({ kind: subKey, name: subName });
+            if (ov.massKg !== undefined) {
+              losses.defaulted.push(`Phantom parachute “${subName}” measured mass (${(ov.massKg * 1000).toFixed(1)} g) was dropped because its diameter is zero.`);
+            }
+            if (ov.cgM !== undefined) {
+              losses.defaulted.push(`Phantom parachute “${subName}” measured CG (${(ov.cgM * 1000).toFixed(1)} mm) was dropped because its diameter is zero.`);
+            }
             continue;
+          }
+          if (subPart.Cd !== undefined && subPart.Cd !== '' && !validCd) {
+            losses.defaulted.push(`Parachute “${subName}” had non-positive Cd (${String(subPart.Cd)}); defaulted to 0.8.`);
+          }
+          if (ov.massKg === undefined && rawMass === undefined) {
+            losses.defaulted.push(`Parachute “${subName}” had no mass; defaulted to 25.0 g.`);
+          }
+          if (ov.massKg !== undefined) {
+            losses.overrides = losses.overrides ?? [];
+            losses.overrides.push({ name: subName, targetMassKg: ov.massKg });
+          }
+          if (ov.cgM !== undefined) {
+            losses.defaulted.push(`Measured CG on parachute “${subName}” (${(ov.cgM * 1000).toFixed(1)} mm) was not applied; Astraea seats parachutes at a single axial station.`);
           }
 
           const chute: ParachuteComponent = {
@@ -440,7 +635,7 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
             name: subName,
             type: 'parachute',
             diameter: dia,
-            cd: cd > 0 ? cd : 0.8,
+            cd,
             mass,
             axialOffset: 0.05,
             materialId: 'cardboard',
@@ -448,8 +643,18 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
           components.push(chute);
         } else if (subKey.toLowerCase() === 'massobject') {
           const ov = readOverride(subPart, subName, false);
-          const rawMass = parseGrams(subPart.Mass, 0);
-          const mass = ov.massKg ?? (rawMass > 0 ? rawMass : 0.05);
+          const rawMass = parseOptionalGrams(subPart.Mass);
+          const mass = ov.massKg ?? (rawMass !== undefined ? rawMass : 0.05);
+          if (ov.massKg === undefined && rawMass === undefined) {
+            losses.defaulted.push(`Mass object “${subName}” had no mass; defaulted to 50.0 g.`);
+          }
+          if (ov.massKg !== undefined) {
+            losses.overrides = losses.overrides ?? [];
+            losses.overrides.push({ name: subName, targetMassKg: ov.massKg });
+          }
+          if (ov.cgM !== undefined) {
+            losses.defaulted.push(`Measured CG on mass object “${subName}” (${(ov.cgM * 1000).toFixed(1)} mm) was not applied; Astraea seats mass objects at a single axial station.`);
+          }
 
           const massComp: MassComponent = {
             id: subId,
@@ -461,8 +666,11 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
             materialId: 'cardboard',
           };
           components.push(massComp);
-        } else if (reportSkipped) {
-          losses.skippedParts.push({ kind: subKey, name: subName });
+        } else {
+          auditSkippedOverrides(subPart, subKey, subName);
+          if (reportSkipped) {
+            losses.skippedParts.push({ kind: subKey, name: subName });
+          }
         }
       }
     }
@@ -472,17 +680,50 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
     throw new InvalidRktFileError('No recognizable rocket components found in RockSim XML');
   }
 
+  // Apply rocket-level KnownMass/KnownCG override as a real whole-vehicle
+  // MeasuredMassGroup validated against `aggregateVehicleMass` so reported
+  // "kept" overrides match the simulated mass and CG.
+  let measuredMass: MeasuredMassGroup[] | undefined;
+  if (rootOverride.massKg !== undefined || rootOverride.cgM !== undefined) {
+    const rootGroup: MeasuredMassGroup = {
+      name: vehicleName,
+      ...(rootOverride.massKg !== undefined ? { massKg: rootOverride.massKg } : {}),
+      ...(rootOverride.cgM !== undefined ? { cgFromFrontM: rootOverride.cgM } : {}),
+      source: 'measured',
+    };
+    try {
+      aggregateVehicleMass({
+        id: 'rkt-validate',
+        name: vehicleName,
+        version: '1.0',
+        author: '',
+        components,
+        measuredMass: [rootGroup],
+      });
+    } catch (err) {
+      throw new InvalidRktFileError((err as Error).message);
+    }
+    measuredMass = [rootGroup];
+    losses.overrides = losses.overrides ?? [];
+    losses.overrides.push({
+      name: vehicleName,
+      ...(rootOverride.massKg !== undefined ? { targetMassKg: rootOverride.massKg } : {}),
+      ...(rootOverride.cgM !== undefined ? { targetCgM: rootOverride.cgM } : {}),
+    });
+  }
+
   // Fixed defaults this reader applies whatever the file says, named so the
   // report can list exactly what to review.
   const kinds = new Set(components.map((c) => c.type));
+  const hasFins = kinds.has('trapezoidfinset') || kinds.has('freeformfinset');
   const materials = [
     kinds.has('nosecone') ? 'nose cone PLA' : null,
     kinds.has('bodytube') || kinds.has('transition') ? 'tubes and transitions cardboard' : null,
-    kinds.has('trapezoidfinset') ? 'fins plywood' : null,
+    hasFins ? 'fins plywood' : null,
   ].filter((m): m is string => m !== null);
   if (materials.length > 0) losses.defaulted.push(`Materials set to defaults, not read from the file: ${materials.join(', ')}. Review mass and CG.`);
   const seats = [
-    kinds.has('trapezoidfinset') ? 'fin sets at the aft end of their tube' : null,
+    hasFins ? 'fin sets at the aft end of their tube' : null,
     kinds.has('parachute') || kinds.has('masscomponent') ? 'parachutes and mass objects 50 mm behind their tube’s front' : null,
   ].filter((m): m is string => m !== null);
   if (seats.length > 0) losses.defaulted.push(`Attached-part positions set to defaults: ${seats.join('; ')}.`);
@@ -495,6 +736,7 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
       author: (rocketDesign.Designer as string) || 'RockSim Import',
       notes: 'Imported from Apogee RockSim (.rkt)',
       components,
+      ...(measuredMass !== undefined ? { measuredMass } : {}),
     },
     losses,
   };

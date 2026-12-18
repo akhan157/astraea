@@ -359,8 +359,7 @@ export async function importVehicleFile(file: File): Promise<VehicleImport> {
         vehicle,
         motors: [],
         warnings: [
-          'Single-stage geometry only: parts and dimensions came in. Active KnownMass/KnownCG overrides are refused; ' +
-            'only explicitly disabled (false/0) override metadata is accepted.',
+          'Single-stage geometry only: parts, dimensions, and supported child-element KnownMass/KnownCG overrides came in (override attributes are refused).',
           ...describeImportLosses(losses),
         ],
         fileMotors: losses.fileMotors,

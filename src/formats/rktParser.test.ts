@@ -104,9 +104,11 @@ describe('RockSim (.rkt) KnownMass/KnownCG override handling & geometry hardenin
     for (const fields of [
       '<KnownMass>0</KnownMass>',
       '<KnownCG>0</KnownCG>',
+      '<UseKnownMass>0</UseKnownMass><KnownCG>111</KnownCG>',
       '<UseKnownMass>unknown</UseKnownMass><KnownMass>1234</KnownMass>',
       '<UseKnownMass/><KnownMass>1234</KnownMass>',
       '<UseKnownMass>1</UseKnownMass><KnownMass>-5</KnownMass>',
+      '<UseKnownMass>1</UseKnownMass><KnownMass>124kg</KnownMass>',
     ]) {
       it(`refuses ambiguous or malformed override metadata at ${scope}: ${fields}`, () => {
         expect(() => parseRktString(minimalRkt(scope, fields))).toThrow(InvalidRktFileError);
@@ -124,7 +126,7 @@ describe('RockSim (.rkt) KnownMass/KnownCG override handling & geometry hardenin
     }
   }
 
-  it('imports standard RockSim component overrides controlled by UseKnownCG (grams & mm)', () => {
+  it('imports standard RockSim component overrides controlled by UseKnownCG (grams & mm, including CG = 0)', () => {
     const xml = minimalRkt('component', '<KnownMass>124.</KnownMass><KnownCG>80.0</KnownCG><UseKnownCG>1</UseKnownCG>');
     const { vehicle, losses } = parseRktStringWithReport(xml);
     const tube = vehicle.components[0];
@@ -134,6 +136,21 @@ describe('RockSim (.rkt) KnownMass/KnownCG override handling & geometry hardenin
     expect(losses.overrides?.[0]).toMatchObject({ name: 'Measured tube', targetMassKg: 0.124, targetCgM: 0.08 });
     const stab = computeRocketStability(vehicle);
     expect(stab.totalMass).toBeCloseTo(0.124, 6);
+
+    // KnownCG = 0 mm (at component front) must be applied and reported
+    const zeroCgXml = minimalRkt('component', '<KnownMass>124</KnownMass><KnownCG>0</KnownCG><UseKnownCG>1</UseKnownCG>');
+    const zeroRes = parseRktStringWithReport(zeroCgXml);
+    expect(zeroRes.vehicle.components[0].cgOverride).toBe(0);
+    expect(zeroRes.losses.overrides?.[0]).toMatchObject({ name: 'Measured tube', targetMassKg: 0.124, targetCgM: 0 });
+  });
+
+  it('does not claim out-of-range component KnownCG was kept and discloses it honestly', () => {
+    const xml = minimalRkt('component', '<KnownMass>124</KnownMass><KnownCG>500</KnownCG><UseKnownCG>1</UseKnownCG>');
+    const { vehicle, losses } = parseRktStringWithReport(xml);
+    expect(vehicle.components[0].massOverride).toBeCloseTo(0.124, 6);
+    expect(vehicle.components[0].cgOverride).toBeUndefined();
+    expect(losses.overrides?.[0]).toEqual({ name: 'Measured tube', targetMassKg: 0.124 });
+    expect(losses.defaulted.some((d) => d.includes('500.0 mm') && d.includes('was not applied'))).toBe(true);
   });
 
   it('ignores component KnownMass/KnownCG when UseKnownCG is 0 without UseKnownMass tag', () => {
@@ -143,13 +160,43 @@ describe('RockSim (.rkt) KnownMass/KnownCG override handling & geometry hardenin
     expect(parsed.components.map(({ id: _id, ...p }) => p)).toEqual(plain.components.map(({ id: _id, ...p }) => p));
   });
 
-  it('records rocket-level UseKnownMass=1 override in losses without crashing', () => {
+  it('applies rocket-level UseKnownMass/UseKnownCG as a real MeasuredMassGroup affecting vehicle mass and CG', () => {
     const xml = minimalRkt('rocket', '<UseKnownMass>1</UseKnownMass><KnownMass>550</KnownMass><UseKnownCG>1</UseKnownCG><KnownCG>210</KnownCG>');
-    const { losses } = parseRktStringWithReport(xml);
+    const { vehicle, losses } = parseRktStringWithReport(xml);
+    expect(vehicle.measuredMass).toEqual([{ name: 'Override fixture', massKg: 0.55, cgFromFrontM: 0.21, source: 'measured' }]);
     expect(losses.overrides?.[0]).toMatchObject({ name: 'Override fixture', targetMassKg: 0.55, targetCgM: 0.21 });
+    const stab = computeRocketStability(vehicle);
+    expect(stab.totalMass).toBeCloseTo(0.55, 6);
+    expect(stab.cg).toBeCloseTo(0.21, 6);
+
+    // Out-of-bounds root KnownCG (> 400 mm tube length) fails closed at import time
+    const badRootCg = minimalRkt('rocket', '<UseKnownMass>1</UseKnownMass><KnownMass>550</KnownMass><UseKnownCG>1</UseKnownCG><KnownCG>900</KnownCG>');
+    expect(() => parseRktStringWithReport(badRootCg)).toThrow(InvalidRktFileError);
   });
 
-  it('accepts signed negative KnownCG on RockSim components and converts forward-swept fins losslessly to freeform', () => {
+  it('validates and discloses overrides on skipped parts (rings/lugs) and preserves explicit zero masses', () => {
+    const skippedRingXml = `<?xml version="1.0" encoding="utf-8"?>
+<RockSimDocument><DesignInformation><RocketDesign><Name>SkippedOverrides</Name>
+<Stage3Parts><BodyTube><PartName>Main</PartName><Len>300</Len><OD>40</OD><ID>38</ID><AttachedParts>
+  <Ring><PartName>Coupler</PartName><KnownMass>161.5</KnownMass><KnownCG>0</KnownCG><UseKnownCG>1</UseKnownCG></Ring>
+  <Parachute><PartName>ZeroWeightChute</PartName><Dia>300</Dia><Cd>0.8</Cd><Weight>0</Weight></Parachute>
+  <MassObject><PartName>ZeroMassObj</PartName><Mass>0</Mass></MassObject>
+</AttachedParts></BodyTube></Stage3Parts></RocketDesign></DesignInformation></RockSimDocument>`;
+    const { vehicle, losses } = parseRktStringWithReport(skippedRingXml);
+    expect(losses.skippedParts).toContainEqual({ kind: 'Ring', name: 'Coupler' });
+    expect(losses.defaulted.some((d) => d.includes('Coupler') && d.includes('161.5 g') && d.includes('dropped'))).toBe(true);
+    expect(losses.overrides?.some((o) => o.name === 'Coupler')).toBe(false);
+    const chute = vehicle.components.find((c) => c.name === 'ZeroWeightChute');
+    expect(chute?.type === 'parachute' && chute.mass).toBe(0);
+    const obj = vehicle.components.find((c) => c.name === 'ZeroMassObj');
+    expect(obj?.type === 'masscomponent' && obj.mass).toBe(0);
+
+    // Malformed override inside a skipped Ring still fails closed
+    const badRingXml = skippedRingXml.replace('<UseKnownCG>1</UseKnownCG>', '<UseKnownCG>invalid</UseKnownCG>');
+    expect(() => parseRktStringWithReport(badRingXml)).toThrow(InvalidRktFileError);
+  });
+
+  it('discloses unapplied negative KnownCG on MassObject and converts forward-swept fins with material/seat disclosures', () => {
     const xml = `<?xml version="1.0" encoding="utf-8"?>
 <RockSimDocument><DesignInformation><RocketDesign><Name>ForwardSweep</Name>
 <UseKnownMass>0</UseKnownMass>
@@ -162,11 +209,19 @@ describe('RockSim (.rkt) KnownMass/KnownCG override handling & geometry hardenin
     </AttachedParts>
   </BodyTube>
 </Stage3Parts></RocketDesign></DesignInformation></RockSimDocument>`;
-    const vehicle = parseRktString(xml);
+    const { vehicle, losses } = parseRktStringWithReport(xml);
     expect(vehicle.components[0].type).toBe('nosecone');
     if (vehicle.components[0].type === 'nosecone') expect(vehicle.components[0].isHollow).toBe(false);
     const fin = vehicle.components.find((c) => c.type === 'freeformfinset');
     expect(fin).toBeDefined();
+    // Forward-swept-only design still gets fin material, seat, and conversion disclosures
+    expect(losses.defaulted.some((d) => d.includes('fins plywood'))).toBe(true);
+    expect(losses.defaulted.some((d) => d.includes('fin sets at the aft end'))).toBe(true);
+    expect(losses.defaulted.some((d) => d.includes('X29 Fins') && d.includes('freeform'))).toBe(true);
+    // Negative KnownCG on MassObject is disclosed as unapplied; its mass override IS recorded
+    expect(losses.defaulted.some((d) => d.includes('Shock Cord') && d.includes('-12.7 mm') && d.includes('was not applied'))).toBe(true);
+    expect(losses.overrides?.some((o) => o.name === 'Shock Cord' && o.targetMassKg === 0.015 && o.targetCgM === undefined)).toBe(true);
+
     const stab = computeRocketStability(vehicle);
     expect(Number.isFinite(stab.totalMass) && stab.totalMass > 0).toBe(true);
     expect(Number.isFinite(stab.cp)).toBe(true);
