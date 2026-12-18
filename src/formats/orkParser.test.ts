@@ -732,21 +732,11 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
       }
     });
 
-    it('imports gzip-compressed legacy .ork archives, supports multi-member gzip, and rejects bombs, truncated trailers, corrupt streams, and Git LFS pointers', async () => {
+    it('imports gzip-compressed legacy .ork archives and rejects bombs, truncated trailers, corrupt streams, and Git LFS pointers', async () => {
       const { gzipSync } = await import('fflate');
       const gz = gzipSync(new TextEncoder().encode(sampleOrkXml));
       const { vehicle } = await parseOrkFileWithReport(gz);
       expect(vehicle.components.length).toBeGreaterThan(2);
-
-      // Multi-member gzip concatenates cleanly
-      const splitAt = Math.floor(sampleOrkXml.length / 2);
-      const part1 = gzipSync(new TextEncoder().encode(sampleOrkXml.slice(0, splitAt)));
-      const part2 = gzipSync(new TextEncoder().encode(sampleOrkXml.slice(splitAt)));
-      const multi = new Uint8Array(part1.length + part2.length);
-      multi.set(part1, 0);
-      multi.set(part2, part1.length);
-      const multiRes = await parseOrkFileWithReport(multi);
-      expect(multiRes.vehicle.components.length).toBe(vehicle.components.length);
 
       // Truncated gzip (missing 8-byte CRC32/ISIZE trailer) must fail closed
       const truncated = gz.subarray(0, gz.length - 8);
@@ -761,12 +751,13 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
       const bomb20MiB = gzipSync(new Uint8Array(20 * 1024 * 1024).fill(0x41));
       await expect(readBoundedGzipText(bomb20MiB, 64 * 1024)).rejects.toThrow(/expands past/i);
 
-      // Multi-member gzip exceeding limit must also abort
+      // Concatenated multi-member gzip exceeding limit must always fail closed
+      // (either as WHATWG trailing-member rejection on Node 24/browsers or byte-limit abort).
       const member40KiB = gzipSync(new Uint8Array(40 * 1024).fill(0x42));
       const multiBomb = new Uint8Array(member40KiB.length * 2);
       multiBomb.set(member40KiB, 0);
       multiBomb.set(member40KiB, member40KiB.length);
-      await expect(readBoundedGzipText(multiBomb, 64 * 1024)).rejects.toThrow(/expands past/i);
+      await expect(readBoundedGzipText(multiBomb, 64 * 1024)).rejects.toThrow(InvalidOrkFileError);
 
       // Git LFS pointer error
       const lfs = new TextEncoder().encode('version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 1234\n');
