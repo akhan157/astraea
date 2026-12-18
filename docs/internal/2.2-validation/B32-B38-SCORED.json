@@ -1,0 +1,1204 @@
+{
+  "schema": "astraea-blind-scored-v2.2.2-audit-corrected",
+  "scoredAtUtc": "2026-12-18T19:28:04.466Z",
+  "custody": {
+    "verifiedLocalHashes": true,
+    "preregDigest": "ae2f93d944d3fd23ab65bec59c6086633d4c60ecca49307cb279bfb446587934",
+    "predictionsDigest": "eed3dbbfbde5aae610ea34e7f88de3a879e9818d20f080d6eeef2f256a3c5395",
+    "engineSha256": "a7f44c6e31204980c00f292afdf06e874cf5052cd7c9c62ae2b38753e3902390",
+    "preregRevisionHistory": "Initial draft efeedb8 (digest 9fefe592..., B32–B39 incl. B9-Reserve and LEM-IV tagged two-stage) was revised prior to running predictions in 82b1e57 (digest ae2f93d9..., B32–B38, removing B9-Reserve and reclassifying LEM-IV as single-stage).",
+    "localCustodyLimitations": [
+      "src/engine/astraea_engine.wasm is gitignored and verified against local SHA-256.",
+      "External corpus paths under /home/ak/rocketry-data/flight-library/ are local and not tracked in git.",
+      "Pre-reg (82b1e57), frozen predictions (bb9e878), and scoring were pushed together after scoring; digests prove internal consistency and local commit sequence rather than external third-party timestamping.",
+      "B33 and B37 pad coordinates and UTC launch hours were taken from first-row metadata recorded in the package manifest (launch metadata, not flight outcomes).",
+      "B34 and B38 carried packageBlindSafe=false from catalog scouting because repository/forum prose mentioned flight summaries while raw telemetry files remained chmod 0400 uninspected. B34 design file (03_NASA_25-26_ACTUAL_Subscale_Rocket.ork) sits alongside a Subscale Flight Analysis folder in the same repo as B9-Reserve and may reflect post-flight mass/drag tuning."
+    ]
+  },
+  "historicalOverlapAudit": {
+    "priorManifestCountScanned": 281,
+    "overlaps": [
+      {
+        "id": "B37",
+        "airframe": "osu-bsli-irec-2026",
+        "matched": [
+          {
+            "field": "designSha256",
+            "sha256": "e03cc595b77b7a0f8104db42aa43687a0a95875c7e42b1229132adb3d61e885c",
+            "priorManifests": [
+              "docs/internal/collegiate-1.0/B2-B6-PREDICTIONS.json",
+              "docs/internal/collegiate-1.0/B2-B6-SEALED-MANIFEST.json"
+            ]
+          },
+          {
+            "field": "motorSha256",
+            "sha256": "12ff3e19fe78c63fe4a646e89890f847123a58e23c07ab44d47f16a3854efd6e",
+            "priorManifests": [
+              "docs/internal/collegiate-1.0/B2-B6-PREDICTIONS.json",
+              "docs/internal/collegiate-1.0/B2-B6-SEALED-MANIFEST.json"
+            ]
+          },
+          {
+            "field": "sealedLogSha256",
+            "sha256": "6fe0e3d3339d192b0e4fb7469d4311a56dc3489a492f840f682951781690e8eb",
+            "priorManifests": [
+              "docs/internal/collegiate-1.0/B2-B6-SEALED-MANIFEST.json"
+            ]
+          }
+        ]
+      }
+    ],
+    "amendedHashesScanned": 8,
+    "amendedOverlaps": []
+  },
+  "dualDeploy250mFallbackDisclosure": [
+    {
+      "id": "B32a",
+      "airframe": "tpring-ptoy",
+      "historicalOverlap": false,
+      "orkMainChuteName": "Main Chute - 30 inch AeroTech Thin Mill ( CD = 0.800 )",
+      "orkMainDeployAltM": 91.44,
+      "frozenSimMainDeployAltM": 250,
+      "xmlChutes": [
+        {
+          "name": "Main Chute - 30 inch AeroTech Thin Mill ( CD = 0.800 )",
+          "deployEvent": "altitude",
+          "deployAltitudeM": 91.44
+        },
+        {
+          "name": "9-inch Drogue CD = 1.000",
+          "deployEvent": "apogee",
+          "deployAltitudeM": 152.4
+        }
+      ]
+    },
+    {
+      "id": "B32b",
+      "airframe": "tpring-ptoy",
+      "historicalOverlap": false,
+      "orkMainChuteName": "Main Chute - 30 inch AeroTech Thin Mill ( CD = 0.800 )",
+      "orkMainDeployAltM": 91.44,
+      "frozenSimMainDeployAltM": 250,
+      "xmlChutes": [
+        {
+          "name": "Main Chute - 30 inch AeroTech Thin Mill ( CD = 0.800 )",
+          "deployEvent": "altitude",
+          "deployAltitudeM": 91.44
+        },
+        {
+          "name": "9-inch Drogue CD = 1.000",
+          "deployEvent": "apogee",
+          "deployAltitudeM": 152.4
+        }
+      ]
+    },
+    {
+      "id": "B32c",
+      "airframe": "tpring-ptoy",
+      "historicalOverlap": false,
+      "orkMainChuteName": "Main Chute - 30 inch AeroTech Thin Mill ( CD = 1.000 )",
+      "orkMainDeployAltM": 91.44,
+      "frozenSimMainDeployAltM": 250,
+      "xmlChutes": [
+        {
+          "name": "Main Chute - 30 inch AeroTech Thin Mill ( CD = 1.000 )",
+          "deployEvent": "altitude",
+          "deployAltitudeM": 91.44
+        },
+        {
+          "name": "9-inch Drogue CD = 1.000",
+          "deployEvent": "apogee",
+          "deployAltitudeM": 152.4
+        }
+      ]
+    },
+    {
+      "id": "B34",
+      "airframe": "nasa-25-26-subscale",
+      "historicalOverlap": false,
+      "orkMainChuteName": "Main Parachute",
+      "orkMainDeployAltM": 228.60000000000002,
+      "frozenSimMainDeployAltM": 250,
+      "xmlChutes": [
+        {
+          "name": "Main Parachute",
+          "deployEvent": "altitude",
+          "deployAltitudeM": 228.60000000000002
+        },
+        {
+          "name": "Drogue Parachute",
+          "deployEvent": "apogee",
+          "deployAltitudeM": 200
+        }
+      ]
+    },
+    {
+      "id": "B37",
+      "airframe": "osu-bsli-irec-2026",
+      "historicalOverlap": true,
+      "orkMainChuteName": "Main Parachute",
+      "orkMainDeployAltM": 457.20000000000005,
+      "frozenSimMainDeployAltM": 250,
+      "xmlChutes": [
+        {
+          "name": "Main Parachute",
+          "deployEvent": "altitude",
+          "deployAltitudeM": 457.20000000000005
+        },
+        {
+          "name": "Drogue Parachute",
+          "deployEvent": "apogee",
+          "deployAltitudeM": 200
+        }
+      ]
+    },
+    {
+      "id": "B38",
+      "airframe": "lem-iv",
+      "historicalOverlap": false,
+      "orkMainChuteName": "Light HP Parachute [Cd 2.2 (2.2 oz) 6.66 in^3]",
+      "orkMainDeployAltM": 91.44,
+      "frozenSimMainDeployAltM": 250,
+      "xmlChutes": [
+        {
+          "name": "Light HP Parachute [Cd 2.2 (2.2 oz) 6.66 in^3]",
+          "deployEvent": "altitude",
+          "deployAltitudeM": 91.44
+        },
+        {
+          "name": "Dummy chuite to simulate tumbling",
+          "deployEvent": "apogee",
+          "deployAltitudeM": 200
+        }
+      ]
+    }
+  ],
+  "disqualifiedSimulationExports": [
+    {
+      "id": "B32a",
+      "airframe": "tpring-ptoy",
+      "motor": "AeroTech I211W",
+      "sealedLog": "/home/ak/rocketry-data/flight-library/packages/ds-forum-thread-openrocket-sims-vs-real-flights-openrocket-sims-vs-real-flights/telemetry-sealed/03_tp-i211w-C40526-orx.csv",
+      "sealedLogSha256": "97f90de1c411150076c81052421a24c9c6b149518f1d550c4caa0d9f0895f92c",
+      "reason": "OpenRocket simulation CSV export (`# N data points written for M variables` / `Computation time (s)`), NOT real flight hardware telemetry. Disqualified from hardware validation.",
+      "astraeaPredApogeeM": 1891.8963211774,
+      "openRocketExportApogeeM": 2063.30696442684,
+      "astraeaVsOpenRocketPct": -8.307568684868732
+    },
+    {
+      "id": "B32b",
+      "airframe": "tpring-ptoy",
+      "motor": "AeroTech I284W",
+      "sealedLog": "/home/ak/rocketry-data/flight-library/packages/ds-forum-thread-openrocket-sims-vs-real-flights-openrocket-sims-vs-real-flights/telemetry-sealed/06_tp-i284w-hutto-C41005-orx.csv",
+      "sealedLogSha256": "26fc49076db5cc7f5e81d645eda4951662edf6a068ee48cc6ded385c84b4cca9",
+      "reason": "OpenRocket simulation CSV export (`# N data points written for M variables` / `Computation time (s)`), NOT real flight hardware telemetry. Disqualified from hardware validation.",
+      "astraeaPredApogeeM": 2102.8751712302633,
+      "openRocketExportApogeeM": 2451.538880167704,
+      "astraeaVsOpenRocketPct": -14.222238601151188
+    },
+    {
+      "id": "B32c",
+      "airframe": "tpring-ptoy",
+      "motor": "AeroTech H250G",
+      "sealedLog": "/home/ak/rocketry-data/flight-library/packages/forum-trf-wfip-graphing/telemetry-sealed/01_tp-h250g-apache-pass-or-export.csv",
+      "sealedLogSha256": "7a84b4f52f2be9c88eeb9a35982ffbcc321ec2e2879999176794ccec0bf337ac",
+      "reason": "OpenRocket simulation CSV export (`# N data points written for M variables` / `Computation time (s)`), NOT real flight hardware telemetry. Disqualified from hardware validation.",
+      "astraeaPredApogeeM": 1189.295751813768,
+      "openRocketExportApogeeM": 1213.0974382656,
+      "astraeaVsOpenRocketPct": -1.9620589163770665
+    }
+  ],
+  "b32PostUnsealHardwareAmendment": [
+    {
+      "hwId": "B32a-hw",
+      "preregId": "B32a",
+      "flightDate": "2024-05-26",
+      "siteNote": "Same package (openrocket-sims-vs-real-flights), C40526",
+      "zipFile": "04_kjh-tp-C40526-i211.zip",
+      "zipSha256": "afaa1896c5afad45602393413859240cecd408eba3226ab488396a9ae238f2f9",
+      "member": "low_rate_05-26-2024_18_21_52.csv",
+      "memberSha256": "632d9640d30c91a688f187d6ae7c90a44020c38e8ec35083a612d0b76072b9fa",
+      "hardwareLabel": "Blue Raven SN0829 LR (C40526, I211W)"
+    },
+    {
+      "hwId": "B32b-hw",
+      "preregId": "B32b",
+      "flightDate": "2024-10-05",
+      "siteNote": "Same package (openrocket-sims-vs-real-flights), Hutto TX C41005",
+      "zipFile": "05_kjh-tp-C41005-i284.zip",
+      "zipSha256": "51a1215ac1e3fa1b7ee3365051f2c46acd7942d396a0b843236f84f893a75b10",
+      "member": "low_rate_10-05-2024_15_37_40.csv",
+      "memberSha256": "4acaa35bbf175a1c5766efadcd91bedb128fdddb22179742ee9ab1c14c5e57c3",
+      "hardwareLabel": "Blue Raven SN0829 LR (C41005, I284W)"
+    },
+    {
+      "hwId": "B32c-hw1",
+      "preregId": "B32c",
+      "flightDate": "2025-03-22",
+      "siteNote": "Cross-package (openrocket-sims-vs-real-flights vs H250G prereg); Seymour TX (~418 m ASL) vs prereg Apache Pass (140 m)",
+      "zipFile": "08_kjh-tp-C50322-h250.zip",
+      "zipSha256": "9282942937ef6ba6da455f021998ace990f3e80d272ec03373fdaa4487203dcd",
+      "member": "BlRv_SN0827-LR_03-22-2025_10_45_13.csv",
+      "memberSha256": "b0c33cf2ce7b4fe1c3e415cd80ae25d9fd764b24751c6a1d176131ab0a0bd76f",
+      "hardwareLabel": "Blue Raven SN0827 LR (C50322, H250G)"
+    },
+    {
+      "hwId": "B32c-hw2",
+      "preregId": "B32c",
+      "flightDate": "2025-08-09",
+      "siteNote": "Cross-package (openrocket-sims-vs-real-flights vs H250G prereg); Hearne TX (~84 m ASL) vs prereg Apache Pass (140 m); reuses B32c frozen pred",
+      "zipFile": "09_kjh-tp-C50809-h250.zip",
+      "zipSha256": "02da70f8c70a0410bfe2e85c0943ad5cfd520b5d977e6efcf6f86d1297058bd7",
+      "member": "BlRv_SN0827-LR_08-09-2025_11_17_37.csv",
+      "memberSha256": "0608648c087e2749687bf5576aa212bfe6d43ccbb622f8e2d7ff1e2c8ac60833",
+      "hardwareLabel": "Blue Raven SN0827 LR (C50809, H250G)"
+    }
+  ],
+  "forensicsById": {
+    "B33": {
+      "kind": "generic",
+      "launched": true,
+      "totalRows": 366
+    },
+    "B34": {
+      "kind": "generic",
+      "launched": true,
+      "totalRows": 1939
+    },
+    "B35a": {
+      "kind": "srad-acs-csv",
+      "totalRows": 14512,
+      "rawNonEmptyLines": 14513,
+      "launched": true,
+      "stageCounts": {
+        "GROUND": 13407,
+        "BURN": 44,
+        "COAST": 46,
+        "OVERSHOOT": 62,
+        "DESCENT": 953
+      },
+      "predictedApogeeField": 5100,
+      "maxServoAngle": 40,
+      "maxAltitudeColumnValue": 5662.555203895104,
+      "bmp390MinM": 117.61645495916962,
+      "bmp390MaxM": 1846.5455749454006
+    },
+    "B35b": {
+      "kind": "srad-acs-csv",
+      "totalRows": 17803,
+      "rawNonEmptyLines": 17804,
+      "launched": false,
+      "stageCounts": {
+        "GROUND": 17803
+      },
+      "predictedApogeeField": 5100,
+      "maxServoAngle": 0,
+      "maxAltitudeColumnValue": 6.935451521563834,
+      "bmp390MinM": 128.8743615085627,
+      "bmp390MaxM": 133.6064190240219
+    },
+    "B36": {
+      "kind": "perfectflite-pf2",
+      "launched": true,
+      "serial": "7323",
+      "headerApogeeFt": 465,
+      "headerApogeeM": 141.732
+    },
+    "B37": {
+      "kind": "generic",
+      "launched": true,
+      "totalRows": 311
+    },
+    "B38": {
+      "kind": "blue-raven-lr",
+      "launched": true,
+      "maxBaroAglFt": 2597.3,
+      "maxBaroAglM": 791.65704,
+      "maxVelocityUpFps": 511,
+      "maxVelocityUpMps": 155.7528,
+      "burnoutTimeS": 1.26,
+      "tiltAtBurnoutDeg": 17.9,
+      "apoFiredS": 14.16,
+      "mainFiredS": 59.32,
+      "mainFiredAltM": 70.74408
+    },
+    "B32a-hw": {
+      "kind": "blue-raven-lr",
+      "launched": true,
+      "maxBaroAglFt": 6815.5,
+      "maxBaroAglM": 2077.3644,
+      "maxVelocityUpFps": 1059,
+      "maxVelocityUpMps": 322.7832,
+      "burnoutTimeS": 1.68,
+      "tiltAtBurnoutDeg": 12.7,
+      "apoFiredS": 20.16,
+      "mainFiredS": 149.68,
+      "mainFiredAltM": 112.13592
+    },
+    "B32b-hw": {
+      "kind": "blue-raven-lr",
+      "launched": true,
+      "maxBaroAglFt": 7198.3,
+      "maxBaroAglM": 2194.0418400000003,
+      "maxVelocityUpFps": 1129,
+      "maxVelocityUpMps": 344.11920000000003,
+      "burnoutTimeS": 1.46,
+      "tiltAtBurnoutDeg": 6.5,
+      "apoFiredS": 20.12,
+      "mainFiredS": 140.78,
+      "mainFiredAltM": 111.70920000000001
+    },
+    "B32c-hw1": {
+      "kind": "blue-raven-lr",
+      "launched": true,
+      "maxBaroAglFt": 4344.8,
+      "maxBaroAglM": 1324.2950400000002,
+      "maxVelocityUpFps": 796,
+      "maxVelocityUpMps": 242.6208,
+      "burnoutTimeS": 0.78,
+      "tiltAtBurnoutDeg": 5.2,
+      "apoFiredS": 17.14,
+      "mainFiredS": 96.18,
+      "mainFiredAltM": 69.28104
+    },
+    "B32c-hw2": {
+      "kind": "blue-raven-lr",
+      "launched": true,
+      "maxBaroAglFt": 4084.9,
+      "maxBaroAglM": 1245.07752,
+      "maxVelocityUpFps": 822,
+      "maxVelocityUpMps": 250.5456,
+      "burnoutTimeS": 0.74,
+      "tiltAtBurnoutDeg": 4.6,
+      "apoFiredS": 17.38,
+      "mainFiredS": 94.3,
+      "mainFiredAltM": 67.60464
+    }
+  },
+  "gate0RetrospectiveWeatherDiagnostic": {
+    "classification": "RETROSPECTIVE_ARCHIVED_FORECAST_DIAGNOSTIC (NOT prospective Gate 0 pilot: Open-Meteo Historical Forecast API queries the launch hour without an explicit forecast issuance cycle or enforced T-3h/T-6h lead)",
+    "novelAttempted": 2,
+    "novelScoredLanded": 2,
+    "historicalReclassifiedExcluded": 1,
+    "medianNominalErrorM": 198.79913399685864,
+    "medianBearingErrorDeg": 59.94338763434902,
+    "circularR90Hits": 2,
+    "kde10_90Hits": 2,
+    "kde10_90CI": {
+      "rate": 1,
+      "ci95Low": 0.15811388300841905,
+      "ci95High": 1,
+      "oneSidedLower80": 0.447213595499958
+    },
+    "kde15_90Hits": 2,
+    "kde15_90CI": {
+      "rate": 1,
+      "ci95Low": 0.15811388300841905,
+      "ci95High": 1,
+      "oneSidedLower80": 0.447213595499958
+    },
+    "medianSameRunKdeToCircAreaRatio": 1.2775562558016396,
+    "sharpnessNote": "sameRunKdeToCircAreaRatio compares KDE 90% area to the same run's circular R90 area (1.220–1.335, median 1.278), NOT the matched v2.1 baseline sharpness ratio required by 2.2-frontier-plan.md:99; both ratios exceed the <= 0.50 target.",
+    "gateVerdict": "HOLD — Monte Carlo and RecoveryMapPanel remain Engineering model (retrospective archived-forecast weather, n = 2 novel tracks < 10/20, one-sided 80% lower bound 44.7% < 75%/80%, sharpness ratio > 0.50, and MC supported fraction 22.5%–38.3%).",
+    "novelRows": [
+      {
+        "id": "B33",
+        "stratum": "prereg-novel-hardware",
+        "airframe": "loc-weasel-e178",
+        "site": "Lucerne Valley, CA",
+        "status": "scored-landed",
+        "usedCompanion": true,
+        "companionFilterInfo": {
+          "trackerCounts": {
+            "TkSpjutVul": 2992,
+            "TkSpjutWea": 2467,
+            "THSustainer": 92,
+            "E178_TK_02": 24,
+            "Langholz T1": 58
+          },
+          "uniqueTrackerCount": 5,
+          "selectedRows": 308,
+          "filteredCsvSha256": "8c2f645d6562620026ff4115e99876a5a6b7aa566cbb441fa7d13a2877c6bddd",
+          "filtered": true,
+          "association": {
+            "trackerId": "TkSpjutWea",
+            "localTimeStart": "09:20:00",
+            "localTimeEnd": "09:30:00",
+            "rationale": "Onboard Weasel GPS timestamps span 17:22:43–17:25:40 UTC (09:22:43–09:25:40 PST on 2023-02-11); companion GroundGPS.csv contains 5 distinct trackers and must be isolated to TkSpjutWea within [09:20:00, 09:30:00] PST."
+          }
+        },
+        "gpsFixCount": 308,
+        "actualTdEnu": {
+          "x": -159.36796957057766,
+          "y": -96.73971980306668
+        },
+        "actualPadDistanceM": 186.4315507434952,
+        "nominalTdEnu": {
+          "x": -68.51281562414903,
+          "y": 78.5908224241597
+        },
+        "nominalErrorM": 197.47267668293367,
+        "bearingErrorDeg": 80.17781925074951,
+        "outcomeCounts": {
+          "requested": 120,
+          "supportedNominalTerminal": 46,
+          "unsupportedNominalTouchdown": 74,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "supportedFraction": 0.38333333333333336,
+        "circularR90M": 653.0500759393584,
+        "circularR90Hit": true,
+        "kde10_90AreaKm2": 1.7890236196169573,
+        "sameRunKdeToCircAreaRatio": 1.335282733245499,
+        "kde10_90Hit": true,
+        "kde15_90AreaKm2": 2.2748366474143387,
+        "sameRunKde15ToCircAreaRatio": 1.6978814940949785,
+        "kde15_90Hit": true
+      },
+      {
+        "id": "B34",
+        "stratum": "prereg-novel-hardware",
+        "airframe": "nasa-25-26-subscale",
+        "site": "Wright Stuff Rocketeers, Dayton OH",
+        "status": "scored-landed",
+        "usedCompanion": false,
+        "companionFilterInfo": null,
+        "gpsFixCount": 1939,
+        "actualTdEnu": {
+          "x": 220.9660640664786,
+          "y": -217.28630628423096
+        },
+        "actualPadDistanceM": 309.90214643928454,
+        "nominalTdEnu": {
+          "x": 208.5311692265704,
+          "y": -17.547412505850332
+        },
+        "nominalErrorM": 200.12559131078362,
+        "bearingErrorDeg": 39.70895601794854,
+        "outcomeCounts": {
+          "requested": 120,
+          "supportedNominalTerminal": 27,
+          "unsupportedNominalTouchdown": 93,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "supportedFraction": 0.225,
+        "circularR90M": 316.20432829431417,
+        "circularR90Hit": true,
+        "kde10_90AreaKm2": 0.3831640230979921,
+        "sameRunKdeToCircAreaRatio": 1.2198297783577803,
+        "kde10_90Hit": true,
+        "kde15_90AreaKm2": 0.4803132689812917,
+        "sameRunKde15ToCircAreaRatio": 1.5291112764360686,
+        "kde15_90Hit": true
+      }
+    ],
+    "reclassifiedHistoricalRows": [
+      {
+        "id": "B37",
+        "stratum": "reclassified-historical-replay",
+        "airframe": "osu-bsli-irec-2026",
+        "site": "Tripoli Mid-Ohio, South Charleston OH",
+        "status": "scored-landed",
+        "usedCompanion": false,
+        "companionFilterInfo": null,
+        "gpsFixCount": 311,
+        "actualTdEnu": {
+          "x": 124.7074744247725,
+          "y": -232.94257358077252
+        },
+        "actualPadDistanceM": 264.2237626782249,
+        "nominalTdEnu": {
+          "x": 4304.089707501675,
+          "y": -1218.9665474481737
+        },
+        "nominalErrorM": 4294.121461626363,
+        "bearingErrorDeg": 46.02459353785457,
+        "outcomeCounts": {
+          "requested": 120,
+          "supportedNominalTerminal": 57,
+          "unsupportedNominalTouchdown": 63,
+          "nonNominalImpact": 0,
+          "timeLimitEndpoint": 0,
+          "computationalFailure": 0
+        },
+        "supportedFraction": 0.475,
+        "circularR90M": 2773.899152395468,
+        "circularR90Hit": false,
+        "kde10_90AreaKm2": 30.82103201604674,
+        "sameRunKdeToCircAreaRatio": 1.2750169790821553,
+        "kde10_90Hit": false,
+        "kde15_90AreaKm2": 38.64634412339751,
+        "sameRunKde15ToCircAreaRatio": 1.5987376707934107,
+        "kde15_90Hit": false
+      }
+    ]
+  },
+  "gate1Recovery": {
+    "preregNovelDualDeploy": {
+      "rowCount": 2,
+      "drogue": {
+        "n": 2,
+        "meanBiasMps": 8.713806315631146,
+        "maeMps": 11.58382590931647,
+        "rmseMps": 14.495359367869593
+      },
+      "main": {
+        "n": 2,
+        "meanBiasMps": 0.7915727534100614,
+        "maeMps": 0.7915727534100614,
+        "rmseMps": 1.1071954045557915
+      }
+    },
+    "preregNovelSingleDeploy": {
+      "rowCount": 1,
+      "drogue": {
+        "n": 0,
+        "meanBiasMps": null,
+        "maeMps": null,
+        "rmseMps": null
+      },
+      "main": {
+        "n": 1,
+        "meanBiasMps": -14.269637182569292,
+        "maeMps": 14.269637182569292,
+        "rmseMps": 14.269637182569292
+      }
+    },
+    "amendedB32DualDeploy": {
+      "rowCount": 4,
+      "drogue": {
+        "n": 4,
+        "meanBiasMps": -1.5767126680714183,
+        "maeMps": 1.5767126680714183,
+        "rmseMps": 1.8404739747467065
+      },
+      "main": {
+        "n": 4,
+        "meanBiasMps": 0.02884150427350507,
+        "maeMps": 0.41410682654986264,
+        "rmseMps": 0.49359600398341935
+      }
+    },
+    "combinedNovelDualDeploy": {
+      "rowCount": 6,
+      "drogue": {
+        "n": 6,
+        "meanBiasMps": 1.8534603264961031,
+        "maeMps": 4.912417081819769,
+        "rmseMps": 8.502747244413118
+      },
+      "main": {
+        "n": 6,
+        "meanBiasMps": 0.2830852539856905,
+        "maeMps": 0.5399288021699289,
+        "rmseMps": 0.7556797589292841
+      }
+    },
+    "exploratoryMotorMatchedDualDeploy": {
+      "rowCount": 5,
+      "drogue": {
+        "n": 5,
+        "meanBiasMps": -1.8353740531941996,
+        "maeMps": 1.8353740531941996,
+        "rmseMps": 2.0874094124065565
+      },
+      "main": {
+        "n": 5,
+        "meanBiasMps": 0.026559560295130246,
+        "maeMps": 0.3347718181162163,
+        "rmseMps": 0.44155451027032366
+      }
+    },
+    "gateVerdict": "HOLD — Dual-deploy main descent is accurate on hardware-event-aligned novel flights, but drogue descent remains outside target on mismatched airframes, single-deploy had n = 1 ballistic anomaly (B36), and frozen sims used a 250 m main-deploy fallback. No tier promotion.",
+    "preregNovelRows": [
+      {
+        "id": "B34",
+        "preregId": "B34",
+        "stratum": "prereg-novel-hardware",
+        "recoveryClass": "dual-deploy",
+        "airframe": "nasa-25-26-subscale",
+        "predDrogueMps": 16.781074260368513,
+        "measDrogueMps": 19.651093854053837,
+        "drogueErrMps": -2.870019593685324,
+        "predMainMps": 7.578230443413434,
+        "measMainMps": 7.5607986590318035,
+        "mainErrMps": 0.017431784381630955,
+        "mainDeployEventAltM": 210.37,
+        "mainDetectionSource": "hardware-event (TeleMega:state_name=main)",
+        "reachedGround": true,
+        "minAltM": 7.6,
+        "touchdownMps": 7.479927728171814
+      },
+      {
+        "id": "B36",
+        "preregId": "B36",
+        "stratum": "prereg-novel-hardware",
+        "recoveryClass": "single-deploy",
+        "airframe": "masa-arc-26-27-v1",
+        "predDrogueMps": null,
+        "measDrogueMps": null,
+        "drogueErrMps": null,
+        "predMainMps": 5.090458941765435,
+        "measMainMps": 19.360096124334728,
+        "mainErrMps": -14.269637182569292,
+        "mainDeployEventAltM": null,
+        "mainDetectionSource": "single-deploy",
+        "reachedGround": true,
+        "minAltM": 1.8288000000000002,
+        "touchdownMps": 17.632740994854213
+      },
+      {
+        "id": "B38",
+        "preregId": "B38",
+        "stratum": "prereg-novel-hardware",
+        "recoveryClass": "dual-deploy",
+        "airframe": "lem-iv",
+        "predDrogueMps": 36.746237285159914,
+        "measDrogueMps": 16.448605060212298,
+        "drogueErrMps": 20.297632224947616,
+        "predMainMps": 7.082701699105658,
+        "measMainMps": 5.516987976667166,
+        "mainErrMps": 1.5657137224384918,
+        "mainDeployEventAltM": 70.74408,
+        "mainDetectionSource": "hardware-event (BlueRaven:Main_fired)",
+        "reachedGround": true,
+        "minAltM": 7.3761600000000005,
+        "touchdownMps": 5.561535214379786
+      }
+    ],
+    "amendedB32Rows": [
+      {
+        "id": "B32a-hw",
+        "preregId": "B32a",
+        "stratum": "post-unseal-amended-hw",
+        "recoveryClass": "dual-deploy",
+        "airframe": "tpring-ptoy",
+        "predDrogueMps": 13.872866439835864,
+        "measDrogueMps": 15.138414554202644,
+        "drogueErrMps": -1.26554811436678,
+        "predMainMps": 6.310514996066367,
+        "measMainMps": 5.975790427544666,
+        "mainErrMps": 0.3347245685217004,
+        "mainDeployEventAltM": 112.13592,
+        "mainDetectionSource": "hardware-event (BlueRaven:Main_fired)",
+        "reachedGround": true,
+        "minAltM": 7.7114400000000005,
+        "touchdownMps": 5.914360566713389
+      },
+      {
+        "id": "B32b-hw",
+        "preregId": "B32b",
+        "stratum": "post-unseal-amended-hw",
+        "recoveryClass": "dual-deploy",
+        "airframe": "tpring-ptoy",
+        "predDrogueMps": 14.162188993562532,
+        "measDrogueMps": 17.301687650174475,
+        "drogueErrMps": -3.139498656611943,
+        "predMainMps": 6.406654095227799,
+        "measMainMps": 6.37282692803357,
+        "mainErrMps": 0.033827167194228736,
+        "mainDeployEventAltM": 111.70920000000001,
+        "mainDetectionSource": "hardware-event (BlueRaven:Main_fired)",
+        "reachedGround": true,
+        "minAltM": 7.193280000000001,
+        "touchdownMps": 6.313860410764815
+      },
+      {
+        "id": "B32c-hw1",
+        "preregId": "B32c",
+        "stratum": "post-unseal-amended-hw",
+        "recoveryClass": "dual-deploy",
+        "airframe": "tpring-ptoy",
+        "predDrogueMps": 14.610193718225242,
+        "measDrogueMps": 15.937184037963089,
+        "drogueErrMps": -1.3269903197378472,
+        "predMainMps": 5.38464052191085,
+        "measMainMps": 6.155171166463565,
+        "mainErrMps": -0.7705306445527151,
+        "mainDeployEventAltM": 69.28104,
+        "mainDetectionSource": "hardware-event (BlueRaven:Main_fired)",
+        "reachedGround": true,
+        "minAltM": 7.9248,
+        "touchdownMps": 6.114824714542866
+      },
+      {
+        "id": "B32c-hw2",
+        "preregId": "B32c",
+        "stratum": "post-unseal-amended-hw",
+        "recoveryClass": "dual-deploy",
+        "airframe": "tpring-ptoy",
+        "predDrogueMps": 14.610193718225242,
+        "measDrogueMps": 15.185007299794345,
+        "drogueErrMps": -0.5748135815691029,
+        "predMainMps": 5.38464052191085,
+        "measMainMps": 4.8672955959800435,
+        "mainErrMps": 0.5173449259308063,
+        "mainDeployEventAltM": 67.60464,
+        "mainDetectionSource": "hardware-event (BlueRaven:Main_fired)",
+        "reachedGround": true,
+        "minAltM": 7.89432,
+        "touchdownMps": 4.833969420828297
+      }
+    ],
+    "reclassifiedHistoricalRows": [
+      {
+        "id": "B37",
+        "preregId": "B37",
+        "stratum": "reclassified-historical-replay",
+        "recoveryClass": "dual-deploy",
+        "airframe": "osu-bsli-irec-2026",
+        "predDrogueMps": 27.20249250139905,
+        "measDrogueMps": 19.616029367701323,
+        "drogueErrMps": 7.586463133697727,
+        "predMainMps": 6.832954767799828,
+        "measMainMps": 5.917455034259428,
+        "mainErrMps": 0.9154997335404005,
+        "mainDeployEventAltM": 377.5,
+        "mainDetectionSource": "inferred-transition",
+        "reachedGround": true,
+        "minAltM": 3,
+        "touchdownMps": 7.610027855153446
+      }
+    ]
+  },
+  "gate2DragCalibration": {
+    "validFreshMultiFlightAirframesAttempted": 1,
+    "validFreshEligible": 0,
+    "validFreshAbstained": 1,
+    "combinedWithDofproNote": "Wave 4 dofpro-mirror had 2/6 eligible (4/6 abstained). Adding tpring-ptoy (0/1 eligible on chronological B32a-hw fit) gives 2/7 valid attempted multi-flight airframes eligible; B35 is excluded from multi-flight count because B35b never launched.",
+    "exploratoryScreenFailureNote": "Exploratory subsonic fit on B32c-hw1 (H250G, M=0.71) passed EVERY abstention screen (ELIGIBLE, scale=0.793) yet worsened held-out mixed-motor MAE by +11.10 pp (5.85% -> 16.95% across one same-motor H250G and two higher-impulse motors), violating the <= 2.0 pp no-regression gate in 2.2-frontier-plan.md:142. Physics sensitivity check: on this drag-dominated 48.5 mm airframe, 1/0.793 = 1.261 closely matches the simulated apogee ratio 1.259; one plausible contributor to the low inferred Cd is fitting a higher-elevation Seymour TX (~418 m ASL) flight under standard-day 140 m assumptions, though other unmodeled effects were not isolated in a controlled comparison.",
+    "gateVerdict": "HOLD — cal-e1 remains Engineering model. Abstention screen FAILED to prevent a +11.10 pp held-out mixed-motor regression on the eligible exploratory subsonic fit, and eligible airframe count (2/7 combined) is far below the >= 6 eligible / <= 25% abstention exit gate.",
+    "runs": [
+      {
+        "label": "tpring-ptoy (amended-hw chronological fit on B32a-hw I211W)",
+        "airframe": "tpring-ptoy",
+        "mode": "post-unseal-amended-hw",
+        "note": "Post-unseal amended Blue Raven LR logs: fit B32a-hw (I211W, transonic) -> test B32b-hw, B32c-hw1, B32c-hw2",
+        "fitFlight": "B32a-hw",
+        "fitMotor": "AeroTech I211W",
+        "coastMassKg": 0.8838585224188,
+        "refAreaM2": 0.001848519554495581,
+        "scale": 0.6364290050510059,
+        "fittedCd": 0.39616249484073945,
+        "modelCd": 0.6224771210875115,
+        "fitPoints": 791,
+        "warning": "A scale of 0.64 is unusual (typical 0.7-1.4). Part of it may be a mass or geometry error in the design, which the scale absorbs.",
+        "abstention": {
+          "eligible": false,
+          "reasons": [
+            {
+              "code": "transonic-regime",
+              "detail": "Peak coast Mach 0.86 >= 0.80; nonlinear transonic wave drag cannot be represented by a single scalar multiplier."
+            }
+          ],
+          "peakCoastMach": 0.865,
+          "baroSpikeCount": 4,
+          "baroSpikeFraction": 0.004987531172069825,
+          "nonPositiveDecelFraction": 0.38558786346396967
+        },
+        "abstained": true,
+        "rawMaePct": 6.276475459273519,
+        "calMaePct": 31.912931372171773,
+        "deltaMaePp": 25.636455912898253,
+        "heldOut": [
+          {
+            "id": "B32b-hw",
+            "motor": "AeroTech I284W",
+            "measuredM": 2194.0418400000003,
+            "rawPredM": 2102.8751712302633,
+            "calPredM": 3009.503534969002,
+            "rawErrPct": -4.155192809346653,
+            "calErrPct": 37.16709864425383
+          },
+          {
+            "id": "B32c-hw1",
+            "motor": "AeroTech H250G",
+            "measuredM": 1324.2950400000002,
+            "rawPredM": 1189.295751813768,
+            "calPredM": 1659.3387141235178,
+            "rawErrPct": -10.194049219291212,
+            "calErrPct": 25.2997756544884
+          },
+          {
+            "id": "B32c-hw2",
+            "motor": "AeroTech H250G",
+            "measuredM": 1245.07752,
+            "rawPredM": 1189.295751813768,
+            "calPredM": 1659.3387141235178,
+            "rawErrPct": -4.480184349182692,
+            "calErrPct": 33.27191981777309
+          }
+        ]
+      },
+      {
+        "label": "notre-dame-subscale-acs (single-flight upstream screen audit on B35a; B35b never launched)",
+        "airframe": "notre-dame-subscale-acs",
+        "mode": "invalid-pair-audit",
+        "note": "Not a valid multi-flight airframe (B35b remained in GROUND for all rows); B35a audited for upstream bounds refusal.",
+        "fitFlight": "B35a",
+        "fitMotor": "AeroTech I600R",
+        "abstained": true,
+        "upstreamError": "drag fit: the scale -17.51 is outside 0.25-4. Check the mass, diameter, motor, launch elevation and log units before trusting a drag scale.",
+        "heldOut": []
+      },
+      {
+        "label": "tpring-ptoy (exploratory subsonic fit on B32c-hw1 H250G)",
+        "airframe": "tpring-ptoy",
+        "mode": "exploratory-subsonic-fit",
+        "note": "Exploratory check: fit subsonic H250G (B32c-hw1, Seymour TX) under standard-day 140 m assumptions -> test B32c-hw2, B32a-hw, B32b-hw",
+        "fitFlight": "B32c-hw1",
+        "fitMotor": "AeroTech H250G",
+        "coastMassKg": 0.8052341101495295,
+        "refAreaM2": 0.001848519554495581,
+        "scale": 0.7930084574913191,
+        "fittedCd": 0.5068471610243903,
+        "modelCd": 0.6391447105467203,
+        "fitPoints": 662,
+        "warning": null,
+        "abstention": {
+          "eligible": true,
+          "reasons": [],
+          "peakCoastMach": 0.659,
+          "baroSpikeCount": 0,
+          "baroSpikeFraction": 0,
+          "nonPositiveDecelFraction": 0.3851963746223565
+        },
+        "abstained": false,
+        "rawMaePct": 5.854474861185004,
+        "calMaePct": 16.952021475929143,
+        "deltaMaePp": 11.09754661474414,
+        "heldOut": [
+          {
+            "id": "B32c-hw2",
+            "motor": "AeroTech H250G",
+            "measuredM": 1245.07752,
+            "rawPredM": 1189.295751813768,
+            "calPredM": 1497.3901870074797,
+            "rawErrPct": -4.480184349182692,
+            "calErrPct": 20.26481588130189
+          },
+          {
+            "id": "B32a-hw",
+            "motor": "AeroTech I211W",
+            "measuredM": 2077.3644,
+            "rawPredM": 1891.8963211774,
+            "calPredM": 2296.615293640131,
+            "rawErrPct": -8.928047425025664,
+            "calErrPct": 10.554281840977486
+          },
+          {
+            "id": "B32b-hw",
+            "motor": "AeroTech I284W",
+            "measuredM": 2194.0418400000003,
+            "rawPredM": 2102.8751712302633,
+            "calPredM": 2633.6612729857166,
+            "rawErrPct": -4.155192809346653,
+            "calErrPct": 20.036966705508053
+          }
+        ]
+      }
+    ]
+  },
+  "gate3BlindApogee": {
+    "preregNovelAllLogs": {
+      "n": 6,
+      "airframes": 5,
+      "medianAbsErrorPct": 71.22793205732823,
+      "meanSignedErrorPct": 9146.604392037149,
+      "pi90Hits": 2
+    },
+    "preregNovelLaunchedOnly": {
+      "n": 5,
+      "airframes": 5,
+      "medianAbsErrorPct": 33.487194724201025,
+      "meanSignedErrorPct": 134.8463495090141,
+      "pi90Hits": 2
+    },
+    "preregGroundStandbyCount": 1,
+    "amendedB32Hardware": {
+      "n": 4,
+      "airframes": 1,
+      "medianAbsErrorPct": 6.704115887104181,
+      "meanSignedErrorPct": -6.939368450711556,
+      "pi90Hits": 4
+    },
+    "combinedNovelLaunched": {
+      "n": 9,
+      "airframes": 6,
+      "medianAbsErrorPct": 10.194049219291209,
+      "meanSignedErrorPct": 71.83047486024714,
+      "pi90Hits": 6
+    },
+    "exploratoryMotorMatched": {
+      "n": 6,
+      "airframes": 3,
+      "medianAbsErrorPct": 6.704115887104181,
+      "meanSignedErrorPct": -6.626166014790542,
+      "pi90Hits": 6
+    },
+    "gateVerdict": "HOLD — validationScope.ts unchanged (no out-of-scope class reached n >= 3 qualifying unseen vehicles).",
+    "preregNovelRows": [
+      {
+        "id": "B33",
+        "preregId": "B33",
+        "stratum": "prereg-novel-hardware",
+        "launched": true,
+        "packageBlindSafe": true,
+        "logSourceLabel": "05_2023-02-11_1_Weasel_G80T-12_OnBoardGPS.csv",
+        "logSha256": "b348b373dbe7073fd7f2e653d04274e681dfecebe05de17faa1beffe370b0914",
+        "airframe": "loc-weasel-e178",
+        "vehicleClass": "single-stage-mpr",
+        "motor": "AeroTech G80T",
+        "parserUsed": "featherweight-blue-raven",
+        "sampleCount": 366,
+        "predictedApogeeM": 822.0156471785032,
+        "measuredApogeeM": 958.9008,
+        "medianFilteredApogeeM": 958.9008,
+        "errorM": -136.88515282149683,
+        "errorPct": -14.275215206984585,
+        "absErrorPct": 14.275215206984585,
+        "predictedMaxMach": 0.5410167173286339,
+        "insidePi90": true,
+        "weatherMode": "archived-forecast"
+      },
+      {
+        "id": "B34",
+        "preregId": "B34",
+        "stratum": "prereg-novel-hardware",
+        "launched": true,
+        "packageBlindSafe": false,
+        "logSourceLabel": "200_Subscale_Flight_Analysis__Subscale_Telemega.csv",
+        "logSha256": "a8de9825932e91406c3eaa6578f497b336190be052e711f01c26d1f01dbba2b2",
+        "airframe": "nasa-25-26-subscale",
+        "vehicleClass": "single-stage-hpr-dd",
+        "motor": "AeroTech HP-I500T",
+        "parserUsed": "altus-metrum-telemetrum",
+        "sampleCount": 1939,
+        "predictedApogeeM": 504.4953104718486,
+        "measuredApogeeM": 493.27,
+        "medianFilteredApogeeM": 491.75,
+        "errorM": 11.225310471848616,
+        "errorPct": 2.2756929210875616,
+        "absErrorPct": 2.2756929210875616,
+        "predictedMaxMach": 0.30198226994107735,
+        "insidePi90": true,
+        "weatherMode": "archived-forecast"
+      },
+      {
+        "id": "B35a",
+        "preregId": "B35a",
+        "stratum": "prereg-novel-hardware",
+        "launched": true,
+        "packageBlindSafe": true,
+        "logSourceLabel": "03_ACS_20250412180910.csv",
+        "logSha256": "0b45faecb98259dd39e8ee4a9fa7e83aa9fb3c79e4483a6fa90240cc36c8a269",
+        "airframe": "notre-dame-subscale-acs",
+        "vehicleClass": "single-stage-hpr-airbrakes-candidate",
+        "motor": "AeroTech I600R",
+        "parserUsed": "missileworks-rrc3",
+        "sampleCount": 14512,
+        "predictedApogeeM": 1147.9756516391383,
+        "measuredApogeeM": 1725.9468261472277,
+        "medianFilteredApogeeM": 1725.2371374173924,
+        "errorM": -577.9711745080895,
+        "errorPct": -33.487194724201025,
+        "absErrorPct": 33.487194724201025,
+        "predictedMaxMach": 0.48719877438368175,
+        "insidePi90": false,
+        "weatherMode": "standard-day"
+      },
+      {
+        "id": "B35b",
+        "preregId": "B35b",
+        "stratum": "prereg-novel-hardware",
+        "launched": false,
+        "packageBlindSafe": true,
+        "logSourceLabel": "04_ACS_20250412200947.csv",
+        "logSha256": "16e792b012ec329632b9bcdf8a129fd1b15511f8c76bc5e35f3e39ff67246f37",
+        "airframe": "notre-dame-subscale-acs",
+        "vehicleClass": "single-stage-hpr-airbrakes-candidate",
+        "motor": "AeroTech I600R",
+        "parserUsed": "missileworks-rrc3",
+        "sampleCount": 17803,
+        "predictedApogeeM": 1147.9756516391383,
+        "measuredApogeeM": 2.1139256237726567,
+        "medianFilteredApogeeM": 1.8596675339338,
+        "errorM": 1145.8617260153655,
+        "errorPct": 54205.394604677815,
+        "absErrorPct": 54205.394604677815,
+        "predictedMaxMach": 0.48719877438368175,
+        "insidePi90": false,
+        "weatherMode": "standard-day"
+      },
+      {
+        "id": "B36",
+        "preregId": "B36",
+        "stratum": "prereg-novel-hardware",
+        "launched": true,
+        "packageBlindSafe": true,
+        "logSourceLabel": "101_Y2_26-27___Rocketry__ARC_Files__Flight_Data__first-flight.pf2",
+        "logSha256": "979b92e98b844a7e28f477c055867a186fa96138d9c0a7721f78d590919cac9d",
+        "airframe": "masa-arc-26-27-v1",
+        "vehicleClass": "lpr-mpr-f-class",
+        "motor": "AeroTech F44W",
+        "parserUsed": "perfectflite-pf2",
+        "sampleCount": 384,
+        "predictedApogeeM": 308.27726808222036,
+        "measuredApogeeM": 147.5232,
+        "medianFilteredApogeeM": 142.3416,
+        "errorM": 160.75406808222036,
+        "errorPct": 108.96866939045545,
+        "absErrorPct": 108.96866939045545,
+        "predictedMaxMach": 0.2856938903707579,
+        "insidePi90": false,
+        "weatherMode": "standard-day"
+      },
+      {
+        "id": "B38",
+        "preregId": "B38",
+        "stratum": "prereg-novel-hardware",
+        "launched": true,
+        "packageBlindSafe": false,
+        "logSourceLabel": "03_BlRv_SN0827_LR_07-12-2025_11_03_31.csv",
+        "logSha256": "851bbe0e27be057aaddcb71f2c7a548454278e3cf743f34aafe45430c0b38d54",
+        "airframe": "lem-iv",
+        "vehicleClass": "single-stage-hpr-dd",
+        "motor": "AeroTech M1500G",
+        "parserUsed": "featherweight-blue-raven",
+        "sampleCount": 3930,
+        "predictedApogeeM": 5626.700790207031,
+        "measuredApogeeM": 791.65704,
+        "medianFilteredApogeeM": 789.82824,
+        "errorM": 4835.043750207031,
+        "errorPct": 610.7497951647131,
+        "absErrorPct": 610.7497951647131,
+        "predictedMaxMach": 1.476170367068346,
+        "insidePi90": false,
+        "weatherMode": "standard-day"
+      }
+    ],
+    "amendedB32Rows": [
+      {
+        "id": "B32a-hw",
+        "preregId": "B32a",
+        "stratum": "post-unseal-amended-hw",
+        "launched": true,
+        "packageBlindSafe": true,
+        "logSourceLabel": "04_kjh-tp-C40526-i211.zip :: low_rate_05-26-2024_18_21_52.csv",
+        "logSha256": "632d9640d30c91a688f187d6ae7c90a44020c38e8ec35083a612d0b76072b9fa",
+        "airframe": "tpring-ptoy",
+        "vehicleClass": "single-stage-hpr-dd",
+        "motor": "AeroTech I211W",
+        "parserUsed": "featherweight-blue-raven",
+        "sampleCount": 9775,
+        "predictedApogeeM": 1891.8963211774,
+        "measuredApogeeM": 2077.3644,
+        "medianFilteredApogeeM": 2076.72432,
+        "errorM": -185.46807882259986,
+        "errorPct": -8.928047425025666,
+        "absErrorPct": 8.928047425025666,
+        "predictedMaxMach": 0.9517547630720087,
+        "insidePi90": true,
+        "weatherMode": "standard-day"
+      },
+      {
+        "id": "B32b-hw",
+        "preregId": "B32b",
+        "stratum": "post-unseal-amended-hw",
+        "launched": true,
+        "packageBlindSafe": true,
+        "logSourceLabel": "05_kjh-tp-C41005-i284.zip :: low_rate_10-05-2024_15_37_40.csv",
+        "logSha256": "4acaa35bbf175a1c5766efadcd91bedb128fdddb22179742ee9ab1c14c5e57c3",
+        "airframe": "tpring-ptoy",
+        "vehicleClass": "single-stage-hpr-dd",
+        "motor": "AeroTech I284W",
+        "parserUsed": "featherweight-blue-raven",
+        "sampleCount": 8185,
+        "predictedApogeeM": 2102.8751712302633,
+        "measuredApogeeM": 2194.0418400000003,
+        "medianFilteredApogeeM": 2193.40176,
+        "errorM": -91.16666876973704,
+        "errorPct": -4.155192809346654,
+        "absErrorPct": 4.155192809346654,
+        "predictedMaxMach": 1.1994296061891876,
+        "insidePi90": true,
+        "weatherMode": "standard-day"
+      },
+      {
+        "id": "B32c-hw1",
+        "preregId": "B32c",
+        "stratum": "post-unseal-amended-hw",
+        "launched": true,
+        "packageBlindSafe": true,
+        "logSourceLabel": "08_kjh-tp-C50322-h250.zip :: BlRv_SN0827-LR_03-22-2025_10_45_13.csv",
+        "logSha256": "b0c33cf2ce7b4fe1c3e415cd80ae25d9fd764b24751c6a1d176131ab0a0bd76f",
+        "airframe": "tpring-ptoy",
+        "vehicleClass": "single-stage-hpr-dd",
+        "motor": "AeroTech H250G",
+        "parserUsed": "featherweight-blue-raven",
+        "sampleCount": 35815,
+        "predictedApogeeM": 1189.295751813768,
+        "measuredApogeeM": 1324.2950400000002,
+        "medianFilteredApogeeM": 1323.8988000000002,
+        "errorM": -134.9992881862322,
+        "errorPct": -10.194049219291209,
+        "absErrorPct": 10.194049219291209,
+        "predictedMaxMach": 0.7093250246879405,
+        "insidePi90": true,
+        "weatherMode": "standard-day"
+      },
+      {
+        "id": "B32c-hw2",
+        "preregId": "B32c",
+        "stratum": "post-unseal-amended-hw",
+        "launched": true,
+        "packageBlindSafe": true,
+        "logSourceLabel": "09_kjh-tp-C50809-h250.zip :: BlRv_SN0827-LR_08-09-2025_11_17_37.csv",
+        "logSha256": "0608648c087e2749687bf5576aa212bfe6d43ccbb622f8e2d7ff1e2c8ac60833",
+        "airframe": "tpring-ptoy",
+        "vehicleClass": "single-stage-hpr-dd",
+        "motor": "AeroTech H250G",
+        "parserUsed": "featherweight-blue-raven",
+        "sampleCount": 5735,
+        "predictedApogeeM": 1189.295751813768,
+        "measuredApogeeM": 1245.07752,
+        "medianFilteredApogeeM": 1244.52888,
+        "errorM": -55.78176818623206,
+        "errorPct": -4.4801843491826965,
+        "absErrorPct": 4.4801843491826965,
+        "predictedMaxMach": 0.7093250246879405,
+        "insidePi90": true,
+        "weatherMode": "standard-day"
+      }
+    ],
+    "reclassifiedHistoricalRows": [
+      {
+        "id": "B37",
+        "preregId": "B37",
+        "stratum": "reclassified-historical-replay",
+        "launched": true,
+        "packageBlindSafe": true,
+        "logSourceLabel": "01_TeleGPS_GPS_data.csv",
+        "logSha256": "6fe0e3d3339d192b0e4fb7469d4311a56dc3489a492f840f682951781690e8eb",
+        "airframe": "osu-bsli-irec-2026",
+        "vehicleClass": "single-stage-hpr-dd-high-mach",
+        "motor": "JP O3267",
+        "parserUsed": "altus-metrum-telemetrum",
+        "sampleCount": 311,
+        "predictedApogeeM": 8836.649465772485,
+        "measuredApogeeM": 1522,
+        "medianFilteredApogeeM": 1520,
+        "errorM": 7314.649465772485,
+        "errorPct": 480.5945772518059,
+        "absErrorPct": 480.5945772518059,
+        "predictedMaxMach": 1.642286477092826,
+        "insidePi90": false,
+        "weatherMode": "archived-forecast"
+      }
+    ]
+  }
+}

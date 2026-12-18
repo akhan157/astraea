@@ -1,0 +1,620 @@
+{
+  "preregDigest": "ae2f93d944d3fd23ab65bec59c6086633d4c60ecca49307cb279bfb446587934",
+  "schema": "astraea-blind-prereg-v2.2.0",
+  "preregisteredAtUtc": "2026-12-18T18:56:39.031Z",
+  "custodyRule": "ZERO-PEEK: all inputs, motor curves, archived forecast winds, and SHA-256 hashes frozen prior to any unsealing or scoring of telemetry-sealed files.",
+  "engineSha256": "a7f44c6e31204980c00f292afdf06e874cf5052cd7c9c62ae2b38753e3902390",
+  "summary": {
+    "eligiblePrimaryFlights": 10,
+    "independentAirframes": 7,
+    "byGate": {
+      "gate0GpsPilot": 3,
+      "gate1RecoveryDd": 6,
+      "gate1RecoverySingle": 1,
+      "gate2DragCalibFlights": 5,
+      "gate2DragCalibAirframes": 2,
+      "gate3BlindApogeeAll": 10
+    },
+    "deferredOrExcludedGroups": 6
+  },
+  "binaryExitGates": {
+    "gate0GpsPilot": "Pre-registered capture rule (2.2-frontier-plan.md): full pilot requires n=10 unseen GPS tracks (k >= 9/10, median 90% KDE area <= 0.50x 2.1 circular R90). Current strictly-novel primary manifest supplies n=3 dated forecast-wind tracks across 3 independent airframes/3 sites (report exact Clopper-Pearson 95% CI; do NOT promote Monte Carlo to Benchmarked until n >= 20 independent flights pass).",
+    "gate1Recovery": "All strata simultaneously: dual-deploy drogue bias within +-1.5 m/s (MAE <= 2.5 m/s), collegiate main bias within +-1.0 m/s (MAE <= 1.5 m/s), single-deploy MAE <= 0.80 m/s.",
+    "gate2DragCalib": "Airframe-weighted out-of-sample MAE improves by >= 2.0 pp over uncalibrated built-up baseline across >= 6 eligible multi-flight airframes, abstention rate <= 25%, worst airframe regression <= 2.0 pp.",
+    "gate3BlindApogee": "Audited blind apogee median absolute % error, signed bias, and 90% prediction-interval coverage reported transparently across all 10 strictly-novel eligible flights; scope widening in validationScope.ts requires >= 3 qualifying unseen vehicles per out-of-scope class."
+  },
+  "flights": [
+    {
+      "id": "B32a",
+      "airframe": "tpring-ptoy",
+      "vehicleClass": "single-stage-hpr-dd",
+      "eligible": true,
+      "packageSlug": "ds-forum-thread-openrocket-sims-vs-real-flights-openrocket-sims-vs-real-flights",
+      "packageCanonicalUrl": "https://www.rocketryforum.com/threads/openrocket-sims-vs-real-flights.194371/page-2#post-2802249#1",
+      "packageSealedAtUtc": "2026-12-18T04:13:56.212Z",
+      "packageBlindSafe": true,
+      "gates": [
+        "gate1-recovery-dd",
+        "gate2-drag-calib",
+        "gate3-blind-apogee"
+      ],
+      "inputs": {
+        "designFile": "/home/ak/rocketry-data/flight-library/packages/ds-forum-thread-openrocket-sims-vs-real-flights-openrocket-sims-vs-real-flights/inputs/03_vul-48-2412-RC01.ork",
+        "designSha256": "cd4ab61ad75ddeb0360cb7cc6c7a1ee479ef58c56ee6642a6a4cb5d741770190",
+        "designName": "T'Pring's P'Toy",
+        "stages": 1,
+        "chutes": [
+          {
+            "name": "Main Chute - 30 inch AeroTech Thin Mill ( CD = 0.800 )",
+            "diameterM": 0.762,
+            "deployEvent": "apogee"
+          },
+          {
+            "name": "9-inch Drogue CD = 1.000",
+            "diameterM": 0.3048,
+            "deployEvent": "apogee"
+          }
+        ],
+        "motorDesignation": "AeroTech I211W",
+        "motorParsedDesignation": "I211W",
+        "motorTotalImpulseNs": 430.8,
+        "motorFile": "/home/ak/rocketry-data/flight-library/packages/gh-phorceon-rocketdata/inputs/246_raw_data__eng__I211W.eng",
+        "motorSha256": "46243b35ea05410e77f61bb256aa0d69a019452b982b16b59de233e53e4ee7bb",
+        "motorProvenance": "explicit-in-log-filename",
+        "site": {
+          "name": "Undocumented (standard day)",
+          "elevationM": 150,
+          "lat": null,
+          "lon": null,
+          "dateUtc": null,
+          "hourUtc": null
+        },
+        "weather": null
+      },
+      "sealedCustody": {
+        "sealedLog": "/home/ak/rocketry-data/flight-library/packages/ds-forum-thread-openrocket-sims-vs-real-flights-openrocket-sims-vs-real-flights/telemetry-sealed/03_tp-i211w-C40526-orx.csv",
+        "sealedLogSha256": "97f90de1c411150076c81052421a24c9c6b149518f1d550c4caa0d9f0895f92c",
+        "sealedLogBytes": 783921,
+        "sealedLogModeOctal": "0400",
+        "outcomesInspected": false
+      }
+    },
+    {
+      "id": "B32b",
+      "airframe": "tpring-ptoy",
+      "vehicleClass": "single-stage-hpr-dd",
+      "eligible": true,
+      "packageSlug": "ds-forum-thread-openrocket-sims-vs-real-flights-openrocket-sims-vs-real-flights",
+      "packageCanonicalUrl": "https://www.rocketryforum.com/threads/openrocket-sims-vs-real-flights.194371/page-2#post-2802249#1",
+      "packageSealedAtUtc": "2026-12-18T04:13:56.212Z",
+      "packageBlindSafe": true,
+      "gates": [
+        "gate1-recovery-dd",
+        "gate2-drag-calib",
+        "gate3-blind-apogee"
+      ],
+      "inputs": {
+        "designFile": "/home/ak/rocketry-data/flight-library/packages/ds-forum-thread-openrocket-sims-vs-real-flights-openrocket-sims-vs-real-flights/inputs/03_vul-48-2412-RC01.ork",
+        "designSha256": "cd4ab61ad75ddeb0360cb7cc6c7a1ee479ef58c56ee6642a6a4cb5d741770190",
+        "designName": "T'Pring's P'Toy",
+        "stages": 1,
+        "chutes": [
+          {
+            "name": "Main Chute - 30 inch AeroTech Thin Mill ( CD = 0.800 )",
+            "diameterM": 0.762,
+            "deployEvent": "apogee"
+          },
+          {
+            "name": "9-inch Drogue CD = 1.000",
+            "diameterM": 0.3048,
+            "deployEvent": "apogee"
+          }
+        ],
+        "motorDesignation": "AeroTech I284W",
+        "motorParsedDesignation": "I284W",
+        "motorTotalImpulseNs": 590.83,
+        "motorFile": "/home/ak/rocketry-data/flight-library/packages/gh-phorceon-rocketdata/inputs/249_raw_data__eng__I284W.eng",
+        "motorSha256": "ebc2af4d299ab6665d4b9b9c214760d3d36d17e73b6682d47f6877b999794b05",
+        "motorProvenance": "explicit-in-log-filename",
+        "site": {
+          "name": "Hutto, TX",
+          "elevationM": 200,
+          "lat": null,
+          "lon": null,
+          "dateUtc": null,
+          "hourUtc": null
+        },
+        "weather": null
+      },
+      "sealedCustody": {
+        "sealedLog": "/home/ak/rocketry-data/flight-library/packages/ds-forum-thread-openrocket-sims-vs-real-flights-openrocket-sims-vs-real-flights/telemetry-sealed/06_tp-i284w-hutto-C41005-orx.csv",
+        "sealedLogSha256": "26fc49076db5cc7f5e81d645eda4951662edf6a068ee48cc6ded385c84b4cca9",
+        "sealedLogBytes": 834671,
+        "sealedLogModeOctal": "0400",
+        "outcomesInspected": false
+      }
+    },
+    {
+      "id": "B32c",
+      "airframe": "tpring-ptoy",
+      "vehicleClass": "single-stage-hpr-dd",
+      "eligible": true,
+      "packageSlug": "forum-trf-wfip-graphing",
+      "packageCanonicalUrl": "https://www.rocketryforum.com/threads/wfip-2-0-graphing-software-for-featherweight-products-and-more.191414/",
+      "packageSealedAtUtc": "2026-12-18T04:06:22.890Z",
+      "packageBlindSafe": true,
+      "gates": [
+        "gate1-recovery-dd",
+        "gate2-drag-calib",
+        "gate3-blind-apogee"
+      ],
+      "inputs": {
+        "designFile": "/home/ak/rocketry-data/flight-library/packages/forum-trf-wfip-graphing/inputs/01_vul-48-2412-RC01.ork",
+        "designSha256": "e8b9c4ee6988dcb0515555fbed6ef106b06e7be1415ad1bd674cf20177e0c26e",
+        "designName": "T'Pring's P'Toy",
+        "stages": 1,
+        "chutes": [
+          {
+            "name": "Main Chute - 30 inch AeroTech Thin Mill ( CD = 1.000 )",
+            "diameterM": 0.762,
+            "deployEvent": "apogee"
+          },
+          {
+            "name": "9-inch Drogue CD = 1.000",
+            "diameterM": 0.2286,
+            "deployEvent": "apogee"
+          }
+        ],
+        "motorDesignation": "AeroTech H250G",
+        "motorParsedDesignation": "H250G",
+        "motorTotalImpulseNs": 231.02,
+        "motorFile": "/home/ak/rocketry-data/flight-library/motors-prereg/AeroTech_H250G.eng",
+        "motorSha256": "713452b8039b95b1089a08a3896a09af3ca6ab80eecc3b632fe00d93cf6fa84f",
+        "motorProvenance": "explicit-in-log-filename",
+        "site": {
+          "name": "Apache Pass, TX",
+          "elevationM": 140,
+          "lat": null,
+          "lon": null,
+          "dateUtc": null,
+          "hourUtc": null
+        },
+        "weather": null
+      },
+      "sealedCustody": {
+        "sealedLog": "/home/ak/rocketry-data/flight-library/packages/forum-trf-wfip-graphing/telemetry-sealed/01_tp-h250g-apache-pass-or-export.csv",
+        "sealedLogSha256": "7a84b4f52f2be9c88eeb9a35982ffbcc321ec2e2879999176794ccec0bf337ac",
+        "sealedLogBytes": 514357,
+        "sealedLogModeOctal": "0400",
+        "outcomesInspected": false
+      }
+    },
+    {
+      "id": "B33",
+      "airframe": "loc-weasel-e178",
+      "vehicleClass": "single-stage-mpr",
+      "eligible": true,
+      "packageSlug": "ds-university-archive-flight-data-files-e178-flight-data",
+      "packageCanonicalUrl": "https://pages.hmc.edu/spjut/AdvRoc/FlightData.md.html#flightdatafiles/#description/#description/#description#1",
+      "packageSealedAtUtc": "2026-12-18T03:54:17.367Z",
+      "packageBlindSafe": true,
+      "gates": [
+        "gate0-gps-pilot",
+        "gate3-blind-apogee"
+      ],
+      "inputs": {
+        "designFile": "/home/ak/rocketry-data/flight-library/packages/ds-university-archive-flight-data-files-e178-flight-data/inputs/01_LOC-Weasel-E178.ork",
+        "designSha256": "768f94fd7be077df9e71ad6218831f6852f930a8db2e44ba12e2fa88ea430d3f",
+        "designName": "LOC-Weasel-E178",
+        "stages": 1,
+        "chutes": [
+          {
+            "name": "Parachute",
+            "diameterM": 0.457,
+            "deployEvent": "apogee"
+          }
+        ],
+        "motorDesignation": "AeroTech G80T",
+        "motorParsedDesignation": "G80T",
+        "motorTotalImpulseNs": 116.25,
+        "motorFile": "/home/ak/rocketry-data/flight-library/packages/gh-phorceon-rocketdata/inputs/231_raw_data__eng__G80T.eng",
+        "motorSha256": "328257de68affac02a5398e51686d5b8a71412494412eb619ed44ea7a9da4869",
+        "motorProvenance": "explicit-in-log-filename",
+        "site": {
+          "name": "Lucerne Valley, CA",
+          "elevationM": 868,
+          "lat": 34.4957,
+          "lon": -116.9589,
+          "dateUtc": "2023-02-11",
+          "hourUtc": 17
+        },
+        "weather": {
+          "file": "/home/ak/rocketry-data/flight-library/weather-prereg/B33_2023-02-11_17Z.json",
+          "sha256": "e41373d1a8dbc89419d18d7c6e6f4fbabef9f817e21f9ae5747d7d863f036e3a",
+          "elevationM": 868,
+          "surfaceTempC": 7,
+          "surfaceWindMps": 1.17,
+          "wind850hPaMps": 1.65
+        }
+      },
+      "sealedCustody": {
+        "sealedLog": "/home/ak/rocketry-data/flight-library/packages/ds-university-archive-flight-data-files-e178-flight-data/telemetry-sealed/05_2023-02-11_1_Weasel_G80T-12_OnBoardGPS.csv",
+        "sealedLogSha256": "b348b373dbe7073fd7f2e653d04274e681dfecebe05de17faa1beffe370b0914",
+        "sealedLogBytes": 48359,
+        "sealedLogModeOctal": "0400",
+        "companionLog": "/home/ak/rocketry-data/flight-library/packages/ds-university-archive-flight-data-files-e178-flight-data/telemetry-sealed/04_2023-02-11-Log.csv",
+        "companionLogSha256": "51b4e2270bc49e1c537fcd5124da14a6fd8c26dca56b5aa2deeaaff4bbf5c638",
+        "outcomesInspected": false
+      }
+    },
+    {
+      "id": "B34",
+      "airframe": "nasa-25-26-subscale",
+      "vehicleClass": "single-stage-hpr-dd",
+      "eligible": true,
+      "packageSlug": "saividyud-nasa-25-26-simulations",
+      "packageCanonicalUrl": "https://github.com/saividyud/NASA_25-26_Rocket_Simulations",
+      "packageSealedAtUtc": "2026-12-18T03:41:08.702Z",
+      "packageBlindSafe": false,
+      "gates": [
+        "gate0-gps-pilot",
+        "gate1-recovery-dd",
+        "gate3-blind-apogee"
+      ],
+      "inputs": {
+        "designFile": "/home/ak/rocketry-data/flight-library/packages/saividyud-nasa-25-26-simulations/inputs/03_NASA_25-26_ACTUAL_Subscale_Rocket.ork",
+        "designSha256": "1c4335af5b6544bdca457d8ec23785a1daacc52ec6a8d71ebcf673b4439cca76",
+        "designName": "NASA 25-26 ACTUAL Subscale Rocket",
+        "stages": 1,
+        "chutes": [
+          {
+            "name": "Main Parachute",
+            "diameterM": 1.8669,
+            "deployEvent": "apogee"
+          },
+          {
+            "name": "Drogue Parachute",
+            "diameterM": 0.3048,
+            "deployEvent": "apogee"
+          }
+        ],
+        "motorDesignation": "AeroTech HP-I500T",
+        "motorParsedDesignation": "I500T-14A",
+        "motorTotalImpulseNs": 622.66,
+        "motorFile": "/home/ak/rocketry-data/flight-library/motors-prereg/AeroTech_HP-I500T.eng",
+        "motorSha256": "95df7fbf45fc3d8c70da77d4e5768eee2575f78f40973cb96bc42df3a8540bf5",
+        "motorProvenance": "sole-motor-in-ork",
+        "site": {
+          "name": "Wright Stuff Rocketeers, Dayton OH",
+          "elevationM": 324,
+          "lat": 39.7298,
+          "lon": -83.7075,
+          "dateUtc": "2025-11-23",
+          "hourUtc": 18
+        },
+        "weather": {
+          "file": "/home/ak/rocketry-data/flight-library/weather-prereg/B34_2025-11-23_18Z.json",
+          "sha256": "7f49d5a6f3dc38a99ab2520411b60fcb64c39d1307f3de989891061ccdd67af4",
+          "elevationM": 324,
+          "surfaceTempC": 11.4,
+          "surfaceWindMps": 5.02,
+          "wind850hPaMps": 8.13
+        }
+      },
+      "sealedCustody": {
+        "sealedLog": "/home/ak/rocketry-data/flight-library/packages/saividyud-nasa-25-26-simulations/telemetry-sealed/200_Subscale_Flight_Analysis__Subscale_Telemega.csv",
+        "sealedLogSha256": "a8de9825932e91406c3eaa6578f497b336190be052e711f01c26d1f01dbba2b2",
+        "sealedLogBytes": 917745,
+        "sealedLogModeOctal": "0400",
+        "outcomesInspected": false
+      }
+    },
+    {
+      "id": "B35a",
+      "airframe": "notre-dame-subscale-acs",
+      "vehicleClass": "single-stage-hpr-airbrakes-candidate",
+      "eligible": true,
+      "packageSlug": "gh-notre-dame-apogee2-acs-2024-25",
+      "packageCanonicalUrl": "https://github.com/EamonTracey/apogee2",
+      "packageSealedAtUtc": "2026-12-18T01:44:20.605Z",
+      "packageBlindSafe": true,
+      "gates": [
+        "gate2-drag-calib",
+        "gate3-blind-apogee-acs"
+      ],
+      "inputs": {
+        "designFile": "/home/ak/rocketry-data/flight-library/packages/gh-notre-dame-apogee2-acs-2024-25/inputs/01_Subscale11_17.ork",
+        "designSha256": "a2409ef880cc442ce11a5fcdbd09bef383a0a11ceacea85cd9b8f16a815b04e3",
+        "designName": "Subscale11_17",
+        "stages": 1,
+        "chutes": [
+          {
+            "name": "Parachute",
+            "diameterM": 0.6096,
+            "deployEvent": "apogee"
+          }
+        ],
+        "motorDesignation": "AeroTech I600R",
+        "motorParsedDesignation": "Aerotech I600R",
+        "motorTotalImpulseNs": 640.14,
+        "motorFile": "/home/ak/rocketry-data/flight-library/packages/gh-emerging-technology-workforce-group-wsgc-collegiate-rocket-launch-2026-2027/inputs/03_AeroTech_I600R.rse",
+        "motorSha256": "18c8d18fdfd800c1276b15b5abf4935c1ba0df7402212d7ec28b5071482a780f",
+        "motorProvenance": "sole-motor-in-ork",
+        "site": {
+          "name": "Notre Dame Test Site (2025-04-12)",
+          "elevationM": 230,
+          "lat": null,
+          "lon": null,
+          "dateUtc": "2025-04-12",
+          "hourUtc": 18
+        },
+        "weather": null
+      },
+      "sealedCustody": {
+        "sealedLog": "/home/ak/rocketry-data/flight-library/packages/gh-notre-dame-apogee2-acs-2024-25/telemetry-sealed/03_ACS_20250412180910.csv",
+        "sealedLogSha256": "0b45faecb98259dd39e8ee4a9fa7e83aa9fb3c79e4483a6fa90240cc36c8a269",
+        "sealedLogBytes": 8622080,
+        "sealedLogModeOctal": "0400",
+        "outcomesInspected": false
+      }
+    },
+    {
+      "id": "B35b",
+      "airframe": "notre-dame-subscale-acs",
+      "vehicleClass": "single-stage-hpr-airbrakes-candidate",
+      "eligible": true,
+      "packageSlug": "gh-notre-dame-apogee2-acs-2024-25",
+      "packageCanonicalUrl": "https://github.com/EamonTracey/apogee2",
+      "packageSealedAtUtc": "2026-12-18T01:44:20.605Z",
+      "packageBlindSafe": true,
+      "gates": [
+        "gate2-drag-calib",
+        "gate3-blind-apogee-acs"
+      ],
+      "inputs": {
+        "designFile": "/home/ak/rocketry-data/flight-library/packages/gh-notre-dame-apogee2-acs-2024-25/inputs/01_Subscale11_17.ork",
+        "designSha256": "a2409ef880cc442ce11a5fcdbd09bef383a0a11ceacea85cd9b8f16a815b04e3",
+        "designName": "Subscale11_17",
+        "stages": 1,
+        "chutes": [
+          {
+            "name": "Parachute",
+            "diameterM": 0.6096,
+            "deployEvent": "apogee"
+          }
+        ],
+        "motorDesignation": "AeroTech I600R",
+        "motorParsedDesignation": "Aerotech I600R",
+        "motorTotalImpulseNs": 640.14,
+        "motorFile": "/home/ak/rocketry-data/flight-library/packages/gh-emerging-technology-workforce-group-wsgc-collegiate-rocket-launch-2026-2027/inputs/03_AeroTech_I600R.rse",
+        "motorSha256": "18c8d18fdfd800c1276b15b5abf4935c1ba0df7402212d7ec28b5071482a780f",
+        "motorProvenance": "sole-motor-in-ork",
+        "site": {
+          "name": "Notre Dame Test Site (2025-04-12)",
+          "elevationM": 230,
+          "lat": null,
+          "lon": null,
+          "dateUtc": "2025-04-12",
+          "hourUtc": 20
+        },
+        "weather": null
+      },
+      "sealedCustody": {
+        "sealedLog": "/home/ak/rocketry-data/flight-library/packages/gh-notre-dame-apogee2-acs-2024-25/telemetry-sealed/04_ACS_20250412200947.csv",
+        "sealedLogSha256": "16e792b012ec329632b9bcdf8a129fd1b15511f8c76bc5e35f3e39ff67246f37",
+        "sealedLogBytes": 10584064,
+        "sealedLogModeOctal": "0400",
+        "outcomesInspected": false
+      }
+    },
+    {
+      "id": "B36",
+      "airframe": "masa-arc-26-27-v1",
+      "vehicleClass": "lpr-mpr-f-class",
+      "eligible": true,
+      "packageSlug": "gl-masa-rocketry-arc-flight-data",
+      "packageCanonicalUrl": "https://gitlab.com/masa-rocketry/MASA",
+      "packageSealedAtUtc": "2026-12-18T03:43:12.337Z",
+      "packageBlindSafe": true,
+      "gates": [
+        "gate1-recovery-single",
+        "gate3-blind-apogee-lpr"
+      ],
+      "inputs": {
+        "designFile": "/home/ak/rocketry-data/flight-library/packages/gl-masa-rocketry-arc-flight-data/inputs/101_Y2_26-27___Rocketry__ARC_Files__Design__OpenRocket__26-27_V1.ork",
+        "designSha256": "edb36d23d3f00434b3fc6581bb20703abbccae218643c2222297640ee3cc2703",
+        "designName": "2026-27 V1_Will",
+        "stages": 1,
+        "chutes": [
+          {
+            "name": "Parachute, 24 in., nylon, 6 lines, PN 002261",
+            "diameterM": 0.6096,
+            "deployEvent": "apogee"
+          }
+        ],
+        "motorDesignation": "AeroTech F44W",
+        "motorParsedDesignation": "F44W",
+        "motorTotalImpulseNs": 42.18,
+        "motorFile": "/home/ak/rocketry-data/flight-library/motors-prereg/AeroTech_F44W.eng",
+        "motorSha256": "f51524e8a43b3e2f1322a2cf4871cd754dcdc0155d205def15284095802bbe6a",
+        "motorProvenance": "sole-motor-in-ork",
+        "site": {
+          "name": "ARC Practice Site (standard day)",
+          "elevationM": 100,
+          "lat": null,
+          "lon": null,
+          "dateUtc": null,
+          "hourUtc": null
+        },
+        "weather": null
+      },
+      "sealedCustody": {
+        "sealedLog": "/home/ak/rocketry-data/flight-library/packages/gl-masa-rocketry-arc-flight-data/telemetry-sealed/101_Y2_26-27___Rocketry__ARC_Files__Flight_Data__first-flight.pf2",
+        "sealedLogSha256": "979b92e98b844a7e28f477c055867a186fa96138d9c0a7721f78d590919cac9d",
+        "sealedLogBytes": 11183,
+        "sealedLogModeOctal": "0400",
+        "outcomesInspected": false
+      }
+    },
+    {
+      "id": "B37",
+      "airframe": "osu-bsli-irec-2026",
+      "vehicleClass": "single-stage-hpr-dd-high-mach",
+      "eligible": true,
+      "packageSlug": "gh-osu-bsli-irec-monorepo",
+      "packageCanonicalUrl": "https://github.com/osu-bsli/irec",
+      "packageSealedAtUtc": "2026-12-18T01:38:45.022Z",
+      "packageBlindSafe": true,
+      "gates": [
+        "gate0-gps-pilot",
+        "gate1-recovery-dd",
+        "gate3-blind-apogee-high-mach"
+      ],
+      "inputs": {
+        "designFile": "/home/ak/rocketry-data/flight-library/packages/gh-osu-bsli-irec-monorepo/inputs/01_IREC_4.22.26.ork",
+        "designSha256": "e03cc595b77b7a0f8104db42aa43687a0a95875c7e42b1229132adb3d61e885c",
+        "designName": "Rocket",
+        "stages": 1,
+        "chutes": [
+          {
+            "name": "Main Parachute",
+            "diameterM": 4.2672,
+            "deployEvent": "apogee"
+          },
+          {
+            "name": "Drogue Parachute",
+            "diameterM": 1.2192,
+            "deployEvent": "apogee"
+          }
+        ],
+        "motorDesignation": "JP O3267",
+        "motorParsedDesignation": "O3267",
+        "motorTotalImpulseNs": 31172.67,
+        "motorFile": "/home/ak/rocketry-data/flight-library/packages/gh-osu-bsli-irec-monorepo/inputs/02_WW_4.22.26_OM_.eng",
+        "motorSha256": "12ff3e19fe78c63fe4a646e89890f847123a58e23c07ab44d47f16a3854efd6e",
+        "motorProvenance": "sole-motor-in-ork-and-bundled-eng",
+        "site": {
+          "name": "Tripoli Mid-Ohio, South Charleston OH",
+          "elevationM": 344,
+          "lat": 39.853,
+          "lon": -83.6554,
+          "dateUtc": "2026-04-11",
+          "hourUtc": 18
+        },
+        "weather": {
+          "file": "/home/ak/rocketry-data/flight-library/weather-prereg/B37_2026-04-11_18Z.json",
+          "sha256": "b06525172ddda9bb7e8bc93a35b275c31da703d6227b82c7c38666cafe5b8171",
+          "elevationM": 329,
+          "surfaceTempC": 13.6,
+          "surfaceWindMps": 2.78,
+          "wind850hPaMps": 2.06
+        }
+      },
+      "sealedCustody": {
+        "sealedLog": "/home/ak/rocketry-data/flight-library/packages/gh-osu-bsli-irec-monorepo/telemetry-sealed/01_TeleGPS_GPS_data.csv",
+        "sealedLogSha256": "6fe0e3d3339d192b0e4fb7469d4311a56dc3489a492f840f682951781690e8eb",
+        "sealedLogBytes": 59981,
+        "sealedLogModeOctal": "0400",
+        "outcomesInspected": false
+      }
+    },
+    {
+      "id": "B38",
+      "airframe": "lem-iv",
+      "vehicleClass": "single-stage-hpr-dd",
+      "eligible": true,
+      "packageSlug": "ds-forum-thread-learning-the-blue-raven-imu-please-visit-and-share-your-knowledge",
+      "packageCanonicalUrl": "https://www.rocketryforum.com/threads/learning-the-blue-raven-imu.192838/#1",
+      "packageSealedAtUtc": "2026-12-18T04:23:11.214Z",
+      "packageBlindSafe": false,
+      "gates": [
+        "gate1-recovery-dd",
+        "gate3-blind-apogee"
+      ],
+      "inputs": {
+        "designFile": "/home/ak/rocketry-data/flight-library/packages/ds-forum-thread-learning-the-blue-raven-imu-please-visit-and-share-your-knowledge/inputs/01_LEM-IV.ork",
+        "designSha256": "48c58c0429ba519426fe3ad389dfc8e39379bfd11cfa049e03abfe72c752b9cf",
+        "designName": "LEM-IV",
+        "stages": 2,
+        "chutes": [
+          {
+            "name": "Light HP Parachute [Cd 2.2 (2.2 oz) 6.66 in^3]",
+            "diameterM": 1.2192,
+            "deployEvent": "apogee"
+          },
+          {
+            "name": "Dummy chuite to simulate tumbling",
+            "diameterM": 0.3048,
+            "deployEvent": "apogee"
+          }
+        ],
+        "motorDesignation": "AeroTech M1500G",
+        "motorParsedDesignation": "M1500G",
+        "motorTotalImpulseNs": 5217.24,
+        "motorFile": "/home/ak/rocketry-data/flight-library/motors-prereg/AeroTech_M1500G.eng",
+        "motorSha256": "7004c5962f5f3b10127309178417b8a5215193f15dd0e941b2f1381d4e7fb440",
+        "motorProvenance": "sole-motor-in-ork",
+        "site": {
+          "name": "Undocumented (2025-07-12, standard day)",
+          "elevationM": 300,
+          "lat": null,
+          "lon": null,
+          "dateUtc": "2025-07-12",
+          "hourUtc": null
+        },
+        "weather": null
+      },
+      "sealedCustody": {
+        "sealedLog": "/home/ak/rocketry-data/flight-library/packages/ds-forum-thread-learning-the-blue-raven-imu-please-visit-and-share-your-knowledge/telemetry-sealed/03_BlRv_SN0827_LR_07-12-2025_11_03_31.csv",
+        "sealedLogSha256": "851bbe0e27be057aaddcb71f2c7a548454278e3cf743f34aafe45430c0b38d54",
+        "sealedLogBytes": 1214981,
+        "sealedLogModeOctal": "0400",
+        "outcomesInspected": false
+      }
+    }
+  ],
+  "excludedOrDeferred": [
+    {
+      "id": "EX-B9-Reserve-FullScale",
+      "packageSlug": "saividyud-nasa-25-26-simulations",
+      "flightCount": 3,
+      "hasGpsLanded": true,
+      "reason": "NASA 25-26 Full-Scale (FS1/FS2/FS3 on L1940X) was already audited as B9-Reserve in B1–B30 (and FS3 in Wave 2 dev GPS). Excluded from fresh blind B32–B38; only the previously unaudited Subscale (B34, HP-I500T) is retained as fresh blind."
+    },
+    {
+      "id": "EX-Valetudo-Keron",
+      "packageSlug": "gh-rocketpy-team-rocketpaper",
+      "flightCount": 1,
+      "hasGpsLanded": false,
+      "reason": "04_keron.eng starts with non-zero thrust at t=0 (3.80 N) and zero casing mass (1.41/1.41 kg); refused fail-closed by production parseRaspEng rather than editing the motor curve."
+    },
+    {
+      "id": "EX-F1-29mm",
+      "packageSlug": "ds-forum-thread-29mm-min-dia-carbon-mach-buster",
+      "flightCount": 4,
+      "hasGpsLanded": true,
+      "reason": "OpenRocket design files list 9–17 candidate 29mm motors without unambiguous per-flight motor labels in filenames; deferred pending external forum-post motor confirmation before unsealing."
+    },
+    {
+      "id": "EX-Loki-3stage",
+      "packageSlug": "ds-forum-thread-j-record-attempt-using-loki-j1026",
+      "flightCount": 1,
+      "hasGpsLanded": true,
+      "reason": "3-stage vehicle configuration (01_38mm_3-stage_for_Balls2024_final.ork); Astraea v2.2 staged solver supports 2 stages only."
+    },
+    {
+      "id": "EX-EPFL-Matterhorn2",
+      "packageSlug": "gh-epflrocketteam-ert-simulator-r2026a",
+      "flightCount": 1,
+      "hasGpsLanded": false,
+      "reason": "01_2018_SE_SIM_Competition_OR.ork contains two candidate motors (AeroTech M1850W / M685W-PS) with no default motor configuration marked."
+    },
+    {
+      "id": "EX-Overlap-B1-B30",
+      "packageSlug": "dofpro-harvey-mudd-flight-archive, gh-lmx154-utrgv-lonestar-2026-itzamna, gh-stanford-ssi-rockets-irec, epflrocketteam-c-av-sil, avionics-boulaetans-numericalrocketry",
+      "flightCount": null,
+      "hasGpsLanded": true,
+      "reason": "Previously used in B1–B30, dofpro-mirror calibration, or Wave 2 dev GPS audit; excluded to preserve strict blind novelty."
+    }
+  ]
+}
