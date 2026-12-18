@@ -286,16 +286,84 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
     expect(imported.components.filter((component) => component.type !== 'parachute').map((component) => component.massOverride)).toEqual([mass, mass, mass]);
   });
 
-  it.each([
-    ['trapezoidfinset', /refuses multiple fin sets/],
-    ['bodytube', /refusing to change its attachment/],
-  ] as const)('refuses a lossy export after adding another %s', async (type, reason) => {
+  it('round-trips multiple fin sets, per-tube fin sets, component cgOverrides, and empty <designer/> without CG drift or crashes', async () => {
     const zip = new JSZip();
-    zip.file('rocket.ork', sampleOrkXml);
+    zip.file(
+      'rocket.ork',
+      sampleOrkXml
+        .replace('<designer>Astraea Team</designer>', '<designer/>')
+        .replace('<nosecone>', '<nosecone><overridecg>0.03</overridecg>')
+        .replace('<bodytube>', '<bodytube><overridecg>0.12</overridecg>'),
+    );
     const vehicle = await parseOrkFile(await zip.generateAsync({ type: 'uint8array' }));
-    const part = vehicle.components.find((component) => component.type === type)!;
-    vehicle.components.push({ ...part, id: 'extra-part' });
-    await expect(exportToOrk(vehicle)).rejects.toThrow(reason);
+    expect(typeof vehicle.author).toBe('string');
+    const tube = vehicle.components.find((c) => c.type === 'bodytube')!;
+    const fin = vehicle.components.find((c) => c.type === 'trapezoidfinset')!;
+    // Add forward canards on the first tube AND an aft body tube with its own fin set.
+    vehicle.components.push(
+      { ...fin, id: 'canards', name: 'Forward Canards', axialOffset: 0.05, cgOverride: 0.02 },
+      { ...tube, id: 'aft-tube', name: 'Aft Booster Tube', cgOverride: 0.1 },
+      { ...fin, id: 'booster-fins', name: 'Booster Fins', axialOffset: 0.2 },
+    );
+    const before = aggregateVehicleMass(vehicle);
+    const exported = await exportToOrk(vehicle);
+    const reimported = await parseOrkFile(exported);
+    const after = aggregateVehicleMass(reimported);
+
+    expect(reimported.components.filter((c) => c.type === 'trapezoidfinset')).toHaveLength(3);
+    expect(after.totalMass).toBeCloseTo(before.totalMass, 6);
+    expect(after.cg).toBeCloseTo(before.cg, 6);
+    expect(after.totalLength).toBeCloseTo(before.totalLength, 6);
+    expect(reimported.components.find((c) => c.name === 'Forward Canards')?.cgOverride).toBeCloseTo(0.02, 6);
+    expect(reimported.components.find((c) => c.name === 'Aft Booster Tube')?.cgOverride).toBeCloseTo(0.1, 6);
+
+    // Fin set ahead of any body tube is still refused cleanly.
+    const finBeforeTube: RocketVehicle = {
+      ...vehicle,
+      components: [vehicle.components[0], { ...fin, id: 'nose-fin', name: 'Nose Fin' }],
+    };
+    await expect(exportToOrk(finBeforeTube)).rejects.toThrow(/requires fin set 'Nose Fin' after a body tube/);
+
+    // Fin set past the aft end of its host tube across an intervening transition is refused rather than reordered.
+    const finPastTransition: RocketVehicle = {
+      ...vehicle,
+      components: [
+        vehicle.components[0],
+        tube,
+        { id: 'btail', name: 'Boattail', type: 'transition', length: 0.06, foreDiameter: 0.025, aftDiameter: 0.018, wallThickness: 0, isHollow: false, materialId: 'cardboard' },
+        { ...fin, id: 'tail-fins', name: 'Tail Fins', axialOffset: tube.length + 0.01 },
+      ],
+    };
+    await expect(exportToOrk(finPastTransition)).rejects.toThrow(/past the aft end of its host body tube across an intervening transition/);
+
+    // Solid nosecone & transition emit native OpenRocket <thickness>filled</thickness>,
+    // importer accepts both native <thickness>filled</thickness> and legacy <filled>true</filled>,
+    // and ignored cgOverride on parachute/mass/internal is not written as <overridecg>.
+    const solidVehicle: RocketVehicle = {
+      ...vehicle,
+      components: [
+        { ...(vehicle.components[0] as any), isHollow: false, wallThickness: 0 },
+        tube,
+        { id: 'solid-tr', name: 'Solid Trans', type: 'transition', length: 0.04, foreDiameter: 0.025, aftDiameter: 0.02, wallThickness: 0, isHollow: false, materialId: 'cardboard' },
+        { id: 'chute-cg', name: 'Chute', type: 'parachute', diameter: 0.3, cd: 0.8, mass: 0.02, axialOffset: 0.05, materialId: 'cardboard', cgOverride: 0.25 },
+        { id: 'mass-cg', name: 'Ballast', type: 'masscomponent', mass: 0.05, length: 0.02, axialOffset: 0.05, materialId: 'cardboard', cgOverride: 0.2 },
+      ],
+    };
+    const solidZip = await JSZip.loadAsync(await exportToOrk(solidVehicle));
+    const solidXml = await solidZip.file('rocket.ork')!.async('string');
+    expect(solidXml.match(/<thickness>filled<\/thickness>/g)?.length).toBe(2);
+    expect(solidXml).not.toContain('<filled>');
+    expect(solidXml).not.toContain('<overridecg>0.25</overridecg>');
+    expect(solidXml).not.toContain('<overridecg>0.2</overridecg>');
+    const solidBack = await parseOrkFile(await solidZip.generateAsync({ type: 'uint8array' }));
+    const backNose = solidBack.components.find((c) => c.type === 'nosecone');
+    const backTr = solidBack.components.find((c) => c.type === 'transition');
+    expect(backNose?.type === 'nosecone' && backNose.isHollow).toBe(false);
+    expect(backTr?.type === 'transition' && backTr.isHollow).toBe(false);
+    // Legacy <filled>true</filled> encoding remains accepted on import
+    const legacyFilled = await parseOrkFile(new TextEncoder().encode(solidXml.replace('<thickness>filled</thickness>', '<thickness>0.002</thickness><filled>true</filled>')));
+    const legacyNose = legacyFilled.components.find((c) => c.type === 'nosecone');
+    expect(legacyNose?.type === 'nosecone' && legacyNose.isHollow).toBe(false);
   });
 
   it('prefers an explicit mass-component override over its unadjusted mass', async () => {

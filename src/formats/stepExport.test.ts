@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { RocketVehicle, RocketComponent, BodyTubeComponent, TrapezoidFinSetComponent } from '../core/types';
-import { tessellateVehicle, exportStep, TessellatedSolid } from './stepExport';
+import { tessellateVehicle, exportStep, noseconeRadius, TessellatedSolid } from './stepExport';
 
 /**
  * A representative vehicle exercising every OML kind plus the two skipped
@@ -312,5 +312,37 @@ describe('exportStep', () => {
     const { solids } = tessellateVehicle(hostile);
     const finSolids = solids.filter((s) => s.kind === 'trapezoidfinset');
     expect(finSolids.length).toBe(24);
+  });
+
+  it('tessellates triangular delta fins (tipChord === 0) and exact-tip tangent ogives without degenerate-facet or negative-radius crashes', () => {
+    const base = fixtureVehicle();
+    const vehicle: RocketVehicle = {
+      ...base,
+      components: base.components.map((c) => {
+        if (c.type === 'nosecone') {
+          // Exact dimensions from ork-2978_Rocket_2.ork & ork-7249_R-Line_54.ork that previously produced -1.55e-16 at x=0
+          return { ...c, shape: 'ogive' as const, length: 0.12065000000000001, baseDiameter: 0.041600000000000005 };
+        }
+        if (c.type === 'trapezoidfinset') {
+          return { ...c, tipChord: 0 };
+        }
+        return c;
+      }),
+    };
+    const { solids } = tessellateVehicle(vehicle);
+    const finSolids = solids.filter((s) => s.kind === 'trapezoidfinset');
+    expect(finSolids.length).toBe(4);
+    // Triangular prism: 2 cap triangles + 3 side quads (6 triangles) = 8 triangles per fin
+    expect(finSolids[0].meshTriangles.length).toBe(8);
+    const step = exportStep(solids);
+    expect(step).toContain('MANIFOLD_SOLID_BREP');
+
+    // Ogive continuity: blunt (L < R) keeps continuous tip R - L^2/R, hemisphere (L = R) & slender hit 0, extreme L stays finite
+    expect(noseconeRadius('ogive', 0.02, 0.04, 0)).toBeCloseTo(0.03, 12);
+    expect(noseconeRadius('ogive', 0.02, 0.04, 1e-15)).toBeCloseTo(0.03, 12);
+    expect(noseconeRadius('ogive', 0.04, 0.04, 0)).toBe(0);
+    expect(noseconeRadius('ogive', 0.0128, 0.0128, 0)).toBe(0);
+    expect(noseconeRadius('ogive', 0.12065000000000001, 0.020800000000000003, 0)).toBe(0);
+    expect(Number.isFinite(noseconeRadius('ogive', 1e200, 0.05, 5e199))).toBe(true);
   });
 });

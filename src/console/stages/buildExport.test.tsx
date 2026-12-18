@@ -377,14 +377,15 @@ describe('Build stage export', () => {
     expect(downloads).toHaveLength(0);
   }, 180_000);
 
-  it('refuses OpenRocket (.ork) at Review when the vehicle has multiple fin sets', () => {
+  it('refuses OpenRocket (.ork) at Review when a fin set sits ahead of the first body tube', () => {
     const v = useProjectStore.getState().project.vehicle;
+    const nose = v.components.find((c) => c.type === 'nosecone')!;
     const fin = v.components.find((c) => c.type === 'trapezoidfinset')!;
-    act(() => consoleActions.setVehicle({ components: [...v.components, { ...fin, id: 'canards', name: 'Forward Canards' }] }, 'Add canards'));
+    act(() => consoleActions.setVehicle({ components: [nose, { ...fin, id: 'nose-strake', name: 'Nose Strake' }] }, 'Place fin on nose'));
     const { container } = render(<BuildStage />);
     const row = container.querySelector('[data-format="ork"]') as HTMLElement;
     expect(row).not.toBeNull();
-    expect(row.textContent).toMatch(/refuses multiple fin sets/);
+    expect(row.textContent).toMatch(/requires fin set 'Nose Strake' after a body tube/);
     expect(within(row).getByRole('button', { name: /Review export/ }).hasAttribute('disabled')).toBe(true);
   });
 
