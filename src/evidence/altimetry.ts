@@ -24,12 +24,24 @@ export interface TrajectorySample {
 export const TIME_HEADERS: Record<string, true> = {
   time: true,
   t: true,
+  ts: true,
   timestamp: true,
   time_s: true,
   'time (s)': true,
+  'time(s)': true,
+  'time[s]': true,
+  'time [s]': true,
+  'ts[s]': true,
+  'flight_time_(s)': true,
+  flight_time: true,
   time_ms: true,
   'time(ms)': true,
   'time (ms)': true,
+  'time[ms]': true,
+  'time [ms]': true,
+  'ts[ms]': true,
+  timestamp_ms: true,
+  timestampms: true,
   t_ms: true,
   't(ms)': true,
 };
@@ -39,6 +51,11 @@ export const TIME_HEADERS_MS: Record<string, true> = {
   time_ms: true,
   'time(ms)': true,
   'time (ms)': true,
+  'time[ms]': true,
+  'time [ms]': true,
+  'ts[ms]': true,
+  timestamp_ms: true,
+  timestampms: true,
   t_ms: true,
   't(ms)': true,
 };
@@ -47,45 +64,85 @@ export const ALT_HEADERS: Record<string, true> = {
   alt: true,
   altitude: true,
   agl: true,
+  height: true,
   altitude_m: true,
   alt_m: true,
+  altitudem: true,
+  height_m: true,
   'altitude (m)': true,
   'altitude(m)': true,
+  'altitude[m]': true,
+  'altitude [m]': true,
   'alt(m)': true,
+  'alt[m]': true,
+  'height (m)': true,
+  'height(m)': true,
+  'height[m]': true,
+  'baro_altitude_agl_(m)': true,
+  'baro_altitude_asl_(m)': true,
+  baro_altitude_agl: true,
   altitude_ft: true,
+  altitude_feet: true,
   alt_ft: true,
   agl_ft: true,
+  height_ft: true,
   'altitude (ft)': true,
   'altitude(ft)': true,
+  'altitude[ft]': true,
+  'altitude [ft]': true,
   'alt (ft)': true,
   'alt(ft)': true,
+  'alt[ft]': true,
   'agl (ft)': true,
   'agl(ft)': true,
+  'height (ft)': true,
+  'height(ft)': true,
+  'height[ft]': true,
+  'baro_altitude_agl_(feet)': true,
+  'baro_altitude_agl_(ft)': true,
+  'baro_altitude_asl_(feet)': true,
+  'baro_altitude_asl_(ft)': true,
 };
 
 /** Altitude headers carrying feet; values are scaled to meters. */
 export const ALT_HEADERS_FT: Record<string, true> = {
   altitude_ft: true,
+  altitude_feet: true,
   alt_ft: true,
   agl_ft: true,
+  height_ft: true,
   'altitude (ft)': true,
   'altitude(ft)': true,
+  'altitude[ft]': true,
+  'altitude [ft]': true,
   'alt (ft)': true,
   'alt(ft)': true,
+  'alt[ft]': true,
   'agl (ft)': true,
   'agl(ft)': true,
+  'height (ft)': true,
+  'height(ft)': true,
+  'height[ft]': true,
+  'baro_altitude_agl_(feet)': true,
+  'baro_altitude_agl_(ft)': true,
+  'baro_altitude_asl_(feet)': true,
+  'baro_altitude_asl_(ft)': true,
 };
 
 /** Vertical-velocity column aliases (case-insensitive, already unquoted), metres per second. */
 export const VELOCITY_HEADERS_MS: Record<string, true> = {
   velocity: true,
   vel: true,
+  speed: true,
   velocity_m_s: true,
   velocity_ms: true,
   'velocity (m/s)': true,
   'velocity(m/s)': true,
+  'velocity[m/s]': true,
+  'velocity [m/s]': true,
   'vel (m/s)': true,
   'vel(m/s)': true,
+  'vel[m/s]': true,
   vertical_velocity: true,
   'vertical velocity (m/s)': true,
 };
@@ -96,18 +153,39 @@ export const VELOCITY_HEADERS_FPS: Record<string, true> = {
   velocity_fps: true,
   'velocity (ft/s)': true,
   'velocity(ft/s)': true,
+  'velocity[ft/s]': true,
+  'velocity [ft/s]': true,
   'vel (ft/s)': true,
   'vel(ft/s)': true,
+  'vel[ft/s]': true,
 };
 
 /** Headers that state seconds or meters explicitly (the unit came from the file). */
-const TIME_HEADERS_S: Record<string, true> = { time_s: true, 'time (s)': true };
+const TIME_HEADERS_S: Record<string, true> = {
+  time_s: true,
+  'time (s)': true,
+  'time(s)': true,
+  'time[s]': true,
+  'time [s]': true,
+  'ts[s]': true,
+  'flight_time_(s)': true,
+};
 const ALT_HEADERS_M: Record<string, true> = {
   altitude_m: true,
   alt_m: true,
+  altitudem: true,
+  height_m: true,
   'altitude (m)': true,
   'altitude(m)': true,
+  'altitude[m]': true,
+  'altitude [m]': true,
   'alt(m)': true,
+  'alt[m]': true,
+  'height (m)': true,
+  'height(m)': true,
+  'height[m]': true,
+  'baro_altitude_agl_(m)': true,
+  'baro_altitude_asl_(m)': true,
 };
 
 const FEET_TO_M = 0.3048;
@@ -203,7 +281,8 @@ function parseLogCore(
   const samples: TrajectorySample[] = [];
   let velIdx = -1;
   let velFeet = false;
-  const lines = text.split(/\r?\n/);
+  const cleanText = text.replace(/^\uFEFF/, '');
+  const lines = cleanText.split(/\r?\n/);
   if (lines.length > MAX_ALTIMETRY_CSV_ROWS) {
     throw new Error(`Altimetry CSV exceeds the ${MAX_ALTIMETRY_CSV_ROWS.toLocaleString('en-US')} row limit.`);
   }
@@ -217,14 +296,16 @@ function parseLogCore(
   let resolved: Omit<AltimeterParse, 'samples'> | null = null;
 
   // First pass: locate a recognized time+altitude header pair. Real export
-  // logs (e.g. Altimeter Cloud) prefix the data with metadata rows, so the
-  // header is not necessarily the first content line. If no pair exists, the
+  // logs (e.g. Altimeter Cloud, Altus Metrum `#time,...`) prefix the data with
+  // metadata rows or a leading `#` on the header row. If no pair exists, the
   // legacy first-line behavior below still applies (fail closed on a
   // header-like first line, accept headerless numeric data).
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
-    if (line.length === 0 || line.startsWith('#') || line.startsWith(';')) continue;
-    const lower = splitCsvLine(line).map((c) => c.toLowerCase());
+    const rawTrimmed = lines[i].trim();
+    if (rawTrimmed.length === 0 || rawTrimmed.startsWith(';')) continue;
+    const candidate = rawTrimmed.startsWith('#') ? rawTrimmed.slice(1).trim() : rawTrimmed;
+    if (candidate.length === 0) continue;
+    const lower = splitCsvLine(candidate).map((c) => c.toLowerCase());
     const tIdx = lower.findIndex((c) => TIME_HEADERS[c] === true);
     const aIdx = lower.findIndex((c) => ALT_HEADERS[c] === true);
     if (tIdx !== -1 && aIdx !== -1) {

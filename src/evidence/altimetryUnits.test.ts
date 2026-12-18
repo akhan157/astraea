@@ -52,4 +52,23 @@ describe('altimeter log units', () => {
     const tooManyRows = 'time,altitude\n' + '0,0\n'.repeat(MAX_ALTIMETRY_CSV_ROWS);
     expect(() => parseAltimeterCsv(tooManyRows)).toThrow(/row limit/);
   });
+
+  it('recognizes EuRoC bracket-unit headers, Blue Raven feet headers, Altus Metrum # headers, TSV timestamps, and UTF-8 BOM', () => {
+    const euroc = parseAltimeterCsvDetailed('\uFEFFts,altitude[m],velocity[m/s]\n0,0,0\n10,1200,5\n');
+    expect(euroc.altitudeUnit).toEqual({ unit: 'm', basis: 'header' });
+    expect(euroc.samples[1]).toEqual({ timeS: 10, altitudeM: 1200 });
+
+    const blueRaven = parseAltimeterCsvDetailed('Flight_Time_(s),Baro_Altitude_AGL_(feet)\n0,0\n10,1000\n');
+    expect(blueRaven.timeUnit).toEqual({ unit: 's', basis: 'header' });
+    expect(blueRaven.altitudeUnit).toEqual({ unit: 'ft', basis: 'header' });
+    expect(blueRaven.samples[1].altitudeM).toBeCloseTo(304.8, 6);
+
+    const altus = parseAltimeterCsvDetailed('#time,altitude,height\n0.0,300.0,0.0\n5.0,800.0,500.0\n');
+    expect(altus.samples).toHaveLength(2);
+    expect(altus.samples[1].timeS).toBe(5);
+
+    const tsv = parseAltimeterCsvDetailed('timestampMs\tpressurePa\taltitude\n0\t101325\t0\n1500\t95000\t520\n');
+    expect(tsv.timeUnit).toEqual({ unit: 'ms', basis: 'header' });
+    expect(tsv.samples[1]).toEqual({ timeS: 1.5, altitudeM: 520 });
+  });
 });

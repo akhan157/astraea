@@ -1210,7 +1210,7 @@ export function RecoveryMapPanel() {
             </label>
           </div>
           <p className="text-[11px]" style={{ color: C.dim }}>
-            Supports Featherweight Blue Raven / GPS, Altus Metrum TeleMetrum / TeleGPS, and Eggtimer CSV / NMEA `$GPGGA`.
+            Supports Featherweight Blue Raven / GPS Ground Station, Altus Metrum TeleMetrum / TeleGPS, CATS / EuRoC CSV, PerfectFlite `.pf2`, KML / GPX tracks, and Eggtimer CSV / NMEA `$GPGGA`.
           </p>
           {logError && (
             <p role="alert" className="text-[11px]" style={{ color: C.warn }}>
