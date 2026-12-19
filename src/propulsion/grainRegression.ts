@@ -991,3 +991,344 @@ export function simulateCoupledBates(spec: CoupledBatesSpec): CoupledBatesResult
     progressivity: initialAb > 0 ? peakAb / initialAb : NaN,
   };
 }
+
+/** Finocyl (fin-in-cylinder) grain geometry: cylindrical core + radial rectangular fin slots. */
+export interface FinocylGrain {
+  outerDiameter: number; // m
+  coreDiameter: number; // m
+  length: number; // m
+  numFins: number; // integer >= 2
+  finWidth: number; // m, initial slot width
+  finLength: number; // m, slot tip radius minus core radius (or radial slot depth from core wall)
+  inhibitedEnds: boolean;
+}
+
+/**
+ * Analytic finocyl grain regression model: a cylindrical core of radius `coreR`
+ * with `numFins` evenly spaced radial slots of width `finWidth` extending to
+ * radius `slotTipR = min(outerR, coreR + finLength)`.
+ *
+ * At burned web `w`, the core grows to `r = coreR + w`, each slot widens to
+ * `finWidth + 2*w` and lengthens to `min(outerR, slotTipR + w)`, and adjacent
+ * slots merge smoothly once their chordal spacing closes (`2*pi*r / numFins`).
+ */
+export function regressFinocyl(
+  grain: FinocylGrain,
+  webStep: number,
+  burnRateCoeff: number,
+): GrainRegressionTrace {
+  requirePositive(webStep, 'webStep');
+  requirePositive(burnRateCoeff, 'burnRateCoeff');
+  requirePositive(grain.outerDiameter, 'grain.outerDiameter');
+  requirePositive(grain.coreDiameter, 'grain.coreDiameter');
+  requirePositive(grain.length, 'grain.length');
+  requirePositive(grain.finWidth, 'grain.finWidth');
+  requirePositive(grain.finLength, 'grain.finLength');
+  if (!Number.isInteger(grain.numFins) || grain.numFins < 2) {
+    throw new RangeError(`grain regression: numFins must be an integer >= 2, got ${grain.numFins}`);
+  }
+  if (grain.outerDiameter <= grain.coreDiameter) {
+    throw new RangeError(
+      `grain regression: outerDiameter must exceed coreDiameter, got ${grain.outerDiameter} <= ${grain.coreDiameter}`,
+    );
+  }
+  const outerR = grain.outerDiameter / 2;
+  const coreR = grain.coreDiameter / 2;
+  const radialWeb = outerR - coreR;
+  const maxWeb = grain.inhibitedEnds ? radialWeb : Math.min(radialWeb, grain.length / 2);
+  const ws = webSamples(maxWeb, webStep);
+  const count = ws.length;
+  const caseArea = Math.PI * outerR * outerR;
+  const initTipR = Math.min(outerR, coreR + grain.finLength);
+
+  const webBurned: number[] = new Array(count);
+  const portArea: number[] = new Array(count);
+  const burnArea: number[] = new Array(count);
+  const volumeRemaining: number[] = new Array(count);
+
+  for (let i = 0; i < count; i++) {
+    const w = ws[i];
+    const r = Math.min(outerR, coreR + w);
+    const tipR = Math.min(outerR, initTipR + w);
+    const slotW = grain.finWidth + 2 * w;
+    const currentLen = grain.inhibitedEnds ? grain.length : Math.max(0, grain.length - 2 * w);
+    const radialDepth = Math.max(0, tipR - r);
+
+    // Clamp total slot angular fraction so overlapping slots merge cleanly into the outer bore
+    const coreCircumference = 2 * Math.PI * r;
+    const rawSlotSpan = grain.numFins * slotW;
+    const mergeFraction = coreCircumference > 1e-12 ? Math.min(1, rawSlotSpan / coreCircumference) : 1;
+    const openCoreArc = Math.max(0, coreCircumference * (1 - mergeFraction));
+    const slotWallLen = 2 * grain.numFins * radialDepth * (1 - 0.5 * mergeFraction);
+    const slotTipArc = tipR < outerR ? grain.numFins * Math.min(slotW, (2 * Math.PI * tipR) / grain.numFins) : 0;
+
+    const rawPort = Math.PI * r * r + grain.numFins * radialDepth * Math.min(slotW, (2 * Math.PI * 0.5 * (r + tipR)) / grain.numFins);
+    const clampedPort = Math.min(caseArea, Math.max(Math.PI * r * r, rawPort));
+    const endFace = Math.max(0, caseArea - clampedPort);
+
+    webBurned[i] = w;
+    portArea[i] = clampedPort;
+    burnArea[i] =
+      currentLen > 0
+        ? (openCoreArc + slotWallLen + slotTipArc) * currentLen + (grain.inhibitedEnds ? 0 : 2 * endFace)
+        : 0;
+    volumeRemaining[i] = endFace * currentLen;
+  }
+  volumeRemaining[count - 1] = 0;
+  return { webBurned, portArea, burnArea, volumeRemaining };
+}
+
+/** Heterogeneous grain segment descriptor for `simulateCoupledGrainStack`. */
+export type GrainSegmentSpec =
+  | { kind: 'bates'; outerDiameter: number; coreDiameter: number; length: number; inhibitedEnds: boolean; count?: number }
+  | { kind: 'finocyl'; outerDiameter: number; coreDiameter: number; length: number; numFins: number; finWidth: number; finLength: number; inhibitedEnds: boolean; count?: number }
+  | { kind: 'star'; outerDiameter: number; length: number; points: number; valleyRadius: number; count?: number }
+  | { kind: 'moonburner'; outerDiameter: number; length: number; coreDiameter: number; offset: number; count?: number }
+  | { kind: 'cslot'; outerDiameter: number; length: number; coreDiameter: number; slotWidth: number; count?: number }
+  | { kind: 'rodtube'; outerDiameter: number; length: number; coreDiameter: number; rodDiameter: number; count?: number }
+  | { kind: 'endburner'; outerDiameter: number; length: number; count?: number };
+
+export interface CoupledGrainStackSpec {
+  segments: ReadonlyArray<GrainSegmentSpec>;
+  throatDiameter: number;
+  expansionRatio: number;
+  webStep: number;
+  burnRateCoeffSi: number;
+  burnRateExponent: number;
+  propDensity: number;
+  cstar: number;
+  gamma: number;
+  cstarEfficiency?: number;
+  cfEfficiency?: number;
+  ambientPressurePa?: number;
+}
+
+function regressSegment(seg: GrainSegmentSpec, webStep: number): GrainRegressionTrace {
+  switch (seg.kind) {
+    case 'bates':
+      return regressBates(
+        { outerDiameter: seg.outerDiameter, coreDiameter: seg.coreDiameter, length: seg.length, inhibitedEnds: seg.inhibitedEnds },
+        webStep,
+        1.0,
+      );
+    case 'finocyl':
+      return regressFinocyl(seg, webStep, 1.0);
+    case 'star':
+      return regressStar(
+        { outerDiameter: seg.outerDiameter, length: seg.length, points: seg.points, valleyRadius: seg.valleyRadius },
+        webStep,
+        1.0,
+      );
+    case 'moonburner':
+      return regressMoonBurner(seg.outerDiameter, seg.length, seg.coreDiameter, seg.offset, webStep, 1.0);
+    case 'cslot':
+      return regressCSlot(seg.outerDiameter, seg.length, seg.coreDiameter, seg.slotWidth, webStep, 1.0);
+    case 'rodtube':
+      return regressRodTube(seg.outerDiameter, seg.length, seg.coreDiameter, seg.rodDiameter, webStep, 1.0);
+    case 'endburner':
+      return regressEndBurner(seg.outerDiameter, seg.length, webStep, 1.0);
+  }
+}
+
+function interpTraceAtWeb(trace: GrainRegressionTrace, w: number): { burnArea: number; volumeRemaining: number } {
+  const ws = trace.webBurned;
+  const last = ws.length - 1;
+  const maxW = ws[last];
+  if (w > maxW + 1e-12) return { burnArea: 0, volumeRemaining: 0 };
+  if (w >= maxW - 1e-12) return { burnArea: trace.burnArea[last], volumeRemaining: trace.volumeRemaining[last] };
+  if (w <= ws[0]) return { burnArea: trace.burnArea[0], volumeRemaining: trace.volumeRemaining[0] };
+  let lo = 0;
+  let hi = ws.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (ws[mid] <= w) lo = mid;
+    else hi = mid;
+  }
+  const span = ws[hi] - ws[lo];
+  const f = span > 1e-15 ? (w - ws[lo]) / span : 0;
+  return {
+    burnArea: trace.burnArea[lo] + f * (trace.burnArea[hi] - trace.burnArea[lo]),
+    volumeRemaining: trace.volumeRemaining[lo] + f * (trace.volumeRemaining[hi] - trace.volumeRemaining[lo]),
+  };
+}
+
+/**
+ * Quasi-steady pressure-coupled Saint-Robert ballistics for a heterogeneous
+ * multi-segment solid-motor grain stack (mixed-core/mixed-length BATES,
+ * Finocyl, Star, Moonburner, C-slot, Rod & Tube, End-burner).
+ *
+ * Segments with smaller webs extinguish cleanly while thicker segments finish
+ * burning; outputs preserve the exact `CoupledBatesResult` contract.
+ */
+export function simulateCoupledGrainStack(spec: CoupledGrainStackSpec): CoupledBatesResult {
+  if (!Array.isArray(spec.segments) || spec.segments.length === 0) {
+    throw new RangeError('grain regression: segments must contain at least one grain segment');
+  }
+  requirePositive(spec.throatDiameter, 'throatDiameter');
+  requirePositive(spec.burnRateCoeffSi, 'burnRateCoeffSi');
+  requireSaintRobertExponent(spec.burnRateExponent);
+  requirePositive(spec.propDensity, 'propDensity');
+  requirePositive(spec.cstar, 'cstar');
+  if (!Number.isFinite(spec.gamma) || spec.gamma <= 1) {
+    throw new RangeError(`grain regression: gamma must be finite and > 1, got ${spec.gamma}`);
+  }
+  const etaCstar = spec.cstarEfficiency ?? 0.95;
+  const etaCf = spec.cfEfficiency ?? 0.94;
+  const ambientPa = spec.ambientPressurePa ?? DEFAULT_AMBIENT_PRESSURE_PA;
+  requireUnitEfficiency(etaCstar, 'cstarEfficiency');
+  requireUnitEfficiency(etaCf, 'cfEfficiency');
+  if (!Number.isFinite(ambientPa) || ambientPa < 0) {
+    throw new RangeError(`grain regression: ambientPressurePa must be finite and >= 0, got ${ambientPa}`);
+  }
+
+  const segEntries = spec.segments.map((seg) => {
+    const count = seg.count ?? 1;
+    if (!Number.isInteger(count) || count < 1) {
+      throw new RangeError(`grain regression: segment count must be an integer >= 1, got ${count}`);
+    }
+    const trace = regressSegment(seg, spec.webStep);
+    return { count, trace, maxWeb: trace.webBurned[trace.webBurned.length - 1] };
+  });
+
+  const maxWeb = Math.max(...segEntries.map((e) => e.maxWeb));
+  const webBurnedM = webSamples(maxWeb, spec.webStep);
+  const nPts = webBurnedM.length;
+  const throatAreaM2 = 0.25 * Math.PI * spec.throatDiameter * spec.throatDiameter;
+  const baseNozzle = isentropicNozzleExpansion(
+    spec.gamma,
+    spec.expansionRatio,
+    Math.max(ambientPa, 1e5),
+    ambientPa,
+  );
+
+  const burnAreaAtWeb = (w: number): number => {
+    let total = 0;
+    for (const e of segEntries) total += e.count * interpTraceAtWeb(e.trace, w).burnArea;
+    return total;
+  };
+
+  const burnAreaM2: number[] = new Array(nPts);
+  const volumeRemainingM3: number[] = new Array(nPts);
+  const kn: number[] = new Array(nPts);
+  const chamberPressurePa: number[] = new Array(nPts);
+  const burnRateMps: number[] = new Array(nPts);
+  const massFlowKgps: number[] = new Array(nPts);
+  const thrustN: number[] = new Array(nPts);
+
+  for (let i = 0; i < nPts; i++) {
+    const w = webBurnedM[i];
+    let ab = 0;
+    let vol = 0;
+    for (const e of segEntries) {
+      const s = interpTraceAtWeb(e.trace, w);
+      ab += e.count * s.burnArea;
+      vol += e.count * s.volumeRemaining;
+    }
+    burnAreaM2[i] = ab;
+    volumeRemainingM3[i] = vol;
+    kn[i] = ab / throatAreaM2;
+    if (ab > 0) {
+      const pc = coupledChamberPressure(
+        ab,
+        throatAreaM2,
+        spec.propDensity,
+        spec.cstar,
+        spec.burnRateCoeffSi,
+        spec.burnRateExponent,
+        etaCstar,
+      );
+      const r = spec.burnRateCoeffSi * Math.pow(pc, spec.burnRateExponent);
+      const mdot = spec.propDensity * ab * r;
+      const noz = isentropicNozzleExpansion(spec.gamma, spec.expansionRatio, pc, ambientPa);
+      chamberPressurePa[i] = pc;
+      burnRateMps[i] = r;
+      massFlowKgps[i] = mdot;
+      thrustN[i] = etaCf * noz.cfIdeal * pc * throatAreaM2;
+    } else {
+      chamberPressurePa[i] = ambientPa;
+      burnRateMps[i] = 0;
+      massFlowKgps[i] = 0;
+      thrustN[i] = 0;
+    }
+  }
+
+  const timeS: number[] = new Array(nPts);
+  timeS[0] = 0;
+  let totalImpulseNs = 0;
+  let pressureTimeIntegral = 0;
+  let integratedPropellantMassKg = 0;
+
+  for (let i = 1; i < nPts; i++) {
+    const dw = webBurnedM[i] - webBurnedM[i - 1];
+    let rEff = 0.5 * (burnRateMps[i - 1] + burnRateMps[i]);
+    if (burnRateMps[i] <= 0) {
+      const abMid = burnAreaAtWeb(0.5 * (webBurnedM[i - 1] + webBurnedM[i]));
+      if (abMid > 0) {
+        const pcMid = coupledChamberPressure(
+          abMid,
+          throatAreaM2,
+          spec.propDensity,
+          spec.cstar,
+          spec.burnRateCoeffSi,
+          spec.burnRateExponent,
+          etaCstar,
+        );
+        rEff = spec.burnRateCoeffSi * Math.pow(pcMid, spec.burnRateExponent);
+      } else {
+        rEff = burnRateMps[i - 1];
+      }
+    }
+    const dt = rEff > 0 ? dw / rEff : 0;
+    timeS[i] = timeS[i - 1] + dt;
+    totalImpulseNs += 0.5 * (thrustN[i - 1] + thrustN[i]) * dt;
+    pressureTimeIntegral += 0.5 * (chamberPressurePa[i - 1] + chamberPressurePa[i]) * dt;
+    integratedPropellantMassKg += 0.5 * (massFlowKgps[i - 1] + massFlowKgps[i]) * dt;
+  }
+
+  const burnTimeS = timeS[nPts - 1];
+  const propellantMassKg = volumeRemainingM3[0] * spec.propDensity;
+  const initialKn = kn[0];
+  const peakKn = Math.max(...kn);
+  const peakPressurePa = Math.max(...chamberPressurePa);
+  const averagePressurePa = burnTimeS > 0 ? pressureTimeIntegral / burnTimeS : chamberPressurePa[0];
+  const peakThrustN = Math.max(...thrustN);
+  const averageThrustN = burnTimeS > 0 ? totalImpulseNs / burnTimeS : 0;
+  const deliveredIspS =
+    propellantMassKg > 0 ? totalImpulseNs / (propellantMassKg * STANDARD_GRAVITY) : 0;
+  const avgNoz = isentropicNozzleExpansion(
+    spec.gamma,
+    spec.expansionRatio,
+    Math.max(averagePressurePa, 1),
+    ambientPa,
+  );
+  const initialAb = burnAreaM2[0];
+  const peakAb = Math.max(...burnAreaM2);
+
+  return {
+    timeS,
+    webBurnedM,
+    burnAreaM2,
+    kn,
+    chamberPressurePa,
+    burnRateMps,
+    massFlowKgps,
+    thrustN,
+    volumeRemainingM3,
+    fullWebM: webBurnedM[nPts - 1],
+    throatAreaM2,
+    propellantMassKg,
+    integratedPropellantMassKg,
+    burnTimeS,
+    initialKn,
+    peakKn,
+    averagePressurePa,
+    peakPressurePa,
+    averageThrustN,
+    peakThrustN,
+    totalImpulseNs,
+    deliveredIspS,
+    exitMach: baseNozzle.exitMach,
+    flowSeparationAtAveragePc: avgNoz.flowSeparationRisk,
+    progressivity: initialAb > 0 ? peakAb / initialAb : NaN,
+  };
+}

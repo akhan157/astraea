@@ -37,6 +37,7 @@ import { useAnalysisStore } from '../state/analysis';
 import { PRESET_DESIGNS, pushUndoToast, useProjectStore, type Mission, type PresetDesign } from '../state/project';
 import { useSessionStore, type ConsoleStage, type SessionConsolePatch, type ThemeMode, type Units } from '../state/session';
 import { addComponentOp, moveComponentOp, removeComponentOp, type ComponentOpResult } from '../state/componentOps';
+import { createComponentFromVendorPart, type VendorPartSpec } from '../core/vendorParts';
 import {
   addBoosterStageToVehicle,
   addCanardFinSetToVehicle,
@@ -461,6 +462,23 @@ export const consoleActions = {
     });
     useSessionStore.getState().setSelectedId(op.selectId);
     return op;
+  },
+
+  /** Insert a commercial vendor catalog part as one undoable structural edit. */
+  addVendorPart: (spec: VendorPartSpec): ComponentOpResult => {
+    const store = useProjectStore.getState();
+    const existing = store.project.vehicle.components;
+    const comp = createComponentFromVendorPart(spec, existing);
+    const next = [...existing, comp];
+    editProject(`Add ${spec.manufacturer} ${spec.name}`, structuralKey('add'), (project) => {
+      const base = { ...project.vehicle, components: next };
+      return {
+        ...project,
+        vehicle: syncStagingOnAdd(base, comp.id),
+      };
+    });
+    useSessionStore.getState().setSelectedId(comp.id);
+    return { ok: true, components: next, selectId: comp.id };
   },
 
   /** Remove a part; one undo step; the last remaining part is refused. */
@@ -1155,6 +1173,7 @@ export interface WSView extends ConsoleSessionView {
   setComponent: typeof consoleActions.setComponent;
   clearComponentField: typeof consoleActions.clearComponentField;
   addComponent: typeof consoleActions.addComponent;
+  addVendorPart: typeof consoleActions.addVendorPart;
   removeComponent: typeof consoleActions.removeComponent;
   moveComponent: typeof consoleActions.moveComponent;
   addBoosterStage: typeof consoleActions.addBoosterStage;
@@ -1236,6 +1255,7 @@ export function useWS<T>(selector?: (view: WSView) => T): WSView | T {
       setComponent: consoleActions.setComponent,
       clearComponentField: consoleActions.clearComponentField,
       addComponent: consoleActions.addComponent,
+      addVendorPart: consoleActions.addVendorPart,
       removeComponent: consoleActions.removeComponent,
       moveComponent: consoleActions.moveComponent,
       addBoosterStage: consoleActions.addBoosterStage,
