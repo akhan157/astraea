@@ -303,7 +303,27 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
         launchElevationM: design.options.launchAltitudeASL,
         modelTelemetry: flight.telemetry,
       });
-      const abstention = screenCalibrationAbstention(fit, flight.telemetry, log.samples);
+      let calibratedModelApogeeM: number | undefined;
+      try {
+        const calCheck = await simulateFlightRecorded(design.vehicle, motor, {
+          ...sixDofOptions(design.options),
+          dragCdScale: fit.scale,
+        });
+        let telPeak = -Infinity;
+        for (const pt of calCheck.value.telemetry) {
+          if (Number.isFinite(pt.altitude) && pt.altitude > telPeak) telPeak = pt.altitude;
+        }
+        if (Number.isFinite(telPeak) && telPeak > 0) {
+          calibratedModelApogeeM = telPeak;
+        } else if (Number.isFinite(calCheck.value.apogeeAltitude)) {
+          calibratedModelApogeeM = calCheck.value.apogeeAltitude;
+        }
+      } catch {
+        // Non-fatal: fallback to screening without the calibrated self-check flight.
+      }
+      const abstention = screenCalibrationAbstention(fit, flight.telemetry, log.samples, {
+        calibratedModelApogeeM,
+      });
       let logApogeeM = -Infinity;
       for (const sample of log.samples) logApogeeM = Math.max(logApogeeM, sample.altitudeM);
       if (seq.current === mine) {

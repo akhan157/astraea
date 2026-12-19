@@ -19,6 +19,7 @@ import {
   type ProjectEnvelope,
 } from '../formats/projectJson';
 import { exportToOrk, parseOrkFileWithReport } from '../formats/orkParser';
+import { recoveryChutes } from '../sim/parachuteRoles';
 import { stagingFromOrk } from '../application/staging';
 import { parseRktStringWithReport } from '../formats/rktParser';
 import { describeImportLosses } from '../formats/importLosses';
@@ -266,6 +267,12 @@ export interface VehicleImport {
    */
   motorFromFile: boolean;
   /**
+   * Main-parachute altitude deployment height (m AGL) declared by an imported
+   * `.ork` design, when present and positive. Callers seed workspace launch
+   * settings from it instead of silently keeping an unrelated default.
+   */
+  importedMainDeployAltitudeM?: number;
+  /**
    * The parsed envelope for the `.json` path, so a caller can replace the
    * whole project (workspace and ledger included) instead of the vehicle
    * alone. Absent for the geometry-only formats.
@@ -339,10 +346,19 @@ export async function importVehicleFile(file: File): Promise<VehicleImport> {
       }
       const bottom = stages.at(-1)?.motor ?? stages.find((st) => st.motor)?.motor;
       const matched = bottom ? matchCatalogMotor(bottom.manufacturer, bottom.designation, CERTIFIED_MOTORS) : null;
+      const importedMainDeployAltitudeM = (() => {
+        try {
+          const alt = recoveryChutes(vehicle.components).main?.deployAltitudeM;
+          return alt !== undefined && Number.isFinite(alt) && alt > 0 ? alt : undefined;
+        } catch {
+          return undefined;
+        }
+      })();
       return {
         vehicle,
         motors: [],
         ...(matched && bottom ? { matchedMotor: { id: matched.id, designation: matched.designation, fileDesignation: [bottom.manufacturer, bottom.designation].filter(Boolean).join(' ') } } : {}),
+        ...(importedMainDeployAltitudeM !== undefined ? { importedMainDeployAltitudeM } : {}),
         warnings: [
           'Parts, dimensions, materials, internal structure and mass overrides came in. Appearance (colours, decals) and ' +
             'simulation settings are never read from an .ork file.',

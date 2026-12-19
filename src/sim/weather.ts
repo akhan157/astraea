@@ -500,6 +500,46 @@ export function enuToWind(east: number, north: number): { speedMs: number; direc
 }
 
 /**
+ * Build altitude-varying per-layer `(u, v)` wind uncertainty spreads
+ * (`[[altAslM, uSigmaMps, vSigmaMps], ...]`) that taper smoothly across the
+ * atmospheric boundary layer from `surfaceSigmaMps` at the launch pad to
+ * `upperAirSigmaMps` aloft.
+ *
+ * Prevents unattenuated upper-air spread (`~4 m/s`) from injecting unphysical
+ * rail-exit crosswind spikes (`> 15°` AoA extrapolated-incidence excursions)
+ * into subsonic Monte Carlo runs while preserving full upper-air drift spread.
+ */
+export function buildBoundaryLayerWindSpreads(
+  windTable: ReadonlyArray<readonly [number, number, number]>,
+  padAltitudeAslM: number,
+  upperAirSigmaMps: number,
+  surfaceSigmaMps = 1.5,
+  transitionAglM = 300,
+): Array<[number, number, number]> {
+  if (!Number.isFinite(padAltitudeAslM)) {
+    throw new RangeError(`buildBoundaryLayerWindSpreads: padAltitudeAslM must be finite (got ${padAltitudeAslM})`);
+  }
+  if (!Number.isFinite(upperAirSigmaMps) || upperAirSigmaMps < 0) {
+    throw new RangeError(`buildBoundaryLayerWindSpreads: upperAirSigmaMps must be nonnegative finite (got ${upperAirSigmaMps})`);
+  }
+  if (!Number.isFinite(surfaceSigmaMps) || surfaceSigmaMps < 0) {
+    throw new RangeError(`buildBoundaryLayerWindSpreads: surfaceSigmaMps must be nonnegative finite (got ${surfaceSigmaMps})`);
+  }
+  if (!Number.isFinite(transitionAglM) || transitionAglM <= 0) {
+    throw new RangeError(`buildBoundaryLayerWindSpreads: transitionAglM must be positive finite (got ${transitionAglM})`);
+  }
+  const altitudes = windTable.length > 0
+    ? [...new Set([padAltitudeAslM, ...windTable.map((row) => row[0])])].sort((a, b) => a - b)
+    : [padAltitudeAslM, padAltitudeAslM + 100, padAltitudeAslM + 500, padAltitudeAslM + 2000];
+  return altitudes.map((altAslM) => {
+    const zAglM = Math.max(0, altAslM - padAltitudeAslM);
+    const blend = 1 - Math.exp(-zAglM / transitionAglM);
+    const sigma = surfaceSigmaMps + blend * (upperAirSigmaMps - surfaceSigmaMps);
+    return [altAslM, sigma, sigma];
+  });
+}
+
+/**
  * Parse Open-Meteo ensemble member wind speed & direction arrays (`wind_speed_<p>hPa_member01`, ...)
  * into per-pressure-level `(uSigmaMps, vSigmaMps)` 1-sigma ENU vector spreads.
  */
