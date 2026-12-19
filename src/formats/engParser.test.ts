@@ -7,7 +7,7 @@
  * validated via validateMotorSpec.
  */
 import { describe, it, expect } from 'vitest';
-import { parseRaspEng, parseRseXml, exportToEng, exportToRse, InvalidRaspEngError, InvalidRseFileError } from './engParser';
+import { parseRaspEng, parseRaspEngAll, parseRseXml, exportToEng, exportToRse, InvalidRaspEngError, InvalidRseFileError } from './engParser';
 import { CERTIFIED_MOTORS, normalizeMotorId, validateMotorSpec, getMotorImpulseTotal } from '../propulsion/motorDatabase';
 import { deriveEditedMotor, insertPoint } from '../propulsion/curveEditing';
 
@@ -460,6 +460,32 @@ describe('RockSim engine-database .rse (the published ThrustCurve layout)', () =
     expect(motor.designation).toBe('M1590');
     expect(motor.propellantMass).toBeCloseTo(3.59, 4);
     expect(motor.totalMass).toBeCloseTo(6.076, 4);
+  });
+
+  it('parses concatenated multi-motor RASP .eng files cleanly via parseRaspEngAll and fails closed on invalid secondary blocks', () => {
+    const multi = [
+      '; Booster motor',
+      'M1800 98 600 P 4.5 7.5 SRAD',
+      '0 0.01',
+      '0.5 2200',
+      '3.2 0',
+      ';',
+      '; Sustainer motor',
+      'N3093 85.7 1457.6 P 18.55 35 SRAD',
+      '0 0.01',
+      '1.0 3400',
+      '6.0 0',
+    ].join('\n');
+    const all = parseRaspEngAll(multi);
+    expect(all).toHaveLength(2);
+    expect(all[0].designation).toBe('M1800');
+    expect(all[1].designation).toBe('N3093');
+    expect(all[1].burnTime).toBeCloseTo(6.0, 6);
+    expect(parseRaspEng(multi).designation).toBe('M1800');
+
+    // Malformed second block still fails closed
+    const badSecond = multi.replace('6.0 0', '6.0 120');
+    expect(() => parseRaspEngAll(badSecond)).toThrow(InvalidRaspEngError);
   });
 });
 

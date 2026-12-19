@@ -56,6 +56,32 @@ describe('Wave 2 2D KDE iso-probability contours, Clopper-Pearson CI & variance 
     expect(lv90.empiricalSampleCapture).toBeGreaterThan(0.82);
   });
 
+  it('preserves sample variance without Scott-rule area bloat on isotropic clouds and widens cleanly at 1.5x', () => {
+    const rng = mulberry32(20261218);
+    const pts: LandingPoint[] = [];
+    for (let i = 0; i < 120; i++) {
+      pts.push({
+        x: 200 + 300 * gaussian(rng),
+        y: -50 + 300 * gaussian(rng),
+      });
+    }
+    const kde10 = computeKdeContours(pts, { gridResolution: 64, wideningScale: 1.0 });
+    const kde15 = computeKdeContours(pts, { gridResolution: 64, wideningScale: 1.5 });
+    const lv90_10 = kde10.levels.find((l) => l.levelPct === 90)!;
+    const lv90_15 = kde15.levels.find((l) => l.levelPct === 90)!;
+
+    // Variance-preserving Silverman shrinkage removes the +20–34% Scott bloat on isotropic clouds
+    const ratio = lv90_10.areaM2 / kde10.mahalanobis.circularR90AreaM2;
+    expect(ratio).toBeGreaterThan(0.80);
+    expect(ratio).toBeLessThan(1.12);
+    // Empirical capture at 90% level sits near 90% (not bloated to 97%)
+    expect(lv90_10.empiricalSampleCapture).toBeGreaterThanOrEqual(0.84);
+    expect(lv90_10.empiricalSampleCapture).toBeLessThanOrEqual(0.95);
+    // wideningScale = 1.5 expands linear spread by 1.5x (~2.25x area)
+    expect(lv90_15.areaM2 / lv90_10.areaM2).toBeGreaterThan(2.0);
+    expect(lv90_15.areaM2 / lv90_10.areaM2).toBeLessThan(2.5);
+  });
+
   it('captures multi-lobed bimodal distributions with multiple polygons at 50% level', () => {
     const rng = mulberry32(99);
     const pts: LandingPoint[] = [];

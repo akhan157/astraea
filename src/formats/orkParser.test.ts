@@ -165,8 +165,11 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
     zip.file('rocket.ork', sampleOrkXml.replace('<trapezoidfinset>', `${chutes}<trapezoidfinset>`));
     const { vehicle, losses } = await parseOrkFileWithReport(await zip.generateAsync({ type: 'uint8array' }));
     const roles = Object.fromEntries(vehicle.components.filter((c) => c.type === 'parachute').map((c) => [c.name, (c as { deployRole?: string }).deployRole]));
+    const alts = Object.fromEntries(vehicle.components.filter((c) => c.type === 'parachute').map((c) => [c.name, (c as { deployAltitudeM?: number }).deployAltitudeM]));
     expect(roles).toMatchObject({ Big: 'main', Small: 'drogue' });
-    expect(losses.defaulted.join(' ')).toMatch(/deploys at 200 m/);
+    expect(alts.Big).toBeCloseTo(200, 6);
+    expect(alts.Small).toBeUndefined();
+    expect(losses.defaulted.join(' ')).not.toMatch(/deploys at 200 m/);
   });
 
   it('decodes numeric XML references from OpenRocket 24.12 exactly once', async () => {
@@ -932,6 +935,46 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
         '<point x="0.10" y="-0.01"/><point x="0.12" y="-0.02"/>',
       );
       await expect(parseOrkFileWithReport(new TextEncoder().encode(multiNegXml))).rejects.toThrow(InvalidOrkFileError);
+    });
+
+    it('retains parachute <deployaltitude> on import, round-trips it in exportToOrk, and exposes it in importVehicleFile', async () => {
+      const { importVehicleFile } = await import('../io/files');
+      const { recoveryChutes } = await import('../sim/parachuteRoles');
+      const xml = `<?xml version="1.0" encoding="utf-8"?>
+        <openrocket version="1.9"><rocket><name>DeployAltTest</name><subcomponents><stage><name>Sustainer</name><subcomponents>
+          <nosecone><name>Nose</name><shape>ogive</shape><length>0.3</length><aftradius>0.05</aftradius><thickness>0.002</thickness></nosecone>
+          <bodytube><name>Body</name><length>1.0</length><radius>0.05</radius><thickness>0.002</thickness><subcomponents>
+            <parachute><name>Drogue</name><diameter>0.4</diameter><cd>1.5</cd><overridemass>0.05</overridemass><deployevent>apogee</deployevent></parachute>
+            <parachute><name>Main</name><diameter>1.2</diameter><cd>1.5</cd><overridemass>0.18</overridemass><deployevent>altitude</deployevent><deployaltitude>152.4</deployaltitude></parachute>
+            <trapezoidfinset><name>Fins</name><fincount>3</fincount><rootchord>0.15</rootchord><tipchord>0.06</tipchord><height>0.10</height><sweeplength>0.04</sweeplength><thickness>0.003</thickness></trapezoidfinset>
+          </subcomponents></bodytube>
+        </subcomponents></stage></subcomponents></rocket></openrocket>`;
+      const { vehicle, losses } = await parseOrkFileWithReport(new TextEncoder().encode(xml));
+      const roles = recoveryChutes(vehicle.components);
+      expect(roles.drogue?.deployRole).toBe('drogue');
+      expect(roles.drogue?.deployAltitudeM).toBeUndefined();
+      expect(roles.main?.deployRole).toBe('main');
+      expect(roles.main?.deployAltitudeM).toBeCloseTo(152.4, 6);
+      // Should NOT warn that deployaltitude was dropped when retained
+      expect(losses.defaulted.some((d) => d.includes('deploys at 152.4'))).toBe(false);
+
+      // Export round-trip preserves <deployaltitude>
+      const exported = await exportToOrk(vehicle);
+      const reimported = await parseOrkFileWithReport(exported);
+      expect(recoveryChutes(reimported.vehicle.components).main?.deployAltitudeM).toBeCloseTo(152.4, 6);
+
+      // exportToOrk options.mainDeployAltitudeM fallback applies when component has none
+      const stripped = {
+        ...vehicle,
+        components: vehicle.components.map((c) => (c.type === 'parachute' ? { ...c, deployAltitudeM: undefined } : c)),
+      };
+      const exportedWithOpt = await exportToOrk(stripped, { mainDeployAltitudeM: 304.8 });
+      const reimportedWithOpt = await parseOrkFileWithReport(exportedWithOpt);
+      expect(recoveryChutes(reimportedWithOpt.vehicle.components).main?.deployAltitudeM).toBeCloseTo(304.8, 6);
+
+      // importVehicleFile exposes importedMainDeployAltitudeM
+      const imported = await importVehicleFile(new File([new TextEncoder().encode(xml)], 'deploy-alt.ork'));
+      expect(imported.importedMainDeployAltitudeM).toBeCloseTo(152.4, 6);
     });
   });
 });

@@ -1896,9 +1896,11 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
     if (altitudeChutes.length === 1) {
       const only = altitudeChutes[0];
       only.chute.deployRole = 'main';
-      if (Number.isFinite(only.deployAltitude)) {
+      if (Number.isFinite(only.deployAltitude) && only.deployAltitude > 0) {
+        only.chute.deployAltitudeM = only.deployAltitude;
+      } else if (Number.isFinite(only.deployAltitude)) {
         losses.defaulted.push(
-          `Parachute “${only.chute.name}” deploys at ${only.deployAltitude} m in the file; Astraea opens the main at the flight's main-deployment altitude setting.`,
+          `Parachute “${only.chute.name}” has a non-positive deploy altitude (${only.deployAltitude} m) in the file; Astraea will use the flight's main-deployment altitude setting.`,
         );
       }
     } else if (altitudeChutes.length > 1) {
@@ -1911,9 +1913,11 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
       });
       const primary = ranked[0];
       primary.chute.deployRole = 'main';
-      if (Number.isFinite(primary.deployAltitude)) {
+      if (Number.isFinite(primary.deployAltitude) && primary.deployAltitude > 0) {
+        primary.chute.deployAltitudeM = primary.deployAltitude;
+      } else if (Number.isFinite(primary.deployAltitude)) {
         losses.defaulted.push(
-          `Parachute “${primary.chute.name}” deploys at ${primary.deployAltitude} m in the file; Astraea opens the main at the flight's main-deployment altitude setting.`,
+          `Parachute “${primary.chute.name}” has a non-positive deploy altitude (${primary.deployAltitude} m) in the file; Astraea will use the flight's main-deployment altitude setting.`,
         );
       }
       const secondary = ranked.slice(1);
@@ -1924,6 +1928,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           .sort((a, b) => b.deployAltitude - a.deployAltitude)[0];
         if (higher) {
           higher.chute.deployRole = 'drogue';
+          if (higher.deployAltitude > 0) higher.chute.deployAltitudeM = higher.deployAltitude;
           promotedDrogue = higher;
         }
       }
@@ -2086,10 +2091,15 @@ function materialXml(materialId: string | undefined, depth: number): string {
   return el('material', attrs, ['  '.repeat(depth + 1) + escXmlText(materialId)], depth);
 }
 
+export interface ExportOrkOptions {
+  /** Fallback main-parachute deployment altitude (m AGL) when the component itself has no `deployAltitudeM`. */
+  mainDeployAltitudeM?: number;
+}
+
 /**
  * Exports a RocketVehicle to an OpenRocket (.ork) ZIP archive containing rocket.ork XML
  */
-export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
+export async function exportToOrk(vehicle: RocketVehicle, options?: ExportOrkOptions): Promise<Uint8Array> {
   const zip = new JSZip();
 
   // Every kind the importer understands is exported in a SINGLE ORDERED PASS
@@ -2240,8 +2250,20 @@ export async function exportToOrk(vehicle: RocketVehicle): Promise<Uint8Array> {
       // Write the event Astraea flies (explicit role, else the list-order rule):
       // without it OpenRocket opens the chute at the motor's ejection charge.
       const roles = recoveryChutes(vehicle.components);
-      if (roles.drogue?.id === comp.id) kids.push(textEl('deployevent', 'apogee', 6));
-      else if (roles.main?.id === comp.id) kids.push(textEl('deployevent', 'altitude', 6));
+      if (roles.drogue?.id === comp.id) {
+        kids.push(textEl('deployevent', 'apogee', 6));
+      } else if (roles.main?.id === comp.id) {
+        kids.push(textEl('deployevent', 'altitude', 6));
+        const deployAlt =
+          comp.deployAltitudeM !== undefined && Number.isFinite(comp.deployAltitudeM) && comp.deployAltitudeM > 0
+            ? comp.deployAltitudeM
+            : options?.mainDeployAltitudeM !== undefined && Number.isFinite(options.mainDeployAltitudeM) && options.mainDeployAltitudeM > 0
+              ? options.mainDeployAltitudeM
+              : undefined;
+        if (deployAlt !== undefined) {
+          kids.push(textEl('deployaltitude', deployAlt, 6));
+        }
+      }
       if (comp.axialOffset !== undefined) kids.push(topOffset(comp.axialOffset, 6));
       // OpenRocket expects a surface material here. A bulk material has
       // incompatible units. Keep the explicit mass and omit that material.

@@ -35,16 +35,38 @@ export const CALIBRATION_TRANSONIC_MACH_LIMIT = 0.80;
 export const CALIBRATION_BARO_SPIKE_STEP_M = 15.0;
 export const CALIBRATION_MAX_BARO_SPIKE_FRACTION = 0.08;
 export const CALIBRATION_MAX_NONPOSITIVE_DECEL_FRACTION = 0.40;
+/**
+ * Maximum tolerable discrepancy between observed pad ASL elevation (e.g. from
+ * barometer/GPS) and the assumed model `launchElevationM` (m). Beyond 150 m,
+ * ISA air density shifts by > ~1.5%, biasing the fitted scalar `Cd`.
+ */
+export const CALIBRATION_MAX_ELEVATION_MISMATCH_M = 150.0;
+/**
+ * Self-consistency guard: applying `fit.scale` back to the fit flight itself
+ * must not worsen its apogee |error| by more than this many percentage points
+ * whenever the calibrated fit-flight error exceeds the noise floor.
+ */
+export const CALIBRATION_MAX_FIT_APOGEE_WORSENING_PP = 1.0;
+export const CALIBRATION_FIT_APOGEE_NOISE_FLOOR_PCT = 3.0;
 
 export type CalibrationAbstentionCode =
   | 'transonic-regime'
   | 'baro-spike'
   | 'baro-lag-or-powered'
-  | 'insufficient-points';
+  | 'insufficient-points'
+  | 'site-elevation-mismatch'
+  | 'fit-apogee-inconsistency';
 
 export interface CalibrationAbstentionReason {
   code: CalibrationAbstentionCode;
   detail: string;
+}
+
+export interface CalibrationAbstentionContext {
+  /** Observed launch-pad elevation above sea level (m ASL, e.g. from pad barometer or GPS). */
+  observedLaunchElevationM?: number;
+  /** Model apogee predicted WITH `dragCdScale = fit.scale` on the fit flight itself (m AGL). */
+  calibratedModelApogeeM?: number;
 }
 
 export interface CalibrationAbstentionResult {
@@ -54,11 +76,16 @@ export interface CalibrationAbstentionResult {
   baroSpikeCount: number;
   baroSpikeFraction: number;
   nonPositiveDecelFraction: number;
+  /** |observedLaunchElevationM - fit.launchElevationM| when observed elevation was supplied (m). */
+  elevationMismatchM: number | null;
+  /** |calErrPct| - |rawErrPct| on the fit flight itself when `calibratedModelApogeeM` was supplied (pp). */
+  fitApogeeWorseningPp: number | null;
 }
 
 /**
  * Screen a fitted 1-flight coast drag calibration against Wave 4 transonic,
- * barometric-spike, and barometric-lag/powered-coast abstention criteria.
+ * barometric-spike, barometric-lag/powered-coast, launch-site density/elevation,
+ * and fit-flight apogee self-consistency abstention criteria.
  *
  * Every abstained flight is reported explicitly with its structured reason so
  * benchmark abstention rates remain auditable.
@@ -67,6 +94,7 @@ export function screenCalibrationAbstention(
   fit: DragFit,
   modelTelemetry: ReadonlyArray<ModelTelemetryPoint>,
   logSamples: ReadonlyArray<TrajectorySample>,
+  context?: CalibrationAbstentionContext,
 ): CalibrationAbstentionResult {
   const reasons: CalibrationAbstentionReason[] = [];
 
@@ -142,6 +170,45 @@ export function screenCalibrationAbstention(
     });
   }
 
+  // 4. Launch-site elevation / air-density consistency guard.
+  let elevationMismatchM: number | null = null;
+  if (context?.observedLaunchElevationM !== undefined && Number.isFinite(context.observedLaunchElevationM)) {
+    elevationMismatchM = Math.abs(context.observedLaunchElevationM - fit.launchElevationM);
+    if (elevationMismatchM > CALIBRATION_MAX_ELEVATION_MISMATCH_M) {
+      reasons.push({
+        code: 'site-elevation-mismatch',
+        detail: `Observed pad elevation (${Math.round(context.observedLaunchElevationM)} m ASL) differs from assumed launch elevation (${Math.round(fit.launchElevationM)} m ASL) by ${Math.round(elevationMismatchM)} m (> ${CALIBRATION_MAX_ELEVATION_MISMATCH_M} m); ISA density mismatch biases inferred Cd.`,
+      });
+    }
+  }
+
+  // 5. Fit-flight apogee self-consistency check: applying the fitted scale to the
+  //    very flight it was fitted on must not worsen its apogee error above noise.
+  let fitApogeeWorseningPp: number | null = null;
+  if (context?.calibratedModelApogeeM !== undefined && Number.isFinite(context.calibratedModelApogeeM)) {
+    let rawModelApogeeM = -Infinity;
+    for (const pt of modelTelemetry) {
+      if (Number.isFinite(pt.altitude) && pt.altitude > rawModelApogeeM) rawModelApogeeM = pt.altitude;
+    }
+    let logApogeeM = -Infinity;
+    for (const s of logSamples) {
+      if (Number.isFinite(s.altitudeM) && s.altitudeM > logApogeeM) logApogeeM = s.altitudeM;
+    }
+    if (rawModelApogeeM > 0 && logApogeeM > 10) {
+      const rawErrPct = 100 * ((rawModelApogeeM - logApogeeM) / logApogeeM);
+      const calErrPct = 100 * ((context.calibratedModelApogeeM - logApogeeM) / logApogeeM);
+      const absRaw = Math.abs(rawErrPct);
+      const absCal = Math.abs(calErrPct);
+      fitApogeeWorseningPp = absCal - absRaw;
+      if (absCal > CALIBRATION_FIT_APOGEE_NOISE_FLOOR_PCT && fitApogeeWorseningPp > CALIBRATION_MAX_FIT_APOGEE_WORSENING_PP) {
+        reasons.push({
+          code: 'fit-apogee-inconsistency',
+          detail: `Applying fitted drag scale ${fit.scale.toFixed(2)} worsens the fit flight's own apogee error from ${rawErrPct >= 0 ? '+' : ''}${rawErrPct.toFixed(1)}% to ${calErrPct >= 0 ? '+' : ''}${calErrPct.toFixed(1)}% (+${fitApogeeWorseningPp.toFixed(1)} pp); coast deceleration and flight apogee are inconsistent (check launch elevation, mass, or impulse).`,
+        });
+      }
+    }
+  }
+
   return {
     eligible: reasons.length === 0,
     reasons,
@@ -149,6 +216,8 @@ export function screenCalibrationAbstention(
     baroSpikeCount,
     baroSpikeFraction,
     nonPositiveDecelFraction,
+    elevationMismatchM,
+    fitApogeeWorseningPp,
   };
 }
 

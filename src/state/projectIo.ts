@@ -295,20 +295,34 @@ async function importRequestedFile(file: File, request: ReturnType<typeof beginO
       const store = useProjectStore.getState();
       const label = `Import ${file.name}`;
       const matched = imported.matchedMotor;
+      const deployAltM = imported.importedMainDeployAltitudeM;
+      const nextWorkspace =
+        matched || deployAltM !== undefined
+          ? {
+              ...store.project.workspace,
+              ...(matched ? { motorId: matched.id } : {}),
+              ...(deployAltM !== undefined
+                ? { launch: { ...store.project.workspace.launch, mainDeployAltitudeM: deployAltM } }
+                : {}),
+            }
+          : undefined;
       store.editProject({
         label,
         key: `import:${file.name}`,
         project: {
           ...store.project,
           vehicle: imported.vehicle,
-          ...(matched ? { workspace: { ...store.project.workspace, motorId: matched.id } } : {}),
+          ...(nextWorkspace ? { workspace: nextWorkspace } : {}),
         },
       });
       const fileMotors = [...new Set(imported.fileMotors)];
       report = {
         kind: 'ok',
         title: `Imported ${file.name}`,
-        message: `“${imported.vehicle.name}” replaced the airframe. Your launch settings, motors and saved runs were kept.`,
+        message:
+          deployAltM !== undefined
+            ? `“${imported.vehicle.name}” replaced the airframe and set main deployment to ${Math.round(deployAltM)} m AGL from the file. Your other launch settings, motors and saved runs were kept.`
+            : `“${imported.vehicle.name}” replaced the airframe. Your launch settings, motors and saved runs were kept.`,
         details: imported.warnings,
         motorNote: matched
           ? `Motor: ${matched.designation}, matched in the catalog to ${matched.fileDesignation} named in the file. Check the delay and the curve in the Motor stage.`

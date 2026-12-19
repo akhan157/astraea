@@ -231,6 +231,14 @@ export interface ParachuteComponent extends BaseComponent {
    * parts cannot swap the drogue and the main.
    */
   deployRole?: ParachuteDeployRole;
+  /**
+   * Optional altitude-triggered deployment height (meters AGL) imported from
+   * or exported to OpenRocket (`<deployevent>altitude</deployevent>` +
+   * `<deployaltitude>`). Retained on import so callers and `.ork` round-trips
+   * preserve the design's deployment altitude instead of silently defaulting
+   * to 250 m.
+   */
+  deployAltitudeM?: number;
 }
 
 /** Internal structural parts (OpenRocket inner components). */

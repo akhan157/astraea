@@ -141,6 +141,8 @@ export interface ParsedFlightLog {
   apogeeAglM: number;
   samples: FlightLogSample[];
   gpsTrack: GpsTrackSummary | null;
+  /** Pad barometric elevation above sea level (m ASL) when logged by an ASL baro column. */
+  padBaroAltAslM?: number;
 }
 
 const EARTH_R_M = 6_371_008.8;
@@ -453,8 +455,10 @@ function parseFeatherweight(lines: string[]): ParsedFlightLog {
   const dateI = lower.indexOf('date');
   const flightTimeI = lower.findIndex((c) => c === 'flight_time_(s)' || c === 'flight_time');
   const clockTimeI = lower.findIndex((c) => c === 'time' || c === 'utctime');
-  // Prefer explicit AGL barometric column over ASL when both are present.
+  // Prefer explicit AGL barometric column over ASL when both are present,
+  // while still reading any ASL column to expose pad barometric elevation.
   const baroAglI = lower.findIndex((c) => (c.includes('baro_alt') && c.includes('agl')) || c.includes('altitude agl'));
+  const baroAslI = lower.findIndex((c) => (c.includes('baro_alt') && (c.includes('asl') || c.includes('msl'))) || c.includes('altitude asl'));
   const baroI = baroAglI >= 0 ? baroAglI : lower.findIndex((c) => c.includes('baro_alt'));
   // Prefer rocket TRACKER columns on Featherweight GPS Ground Station CSVs so we never read the stationary GS coordinates.
   const trackerAltI = lower.findIndex((c) => c.startsWith('tracker alt'));
@@ -477,6 +481,7 @@ function parseFeatherweight(lines: string[]): ParsedFlightLog {
     sortKey: number;
     timeStr: string;
     baroRawM: number;
+    baroAslRawM: number;
     gpsAltM: number;
     lat: number;
     lon: number;
@@ -486,6 +491,7 @@ function parseFeatherweight(lines: string[]): ParsedFlightLog {
   }
   const rows: RawRow[] = [];
   const baroIsFeet = baroI >= 0 && !/\(m\)|\[m\]/i.test(hdr[baroI]);
+  const baroAslIsFeet = baroAslI >= 0 && !/\(m\)|\[m\]/i.test(hdr[baroAslI]);
   const baroIsAsl = baroI >= 0 && /\basl\b|\bmsl\b|_asl/i.test(hdr[baroI]) && !/\bagl\b|_agl/i.test(hdr[baroI]);
   const altIsFeet = altI >= 0 && !/\(m\)|\[m\]/i.test(hdr[altI]);
   const velIsFeet = velI >= 0 && !/\(m\/s\)|\[m\/s\]/i.test(hdr[velI]);
@@ -525,6 +531,7 @@ function parseFeatherweight(lines: string[]): ParsedFlightLog {
 
     const timeStr = clockTimeI >= 0 ? (f[clockTimeI] ?? '') : '';
     const baroRaw = baroI >= 0 ? parseStrictNum(f[baroI]) : NaN;
+    const baroAslRaw = baroAslI >= 0 ? parseStrictNum(f[baroAslI]) : NaN;
     const altRaw = altI >= 0 ? parseStrictNum(f[altI]) : NaN;
     const lat = latI >= 0 ? parseStrictNum(f[latI]) : NaN;
     const lon = lonI >= 0 ? parseStrictNum(f[lonI]) : NaN;
@@ -535,6 +542,7 @@ function parseFeatherweight(lines: string[]): ParsedFlightLog {
       sortKey,
       timeStr,
       baroRawM: Number.isFinite(baroRaw) ? (baroIsFeet ? baroRaw * FT_TO_M : baroRaw) : NaN,
+      baroAslRawM: Number.isFinite(baroAslRaw) ? (baroAslIsFeet ? baroAslRaw * FT_TO_M : baroAslRaw) : NaN,
       gpsAltM: Number.isFinite(altRaw) ? (altIsFeet ? altRaw * FT_TO_M : altRaw) : NaN,
       lat,
       lon,
@@ -552,6 +560,13 @@ function parseFeatherweight(lines: string[]): ParsedFlightLog {
   let hasAccel = false;
 
   const firstBaroAlt = rows.find((r) => Number.isFinite(r.baroRawM))?.baroRawM ?? 0;
+  const firstBaroAslAlt = rows.find((r) => Number.isFinite(r.baroAslRawM))?.baroAslRawM;
+  const padBaroAltAslM =
+    firstBaroAslAlt !== undefined && Number.isFinite(firstBaroAslAlt)
+      ? firstBaroAslAlt
+      : baroIsAsl && rows.some((r) => Number.isFinite(r.baroRawM))
+        ? firstBaroAlt
+        : undefined;
   // Collect accepted 3D fixes first so an invalid 2D/0-coord row can never contaminate the GPS AGL baseline.
   const isAcceptedGps = (r: RawRow) => r.fix >= 3 && isValidLatLon(r.lat, r.lon) && Number.isFinite(r.gpsAltM);
   for (const r of rows) {
@@ -601,6 +616,7 @@ function parseFeatherweight(lines: string[]): ParsedFlightLog {
     apogeeAglM,
     samples,
     gpsTrack,
+    ...(padBaroAltAslM !== undefined ? { padBaroAltAslM } : {}),
   };
 }
 

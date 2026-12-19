@@ -101,6 +101,38 @@ describe('Wave 4 — Built-up 1-flight calibration abstention screening', () => 
     );
     expect(lagged.eligible).toBe(false);
     expect(lagged.reasons.some((r) => r.code === 'baro-lag-or-powered')).toBe(true);
+
+    // Site-elevation / air-density mismatch (> 150 m ASL discrepancy, e.g. B32c-hw1 Seymour TX 392 m vs 140 m assumed) -> abstain
+    const elevMismatch = screenCalibrationAbstention(mockFit(), cleanModel, cleanLog, {
+      observedLaunchElevationM: 392,
+    });
+    expect(elevMismatch.eligible).toBe(false);
+    expect(elevMismatch.elevationMismatchM).toBeCloseTo(192, 6);
+    expect(elevMismatch.reasons.some((r) => r.code === 'site-elevation-mismatch')).toBe(true);
+
+    // Within 150 m site elevation stays eligible
+    const elevClose = screenCalibrationAbstention(mockFit(), cleanModel, cleanLog, {
+      observedLaunchElevationM: 280,
+    });
+    expect(elevClose.eligible).toBe(true);
+    expect(elevClose.elevationMismatchM).toBeCloseTo(80, 6);
+
+    // Fit-flight apogee self-consistency check (B32c-hw1-like failure):
+    // cleanLog peak is ~630 m, cleanModel peak is 410 m (~-35% raw err);
+    // calibrated apogee worsening error from -35% to +45% (+10 pp worse) must abstain!
+    const inconsistent = screenCalibrationAbstention(mockFit(), cleanModel, cleanLog, {
+      calibratedModelApogeeM: 920,
+    });
+    expect(inconsistent.eligible).toBe(false);
+    expect(inconsistent.fitApogeeWorseningPp).toBeGreaterThan(1.0);
+    expect(inconsistent.reasons.some((r) => r.code === 'fit-apogee-inconsistency')).toBe(true);
+
+    // Calibrated apogee improving fit flight (410 m -> 590 m vs ~630 m measured) stays eligible
+    const consistent = screenCalibrationAbstention(mockFit(), cleanModel, cleanLog, {
+      calibratedModelApogeeM: 590,
+    });
+    expect(consistent.eligible).toBe(true);
+    expect(consistent.fitApogeeWorseningPp).toBeLessThan(0);
   });
 });
 

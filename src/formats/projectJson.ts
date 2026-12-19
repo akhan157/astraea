@@ -1281,6 +1281,9 @@ function validateComponentGeometry(
         ...(comp.deployRole !== undefined
           ? { deployRole: requireOneOf(comp.deployRole, PARACHUTE_DEPLOY_ROLES, `${ctx}.deployRole`) }
           : {}),
+        ...(comp.deployAltitudeM !== undefined
+          ? { deployAltitudeM: requirePositive(comp.deployAltitudeM, `${ctx}.deployAltitudeM`) }
+          : {}),
       };
     case 'internal': {
       const part = requireOneOf(comp.part, INTERNAL_PART_KINDS, `${ctx}.part`);

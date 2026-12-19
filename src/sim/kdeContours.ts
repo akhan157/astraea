@@ -425,25 +425,48 @@ export function computeKdeContours(
   // 2D chi-squared 90% contour radius factor: sqrt(-2 ln(0.1)) => area = pi * s * sigma1 * sigma2
   const ellipse90AreaM2 = Math.PI * (-2 * Math.log(0.1)) * sigma1M * sigma2M;
 
-  // Scott's rule for 2D KDE: h = n^(-1/6), scaled by wideningScale.
-  const h = Math.pow(n, -1 / 6) * wideningScale;
-  const h2 = h * h;
+  // Silverman (1986, §6.4.1) variance-preserving 2D Gaussian KDE:
+  // Naive convolution with bandwidth H = h^2 * Cov inflates the KDE covariance to
+  // (1 + h^2) * Cov (+20% at n=120, +33% at n=27), bloating 90% contour areas and
+  // pushing empirical capture to ~96–97%. Shrinking kernel centers toward the mean
+  // by c = 1 / sqrt(1 + h_s^2) with kernel covariance (h_s^2 / (1 + h_s^2)) * Cov
+  // preserves the exact sample covariance at wideningScale = 1.0 while keeping
+  // multi-modal and ring shapes intact; wideningScale > 1.0 then scales linear
+  // spread cleanly by wideningScale.
+  const hScott = Math.pow(n, -1 / 6);
+  const hSmooth = wideningScale <= 1.0 ? hScott * wideningScale : hScott;
+  const hSmooth2 = hSmooth * hSmooth;
+  const shrinkBase = 1 / Math.sqrt(1 + hSmooth2);
+  const expand = wideningScale > 1.0 ? wideningScale : 1.0;
+  const centerScale = expand * shrinkBase;
+  const bwScale = (expand * expand * hSmooth2) / (1 + hSmooth2);
   const reg = minBw * minBw;
-  const bwXX = covXX * h2 + reg;
-  const bwXY = covXY * h2;
-  const bwYY = covYY * h2 + reg;
+  const bwXX = covXX * bwScale + reg;
+  const bwXY = covXY * bwScale;
+  const bwYY = covYY * bwScale + reg;
   const det = bwXX * bwYY - bwXY * bwXY;
   const invXX = bwYY / det;
   const invXY = -bwXY / det;
   const invYY = bwXX / det;
   const normConst = 1 / (n * 2 * Math.PI * Math.sqrt(det));
 
-  // Bounding box with generous 4.5-sigma bandwidth margin + 1-cell zero border
+  const kernelCenters: LandingPoint[] = landings.map((p) => ({
+    x: meanX + centerScale * (p.x - meanX),
+    y: meanY + centerScale * (p.y - meanY),
+  }));
+
+  // Bounding box covering both raw samples and expanded kernel centers + 4.5-sigma margin
   let rawMinX = Infinity;
   let rawMaxX = -Infinity;
   let rawMinY = Infinity;
   let rawMaxY = -Infinity;
   for (const p of landings) {
+    if (p.x < rawMinX) rawMinX = p.x;
+    if (p.x > rawMaxX) rawMaxX = p.x;
+    if (p.y < rawMinY) rawMinY = p.y;
+    if (p.y > rawMaxY) rawMaxY = p.y;
+  }
+  for (const p of kernelCenters) {
     if (p.x < rawMinX) rawMinX = p.x;
     if (p.x > rawMaxX) rawMaxX = p.x;
     if (p.y < rawMinY) rawMinY = p.y;
@@ -471,7 +494,7 @@ export function computeKdeContours(
   for (let iy = 1; iy < ny - 1; iy++) {
     const y = ys[iy];
     for (let ix = 1; ix < nx - 1; ix++) {
-      const d = evalKdeDensity(xs[ix], y, landings, invXX, invXY, invYY, normConst);
+      const d = evalKdeDensity(xs[ix], y, kernelCenters, invXX, invXY, invYY, normConst);
       values[iy * nx + ix] = d;
       totalMass += d * cellArea;
     }
@@ -488,7 +511,7 @@ export function computeKdeContours(
   sortedDens.sort(); // ascending; iterate backwards for descending cumulative mass
 
   const sampleDens = landings.map((p) =>
-    evalKdeDensity(p.x, p.y, landings, invXX, invXY, invYY, normConst),
+    evalKdeDensity(p.x, p.y, kernelCenters, invXX, invXY, invYY, normConst),
   );
 
   const levels: KdeContourLevel[] = levelsPct.map((levelPct) => {

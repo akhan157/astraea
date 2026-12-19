@@ -347,4 +347,26 @@ describe('resolveForecastWinds', () => {
     await expect(resolveForecastWinds(NaN, -122.3, futureISO(dayMs), mockFetch)).rejects.toThrow(TypeError);
     await expect(resolveForecastWinds(47.6, Number.POSITIVE_INFINITY, futureISO(dayMs), mockFetch)).rejects.toThrow(TypeError);
   });
+
+  it('builds boundary-layer-tapered wind spreads from surface to upper air', async () => {
+    const { buildBoundaryLayerWindSpreads } = await import('./weather');
+    const tbl: Array<[number, number, number]> = [
+      [510, 3, 180],
+      [600, 6, 200],
+      [1500, 12, 240],
+      [5500, 22, 260],
+    ];
+    const spreads = buildBoundaryLayerWindSpreads(tbl, 500, 4.0, 1.5, 300);
+    expect(spreads[0][0]).toBe(500);
+    expect(spreads[0][1]).toBeCloseTo(1.5, 6);
+    expect(spreads[0][2]).toBeCloseTo(1.5, 6);
+    for (let i = 1; i < spreads.length; i++) {
+      expect(spreads[i][0]).toBeGreaterThan(spreads[i - 1][0]);
+      expect(spreads[i][1]).toBeGreaterThan(spreads[i - 1][1]);
+      expect(spreads[i][1]).toBeLessThanOrEqual(4.0);
+    }
+    expect(spreads[spreads.length - 1][1]).toBeCloseTo(4.0, 3);
+    expect(() => buildBoundaryLayerWindSpreads(tbl, NaN, 4.0)).toThrow(RangeError);
+    expect(() => buildBoundaryLayerWindSpreads(tbl, 500, -1)).toThrow(RangeError);
+  });
 });

@@ -220,38 +220,20 @@ function buildMotorSpec(parts: MotorParts, Err: ErrorCtor): MotorSpec {
 }
 
 /**
- * Parses a RASP .eng motor file (ThrustCurve/RASP88 layout).
- *
- * The header line is "<designation> <dia mm> <len mm> ... <prop mass kg>
- * <total mass kg>" with every non-identifier column in between (impulse, avg
- * thrust, peak thrust) ignored: only designation, geometry, and the two masses
- * are trusted from the header — impulse metrics come from the thrust curve.
- * Lines starting with ';' or '#' are comments; blank lines are skipped. Each
- * remaining line carries one or more "<time> <thrust>" pairs, SI seconds and
- * Newtons.
+ * True when a non-comment RASP line matches a motor header: at least one
+ * non-numeric designation token before the first number AND at least 4 numeric
+ * tokens (`diameter length ... propMass totalMass`).
  */
-export function parseRaspEng(text: string): MotorSpec {
-  if (typeof text !== 'string') {
-    throw new InvalidRaspEngError('input must be a string');
-  }
-  const lines = text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0 && !l.startsWith(';') && !l.startsWith('#'));
-  if (lines.length === 0) {
-    throw new InvalidRaspEngError('no data lines (empty file or comments only)');
-  }
+function isRaspHeaderLine(line: string): boolean {
+  const tokens = line.split(/\s+/);
+  const numericTokens = tokens.filter(isNumberToken);
+  if (numericTokens.length < 4) return false;
+  const firstNumericIndex = tokens.indexOf(numericTokens[0]);
+  return firstNumericIndex > 0;
+}
 
-  // Some community RASP .eng files include a bare column label line (e.g.
-  // "Time Thrust") before the real RASP header without a ';' comment prefix.
-  if (lines.length > 1) {
-    const firstNums = lines[0].split(/\s+/).filter(isNumberToken);
-    const secondNums = lines[1].split(/\s+/).filter(isNumberToken);
-    if (firstNums.length === 0 && secondNums.length >= 4 && /^time\b/i.test(lines[0])) {
-      lines.shift();
-    }
-  }
-
+/** Parse one single-motor block of stripped non-comment RASP lines. */
+function parseRaspEngBlock(lines: string[]): MotorSpec {
   // Header: leading non-numeric tokens form the designation; numeric tokens
   // are [dia(mm), len(mm), ..., propMass(kg), totalMass(kg)] — intermediate
   // numbers (nameplate impulse/avg/peak) are deliberately ignored.
@@ -302,6 +284,60 @@ export function parseRaspEng(text: string): MotorSpec {
     },
     InvalidRaspEngError,
   );
+}
+
+/**
+ * Parses all motors in a single- or multi-motor RASP `.eng` file (standard
+ * RASP88/ThrustCurve concatenated layout). Every motor block is fail-closed
+ * validated via `validateMotorSpec`.
+ */
+export function parseRaspEngAll(text: string): MotorSpec[] {
+  if (typeof text !== 'string') {
+    throw new InvalidRaspEngError('input must be a string');
+  }
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !l.startsWith(';') && !l.startsWith('#'));
+  if (lines.length === 0) {
+    throw new InvalidRaspEngError('no data lines (empty file or comments only)');
+  }
+
+  // Some community RASP .eng files include a bare column label line (e.g.
+  // "Time Thrust") before the real RASP header without a ';' comment prefix.
+  if (lines.length > 1) {
+    const firstNums = lines[0].split(/\s+/).filter(isNumberToken);
+    const secondNums = lines[1].split(/\s+/).filter(isNumberToken);
+    if (firstNums.length === 0 && secondNums.length >= 4 && /^time\b/i.test(lines[0])) {
+      lines.shift();
+    }
+  }
+
+  // Partition concatenated RASP motor blocks at each subsequent header line
+  // once the current block has already collected at least one data line.
+  const blocks: string[][] = [];
+  let current: string[] = [lines[0]];
+  for (let i = 1; i < lines.length; i++) {
+    if (current.length > 1 && isRaspHeaderLine(lines[i])) {
+      blocks.push(current);
+      current = [lines[i]];
+    } else {
+      current.push(lines[i]);
+    }
+  }
+  blocks.push(current);
+
+  return blocks.map((block) => parseRaspEngBlock(block));
+}
+
+/**
+ * Parses a RASP .eng motor file (ThrustCurve/RASP88 layout). For multi-motor
+ * RASP `.eng` files containing concatenated definitions, validates all blocks
+ * fail-closed and returns the first motor (use `parseRaspEngAll` to read every
+ * motor in a multi-motor file).
+ */
+export function parseRaspEng(text: string): MotorSpec {
+  return parseRaspEngAll(text)[0];
 }
 
 /**
