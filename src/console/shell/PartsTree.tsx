@@ -14,8 +14,9 @@
  */
 import { useMemo, useRef, useState } from 'react';
 import { ContextMenu, Popover } from 'radix-ui';
-import { Plus, Trash2, ChevronUp, ChevronDown, LayoutTemplate, X, AlertTriangle } from 'lucide-react';
+import { Plus, Trash2, ChevronUp, ChevronDown, LayoutTemplate, Package, X, AlertTriangle } from 'lucide-react';
 import type { RocketComponent } from '../../core/types';
+import { searchVendorParts, type VendorPartCategory } from '../../core/vendorParts';
 import { useWS, PRESETS } from '../store';
 import { useChanges, useStability } from '../hooks';
 import { useLayout } from '../viewport/layout';
@@ -333,9 +334,109 @@ export function PartsTree() {
             </Popover.Content>
           </Popover.Portal>
         </Popover.Root>
+        <VendorCatalogMenu onAdd={(op) => runOp(op)} />
         <TemplateMenu />
       </div>
     </div>
+  );
+}
+
+function VendorCatalogMenu({ onAdd }: { onAdd: (op: ComponentOpResult) => void }) {
+  const addVendorPart = useWS((s) => s.addVendorPart);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState<VendorPartCategory | 'all'>('all');
+  const results = useMemo(() => searchVendorParts(query, category), [query, category]);
+
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          className="flex items-center gap-1.5 rounded px-2 py-1.5 text-[12px] hover:bg-[var(--c-hover)]"
+          style={{ border: `1px solid ${C.line}`, color: C.muted }}
+          title="Commercial parts catalog (Estes, LOC, Blue Tube, Wildman, Madcow, Fruity Chutes, SkyAngle)"
+          aria-label="Open parts catalog"
+          data-vendor-catalog-trigger="true"
+        >
+          <Package size={13} />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          aria-label="Commercial parts catalog"
+          side="top"
+          align="end"
+          sideOffset={6}
+          className="z-50 w-[300px] rounded-md p-2 shadow-2xl"
+          style={{ background: C.panel, border: `1px solid ${C.lineStrong}`, color: C.fg }}
+        >
+          <div className="mb-1.5 flex items-center justify-between text-[11px] font-medium" style={{ color: C.muted }}>
+            <span>Commercial Parts Library</span>
+            <span className="font-geist-mono text-[10px]" style={{ color: C.dim }}>{results.length} parts</span>
+          </div>
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search Estes, LOC, Wildman, Iris…"
+            aria-label="Search commercial parts catalog"
+            className="mb-1.5 w-full rounded px-2 py-1 text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-[rgba(110,231,247,.5)]"
+            style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.fg }}
+          />
+          <div className="mb-1.5 flex gap-1" role="group" aria-label="Catalog category filter">
+            {([
+              ['all', 'All'],
+              ['bodytube', 'Tubes'],
+              ['nosecone', 'Noses'],
+              ['parachute', 'Chutes'],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={category === id}
+                onClick={() => setCategory(id)}
+                className="rounded px-1.5 py-0.5 text-[10.5px]"
+                style={{
+                  background: category === id ? `color-mix(in srgb, ${C.accent} 14%, transparent)` : C.sunken,
+                  border: `1px solid ${category === id ? `color-mix(in srgb, ${C.accent} 45%, transparent)` : C.line}`,
+                  color: category === id ? C.fg : C.muted,
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="thin-scroll max-h-[240px] space-y-0.5 overflow-y-auto">
+            {results.length === 0 ? (
+              <p className="px-2 py-3 text-center text-[11px]" style={{ color: C.dim }}>
+                No catalog parts match "{query}".
+              </p>
+            ) : (
+              results.map((part) => (
+                <button
+                  key={part.sku}
+                  type="button"
+                  onClick={() => {
+                    onAdd(addVendorPart(part));
+                    setOpen(false);
+                  }}
+                  className="block w-full rounded px-2 py-1.5 text-left hover:bg-[var(--c-hover)]"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[12px]">
+                    <span className="truncate font-medium" style={{ color: C.fg }}>{part.name}</span>
+                    <span className="shrink-0 font-geist-mono text-[9.5px]" style={{ color: C.dim }}>{part.manufacturer}</span>
+                  </div>
+                  <div className="truncate text-[10.5px]" style={{ color: C.muted }}>{part.summary}</div>
+                </button>
+              ))
+            )}
+          </div>
+          <div className="mt-1.5 pt-1 text-[10px]" style={{ borderTop: `1px solid ${C.line}`, color: C.dim }}>
+            Nominal published catalog dimensions; editable and undoable after insertion.
+          </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 

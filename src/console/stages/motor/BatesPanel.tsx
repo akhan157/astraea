@@ -6,14 +6,17 @@
  * plus 1D isentropic nozzle expansion (`Cf`, `F(t)`, total impulse, delivered Isp)
  * via `propulsion/grainRegression` (`simulateCoupledBates`).
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   COUPLED_BATES_PRESETS,
   saintRobertSiFromMmPerSecMpaN,
   simulateCoupledBates,
+  simulateCoupledGrainStack,
   type CoupledBatesPropellantPreset,
   type CoupledBatesResult,
+  type GrainSegmentSpec,
 } from '../../../propulsion/grainRegression';
+import { parseOpenMotorRic, type ParsedOpenMotorRic } from '../../../formats/ricParser';
 import { C } from '../../kit/theme';
 import { Button } from '../../kit/Fields';
 import { ProvenancePill } from '../../kit/ProvenancePill';
@@ -57,6 +60,10 @@ export function BatesPanel({
   recipeThermo?: RecipeThermoFeed | null;
 } = {}) {
   const [presetId, setPresetId] = useState<CoupledBatesPropellantPreset['id'] | 'custom'>('apcp_standard');
+  const [grainMode, setGrainMode] = useState<'bates' | 'finocyl' | 'star' | 'moonburner' | 'cslot' | 'ric'>('bates');
+  const [importedRic, setImportedRic] = useState<{ fileName: string; parsed: ParsedOpenMotorRic } | null>(null);
+  const [ricError, setRicError] = useState<string | null>(null);
+  const ricInputRef = useRef<HTMLInputElement | null>(null);
   const [outerDmm, setOuterDmm] = useState('54');
   const [coreDmm, setCoreDmm] = useState('18');
   const [lengthMm, setLengthMm] = useState('100');
@@ -70,6 +77,18 @@ export function BatesPanel({
   const [cstarStr, setCstarStr] = useState(String(DEFAULT_PRESET.cstar));
   const [gammaStr, setGammaStr] = useState(String(DEFAULT_PRESET.gamma));
   const [rhoStr, setRhoStr] = useState(String(DEFAULT_PRESET.propDensity));
+
+  const handleRicUpload = async (file: File | undefined): Promise<void> => {
+    if (!file) return;
+    setRicError(null);
+    try {
+      const parsed = parseOpenMotorRic(await file.text());
+      setImportedRic({ fileName: file.name, parsed });
+      setGrainMode('ric');
+    } catch (err) {
+      setRicError(err instanceof Error ? err.message : String(err));
+    }
+  };
 
   const applyPreset = (id: CoupledBatesPropellantPreset['id']): void => {
     const p = COUPLED_BATES_PRESETS[id];
@@ -91,6 +110,9 @@ export function BatesPanel({
 
   const grain: GrainResult = useMemo(() => {
     try {
+      if (grainMode === 'ric' && importedRic) {
+        return { ok: true, sim: simulateCoupledGrainStack(importedRic.parsed.spec) };
+      }
       const outer = parseFloat(outerDmm);
       const core = parseFloat(coreDmm);
       const length = parseFloat(lengthMm);
@@ -109,14 +131,72 @@ export function BatesPanel({
       }
       const burnRateCoeffSi = saintRobertSiFromMmPerSecMpaN(aMmMpa, n);
       const preset = presetId !== 'custom' ? COUPLED_BATES_PRESETS[presetId] : DEFAULT_PRESET;
-      const sim = simulateCoupledBates({
-        grain: {
-          outerDiameter: outer * MM,
-          coreDiameter: core * MM,
-          length: length * MM,
-          inhibitedEnds: false,
-        },
-        grainCount,
+      if (grainMode === 'bates') {
+        const sim = simulateCoupledBates({
+          grain: {
+            outerDiameter: outer * MM,
+            coreDiameter: core * MM,
+            length: length * MM,
+            inhibitedEnds: false,
+          },
+          grainCount,
+          webStep: step * MM,
+          throatDiameter: throat * MM,
+          expansionRatio,
+          burnRateCoeffSi,
+          burnRateExponent: n,
+          propDensity,
+          cstar,
+          gamma,
+          cstarEfficiency: preset.cstarEfficiency,
+          cfEfficiency: preset.cfEfficiency,
+        });
+        return { ok: true, sim };
+      }
+      const odM = outer * MM;
+      const coreM = core * MM;
+      const lenM = length * MM;
+      const seg: GrainSegmentSpec =
+        grainMode === 'finocyl'
+          ? {
+              kind: 'finocyl',
+              outerDiameter: odM,
+              coreDiameter: coreM,
+              length: lenM,
+              numFins: 6,
+              finWidth: Math.max(0.002, coreM * 0.25),
+              finLength: Math.max(0.002, (odM - coreM) * 0.28),
+              inhibitedEnds: false,
+              count: grainCount,
+            }
+          : grainMode === 'star'
+            ? {
+                kind: 'star',
+                outerDiameter: odM,
+                length: lenM,
+                points: 5,
+                valleyRadius: coreM / 2,
+                count: grainCount,
+              }
+            : grainMode === 'moonburner'
+              ? {
+                  kind: 'moonburner',
+                  outerDiameter: odM,
+                  length: lenM,
+                  coreDiameter: coreM,
+                  offset: Math.max(0.001, (odM - coreM) * 0.22),
+                  count: grainCount,
+                }
+              : {
+                  kind: 'cslot',
+                  outerDiameter: odM,
+                  length: lenM,
+                  coreDiameter: coreM,
+                  slotWidth: Math.max(0.002, coreM * 0.4),
+                  count: grainCount,
+                };
+      const sim = simulateCoupledGrainStack({
+        segments: [seg],
         webStep: step * MM,
         throatDiameter: throat * MM,
         expansionRatio,
@@ -133,6 +213,8 @@ export function BatesPanel({
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
     }
   }, [
+    grainMode,
+    importedRic,
     outerDmm,
     coreDmm,
     lengthMm,
@@ -159,6 +241,44 @@ export function BatesPanel({
           detail="Quasi-steady coupled Saint-Robert (r = a·Pc^n) BATES ballistics with 1D isentropic nozzle expansion; cross-checked against OpenMotor/Nakka benchmarks. Neglects erosive burning, ignition transients, and nozzle erosion."
         />
       </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[11px]" style={{ color: C.muted }}>Geometry:</span>
+        {(['bates', 'finocyl', 'star', 'moonburner', 'cslot'] as const).map((gId) => (
+          <Button
+            key={gId}
+            small
+            primary={grainMode === gId}
+            onClick={() => setGrainMode(gId)}
+          >
+            {gId === 'bates' ? 'BATES' : gId === 'finocyl' ? 'Finocyl' : gId === 'star' ? 'Star' : gId === 'moonburner' ? 'Moon' : 'C-slot'}
+          </Button>
+        ))}
+        <input
+          ref={ricInputRef}
+          type="file"
+          accept=".ric,.yaml,.yml"
+          className="hidden"
+          aria-label="Import OpenMotor .ric file"
+          onChange={(e) => {
+            void handleRicUpload(e.target.files?.[0]);
+            e.target.value = '';
+          }}
+        />
+        <Button small primary={grainMode === 'ric'} onClick={() => ricInputRef.current?.click()}>
+          Import .ric
+        </Button>
+        {importedRic && grainMode === 'ric' && (
+          <span className="font-geist-mono text-[11px]" style={{ color: C.dim }}>
+            {importedRic.fileName} ({importedRic.parsed.grainSummary} · {importedRic.parsed.propellantName})
+          </span>
+        )}
+      </div>
+      {ricError && (
+        <div role="alert" className="rounded p-2 text-[11.5px]" style={{ color: C.bad, border: `1px solid ${C.bad}` }}>
+          {ricError}
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[11px]" style={{ color: C.muted }}>Preset:</span>

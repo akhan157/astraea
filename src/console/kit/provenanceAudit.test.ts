@@ -2,7 +2,7 @@
  * Wave 5 — Final UI Provenance Tier & Mandatory Hardware-Test Warning Audit.
  *
  * Scans every non-test `.tsx` file under `src/console/` (with comments stripped)
- * and asserts the EXACT count (12) and exact file-by-file inventory of every
+ * and asserts the EXACT count (14) and exact file-by-file inventory of every
  * `<ProvenancePill ... />` call site, preventing any unreviewed `tier="benchmarked"`
  * addition or silent removal/commenting-out of mandatory hardware-test disclosures.
  */
@@ -44,7 +44,7 @@ function toConsoleRel(fullPath: string): string {
 }
 
 describe('Wave 5 — Exhaustive UI ProvenancePill & mandatory hardware-test warning audit', () => {
-  it('pins the exact set and count (12) of production ProvenancePill call sites across src/console/', () => {
+  it('pins the exact set and count (14) of production ProvenancePill call sites across src/console/', () => {
     const found: Record<string, string[]> = {};
     for (const file of walkTsx(CONSOLE_ROOT)) {
       const cleaned = stripComments(new TextDecoder().decode(fs.readFileSync(file)));
@@ -57,9 +57,9 @@ describe('Wave 5 — Exhaustive UI ProvenancePill & mandatory hardware-test warn
     }
 
     const totalPills = Object.values(found).reduce((sum, arr) => sum + arr.length, 0);
-    expect(totalPills).toBe(12);
+    expect(totalPills).toBe(14);
 
-    // Exact inventory of all 12 production call sites — any newly added or upgraded pill fails this test
+    // Exact inventory of all 14 production call sites — any newly added or upgraded pill fails this test
     expect(Object.keys(found).sort()).toEqual([
       'evidence/CalibrationCard.tsx',
       'evidence/RecoveryCard.tsx',
@@ -67,6 +67,8 @@ describe('Wave 5 — Exhaustive UI ProvenancePill & mandatory hardware-test warn
       'stages/Flight.tsx',
       'stages/Recovery.tsx',
       'stages/RecoveryMapPanel.tsx',
+      'stages/StructuralPanel.tsx',
+      'stages/ThermalPanel.tsx',
       'stages/Verify.tsx',
       'stages/motor/BatesPanel.tsx',
     ]);
@@ -78,6 +80,8 @@ describe('Wave 5 — Exhaustive UI ProvenancePill & mandatory hardware-test warn
       'tier="engineering-model"',
       'tier="engineering-model"',
     ]);
+    expect(found['stages/StructuralPanel.tsx']).toEqual(['tier="engineering-model"']);
+    expect(found['stages/ThermalPanel.tsx']).toEqual(['tier="engineering-model"']);
     expect(found['stages/Verify.tsx']).toEqual(['tier="engineering-model"']);
     expect(found['stages/Aero.tsx']).toEqual([
       "tier={sweep?.fallbackToLegacy || vehicle.flightDragSource === 'legacy' ? 'engineering-model' : 'benchmarked'}",

@@ -22,6 +22,8 @@ import { StabilityStrip } from './Airframe';
 import { WithDock, StageHeader, Card, Kpi, KpiStrip } from './common';
 import { AeroControls } from './AeroControls';
 import { AirbrakesPanel } from './AirbrakesPanel';
+import { ThermalPanel } from './ThermalPanel';
+import { StructuralPanel } from './StructuralPanel';
 import { MomentArmHistoryPanel } from '../evidence/MomentArmHistoryPanel';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { CANDIDATE_REFUSAL } from '../../application/candidate';
@@ -207,6 +209,8 @@ export function AeroStage() {
         tabs={[
           { id: 'breakdown', label: 'Stability breakdown', body: <Breakdown /> },
           { id: 'flutter', label: 'Fin flutter', body: <FlutterPanel /> },
+          { id: 'thermal', label: 'Thermal', body: <ThermalPanel /> },
+          { id: 'structures', label: 'Max-Q structures', body: <StructuralPanel /> },
           { id: 'inputs', label: 'Aerodynamic inputs', body: <AeroControls /> },
           { id: 'history', secondary: true, label: 'Flight model history', body: <MomentArmHistoryPanel history={run?.momentArmHistory} engineIdentity={run?.engineIdentity} inputKey={run?.inputKey} stale={!!run && fresh.state !== 'current'} /> },
           { id: 'airbrakes', secondary: !vehicle.airbrakes, label: 'Air brakes', body: <AirbrakesPanel /> }
