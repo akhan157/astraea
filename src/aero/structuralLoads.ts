@@ -47,16 +47,28 @@ const MATERIAL_MECHANICS: Record<string, AirframeMaterialMechanics> = {
 
 const DEFAULT_MECHANICS: AirframeMaterialMechanics = MATERIAL_MECHANICS.cardboard;
 
-export function mechanicsForMaterial(materialId?: string): AirframeMaterialMechanics {
-  if (!materialId) return DEFAULT_MECHANICS;
+export interface MaterialMechanicsLookup {
+  mechanics: AirframeMaterialMechanics;
+  isFallback: boolean;
+  rawMaterialId: string | null;
+}
+
+export function mechanicsLookupForMaterial(materialId?: string): MaterialMechanicsLookup {
+  if (!materialId || materialId.trim() === '') {
+    return { mechanics: DEFAULT_MECHANICS, isFallback: true, rawMaterialId: null };
+  }
   const key = materialId.toLowerCase().trim();
-  if (MATERIAL_MECHANICS[key]) return MATERIAL_MECHANICS[key];
-  if (key.includes('carbon')) return MATERIAL_MECHANICS.carbon_fiber;
-  if (key.includes('glass') || key.includes('g10')) return MATERIAL_MECHANICS.fiberglass;
-  if (key.includes('alum')) return MATERIAL_MECHANICS.aluminum;
-  if (key.includes('blue')) return MATERIAL_MECHANICS.blue_tube;
-  if (key.includes('phen')) return MATERIAL_MECHANICS.phenolic;
-  return DEFAULT_MECHANICS;
+  if (MATERIAL_MECHANICS[key]) return { mechanics: MATERIAL_MECHANICS[key], isFallback: false, rawMaterialId: materialId };
+  if (key.includes('carbon')) return { mechanics: MATERIAL_MECHANICS.carbon_fiber, isFallback: false, rawMaterialId: materialId };
+  if (key.includes('glass') || key.includes('g10')) return { mechanics: MATERIAL_MECHANICS.fiberglass, isFallback: false, rawMaterialId: materialId };
+  if (key.includes('alum')) return { mechanics: MATERIAL_MECHANICS.aluminum, isFallback: false, rawMaterialId: materialId };
+  if (key.includes('blue')) return { mechanics: MATERIAL_MECHANICS.blue_tube, isFallback: false, rawMaterialId: materialId };
+  if (key.includes('phen')) return { mechanics: MATERIAL_MECHANICS.phenolic, isFallback: false, rawMaterialId: materialId };
+  return { mechanics: DEFAULT_MECHANICS, isFallback: true, rawMaterialId: materialId };
+}
+
+export function mechanicsForMaterial(materialId?: string): AirframeMaterialMechanics {
+  return mechanicsLookupForMaterial(materialId).mechanics;
 }
 
 export interface MaxQStructuralInput {
@@ -77,6 +89,9 @@ export interface BodyTubeStructuralRow {
   componentId: string;
   name: string;
   materialLabel: string;
+  usedFallbackMaterial: boolean;
+  rawMaterialId: string | null;
+  isSolidWall: boolean;
   stationMidM: number;
   outerDiameterM: number;
   wallThicknessM: number;
@@ -95,6 +110,7 @@ export interface MaxQStructuralResult {
   gustAlphaDeg: number;
   normalForceN: number;
   rows: BodyTubeStructuralRow[];
+  fallbackMaterialTubes: string[];
   worstSafetyFactor: number | null;
   worstTubeName: string | null;
   caution: boolean;
@@ -142,33 +158,52 @@ export function evaluateMaxQStructuralScreening(input: MaxQStructuralInput): Max
     xCursor += Math.max(0, bt.length);
 
     const od = bt.outerDiameter;
-    const id = Math.max(0, Math.min(bt.innerDiameter, od - 1e-4));
-    const t = Math.max(1e-4, 0.5 * (od - id));
+    if (!Number.isFinite(od) || od <= 0 || !Number.isFinite(bt.length) || bt.length <= 0) {
+      throw new RangeError(`structuralLoads: body tube '${bt.name}' has non-positive diameter or length`);
+    }
+    if (!Number.isFinite(bt.innerDiameter) || bt.innerDiameter < 0 || bt.innerDiameter >= od) {
+      throw new RangeError(
+        `structuralLoads: body tube '${bt.name}' innerDiameter (${bt.innerDiameter} m) must be in [0, outerDiameter ${od} m)`,
+      );
+    }
+    const isSolidWall = bt.innerDiameter === 0;
+    const id = bt.innerDiameter;
+    const t = 0.5 * (od - id);
     const rOuter = 0.5 * od;
     const rMean = Math.max(1e-4, rOuter - 0.5 * t);
 
-    // Second moment of area of hollow circular tube
+    // Second moment of area of circular tube (hollow or solid)
     const inertia = (Math.PI / 64) * (od ** 4 - id ** 4);
     // Conservative lever arm: distance from CP to tube midpoint (minimum 0.1 * length to avoid 0 at CP)
     const leverArmM = Math.max(0.1 * bt.length, Math.abs(input.cpFromNoseM - xMid));
     const bendingMomentNm = normalForceN * leverArmM;
     const bendingStressPa = inertia > 0 ? (bendingMomentNm * rOuter) / inertia : Infinity;
 
-    const mech = mechanicsForMaterial(bt.materialId);
-    // NASA SP-8007 eq. 25 knockdown factor for thin cylindrical shells in bending
+    const lookup = mechanicsLookupForMaterial(bt.materialId);
+    const mech = lookup.mechanics;
+    // NASA SP-8007 eq. 25 knockdown factor for thin cylindrical shells in bending.
+    // Solid rods (innerDiameter === 0) are governed by bending strength rather than thin-shell buckling.
     const phi = (1 / 16) * Math.sqrt(rMean / t);
     const gammaK = 1 - 0.731 * (1 - Math.exp(-phi));
-    const bucklingStressPa =
-      (gammaK * mech.youngsModulusPa * (t / rMean)) / Math.sqrt(3 * (1 - mech.poissonsRatio ** 2));
+    const bucklingStressPa = isSolidWall
+      ? Infinity
+      : (gammaK * mech.youngsModulusPa * (t / rMean)) / Math.sqrt(3 * (1 - mech.poissonsRatio ** 2));
 
-    const bucklingSafetyFactor = bendingStressPa > 0 ? bucklingStressPa / bendingStressPa : Infinity;
+    const bucklingSafetyFactor = isSolidWall
+      ? Infinity
+      : bendingStressPa > 0
+        ? bucklingStressPa / bendingStressPa
+        : Infinity;
     const strengthSafetyFactor = bendingStressPa > 0 ? mech.allowableStressPa / bendingStressPa : Infinity;
     const governingSafetyFactor = Math.min(bucklingSafetyFactor, strengthSafetyFactor);
 
     rows.push({
       componentId: bt.id,
       name: bt.name,
-      materialLabel: mech.label,
+      materialLabel: lookup.isFallback ? `${mech.label} (assumed)` : mech.label,
+      usedFallbackMaterial: lookup.isFallback,
+      rawMaterialId: lookup.rawMaterialId,
+      isSolidWall,
       stationMidM: xMid,
       outerDiameterM: od,
       wallThicknessM: t,
@@ -184,7 +219,9 @@ export function evaluateMaxQStructuralScreening(input: MaxQStructuralInput): Max
 
   let worstSafetyFactor: number | null = null;
   let worstTubeName: string | null = null;
+  const fallbackMaterialTubes: string[] = [];
   for (const r of rows) {
+    if (r.usedFallbackMaterial) fallbackMaterialTubes.push(r.name);
     if (worstSafetyFactor === null || r.governingSafetyFactor < worstSafetyFactor) {
       worstSafetyFactor = r.governingSafetyFactor;
       worstTubeName = r.name;
@@ -197,6 +234,7 @@ export function evaluateMaxQStructuralScreening(input: MaxQStructuralInput): Max
     gustAlphaDeg,
     normalForceN,
     rows,
+    fallbackMaterialTubes,
     worstSafetyFactor,
     worstTubeName,
     caution: worstSafetyFactor !== null && worstSafetyFactor < 2.0,

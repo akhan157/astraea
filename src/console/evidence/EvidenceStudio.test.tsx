@@ -309,8 +309,10 @@ describe('EvidenceStudio', () => {
       expect(document.querySelector('[data-calibration-eligibility]')?.getAttribute('data-calibration-eligibility')).toBe('unsupported');
       expect(apply().disabled).toBe(true);
       fireEvent.click(screen.getByRole('button', { name: 'Refit within reviewed events' }));
-      expect(document.querySelector('[data-coast-selection]')?.getAttribute('data-coast-selection')).toBe('reviewed-events-v1');
-      expect(document.querySelector('[data-calibration-eligibility]')?.getAttribute('data-calibration-eligibility')).toBe('unverified');
+      await waitFor(() => {
+        expect(document.querySelector('[data-coast-selection]')?.getAttribute('data-coast-selection')).toBe('reviewed-events-v1');
+        expect(document.querySelector('[data-calibration-eligibility]')?.getAttribute('data-calibration-eligibility')).toBe('unverified');
+      });
       expect(numberOf('Drag scale')).toBeGreaterThan(0.8);
       expect(numberOf('Drag scale')).toBeLessThan(1);
       expect(apply().disabled).toBe(true);

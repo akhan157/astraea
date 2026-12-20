@@ -489,7 +489,7 @@ describe('reviewed calibration preview and application', () => {
     fireEvent.change(screen.getByLabelText('Log first recovery earliest (s)'), { target: { value: '6.3' } });
     expect(applyReviewButton().disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Refit within reviewed events' }));
-    expect(document.querySelector('[data-coast-selection]')?.getAttribute('data-coast-selection')).toBe('reviewed-events-v1');
+    await waitFor(() => expect(document.querySelector('[data-coast-selection]')?.getAttribute('data-coast-selection')).toBe('reviewed-events-v1'));
     expect(applyReviewButton().disabled).toBe(false);
     fireEvent.change(screen.getByLabelText('Log approximately vertical air-relative motion'), { target: { value: 'unverified' } });
     expect(applyReviewButton().disabled).toBe(true);
@@ -503,6 +503,7 @@ describe('reviewed calibration preview and application', () => {
     expect(screen.getByText(/previous refit is stale/)).toBeTruthy();
     expect(applyReviewButton().disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Refit within reviewed events' }));
+    await waitFor(() => expect(document.querySelector('[data-coast-selection]')?.getAttribute('data-coast-selection')).toBe('reviewed-events-v1'));
     expect(applyReviewButton().disabled).toBe(false);
     fireEvent.click(applyReviewButton());
     const applied = useProjectStore.getState().project.dragCalibration!;
@@ -516,9 +517,107 @@ describe('reviewed calibration preview and application', () => {
     // An insufficient-support refit never replaces the applied adjustment or exposes stale coefficients.
     fireEvent.change(screen.getByLabelText('Log final burnout latest (s)'), { target: { value: '6.29' } });
     fireEvent.click(screen.getByRole('button', { name: 'Refit within reviewed events' }));
-    expect(screen.getByRole('alert').textContent).toMatch(/only 0 qualified/);
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/only 0 qualified/));
     expect(useProjectStore.getState().project.dragCalibration).toEqual(applied);
     expect(document.querySelector('[data-coast-selection]')?.getAttribute('data-coast-selection')).toBe('heuristic-v1');
+    expect(applyReviewButton().disabled).toBe(true);
+  });
+
+  it('screens padBaroAltAslM elevation mismatch across initial fit and event refit, distinguishing unavailable vs passed', async () => {
+    // 1. Without padBaroAltAslM: elevation check reports unavailable (not passed), apogee self-check reports passed.
+    const { rerender } = render(<CalibrationCard log={REVIEW_LOG} />);
+    await previewControlledFit();
+    expect(document.querySelector('[data-calibration-elevation-check]')?.getAttribute('data-calibration-elevation-check')).toBe('unavailable');
+    expect(document.querySelector('[data-calibration-apogee-check]')?.getAttribute('data-calibration-apogee-check')).toBe('passed');
+
+    // 2. With padBaroAltAslM differing by > 150 m from launch elevation: blocked in BOTH initial fit AND event refit.
+    rerender(<CalibrationCard log={{ ...REVIEW_LOG, padBaroAltAslM: 450 }} />);
+    await previewControlledFit();
+    expect(document.querySelector('[data-calibration-elevation-check]')?.getAttribute('data-calibration-elevation-check')).toBe('failed');
+    expect(document.querySelector('[data-calibration-abstention="true"]')).not.toBeNull();
+    reviewControlledFit();
+    expect(applyReviewButton().disabled).toBe(true);
+    // Event-constrained refit MUST still enforce the elevation mismatch guard.
+    fireEvent.change(screen.getByLabelText('Log final burnout latest (s)'), { target: { value: '0.32' } });
+    fireEvent.change(screen.getByLabelText('Log first recovery earliest (s)'), { target: { value: '6.3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Refit within reviewed events' }));
+    await waitFor(() => expect(document.querySelector('[data-coast-selection]')?.getAttribute('data-coast-selection')).toBe('reviewed-events-v1'));
+    expect(document.querySelector('[data-calibration-elevation-check]')?.getAttribute('data-calibration-elevation-check')).toBe('failed');
+    expect(applyReviewButton().disabled).toBe(true);
+  });
+
+  it('never silently skips calibrated-apogee self-check errors in initial fit or event-constrained refit', async () => {
+    const stub = activeTestEngine();
+    const base = stub.invoke;
+    let failCalibrated = true;
+    stub.invoke = async (cmd, args, options) => {
+      if (cmd === 'simulate_flight') {
+        const opts = (args as { options?: { dragCdScale?: number } } | undefined)?.options;
+        if (opts?.dragCdScale !== undefined && failCalibrated) {
+          throw new Error('synthetic calibrated self-check failure');
+        }
+      }
+      return base(cmd, args, options);
+    };
+    render(<CalibrationCard log={{ ...REVIEW_LOG, padBaroAltAslM: 20 }} />);
+    await previewControlledFit();
+    expect(document.querySelector('[data-calibration-elevation-check]')?.getAttribute('data-calibration-elevation-check')).toBe('passed');
+    expect(document.querySelector('[data-calibration-apogee-check]')?.getAttribute('data-calibration-apogee-check')).toBe('failed');
+    expect(document.querySelector('[data-calibration-abstention="true"]')?.textContent).toMatch(/self-check failed/i);
+    reviewControlledFit();
+    expect(applyReviewButton().disabled).toBe(true);
+
+    // Now allow initial fit to succeed, then fail during event-constrained refit self-check.
+    failCalibrated = false;
+    await previewControlledFit();
+    expect(document.querySelector('[data-calibration-apogee-check]')?.getAttribute('data-calibration-apogee-check')).toBe('passed');
+    reviewControlledFit();
+    expect(applyReviewButton().disabled).toBe(false);
+
+    failCalibrated = true;
+    fireEvent.change(screen.getByLabelText('Log final burnout latest (s)'), { target: { value: '0.32' } });
+    fireEvent.change(screen.getByLabelText('Log first recovery earliest (s)'), { target: { value: '6.3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Refit within reviewed events' }));
+    await waitFor(() => expect(document.querySelector('[data-coast-selection]')?.getAttribute('data-coast-selection')).toBe('reviewed-events-v1'));
+    expect(document.querySelector('[data-calibration-apogee-check]')?.getAttribute('data-calibration-apogee-check')).toBe('failed');
+    expect(applyReviewButton().disabled).toBe(true);
+  });
+
+  it('treats an empty self-check Error("") as a hard failure and blocks Apply', async () => {
+    const stub = activeTestEngine();
+    const base = stub.invoke;
+    stub.invoke = async (cmd, args, options) => {
+      if (cmd === 'simulate_flight') {
+        const opts = (args as { options?: { dragCdScale?: number } } | undefined)?.options;
+        if (opts?.dragCdScale !== undefined) {
+          throw new Error('');
+        }
+      }
+      return base(cmd, args, options);
+    };
+    render(<CalibrationCard log={REVIEW_LOG} />);
+    await previewControlledFit();
+    expect(document.querySelector('[data-calibration-apogee-check]')?.getAttribute('data-calibration-apogee-check')).toBe('failed');
+    reviewControlledFit();
+    expect(applyReviewButton().disabled).toBe(true);
+  });
+
+  it('keeps Apply disabled when calibrated-apogee self-check is unavailable', async () => {
+    const stub = activeTestEngine();
+    const base = stub.invoke;
+    stub.invoke = async (cmd, args, options) => {
+      if (cmd === 'simulate_flight') {
+        const opts = (args as { options?: { dragCdScale?: number } } | undefined)?.options;
+        if (opts?.dragCdScale !== undefined) {
+          return flightResult({ apogeeAltitude: 0, telemetry: [] });
+        }
+      }
+      return base(cmd, args, options);
+    };
+    render(<CalibrationCard log={REVIEW_LOG} />);
+    await previewControlledFit();
+    expect(document.querySelector('[data-calibration-apogee-check]')?.getAttribute('data-calibration-apogee-check')).not.toBe('passed');
+    reviewControlledFit();
     expect(applyReviewButton().disabled).toBe(true);
   });
 });

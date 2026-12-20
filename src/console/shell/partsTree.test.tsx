@@ -10,13 +10,17 @@
  */
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PartsTree, computeTreeHierarchy } from './PartsTree';
 import { consoleActions } from '../store';
-import { useProjectStore } from '../../state/project';
+import { exportableProject, useProjectStore } from '../../state/project';
 import { useSessionStore } from '../../state/session';
 import { useSelectionFilter } from '../../state/selection';
 import { stubEngine } from '../testFixtures';
+import { aggregateVehicleMass } from '../../core/mass';
+import { exportToOrk, parseOrkFile } from '../../formats/orkParser';
+import { readProject, writeProject } from '../../formats/projectJson';
+import type { ParachuteComponent } from '../../core/types';
 
 let teardown: () => void;
 
@@ -311,5 +315,115 @@ describe('parts tree visual hierarchy', () => {
       // Remove stays enabled while name-filtering so targeted deletion works.
       expect((r.querySelector('button[aria-label="Remove component"]') as HTMLButtonElement).disabled).toBe(false);
     }
+  });
+});
+
+describe('Commercial Parts Catalog workstation transactions', () => {
+  const openCatalog = async () => {
+    const trigger = screen.getByRole('button', { name: 'Open parts catalog' });
+    fireEvent.click(trigger);
+    await screen.findByLabelText('Search commercial parts catalog');
+  };
+
+  it('opens popover, searches & filters by category, inserts part with updated mass/CG, selects it, and supports single-step undo/redo', async () => {
+    renderTree();
+    const beforeCount = components().length;
+    const beforeMass = aggregateVehicleMass(useProjectStore.getState().project.vehicle);
+    const pastBefore = useProjectStore.getState().past.length;
+
+    await openCatalog();
+    // Filter to Tubes and search for Wildman 75
+    fireEvent.click(screen.getByRole('button', { name: 'Tubes' }));
+    fireEvent.change(screen.getByLabelText('Search commercial parts catalog'), { target: { value: 'wildman 75' } });
+    const item = await screen.findByRole('button', { name: /FWFG 75 mm \(3\.0"\) Fiberglass Tube/i });
+    fireEvent.click(item);
+
+    await waitFor(() => expect(components()).toHaveLength(beforeCount + 1));
+    const inserted = components()[beforeCount];
+    expect(inserted.type).toBe('bodytube');
+    expect(inserted.name).toMatch(/FWFG 75 mm/);
+    expect(selected()).toBe(inserted.id);
+    expect(useProjectStore.getState().past).toHaveLength(pastBefore + 1);
+
+    const afterMass = aggregateVehicleMass(useProjectStore.getState().project.vehicle);
+    expect(afterMass.totalMass).toBeGreaterThan(beforeMass.totalMass);
+    expect(afterMass.cg).not.toBe(beforeMass.cg);
+
+    // Single-step undo & redo
+    act(() => consoleActions.undo());
+    expect(components()).toHaveLength(beforeCount);
+    act(() => consoleActions.redo());
+    expect(components()).toHaveLength(beforeCount + 1);
+    expect(components()[beforeCount].id).toBe(inserted.id);
+  });
+
+  it('handles repeated insertions with unique IDs and duplicate parachute roles cleanly', async () => {
+    renderTree();
+    const initialIds = new Set(components().map((c) => c.id));
+
+    for (let i = 0; i < 2; i++) {
+      await openCatalog();
+      fireEvent.click(screen.getByRole('button', { name: 'Chutes' }));
+      fireEvent.change(screen.getByLabelText('Search commercial parts catalog'), { target: { value: 'Iris Ultra 60' } });
+      fireEvent.click(await screen.findByRole('button', { name: /Iris Ultra 60" Parachute/i }));
+    }
+
+    const addedChutes = components().filter((c): c is ParachuteComponent => c.type === 'parachute' && !initialIds.has(c.id));
+    expect(addedChutes).toHaveLength(2);
+    expect(addedChutes[0].id).not.toBe(addedChutes[1].id);
+    expect(addedChutes[0].deployRole).toBe('main');
+    expect(addedChutes[1].deployRole).toBe('main');
+    expect(selected()).toBe(addedChutes[1].id);
+  });
+
+  it('inserts a catalog parachute safely when the assembly has no parent body tube', async () => {
+    const noseOnly = components().find((c) => c.type === 'nosecone')!;
+    useProjectStore.setState({
+      project: {
+        ...useProjectStore.getState().project,
+        vehicle: { ...useProjectStore.getState().project.vehicle, components: [noseOnly] },
+      },
+      past: [],
+    });
+    renderTree();
+    await openCatalog();
+    fireEvent.click(screen.getByRole('button', { name: 'Chutes' }));
+    fireEvent.click(await screen.findByRole('button', { name: /CFC 18" Drogue Parachute/i }));
+
+    expect(components()).toHaveLength(2);
+    const chute = components()[1] as ParachuteComponent;
+    expect(chute.type).toBe('parachute');
+    expect(chute.axialOffset).toBeCloseTo(0.05, 6);
+    expect(chute.deployRole).toBe('drogue');
+  });
+
+  it('assigns catalog insertions cleanly to staging and round-trips through .astraea.json and .ork', async () => {
+    act(() => consoleActions.addBoosterStage());
+    renderTree();
+    await openCatalog();
+    fireEvent.click(screen.getByRole('button', { name: 'Tubes' }));
+    fireEvent.change(screen.getByLabelText('Search commercial parts catalog'), { target: { value: 'LOC 3.00' } });
+    fireEvent.click(await screen.findByRole('button', { name: /LOC 3\.00" \(75 mm\) Airframe Tube/i }));
+
+    const vehicle = useProjectStore.getState().project.vehicle;
+    const inserted = vehicle.components[vehicle.components.length - 1];
+    expect(vehicle.staging).toBeDefined();
+    const allStagedIds = vehicle.staging!.stages.flatMap((st) => st.componentIds);
+    expect(allStagedIds).toContain(inserted.id);
+
+    // .astraea.json round-trip
+    const jsonText = writeProject(exportableProject());
+    const reopened = readProject(jsonText);
+    expect(reopened.vehicle.components.some((c) => c.id === inserted.id && c.name === inserted.name)).toBe(true);
+
+    // .ork round-trip (single-stage catalog build with Iris Ultra 60)
+    useProjectStore.getState().loadPreset('nasaStudent');
+    await openCatalog();
+    fireEvent.click(screen.getByRole('button', { name: 'Chutes' }));
+    fireEvent.change(screen.getByLabelText('Search commercial parts catalog'), { target: { value: 'Iris Ultra 36' } });
+    fireEvent.click(await screen.findByRole('button', { name: /Iris Ultra 36" Parachute/i }));
+    const orkBytes = await exportToOrk(useProjectStore.getState().project.vehicle);
+    const parsedOrk = await parseOrkFile(orkBytes);
+    expect(parsedOrk.components.some((c) => c.type === 'parachute' && c.name === 'Iris Ultra 36" Parachute')).toBe(true);
   });
 });

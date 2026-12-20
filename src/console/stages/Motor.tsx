@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import { FileUp, FlaskConical } from 'lucide-react';
 import type { MotorSpec } from '../../propulsion/motorDatabase';
 import { impulseClassFor, normalizeMotorId, validateMotorSpec } from '../../propulsion/motorDatabase';
-import { parseRaspEng, parseRseXml } from '../../formats/engParser';
+import { parseRaspEngAll, parseRseXml } from '../../formats/engParser';
 import { assessMounts, reasonMotorExcluded, type MountAssessment } from '../../application/caseResolver';
 import { motorProvenance, engineIsAvailable, useWS, useSessionStore } from '../store';
+import { useProjectStore } from '../../state/project';
+import { mergeMotorRecords, planMotorImportKeys } from '../../state/motors';
 import { show } from '../kit/units';
 import type { Units } from '../../state/session';
 import { useChanges } from '../hooks';
@@ -17,11 +19,13 @@ import { TimeStack } from '../kit/Charts';
 import { StageHeader } from './common';
 import { useChamberState } from './motor/ChamberNozzlePanel';
 import { ChamberNozzlePanel } from './motor/ChamberNozzlePanel';
-import { BatesPanel, type RecipeThermoFeed } from './motor/BatesPanel';
+import type { RecipeThermoFeed } from './motor/BatesPanel';
 import { PropellantRecipePanel } from './motor/PropellantRecipePanel';
 import { ThrustCurvePanel } from './motor/ThrustCurvePanel';
 import { CurveEditorPanel } from './motor/CurveEditorPanel';
 import { ClusterPanel } from './motor/ClusterPanel';
+
+const BatesPanel = lazy(() => import('./motor/BatesPanel').then((m) => ({ default: m.BatesPanel })));
 
 type ToolId = 'thrustcurve' | 'editor' | 'cluster' | 'chamber' | 'grain' | 'recipe';
 
@@ -317,7 +321,11 @@ export function MotorStage({ embedded = false }: { embedded?: boolean } = {}) {
               ? <ClusterPanel key={shown.id} base={shown} />
               : <p className="p-3 text-[12px]" style={{ color: C.muted }}>Select a motor in the catalog to cluster copies of it.</p>)}
             {tool === 'chamber' && <ChamberNozzlePanel chamber={chamber} inputs={{ pcMPa, peKPa, paKPa, setPcMPa, setPeKPa, setPaKPa }} />}
-            {tool === 'grain' && <BatesPanel chamber={chamber} recipeThermo={recipeThermo} />}
+            {tool === 'grain' && (
+              <Suspense fallback={<div className="p-3 text-[12px]" style={{ color: C.dim }}>Loading grain ballistics…</div>}>
+                <BatesPanel chamber={chamber} recipeThermo={recipeThermo} />
+              </Suspense>
+            )}
             {tool === 'recipe' && (
               <PropellantRecipePanel
                 offline={offline}
@@ -330,24 +338,73 @@ export function MotorStage({ embedded = false }: { embedded?: boolean } = {}) {
           </div>
         </div>
       </div>
-      <ImportFlow<MotorSpec> open={importOpen} setOpen={setImportOpen} title="Import a thrust curve" accept=".eng,.rse,.xml" hint="RASP .eng or RockSim .rse files, as published on ThrustCurve.org."
-        parse={(text, name): Parsed<MotorSpec> => {
-          const m = /\.rse$|\.xml$/i.test(name) || text.trim().startsWith('<') ? parseRseXml(text) : parseRaspEng(text);
-          validateMotorSpec(m);
+      <ImportFlow<MotorSpec[]> open={importOpen} setOpen={setImportOpen} title="Import a thrust curve" accept=".eng,.rse,.xml" hint="RASP .eng (single or multi-motor) or RockSim .rse files, as published on ThrustCurve.org."
+        parse={(text, name): Parsed<MotorSpec[]> => {
+          const parsedMotors = /\.rse$|\.xml$/i.test(name) || text.trim().startsWith('<')
+            ? [parseRseXml(text)]
+            : parseRaspEngAll(text);
           const warnings: string[] = [];
-          const cls = impulseClassFor(m.totalImpulse);
-          if (m.impulseClass && cls !== m.impulseClass) warnings.push(`Declared class ${m.impulseClass}, but the curve integrates to ${m.totalImpulse.toFixed(1)} N·s (class ${cls}).`);
-          if (mounts.boreM !== null && m.diameter > mounts.boreM + 1e-6) warnings.push(`At ${(m.diameter * 1000).toFixed(0)} mm it is wider than the motor mount (${(mounts.boreM * 1000).toFixed(0)} mm inner).`);
-          if (motorsById[normalizeMotorId(m.id)]) warnings.push('A motor with this id is already loaded; importing registers the new curve under the next free id instead of replacing it.');
+          const { project, motors: overlayMotors } = useProjectStore.getState();
+          const existingRecords = mergeMotorRecords(project.motorRecords, overlayMotors);
+          const pinnedIds = new Set(project.cases.filter((entry) => entry.inputs !== undefined).map((entry) => entry.motorRecordId));
+          const plans = planMotorImportKeys(parsedMotors, existingRecords, pinnedIds);
+          for (let i = 0; i < parsedMotors.length; i++) {
+            const m = parsedMotors[i];
+            const plan = plans[i];
+            validateMotorSpec(m);
+            const prefix = parsedMotors.length > 1 ? `${m.designation}: ` : '';
+            const cls = impulseClassFor(m.totalImpulse);
+            if (m.impulseClass && cls !== m.impulseClass) {
+              warnings.push(`${prefix}Declared class ${m.impulseClass}, but the curve integrates to ${m.totalImpulse.toFixed(1)} N·s (class ${cls}).`);
+            }
+            if (mounts.boreM !== null && m.diameter > mounts.boreM + 1e-6) {
+              warnings.push(`${prefix}At ${(m.diameter * 1000).toFixed(0)} mm it is wider than the motor mount (${(mounts.boreM * 1000).toFixed(0)} mm inner).`);
+            }
+            const normId = normalizeMotorId(m.id);
+            if (plan.replacesExisting) {
+              warnings.push(`${prefix}An imported motor with this designation (${plan.key}) is already loaded; importing updates its curve in place.`);
+            } else if (plan.key !== normId) {
+              warnings.push(`${prefix}Id '${normId}' is already occupied or pinned; importing registers this curve under '${plan.key}' instead of replacing it.`);
+            }
+          }
+          if (parsedMotors.length === 1) {
+            const m = parsedMotors[0];
+            const cls = impulseClassFor(m.totalImpulse);
+            return {
+              value: parsedMotors,
+              warnings,
+              preview: <div className="grid grid-cols-3 gap-3 p-3 text-[12.5px]">
+                <Stat label="Motor"><span className="font-geist-mono">{m.designation}</span></Stat><Stat label="Maker">{m.manufacturer}</Stat><Stat label="Class"><span className="font-geist-mono">{cls}</span></Stat>
+                <Stat label="Impulse"><span className="font-geist-mono">{m.totalImpulse.toFixed(1)} N·s</span></Stat><Stat label="Burn"><ValueUnit value={m.burnTime} kind="time" digits={2} /></Stat><Stat label="Curve points"><span className="font-geist-mono">{m.thrustCurve.length}{m.massTable?.length ? ` · ${m.massTable.length} CG pts` : ''}</span></Stat>
+              </div>,
+            };
+          }
           return {
-            value: m, warnings,
-            preview: <div className="grid grid-cols-3 gap-3 p-3 text-[12.5px]">
-              <Stat label="Motor"><span className="font-geist-mono">{m.designation}</span></Stat><Stat label="Maker">{m.manufacturer}</Stat><Stat label="Class"><span className="font-geist-mono">{cls}</span></Stat>
-              <Stat label="Impulse"><span className="font-geist-mono">{m.totalImpulse.toFixed(1)} N·s</span></Stat><Stat label="Burn"><ValueUnit value={m.burnTime} kind="time" digits={2} /></Stat><Stat label="Curve points"><span className="font-geist-mono">{m.thrustCurve.length}{m.massTable?.length ? ` · ${m.massTable.length} CG pts` : ''}</span></Stat>
-            </div>
+            value: parsedMotors,
+            warnings,
+            preview: (
+              <div className="space-y-2 p-3 text-[12px]" data-multi-motor-preview={parsedMotors.length}>
+                <div className="font-medium" style={{ color: C.fg }}>
+                  {parsedMotors.length} motors in this file — all will be added to the catalog:
+                </div>
+                <ul className="max-h-40 space-y-1 overflow-auto thin-scroll">
+                  {parsedMotors.map((m, idx) => (
+                    <li key={`${m.id}-${idx}`} className="flex items-center justify-between gap-2 rounded px-2 py-1" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+                      <span className="font-geist-mono">{m.designation} <span style={{ color: C.dim }}>({m.manufacturer})</span></span>
+                      <span className="font-geist-mono text-[11px]" style={{ color: C.muted }}>
+                        Class {impulseClassFor(m.totalImpulse)} · {m.totalImpulse.toFixed(1)} N·s · {m.burnTime.toFixed(2)} s
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ),
           };
         }}
-        onConfirm={(m) => { setPreview(s.addMotor(m, { source: 'import' })); }} confirmLabel="Add to catalog" />
+        onConfirm={(imported) => {
+          const keys = s.addMotors(imported, { source: 'import' });
+          if (keys[0]) setPreview(keys[0]);
+        }} confirmLabel="Add to catalog" />
     </div>
   );
 }

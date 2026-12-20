@@ -60,13 +60,26 @@ function requirePositive(value: number, name: string): void {
 }
 
 /**
+ * Hard cap on web regression sample count to prevent unbounded allocation
+ * or event-loop starvation when a caller passes a tiny `webStep`.
+ */
+export const MAX_WEB_SAMPLES = 20_000;
+
+/**
  * Web depths at which geometry is sampled: 0, webStep, 2*webStep, ... plus a
  * final sample clamped exactly onto the full web so the trace always reaches
  * burnout (remaining volume 0).
  */
 function webSamples(maxWeb: number, webStep: number): number[] {
-  const count = Math.max(1, Math.ceil(maxWeb / webStep));
-  const samples: number[] = new Array(count + 1);
+  const rawCount = Math.ceil(maxWeb / webStep);
+  const sampleCount = Math.max(1, rawCount) + 1;
+  if (!Number.isFinite(rawCount) || sampleCount > MAX_WEB_SAMPLES) {
+    throw new RangeError(
+      `grain regression: webStep (${webStep} m) yields ${sampleCount} samples for maxWeb ${maxWeb} m (exceeds cap of ${MAX_WEB_SAMPLES}); increase webStep`,
+    );
+  }
+  const count = Math.max(1, rawCount);
+  const samples: number[] = new Array(sampleCount);
   for (let i = 0; i <= count; i++) {
     const w = i * webStep;
     samples[i] = w < maxWeb ? w : maxWeb;

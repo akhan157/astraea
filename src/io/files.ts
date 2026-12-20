@@ -31,7 +31,7 @@ import {
   describeRsePreview,
   slugify,
 } from '../formats/exportPreview';
-import { exportToEng, exportToRse, parseRaspEng, parseRseXml } from '../formats/engParser';
+import { exportToEng, exportToRse, parseRaspEngAll, parseRseXml } from '../formats/engParser';
 import { exportBlueprintSvg as renderBlueprintSvg } from '../formats/blueprint';
 
 /**
@@ -417,15 +417,16 @@ export async function importVehicleFile(file: File): Promise<VehicleImport> {
 }
 
 /**
- * Imports a motor file by extension: .eng via parseRaspEng, .rse via
- * parseRseXml. The tabulated curve stays the authority in both dialects.
+ * Imports all motors in a motor file by extension: `.eng` via `parseRaspEngAll`
+ * (supporting concatenated multi-motor RASP files), `.rse` via `parseRseXml`.
+ * The tabulated curve stays the authority in both dialects.
  */
-export async function importMotorFile(file: File): Promise<MotorSpec> {
+export async function importMotorFiles(file: File): Promise<MotorSpec[]> {
   const gate = describeImport({ name: file.name, size: file.size });
   if (!gate.ok) throw new Error(gate.message);
   try {
-    if (gate.kind === 'eng') return parseRaspEng(await file.text());
-    if (gate.kind === 'rse') return parseRseXml(await file.text());
+    if (gate.kind === 'eng') return parseRaspEngAll(await file.text());
+    if (gate.kind === 'rse') return [parseRseXml(await file.text())];
     throw new Error(
       `File "${file.name}" is a vehicle file; import it through the vehicle import path.`,
     );
@@ -433,6 +434,16 @@ export async function importMotorFile(file: File): Promise<MotorSpec> {
     if (err instanceof Error && err.message.startsWith('File "')) throw err;
     throw new Error(`Cannot import motor file "${file.name}": ${(err as Error).message}`);
   }
+}
+
+/**
+ * Imports the first motor from a motor file by extension: `.eng` via
+ * `parseRaspEngAll` (validating every block fail-closed), `.rse` via
+ * `parseRseXml`. Use `importMotorFiles` to receive all motors in a
+ * multi-motor `.eng` file.
+ */
+export async function importMotorFile(file: File): Promise<MotorSpec> {
+  return (await importMotorFiles(file))[0];
 }
 
 export type VehicleExportFormat = 'ork' | 'rkt' | 'json';

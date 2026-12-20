@@ -102,4 +102,27 @@ describe('altimeter log units', () => {
     expect(tsv.timeUnit).toEqual({ unit: 'ms', basis: 'header' });
     expect(tsv.samples[1]).toEqual({ timeS: 1.5, altitudeM: 520 });
   });
+
+  it('extracts padBaroAltAslM when ASL/MSL columns accompany AGL columns, and leaves it undefined otherwise', () => {
+    const brBoth = parseTrajectoryCsv('Flight_Time_(s),Baro_Altitude_ASL_(feet),Baro_Altitude_AGL_(feet)\n0,1286,0\n10,2286,1000\n');
+    expect(brBoth.padBaroAltAslM).toBeCloseTo(1286 * 0.3048, 4);
+
+    const altus = parseTrajectoryCsv('#time,altitude,height\n0.0,392.0,0.0\n5.0,892.0,500.0\n');
+    expect(altus.padBaroAltAslM).toBeCloseTo(392.0, 6);
+
+    const aglOnly = parseTrajectoryCsv('time_s,altitude_m\n0,0\n1,100\n');
+    expect(aglOnly.padBaroAltAslM).toBeUndefined();
+
+    // Out-of-order CSV timestamps must derive padBaroAltAslM from the earliest chronological near-pad sample
+    const unsorted = parseTrajectoryCsv('time,altitude_asl_m,height_m\n5.0,1800,800\n0.0,1000,0\n2.0,1300,300\n');
+    expect(unsorted.padBaroAltAslM).toBeCloseTo(1000, 6);
+
+    // Missing pad ASL on earliest sample must NOT grab an airborne sample as pad elevation
+    const missingPadAsl = parseTrajectoryCsv('time,altitude_asl_m,height_m\n0.0,,0\n5.0,1800,800\n');
+    expect(missingPadAsl.padBaroAltAslM).toBeUndefined();
+
+    // Companion zero-based `altitude` matching `height` must NOT fabricate 0 m ASL
+    const zeroBasedCompanion = parseTrajectoryCsv('time,altitude,height\n0.0,0.0,0.0\n5.0,500.0,500.0\n');
+    expect(zeroBasedCompanion.padBaroAltAslM).toBeUndefined();
+  });
 });

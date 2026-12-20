@@ -21,7 +21,7 @@ import { Download, Search } from 'lucide-react';
 import { isNetworkOnline } from '../../../io/backend';
 import { downloadThrustCurveFile, searchThrustCurveText } from '../../../io/net';
 import type { MotorSummary, TextSearchOutcome } from '../../../propulsion/thrustcurveApi';
-import { parseRaspEng, parseRseXml } from '../../../formats/engParser';
+import { parseRaspEngAll, parseRseXml } from '../../../formats/engParser';
 import { validateMotorSpec } from '../../../propulsion/motorDatabase';
 import { useWS } from '../../store';
 import { C } from '../../kit/theme';
@@ -107,15 +107,18 @@ export function ThrustCurvePanel({ onImported }: { onImported?: (id: string) => 
     try {
       const text = await downloadThrustCurveFile(summary.id, fetch);
       // RASP .eng is the default; RockSim .rse is the fallback and arrives as XML.
-      const motor = text.trim().startsWith('<') ? parseRseXml(text) : parseRaspEng(text);
-      validateMotorSpec(motor);
-      const key = s.addMotor(motor, {
+      const motors = text.trim().startsWith('<') ? [parseRseXml(text)] : parseRaspEngAll(text);
+      for (const m of motors) validateMotorSpec(m);
+      const keys = s.addMotors(motors, {
         source: 'import',
         sourceFile: `thrustcurve.org/motors/${summary.id}/`,
         note: `simfile from ThrustCurve.org (${summary.manufacturer} ${summary.designation})`,
       });
-      onImported?.(key);
-      setResult({ kind: 'ok', message: `Imported ${motor.designation} (${motor.totalImpulse.toFixed(1)} N·s total impulse) — registered as ${key} and selected.` });
+      if (keys[0]) onImported?.(keys[0]);
+      const msg = motors.length === 1
+        ? `Imported ${motors[0].designation} (${motors[0].totalImpulse.toFixed(1)} N·s total impulse) — registered as ${keys[0]} and selected.`
+        : `Imported ${motors.length} motors (${motors.map((m) => m.designation).join(', ')}) — registered as ${keys.join(', ')}.`;
+      setResult({ kind: 'ok', message: msg });
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
       setResult({ kind: 'error', message: `Import failed: ${why}` });

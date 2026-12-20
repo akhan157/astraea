@@ -129,8 +129,32 @@ try {
         continue;
       }
 
-      const abstention = dragFit.screenCalibrationAbstention(fit, base1.raw.telemetry, log1.samples);
-      const cal1 = await simOne(vehicle1, motor1, f1, elev1, dragSource, fit.scale);
+      let cal1 = null;
+      let calibratedModelApogeeM;
+      let calibratedApogeeCheckError;
+      try {
+        cal1 = await simOne(vehicle1, motor1, f1, elev1, dragSource, fit.scale);
+        let telPeak = -Infinity;
+        for (const pt of cal1.raw.telemetry) {
+          if (Number.isFinite(pt.altitude) && pt.altitude > telPeak) telPeak = pt.altitude;
+        }
+        if (Number.isFinite(telPeak) && telPeak > 0) {
+          calibratedModelApogeeM = telPeak;
+        } else if (Number.isFinite(cal1.raw.apogeeAltitude) && cal1.raw.apogeeAltitude > 0) {
+          calibratedModelApogeeM = cal1.raw.apogeeAltitude;
+        } else {
+          calibratedApogeeCheckError = 'calibrated self-check simulation returned non-positive or non-finite apogee';
+        }
+      } catch (err) {
+        calibratedApogeeCheckError = err instanceof Error ? err.message : String(err);
+      }
+      // Note: DOFPro lacks an independent surveyed launch-site elevation separate from padPa
+      // (elev1 is already pressureAltitude(log1.padPa)), so observedLaunchElevationM is omitted
+      // and elevationCheckStatus honestly reports 'unavailable' rather than a tautological pass.
+      const abstention = dragFit.screenCalibrationAbstention(fit, base1.raw.telemetry, log1.samples, {
+        ...(calibratedModelApogeeM !== undefined ? { calibratedModelApogeeM } : {}),
+        ...(calibratedApogeeCheckError !== undefined ? { calibratedApogeeCheckError } : {}),
+      });
       const heldOut = [];
       for (const f of flights.slice(1)) {
         const mf = await prog.measure(dataRoot, f);
@@ -166,7 +190,7 @@ try {
         modelCd: fit.modelCd,
         fitPoints: fit.logWindow.used,
         fitRawErrPct: 100 * (base1.indicatedM / m1.apogeeM - 1),
-        fitCalErrPct: 100 * (cal1.indicatedM / m1.apogeeM - 1),
+        fitCalErrPct: cal1 !== null ? 100 * (cal1.indicatedM / m1.apogeeM - 1) : null,
         heldOutCount: heldOut.length,
         rawMaePct,
         calMaePct,

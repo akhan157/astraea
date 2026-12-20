@@ -55,7 +55,10 @@ export type CalibrationAbstentionCode =
   | 'baro-lag-or-powered'
   | 'insufficient-points'
   | 'site-elevation-mismatch'
-  | 'fit-apogee-inconsistency';
+  | 'fit-apogee-inconsistency'
+  | 'fit-apogee-check-failed';
+
+export type CalibrationCheckStatus = 'passed' | 'failed' | 'unavailable';
 
 export interface CalibrationAbstentionReason {
   code: CalibrationAbstentionCode;
@@ -67,6 +70,8 @@ export interface CalibrationAbstentionContext {
   observedLaunchElevationM?: number;
   /** Model apogee predicted WITH `dragCdScale = fit.scale` on the fit flight itself (m AGL). */
   calibratedModelApogeeM?: number;
+  /** Error message when the calibrated-apogee self-check flight failed to execute or returned non-finite apogee. */
+  calibratedApogeeCheckError?: string;
 }
 
 export interface CalibrationAbstentionResult {
@@ -78,8 +83,12 @@ export interface CalibrationAbstentionResult {
   nonPositiveDecelFraction: number;
   /** |observedLaunchElevationM - fit.launchElevationM| when observed elevation was supplied (m). */
   elevationMismatchM: number | null;
+  /** Distinguishes verified pass vs failure vs unavailable pad ASL evidence. */
+  elevationCheckStatus: CalibrationCheckStatus;
   /** |calErrPct| - |rawErrPct| on the fit flight itself when `calibratedModelApogeeM` was supplied (pp). */
   fitApogeeWorseningPp: number | null;
+  /** Distinguishes verified self-check pass vs failure/error vs unavailable evidence. */
+  fitApogeeCheckStatus: CalibrationCheckStatus;
 }
 
 /**
@@ -172,20 +181,34 @@ export function screenCalibrationAbstention(
 
   // 4. Launch-site elevation / air-density consistency guard.
   let elevationMismatchM: number | null = null;
+  let elevationCheckStatus: CalibrationCheckStatus = 'unavailable';
   if (context?.observedLaunchElevationM !== undefined && Number.isFinite(context.observedLaunchElevationM)) {
     elevationMismatchM = Math.abs(context.observedLaunchElevationM - fit.launchElevationM);
     if (elevationMismatchM > CALIBRATION_MAX_ELEVATION_MISMATCH_M) {
+      elevationCheckStatus = 'failed';
       reasons.push({
         code: 'site-elevation-mismatch',
         detail: `Observed pad elevation (${Math.round(context.observedLaunchElevationM)} m ASL) differs from assumed launch elevation (${Math.round(fit.launchElevationM)} m ASL) by ${Math.round(elevationMismatchM)} m (> ${CALIBRATION_MAX_ELEVATION_MISMATCH_M} m); ISA density mismatch biases inferred Cd.`,
       });
+    } else {
+      elevationCheckStatus = 'passed';
     }
   }
 
   // 5. Fit-flight apogee self-consistency check: applying the fitted scale to the
   //    very flight it was fitted on must not worsen its apogee error above noise.
+  //    Never silently skip an execution error (even an empty error message):
+  //    any defined error blocks eligibility.
   let fitApogeeWorseningPp: number | null = null;
-  if (context?.calibratedModelApogeeM !== undefined && Number.isFinite(context.calibratedModelApogeeM)) {
+  let fitApogeeCheckStatus: CalibrationCheckStatus = 'unavailable';
+  if (context?.calibratedApogeeCheckError !== undefined) {
+    fitApogeeCheckStatus = 'failed';
+    const errDetail = context.calibratedApogeeCheckError.trim() || 'unknown engine or simulation error';
+    reasons.push({
+      code: 'fit-apogee-check-failed',
+      detail: `Calibrated-apogee self-check failed to complete (${errDetail}); calibration cannot be applied without self-consistency verification.`,
+    });
+  } else if (context?.calibratedModelApogeeM !== undefined && Number.isFinite(context.calibratedModelApogeeM)) {
     let rawModelApogeeM = -Infinity;
     for (const pt of modelTelemetry) {
       if (Number.isFinite(pt.altitude) && pt.altitude > rawModelApogeeM) rawModelApogeeM = pt.altitude;
@@ -201,10 +224,13 @@ export function screenCalibrationAbstention(
       const absCal = Math.abs(calErrPct);
       fitApogeeWorseningPp = absCal - absRaw;
       if (absCal > CALIBRATION_FIT_APOGEE_NOISE_FLOOR_PCT && fitApogeeWorseningPp > CALIBRATION_MAX_FIT_APOGEE_WORSENING_PP) {
+        fitApogeeCheckStatus = 'failed';
         reasons.push({
           code: 'fit-apogee-inconsistency',
           detail: `Applying fitted drag scale ${fit.scale.toFixed(2)} worsens the fit flight's own apogee error from ${rawErrPct >= 0 ? '+' : ''}${rawErrPct.toFixed(1)}% to ${calErrPct >= 0 ? '+' : ''}${calErrPct.toFixed(1)}% (+${fitApogeeWorseningPp.toFixed(1)} pp); coast deceleration and flight apogee are inconsistent (check launch elevation, mass, or impulse).`,
         });
+      } else {
+        fitApogeeCheckStatus = 'passed';
       }
     }
   }
@@ -217,7 +243,9 @@ export function screenCalibrationAbstention(
     baroSpikeFraction,
     nonPositiveDecelFraction,
     elevationMismatchM,
+    elevationCheckStatus,
     fitApogeeWorseningPp,
+    fitApogeeCheckStatus,
   };
 }
 

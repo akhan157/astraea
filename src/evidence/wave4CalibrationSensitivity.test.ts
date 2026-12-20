@@ -133,6 +133,30 @@ describe('Wave 4 — Built-up 1-flight calibration abstention screening', () => 
     });
     expect(consistent.eligible).toBe(true);
     expect(consistent.fitApogeeWorseningPp).toBeLessThan(0);
+    expect(consistent.fitApogeeCheckStatus).toBe('passed');
+    expect(consistent.elevationCheckStatus).toBe('unavailable');
+
+    // Absent context explicitly reports unavailable (never passed)
+    expect(pass.elevationCheckStatus).toBe('unavailable');
+    expect(pass.fitApogeeCheckStatus).toBe('unavailable');
+
+    // Failed calibrated-apogee self-check execution must block eligibility (never silently skipped),
+    // even if the thrown error has an empty message string (`new Error('')`).
+    const checkErr = screenCalibrationAbstention(mockFit(), cleanModel, cleanLog, {
+      observedLaunchElevationM: 210,
+      calibratedApogeeCheckError: 'WASM trap',
+    });
+    expect(checkErr.eligible).toBe(false);
+    expect(checkErr.elevationCheckStatus).toBe('passed');
+    expect(checkErr.fitApogeeCheckStatus).toBe('failed');
+    expect(checkErr.reasons.some((r) => r.code === 'fit-apogee-check-failed')).toBe(true);
+
+    const emptyErr = screenCalibrationAbstention(mockFit(), cleanModel, cleanLog, {
+      calibratedApogeeCheckError: '',
+    });
+    expect(emptyErr.eligible).toBe(false);
+    expect(emptyErr.fitApogeeCheckStatus).toBe('failed');
+    expect(emptyErr.reasons.some((r) => r.code === 'fit-apogee-check-failed')).toBe(true);
   });
 });
 
