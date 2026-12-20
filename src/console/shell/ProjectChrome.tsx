@@ -651,7 +651,7 @@ export function ProjectMenu() {
           className="ws-ghost inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[12px]"
           style={{ color: C.fg }}
         >
-          <FolderOpen size={13} color={C.muted} /><span className="hidden sm:inline">Project</span><ChevronDown size={12} color={C.dim} aria-hidden="true" />
+          <FolderOpen size={13} color={C.muted} /><span className="hidden md:inline">Project</span><ChevronDown size={12} color={C.dim} aria-hidden="true" />
         </button>
       </Popover.Trigger>
       <Popover.Portal>

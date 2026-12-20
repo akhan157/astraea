@@ -150,29 +150,16 @@ export function ThermalPanel() {
     }
   }, [candidateSelected, validationError, activeMach, activeAltAslM, noseTipInfo.radiusM]);
 
-  if (candidateSelected) {
-    return (
-      <div className="space-y-3 p-3" data-thermal-screening-panel="true" data-thermal-candidate-refusal="true">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-[11.5px]" style={{ color: C.muted }}>
-            Aerothermal recovery &amp; stagnation screening (civil ceiling M &le; {THERMAL_SCREENING_MACH_CEILING.toFixed(1)})
-          </div>
-          <ProvenancePill tier="engineering-model" />
-        </div>
-        <CandidateRefusalNotice
-          title="Aerothermal screening unavailable for candidate flight model"
-          message={CANDIDATE_REFUSAL.legacyAero}
-        />
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-3 p-3" data-thermal-screening-panel="true">
+    <div
+      className="space-y-3 p-3"
+      data-thermal-screening-panel="true"
+      data-thermal-candidate-refusal={candidateSelected ? 'true' : undefined}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-[11.5px]" style={{ color: C.muted }}>
           Aerothermal recovery &amp; stagnation screening (civil ceiling M &le; {THERMAL_SCREENING_MACH_CEILING.toFixed(1)})
-          {usingFlightMach && flightPeak && (
+          {!candidateSelected && usingFlightMach && flightPeak && (
             <span className="ml-1.5 font-geist-mono" style={{ color: C.dim }}>
               · from committed peak M {flightPeak.mach.toFixed(2)} at {(flightPeak.altitudeAslM / 1000).toFixed(1)} km ASL (t = {flightPeak.timeS.toFixed(1)} s)
             </span>
@@ -180,6 +167,14 @@ export function ThermalPanel() {
         </div>
         <ProvenancePill tier="engineering-model" />
       </div>
+
+      {candidateSelected ? (
+        <CandidateRefusalNotice
+          title="Aerothermal screening unavailable for candidate flight model"
+          message={CANDIDATE_REFUSAL.legacyAero}
+        />
+      ) : (
+        <>
 
       {usingAssumedMach && (
         <div
@@ -353,6 +348,8 @@ export function ThermalPanel() {
       <p className="text-[11px] leading-relaxed" style={{ color: C.dim }}>
         {AERO_THERMAL_DISCLAIMER}
       </p>
+        </>
+      )}
     </div>
   );
 }

@@ -187,10 +187,10 @@ export function WithDock({ main, tabs, secondaryLabel, initial = 260, storageKey
       >
         <div className="flex shrink-0 flex-wrap items-center justify-end" style={{ borderBottom: `1px solid ${C.line}` }}>
           {tabBarLeft}
-          <Tabs.List ref={list} className="thin-scroll flex h-9 min-w-0 grow basis-36 items-stretch gap-0.5 overflow-x-auto overflow-y-hidden px-2">
+          <Tabs.List ref={list} className="thin-scroll flex h-9 min-w-0 grow basis-36 items-stretch gap-0.5 overflow-x-auto overflow-y-hidden px-1.5">
             {visibleTabs.map((t) => (
-              <Tabs.Trigger key={t.id} value={t.id} data-dock-tab={t.id} data-secondary-tab={t.secondary || undefined} className="relative shrink-0 rounded-t px-3 text-[12px] whitespace-nowrap transition-colors hover:text-[var(--c-fg)]" style={{ color: tab === t.id ? C.fg : C.dim, fontWeight: tab === t.id ? 500 : 400 }}>
-                {t.label}{tab === t.id && <span className="absolute right-2.5 bottom-0 left-2.5 h-[2px] rounded-full" style={{ background: C.accent }} />}
+              <Tabs.Trigger key={t.id} value={t.id} data-dock-tab={t.id} data-secondary-tab={t.secondary || undefined} className="relative shrink-0 rounded-t px-2 text-[12px] whitespace-nowrap transition-colors hover:text-[var(--c-fg)]" style={{ color: tab === t.id ? C.fg : C.dim, fontWeight: tab === t.id ? 500 : 400 }}>
+                {t.label}{tab === t.id && <span className="absolute right-1.5 bottom-0 left-1.5 h-[2px] rounded-full" style={{ background: C.accent }} />}
               </Tabs.Trigger>
             ))}
           </Tabs.List>
@@ -200,10 +200,12 @@ export function WithDock({ main, tabs, secondaryLabel, initial = 260, storageKey
           )}
           {tabBarRight}
           {!hideMain && (
-            <button type="button" onClick={() => setExpanded((v) => !v)} aria-pressed={expanded} aria-label={expanded ? 'Restore panel size' : 'Expand panel'} title={expanded ? 'Restore panel size' : 'Expand panel to the full stage height'}
-              className="mr-1.5 shrink-0 rounded p-1.5 hover:bg-[var(--c-hover)]">
-              {expanded ? <Minimize2 size={13} color={C.muted} /> : <Maximize2 size={13} color={C.muted} />}
-            </button>
+            <span className="flex shrink-0 items-center pl-1" style={{ borderLeft: `1px solid ${C.line}` }}>
+              <button type="button" onClick={() => setExpanded((v) => !v)} aria-pressed={expanded} aria-label={expanded ? 'Restore panel size' : 'Expand panel'} title={expanded ? 'Restore panel size' : 'Expand panel to the full stage height'}
+                className="mr-1.5 shrink-0 rounded p-1.5 hover:bg-[var(--c-hover)]">
+                {expanded ? <Minimize2 size={13} color={C.muted} /> : <Maximize2 size={13} color={C.muted} />}
+              </button>
+            </span>
           )}
         </div>
         {visibleTabs.map((t) => <Tabs.Content key={t.id} value={t.id} className="min-h-0 flex-1 overflow-auto thin-scroll">{t.body}</Tabs.Content>)}
@@ -235,7 +237,7 @@ export function StageHeader({ stage, title, sub, right, inlineSub = false, fill,
         {info && <InfoPopover title={infoTitle ?? `About ${title}`}>{info}</InfoPopover>}
       </div>
       {state === 'stale' ? <WhyStale trigger={<span>{badge}</span>} /> : badge}
-      {sub && <span className={inlineSub ? "min-w-0 text-[12px] leading-snug" : "min-w-0 truncate text-[12px] leading-snug"} style={{ color: C.dim }}>{sub}</span>}
+      {sub && <span className={inlineSub ? "min-w-0 max-w-full text-[12px] leading-snug" : "min-w-0 max-w-full truncate text-[12px] leading-snug"} style={{ color: C.dim }}>{sub}</span>}
       {fill && (
         <div className={state === 'stale' ? 'order-last w-full min-w-0 pt-0.5' : 'min-w-0 flex-1 basis-[260px]'}>
           {fill}

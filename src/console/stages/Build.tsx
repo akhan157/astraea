@@ -472,7 +472,7 @@ export function BuildStage() {
                               <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md" style={{ background: C.sunken, border: `1px solid ${C.line}`, color: refused.length ? C.faint : C.muted }}><GroupIcon size={15} aria-hidden="true" /></span>
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-1.5 text-[13px] font-medium">
-                                  <span className="truncate">{f.label}</span>
+                                  <span className="leading-snug">{f.label}</span>
                                   {notes.length > 0 && (
                                     <InfoPopover title={`${f.label}: what to know`} label={`${f.label} export notes`}>
                                       {notes.map((o) => <p key={o}>{o}</p>)}

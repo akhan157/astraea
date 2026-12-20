@@ -338,11 +338,17 @@ export function formatFlightSvg(
       parts.push(`<line x1="${padL}" y1="${py}" x2="${width - padR}" y2="${py}" stroke="${gridColor}" stroke-width="1" />`);
       parts.push(`<text x="${padL - 8}" y="${(Number(py) + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace, Menlo, monospace" font-size="10" fill="${palette.dim}">${escXml(v.toLocaleString('en-US', { maximumFractionDigits: 2 }))}</text>`);
     }
-    for (const r of pane.refLines ?? []) {
-      const py = Y(r.value * scale.value).toFixed(1);
+    const sortedRefs = [...(pane.refLines ?? [])].sort((a, b) => b.value - a.value);
+    let prevRefLabelY = -Infinity;
+    for (const r of sortedRefs) {
+      const yNum = Y(r.value * scale.value);
+      const py = yNum.toFixed(1);
       const rc = palette[r.colorKey];
+      let labelY = yNum - 3;
+      if (labelY - prevRefLabelY < 11) labelY = Math.min(top + h + 9, yNum + 9);
+      prevRefLabelY = labelY;
       parts.push(`<line data-ref-line="${r.value}" x1="${padL}" y1="${py}" x2="${width - padR}" y2="${py}" stroke="${rc}" stroke-opacity="0.7" stroke-width="1" stroke-dasharray="4 3" />`);
-      parts.push(`<text x="${width - padR - 2}" y="${(Number(py) - 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace, Menlo, monospace" font-size="9.5" fill="${rc}">${escXml(r.label)}</text>`);
+      parts.push(`<text x="${width - padR - 2}" y="${labelY.toFixed(1)}" text-anchor="end" font-family="ui-monospace, Menlo, monospace" font-size="9.5" fill="${rc}">${escXml(r.label)}</text>`);
     }
 
     if (hasBoosterOnPane) {

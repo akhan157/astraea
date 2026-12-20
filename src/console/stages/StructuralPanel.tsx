@@ -140,29 +140,16 @@ export function StructuralPanel() {
     }
   }, [candidateSelected, inputError, stabilityError, stab, cnaTotal, gustInput, vehicle, activeQPa]);
 
-  if (candidateSelected) {
-    return (
-      <div className="space-y-3 p-3" data-structural-maxq-panel="true" data-structural-candidate-refusal="true">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-[11.5px]" style={{ color: C.muted }}>
-            Max-Q airframe bending &amp; NASA SP-8007 thin-shell buckling screen
-          </div>
-          <ProvenancePill tier="engineering-model" />
-        </div>
-        <CandidateRefusalNotice
-          title="Max-Q structural screening unavailable for candidate flight model"
-          message={CANDIDATE_REFUSAL.legacyAero}
-        />
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-3 p-3" data-structural-maxq-panel="true">
+    <div
+      className="space-y-3 p-3"
+      data-structural-maxq-panel="true"
+      data-structural-candidate-refusal={candidateSelected ? 'true' : undefined}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-[11.5px]" style={{ color: C.muted }}>
           Max-Q airframe bending &amp; NASA SP-8007 thin-shell buckling screen
-          {usingFlightQ && flightMaxQPa !== null && (
+          {!candidateSelected && usingFlightQ && flightMaxQPa !== null && (
             <span className="ml-1.5 font-geist-mono" style={{ color: C.dim }}>
               · from committed peak q = {(flightMaxQPa / 1000).toFixed(1)} kPa
             </span>
@@ -170,6 +157,14 @@ export function StructuralPanel() {
         </div>
         <ProvenancePill tier="engineering-model" />
       </div>
+
+      {candidateSelected ? (
+        <CandidateRefusalNotice
+          title="Max-Q structural screening unavailable for candidate flight model"
+          message={CANDIDATE_REFUSAL.legacyAero}
+        />
+      ) : (
+        <>
 
       {usingAssumedQ && (
         <div
@@ -345,6 +340,8 @@ export function StructuralPanel() {
       <p className="text-[11px] leading-relaxed" style={{ color: C.dim }}>
         {STRUCTURAL_SCREENING_DISCLAIMER}
       </p>
+        </>
+      )}
     </div>
   );
 }

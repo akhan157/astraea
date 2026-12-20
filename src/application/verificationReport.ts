@@ -96,19 +96,19 @@ const cell = (s: string) => s.replace(/\|/g, '/').replace(/\r?\n/g, ' ');
 
 export function verificationReportMarkdown(r: ReportInputs): string {
   const L: string[] = [];
-  L.push(`# Verification summary — ${r.vehicleName}`, '');
-  L.push(`Generated ${r.generatedAt} by Astraea ${r.appVersion}. Ruleset: **${r.ruleset.label}** (${r.ruleset.source}).`, '');
+  L.push(`# Verification summary — ${cell(r.vehicleName)}`, '');
+  L.push(`Generated ${cell(r.generatedAt)} by Astraea ${cell(r.appVersion)}. Ruleset: **${cell(r.ruleset.label)}** (${cell(r.ruleset.source)}).`, '');
   L.push('> Predictions from a simulation model, not a flight approval. Confirm every threshold against your own year\'s handbook; rules change.', '');
   if (r.verdict) {
     const c = r.verdict.counts;
     L.push('## Overall verdict', '');
-    L.push(`**${r.verdict.title}.** ${r.verdict.detail}`, '');
+    L.push(`**${cell(r.verdict.title)}.** ${cell(r.verdict.detail)}`, '');
     L.push(`Pass ${c.pass} · Fail ${c.fail} · Caution ${c.caution} · Unknown ${c.unknown} · Needs run ${c.needsRun}. Equivalent ruleset and safety-screen checks count once at the stricter result.`, '');
   }
-  if (r.runNote) L.push(`> ${r.runNote}`, '');
+  if (r.runNote) L.push(`> ${cell(r.runNote)}`, '');
   L.push('## Vehicle', '');
   L.push('| Quantity | Value |', '|---|---|');
-  L.push(`| Motor | ${r.motor} |`);
+  L.push(`| Motor | ${cell(r.motor)} |`);
   L.push(`| Length | ${f(r.vehicle.lengthM, 3)} m |`);
   L.push(`| Reference diameter | ${f((r.vehicle.diameterM ?? NaN) * 1000, 1)} mm |`);
   L.push(`| Liftoff mass | ${f(r.vehicle.liftoffMassKg, 3)} kg |`);
@@ -208,14 +208,14 @@ export function verificationReportMarkdown(r: ReportInputs): string {
       L.push(`- Jettisoned booster landing: ${f(st.boosterLandingSpeedMps, 2)} m/s, drift ${f(st.boosterDriftM, 0)} m${ft(st.boosterDriftM)}${st.boosterHasRecovery === false ? ' (ballistic)' : ''}`);
     }
   }
-  L.push(`- Run input key: \`${r.provenance.inputKey ?? '—'}\``);
-  L.push(`- Engine: ${r.provenance.engine ?? '—'}`);
-  L.push(`- Run time: ${r.provenance.runAt ?? '—'}`);
+  L.push(`- Run input key: \`${cell(r.provenance.inputKey ?? '—')}\``);
+  L.push(`- Engine: ${cell(r.provenance.engine ?? '—')}`);
+  L.push(`- Run time: ${cell(r.provenance.runAt ?? '—')}`);
   L.push('- Reproduce: open the saved .astraea.json project and use Load saved inputs on this run.', '');
   return L.join('\n');
 }
 
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 /** Minimal Markdown (headings, tables, lists, quotes, bold, code) to standalone printable HTML. */
 export function verificationReportHtml(r: ReportInputs): string {
@@ -240,7 +240,7 @@ export function verificationReportHtml(r: ReportInputs): string {
       out.push(`<table><thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${body.map((row) => `<tr>${row.map((c) => `<td class="${STATUS_WORDS.includes(c) ? c.toLowerCase().replace(/[^a-z]+/g, '-') : ''}">${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
     } else if (line.trim() !== '') out.push(`<p>${inline(line)}</p>`);
   }
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Verification summary — ${esc(r.vehicleName)}</title>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>Verification summary — ${esc(cell(r.vehicleName))}</title>
 <style>body{font:14px/1.5 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;color:#111;background:#fff}table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ccc;padding:4px 8px;text-align:left;vertical-align:top}th{background:#f3f3f3}td.pass{color:#0a7a2f;font-weight:600}td.fail{color:#b00020;font-weight:600}td.caution{color:#a35c00;font-weight:600}td.unknown,td.needs-run{color:#8a6d00}td.run-invalid{color:#b00020;font-weight:600}blockquote{border-left:4px solid #e0a800;margin:8px 0;padding:4px 12px;background:#fff8e1}code{font-size:12px}@media print{body{margin:0}}</style></head><body>
 ${out.join('\n')}
 </body></html>`;

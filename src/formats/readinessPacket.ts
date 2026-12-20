@@ -207,6 +207,7 @@ export function buildReadinessPacketHtml(input: FlightReadinessPacketInput): str
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'" />
 <title>Flight Readiness Summary — ${escapeHtml(input.projectName)}</title>
 <style>
   body { font-family: system-ui, -apple-system, sans-serif; color: #111827; max-width: 900px; margin: 24px auto; padding: 0 16px; line-height: 1.45; }
