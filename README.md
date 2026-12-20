@@ -7,8 +7,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-  <a href="CHANGELOG.md"><img alt="Stable release" src="https://img.shields.io/badge/status-v2.3.0-brightgreen"></a>
-  <a href="docs/reviews/v1.5/product-qa-campaign.md"><img alt="1.5 development milestone, QA in progress" src="https://img.shields.io/badge/1.5-QA%20in%20progress-287e99"></a>
+  <a href="CHANGELOG.md"><img alt="Stable release: v2.3.0" src="https://img.shields.io/badge/release-v2.3.0-brightgreen"></a>
   <img alt="Engine: Rust + WebAssembly" src="https://img.shields.io/badge/engine-Rust%20%2B%20WebAssembly-5c4ee5">
   <img alt="UI: React + TypeScript" src="https://img.shields.io/badge/UI-React%20%2B%20TypeScript-3178c6">
 </p>
@@ -41,6 +40,9 @@
 | **1.3 · Evidence** | Look up [recorded flight comparisons](docs/flight-validation/coverage.md) by measurement and engine build. See where observations are missing or disputed. |
 | **1.4 · Team review** | Request changes on a specific checkpoint, resolve comments and export a printable handoff. Teams exchange files manually. |
 | **1.5 · Reliability and access** | Navigate by keyboard, recover interrupted work and keep the mass budget and stability card visible during edits. |
+| **2.0–2.1 · Frontier physics & provenance** | 3-tier UI provenance pills (`Benchmarked` / `Engineering model` / `Labs`), component inertia & physical 6-DOF fin-strip damping, strip-integrated freeform fins, ARCAS transonic/CP fixes, and NASA CEA2 frozen-exit verification. |
+| **2.2 · Range ops & recovery map** | Tumbling drogue & booster drag, DEM terrain touchdown, effective upper-button rail exit, US76 `86–1000 km`, Open-Meteo upper-air winds, Silverman 2D KDE contours, offline-ready 3D terrain `RecoveryMapPanel`, and native flight-computer log parsers. |
+| **2.3 · Thermal, structures, grains & parts** | `Aero → Thermal` (`M 0–6`), `Aero → Max-Q structures` (NASA SP-8007), 3D/mixed grains & OpenMotor `.ric` import (`Labs`), 30-part Apache-2.0 Commercial Parts Library, and CSP-hardened reports. |
 
 **Opening a project on another device?** Use compatible builds. Older versions can refuse files containing newer notes or team records. The [save format guide](docs/workstation-guide.md#choose-a-save-format) explains what travels with each copy. Complete archives can contain names, discussion, raw logs and location data.
 
@@ -54,34 +56,37 @@
 
 ## What it does
 
-- **Design** — edit the airframe in 3D with live mass, balance, and stability.
-  Every dimension also has a slider: dragging stages the edit and updates the
-  numbers as you move. Parts, materials, wall thickness, fin planforms, and
-  measured masses are first class inputs; the 3D view is derived from the part
-  tree.
-- **Aero** — Barrowman stability and a built-up drag method with explicit inputs
-  for surface finish, forced turbulence, nozzle exit, rail guides, lugs, launch
-  shoes, fin airfoil sections, bevels, and leading-edge radius.
-- **Propulsion** — pick a certified motor, import an `.eng` or `.rse` thrust
-  curve, or explore chamber, nozzle, grain, and propellant design panels.
-- **Flight** — run 6-DOF ascent and recovery with the surface wind or a
-  layered upper-air wind profile (Open-Meteo forecast or your own table);
-  Monte Carlo dispersion over wind direction and speed, rail angle, impulse,
-  drag Cd, dry mass, parachute Cd and main-deploy altitude, with P10/P50/P90
-  apogee and landing speed and containment against your waiver radius.
+- **Design** — edit the airframe in 3D with live mass, balance, and stability,
+  or insert from the 30-part Apache-2.0 Commercial Parts Library (Estes, LOC,
+  Blue Tube 2.0, Wildman, Madcow, Fruity Chutes, SkyAngle). Every dimension has
+  a live slider; parts, materials, wall thickness, fin planforms, and measured
+  masses are first-class inputs.
+- **Aero, Thermal & Structures** — Barrowman stability, RANS-calibrated built-up
+  drag (with strip-integrated freeform fins and Classic parity toggle),
+  `Aero → Thermal` (`M 0–6` stagnation/recovery heating), and
+  `Aero → Max-Q structures` (bending & NASA SP-8007 thin-shell buckling).
+- **Propulsion** — pick a certified motor, import single or multi-motor `.eng` /
+  `.rse` thrust curves, or explore chamber, nozzle, propellant chemistry, 3D /
+  mixed-core grains, and OpenMotor `.ric` import in `Labs`.
+- **Flight & 3D Recovery Map** — run 6-DOF ascent and recovery with surface wind
+  or layered Open-Meteo upper-air wind profiles, DEM terrain touchdown, and
+  Monte Carlo dispersion with Silverman 2D KDE iso-probability contours,
+  offline-ready 3D terrain `RecoveryMapPanel`, keep-out/waiver polygons, and
+  GPX/KML walk-out handoff.
 - **Trade studies** — rank catalog motors against target apogee, rail-exit
   speed and margin; sweep ballast, fin span or deploy altitude; solve ballast
   for a target apogee; compare Design A and B side by side.
 - **Verify** — pick NASA Student Launch, IREC 10k/30k, Tripoli L1–L3 or your
   own ruleset (cited thresholds), check per-section landing energy, and export
-  a PDR/FRR verification summary; plus stability, flutter, envelope and run
-  validity checks with the way to fix each failure.
-- **Evidence** — import a flight log, compare it with the prediction, fit drag to
-  this rocket's own flight, and export a flight bundle with inputs and provenance.
-- **Share** — save `.astraea.json` projects; import OpenRocket designs with
-  their internal structure (inner tubes, couplers, centering rings, bulkheads,
-  shock cords, nose shoulders) and assigned motor, or RockSim designs; export
-  STEP, STL, drawings, CSV, KML, and a flight bundle.
+  CSP-hardened PDR/FRR verification summaries and Flight Readiness Packets.
+- **Evidence** — import native flight-computer logs (Blue Raven, TeleMetrum /
+  TeleMega, RRC3, PerfectFlite, CATS, Eggtimer, GPS tracks), compare phase by
+  phase against predictions, and inspect honest `Benchmarked` /
+  `Engineering model` / `Labs` provenance pills.
+- **Share** — save `.astraea.json` projects and portable archives; import
+  OpenRocket (`.ork`, retaining internal parts, overrides, deploy altitudes, and
+  motor) or RockSim (`.rkt`); export STEP, STL, drawings, CSV, GPX, KML, and
+  flight bundles.
 
 The app is intentionally evidence-first: unsupported imports and model terms are
 refused or shown as unknown rather than silently defaulted, and every gate keeps
@@ -160,7 +165,7 @@ Browser and desktop builds of the same version share the Rust engine and the `.a
 
 ## Roadmap
 
-[![Stable 1.0, 1.5 in product QA and planned work in design iteration, evidence and simulation](docs/roadmap.svg)](docs/roadmap.md)
+[![Astraea roadmap through stable 2.3.0 shipped, with Gates 0–3 scientific validation closure and 2.4+ wave next](docs/roadmap.svg)](docs/roadmap.md)
 
 The [full roadmap](docs/roadmap.md) distinguishes published releases, work merged into `main` and research. The [QA campaign](docs/reviews/v1.5/product-qa-campaign.md) records reproduced defects, retests and remaining coverage gaps.
 
