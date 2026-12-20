@@ -4,7 +4,32 @@ User-facing changes. Detailed internal engineering notes live in `docs/internal/
 
 ## Unreleased
 
-Changes on `main` since `v2.0.0`.
+Changes on `main` since `v2.3.0`.
+
+## 2.3.0 — 2026-12-19
+
+> **Astraea 2.3.0 — 2.1/2.2 frontier physics & range-operations workstation, I/O & report security hardening, aerothermal & Max-Q structural screening, 3D/mixed grain ballistics + `.ric` import, and commercial parts library.** Ships the unified WASM engine (`a7f44c6e…`) with recovery/terrain/weather/calibration hardening, Phase 1/2 I/O and blind-validation (`B32–B38`) records, PR #128's 2.3 engineering panels and parts catalog, and PR #130's A-to-Z QA & P0 release-blocker fixes. All new analytical/exploratory surfaces carry honest `Engineering model` or `Labs` provenance pills; no unvalidated `Benchmarked` claims were added. Built-in desktop updates are cryptographically signed; OS-native installer code-signing (macOS Developer ID / Windows Authenticode) and native macOS/Windows installer QA remain separate release-host checks. Engineering design tool — not flight approval. Read [docs/accuracy.md](docs/accuracy.md) before relying on a prediction.
+
+### Added
+
+- **Aerothermal Screening (`Aero → Thermal`, `Engineering model`):** Mounted Mach `0.0–6.0` steady-state stagnation/adiabatic-wall recovery temperature and Sutton–Graves stagnation heat-flux screening (`thermalScreening.ts`) with automatic flight peak-Mach/ISA lookup, interactive Mach/altitude overrides, material service-limit margin table, high-thermal warnings (`M ≥ 3.5`), candidate-model refusal, persistent stale-telemetry badges, explicit fallback disclosures, and fail-closed refusal on invalid overrides or `M > 6.0`.
+- **Max-Q Airframe Bending & NASA SP-8007 Buckling Screening (`Aero → Max-Q structures`, `Engineering model`):** Computes aerodynamic normal loads, axial cantilever bending moments, hollow-cylinder bending stress, NASA SP-8007 eq. 25 thin-shell buckling knockdown stress, and per-tube governing safety factors (`< 2.0×` caution banner), failing closed when stability is unavailable or overrides are invalid and disclosing unknown materials, omitted unknown-CNα components, and stale telemetry.
+- **Heterogeneous Mixed-Core BATES, 3D Grains & OpenMotor `.ric` Import (`Design → Motor → Labs`):** Extended `grainRegression.ts` with `Finocyl`, `Star`, `Moonburner`, `C-slot`, `Rod-and-Tube`, `End-Burner`, and heterogeneous mixed-core/mixed-length BATES stacks (`simulateCoupledGrainStack`, capped at `MAX_WEB_SAMPLES = 20,000`), paired with a fail-closed dependency-free OpenMotor `.ric` importer (`ricParser.ts`, 2 MB pre-read cap, ideal `c*` derivation from `(t, m, k)` propellant tabs, visible parser warnings) and lazy-loaded `BatesPanel` with locked manual controls while an imported `.ric` is active (preserving `Labs` provenance and SRAD static-test warnings).
+- **Apache-2.0 Commercial Parts Library (`PartsTree`):** Curated clean-room nominal catalog (`vendorParts.ts`, 30 parts spanning Estes LPR, LOC Precision kraft, Always Ready Rocketry Blue Tube 2.0, Wildman/Madcow filament-wound fiberglass tubes & 5:1 Von Kármán nose cones, Fruity Chutes, and SkyAngle parachutes, with Fruity Chutes / SkyAngle parachutes explicitly declared on `projected-inflated` diameter basis aligned with `canopyPresets.ts`), searchable and insertable as a single undoable step with verified `.astraea.json` / `.ork` round-trips.
+- **2.1 & 2.2 Frontier Physics, Recovery Map & Flight-Log Foundations (`Engineering model`):**
+  - Component-level inertia & physical 6-DOF fin-strip damping/roll torque, strip-integrated freeform fins, ARCAS transonic/CP fixes, and US76 upper atmosphere (`86–1000 km`).
+  - Tumbling-airframe drogue crossflow drag, effective upper-button rail departure speed, DEM terrain touchdown (`z_ground(x, y)`), and per-stage nozzle back-pressure support.
+  - Open-Meteo upper-air wind ingestion, Silverman (1986) variance-preserving 2D KDE iso-probability contours, and offline-ready MapLibre 3D terrain recovery map (`RecoveryMapPanel`) with conditional off-nominal hazard layers (`Engineering model`) and GPX/KML handoff.
+  - Native flight-computer log & altimetry parsers (Blue Raven, Altus Metrum TeleMetrum/TeleMega, MissileWorks RRC3, PerfectFlite, CATS/EuroC, Eggtimer, and companion GPS tracks) with honest MSL/AGL/unknown datum provenance and fail-closed touchdown detection.
+  - Outcome-blind pre-registration intake validator (`scripts/blind-cohort/validate-prereg-intake.mjs`) for future blind cohorts.
+
+### Fixed
+
+- **Drag calibration screening (`CalibrationCard`, `dragFit.ts`):** Enforced chronological near-pad `padBaroAltAslM` elevation mismatch (`> 150 m`), transonic (`M ≥ 0.80`), and non-skippable calibrated-apogee self-checks consistently across initial UI fit, event-constrained refit, and Apply (explicitly distinguishing `unavailable` evidence from `passed` checks; UI calibration remains legacy-drag gated while built-up `cal-e1` remains evaluated in benchmark scripts).
+- **Multi-motor RASP `.eng` import:** Wired `parseRaspEngAll` across workstation motor import paths with shared collision-free key planning and atomic single-step undo so multi-motor `.eng` archives import all motors instead of silently keeping only the first.
+- **OpenRocket `.ork` & RockSim `.rkt` interoperability:** Retained parachute `<deployaltitude>` / `<deployevent>` through `.ork` import, `.astraea.json` serialization, and `.ork` export round-trips (eliminating silent `250 m` fallback); hardened streaming gzip bounds, nested override auditing, phantom mass handling, native `<thickness>filled</thickness>` export, and STEP/STL ogive CAD geometry.
+- **Report security & visual QA polish:** Added strict CSP (`default-src 'none'; style-src 'unsafe-inline'`) and complete HTML/Markdown escaping across verification reports and Flight Readiness Packets; fixed `719 px` inspector-button clipping, overlapping `Stability Margin(t)` reference labels, truncated Build export card titles, and Aero 7-tab dock spacing.
+- **Blind validation & provenance hygiene (`B28–B38`):** Published pre-registered blind validation audits (`B28–B31` and `B32–B38`) with zero unauthorized `Benchmarked` promotions; pinned all 14 production `<ProvenancePill>` call sites in `provenanceAudit.test.ts`.
 
 ## 2.0.0 — 2026-12-15
 
