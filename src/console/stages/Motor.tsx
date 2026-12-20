@@ -5,6 +5,8 @@ import { impulseClassFor, normalizeMotorId, validateMotorSpec } from '../../prop
 import { parseRaspEngAll, parseRseXml } from '../../formats/engParser';
 import { assessMounts, reasonMotorExcluded, type MountAssessment } from '../../application/caseResolver';
 import { motorProvenance, engineIsAvailable, useWS, useSessionStore } from '../store';
+import { useProjectStore } from '../../state/project';
+import { mergeMotorRecords, planMotorImportKeys } from '../../state/motors';
 import { show } from '../kit/units';
 import type { Units } from '../../state/session';
 import { useChanges } from '../hooks';
@@ -342,8 +344,13 @@ export function MotorStage({ embedded = false }: { embedded?: boolean } = {}) {
             ? [parseRseXml(text)]
             : parseRaspEngAll(text);
           const warnings: string[] = [];
-          const seenIds = new Set<string>();
-          for (const m of parsedMotors) {
+          const { project, motors: overlayMotors } = useProjectStore.getState();
+          const existingRecords = mergeMotorRecords(project.motorRecords, overlayMotors);
+          const pinnedIds = new Set(project.cases.filter((entry) => entry.inputs !== undefined).map((entry) => entry.motorRecordId));
+          const plans = planMotorImportKeys(parsedMotors, existingRecords, pinnedIds);
+          for (let i = 0; i < parsedMotors.length; i++) {
+            const m = parsedMotors[i];
+            const plan = plans[i];
             validateMotorSpec(m);
             const prefix = parsedMotors.length > 1 ? `${m.designation}: ` : '';
             const cls = impulseClassFor(m.totalImpulse);
@@ -354,17 +361,11 @@ export function MotorStage({ embedded = false }: { embedded?: boolean } = {}) {
               warnings.push(`${prefix}At ${(m.diameter * 1000).toFixed(0)} mm it is wider than the motor mount (${(mounts.boreM * 1000).toFixed(0)} mm inner).`);
             }
             const normId = normalizeMotorId(m.id);
-            if (seenIds.has(normId)) {
-              warnings.push(`${prefix}Another motor in this file shares the same id; importing registers this curve under the next free id.`);
-            } else if (motorsById[normId]) {
-              const existingProv = motorProvenance(normId);
-              if (existingProv !== 'certified' && motorsById[normId].designation === m.designation) {
-                warnings.push(`${prefix}An imported motor with this designation is already loaded; importing updates its curve in place.`);
-              } else {
-                warnings.push(`${prefix}A motor with this id is already loaded; importing registers the new curve under the next free id instead of replacing it.`);
-              }
+            if (plan.replacesExisting) {
+              warnings.push(`${prefix}An imported motor with this designation (${plan.key}) is already loaded; importing updates its curve in place.`);
+            } else if (plan.key !== normId) {
+              warnings.push(`${prefix}Id '${normId}' is already occupied or pinned; importing registers this curve under '${plan.key}' instead of replacing it.`);
             }
-            seenIds.add(normId);
           }
           if (parsedMotors.length === 1) {
             const m = parsedMotors[0];

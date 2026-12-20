@@ -254,6 +254,44 @@ describe('validate-prereg-intake (outcome-blind pre-registration guard)', () => 
 
     const sciHeaderless = Array.from({ length: 20 }, (_, i) => `${(i * 0.2).toExponential(2)},${(i * 15).toExponential(2)}`).join('\n');
     expect(classifyTelemetryCandidate({ fileName: 'sci.csv', buffer: Buffer.from(sciHeaderless, 'utf8') }).rejections).toHaveLength(0);
+
+    // 7. Comments-only file must fail closed with insufficient-samples
+    const commentsOnly = classifyTelemetryCandidate({ fileName: 'comments.csv', buffer: Buffer.from('# log\n# another\n', 'utf8') });
+    expect(commentsOnly.rejections.some((r) => r.code === 'insufficient-samples')).toBe(true);
+
+    // 8. Prepending `# time_s,altitude_m` to Astraea sim CSV or >200 comments before OpenRocket signature must still reject as simulator-csv
+    const maskedAstraea = classifyTelemetryCandidate({
+      fileName: 'masked.csv',
+      buffer: Buffer.from(`# time_s,altitude_m\n${astraeaSimCsv}`, 'utf8'),
+    });
+    expect(maskedAstraea.rejections.some((r) => r.code === 'simulator-csv')).toBe(true);
+
+    const lateOpenRocket = classifyTelemetryCandidate({
+      fileName: 'late-or.csv',
+      buffer: Buffer.from(`${Array.from({ length: 205 }, (_, i) => `# note ${i}`).join('\n')}\n# OpenRocket 23.09\n${VALID_HARDWARE_CSV}`, 'utf8'),
+    });
+    expect(lateOpenRocket.rejections.some((r) => r.code === 'simulator-csv')).toBe(true);
+
+    // 9. Blank altitude cells between isolated 7 m spikes (with constant pressure) must NOT bridge spikes into a consecutive run
+    const bridgedSpikes = [
+      'time_s,altitude_m,pressure_pa',
+      ...Array.from({ length: 20 }, (_, i) => {
+        const alt = (i === 6 || i === 8 || i === 10) ? '7.0' : (i === 7 || i === 9 ? '' : '0.0');
+        return `${(i * 0.5).toFixed(1)},${alt},101325`;
+      }),
+    ].join('\n');
+    expect(
+      classifyTelemetryCandidate({ fileName: 'bridged.csv', buffer: Buffer.from(bridgedSpikes, 'utf8') })
+        .rejections.some((r) => r.code === 'zero-launch-standby'),
+    ).toBe(true);
+
+    // 10. Exactly 20 metadata preamble rows before a recognized header is permitted
+    const twentyMeta = [
+      ...Array.from({ length: 20 }, (_, i) => `MetaKey${i},Val${i}`),
+      'time_s,altitude_m',
+      ...Array.from({ length: 15 }, (_, i) => `${(i * 0.2).toFixed(1)},${(i * 15).toFixed(1)}`),
+    ].join('\n');
+    expect(classifyTelemetryCandidate({ fileName: 'meta20.csv', buffer: Buffer.from(twentyMeta, 'utf8') }).rejections).toHaveLength(0);
   });
 
   it('parses multiple paths after --prior and resolves relative telemetryPath against the manifest directory', () => {

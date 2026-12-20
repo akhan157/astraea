@@ -119,6 +119,7 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
   let propTabItemIndent = 0;
   let propTabFieldIndent: number | null = null;
   let inGrainProps = false;
+  let grainListIndent: number | null = null;
   let grainItemIndent = 0;
   let grainPropsIndent = 0;
   let grainPropsFieldIndent: number | null = null;
@@ -156,6 +157,7 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
       nestedEmptyIndent = null;
       inPropTabs = false;
       inGrainProps = false;
+      grainListIndent = null;
       continue;
     }
     if (indent <= 2 && /^[a-zA-Z0-9_]+:$/.test(trimmed) && trimmed !== 'data:') {
@@ -164,6 +166,7 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
       nestedEmptyIndent = null;
       inPropTabs = false;
       inGrainProps = false;
+      grainListIndent = null;
       continue;
     }
     if (indent <= 2 && trimmed === 'data:') {
@@ -283,8 +286,21 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
         if (m[2].trim() === '') nestedEmptyIndent = indent;
       }
     } else if (section === 'grains') {
+      if (
+        inGrainProps
+        && nestedEmptyIndent !== null
+        && (indent > nestedEmptyIndent || (indent === nestedEmptyIndent && trimmed.startsWith('- ')))
+      ) {
+        continue;
+      }
+      if (inGrainProps) nestedEmptyIndent = null;
       if (trimmed.startsWith('- ')) {
         if (indent < sectionIndent) {
+          throw new InvalidRicFileError(`malformed YAML indentation in grains on line ${lineNo}: '${trimmed}'`);
+        }
+        if (grainListIndent === null) {
+          grainListIndent = indent;
+        } else if (indent !== grainListIndent) {
           throw new InvalidRicFileError(`malformed YAML indentation in grains on line ${lineNo}: '${trimmed}'`);
         }
         if (grains.length >= MAX_RIC_GRAINS) {

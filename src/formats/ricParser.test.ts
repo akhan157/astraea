@@ -173,6 +173,40 @@ describe('OpenMotor (.ric) parser & heterogeneous coupled grain stack solver', (
       ),
     )).toThrow(/duplicate field 'properties'/i);
 
+    // Nested grain-shaped YAML sequence under an empty property mapping must NOT spawn extra grains
+    const nestedGrainSeq = `data:
+  config:
+    ambPressure: 101325.0
+  grains:
+  - properties:
+      coreDiameter: 0.030
+      diameter: 0.098
+      extra:
+      - properties:
+          coreDiameter: 0.036
+          diameter: 0.098
+          length: 0.150
+        type: BATES
+      inhibitedEnds: Neither
+      length: 0.150
+    type: BATES
+  nozzle:
+    efficiency: 0.94
+    exit: 0.060
+    throat: 0.025
+  propellant:
+    density: 1750.0
+    name: Cherry APCP
+    tabs:
+    - a: 0.0000436
+      cstar: 1510.0
+      k: 1.21
+      n: 0.35
+`;
+    const parsedNested = parseOpenMotorRic(nestedGrainSeq);
+    expect(parsedNested.spec.segments).toHaveLength(1);
+    expect(parsedNested.grainSummary).toBe('1× bates');
+
     // Oversized file exceeds MAX_RIC_BYTES
     const oversized = SAMPLE_MIXED_BATES_RIC + '#'.repeat(MAX_RIC_BYTES + 10);
     expect(() => parseOpenMotorRic(oversized)).toThrow(/exceeds 2 MB cap/i);

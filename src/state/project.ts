@@ -26,7 +26,7 @@ import { useSessionStore } from './session';
 import { isProfileInvocation } from '../application/candidate';
 import { DEFAULT_WORKSPACE, type Workspace } from '../application/workspace';
 import { DEFAULT_MISSION, type Mission } from '../application/mission';
-import { copyMotor, importMotorKey, mergeMotorRecords } from './motors';
+import { copyMotor, mergeMotorRecords, planMotorImportKeys } from './motors';
 import { hashHex, stableStringify } from '../application/caseResolver';
 import type { LedgerEntry } from '../application/evidenceLedger';
 import { PRESET_ESTES_ALPHA, PRESET_NASA_STUDENT_LAUNCH, PRESET_SPACEPORT_AMERICA, presetSiteCoordinates } from './presets';
@@ -611,19 +611,15 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       const { project, motors } = get();
       let existing = mergeMotorRecords(project.motorRecords, motors);
       const pinnedIds = new Set(project.cases.filter((entry) => entry.inputs !== undefined).map((entry) => entry.motorRecordId));
-      const batchKeys = new Set<string>();
+      const plans = planMotorImportKeys(records.map((r) => r.motor), existing, pinnedIds);
       const nextMotors = { ...motors };
       const keys: string[] = [];
-      for (const record of records) {
-        // Treat historical pins AND every key already assigned in this batch as occupied
-        // so identical designations with distinct curves never overwrite one another.
-        const occupied = existing.map((entry) => (pinnedIds.has(entry.id) || batchKeys.has(entry.id))
-          ? { ...entry, provenance: { ...entry.provenance, source: 'certified' as const } } : entry);
-        const key = importMotorKey(record.motor, occupied);
+      for (let i = 0; i < records.length; i++) {
+        const record = records[i];
+        const { key } = plans[i];
         const stored: MotorRecord = { ...record, id: key, motor: copyMotor(record.motor) };
         existing = [...existing.filter((r) => r.id !== key), stored];
         nextMotors[key] = stored;
-        batchKeys.add(key);
         keys.push(key);
       }
       set({

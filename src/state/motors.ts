@@ -45,6 +45,42 @@ export function importMotorKey(motor: MotorSpec, records: ReadonlyArray<MotorRec
   return `${base}_${n}`;
 }
 
+export interface PlannedMotorImport {
+  key: string;
+  replacesExisting: boolean;
+}
+
+/**
+ * Compute the exact target keys and replacement flags for a batch of imported
+ * motors, accounting for certified ids, historical pins, and earlier items in
+ * the same batch. Shared between `addMotorRecords` and the Motor import preview.
+ */
+export function planMotorImportKeys(
+  motorsToImport: ReadonlyArray<MotorSpec>,
+  existingRecords: ReadonlyArray<MotorRecord>,
+  pinnedIds: ReadonlySet<string>,
+): PlannedMotorImport[] {
+  let existing = [...existingRecords];
+  const existingIds = new Set(existing.map((r) => normalizeMotorId(r.id)));
+  const batchKeys = new Set<string>();
+  const plans: PlannedMotorImport[] = [];
+  for (const motor of motorsToImport) {
+    const occupied = existing.map((entry) => (pinnedIds.has(entry.id) || batchKeys.has(entry.id))
+      ? { ...entry, provenance: { ...entry.provenance, source: 'certified' as const } } : entry);
+    const key = importMotorKey(motor, occupied);
+    const replacesExisting = existingIds.has(key) && !batchKeys.has(key);
+    const stub: MotorRecord = {
+      id: key,
+      motor: copyMotor(motor),
+      provenance: { source: 'import' },
+    };
+    existing = [...existing.filter((r) => r.id !== key), stub];
+    batchKeys.add(key);
+    plans.push({ key, replacesExisting });
+  }
+  return plans;
+}
+
 /** Records keyed by normalized id; `overlay` wins over `base` (the store's resolution order). */
 export function mergeMotorRecords(
   base: ReadonlyArray<MotorRecord>,

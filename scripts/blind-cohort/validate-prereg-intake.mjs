@@ -264,9 +264,9 @@ export function classifyTelemetryCandidate({ fileName, buffer }) {
   const text = buffer.toString('utf8').replace(/^\uFEFF/, '');
   const lines = text.split(/\r?\n/);
 
-  // 2. Comment & preamble simulator signature check
+  // 2. Comment & preamble simulator signature check across entire file (already bounded by MAX_TELEMETRY_BYTES)
   let simCommentDetected = false;
-  for (let i = 0; i < Math.min(lines.length, 200); i++) {
+  for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (SIMULATOR_COMMENT_PATTERNS.some((re) => re.test(line))) {
       simCommentDetected = true;
@@ -298,7 +298,7 @@ export function classifyTelemetryCandidate({ fileName, buffer }) {
     if (cells.length < 2) {
       if (!isHash) {
         nonCommentSeen++;
-        if (nonCommentSeen >= 20) break;
+        if (nonCommentSeen > 20) break;
       }
       continue;
     }
@@ -329,7 +329,7 @@ export function classifyTelemetryCandidate({ fileName, buffer }) {
       nonCommentSeen++;
       // Allow up to 20 non-comment preamble/metadata rows (e.g. `Device,EasyMini`)
       // ONLY if a recognized header follows; otherwise fail closed as unrecognized-header.
-      if (nonCommentSeen >= 20) {
+      if (nonCommentSeen > 20) {
         unrecognizedHeader = true;
         break;
       }
@@ -347,99 +347,124 @@ export function classifyTelemetryCandidate({ fileName, buffer }) {
     });
   }
 
-  if (headerCells.length > 0) {
-    const hasSimCol = headerCells.some((c) => isSimulatorOnlyColumn(c));
-    if (hasSimCol) {
-      rejections.push({
-        code: 'simulator-csv',
-        reason: `File "${base}" contains simulator-only aerodynamic/stability columns; hardware flight telemetry is required.`,
-      });
-    }
-  }
+  let simColDetected = headerCells.some((c) => isSimulatorOnlyColumn(c));
 
   // 3. Zero-launch / standby check (strictly outcome-blind: never exposes peak values)
-  if (!unrecognizedHeader && (headerIdx >= 0 || headerlessNumeric)) {
-    const altColIdx = headerCells.findIndex((c) => ALT_COL_PATTERNS.some((re) => re.test(c)));
-    const altIsFeet = altColIdx >= 0 && ALT_FEET_PATTERNS.some((re) => re.test(headerCells[altColIdx]));
-    const pressColIdx = headerCells.findIndex((c) => PRESS_COL_PATTERNS.some((re) => re.test(c)));
-
-    const altSamplesM = [];
-    const rawPressSamples = [];
-    let validRows = 0;
-
-    const startRow = headerIdx >= 0 ? headerIdx + 1 : 0;
-    for (let i = startRow; i < lines.length; i++) {
-      const trimmed = lines[i].trim();
-      if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith(';')) continue;
-      const cells = splitCsvRow(trimmed);
-      if (cells.length < 2) continue;
-
-      let rowHasSignal = false;
-      if (altColIdx >= 0 && altColIdx < cells.length) {
-        const raw = parseStrictNumber(cells[altColIdx]);
-        if (Number.isFinite(raw)) {
-          const altM = altIsFeet ? raw * 0.3048 : raw;
-          altSamplesM.push(altM);
-          rowHasSignal = true;
-        }
-      } else if (headerlessNumeric) {
-        // Headerless numeric CSV: require both column 0 (time) and column 1 (altitude) to be finite numbers
-        const tRaw = parseStrictNumber(cells[0]);
-        const raw = parseStrictNumber(cells[1]);
-        if (Number.isFinite(tRaw) && Number.isFinite(raw)) {
-          altSamplesM.push(raw);
-          rowHasSignal = true;
-        }
-      }
-      if (pressColIdx >= 0 && pressColIdx < cells.length) {
-        const p = parseStrictNumber(cells[pressColIdx]);
-        if (Number.isFinite(p) && p > 0) {
-          rawPressSamples.push(p);
-          rowHasSignal = true;
-        }
-      }
-      if (rowHasSignal) validRows++;
-    }
-
-    if (validRows < MIN_TELEMETRY_SAMPLES) {
+  if (!unrecognizedHeader) {
+    if (headerIdx === -1 && !headerlessNumeric) {
       rejections.push({
         code: 'insufficient-samples',
         reason: `File "${base}" has fewer than ${MIN_TELEMETRY_SAMPLES} valid altitude/pressure samples.`,
       });
     } else {
-      // Infer pressure scale ONCE from initial pad baseline so high-altitude hPa (< 200 hPa)
-      // never jumps 10x mid-flight.
-      const rawPressBaseline = medianOf(rawPressSamples.slice(0, Math.min(5, rawPressSamples.length)));
-      const pressScaleToPa = !Number.isFinite(rawPressBaseline)
-        ? 1
-        : rawPressBaseline < 200
-          ? 1000
-          : rawPressBaseline < 2000
-            ? 100
-            : 1;
-      const pressSamplesPa = rawPressSamples.map((p) => p * pressScaleToPa);
+      const altColIdx = headerCells.findIndex((c) => ALT_COL_PATTERNS.some((re) => re.test(c)));
+      const altIsFeet = altColIdx >= 0 && ALT_FEET_PATTERNS.some((re) => re.test(headerCells[altColIdx]));
+      const pressColIdx = headerCells.findIndex((c) => PRESS_COL_PATTERNS.some((re) => re.test(c)));
 
-      // Require >= MIN_EXCURSION_SAMPLES CONSECUTIVE samples with directionally appropriate
-      // flight excursion (upward altitude climb >= +5 m OR barometric pressure drop >= 60 Pa)
-      // so isolated spikes and upward pressure drift cannot spoof a launch.
-      const altBaseline = medianOf(altSamplesM.slice(0, Math.min(5, altSamplesM.length)));
-      const maxAltRun = Number.isFinite(altBaseline)
-        ? maxConsecutive(altSamplesM, (v) => (v - altBaseline) >= MIN_LAUNCH_EXCURSION_M)
-        : 0;
-      const pressBaselinePa = medianOf(pressSamplesPa.slice(0, Math.min(5, pressSamplesPa.length)));
-      const maxPressDropRun = Number.isFinite(pressBaselinePa)
-        ? maxConsecutive(pressSamplesPa, (p) => (pressBaselinePa - p) >= MIN_LAUNCH_PRESSURE_DROP_PA)
-        : 0;
+      const altSamplesM = [];
+      const rawPressSamples = [];
+      let validRows = 0;
 
-      const hasAltExcursion = maxAltRun >= MIN_EXCURSION_SAMPLES;
-      const hasPressExcursion = maxPressDropRun >= MIN_EXCURSION_SAMPLES;
-      if (!hasAltExcursion && !hasPressExcursion) {
+      const startRow = headerIdx >= 0 ? headerIdx + 1 : 0;
+      for (let i = startRow; i < lines.length; i++) {
+        const trimmed = lines[i].trim();
+        if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith(';')) continue;
+        const cells = splitCsvRow(trimmed);
+        if (cells.length < 2) continue;
+
+        // Also inspect any non-numeric secondary header row (e.g. `# time_s,altitude_m`
+        // prepended ahead of a real simulator CSV header) so simulator columns cannot hide.
+        if (!simColDetected && !Number.isFinite(parseStrictNumber(cells[0])) && !Number.isFinite(parseStrictNumber(cells[1]))) {
+          if (cells.some((c) => isSimulatorOnlyColumn(c.toLowerCase()))) {
+            simColDetected = true;
+          }
+          continue;
+        }
+
+        let rowHasSignal = false;
+        let altValM = NaN;
+        let pressVal = NaN;
+
+        if (altColIdx >= 0 && altColIdx < cells.length) {
+          const raw = parseStrictNumber(cells[altColIdx]);
+          if (Number.isFinite(raw)) {
+            altValM = altIsFeet ? raw * 0.3048 : raw;
+            rowHasSignal = true;
+          }
+        } else if (headerlessNumeric) {
+          // Headerless numeric CSV: require both column 0 (time) and column 1 (altitude) to be finite numbers
+          const tRaw = parseStrictNumber(cells[0]);
+          const raw = parseStrictNumber(cells[1]);
+          if (Number.isFinite(tRaw) && Number.isFinite(raw)) {
+            altValM = raw;
+            rowHasSignal = true;
+          }
+        }
+        if (pressColIdx >= 0 && pressColIdx < cells.length) {
+          const p = parseStrictNumber(cells[pressColIdx]);
+          if (Number.isFinite(p) && p > 0) {
+            pressVal = p;
+            rowHasSignal = true;
+          }
+        }
+        if (rowHasSignal) {
+          // Preserve row boundaries by pushing NaN for missing channels so blank cells
+          // break consecutive excursion runs instead of bridging isolated spikes.
+          altSamplesM.push(altValM);
+          rawPressSamples.push(pressVal);
+          validRows++;
+        }
+      }
+
+      if (validRows < MIN_TELEMETRY_SAMPLES) {
         rejections.push({
-          code: 'zero-launch-standby',
-          reason: `File "${base}" shows no sustained flight excursion above standby threshold (possible bench/pad-only standby log).`,
+          code: 'insufficient-samples',
+          reason: `File "${base}" has fewer than ${MIN_TELEMETRY_SAMPLES} valid altitude/pressure samples.`,
         });
+      } else {
+        // Infer pressure scale ONCE from initial finite pad baseline so high-altitude hPa (< 200 hPa)
+        // never jumps 10x mid-flight.
+        const finitePressInit = rawPressSamples.filter(Number.isFinite).slice(0, 5);
+        const rawPressBaseline = medianOf(finitePressInit);
+        const pressScaleToPa = !Number.isFinite(rawPressBaseline)
+          ? 1
+          : rawPressBaseline < 200
+            ? 1000
+            : rawPressBaseline < 2000
+              ? 100
+              : 1;
+        const pressSamplesPa = rawPressSamples.map((p) => (Number.isFinite(p) ? p * pressScaleToPa : NaN));
+
+        // Require >= MIN_EXCURSION_SAMPLES CONSECUTIVE rows with directionally appropriate
+        // flight excursion (upward altitude climb >= +5 m OR barometric pressure drop >= 60 Pa)
+        // so isolated spikes, blank-bridged spikes, and upward pressure drift cannot spoof a launch.
+        const finiteAltInit = altSamplesM.filter(Number.isFinite).slice(0, 5);
+        const altBaseline = medianOf(finiteAltInit);
+        const maxAltRun = Number.isFinite(altBaseline)
+          ? maxConsecutive(altSamplesM, (v) => Number.isFinite(v) && (v - altBaseline) >= MIN_LAUNCH_EXCURSION_M)
+          : 0;
+        const pressBaselinePa = Number.isFinite(rawPressBaseline) ? rawPressBaseline * pressScaleToPa : NaN;
+        const maxPressDropRun = Number.isFinite(pressBaselinePa)
+          ? maxConsecutive(pressSamplesPa, (p) => Number.isFinite(p) && (pressBaselinePa - p) >= MIN_LAUNCH_PRESSURE_DROP_PA)
+          : 0;
+
+        const hasAltExcursion = maxAltRun >= MIN_EXCURSION_SAMPLES;
+        const hasPressExcursion = maxPressDropRun >= MIN_EXCURSION_SAMPLES;
+        if (!hasAltExcursion && !hasPressExcursion) {
+          rejections.push({
+            code: 'zero-launch-standby',
+            reason: `File "${base}" shows no sustained flight excursion above standby threshold (possible bench/pad-only standby log).`,
+          });
+        }
       }
     }
+  }
+
+  if (simColDetected) {
+    rejections.push({
+      code: 'simulator-csv',
+      reason: `File "${base}" contains simulator-only aerodynamic/stability columns; hardware flight telemetry is required.`,
+    });
   }
 
   // Deduplicate identical rejection codes while preserving clear order
