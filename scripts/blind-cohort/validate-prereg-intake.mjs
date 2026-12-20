@@ -377,9 +377,17 @@ export function classifyTelemetryCandidate({ fileName, buffer }) {
       const startRow = headerIdx >= 0 ? headerIdx + 1 : 0;
       for (let i = startRow; i < lines.length; i++) {
         const trimmed = lines[i].trim();
-        if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith(';')) continue;
+        if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith(';')) {
+          altSamplesM.push(NaN);
+          rawPressSamples.push(NaN);
+          continue;
+        }
         const cells = splitCsvRow(trimmed);
-        if (cells.length < 2) continue;
+        if (cells.length < 2) {
+          altSamplesM.push(NaN);
+          rawPressSamples.push(NaN);
+          continue;
+        }
 
         let rowHasSignal = false;
         let altValM = NaN;

@@ -319,6 +319,20 @@ describe('validate-prereg-intake (outcome-blind pre-registration guard)', () => 
       ...Array.from({ length: 20 }, (_, i) => `EasyMini,boost,${(i * 15).toFixed(1)}`),
     ].join('\n');
     expect(classifyTelemetryCandidate({ fileName: 'text-lead.csv', buffer: Buffer.from(textLeadCols, 'utf8') }).rejections).toHaveLength(0);
+
+    // 14. Truncated timestamp-only lines (cells.length < 2) between isolated 7 m spikes must NOT bridge runs
+    const truncatedGapSpikes = [
+      'time_s,altitude_m',
+      ...Array.from({ length: 20 }, (_, i) => {
+        if (i === 6 || i === 8 || i === 10) return `${i},7.0`;
+        if (i === 7 || i === 9) return `${i}`;
+        return `${i},0.0`;
+      }),
+    ].join('\n');
+    expect(
+      classifyTelemetryCandidate({ fileName: 'trunc-gap.csv', buffer: Buffer.from(truncatedGapSpikes, 'utf8') })
+        .rejections.some((r) => r.code === 'zero-launch-standby'),
+    ).toBe(true);
   });
 
   it('parses multiple paths after --prior and resolves relative telemetryPath against the manifest directory', () => {
