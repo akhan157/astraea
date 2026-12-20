@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import { FileUp, FlaskConical } from 'lucide-react';
 import type { MotorSpec } from '../../propulsion/motorDatabase';
 import { impulseClassFor, normalizeMotorId, validateMotorSpec } from '../../propulsion/motorDatabase';
@@ -17,11 +17,13 @@ import { TimeStack } from '../kit/Charts';
 import { StageHeader } from './common';
 import { useChamberState } from './motor/ChamberNozzlePanel';
 import { ChamberNozzlePanel } from './motor/ChamberNozzlePanel';
-import { BatesPanel, type RecipeThermoFeed } from './motor/BatesPanel';
+import type { RecipeThermoFeed } from './motor/BatesPanel';
 import { PropellantRecipePanel } from './motor/PropellantRecipePanel';
 import { ThrustCurvePanel } from './motor/ThrustCurvePanel';
 import { CurveEditorPanel } from './motor/CurveEditorPanel';
 import { ClusterPanel } from './motor/ClusterPanel';
+
+const BatesPanel = lazy(() => import('./motor/BatesPanel').then((m) => ({ default: m.BatesPanel })));
 
 type ToolId = 'thrustcurve' | 'editor' | 'cluster' | 'chamber' | 'grain' | 'recipe';
 
@@ -317,7 +319,11 @@ export function MotorStage({ embedded = false }: { embedded?: boolean } = {}) {
               ? <ClusterPanel key={shown.id} base={shown} />
               : <p className="p-3 text-[12px]" style={{ color: C.muted }}>Select a motor in the catalog to cluster copies of it.</p>)}
             {tool === 'chamber' && <ChamberNozzlePanel chamber={chamber} inputs={{ pcMPa, peKPa, paKPa, setPcMPa, setPeKPa, setPaKPa }} />}
-            {tool === 'grain' && <BatesPanel chamber={chamber} recipeThermo={recipeThermo} />}
+            {tool === 'grain' && (
+              <Suspense fallback={<div className="p-3 text-[12px]" style={{ color: C.dim }}>Loading grain ballistics…</div>}>
+                <BatesPanel chamber={chamber} recipeThermo={recipeThermo} />
+              </Suspense>
+            )}
             {tool === 'recipe' && (
               <PropellantRecipePanel
                 offline={offline}
