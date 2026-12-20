@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-  <a href="CHANGELOG.md"><img alt="Stable release" src="https://img.shields.io/badge/status-v2.0.0-brightgreen"></a>
+  <a href="CHANGELOG.md"><img alt="Stable release" src="https://img.shields.io/badge/status-v2.3.0-brightgreen"></a>
   <a href="docs/reviews/v1.5/product-qa-campaign.md"><img alt="1.5 development milestone, QA in progress" src="https://img.shields.io/badge/1.5-QA%20in%20progress-287e99"></a>
   <img alt="Engine: Rust + WebAssembly" src="https://img.shields.io/badge/engine-Rust%20%2B%20WebAssembly-5c4ee5">
   <img alt="UI: React + TypeScript" src="https://img.shields.io/badge/UI-React%20%2B%20TypeScript-3178c6">
@@ -17,7 +17,7 @@
   <a href="https://astraea-5e2.pages.dev/app/"><strong>Open in your browser</strong></a> ·
   <a href="https://astraea-5e2.pages.dev/#demo">Watch 60 s demo</a> ·
   <a href="https://astraea-5e2.pages.dev/">Website</a> ·
-  <a href="https://github.com/akhan157/astraea/releases/tag/v2.0.0">Desktop downloads</a>
+  <a href="https://github.com/akhan157/astraea/releases/tag/v2.3.0">Desktop downloads</a>
 </p>
 
 [First five minutes](docs/workstation-guide.md) · [Roadmap](docs/roadmap.md) · [Flight evidence and limits](docs/accuracy.md) · [Changelog](CHANGELOG.md)
@@ -32,7 +32,7 @@
 
 ## What’s on main
 
-**The [v2.0.0 release](https://github.com/akhan157/astraea/releases/tag/v2.0.0) is the latest desktop download.** It ships the workstation milestones below plus the 2.0 validation realignment; 2.1 frontier physics and Waves 1–5 end-to-end validation records (unified 2.1 WASM corpus & standard-day band, phase-specific recovery/GPS audits, `B28–B31` blind cohorts, Phase 4b viscous SST SU2 screening, and `16/27` NASA CEA2 frozen-exit cross-checks) are documented in [docs/accuracy.md](docs/accuracy.md) and the [roadmap](docs/roadmap.md).
+**The [v2.3.0 release](https://github.com/akhan157/astraea/releases/tag/v2.3.0) is the latest desktop download.** It ships the 2.0–2.3 workstation, frontier physics, recovery map, I/O hardening, aerothermal & Max-Q structural screening, 3D/mixed grain & `.ric` import, and commercial parts library on the unified `a7f44c6e…` WASM engine; end-to-end validation records and honest provenance boundaries are documented in [docs/accuracy.md](docs/accuracy.md) and the [roadmap](docs/roadmap.md).
 
 | Milestone | What you can try on `main` |
 | --- | --- |
@@ -115,7 +115,7 @@ pnpm tauri build     # MSI/NSIS on Windows, bundles on macOS/Linux
 ```
 
 Prebuilt installers for Windows, macOS and Linux are on the
-[v2.0.0 release](https://github.com/akhan157/astraea/releases/tag/v2.0.0).
+[v2.3.0 release](https://github.com/akhan157/astraea/releases/tag/v2.3.0).
 Installers are not OS code-signed yet; built-in app updates are cryptographically signed.
 
 **Checks**
