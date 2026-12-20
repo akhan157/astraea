@@ -197,39 +197,41 @@ Scientific validation gates run on a dedicated research track (preserving frozen
 
 | Status | Work | How to verify progress |
 | --- | --- | --- |
-| Merged | **Named design variants & comparisons** | Branch from a checkpoint, compare inputs/results side-by-side, and link flight history by revision. |
-| Merged | **Commercial parts catalog (`v2.3.0`)** | Search & insert 30 Apache-2.0 nominal parts (Estes, LOC, Blue Tube, Wildman, Madcow, Fruity Chutes, SkyAngle) as one undo step with `.ork` round-trip. |
-| Planned | **Expanded parts & manufacturing CAD** | Add couplers, centering rings, rail buttons, avionics sleds, fin sets, and laser-cut DXF/SVG nesting in `Build`. |
-| Planned | **Automated design feedback** | Preview how a suggested change affects every check as an undoable variant. |
+| Merged | **Named design variants and comparisons** | Branch from a checkpoint, compare inputs/results side-by-side, and link flight history by revision. |
+| Merged | **Commercial parts library (30 parts)** | Search & insert 30 Apache-2.0 nominal parts (Estes, LOC, Blue Tube, Wildman, Madcow, Fruity Chutes, SkyAngle) as one undo step with `.ork` round-trip. |
+| Planned | **Expanded parts and DXF/SVG nesting** | Add couplers, centering rings, rail buttons, avionics sleds, fin sets, and laser-cut DXF/SVG nesting in `Build`. |
+| Planned | **Automated undoable design feedback** | Preview how a suggested change affects every check as an undoable variant. |
 | Research | **Multi-variable optimization** | Compare feasible designs against a saved baseline and explain binding constraints. |
 
 ### Accuracy & validation
 
 | Status | Work | How to verify progress |
 | --- | --- | --- |
-| Merged | **Formula hygiene, provenance & intake custody** | 14 audited `ProvenancePill` sites (`provenanceAudit.test.ts`), `B32–B38` blind audit, and outcome-blind intake validator (`validate-prereg-intake.mjs`). |
-| Next | **Gate 0 · Prospective GPS & KDE dispersion** | Instrument MC rejection reasons, unify production & benchmark estimators, wire boundary-layer/vector wind spreads, and run prospective `T − 3 h` forecast cohorts (`n >= 10` pilot → `n >= 20` confirmation). |
-| Next | **Gate 1 · Recovery & canopy dynamics** | Wire `canopyPresets.ts` nominal/projected basis controls and validate on airframe-grouped held-out splits + fresh blind hardware-event DD flights. |
-| Planned | **Gate 2 · Multi-flight drag calibration (`cal-e1`)** | Compare velocity/energy-integral coast estimators on synthetic noise + held-out airframes (`>= 6` airframes, `<= 25 %` abstention, `<= 2.0 pp` regression). |
-| Planned | **Gate 3 · Multi-class & high-Mach blind cohorts** | Accumulate `>= 3` fresh qualifying blind vehicles per class (`Freeform`, `2-stage`, `Airbrakes`, `Steep boattail`, `LPR`, `M > 2.5`) before widening `validationScope.ts`. |
+| Merged | **14 provenance pills and intake validator** | 14 audited `ProvenancePill` sites (`provenanceAudit.test.ts`), `B32–B38` blind audit, and outcome-blind intake validator (`validate-prereg-intake.mjs`). |
+| Next | **Gate 0 prospective GPS and KDE zones** | Instrument MC rejection reasons, unify production & benchmark estimators, wire boundary-layer/vector wind spreads, and run prospective `T − 3 h` forecast cohorts (`n >= 10` pilot → `n >= 20` confirmation). |
+| Next | **Gate 1 canopy basis and recovery rates** | Wire `canopyPresets.ts` nominal/projected basis controls and validate on airframe-grouped held-out splits + fresh blind hardware-event DD flights. |
+| Planned | **Gate 2 multi-flight drag calibration** | Compare velocity/energy-integral coast estimators on synthetic noise + held-out airframes (`>= 6` airframes, `<= 25 %` abstention, `<= 2.0 pp` regression). |
+| Planned | **Gate 3 multi-class and high-Mach blind** | Accumulate `>= 3` fresh qualifying blind vehicles per class (`Freeform`, `2-stage`, `Airbrakes`, `Steep boattail`, `LPR`, `M > 2.5`) before widening `validationScope.ts`. |
 
 ### Advanced flight simulation & structures
 
 | Status | Work | How to verify progress |
 | --- | --- | --- |
-| Merged | **Aerothermal (`M 0–6`) & Max-Q SP-8007 structures** | Live `Aero → Thermal` and `Aero → Max-Q structures` panels (`Engineering model`) with fail-closed overrides, stale badges, and material/buckling margins. |
-| Merged | **3D/mixed SRAD grains & `.ric` import (`Labs`)** | Coupled Finocyl/Star/Moonburner/C-slot/mixed-BATES regression + OpenMotor `.ric` importer and multi-motor `.eng` import. |
-| Next | **SRAD motor → 6-DOF flight bridge (`Labs`)** | Fly `.ric`/3D grain curves in 6-DOF with explicit `Labs` unvalidated-hardware disclosure + `.eng`/`.ric` export. |
-| Planned | **Transient thermal & `M 2.5–6.0` aero closure** | 1D transient wall-heating trajectory integration, deferred shock-expansion/modified-Newtonian upgrades, and HPC 3D ARCAS prism-layer SU2 RANS. |
-| Research | **Extended staging, composites & hybrid slosh** | Anisotropic/freeform fin flutter, 3+ stages, pods/tube fins, rail tip-off, and liquid/hybrid tank CG shift & slosh. |
+| Merged | **Thermal (M 0–6) and Max-Q SP-8007** | Live `Aero → Thermal` and `Aero → Max-Q structures` panels (`Engineering model`) with fail-closed overrides, stale badges, and material/buckling margins. |
+| Merged | **3D/mixed grains and OpenMotor .ric** | Coupled Finocyl/Star/Moonburner/C-slot/mixed-BATES regression + OpenMotor `.ric` importer and multi-motor `.eng` import. |
+| Next | **SRAD motor to 6-DOF flight bridge** | Fly `.ric`/3D grain curves in 6-DOF with explicit `Labs` unvalidated-hardware disclosure + `.eng`/`.ric` export. |
+| Planned | **Transient thermal and M 2.5–6.0 aero** | 1D transient wall-heating trajectory integration, deferred shock-expansion/modified-Newtonian upgrades, and HPC 3D ARCAS prism-layer SU2 RANS. |
+| Research | **Extended staging, composites and slosh** | Anisotropic/freeform fin flutter, 3+ stages, pods/tube fins, rail tip-off, and liquid/hybrid tank CG shift & slosh. |
 
 ### Release trust & ecosystem
 
 | Status | Work | How to verify progress |
 | --- | --- | --- |
-| Merged | **Signed updater feed & report security (`v2.3.0`)** | `TAURI_SIGNING_PRIVATE_KEY` deterministic `latest.json` workflow, strict report CSP & HTML/Markdown escaping, A-to-Z Playwright visual & functional QA. |
+| Merged | **Signed updater and strict report CSP** | `TAURI_SIGNING_PRIVATE_KEY` deterministic `latest.json` workflow, strict report CSP & HTML/Markdown escaping. |
+| Merged | **A-to-Z Playwright and dual-model QA** | Functional + visual Playwright QA across breakpoints & themes, dual independent reviews (GPT-6.3 Astra + Claude Opus 5.5). |
 | Next | **Monte Carlo uncertainty attribution** | Rank wind, canopy `Cd`, and impulse contributions to landing dispersion in `Monte Carlo` & `RecoveryMapPanel`. |
-| Next | **OS-native signing & human QA closure** | Apple Developer ID notarization, Windows Authenticode signing, native macOS Safari/WebKit & Windows installer QA, and novice/screen-reader walkthroughs. |
+| Next | **OS-native code signing and human QA** | Apple Developer ID notarization, Windows Authenticode signing, native macOS Safari/WebKit & Windows installer QA, and novice/screen-reader walkthroughs. |
+| Planned | **Prediction interval refinement** | Report per-class held-out coverage alongside sample size, bias, and interval width. |
 
 Existing two-stage, cluster and airbrake features also need separate blind flight comparisons. Record each configuration independently so that new results apply only to the flights they cover.
 
