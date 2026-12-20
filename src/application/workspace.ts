@@ -39,6 +39,13 @@ export interface EnsembleSettings {
   chuteCdPctSigma?: number;
   mainDeployAltSigmaM?: number;
   drogueDelaySigmaS?: number;
+  /**
+   * Optional vertically correlated `(u, v)` wind uncertainty (m/s) and
+   * irreducible surface gust floor (m/s). Absent or 0 preserves legacy scalar
+   * wind-azimuth/speed draws bit-for-bit.
+   */
+  windUvSigmaMps?: number;
+  windGustFloorMps?: number;
 }
 
 /** The optional engineering dispersion keys, in engine draw order. */
@@ -240,6 +247,13 @@ export function validateWorkspace(value: unknown): { workspace: Workspace; issue
       : DEFAULT_WORKSPACE.ensemble.impulsePctSigma,
   };
   for (const key of ENGINEERING_SIGMA_KEYS) {
+    const v = e[key];
+    if (isFiniteNumber(v)) {
+      ensemble[key] = v;
+      if (v < 0) issues[`ensemble.${key}`] = 'must not be negative';
+    }
+  }
+  for (const key of ['windUvSigmaMps', 'windGustFloorMps'] as const) {
     const v = e[key];
     if (isFiniteNumber(v)) {
       ensemble[key] = v;

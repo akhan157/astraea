@@ -3364,6 +3364,152 @@ pub struct LandingPosition {
     pub y: f64,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct EnvelopeExcursionDiagnostic {
+    /// Primary reason for the committed-path envelope/validity excursion:
+    /// `"alpha_gt_30"`, `"alpha_15_to_30"`, `"mach_gt_ceiling"`,
+    /// `"altitude_rarefied"`, `"canopy_extrapolated"`, or `"other_excursion"`.
+    pub reason: String,
+    /// Flight phase when the excursion first occurred:
+    /// `"rail"`, `"powered"`, `"coast"`, `"drogue"`, or `"main"`.
+    pub phase: String,
+    /// Cumulative committed-path duration spent outside `StageValidity::Valid`, s.
+    pub duration_s: f64,
+    /// Peak dynamic pressure during excursion samples, Pa.
+    pub peak_q_pa: f64,
+    /// Peak envelope angle of attack during excursion samples, deg.
+    pub peak_alpha_deg: f64,
+    /// Peak Mach number during excursion samples.
+    pub peak_mach: f64,
+}
+
+#[derive(Clone, Debug, Default)]
+struct ExcursionTracker {
+    first_phase: Option<&'static str>,
+    duration_s: f64,
+    peak_q_pa: f64,
+    peak_alpha_deg: f64,
+    peak_mach: f64,
+    saw_alpha_gt_30: bool,
+    saw_alpha_15_30: bool,
+    saw_mach_gt_ceiling: bool,
+    saw_rarefied: bool,
+    saw_canopy: bool,
+}
+
+impl ExcursionTracker {
+    fn phase_of(
+        has_left_rail: bool,
+        is_drogue_deployed: bool,
+        is_main_deployed: bool,
+        t: f64,
+        burn_time: f64,
+    ) -> &'static str {
+        if !has_left_rail {
+            "rail"
+        } else if is_main_deployed {
+            "main"
+        } else if is_drogue_deployed {
+            "drogue"
+        } else if t <= burn_time {
+            "powered"
+        } else {
+            "coast"
+        }
+    }
+
+    fn record_step(&mut self, validity: StageValidity, phase: &'static str, dt_s: f64) {
+        if validity != StageValidity::Valid {
+            if self.first_phase.is_none() {
+                self.first_phase = Some(phase);
+            }
+            if dt_s.is_finite() && dt_s > 0.0 {
+                self.duration_s += dt_s;
+            }
+        }
+    }
+
+    fn record_detail(
+        &mut self,
+        validity: StageValidity,
+        phase: &'static str,
+        q_pa: f64,
+        envelope_alpha_deg: f64,
+        mach: f64,
+        alt_asl_m: f64,
+        chute_deployed: bool,
+    ) {
+        if validity == StageValidity::Valid {
+            return;
+        }
+        if self.first_phase.is_none() {
+            self.first_phase = Some(phase);
+        }
+        if q_pa.is_finite() && q_pa > self.peak_q_pa {
+            self.peak_q_pa = q_pa;
+        }
+        if envelope_alpha_deg.is_finite() && envelope_alpha_deg > self.peak_alpha_deg {
+            self.peak_alpha_deg = envelope_alpha_deg;
+        }
+        if mach.is_finite() && mach > self.peak_mach {
+            self.peak_mach = mach;
+        }
+        if crate::calibrated::atmosphere::is_rarefied_knudsen_regime(alt_asl_m) {
+            self.saw_rarefied = true;
+        }
+        if mach > DRAG_TABLE_MAX_MACH {
+            self.saw_mach_gt_ceiling = true;
+        }
+        if envelope_alpha_deg > 30.0 {
+            self.saw_alpha_gt_30 = true;
+        } else if envelope_alpha_deg > 15.0 {
+            self.saw_alpha_15_30 = true;
+        }
+        if chute_deployed {
+            self.saw_canopy = true;
+        }
+    }
+
+    fn finalize(
+        &self,
+        max_mach: f64,
+        max_alpha_deg: f64,
+        max_altitude_asl: f64,
+    ) -> EnvelopeExcursionDiagnostic {
+        let reason = if self.saw_rarefied
+            || crate::calibrated::atmosphere::is_rarefied_knudsen_regime(max_altitude_asl)
+        {
+            "altitude_rarefied"
+        } else if self.saw_mach_gt_ceiling || max_mach > DRAG_TABLE_MAX_MACH {
+            "mach_gt_ceiling"
+        } else if self.saw_alpha_gt_30 || max_alpha_deg > 30.0 {
+            "alpha_gt_30"
+        } else if self.saw_alpha_15_30 || max_alpha_deg > 15.0 {
+            "alpha_15_to_30"
+        } else if self.saw_canopy {
+            "canopy_extrapolated"
+        } else {
+            "other_excursion"
+        };
+        EnvelopeExcursionDiagnostic {
+            reason: reason.to_string(),
+            phase: self.first_phase.unwrap_or("coast").to_string(),
+            duration_s: self.duration_s,
+            peak_q_pa: self.peak_q_pa,
+            peak_alpha_deg: if self.peak_alpha_deg > 0.0 {
+                self.peak_alpha_deg
+            } else {
+                max_alpha_deg
+            },
+            peak_mach: if self.peak_mach > 0.0 {
+                self.peak_mach
+            } else {
+                max_mach
+            },
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct SimulationResult {
     pub apogee_altitude: f64,
@@ -3398,6 +3544,9 @@ pub struct SimulationResult {
     pub validity: String,
     pub enveloped: bool,
     pub off_nominal_excursion: bool,
+    /// Committed-path diagnostic for why a run left `StageValidity::Valid` or
+    /// the declared envelope (`None` when `enveloped && !off_nominal_excursion`).
+    pub envelope_excursion: Option<EnvelopeExcursionDiagnostic>,
     pub events: Vec<SimEvent>,
     /// FULL (pre-decimation) display series, empty unless
     /// `SixDofOptions::record_telemetry` was set. Exact field-for-field mirror
@@ -4651,6 +4800,7 @@ fn simulate_driver(
     let max_sim_time = horizon.unwrap_or(3600.0f64);
     let mut saw_unsupported = false;
     let mut saw_extrapolated = false;
+    let mut excursion_tracker = ExcursionTracker::default();
     let mut touchdown_tau: Option<f64> = None;
     let mut touchdown_nominal = false;
     let mut probe = AdaptiveResult {
@@ -4810,7 +4960,13 @@ fn simulate_driver(
                         launch_altitude_asl, wind_speed_surface, wind_azimuth_deg, fin_cant_rad,
                         snapped, drag_cd_scale, evaluator, &cut_knots, apply_split, diagnostics.as_deref_mut(),
                     )?;
-                    fold_prefix(&probe.committed_validity, &probe.dense, refin.time, &mut saw_unsupported, &mut saw_extrapolated);
+                    let td_phase = ExcursionTracker::phase_of(
+                        b_event.has_left_rail, is_drogue_deployed, is_main_deployed, refin.time, motor.burn_time,
+                    );
+                    fold_prefix_with_excursion(
+                        &probe.committed_validity, &probe.dense, refin.time, td_phase,
+                        &mut saw_unsupported, &mut saw_extrapolated, &mut excursion_tracker,
+                    );
                     let gz = ground_z_at(terrain, &refin.state.r);
                     e_state = RigidState { r: Vec3 { x: refin.state.r.x, y: refin.state.r.y, z: gz }, ..refin.state };
                     push_touchdown_event(&mut events, refin.time, &e_state);
@@ -4820,12 +4976,17 @@ fn simulate_driver(
                     touchdown_tau = Some(refin.time);
                     early_terminated = true;
                 } else {
-                    for v in &probe.committed_validity {
+                    let step_phase = ExcursionTracker::phase_of(
+                        b_event.has_left_rail, is_drogue_deployed, is_main_deployed, b_t, motor.burn_time,
+                    );
+                    for (idx, v) in probe.committed_validity.iter().enumerate() {
                         match v {
                             StageValidity::Unsupported => saw_unsupported = true,
                             StageValidity::Extrapolated => saw_extrapolated = true,
                             _ => {}
                         }
+                        let dt_sub = probe.dense.get(idx).map_or(0.0, |d| (d.t1 - d.t0).max(0.0));
+                        excursion_tracker.record_step(*v, step_phase, dt_sub);
                     }
                     if deploying_drogue_here {
                         let (target_t, peak_alt, peak_time) = drogue_deploy_target.unwrap();
@@ -4994,7 +5155,13 @@ fn simulate_driver(
                 if !(cand_abnormal && name == cand_name) && !selected_prereqs_met(&name, &b_event) {
                     continue;
                 }
-                fold_prefix(&probe.committed_validity, &probe.dense, serve_at, &mut saw_unsupported, &mut saw_extrapolated);
+                let ev_phase = ExcursionTracker::phase_of(
+                    b_event.has_left_rail, is_drogue_deployed, is_main_deployed, serve_at, motor.burn_time,
+                );
+                fold_prefix_with_excursion(
+                    &probe.committed_validity, &probe.dense, serve_at, ev_phase,
+                    &mut saw_unsupported, &mut saw_extrapolated, &mut excursion_tracker,
+                );
                 let ev_time = if chord_time <= b_t { chord_time } else { serve_at };
                 match name {
                     AstraeaEvent::RailExit => {
@@ -5013,6 +5180,15 @@ fn simulate_driver(
                             StageValidity::Extrapolated => saw_extrapolated = true,
                             _ => {}
                         }
+                        excursion_tracker.record_detail(
+                            exit.loads.validity,
+                            "powered",
+                            exit.q_inf,
+                            exit.envelope_alpha_deg,
+                            exit.mach,
+                            launch_altitude_asl + serve_root.r.z,
+                            is_drogue_deployed || is_main_deployed,
+                        );
                         weathercock_angle_deg = exit.alpha_total_deg;
                         events.push(SimEvent {
                             time: serve_at,
@@ -5227,6 +5403,18 @@ fn simulate_driver(
             StageValidity::Extrapolated => saw_extrapolated = true,
             _ => {}
         }
+        let macro_phase = ExcursionTracker::phase_of(
+            event_state.has_left_rail, is_drogue_deployed, is_main_deployed, t, motor.burn_time,
+        );
+        excursion_tracker.record_detail(
+            macro_detail.loads.validity,
+            macro_phase,
+            macro_detail.q_inf,
+            macro_detail.envelope_alpha_deg,
+            macro_detail.mach,
+            launch_altitude_asl + pos.z,
+            is_drogue_deployed || is_main_deployed,
+        );
         if macro_detail.mach > max_mach {
             max_mach = macro_detail.mach;
         }
@@ -5333,12 +5521,17 @@ fn simulate_driver(
     }
 
     if touchdown_tau.is_none() && !probe.committed_validity.is_empty() {
-        for v in &probe.committed_validity {
+        let tail_phase = ExcursionTracker::phase_of(
+            event_state.has_left_rail, is_drogue_deployed, is_main_deployed, t, motor.burn_time,
+        );
+        for (idx, v) in probe.committed_validity.iter().enumerate() {
             match v {
                 StageValidity::Unsupported => saw_unsupported = true,
                 StageValidity::Extrapolated => saw_extrapolated = true,
                 _ => {}
             }
+            let dt_sub = probe.dense.get(idx).map_or(0.0, |d| (d.t1 - d.t0).max(0.0));
+            excursion_tracker.record_step(*v, tail_phase, dt_sub);
         }
     }
     if let Some(tau) = touchdown_tau {
@@ -5410,6 +5603,11 @@ fn simulate_driver(
         && !crate::calibrated::atmosphere::is_rarefied_knudsen_regime(max_altitude_asl);
     let finite_landing = landing_ke.is_finite() && landing_speed.is_finite();
     let off_nominal = saw_unsupported || saw_extrapolated;
+    let envelope_excursion = if off_nominal || !enveloped {
+        Some(excursion_tracker.finalize(max_mach, max_alpha_deg, max_altitude_asl))
+    } else {
+        None
+    };
     let validity = if saw_unsupported {
         "UNKNOWN"
     } else if !terminated || !finite_landing {
@@ -5456,6 +5654,7 @@ fn simulate_driver(
         validity: validity.to_string(),
         enveloped,
         off_nominal_excursion: off_nominal,
+        envelope_excursion,
         events,
         telemetry,
         moment_arm_history,
@@ -5640,12 +5839,26 @@ fn bisect_event_time(
     ((a + b) / 2.0, dense_output_at(dense, b))
 }
 
+#[cfg(test)]
 fn fold_prefix(
     committed: &[StageValidity],
     dense: &[AdaptiveDenseStep],
     tau: f64,
     saw_unsupported: &mut bool,
     saw_extrapolated: &mut bool,
+) {
+    let mut dummy = ExcursionTracker::default();
+    fold_prefix_with_excursion(committed, dense, tau, "coast", saw_unsupported, saw_extrapolated, &mut dummy);
+}
+
+fn fold_prefix_with_excursion(
+    committed: &[StageValidity],
+    dense: &[AdaptiveDenseStep],
+    tau: f64,
+    phase: &'static str,
+    saw_unsupported: &mut bool,
+    saw_extrapolated: &mut bool,
+    tracker: &mut ExcursionTracker,
 ) {
     for i in 0..dense.len() {
         if dense[i].t0 >= tau {
@@ -5656,6 +5869,9 @@ fn fold_prefix(
             StageValidity::Extrapolated => *saw_extrapolated = true,
             _ => {}
         }
+        let step_h = (dense[i].t1 - dense[i].t0).max(0.0);
+        let dt_sub = (tau - dense[i].t0).min(step_h).max(0.0);
+        tracker.record_step(committed[i], phase, dt_sub);
     }
 }
 
@@ -6001,6 +6217,12 @@ mod tests {
             assert!(run.off_nominal_excursion, "wind {wind}");
             assert_eq!(run.enveloped, enveloped,
                 "wind {wind}: only the 15 m/s case leaves the free-flight envelope");
+            let exc = run.envelope_excursion.as_ref().expect("wind excursion diagnostic must be recorded");
+            assert_eq!(exc.reason, if enveloped { "alpha_15_to_30" } else { "alpha_gt_30" });
+            assert_eq!(exc.phase, "powered");
+            assert!(exc.duration_s > 0.0, "wind {wind}: expected positive excursion duration, got {}", exc.duration_s);
+            assert!(exc.peak_q_pa > 0.0, "wind {wind}: expected positive peak q, got {}", exc.peak_q_pa);
+            assert!(exc.peak_alpha_deg > 15.0, "wind {wind}: expected peak alpha > 15 deg, got {}", exc.peak_alpha_deg);
         }
     }
 

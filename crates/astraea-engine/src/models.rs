@@ -494,6 +494,17 @@ pub struct ChunkResultDto {
     pub axial_drag: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvelopeExcursionDto {
+    pub reason: String,
+    pub phase: String,
+    pub duration_s: f64,
+    pub peak_q_pa: f64,
+    pub peak_alpha_deg: f64,
+    pub peak_mach: f64,
+}
+
 /// One run's carried native classification. Fields are `null` only when the
 /// native result is genuinely unknown (a command error or non-finite endpoint).
 #[derive(Debug, Clone, Serialize)]
@@ -508,6 +519,8 @@ pub struct RunOutcomeDto {
     pub validity: Option<String>,
     pub enveloped: Option<bool>,
     pub off_nominal_excursion: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub excursion: Option<EnvelopeExcursionDto>,
     pub failure_message: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub apogee_m: Option<f64>,
@@ -608,6 +621,14 @@ pub fn to_run_outcome_dto(r: &astraea_core::monte_carlo::ClassifiedRun) -> RunOu
         validity: r.validity.clone(),
         enveloped: r.enveloped,
         off_nominal_excursion: r.off_nominal_excursion,
+        excursion: r.excursion.as_ref().map(|e| EnvelopeExcursionDto {
+            reason: e.reason.clone(),
+            phase: e.phase.clone(),
+            duration_s: e.duration_s,
+            peak_q_pa: e.peak_q_pa,
+            peak_alpha_deg: e.peak_alpha_deg,
+            peak_mach: e.peak_mach,
+        }),
         failure_message: r.failure_message.clone(),
         apogee_m: r.apogee_m,
         landing_speed_mps: r.landing_speed_mps,

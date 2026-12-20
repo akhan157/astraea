@@ -31,9 +31,9 @@ import { stableStringify } from '../../application/caseResolver';
 import { boosterLandingAvailability, landingAvailability } from '../../application/flightLanding';
 import { flightStagesOf } from '../../application/staging';
 import { weatherLayers, weatherSnapshot } from '../../application/weatherSnapshots';
-import { blendPadAnemometer } from '../../sim/weather';
+import { blendPadAnemometer, buildBoundaryLayerWindSpreads } from '../../sim/weather';
 import { computeKdeContours } from '../../sim/kdeContours';
-import type { HazardBranchKind, LandingPoint } from '../../sim/monteCarlo';
+import { summarizeRejectionReasons, type HazardBranchKind, type LandingPoint } from '../../sim/monteCarlo';
 import { MAX_FLIGHT_LOG_BYTES, parseFlightComputerLog, type ParsedFlightLog } from '../../io/flightLogs';
 import { runEnsembleClassified, runStagedEnsembleClassified } from '../../tauri/bridge';
 import { sixDofOptions } from '../data/adapter';
@@ -179,16 +179,41 @@ export function RecoveryMapPanel() {
   }, [cacheManager, siteCacheKey]);
 
   // Strict nominal vs. branch-specific clouds (NEVER relabel nominal data as an off-nominal branch!)
+  const [showAllTerminalDiag, setShowAllTerminalDiag] = useState(false);
   const nominalLandings = useMemo(
     () => (mcStale ? [] : mc?.eligibleEndpoints?.map((entry) => entry.point) ?? mc?.landings ?? []),
+    [mc, mcStale],
+  );
+  // Separately labeled all-terminal diagnostic (supported + unsupported touchdowns, timeouts excluded)
+  // matching the Wave 2 benchmark estimator without ever relabeling unsupported runs as eligible.
+  const allTerminalDiagLandings = useMemo(
+    () =>
+      mcStale || !mc?.runs
+        ? []
+        : mc.runs
+            .filter(
+              (r) =>
+                r.endpoint !== null &&
+                r.outcome !== 'time-limit-endpoint' &&
+                r.outcome !== 'computational-failure',
+            )
+            .map((r) => r.endpoint!),
+    [mc, mcStale],
+  );
+  const nominalRejectionSummary = useMemo(
+    () => (mcStale ? [] : summarizeRejectionReasons(mc?.runs)),
     [mc, mcStale],
   );
   const activeBranchRecord = hazardBranch === 'nominal' ? undefined : branchClouds[hazardBranch];
   const branchCloudFresh = activeBranchRecord !== undefined && activeBranchRecord.inputKey === ensembleKey;
   const activeLandings: LandingPoint[] = useMemo(() => {
-    if (hazardBranch === 'nominal') return nominalLandings;
+    if (hazardBranch === 'nominal') {
+      return showAllTerminalDiag && allTerminalDiagLandings.length > 0
+        ? allTerminalDiagLandings
+        : nominalLandings;
+    }
     return branchCloudFresh ? activeBranchRecord!.landings : [];
-  }, [hazardBranch, nominalLandings, branchCloudFresh, activeBranchRecord]);
+  }, [hazardBranch, showAllTerminalDiag, allTerminalDiagLandings, nominalLandings, branchCloudFresh, activeBranchRecord]);
 
   const sustainerPoints = useMemo(() => classifyTelemetryPhases(run), [run]);
   const boosterPoints: TrajectoryPointEnu[] = useMemo(
@@ -452,6 +477,19 @@ export function RecoveryMapPanel() {
       const baseOpts = sixDofOptions(s.design.options);
       const nRuns = Math.min(80, Math.max(20, ensembleConfig.nRuns));
       const seed = ensembleConfig.seed + 101;
+      const windUvSigmaMps = (ensembleConfig.windUvSigmaMps ?? 0) > 0 ? ensembleConfig.windUvSigmaMps : undefined;
+      const windGustFloorMps = (ensembleConfig.windGustFloorMps ?? 0) > 0 ? ensembleConfig.windGustFloorMps : undefined;
+      const windLayerSpreads =
+        (windUvSigmaMps !== undefined || windGustFloorMps !== undefined) &&
+        baseOpts.windTable &&
+        baseOpts.windTable.length > 0
+          ? buildBoundaryLayerWindSpreads(
+              baseOpts.windTable,
+              baseOpts.launchAltitudeASL ?? 0,
+              windUvSigmaMps ?? 0,
+              windGustFloorMps ?? 0,
+            )
+          : undefined;
       const sigmas = {
         windAzimuthDegSigma: ensembleConfig.windAzimuthDegSigma,
         railAngleDegSigma: ensembleConfig.railAngleDegSigma,
@@ -462,6 +500,9 @@ export function RecoveryMapPanel() {
         chuteCdPctSigma: ensembleConfig.chuteCdPctSigma,
         mainDeployAltSigmaM: ensembleConfig.mainDeployAltSigmaM,
         drogueDelaySigmaS: ensembleConfig.drogueDelaySigmaS,
+        ...(windUvSigmaMps !== undefined ? { windUvSigmaMps } : {}),
+        ...(windGustFloorMps !== undefined ? { windGustFloorMps } : {}),
+        ...(windLayerSpreads !== undefined ? { windLayerSpreads } : {}),
         hazardBranch,
       };
       const classified = isStaged
@@ -754,6 +795,29 @@ export function RecoveryMapPanel() {
       >
         {RECOVERY_MAP_DISCLAIMER}
       </div>
+
+      {hazardBranch === 'nominal' && allTerminalDiagLandings.length > nominalLandings.length && (
+        <div
+          data-recovery-map-estimator-bar="true"
+          className="flex flex-wrap items-center justify-between gap-2 rounded px-3 py-2 text-[11px]"
+          style={{ background: C.panel, border: `1px solid ${C.line}` }}
+        >
+          <span style={{ color: C.muted }}>
+            Nominal cloud: <b className="font-geist-mono" style={{ color: C.fg }}>{nominalLandings.length}</b> supported
+            {' · '}
+            <b className="font-geist-mono" style={{ color: C.fg }}>{allTerminalDiagLandings.length}</b> all-terminal (excl. timeouts)
+            {nominalRejectionSummary.length > 0 && ` · top excursion: ${nominalRejectionSummary[0].reason} (${nominalRejectionSummary[0].phase}, n=${nominalRejectionSummary[0].count})`}
+          </span>
+          <label className="inline-flex cursor-pointer items-center gap-1.5" style={{ color: C.fg }}>
+            <input
+              type="checkbox"
+              checked={showAllTerminalDiag}
+              onChange={(e) => setShowAllTerminalDiag(e.target.checked)}
+            />
+            <span>All-terminal diagnostic (incl. unsupported)</span>
+          </label>
+        </div>
+      )}
 
       {(fresh.state === 'stale' || mcStale) && (
         <div

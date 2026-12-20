@@ -101,11 +101,73 @@ jobs:
             src-tauri
             crates/astraea-engine
       - run: pnpm install --frozen-lockfile
+      - name: Prepare Windows Authenticode certificate (when configured)
+        id: win_sign
+        if: startsWith(matrix.platform, 'windows')
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE)) {
+            Write-Host "WINDOWS_CERTIFICATE not set; building unsigned Windows installers."
+            "enabled=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            "config_arg=" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            exit 0
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP "astraea-authenticode.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $secPwd = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText
+          $cert = Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation Cert:\CurrentUser\My -Password $secPwd
+          Remove-Item $pfxPath -Force
+          $thumb = $cert.Thumbprint
+          $cfg = @{ bundle = @{ windows = @{ certificateThumbprint = $thumb; digestAlgorithm = "sha256"; timestampUrl = "http://timestamp.digicert.com" } } } | ConvertTo-Json -Compress -Depth 5
+          $cfgPath = Join-Path $env:RUNNER_TEMP "tauri-win-sign.json"
+          Set-Content -Path $cfgPath -Value $cfg -Encoding UTF8
+          "enabled=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "config_arg=--config $cfgPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+      - name: Prepare macOS Developer ID & Notarization config (when configured)
+        id: mac_sign
+        if: startsWith(matrix.platform, 'macos')
+        shell: bash
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY_CONTENT: ${{ secrets.APPLE_API_KEY_CONTENT }}
+        run: |
+          if [ -z "$APPLE_SIGNING_IDENTITY" ]; then
+            echo "APPLE_SIGNING_IDENTITY not set; falling back to ad-hoc macOS signing (-)."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "config_arg=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          cfg_path="$RUNNER_TEMP/tauri-mac-sign.json"
+          node -e '
+            const fs = require("fs");
+            fs.writeFileSync(process.argv[1], JSON.stringify({
+              bundle: { macOS: { signingIdentity: process.env.APPLE_SIGNING_IDENTITY } }
+            }));
+          ' "$cfg_path"
+          if [ -n "$APPLE_API_KEY_CONTENT" ]; then
+            key_path="$RUNNER_TEMP/AuthKey.p8"
+            printf '%s' "$APPLE_API_KEY_CONTENT" | base64 --decode > "$key_path"
+            chmod 600 "$key_path"
+            echo "APPLE_API_KEY_PATH=$key_path" >> "$GITHUB_ENV"
+          fi
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+          echo "config_arg=--config $cfg_path" >> "$GITHUB_OUTPUT"
       - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with:
           tagName: v__VERSION__
           releaseName: 'Astraea v__VERSION__'
@@ -113,7 +175,28 @@ jobs:
           releaseDraft: true
           includeUpdaterJson: false
           prerelease: ${{ startsWith(needs.preflight.outputs.version, '0.') }}
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }} ${{ steps.win_sign.outputs.config_arg }} ${{ steps.mac_sign.outputs.config_arg }}
+      - name: Verify macOS Developer ID signature & Gatekeeper assessment
+        if: startsWith(matrix.platform, 'macos') && steps.mac_sign.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          app=$(find src-tauri/target -maxdepth 5 -name '*.app' -print -quit)
+          test -n "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          spctl --assess --type exec --verbose=4 "$app"
+      - name: Verify Windows Authenticode signatures
+        if: startsWith(matrix.platform, 'windows') && steps.win_sign.outputs.enabled == 'true'
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -Path src-tauri/target -Recurse -Include *.msi,*-setup.exe
+          if ($files.Count -eq 0) { throw "No Windows installers found to verify." }
+          foreach ($f in $files) {
+            $sig = Get-AuthenticodeSignature $f.FullName
+            if ($sig.Status -ne 'Valid') {
+              throw "Authenticode signature invalid for $($f.Name): $($sig.Status) ($($sig.StatusMessage))"
+            }
+            Write-Host "Verified Authenticode signature: $($f.Name) ($($sig.SignerCertificate.Subject))"
+          }
 
   # Assemble latest.json deterministically after all 4 parallel bundle jobs finish
   # so concurrent tauri-action uploads cannot race and drop platform entries.

@@ -17,6 +17,8 @@ import {
   type GrainSegmentSpec,
 } from '../../../propulsion/grainRegression';
 import { MAX_RIC_BYTES, parseOpenMotorRic, type ParsedOpenMotorRic } from '../../../formats/ricParser';
+import { buildSradMotorSpec, exportSradRaspEng, SRAD_UNVALIDATED_NOTE } from '../../../propulsion/sradBridge';
+import { consoleActions } from '../../store';
 import { C } from '../../kit/theme';
 import { Button } from '../../kit/Fields';
 import { ProvenancePill } from '../../kit/ProvenancePill';
@@ -63,6 +65,8 @@ export function BatesPanel({
   const [grainMode, setGrainMode] = useState<'bates' | 'finocyl' | 'star' | 'moonburner' | 'cslot' | 'ric'>('bates');
   const [importedRic, setImportedRic] = useState<{ fileName: string; parsed: ParsedOpenMotorRic } | null>(null);
   const [ricError, setRicError] = useState<string | null>(null);
+  const [sradBridgeStatus, setSradBridgeStatus] = useState<string | null>(null);
+  const [casingDryMassGStr, setCasingDryMassGStr] = useState<string>('');
   const ricInputRef = useRef<HTMLInputElement | null>(null);
   const ricUploadSeq = useRef(0);
   const [outerDmm, setOuterDmm] = useState('54');
@@ -509,6 +513,100 @@ export function BatesPanel({
               </svg>
             </div>
           </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded p-2 text-[11.5px]" data-srad-flight-bridge="true" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+            <label className="inline-flex items-center gap-1.5 text-[11px]" style={{ color: C.muted }}>
+              <span>Dry casing mass (g, optional)</span>
+              <input
+                aria-label="SRAD dry casing mass (g)"
+                type="number"
+                min={1}
+                step="any"
+                placeholder={String(Math.round(Math.max(50, grain.sim.propellantMassKg * 450)))}
+                value={casingDryMassGStr}
+                onChange={(e) => setCasingDryMassGStr(e.target.value)}
+                className="w-[74px] rounded px-1.5 py-0.5 font-geist-mono text-[11.5px]"
+                style={FIELD_STYLE}
+              />
+            </label>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                small
+                primary
+                onClick={() => {
+                  try {
+                    const odM = isRicActive && importedRic
+                      ? Math.max(...importedRic.parsed.spec.segments.map((seg) => seg.outerDiameter))
+                      : Number(outerDmm) * MM;
+                    const lenM = isRicActive && importedRic
+                      ? importedRic.parsed.spec.segments.reduce((acc, seg) => acc + seg.length * (seg.count ?? 1), 0) + 0.04
+                      : Number(lengthMm) * MM * Number(grainCountStr) + 0.04;
+                    const dryG = casingDryMassGStr.trim().length > 0 ? Number(casingDryMassGStr) : undefined;
+                    const spec = buildSradMotorSpec(grain.sim, {
+                      designation: isRicActive && importedRic
+                        ? importedRic.fileName.replace(/\.ric$/i, '')
+                        : `SRAD-${grainMode.toUpperCase()}-${outerDmm}mm`,
+                      outerDiameterM: odM,
+                      totalLengthM: lenM,
+                      dryCasingMassKg: dryG !== undefined ? dryG / 1000 : undefined,
+                    });
+                    consoleActions.addMotor(spec, {
+                      source: 'derived',
+                      sourceFile: isRicActive && importedRic ? importedRic.fileName : undefined,
+                      importedAt: new Date().toISOString(),
+                      note: SRAD_UNVALIDATED_NOTE,
+                    });
+                    setSradBridgeStatus(`Loaded "${spec.designation}" (${spec.impulseClass}, ${spec.totalImpulse.toFixed(0)} N·s) into project for 6-DOF flight. Labs SRAD — static-test before flight.`);
+                  } catch (err) {
+                    setSradBridgeStatus(err instanceof Error ? err.message : String(err));
+                  }
+                }}
+              >
+                Fly in 6-DOF (Labs SRAD)
+              </Button>
+              <Button
+                small
+                onClick={() => {
+                  try {
+                    const odM = isRicActive && importedRic
+                      ? Math.max(...importedRic.parsed.spec.segments.map((seg) => seg.outerDiameter))
+                      : Number(outerDmm) * MM;
+                    const lenM = isRicActive && importedRic
+                      ? importedRic.parsed.spec.segments.reduce((acc, seg) => acc + seg.length * (seg.count ?? 1), 0) + 0.04
+                      : Number(lengthMm) * MM * Number(grainCountStr) + 0.04;
+                    const dryG = casingDryMassGStr.trim().length > 0 ? Number(casingDryMassGStr) : undefined;
+                    const spec = buildSradMotorSpec(grain.sim, {
+                      designation: isRicActive && importedRic
+                        ? importedRic.fileName.replace(/\.ric$/i, '')
+                        : `SRAD-${grainMode.toUpperCase()}-${outerDmm}mm`,
+                      outerDiameterM: odM,
+                      totalLengthM: lenM,
+                      dryCasingMassKg: dryG !== undefined ? dryG / 1000 : undefined,
+                    });
+                    const eng = exportSradRaspEng(spec);
+                    const blob = new Blob([eng], { type: 'text/plain;charset=utf-8' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `${spec.designation}.eng`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    setSradBridgeStatus(`Exported ${spec.designation}.eng (RASP format, Labs SRAD disclosure included).`);
+                  } catch (err) {
+                    setSradBridgeStatus(err instanceof Error ? err.message : String(err));
+                  }
+                }}
+              >
+                Export RASP .eng
+              </Button>
+            </div>
+          </div>
+
+          {sradBridgeStatus && (
+            <div role="status" data-srad-bridge-status="true" className="text-[11px]" style={{ color: C.accent }}>
+              {sradBridgeStatus}
+            </div>
+          )}
 
           <div className="text-[10.5px]" style={{ color: C.dim }}>
             Quasi-steady Saint-Robert coupling (Pc = (a·ρ·Kn·ηc*·c*)^(1/(1−n))), 1D isentropic nozzle expansion. Does not model erosive burning, ignition pressurization, or throat erosion; static-test all SRAD hardware.

@@ -43,6 +43,7 @@ import { Note } from '../evidence/studioKit';
 import { Checkbox } from '../kit/Controls';
 import { flightWindSource, flightWindTable } from '../../application/flightWind';
 import { ENGINEERING_SIGMA_KEYS, RECOMMENDED_ENGINEERING_SIGMAS, type EngineeringSigmaKey } from '../../application/workspace';
+import { summarizeRejectionReasons } from '../../sim/monteCarlo';
 import { apogeeBand, evaluateWaiverContainment, landingSpeedBand, padContainment } from '../../application/dispersionStats';
 import { flightEvidence } from '../data/evidenceLine';
 
@@ -608,7 +609,10 @@ function MonteCarlo() {
   const rings = useMemo(() => (d && statisticsAvailable && eligible.length > 0
     ? [{ r: d.r50, label: '50%' }, { r: d.r90, label: '90%' }, { r: d.r99, label: '99%' }]
     : []), [d, eligible.length, statisticsAvailable]);
-  const setCount = ENGINEERING_SIGMA_KEYS.filter((k) => (config[k] ?? 0) > 0).length;
+  const setCount = ENGINEERING_SIGMA_KEYS.filter((k) => (config[k] ?? 0) > 0).length
+    + ((config.windUvSigmaMps ?? 0) > 0 ? 1 : 0)
+    + ((config.windGustFloorMps ?? 0) > 0 ? 1 : 0);
+  const rejectionSummary = useMemo(() => summarizeRejectionReasons(d?.runs), [d?.runs]);
   const waiverDisp = waiver !== undefined ? Number(show(waiver, 'dist', units, 0).value.toFixed(0)) : '';
   return (
     <div className="grid min-h-full grid-cols-[minmax(0,1fr)_minmax(280px,380px)]">
@@ -636,6 +640,23 @@ function MonteCarlo() {
             <span>Computational failure <b className="font-geist-mono">{d.counts.computationalFailure}</b></span>
           </div>
         )}
+        {rejectionSummary.length > 0 && (
+          <div
+            data-mc-rejection-reasons="true"
+            className="space-y-1 rounded-md p-2 text-[11px]"
+            style={{ background: C.sunken, border: `1px solid ${C.line}` }}
+          >
+            <div className="font-medium" style={{ color: C.fg }}>Unsupported-run excursion breakdown</div>
+            {rejectionSummary.map((item) => (
+              <div key={`${item.reason}-${item.phase}`} className="flex flex-wrap items-center justify-between gap-2 font-geist-mono text-[10.5px]" style={{ color: C.muted }}>
+                <span>{item.reason} ({item.phase})</span>
+                <span>
+                  n={item.count} · dt≤{item.maxDurationS.toFixed(2)}s · q≤{(item.maxPeakQPa / 1000).toFixed(1)}kPa · α≤{item.maxPeakAlphaDeg.toFixed(1)}°
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="space-y-2 rounded-md p-2.5 text-[11px]" data-mc-engineering style={{ background: C.panel, border: `1px solid ${C.line}` }}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium" style={{ color: C.fg }}>
@@ -661,6 +682,46 @@ function MonteCarlo() {
                 </label>
               );
             })}
+            <label className="flex min-w-0 flex-col gap-0.5 text-[11px]" title="Vertically correlated (u, v) upper-air wind uncertainty (m/s). Automatically builds boundary-layer spreads when a layered wind profile is active.">
+              <span className="truncate">Vector wind σ (m/s)</span>
+              <input
+                aria-label="Monte Carlo windUvSigmaMps"
+                type="number"
+                step="any"
+                min={0}
+                value={config.windUvSigmaMps ?? 0}
+                onChange={(e) => {
+                  if (!Number.isFinite(e.target.valueAsNumber) || e.target.valueAsNumber < 0) return;
+                  const { windUvSigmaMps: _drop, ...rest } = config;
+                  consoleActions.setWorkspace(
+                    { ensemble: e.target.valueAsNumber === 0 ? rest : { ...rest, windUvSigmaMps: e.target.valueAsNumber } },
+                    'MC windUvSigmaMps',
+                  );
+                }}
+                className="w-full min-w-0 rounded p-1"
+                style={{ background: C.sunken }}
+              />
+            </label>
+            <label className="flex min-w-0 flex-col gap-0.5 text-[11px]" title="Irreducible surface boundary-layer gust floor (m/s) for vector wind perturbations.">
+              <span className="truncate">Gust floor (m/s)</span>
+              <input
+                aria-label="Monte Carlo windGustFloorMps"
+                type="number"
+                step="any"
+                min={0}
+                value={config.windGustFloorMps ?? 0}
+                onChange={(e) => {
+                  if (!Number.isFinite(e.target.valueAsNumber) || e.target.valueAsNumber < 0) return;
+                  const { windGustFloorMps: _drop, ...rest } = config;
+                  consoleActions.setWorkspace(
+                    { ensemble: e.target.valueAsNumber === 0 ? rest : { ...rest, windGustFloorMps: e.target.valueAsNumber } },
+                    'MC windGustFloorMps',
+                  );
+                }}
+                className="w-full min-w-0 rounded p-1"
+                style={{ background: C.sunken }}
+              />
+            </label>
             <label className="flex min-w-0 flex-col gap-0.5 text-[11px]" title="Waiver or recovery-area radius around the pad">
               <span className="truncate">Waiver radius ({distUnit})</span>
               <input aria-label="Landing boundary radius" type="number" min={0} value={waiverDisp} placeholder="none" onChange={(e) => {

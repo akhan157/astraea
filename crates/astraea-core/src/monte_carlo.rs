@@ -212,6 +212,8 @@ pub struct RunObservation {
     pub validity: String,
     pub enveloped: bool,
     pub off_nominal_excursion: bool,
+    /// Committed-path diagnostic when a run left `StageValidity::Valid` or the envelope.
+    pub excursion: Option<crate::six_dof::EnvelopeExcursionDiagnostic>,
     /// Per-run scalar outputs for prediction bands (NaN when unknown).
     pub apogee_m: f64,
     pub landing_speed_mps: f64,
@@ -258,6 +260,7 @@ pub struct ClassifiedRun {
     pub validity: Option<String>,
     pub enveloped: Option<bool>,
     pub off_nominal_excursion: Option<bool>,
+    pub excursion: Option<crate::six_dof::EnvelopeExcursionDiagnostic>,
     pub failure_message: Option<String>,
     pub apogee_m: Option<f64>,
     pub landing_speed_mps: Option<f64>,
@@ -912,6 +915,7 @@ fn classified_from_observation(index: i64, obs: RunObservation) -> ClassifiedRun
         validity: Some(obs.validity),
         enveloped: Some(obs.enveloped),
         off_nominal_excursion: Some(obs.off_nominal_excursion),
+        excursion: obs.excursion,
         failure_message: None,
         apogee_m: obs.apogee_m.is_finite().then_some(obs.apogee_m),
         landing_speed_mps: obs.landing_speed_mps.is_finite().then_some(obs.landing_speed_mps),
@@ -929,6 +933,7 @@ fn computational_failure(index: i64, message: String) -> ClassifiedRun {
         validity: None,
         enveloped: None,
         off_nominal_excursion: None,
+        excursion: None,
         failure_message: Some(message),
         apogee_m: None,
         landing_speed_mps: None,
@@ -1691,6 +1696,7 @@ mod tests {
             validity: validity.to_string(),
             enveloped,
             off_nominal_excursion: false,
+            excursion: None,
             apogee_m: 100.0,
             landing_speed_mps: 5.0,
         }

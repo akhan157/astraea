@@ -12,6 +12,7 @@
  * `useWS()` so the stage components keep reading the same way.
  */
 import { ENGINEERING_SIGMA_KEYS } from '../application/workspace';
+import { buildBoundaryLayerWindSpreads } from '../sim/weather';
 import { create } from 'zustand';
 import { engineAvailable } from '../engine';
 import { withWeatherProfile, type WeatherProfileKind } from '../application/weatherSnapshots';
@@ -1078,8 +1079,38 @@ export const useConsoleJobs = create<ConsoleJobState>((set, get) => ({
     set({ mcAbort: abort, jobs: { ...get().jobs, mc: job } });
     const withJob = (patch: Partial<Job<Dispersion>>): void =>
       set((s) => (useProjectStore.getState().projectEpoch === epoch && s.jobs.mc?.id === job.id ? { jobs: { ...s.jobs, mc: { ...s.jobs.mc, ...patch } } } : {}));
+    const windUvSigmaMps = (config.windUvSigmaMps ?? 0) > 0 ? config.windUvSigmaMps : undefined;
+    const windGustFloorMps = (config.windGustFloorMps ?? 0) > 0 ? config.windGustFloorMps : undefined;
+    const windLayerSpreads =
+      (windUvSigmaMps !== undefined || windGustFloorMps !== undefined) &&
+      design.options.windTable &&
+      design.options.windTable.length > 0
+        ? buildBoundaryLayerWindSpreads(
+            design.options.windTable,
+            design.options.launchAltitudeASL ?? 0,
+            windUvSigmaMps ?? 0,
+            windGustFloorMps ?? 0,
+          )
+        : undefined;
     runMonteCarlo(
-      { vehicle: runInputs!.vehicle, motor: runInputs!.motorRecord.motor, options: { ...design.options }, nRuns: total, seed: runInputs!.ensemble!.seed, sigmas: { windAzimuthDegSigma: config.windAzimuthDegSigma, railAngleDegSigma: config.railAngleDegSigma, impulsePctSigma: config.impulsePctSigma, ...Object.fromEntries(ENGINEERING_SIGMA_KEYS.filter((k) => (config[k] ?? 0) > 0).map((k) => [k, config[k]])) }, dragCalibration: runInputs!.dragCalibration, aeroModel: design.aeroModel },
+      {
+        vehicle: runInputs!.vehicle,
+        motor: runInputs!.motorRecord.motor,
+        options: { ...design.options },
+        nRuns: total,
+        seed: runInputs!.ensemble!.seed,
+        sigmas: {
+          windAzimuthDegSigma: config.windAzimuthDegSigma,
+          railAngleDegSigma: config.railAngleDegSigma,
+          impulsePctSigma: config.impulsePctSigma,
+          ...Object.fromEntries(ENGINEERING_SIGMA_KEYS.filter((k) => (config[k] ?? 0) > 0).map((k) => [k, config[k]])),
+          ...(windUvSigmaMps !== undefined ? { windUvSigmaMps } : {}),
+          ...(windGustFloorMps !== undefined ? { windGustFloorMps } : {}),
+          ...(windLayerSpreads !== undefined ? { windLayerSpreads } : {}),
+        },
+        dragCalibration: runInputs!.dragCalibration,
+        aeroModel: design.aeroModel,
+      },
       abort.signal,
       {
         progressIntervalMs: 50,

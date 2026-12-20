@@ -920,6 +920,7 @@ pub fn run_staged_ensemble_classified(
             validity: r.validity,
             enveloped: r.enveloped,
             off_nominal_excursion: r.off_nominal_excursion,
+            excursion: r.envelope_excursion,
             apogee_m: r.apogee_altitude,
             landing_speed_mps: r.landing_velocity,
         })
@@ -1087,6 +1088,7 @@ impl EnsembleParts {
                 validity: r.validity,
                 enveloped: r.enveloped,
                 off_nominal_excursion: r.off_nominal_excursion,
+                excursion: r.envelope_excursion,
                 apogee_m: r.apogee_altitude,
                 landing_speed_mps: r.landing_velocity,
             })
