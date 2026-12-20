@@ -69,15 +69,22 @@ export function StructuralPanel() {
 
   const usingFlightQ = qInput.kind === 'empty' && flightMaxQPa !== null;
   const usingAssumedQ = qInput.kind === 'empty' && flightMaxQPa === null;
-  const staleFlightTelemetry = usingFlightQ && fresh.state === 'stale';
+  // Keep stale warning visible even while a rerun is running or after it fails,
+  // because the panel continues reading the previous committed peak q.
+  const staleFlightTelemetry = usingFlightQ && (fresh.state === 'stale' || fresh.reasons.length > 0);
 
-  const cnaTotal = useMemo(() => {
-    if (!stab) return null;
-    const sum = stab.rows.reduce(
-      (acc, r) => acc + (r.cnAlpha.confidence !== 'unknown' && Number.isFinite(r.cnAlpha.value) ? r.cnAlpha.value : 0),
-      0,
-    );
-    return sum > 0 ? sum : null;
+  const { cnaTotal, unknownCnaParts } = useMemo(() => {
+    if (!stab) return { cnaTotal: null as number | null, unknownCnaParts: [] as string[] };
+    const unknown: string[] = [];
+    let sum = 0;
+    for (const r of stab.rows) {
+      if (r.cnAlpha.confidence === 'unknown') {
+        unknown.push(r.name);
+      } else if (Number.isFinite(r.cnAlpha.value)) {
+        sum += r.cnAlpha.value;
+      }
+    }
+    return { cnaTotal: sum > 0 ? sum : null, unknownCnaParts: unknown };
   }, [stab]);
 
   const stabilityError = useMemo((): string | null => {
@@ -260,6 +267,21 @@ export function StructuralPanel() {
         </div>
       ) : (
         <>
+          {unknownCnaParts.length > 0 && (
+            <div
+              role="status"
+              data-structural-unknown-cna="true"
+              className="rounded px-2.5 py-1.5 text-[11.5px]"
+              style={{
+                color: C.warn,
+                background: `color-mix(in srgb, ${C.warn} 10%, ${C.panel})`,
+                border: `1px solid color-mix(in srgb, ${C.warn} 35%, transparent)`,
+              }}
+            >
+              Parts with unknown CNα ({unknownCnaParts.join(', ')}) are omitted from the normal-load sum; actual bending load may be higher.
+            </div>
+          )}
+
           {result.data.fallbackMaterialTubes.length > 0 && (
             <div
               role="status"

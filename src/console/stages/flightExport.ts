@@ -345,7 +345,7 @@ export function formatFlightSvg(
       const py = yNum.toFixed(1);
       const rc = palette[r.colorKey];
       let labelY = yNum - 3;
-      if (labelY - prevRefLabelY < 11) labelY = Math.min(top + h + 9, yNum + 9);
+      if (labelY - prevRefLabelY < 11) labelY = Math.min(top + h, yNum + 9);
       prevRefLabelY = labelY;
       parts.push(`<line data-ref-line="${r.value}" x1="${padL}" y1="${py}" x2="${width - padR}" y2="${py}" stroke="${rc}" stroke-opacity="0.7" stroke-width="1" stroke-dasharray="4 3" />`);
       parts.push(`<text x="${width - padR - 2}" y="${labelY.toFixed(1)}" text-anchor="end" font-family="ui-monospace, Menlo, monospace" font-size="9.5" fill="${rc}">${escXml(r.label)}</text>`);

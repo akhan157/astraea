@@ -148,8 +148,10 @@ try {
       } catch (err) {
         calibratedApogeeCheckError = err instanceof Error ? err.message : String(err);
       }
+      // Note: DOFPro lacks an independent surveyed launch-site elevation separate from padPa
+      // (elev1 is already pressureAltitude(log1.padPa)), so observedLaunchElevationM is omitted
+      // and elevationCheckStatus honestly reports 'unavailable' rather than a tautological pass.
       const abstention = dragFit.screenCalibrationAbstention(fit, base1.raw.telemetry, log1.samples, {
-        ...(log1.padPa !== null ? { observedLaunchElevationM: pressureAltitude(log1.padPa) } : {}),
         ...(calibratedModelApogeeM !== undefined ? { calibratedModelApogeeM } : {}),
         ...(calibratedApogeeCheckError !== undefined ? { calibratedApogeeCheckError } : {}),
       });

@@ -95,7 +95,10 @@ export function ThermalPanel() {
   const usingFlightMach = machInput.kind === 'empty' && flightPeak !== null;
   const usingFlightAlt = altInput.kind === 'empty' && flightPeak !== null;
   const usingAssumedMach = machInput.kind === 'empty' && flightPeak === null;
-  const staleFlightTelemetry = (usingFlightMach || usingFlightAlt) && fresh.state === 'stale';
+  // Keep stale warning visible even while a rerun is running or after it fails,
+  // because the panel continues reading the previous committed telemetry.
+  const staleFlightTelemetry = (usingFlightMach || usingFlightAlt)
+    && (fresh.state === 'stale' || fresh.reasons.length > 0);
 
   const validationError = useMemo((): string | null => {
     if (machInput.kind === 'invalid' || (machInput.kind === 'valid' && machInput.value < 0)) {

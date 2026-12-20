@@ -112,5 +112,17 @@ describe('altimeter log units', () => {
 
     const aglOnly = parseTrajectoryCsv('time_s,altitude_m\n0,0\n1,100\n');
     expect(aglOnly.padBaroAltAslM).toBeUndefined();
+
+    // Out-of-order CSV timestamps must derive padBaroAltAslM from the earliest chronological near-pad sample
+    const unsorted = parseTrajectoryCsv('time,altitude_asl_m,height_m\n5.0,1800,800\n0.0,1000,0\n2.0,1300,300\n');
+    expect(unsorted.padBaroAltAslM).toBeCloseTo(1000, 6);
+
+    // Missing pad ASL on earliest sample must NOT grab an airborne sample as pad elevation
+    const missingPadAsl = parseTrajectoryCsv('time,altitude_asl_m,height_m\n0.0,,0\n5.0,1800,800\n');
+    expect(missingPadAsl.padBaroAltAslM).toBeUndefined();
+
+    // Companion zero-based `altitude` matching `height` must NOT fabricate 0 m ASL
+    const zeroBasedCompanion = parseTrajectoryCsv('time,altitude,height\n0.0,0.0,0.0\n5.0,500.0,500.0\n');
+    expect(zeroBasedCompanion.padBaroAltAslM).toBeUndefined();
   });
 });

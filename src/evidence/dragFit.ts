@@ -197,14 +197,16 @@ export function screenCalibrationAbstention(
 
   // 5. Fit-flight apogee self-consistency check: applying the fitted scale to the
   //    very flight it was fitted on must not worsen its apogee error above noise.
-  //    Never silently skip an execution error: a failed self-check blocks eligibility.
+  //    Never silently skip an execution error (even an empty error message):
+  //    any defined error blocks eligibility.
   let fitApogeeWorseningPp: number | null = null;
   let fitApogeeCheckStatus: CalibrationCheckStatus = 'unavailable';
-  if (context?.calibratedApogeeCheckError !== undefined && context.calibratedApogeeCheckError.trim().length > 0) {
+  if (context?.calibratedApogeeCheckError !== undefined) {
     fitApogeeCheckStatus = 'failed';
+    const errDetail = context.calibratedApogeeCheckError.trim() || 'unknown engine or simulation error';
     reasons.push({
       code: 'fit-apogee-check-failed',
-      detail: `Calibrated-apogee self-check failed to complete (${context.calibratedApogeeCheckError.trim()}); calibration cannot be applied without self-consistency verification.`,
+      detail: `Calibrated-apogee self-check failed to complete (${errDetail}); calibration cannot be applied without self-consistency verification.`,
     });
   } else if (context?.calibratedModelApogeeM !== undefined && Number.isFinite(context.calibratedModelApogeeM)) {
     let rawModelApogeeM = -Infinity;

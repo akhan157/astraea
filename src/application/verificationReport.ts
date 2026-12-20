@@ -91,24 +91,26 @@ const f = (v: number | undefined | null, d = 1) => (v === undefined || v === nul
 const ft = (m: number | undefined) => (m === undefined || !Number.isFinite(m) ? '' : ` (${(m / 0.3048).toFixed(0)} ft)`);
 const STATUS: Record<VerdictStatus, string> = { pass: 'PASS', fail: 'FAIL', caution: 'CAUTION', unknown: 'UNKNOWN', info: 'INFO', 'needs-run': 'NEEDS RUN', invalid: 'RUN INVALID', 'n/a': 'N/A' };
 const STATUS_WORDS = Object.values(STATUS);
-// The HTML renderer splits table rows on `|`, so a cell never carries one.
-const cell = (s: string) => s.replace(/\|/g, '/').replace(/\r?\n/g, ' ');
+// The HTML renderer splits table rows on `|`, so a cell never carries one, and
+// lone CR / CRLF / LF line endings are flattened so dynamic text cannot forge rows or headings.
+const cell = (s: string) => s.replace(/\|/g, '/').replace(/\r\n|\r|\n/g, ' ');
+const mdCell = (s: string) => cell(s).replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-export function verificationReportMarkdown(r: ReportInputs): string {
+function buildVerificationReportMarkdown(r: ReportInputs, fmt: (s: string) => string): string {
   const L: string[] = [];
-  L.push(`# Verification summary — ${cell(r.vehicleName)}`, '');
-  L.push(`Generated ${cell(r.generatedAt)} by Astraea ${cell(r.appVersion)}. Ruleset: **${cell(r.ruleset.label)}** (${cell(r.ruleset.source)}).`, '');
+  L.push(`# Verification summary — ${fmt(r.vehicleName)}`, '');
+  L.push(`Generated ${fmt(r.generatedAt)} by Astraea ${fmt(r.appVersion)}. Ruleset: **${fmt(r.ruleset.label)}** (${fmt(r.ruleset.source)}).`, '');
   L.push('> Predictions from a simulation model, not a flight approval. Confirm every threshold against your own year\'s handbook; rules change.', '');
   if (r.verdict) {
     const c = r.verdict.counts;
     L.push('## Overall verdict', '');
-    L.push(`**${cell(r.verdict.title)}.** ${cell(r.verdict.detail)}`, '');
+    L.push(`**${fmt(r.verdict.title)}.** ${fmt(r.verdict.detail)}`, '');
     L.push(`Pass ${c.pass} · Fail ${c.fail} · Caution ${c.caution} · Unknown ${c.unknown} · Needs run ${c.needsRun}. Equivalent ruleset and safety-screen checks count once at the stricter result.`, '');
   }
-  if (r.runNote) L.push(`> ${cell(r.runNote)}`, '');
+  if (r.runNote) L.push(`> ${fmt(r.runNote)}`, '');
   L.push('## Vehicle', '');
   L.push('| Quantity | Value |', '|---|---|');
-  L.push(`| Motor | ${cell(r.motor)} |`);
+  L.push(`| Motor | ${fmt(r.motor)} |`);
   L.push(`| Length | ${f(r.vehicle.lengthM, 3)} m |`);
   L.push(`| Reference diameter | ${f((r.vehicle.diameterM ?? NaN) * 1000, 1)} mm |`);
   L.push(`| Liftoff mass | ${f(r.vehicle.liftoffMassKg, 3)} kg |`);
@@ -127,12 +129,12 @@ export function verificationReportMarkdown(r: ReportInputs): string {
         : x.landingNominal === false || x.landingUnavailableReason !== undefined
           ? '## Flight run (non-nominal)'
           : '## Nominal flight';
-    const unavailableReason = x.landingUnavailableReason
+    const unavailableReason = fmt(x.landingUnavailableReason
       ?? (x.validity === 'FAIL'
         ? 'flight run failed validity checks'
         : x.terminationReason === 'timeout'
           ? 'run stopped on its time limit'
-          : 'no nominal touchdown');
+          : 'no nominal touchdown'));
     L.push(flightHeading, '');
     L.push('| Quantity | Value |', '|---|---|');
     L.push(`| Apogee | ${f(x.apogeeM, 0)} m AGL${ft(x.apogeeM)} at ${f(x.apogeeTimeS, 1)} s |`);
@@ -141,17 +143,17 @@ export function verificationReportMarkdown(r: ReportInputs): string {
     L.push(`| Landing speed | ${landingBlocked ? `unavailable (${unavailableReason})` : `${f(x.landingSpeedMps, 2)} m/s`} |`);
     L.push(`| Drift | ${landingBlocked ? `unavailable (${unavailableReason})` : `${f(x.driftM, 0)} m${ft(x.driftM)}`} |`);
     L.push(`| Flight time | ${f(x.flightTimeS, 1)} s |`);
-    L.push(`| Run validity | ${x.validity ?? '—'} |`);
-    L.push(`| Wind | ${r.windModel} |`, '');
+    L.push(`| Run validity | ${fmt(x.validity ?? '—')} |`);
+    L.push(`| Wind | ${fmt(r.windModel)} |`, '');
   }
   L.push('## Requirement checks', '');
   L.push('| Check | Value | Threshold | Status | Source |', '|---|---|---|---|---|');
-  for (const c of r.checks) L.push(`| ${cell(c.label)} | ${c.value === null ? '—' : `${c.value.toFixed(c.unit === 'cal' ? 2 : 1)} ${c.unit}`} | ${cell(c.threshold)} | ${STATUS[c.status]} | ${cell([c.qualifier, c.citation].filter(Boolean).join(' '))} |`);
+  for (const c of r.checks) L.push(`| ${fmt(c.label)} | ${c.value === null ? '—' : `${c.value.toFixed(c.unit === 'cal' ? 2 : 1)} ${fmt(c.unit)}`} | ${fmt(c.threshold)} | ${STATUS[c.status]} | ${fmt([c.qualifier, c.citation].filter(Boolean).join(' '))} |`);
   L.push('');
   if (r.safetyScreens && r.safetyScreens.length > 0) {
     L.push('## Safety screens', '');
     L.push('| Screen | Value | Criterion | Status | Note |', '|---|---|---|---|---|');
-    for (const g of r.safetyScreens) L.push(`| ${cell(g.label)} | ${cell(g.value)} | ${cell(g.threshold)} | ${STATUS[g.status]} | ${cell(g.note ?? '')} |`);
+    for (const g of r.safetyScreens) L.push(`| ${fmt(g.label)} | ${fmt(g.value)} | ${fmt(g.threshold)} | ${STATUS[g.status]} | ${fmt(g.note ?? '')} |`);
     L.push('');
   }
   if (r.sections.length > 0) {
@@ -159,20 +161,20 @@ export function verificationReportMarkdown(r: ReportInputs): string {
     L.push('## Recovery sections (landing kinetic energy)', '');
     if (hasStages) {
       L.push('| Stage | Section | Mass | Landing energy |', '|---|---|---|---|');
-      for (const s of r.sections) L.push(`| ${s.stageLabel ?? '—'} | ${s.name} | ${s.massKg.toFixed(3)} kg | ${s.energyJ === null ? '—' : `${s.energyJ.toFixed(1)} J (${(s.energyJ / 1.3558179483).toFixed(1)} ft-lbf)`} |`);
+      for (const s of r.sections) L.push(`| ${fmt(s.stageLabel ?? '—')} | ${fmt(s.name)} | ${s.massKg.toFixed(3)} kg | ${s.energyJ === null ? '—' : `${s.energyJ.toFixed(1)} J (${(s.energyJ / 1.3558179483).toFixed(1)} ft-lbf)`} |`);
       L.push('', 'Each stage uses its own landing speed and burned-out motor case mass (booster uses jettisoned booster landing speed when staged).', '');
     } else {
       L.push('| Section | Mass | Landing energy |', '|---|---|---|');
-      for (const s of r.sections) L.push(`| ${s.name} | ${s.massKg.toFixed(3)} kg | ${s.energyJ === null ? '—' : `${s.energyJ.toFixed(1)} J (${(s.energyJ / 1.3558179483).toFixed(1)} ft-lbf)`} |`);
+      for (const s of r.sections) L.push(`| ${fmt(s.name)} | ${s.massKg.toFixed(3)} kg | ${s.energyJ === null ? '—' : `${s.energyJ.toFixed(1)} J (${(s.energyJ / 1.3558179483).toFixed(1)} ft-lbf)`} |`);
       L.push('', 'All sections share the main-parachute landing speed of the nominal run. The burned-out motor case is counted with its mount section.', '');
     }
   }
-  if (r.dispersionNote) L.push(`> ${r.dispersionNote}`, '');
+  if (r.dispersionNote) L.push(`> ${fmt(r.dispersionNote)}`, '');
   if (r.dispersion) {
     const d = r.dispersion;
     L.push('## Dispersion (Monte Carlo)', '');
-    const settings = Object.entries(d.sigmas).map(([k, v]) => `${k} ${v}`).join(', ');
-    L.push(`${d.runs} runs. Seed ${d.seed ?? 'unrecorded'}. Sampler ${d.sampler ?? 'unrecorded'}. Engine ${d.engine ?? 'unrecorded'}.`, '');
+    const settings = fmt(Object.entries(d.sigmas).map(([k, v]) => `${k} ${v}`).join(', '));
+    L.push(`${d.runs} runs. Seed ${d.seed ?? 'unrecorded'}. Sampler ${fmt(d.sampler ?? 'unrecorded')}. Engine ${fmt(d.engine ?? 'unrecorded')}.`, '');
     L.push(`Sigmas: ${settings || (d.seed === undefined ? 'unrecorded' : 'none active')}.`, '');
     if (d.apogee) L.push(`- Apogee P10 / P50 / P90: ${f(d.apogee.p10, 0)} / ${f(d.apogee.p50, 0)} / ${f(d.apogee.p90, 0)} m`);
     if (d.landingSpeed) L.push(`- Landing speed P10 / P50 / P90: ${f(d.landingSpeed.p10, 2)} / ${f(d.landingSpeed.p50, 2)} / ${f(d.landingSpeed.p90, 2)} m/s`);
@@ -181,7 +183,7 @@ export function verificationReportMarkdown(r: ReportInputs): string {
     L.push('');
   }
   L.push('## Model limits', '');
-  if (r.uncertaintyLine) L.push(`- Expected apogee error: ${r.uncertaintyLine}`);
+  if (r.uncertaintyLine) L.push(`- Expected apogee error: ${fmt(r.uncertaintyLine)}`);
   const blindCeiling = BLIND_VALIDATED_MACH_MAX.toFixed(2);
   const devCeiling = DEV_EMPIRICAL_MACH_MAX.toFixed(2);
   if (r.provenance.aboveEmpiricalMach) {
@@ -191,35 +193,39 @@ export function verificationReportMarkdown(r: ReportInputs): string {
   L.push(`- Blind flight-validated apogee scope covers single-stage flights up to Mach ${blindCeiling}; development empirical scope covers Mach ≤ ${devCeiling} under 7-layer US76 atmosphere (0–86 km); flights above Mach ${devCeiling} and transonic fin/boattail interference carry larger, documented errors; see the accuracy record.`);
   L.push('- Dispersion percentiles describe the declared input spreads; they are not a landing-probability guarantee.', '');
   L.push('## Provenance', '');
-  L.push(`- Transonic / boattail model: ${r.provenance.transonicModel ?? 'Astraea 1.1 RANS-calibrated'}`);
-  L.push(`- Atmosphere: ${r.provenance.atmosphere ?? 'US76 atmosphere (0–86 km)'}`);
-  L.push(`- Empirical scope: ${r.provenance.empiricalScope ?? `blind M ≤ ${blindCeiling} · dev M ≤ ${devCeiling}`}${r.provenance.aboveEmpiricalMach ? ` (caution: peak Mach ${f(r.provenance.maxMach, 2)} exceeds M ≤ ${devCeiling})` : ''}`);
+  L.push(`- Transonic / boattail model: ${fmt(r.provenance.transonicModel ?? 'Astraea 1.1 RANS-calibrated')}`);
+  L.push(`- Atmosphere: ${fmt(r.provenance.atmosphere ?? 'US76 atmosphere (0–86 km)')}`);
+  L.push(`- Empirical scope: ${fmt(r.provenance.empiricalScope ?? `blind M ≤ ${blindCeiling} · dev M ≤ ${devCeiling}`)}${r.provenance.aboveEmpiricalMach ? ` (caution: peak Mach ${f(r.provenance.maxMach, 2)} exceeds M ≤ ${devCeiling})` : ''}`);
   if (r.provenance.staging && r.provenance.staging.stageCount > 1) {
     const st = r.provenance.staging;
     const lockoutText = st.ignitionLockedOut === true
-      ? `locked out${st.ignitionTiltDeg !== undefined ? ` at ${f(st.ignitionTiltDeg, 1)}° tilt` : ''}${st.lockoutReason ? ` (${st.lockoutReason})` : ''}`
+      ? `locked out${st.ignitionTiltDeg !== undefined ? ` at ${f(st.ignitionTiltDeg, 1)}° tilt` : ''}${st.lockoutReason ? ` (${fmt(st.lockoutReason)})` : ''}`
       : st.ignitionLockedOut === false
         ? `armed / ignited${st.ignitionTiltDeg !== undefined ? ` (${f(st.ignitionTiltDeg, 1)}° tilt)` : ''}`
         : 'not run';
     L.push(`- Two-stage ignition lockout: ${lockoutText}`);
     if (st.boosterTerminated === false) {
-      L.push(`- Jettisoned booster landing: unavailable (${st.boosterLandingUnavailableReason ?? 'booster did not reach ground before time limit'})${st.boosterHasRecovery === false ? ' (ballistic)' : ''}`);
+      L.push(`- Jettisoned booster landing: unavailable (${fmt(st.boosterLandingUnavailableReason ?? 'booster did not reach ground before time limit')})${st.boosterHasRecovery === false ? ' (ballistic)' : ''}`);
     } else if (st.boosterLandingSpeedMps !== undefined || st.boosterDriftM !== undefined) {
       L.push(`- Jettisoned booster landing: ${f(st.boosterLandingSpeedMps, 2)} m/s, drift ${f(st.boosterDriftM, 0)} m${ft(st.boosterDriftM)}${st.boosterHasRecovery === false ? ' (ballistic)' : ''}`);
     }
   }
-  L.push(`- Run input key: \`${cell(r.provenance.inputKey ?? '—')}\``);
-  L.push(`- Engine: ${cell(r.provenance.engine ?? '—')}`);
-  L.push(`- Run time: ${cell(r.provenance.runAt ?? '—')}`);
+  L.push(`- Run input key: \`${fmt(r.provenance.inputKey ?? '—')}\``);
+  L.push(`- Engine: ${fmt(r.provenance.engine ?? '—')}`);
+  L.push(`- Run time: ${fmt(r.provenance.runAt ?? '—')}`);
   L.push('- Reproduce: open the saved .astraea.json project and use Load saved inputs on this run.', '');
   return L.join('\n');
+}
+
+export function verificationReportMarkdown(r: ReportInputs): string {
+  return buildVerificationReportMarkdown(r, mdCell);
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 /** Minimal Markdown (headings, tables, lists, quotes, bold, code) to standalone printable HTML. */
 export function verificationReportHtml(r: ReportInputs): string {
-  const md = verificationReportMarkdown(r);
+  const md = buildVerificationReportMarkdown(r, cell);
   const inline = (s: string) => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`(.+?)`/g, '<code>$1</code>');
   const out: string[] = [];
   const lines = md.split('\n');

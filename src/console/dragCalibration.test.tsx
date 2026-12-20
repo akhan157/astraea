@@ -582,6 +582,25 @@ describe('reviewed calibration preview and application', () => {
     expect(document.querySelector('[data-calibration-apogee-check]')?.getAttribute('data-calibration-apogee-check')).toBe('failed');
     expect(applyReviewButton().disabled).toBe(true);
   });
+
+  it('treats an empty self-check Error("") as a hard failure and blocks Apply', async () => {
+    const stub = activeTestEngine();
+    const base = stub.invoke;
+    stub.invoke = async (cmd, args, options) => {
+      if (cmd === 'simulate_flight') {
+        const opts = (args as { options?: { dragCdScale?: number } } | undefined)?.options;
+        if (opts?.dragCdScale !== undefined) {
+          throw new Error('');
+        }
+      }
+      return base(cmd, args, options);
+    };
+    render(<CalibrationCard log={REVIEW_LOG} />);
+    await previewControlledFit();
+    expect(document.querySelector('[data-calibration-apogee-check]')?.getAttribute('data-calibration-apogee-check')).toBe('failed');
+    reviewControlledFit();
+    expect(applyReviewButton().disabled).toBe(true);
+  });
 });
 
 const foreignFit = (): DragCalibration => ({ ...CALIBRATION, fitProvenance: { flightModelBinding: {

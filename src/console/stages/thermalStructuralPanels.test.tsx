@@ -174,15 +174,34 @@ describe('StructuralPanel (Max-Q bending & NASA SP-8007 buckling UI)', () => {
     expect(screen.getByText('N/A (solid)')).toBeTruthy();
   });
 
-  it('badges stale committed telemetry when live geometry changes after a committed run', async () => {
+  it('badges stale committed telemetry when live geometry changes after a committed run, even if a rerun fails or is running', async () => {
     await runCommittedFlight();
-    render(<StructuralPanel />);
+    render(<><ThermalPanel /><StructuralPanel /></>);
     await waitFor(() => expect(screen.getByText(/Normal load F_N/i)).toBeTruthy());
+    expect(document.querySelector('[data-thermal-stale-telemetry="true"]')).toBeNull();
     expect(document.querySelector('[data-structural-stale-telemetry="true"]')).toBeNull();
 
     const tube = useProjectStore.getState().project.vehicle.components.find((c) => c.type === 'bodytube')!;
     act(() => consoleActions.setComponent(tube.id, { length: tube.length + 0.05 }, 'Extend body tube'));
-    await waitFor(() => expect(document.querySelector('[data-structural-stale-telemetry="true"]')).toBeTruthy());
+    await waitFor(() => {
+      expect(document.querySelector('[data-thermal-stale-telemetry="true"]')).toBeTruthy();
+      expect(document.querySelector('[data-structural-stale-telemetry="true"]')).toBeTruthy();
+    });
+
+    // Simulate a rerun entering 'running' and then 'failed' while the prior committed run remains displayed
+    act(() => {
+      const prev = useConsoleJobs.getState().jobs;
+      useConsoleJobs.setState({ jobs: { ...prev, running: true, runError: null } });
+    });
+    expect(document.querySelector('[data-thermal-stale-telemetry="true"]')).toBeTruthy();
+    expect(document.querySelector('[data-structural-stale-telemetry="true"]')).toBeTruthy();
+
+    act(() => {
+      const prev = useConsoleJobs.getState().jobs;
+      useConsoleJobs.setState({ jobs: { ...prev, running: false, runError: 'rerun failed' } });
+    });
+    expect(document.querySelector('[data-thermal-stale-telemetry="true"]')).toBeTruthy();
+    expect(document.querySelector('[data-structural-stale-telemetry="true"]')).toBeTruthy();
   });
 
   it('refuses evaluation when the experimental candidate flight model is selected', () => {

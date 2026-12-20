@@ -75,7 +75,14 @@ describe('vendorParts (Apache-2.0 commercial parts catalog)', () => {
     expect(resolved.dragAreaM2).toBeCloseTo(directSolverArea, 10);
     // Equivalent laid-flat nominal Cd agrees with toroidal-iris preset nominalCd (0.97) within ~1.5%
     expect(Math.abs(resolved.equivalentNominalCd - CANOPY_PRESETS['toroidal-iris'].nominalCd)).toBeLessThan(0.02);
-    // Published Fruity Chutes 60" Iris Ultra drag area is ~4.01 m^2 (~19 lb @ 20 ft/s)
+    // Independent physics cross-check against published Fruity Chutes 60" Iris Ultra
+    // load rating (19 lb = 8.618 kg at 20 ft/s = 6.096 m/s under ISA sea-level rho = 1.225 kg/m^3):
+    // Cd*A = 2*m*g / (rho * v^2) = 2 * 8.618 * 9.80665 / (1.225 * 6.096^2) ≈ 3.71 m^2
+    const publishedWeightN = 19 * 0.45359237 * 9.80665;
+    const publishedSpeedMs = 20 * 0.3048;
+    const impliedDragAreaM2 = (2 * publishedWeightN) / (1.225 * publishedSpeedMs ** 2);
+    expect(resolved.dragAreaM2).toBeGreaterThan(impliedDragAreaM2);
+    expect(resolved.dragAreaM2).toBeLessThan(impliedDragAreaM2 * 1.12);
     expect(resolved.dragAreaM2).toBeCloseTo(4.013, 2);
   });
 

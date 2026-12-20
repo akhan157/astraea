@@ -456,4 +456,33 @@ describe('Motor stage & project I/O — multi-motor RASP .eng import', () => {
     expect(records.some((r) => r.motor.designation === 'PackB20')).toBe(true);
     expect(useProjectIo.getState().report?.message).toMatch(/2 motors.*PackA10.*PackB20/);
   });
+
+  it('preserves both motors when a concatenated .eng file has identical designations with different thrust curves', async () => {
+    const sameDesignationEng = [
+      '; Two distinct curves sharing the same designation',
+      'DupM100 38 200 TestMaker 5.0 0.120 0.240',
+      '0.00 0.0',
+      '0.10 80.0',
+      '1.00 0.0',
+      'DupM100 38 200 TestMaker 5.0 0.120 0.240',
+      '0.00 0.0',
+      '0.10 140.0',
+      '1.50 0.0',
+      '',
+    ].join('\n');
+    const pastBefore = useProjectStore.getState().past.length;
+    const file = new File([sameDesignationEng], 'same-desig.eng', { type: 'text/plain' });
+    await act(async () => {
+      await importProjectFile(file);
+    });
+    const imported = useProjectStore.getState().project.motorRecords.filter((r) => r.motor.designation === 'DupM100');
+    expect(imported).toHaveLength(2);
+    expect(new Set(imported.map((r) => r.id)).size).toBe(2);
+    expect(imported.map((r) => Math.round(r.motor.maxThrust)).sort((a, b) => a - b)).toEqual([80, 140]);
+    expect(useProjectStore.getState().past).toHaveLength(pastBefore + 1);
+
+    // Single undo removes both identical-designation imports
+    act(() => useProjectStore.getState().undo());
+    expect(useProjectStore.getState().project.motorRecords.filter((r) => r.motor.designation === 'DupM100')).toHaveLength(0);
+  });
 });

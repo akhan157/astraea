@@ -391,16 +391,17 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
     }
   };
 
+  const canApplyFit = !refitBusy
+    && !alreadyApplied
+    && shown !== null
+    && eligibility?.status === 'conditional'
+    && eligibility.evidence !== null
+    && shown.abstention.eligible
+    && shown.abstention.fitApogeeCheckStatus === 'passed'
+    && shown.abstention.elevationCheckStatus !== 'failed';
+
   const handleApply = () => {
-    if (
-      refitBusy
-      || shown === null
-      || eligibility?.status !== 'conditional'
-      || eligibility.evidence === null
-      || !shown.abstention.eligible
-      || shown.abstention.fitApogeeCheckStatus === 'failed'
-      || shown.abstention.elevationCheckStatus === 'failed'
-    ) return;
+    if (!canApplyFit || shown === null || eligibility?.evidence === null || eligibility === null) return;
     try {
       consoleActions.setDragCalibration(buildDragCalibration(shown.fit, shown.provenance, new Date().toISOString(), shown.flightModel, eligibility.evidence, shown.modelKey, shown.normalizedLogKey, shown.engineIdentity), 'Apply drag calibration');
     } catch (err) {
@@ -584,7 +585,7 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
               : `Analysis-only preview — ${eligibility.status}. ${eligibility.reasons.join('; ')}.`}
           </Notice></div>}
           <div className="flex flex-wrap items-center gap-2">
-            <Button primary disabled={refitBusy || alreadyApplied || eligibility?.status !== 'conditional' || !shown.abstention.eligible} onClick={handleApply}>Apply to this project</Button>
+            <Button primary disabled={!canApplyFit} onClick={handleApply}>Apply to this project</Button>
             {alreadyApplied && <Note>This fit is already applied.</Note>}
           </div>
         </div>

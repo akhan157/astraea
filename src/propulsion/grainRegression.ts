@@ -72,13 +72,14 @@ export const MAX_WEB_SAMPLES = 20_000;
  */
 function webSamples(maxWeb: number, webStep: number): number[] {
   const rawCount = Math.ceil(maxWeb / webStep);
-  if (!Number.isFinite(rawCount) || rawCount > MAX_WEB_SAMPLES) {
+  const sampleCount = Math.max(1, rawCount) + 1;
+  if (!Number.isFinite(rawCount) || sampleCount > MAX_WEB_SAMPLES) {
     throw new RangeError(
-      `grain regression: webStep (${webStep} m) yields ${rawCount} samples for maxWeb ${maxWeb} m (exceeds cap of ${MAX_WEB_SAMPLES}); increase webStep`,
+      `grain regression: webStep (${webStep} m) yields ${sampleCount} samples for maxWeb ${maxWeb} m (exceeds cap of ${MAX_WEB_SAMPLES}); increase webStep`,
     );
   }
   const count = Math.max(1, rawCount);
-  const samples: number[] = new Array(count + 1);
+  const samples: number[] = new Array(sampleCount);
   for (let i = 0; i <= count; i++) {
     const w = i * webStep;
     samples[i] = w < maxWeb ? w : maxWeb;

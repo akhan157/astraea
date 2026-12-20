@@ -611,16 +611,19 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       const { project, motors } = get();
       let existing = mergeMotorRecords(project.motorRecords, motors);
       const pinnedIds = new Set(project.cases.filter((entry) => entry.inputs !== undefined).map((entry) => entry.motorRecordId));
+      const batchKeys = new Set<string>();
       const nextMotors = { ...motors };
       const keys: string[] = [];
       for (const record of records) {
-        // Treat historical pins and previously-added records in this batch as occupied.
-        const occupied = existing.map((entry) => pinnedIds.has(entry.id)
+        // Treat historical pins AND every key already assigned in this batch as occupied
+        // so identical designations with distinct curves never overwrite one another.
+        const occupied = existing.map((entry) => (pinnedIds.has(entry.id) || batchKeys.has(entry.id))
           ? { ...entry, provenance: { ...entry.provenance, source: 'certified' as const } } : entry);
         const key = importMotorKey(record.motor, occupied);
         const stored: MotorRecord = { ...record, id: key, motor: copyMotor(record.motor) };
         existing = [...existing.filter((r) => r.id !== key), stored];
         nextMotors[key] = stored;
+        batchKeys.add(key);
         keys.push(key);
       }
       set({

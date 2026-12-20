@@ -154,13 +154,29 @@ describe('OpenMotor (.ric) parser & heterogeneous coupled grain stack solver', (
     // Malformed YAML: garbage non-key-value line in section
     expect(() => parseOpenMotorRic(SAMPLE_MIXED_BATES_RIC.replace('throat: 0.025', 'not a valid yaml line'))).toThrow(/malformed YAML/i);
 
-    // Duplicate field in nozzle or grain properties
+    // Duplicate field in nozzle or grain properties (including empty-then-valued duplicates)
     expect(() => parseOpenMotorRic(SAMPLE_MIXED_BATES_RIC.replace('throat: 0.025', 'throat: 0.025\n    throat: 0.030'))).toThrow(/duplicate field 'throat'/i);
+    expect(() => parseOpenMotorRic(SAMPLE_MIXED_BATES_RIC.replace('throat: 0.025', 'throat:\n    throat: 0.025'))).toThrow(/duplicate field 'throat'/i);
     expect(() => parseOpenMotorRic(SAMPLE_MIXED_BATES_RIC.replace('length: 0.150', 'length: 0.150\n      length: 0.200'))).toThrow(/duplicate field 'length'/i);
+
+    // Malformed YAML indentation: grain property dedented to or above `properties:` level
+    expect(() => parseOpenMotorRic(SAMPLE_MIXED_BATES_RIC.replace('      length: 0.150', '    length: 0.150'))).toThrow(/malformed YAML indentation/i);
 
     // Oversized file exceeds MAX_RIC_BYTES
     const oversized = SAMPLE_MIXED_BATES_RIC + '#'.repeat(MAX_RIC_BYTES + 10);
     expect(() => parseOpenMotorRic(oversized)).toThrow(/exceeds 2 MB cap/i);
+  });
+
+  it('computes ideal c* from OpenMotor (t, m, k) gas properties when cstar is omitted', () => {
+    const openMotorNative = SAMPLE_MIXED_BATES_RIC.replace(
+      '      cstar: 1510.0',
+      '      m: 23.67\n      t: 3500.0',
+    );
+    const parsed = parseOpenMotorRic(openMotorNative);
+    // Ideal c* = sqrt((8314.462618 / 23.67) * 3500) / Gamma(1.21) ≈ 1704 m/s
+    expect(parsed.spec.cstar).toBeGreaterThan(1690);
+    expect(parsed.spec.cstar).toBeLessThan(1720);
+    expect(parsed.warnings.some((w) => /computed ideal c\*.*from OpenMotor gas properties/i.test(w))).toBe(true);
   });
 
   it('emits explicit warnings for multi-pressure-regime tabs and ignored/approximated fields', () => {
@@ -173,7 +189,24 @@ describe('OpenMotor (.ric) parser & heterogeneous coupled grain stack solver', (
     expect(parsed.warnings.some((w) => /inhibitedEnds='Top'/i.test(w))).toBe(true);
   });
 
-  it('enforces hard webSamples cap on tiny webStep in grainRegression to prevent unbounded allocation', () => {
+  it('enforces hard webSamples cap on tiny webStep in grainRegression (20,000 samples exact ceiling)', () => {
+    // Web thickness = (0.1 - 0.02) / 2 = 0.04 m -> 19,999 intervals = 20,000 samples (allowed)
+    const atCap = regressBates(
+      { outerDiameter: 0.1, coreDiameter: 0.02, length: 0.2, inhibitedEnds: true },
+      0.04 / (MAX_WEB_SAMPLES - 1),
+      0.01,
+    );
+    expect(atCap.webBurned.length).toBeLessThanOrEqual(MAX_WEB_SAMPLES);
+
+    // 20,000 intervals = 20,001 samples -> rejected
+    expect(() =>
+      regressBates(
+        { outerDiameter: 0.1, coreDiameter: 0.02, length: 0.2, inhibitedEnds: true },
+        0.04 / MAX_WEB_SAMPLES,
+        0.01,
+      ),
+    ).toThrow(new RegExp(`exceeds cap of ${MAX_WEB_SAMPLES}`));
+
     expect(() =>
       regressBates(
         { outerDiameter: 0.1, coreDiameter: 0.02, length: 0.2, inhibitedEnds: true },

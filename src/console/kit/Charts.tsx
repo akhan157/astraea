@@ -274,7 +274,7 @@ export function TimeStack({ t, panes, events = [], cursor, onCursor, onHover, hi
                   const y = Y(r.value * p.f);
                   const color = r.color ?? C.dim;
                   let labelY = y - 3;
-                  if (labelY - prevLabelY < 11) labelY = Math.min(top + h + 9, y + 9);
+                  if (labelY - prevLabelY < 11) labelY = Math.min(top + h, y + 9);
                   prevLabelY = labelY;
                   return (
                     <g key={`ref-${r.value}`} data-pane-ref={r.value}>

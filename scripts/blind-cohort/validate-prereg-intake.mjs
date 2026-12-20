@@ -23,13 +23,14 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const MAX_TELEMETRY_BYTES = 50 * 1024 * 1024;
 export const MIN_TELEMETRY_SAMPLES = 10;
 export const MIN_LAUNCH_EXCURSION_M = 5.0;
 export const MIN_LAUNCH_PRESSURE_DROP_PA = 60.0;
+export const MIN_EXCURSION_SAMPLES = 3;
 
 const SIMULATOR_COMMENT_PATTERNS = [
   /^\s*#\s*openrocket\b/i,
@@ -54,7 +55,6 @@ const SIMULATOR_ONLY_COLUMNS = [
   'cg location',
   'reference length',
   'reference area',
-  'wind direction',
   'coriolis acceleration',
 ];
 
@@ -82,8 +82,37 @@ const PRESS_COL_PATTERNS = [
   /^static[_\s]?press/i,
 ];
 
+const NON_TELEMETRY_HASH_KEYS = new Set([
+  'engineSha256',
+  'publishedEngineSha256',
+  'engineWasmSha256',
+  'wasmSha256',
+  'motorSha256',
+  'designSha256',
+  'weatherSha256',
+  'manifestSha256',
+  'preregSha256',
+  'predictionsSha256',
+  'bundleSha256',
+]);
+
 export function sha256Buffer(buf) {
   return createHash('sha256').update(buf).digest('hex');
+}
+
+function parseStrictNumber(raw) {
+  if (typeof raw !== 'string') return NaN;
+  const trimmed = raw.trim();
+  if (trimmed === '') return NaN;
+  const v = Number(trimmed);
+  return Number.isFinite(v) ? v : NaN;
+}
+
+function medianOf(values) {
+  if (values.length === 0) return NaN;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : 0.5 * (sorted[mid - 1] + sorted[mid]);
 }
 
 function splitCsvRow(line) {
@@ -115,8 +144,10 @@ function splitCsvRow(line) {
 }
 
 /**
- * Recursively collect all telemetry/log SHA-256 digests from prior cohort
- * manifest JSON objects. Returns a Map<sha256Hex, Set<sourceLabel>>.
+ * Recursively collect all telemetry/artifact SHA-256 digests from prior cohort
+ * manifest JSON objects (supporting `sealed`, `sealedOutcomes`, `vehicles[].sealed`,
+ * `inputs`, `flights`, and explicit `*Sha256` fields across B1–B38 schemas).
+ * Returns a Map<sha256Hex, Set<sourceLabel>>.
  */
 export function collectPriorTelemetryHashes(priorManifests) {
   const index = new Map();
@@ -128,39 +159,33 @@ export function collectPriorTelemetryHashes(priorManifests) {
     index.get(norm).add(label);
   };
 
-  const HASH_KEYS = new Set([
-    'telemetrySha256',
-    'sealedLogSha256',
-    'logSha256',
-    'hardwareLogSha256',
-    'primaryLogSha256',
-    'secondaryLogSha256',
-  ]);
-
-  const walk = (node, label) => {
+  const walk = (node, label, parentKey = '') => {
     if (node === null || node === undefined || typeof node !== 'object') return;
     if (Array.isArray(node)) {
-      for (const item of node) walk(item, label);
+      for (const item of node) walk(item, label, parentKey);
       return;
     }
-    const localId = typeof node.id === 'string'
-      ? `${label}:${node.id}`
+    if (parentKey === 'motors') return;
+    const itemTag = typeof node.id === 'string'
+      ? node.id
       : typeof node.flightId === 'string'
-        ? `${label}:${node.flightId}`
-        : label;
+        ? node.flightId
+        : typeof node.file === 'string'
+          ? node.file
+          : typeof node.local === 'string'
+            ? node.local
+            : typeof node.path === 'string'
+              ? node.path
+              : null;
+    const localId = itemTag && !label.endsWith(`:${itemTag}`) ? `${label}:${itemTag}` : label;
     for (const [k, v] of Object.entries(node)) {
-      if (HASH_KEYS.has(k) && typeof v === 'string') {
-        add(v, localId);
-      } else if (
-        k === 'sha256'
-        && typeof v === 'string'
-        && (typeof node.kind === 'string' && /log|telemetry|altim|gps/i.test(node.kind)
-          || typeof node.file === 'string' && /telemetry|log|sealed/i.test(node.file)
-          || typeof node.path === 'string' && /telemetry|log|sealed/i.test(node.path))
-      ) {
-        add(v, localId);
+      if (typeof v === 'string') {
+        if (NON_TELEMETRY_HASH_KEYS.has(k)) continue;
+        if (/sha256$/i.test(k)) {
+          add(v, localId);
+        }
       } else if (v && typeof v === 'object') {
-        walk(v, localId);
+        walk(v, localId, k);
       }
     }
   };
@@ -224,6 +249,7 @@ export function classifyTelemetryCandidate({ fileName, buffer }) {
   // Locate header row (handles `#`-prefixed Altus Metrum headers and plain CSV headers)
   let headerIdx = -1;
   let headerCells = [];
+  let unrecognizedHeader = null;
   for (let i = 0; i < Math.min(lines.length, 100); i++) {
     const trimmed = lines[i].trim();
     if (!trimmed) continue;
@@ -246,11 +272,24 @@ export function classifyTelemetryCandidate({ fileName, buffer }) {
       headerCells = lower;
       break;
     }
+    if (!isHash) {
+      // Non-comment textual header with no recognized altitude/pressure columns:
+      // fail closed instead of falling through to headerless column-1 parsing.
+      unrecognizedHeader = lower;
+      break;
+    }
+  }
+
+  if (unrecognizedHeader !== null) {
+    rejections.push({
+      code: 'unrecognized-header',
+      reason: `File "${base}" has a CSV header with no recognized altitude or barometric pressure column (${unrecognizedHeader.slice(0, 4).join(', ')}).`,
+    });
   }
 
   if (headerCells.length > 0) {
     const simCols = headerCells.filter((c) => SIMULATOR_ONLY_COLUMNS.some((s) => c.includes(s)));
-    if (simCols.length >= 2) {
+    if (simCols.length >= 1) {
       rejections.push({
         code: 'simulator-csv',
         reason: `File "${base}" contains simulator-only aerodynamic/stability columns (${simCols.slice(0, 3).join(', ')}); hardware flight telemetry is required.`,
@@ -259,67 +298,73 @@ export function classifyTelemetryCandidate({ fileName, buffer }) {
   }
 
   // 3. Zero-launch / standby check (strictly outcome-blind: never exposes peak values)
-  const altColIdx = headerCells.findIndex((c) => ALT_COL_PATTERNS.some((re) => re.test(c)));
-  const altIsFeet = altColIdx >= 0 && ALT_FEET_PATTERNS.some((re) => re.test(headerCells[altColIdx]));
-  const pressColIdx = headerCells.findIndex((c) => PRESS_COL_PATTERNS.some((re) => re.test(c)));
+  if (unrecognizedHeader === null) {
+    const altColIdx = headerCells.findIndex((c) => ALT_COL_PATTERNS.some((re) => re.test(c)));
+    const altIsFeet = altColIdx >= 0 && ALT_FEET_PATTERNS.some((re) => re.test(headerCells[altColIdx]));
+    const pressColIdx = headerCells.findIndex((c) => PRESS_COL_PATTERNS.some((re) => re.test(c)));
 
-  let validRows = 0;
-  let minAltM = Infinity;
-  let maxAltM = -Infinity;
-  let minPressPa = Infinity;
-  let maxPressPa = -Infinity;
+    const altSamplesM = [];
+    const pressSamplesPa = [];
+    let validRows = 0;
 
-  const startRow = headerIdx >= 0 ? headerIdx + 1 : 0;
-  for (let i = startRow; i < lines.length; i++) {
-    const trimmed = lines[i].trim();
-    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith(';')) continue;
-    const cells = splitCsvRow(trimmed);
-    if (cells.length < 2) continue;
+    const startRow = headerIdx >= 0 ? headerIdx + 1 : 0;
+    for (let i = startRow; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
+      if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith(';')) continue;
+      const cells = splitCsvRow(trimmed);
+      if (cells.length < 2) continue;
 
-    let rowHasSignal = false;
-    if (altColIdx >= 0 && altColIdx < cells.length) {
-      const raw = Number(cells[altColIdx]);
-      if (Number.isFinite(raw)) {
-        const altM = altIsFeet ? raw * 0.3048 : raw;
-        if (altM < minAltM) minAltM = altM;
-        if (altM > maxAltM) maxAltM = altM;
-        rowHasSignal = true;
+      let rowHasSignal = false;
+      if (altColIdx >= 0 && altColIdx < cells.length) {
+        const raw = parseStrictNumber(cells[altColIdx]);
+        if (Number.isFinite(raw)) {
+          const altM = altIsFeet ? raw * 0.3048 : raw;
+          altSamplesM.push(altM);
+          rowHasSignal = true;
+        }
+      } else if (headerIdx === -1) {
+        // Headerless numeric CSV: require both column 0 (time) and column 1 (altitude) to be finite numbers
+        const tRaw = parseStrictNumber(cells[0]);
+        const raw = parseStrictNumber(cells[1]);
+        if (Number.isFinite(tRaw) && Number.isFinite(raw)) {
+          altSamplesM.push(raw);
+          rowHasSignal = true;
+        }
       }
-    } else if (headerIdx === -1) {
-      // Headerless CSV: column 1 is altitude
-      const raw = Number(cells[1]);
-      if (Number.isFinite(raw)) {
-        if (raw < minAltM) minAltM = raw;
-        if (raw > maxAltM) maxAltM = raw;
-        rowHasSignal = true;
+      if (pressColIdx >= 0 && pressColIdx < cells.length) {
+        const p = parseStrictNumber(cells[pressColIdx]);
+        if (Number.isFinite(p) && p > 0) {
+          // Handle kPa (~101.3), hPa/mbar (~1013.25), and Pa (~101325) without reporting values
+          const pa = p < 200 ? p * 1000 : p < 2000 ? p * 100 : p;
+          pressSamplesPa.push(pa);
+          rowHasSignal = true;
+        }
       }
+      if (rowHasSignal) validRows++;
     }
-    if (pressColIdx >= 0 && pressColIdx < cells.length) {
-      const p = Number(cells[pressColIdx]);
-      if (Number.isFinite(p) && p > 0) {
-        // Handle hPa/mbar vs Pa heuristically without reporting any value
-        const pa = p < 2000 ? p * 100 : p;
-        if (pa < minPressPa) minPressPa = pa;
-        if (pa > maxPressPa) maxPressPa = pa;
-        rowHasSignal = true;
-      }
-    }
-    if (rowHasSignal) validRows++;
-  }
 
-  if (validRows < MIN_TELEMETRY_SAMPLES) {
-    rejections.push({
-      code: 'insufficient-samples',
-      reason: `File "${base}" has fewer than ${MIN_TELEMETRY_SAMPLES} valid altitude/pressure samples.`,
-    });
-  } else {
-    const hasAltExcursion = Number.isFinite(minAltM) && Number.isFinite(maxAltM) && (maxAltM - minAltM) >= MIN_LAUNCH_EXCURSION_M;
-    const hasPressExcursion = Number.isFinite(minPressPa) && Number.isFinite(maxPressPa) && (maxPressPa - minPressPa) >= MIN_LAUNCH_PRESSURE_DROP_PA;
-    if (!hasAltExcursion && !hasPressExcursion) {
+    if (validRows < MIN_TELEMETRY_SAMPLES) {
       rejections.push({
-        code: 'zero-launch-standby',
-        reason: `File "${base}" shows no flight excursion above standby threshold (possible bench/pad-only standby log).`,
+        code: 'insufficient-samples',
+        reason: `File "${base}" has fewer than ${MIN_TELEMETRY_SAMPLES} valid altitude/pressure samples.`,
       });
+    } else {
+      const altBaseline = medianOf(altSamplesM.slice(0, Math.min(5, altSamplesM.length)));
+      const altExcursionCount = Number.isFinite(altBaseline)
+        ? altSamplesM.filter((v) => Math.abs(v - altBaseline) >= MIN_LAUNCH_EXCURSION_M).length
+        : 0;
+      const pressBaseline = medianOf(pressSamplesPa.slice(0, Math.min(5, pressSamplesPa.length)));
+      const pressExcursionCount = Number.isFinite(pressBaseline)
+        ? pressSamplesPa.filter((p) => Math.abs(pressBaseline - p) >= MIN_LAUNCH_PRESSURE_DROP_PA).length
+        : 0;
+      const hasAltExcursion = altExcursionCount >= MIN_EXCURSION_SAMPLES;
+      const hasPressExcursion = pressExcursionCount >= MIN_EXCURSION_SAMPLES;
+      if (!hasAltExcursion && !hasPressExcursion) {
+        rejections.push({
+          code: 'zero-launch-standby',
+          reason: `File "${base}" shows no sustained flight excursion above standby threshold (possible bench/pad-only standby log).`,
+        });
+      }
     }
   }
 
@@ -430,11 +475,19 @@ function runCli() {
     console.error('Usage: node scripts/blind-cohort/validate-prereg-intake.mjs <candidate-manifest.json> [--prior <prior.json> ...] [--json]');
     process.exit(2);
   }
-  const raw = JSON.parse(readFileSync(resolve(manifestPath), 'utf8'));
+  const absManifestPath = resolve(manifestPath);
+  const manifestDir = dirname(absManifestPath);
+  const raw = JSON.parse(readFileSync(absManifestPath, 'utf8'));
   const list = Array.isArray(raw) ? raw : (raw.flights ?? raw.candidates ?? []);
+  const resolveTelemetryPath = (rawPath) => {
+    if (typeof rawPath !== 'string' || rawPath.length === 0) return undefined;
+    const fromManifest = resolve(manifestDir, rawPath);
+    if (existsSync(fromManifest)) return fromManifest;
+    return resolve(rawPath);
+  };
   const candidates = list.map((item) => ({
     id: item.id ?? item.flightId,
-    telemetryPath: item.sealedLog ?? item.telemetryPath ?? item.telemetryFile ?? item.inputs?.sealedLog,
+    telemetryPath: resolveTelemetryPath(item.sealedLog ?? item.telemetryPath ?? item.telemetryFile ?? item.inputs?.sealedLog),
   }));
   const priors = priorPaths.map((p) => ({
     label: basename(p),

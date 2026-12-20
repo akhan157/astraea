@@ -42,7 +42,10 @@ interface RawGrainBlock {
   type: string;
   typeSeen: boolean;
   props: Record<string, string>;
+  seenPropKeys: Set<string>;
 }
+
+const UNIVERSAL_GAS_CONSTANT_J_KMOL_K = 8314.462618;
 
 function parseNumField(map: Record<string, string>, key: string, ctx: string): number {
   const raw = map[key];
@@ -75,11 +78,20 @@ function unquote(v: string, ctx: string): string {
   return t;
 }
 
-function setUniqueField(map: Record<string, string>, key: string, rawVal: string, ctx: string): void {
-  if (Object.prototype.hasOwnProperty.call(map, key)) {
+function recordUniqueField(
+  map: Record<string, string>,
+  seenKeys: Set<string>,
+  key: string,
+  rawVal: string,
+  ctx: string,
+): void {
+  if (seenKeys.has(key)) {
     throw new InvalidRicFileError(`duplicate field '${key}' in ${ctx}`);
   }
-  map[key] = unquote(rawVal, `${ctx}.${key}`);
+  seenKeys.add(key);
+  if (rawVal.trim() !== '') {
+    map[key] = unquote(rawVal, `${ctx}.${key}`);
+  }
 }
 
 /**
@@ -98,13 +110,21 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
   const lines = text.replace(/!!python\/\S+/g, '').split(/\r?\n/);
 
   let section: '' | 'config' | 'grains' | 'nozzle' | 'propellant' = '';
+  let sectionIndent = 0;
   let inPropTabs = false;
+  let propTabsIndent = 0;
+  let propTabItemIndent = 0;
   let inGrainProps = false;
+  let grainItemIndent = 0;
+  let grainPropsIndent = 0;
 
   const configMap: Record<string, string> = {};
+  const seenConfigKeys = new Set<string>();
   const nozzleMap: Record<string, string> = {};
+  const seenNozzleKeys = new Set<string>();
   const propMap: Record<string, string> = {};
-  const propTabs: Array<Record<string, string>> = [];
+  const seenPropKeys = new Set<string>();
+  const propTabs: Array<{ map: Record<string, string>; seenKeys: Set<string> }> = [];
   const grains: RawGrainBlock[] = [];
   const seenSections = new Set<string>();
 
@@ -126,6 +146,7 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
       }
       seenSections.add(secName);
       section = secName;
+      sectionIndent = indent;
       inPropTabs = false;
       inGrainProps = false;
       continue;
@@ -148,43 +169,65 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
     }
 
     if (section === 'config') {
+      if (indent <= sectionIndent) {
+        throw new InvalidRicFileError(`malformed YAML indentation in config on line ${lineNo}: '${trimmed}'`);
+      }
       const m = trimmed.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
       if (!m) {
         throw new InvalidRicFileError(`malformed YAML in config on line ${lineNo}: '${trimmed}'`);
       }
-      if (m[2].trim() !== '') setUniqueField(configMap, m[1], m[2], 'config');
+      recordUniqueField(configMap, seenConfigKeys, m[1], m[2], 'config');
     } else if (section === 'nozzle') {
+      if (indent <= sectionIndent) {
+        throw new InvalidRicFileError(`malformed YAML indentation in nozzle on line ${lineNo}: '${trimmed}'`);
+      }
       const m = trimmed.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
       if (!m) {
         throw new InvalidRicFileError(`malformed YAML in nozzle on line ${lineNo}: '${trimmed}'`);
       }
-      if (m[2].trim() !== '') setUniqueField(nozzleMap, m[1], m[2], 'nozzle');
+      recordUniqueField(nozzleMap, seenNozzleKeys, m[1], m[2], 'nozzle');
     } else if (section === 'propellant') {
+      if (indent <= sectionIndent) {
+        throw new InvalidRicFileError(`malformed YAML indentation in propellant on line ${lineNo}: '${trimmed}'`);
+      }
       if (trimmed === 'tabs:') {
-        if (inPropTabs) throw new InvalidRicFileError(`duplicate 'tabs' section in propellant on line ${lineNo}`);
+        if (seenPropKeys.has('tabs')) {
+          throw new InvalidRicFileError(`duplicate 'tabs' section in propellant on line ${lineNo}`);
+        }
+        seenPropKeys.add('tabs');
         inPropTabs = true;
+        propTabsIndent = indent;
         continue;
+      }
+      if (inPropTabs && indent === propTabsIndent && !trimmed.startsWith('- ')) {
+        inPropTabs = false;
       }
       if (inPropTabs) {
         if (trimmed.startsWith('- ')) {
-          const tab: Record<string, string> = {};
+          if (indent < propTabsIndent) {
+            throw new InvalidRicFileError(`malformed YAML indentation in propellant.tabs on line ${lineNo}: '${trimmed}'`);
+          }
+          propTabItemIndent = indent;
+          const tab = { map: {} as Record<string, string>, seenKeys: new Set<string>() };
           const rest = trimmed.slice(2).trim();
           if (rest.length > 0) {
-            const m = rest.match(/^([a-zA-Z0-9_]+):\s*(.+)$/);
+            const m = rest.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
             if (!m) {
               throw new InvalidRicFileError(`malformed YAML in propellant.tabs on line ${lineNo}: '${trimmed}'`);
             }
-            setUniqueField(tab, m[1], m[2], `propellant.tabs[${propTabs.length}]`);
+            recordUniqueField(tab.map, tab.seenKeys, m[1], m[2], `propellant.tabs[${propTabs.length}]`);
           }
           propTabs.push(tab);
         } else if (propTabs.length > 0) {
+          if (indent <= propTabItemIndent) {
+            throw new InvalidRicFileError(`malformed YAML indentation in propellant.tabs on line ${lineNo}: '${trimmed}'`);
+          }
           const m = trimmed.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
           if (!m) {
             throw new InvalidRicFileError(`malformed YAML in propellant.tabs on line ${lineNo}: '${trimmed}'`);
           }
-          if (m[2].trim() !== '') {
-            setUniqueField(propTabs[propTabs.length - 1], m[1], m[2], `propellant.tabs[${propTabs.length - 1}]`);
-          }
+          const curTab = propTabs[propTabs.length - 1];
+          recordUniqueField(curTab.map, curTab.seenKeys, m[1], m[2], `propellant.tabs[${propTabs.length - 1}]`);
         } else {
           throw new InvalidRicFileError(`malformed YAML in propellant.tabs on line ${lineNo}: '${trimmed}'`);
         }
@@ -193,18 +236,23 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
         if (!m) {
           throw new InvalidRicFileError(`malformed YAML in propellant on line ${lineNo}: '${trimmed}'`);
         }
-        if (m[2].trim() !== '') setUniqueField(propMap, m[1], m[2], 'propellant');
+        recordUniqueField(propMap, seenPropKeys, m[1], m[2], 'propellant');
       }
     } else if (section === 'grains') {
       if (trimmed.startsWith('- ')) {
+        if (indent < sectionIndent) {
+          throw new InvalidRicFileError(`malformed YAML indentation in grains on line ${lineNo}: '${trimmed}'`);
+        }
         if (grains.length >= MAX_RIC_GRAINS) {
           throw new InvalidRicFileError(`grain count exceeds cap of ${MAX_RIC_GRAINS}`);
         }
-        const g: RawGrainBlock = { type: '', typeSeen: false, props: {} };
+        const g: RawGrainBlock = { type: '', typeSeen: false, props: {}, seenPropKeys: new Set<string>() };
         grains.push(g);
+        grainItemIndent = indent;
         const rest = trimmed.slice(2).trim();
         if (rest === 'properties:') {
           inGrainProps = true;
+          grainPropsIndent = indent + 2;
         } else if (rest.length > 0) {
           inGrainProps = false;
           const m = rest.match(/^type:\s*(.+)$/);
@@ -213,6 +261,8 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
           }
           g.type = unquote(m[1], `grains[${grains.length - 1}].type`);
           g.typeSeen = true;
+        } else {
+          inGrainProps = false;
         }
         continue;
       }
@@ -222,11 +272,15 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
       const curIdx = grains.length - 1;
       const cur = grains[curIdx];
       if (trimmed === 'properties:') {
+        if (indent <= grainItemIndent) {
+          throw new InvalidRicFileError(`malformed YAML indentation in grains[${curIdx}] on line ${lineNo}: '${trimmed}'`);
+        }
         inGrainProps = true;
+        grainPropsIndent = indent;
         continue;
       }
       const typeM = trimmed.match(/^type:\s*(.+)$/);
-      if (typeM && indent <= 4) {
+      if (typeM && indent > grainItemIndent && (!inGrainProps || indent <= grainPropsIndent)) {
         if (cur.typeSeen) {
           throw new InvalidRicFileError(`duplicate field 'type' in grains[${curIdx}]`);
         }
@@ -236,13 +290,14 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
         continue;
       }
       if (inGrainProps) {
+        if (indent <= grainPropsIndent) {
+          throw new InvalidRicFileError(`malformed YAML indentation in grains[${curIdx}].properties on line ${lineNo}: '${trimmed}'`);
+        }
         const m = trimmed.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
         if (!m) {
           throw new InvalidRicFileError(`malformed YAML in grains[${curIdx}].properties on line ${lineNo}: '${trimmed}'`);
         }
-        if (m[2].trim() !== '') {
-          setUniqueField(cur.props, m[1], m[2], `grains[${curIdx}].properties`);
-        }
+        recordUniqueField(cur.props, cur.seenPropKeys, m[1], m[2], `grains[${curIdx}].properties`);
       } else {
         throw new InvalidRicFileError(`malformed YAML in grains[${curIdx}] on line ${lineNo}: '${trimmed}'`);
       }
@@ -264,17 +319,32 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
   const cstarEfficiency = nozzleEff !== undefined && nozzleEff > 0 && nozzleEff <= 1 ? nozzleEff : 0.94;
 
   const propDensity = parseNumField(propMap, 'density', 'propellant');
-  const firstTab = propTabs[0];
+  const firstTab = propTabs[0]?.map;
   if (!firstTab) {
     throw new InvalidRicFileError('propellant is missing burn-rate tabs[]');
   }
   const burnRateCoeffSi = parseNumField(firstTab, 'a', 'propellant.tabs[0]');
   const burnRateExponent = parseNumField(firstTab, 'n', 'propellant.tabs[0]');
-  const cstar = parseOptNumField(firstTab, 'cstar') ?? 1500;
   const gamma = parseOptNumField(firstTab, 'k') ?? 1.2;
   const ambPressure = parseOptNumField(configMap, 'ambPressure') ?? 101325;
 
   const warnings: string[] = [];
+  let cstar = parseOptNumField(firstTab, 'cstar');
+  if (cstar === undefined) {
+    const tempK = parseOptNumField(firstTab, 't');
+    const molarMassGPerMol = parseOptNumField(firstTab, 'm');
+    if (tempK !== undefined && tempK > 0 && molarMassGPerMol !== undefined && molarMassGPerMol > 0 && gamma > 1) {
+      const rSpec = UNIVERSAL_GAS_CONSTANT_J_KMOL_K / molarMassGPerMol;
+      const bigGamma = Math.sqrt(gamma) * Math.pow(2 / (gamma + 1), (gamma + 1) / (2 * (gamma - 1)));
+      cstar = Math.sqrt(rSpec * tempK) / bigGamma;
+      warnings.push(
+        `Propellant tab 0 omitted explicit cstar; computed ideal c* = ${cstar.toFixed(0)} m/s from OpenMotor gas properties (t=${tempK} K, m=${molarMassGPerMol} g/mol, k=${gamma}).`,
+      );
+    } else {
+      cstar = 1500;
+      warnings.push('Propellant tab 0 omitted cstar and (t, m) gas properties; defaulted to 1500 m/s.');
+    }
+  }
   if (propTabs.length > 1) {
     warnings.push(
       `Propellant defines ${propTabs.length} pressure-regime burn-rate tabs; Astraea uses tab 0 (a=${burnRateCoeffSi.toExponential(2)}, n=${burnRateExponent}).`,
@@ -285,9 +355,6 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
   }
   if (nozzleMap.erosionCoeff !== undefined && Number(nozzleMap.erosionCoeff) > 0) {
     warnings.push('Nozzle throat erosion coefficient in .ric is not modeled; throat diameter stays constant.');
-  }
-  if (firstTab.cstar === undefined) {
-    warnings.push('Propellant tab 0 omitted cstar; defaulted to 1500 m/s.');
   }
   if (firstTab.k === undefined) {
     warnings.push('Propellant tab 0 omitted specific heat ratio k; defaulted to 1.20.');
