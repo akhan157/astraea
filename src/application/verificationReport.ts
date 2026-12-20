@@ -95,6 +95,7 @@ const STATUS_WORDS = Object.values(STATUS);
 // lone CR / CRLF / LF line endings are flattened so dynamic text cannot forge rows or headings.
 const cell = (s: string) => s.replace(/\|/g, '/').replace(/\r\n|\r|\n/g, ' ');
 const mdCell = (s: string) => cell(s).replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const codeSpan = (s: string) => s.replace(/`/g, "'");
 
 function buildVerificationReportMarkdown(r: ReportInputs, fmt: (s: string) => string): string {
   const L: string[] = [];
@@ -210,7 +211,7 @@ function buildVerificationReportMarkdown(r: ReportInputs, fmt: (s: string) => st
       L.push(`- Jettisoned booster landing: ${f(st.boosterLandingSpeedMps, 2)} m/s, drift ${f(st.boosterDriftM, 0)} m${ft(st.boosterDriftM)}${st.boosterHasRecovery === false ? ' (ballistic)' : ''}`);
     }
   }
-  L.push(`- Run input key: \`${fmt(r.provenance.inputKey ?? '—')}\``);
+  L.push(`- Run input key: \`${codeSpan(fmt(r.provenance.inputKey ?? '—'))}\``);
   L.push(`- Engine: ${fmt(r.provenance.engine ?? '—')}`);
   L.push(`- Run time: ${fmt(r.provenance.runAt ?? '—')}`);
   L.push('- Reproduce: open the saved .astraea.json project and use Load saved inputs on this run.', '');

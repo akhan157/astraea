@@ -354,8 +354,15 @@ export function MotorStage({ embedded = false }: { embedded?: boolean } = {}) {
               warnings.push(`${prefix}At ${(m.diameter * 1000).toFixed(0)} mm it is wider than the motor mount (${(mounts.boreM * 1000).toFixed(0)} mm inner).`);
             }
             const normId = normalizeMotorId(m.id);
-            if (motorsById[normId] || seenIds.has(normId)) {
-              warnings.push(`${prefix}A motor with this id is already loaded; importing registers the new curve under the next free id instead of replacing it.`);
+            if (seenIds.has(normId)) {
+              warnings.push(`${prefix}Another motor in this file shares the same id; importing registers this curve under the next free id.`);
+            } else if (motorsById[normId]) {
+              const existingProv = motorProvenance(normId);
+              if (existingProv !== 'certified' && motorsById[normId].designation === m.designation) {
+                warnings.push(`${prefix}An imported motor with this designation is already loaded; importing updates its curve in place.`);
+              } else {
+                warnings.push(`${prefix}A motor with this id is already loaded; importing registers the new curve under the next free id instead of replacing it.`);
+              }
             }
             seenIds.add(normId);
           }

@@ -7,6 +7,7 @@ import { AERO_THERMAL_DISCLAIMER } from '../../aero/thermalScreening';
 import { STRUCTURAL_SCREENING_DISCLAIMER } from '../../aero/structuralLoads';
 import { candidateSelection } from '../../application/candidate.fixture';
 import { useProjectStore } from '../../state/project';
+import { useAnalysisStore } from '../../state/analysis';
 import { consoleActions, useConsoleJobs } from '../store';
 import { activeTestEngine, consoleJobStub, resetConsoleState, stubEngine } from '../testFixtures';
 
@@ -188,20 +189,48 @@ describe('StructuralPanel (Max-Q bending & NASA SP-8007 buckling UI)', () => {
       expect(document.querySelector('[data-structural-stale-telemetry="true"]')).toBeTruthy();
     });
 
-    // Simulate a rerun entering 'running' and then 'failed' while the prior committed run remains displayed
+    // Drive useAnalysisStore.records.flight.status (what useFreshness actually reads) to
+    // 'running' and then 'failed' while the prior committed run remains displayed.
     act(() => {
-      const prev = useConsoleJobs.getState().jobs;
-      useConsoleJobs.setState({ jobs: { ...prev, running: true, runError: null } });
+      const prev = useAnalysisStore.getState().records.flight!;
+      useAnalysisStore.setState((s) => ({
+        records: { ...s.records, flight: { ...prev, status: 'running' } },
+      }));
     });
     expect(document.querySelector('[data-thermal-stale-telemetry="true"]')).toBeTruthy();
     expect(document.querySelector('[data-structural-stale-telemetry="true"]')).toBeTruthy();
 
     act(() => {
-      const prev = useConsoleJobs.getState().jobs;
-      useConsoleJobs.setState({ jobs: { ...prev, running: false, runError: 'rerun failed' } });
+      const prev = useAnalysisStore.getState().records.flight!;
+      useAnalysisStore.setState((s) => ({
+        records: { ...s.records, flight: { ...prev, status: 'failed', error: 'rerun failed' } },
+      }));
     });
     expect(document.querySelector('[data-thermal-stale-telemetry="true"]')).toBeTruthy();
     expect(document.querySelector('[data-structural-stale-telemetry="true"]')).toBeTruthy();
+  });
+
+  it('discloses omitted unknown-CNalpha components when stability reports unknown confidence', async () => {
+    const nose = useProjectStore.getState().project.vehicle.components.find((c) => c.type === 'nosecone')!;
+    const stub = activeTestEngine();
+    const base = stub.invoke;
+    stub.invoke = async (cmd, args, options) => {
+      const res = await base(cmd, args, options);
+      if ((cmd === 'calculate_stability' || cmd === 'stability') && res && typeof res === 'object') {
+        const stab = res as { contributions?: Array<Record<string, unknown>> };
+        return {
+          ...stab,
+          contributions: (stab.contributions ?? []).map((row) =>
+            row.id === 'nc' ? { ...row, cna: undefined } : row,
+          ),
+        };
+      }
+      return res;
+    };
+    act(() => consoleActions.setComponent(nose.id, { length: nose.length + 0.017 }, 'Cache-bust unknown CNalpha'));
+    render(<StructuralPanel />);
+    await waitFor(() => expect(document.querySelector('[data-structural-unknown-cna="true"]')).toBeTruthy());
+    expect(document.querySelector('[data-structural-unknown-cna="true"]')?.textContent).toContain('Nose cone');
   });
 
   it('refuses evaluation when the experimental candidate flight model is selected', () => {

@@ -41,7 +41,7 @@ const SIMULATOR_COMMENT_PATTERNS = [
   /^\s*#\s*astraea\s+sim/i,
 ];
 
-const SIMULATOR_ONLY_COLUMNS = [
+const SIMULATOR_ONLY_SUBSTRINGS = [
   'stability margin calibers',
   'angle of attack',
   'reynolds number',
@@ -56,7 +56,41 @@ const SIMULATOR_ONLY_COLUMNS = [
   'reference length',
   'reference area',
   'coriolis acceleration',
+  'dynamic_pressure_pa',
+  'stability_margin',
 ];
+
+const SIMULATOR_ONLY_EXACT_COLS = new Set([
+  'aoa_deg',
+  'aoa',
+  'thrust_n',
+  'drag_n',
+  'cd',
+  'cn',
+  'cm',
+  'cp_m',
+  'cg_m',
+]);
+
+function isSimulatorOnlyColumn(colLower) {
+  const norm = colLower.trim();
+  if (SIMULATOR_ONLY_EXACT_COLS.has(norm)) return true;
+  return SIMULATOR_ONLY_SUBSTRINGS.some((s) => norm.includes(s));
+}
+
+function maxConsecutive(values, predicate) {
+  let best = 0;
+  let cur = 0;
+  for (const v of values) {
+    if (predicate(v)) {
+      cur++;
+      if (cur > best) best = cur;
+    } else {
+      cur = 0;
+    }
+  }
+  return best;
+}
 
 const SIMULATOR_FILENAME_PATTERNS = [
   /(?:^|[-_.])or[-_]?export(?:\.|$)/i,
@@ -246,26 +280,45 @@ export function classifyTelemetryCandidate({ fileName, buffer }) {
     });
   }
 
-  // Locate header row (handles `#`-prefixed Altus Metrum headers and plain CSV headers)
+  // Locate header row (handles `#`-prefixed Altus Metrum headers, metadata preambles,
+  // plain CSV headers, and headerless numeric CSVs — never capped at 100 comment lines).
   let headerIdx = -1;
   let headerCells = [];
-  let unrecognizedHeader = null;
-  for (let i = 0; i < Math.min(lines.length, 100); i++) {
+  let headerlessNumeric = false;
+  let unrecognizedHeader = false;
+  let nonCommentSeen = 0;
+
+  for (let i = 0; i < lines.length; i++) {
     const trimmed = lines[i].trim();
     if (!trimmed) continue;
-    const isHash = trimmed.startsWith('#');
+    const isHash = trimmed.startsWith('#') || trimmed.startsWith(';');
     const candidate = isHash ? trimmed.slice(1).trim() : trimmed;
     if (!candidate) continue;
     const cells = splitCsvRow(candidate);
-    if (cells.length < 2) continue;
-    const lower = cells.map((c) => c.toLowerCase());
-    const hasAlpha = lower.some((c) => /[a-z]/i.test(c));
-    if (!hasAlpha) {
-      // Headerless numeric CSV
-      if (!isHash) break;
+    if (cells.length < 2) {
+      if (!isHash) {
+        nonCommentSeen++;
+        if (nonCommentSeen >= 20) break;
+      }
       continue;
     }
-    const looksLikeSimHeader = lower.some((c) => SIMULATOR_ONLY_COLUMNS.some((s) => c.includes(s)));
+    const lower = cells.map((c) => c.toLowerCase());
+    const col0Num = parseStrictNumber(cells[0]);
+    const col1Num = parseStrictNumber(cells[1]);
+    const rowIsNumeric = Number.isFinite(col0Num) && Number.isFinite(col1Num)
+      && cells.every((c) => c === '' || Number.isFinite(parseStrictNumber(c)));
+    if (rowIsNumeric) {
+      if (!isHash) {
+        // Positive identification of headerless numeric input ONLY when no prior
+        // non-comment textual header row was seen (e.g. `time_s,temperature_c`).
+        if (nonCommentSeen === 0) {
+          headerlessNumeric = true;
+        }
+        break;
+      }
+      continue;
+    }
+    const looksLikeSimHeader = lower.some((c) => isSimulatorOnlyColumn(c));
     const hasAltOrPress = lower.some((c) => ALT_COL_PATTERNS.some((re) => re.test(c)) || PRESS_COL_PATTERNS.some((re) => re.test(c)));
     if (looksLikeSimHeader || hasAltOrPress) {
       headerIdx = i;
@@ -273,38 +326,45 @@ export function classifyTelemetryCandidate({ fileName, buffer }) {
       break;
     }
     if (!isHash) {
-      // Non-comment textual header with no recognized altitude/pressure columns:
-      // fail closed instead of falling through to headerless column-1 parsing.
-      unrecognizedHeader = lower;
-      break;
+      nonCommentSeen++;
+      // Allow up to 20 non-comment preamble/metadata rows (e.g. `Device,EasyMini`)
+      // ONLY if a recognized header follows; otherwise fail closed as unrecognized-header.
+      if (nonCommentSeen >= 20) {
+        unrecognizedHeader = true;
+        break;
+      }
     }
   }
 
-  if (unrecognizedHeader !== null) {
+  if (headerIdx === -1 && !headerlessNumeric && nonCommentSeen > 0) {
+    unrecognizedHeader = true;
+  }
+
+  if (unrecognizedHeader) {
     rejections.push({
       code: 'unrecognized-header',
-      reason: `File "${base}" has a CSV header with no recognized altitude or barometric pressure column (${unrecognizedHeader.slice(0, 4).join(', ')}).`,
+      reason: `File "${base}" has a CSV header with no recognized altitude or barometric pressure column.`,
     });
   }
 
   if (headerCells.length > 0) {
-    const simCols = headerCells.filter((c) => SIMULATOR_ONLY_COLUMNS.some((s) => c.includes(s)));
-    if (simCols.length >= 1) {
+    const hasSimCol = headerCells.some((c) => isSimulatorOnlyColumn(c));
+    if (hasSimCol) {
       rejections.push({
         code: 'simulator-csv',
-        reason: `File "${base}" contains simulator-only aerodynamic/stability columns (${simCols.slice(0, 3).join(', ')}); hardware flight telemetry is required.`,
+        reason: `File "${base}" contains simulator-only aerodynamic/stability columns; hardware flight telemetry is required.`,
       });
     }
   }
 
   // 3. Zero-launch / standby check (strictly outcome-blind: never exposes peak values)
-  if (unrecognizedHeader === null) {
+  if (!unrecognizedHeader && (headerIdx >= 0 || headerlessNumeric)) {
     const altColIdx = headerCells.findIndex((c) => ALT_COL_PATTERNS.some((re) => re.test(c)));
     const altIsFeet = altColIdx >= 0 && ALT_FEET_PATTERNS.some((re) => re.test(headerCells[altColIdx]));
     const pressColIdx = headerCells.findIndex((c) => PRESS_COL_PATTERNS.some((re) => re.test(c)));
 
     const altSamplesM = [];
-    const pressSamplesPa = [];
+    const rawPressSamples = [];
     let validRows = 0;
 
     const startRow = headerIdx >= 0 ? headerIdx + 1 : 0;
@@ -322,7 +382,7 @@ export function classifyTelemetryCandidate({ fileName, buffer }) {
           altSamplesM.push(altM);
           rowHasSignal = true;
         }
-      } else if (headerIdx === -1) {
+      } else if (headerlessNumeric) {
         // Headerless numeric CSV: require both column 0 (time) and column 1 (altitude) to be finite numbers
         const tRaw = parseStrictNumber(cells[0]);
         const raw = parseStrictNumber(cells[1]);
@@ -334,9 +394,7 @@ export function classifyTelemetryCandidate({ fileName, buffer }) {
       if (pressColIdx >= 0 && pressColIdx < cells.length) {
         const p = parseStrictNumber(cells[pressColIdx]);
         if (Number.isFinite(p) && p > 0) {
-          // Handle kPa (~101.3), hPa/mbar (~1013.25), and Pa (~101325) without reporting values
-          const pa = p < 200 ? p * 1000 : p < 2000 ? p * 100 : p;
-          pressSamplesPa.push(pa);
+          rawPressSamples.push(p);
           rowHasSignal = true;
         }
       }
@@ -349,16 +407,32 @@ export function classifyTelemetryCandidate({ fileName, buffer }) {
         reason: `File "${base}" has fewer than ${MIN_TELEMETRY_SAMPLES} valid altitude/pressure samples.`,
       });
     } else {
+      // Infer pressure scale ONCE from initial pad baseline so high-altitude hPa (< 200 hPa)
+      // never jumps 10x mid-flight.
+      const rawPressBaseline = medianOf(rawPressSamples.slice(0, Math.min(5, rawPressSamples.length)));
+      const pressScaleToPa = !Number.isFinite(rawPressBaseline)
+        ? 1
+        : rawPressBaseline < 200
+          ? 1000
+          : rawPressBaseline < 2000
+            ? 100
+            : 1;
+      const pressSamplesPa = rawPressSamples.map((p) => p * pressScaleToPa);
+
+      // Require >= MIN_EXCURSION_SAMPLES CONSECUTIVE samples with directionally appropriate
+      // flight excursion (upward altitude climb >= +5 m OR barometric pressure drop >= 60 Pa)
+      // so isolated spikes and upward pressure drift cannot spoof a launch.
       const altBaseline = medianOf(altSamplesM.slice(0, Math.min(5, altSamplesM.length)));
-      const altExcursionCount = Number.isFinite(altBaseline)
-        ? altSamplesM.filter((v) => Math.abs(v - altBaseline) >= MIN_LAUNCH_EXCURSION_M).length
+      const maxAltRun = Number.isFinite(altBaseline)
+        ? maxConsecutive(altSamplesM, (v) => (v - altBaseline) >= MIN_LAUNCH_EXCURSION_M)
         : 0;
-      const pressBaseline = medianOf(pressSamplesPa.slice(0, Math.min(5, pressSamplesPa.length)));
-      const pressExcursionCount = Number.isFinite(pressBaseline)
-        ? pressSamplesPa.filter((p) => Math.abs(pressBaseline - p) >= MIN_LAUNCH_PRESSURE_DROP_PA).length
+      const pressBaselinePa = medianOf(pressSamplesPa.slice(0, Math.min(5, pressSamplesPa.length)));
+      const maxPressDropRun = Number.isFinite(pressBaselinePa)
+        ? maxConsecutive(pressSamplesPa, (p) => (pressBaselinePa - p) >= MIN_LAUNCH_PRESSURE_DROP_PA)
         : 0;
-      const hasAltExcursion = altExcursionCount >= MIN_EXCURSION_SAMPLES;
-      const hasPressExcursion = pressExcursionCount >= MIN_EXCURSION_SAMPLES;
+
+      const hasAltExcursion = maxAltRun >= MIN_EXCURSION_SAMPLES;
+      const hasPressExcursion = maxPressDropRun >= MIN_EXCURSION_SAMPLES;
       if (!hasAltExcursion && !hasPressExcursion) {
         rejections.push({
           code: 'zero-launch-standby',
@@ -460,34 +534,48 @@ export function validatePreregIntake(candidates, priorManifests = []) {
   };
 }
 
-function runCli() {
-  const argv = process.argv.slice(2);
-  const manifestPath = argv.find((a) => !a.startsWith('--'));
-  const jsonMode = argv.includes('--json');
+export function parseCliArgs(argv) {
+  let manifestPath = null;
+  let jsonMode = false;
   const priorPaths = [];
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--prior' && argv[i + 1]) {
-      priorPaths.push(argv[i + 1]);
-      i++;
+    const arg = argv[i];
+    if (arg === '--json') {
+      jsonMode = true;
+    } else if (arg === '--prior') {
+      while (i + 1 < argv.length && !argv[i + 1].startsWith('--')) {
+        priorPaths.push(argv[++i]);
+      }
+    } else if (!arg.startsWith('--') && manifestPath === null) {
+      manifestPath = arg;
     }
   }
+  return { manifestPath, jsonMode, priorPaths };
+}
+
+export function resolveTelemetryPathForManifest(manifestPath, rawPath) {
+  if (typeof rawPath !== 'string' || rawPath.length === 0) return undefined;
+  const manifestDir = dirname(resolve(manifestPath));
+  const fromManifest = resolve(manifestDir, rawPath);
+  if (existsSync(fromManifest)) return fromManifest;
+  return resolve(rawPath);
+}
+
+function runCli() {
+  const { manifestPath, jsonMode, priorPaths } = parseCliArgs(process.argv.slice(2));
   if (!manifestPath) {
     console.error('Usage: node scripts/blind-cohort/validate-prereg-intake.mjs <candidate-manifest.json> [--prior <prior.json> ...] [--json]');
     process.exit(2);
   }
   const absManifestPath = resolve(manifestPath);
-  const manifestDir = dirname(absManifestPath);
   const raw = JSON.parse(readFileSync(absManifestPath, 'utf8'));
   const list = Array.isArray(raw) ? raw : (raw.flights ?? raw.candidates ?? []);
-  const resolveTelemetryPath = (rawPath) => {
-    if (typeof rawPath !== 'string' || rawPath.length === 0) return undefined;
-    const fromManifest = resolve(manifestDir, rawPath);
-    if (existsSync(fromManifest)) return fromManifest;
-    return resolve(rawPath);
-  };
   const candidates = list.map((item) => ({
     id: item.id ?? item.flightId,
-    telemetryPath: resolveTelemetryPath(item.sealedLog ?? item.telemetryPath ?? item.telemetryFile ?? item.inputs?.sealedLog),
+    telemetryPath: resolveTelemetryPathForManifest(
+      absManifestPath,
+      item.sealedLog ?? item.telemetryPath ?? item.telemetryFile ?? item.inputs?.sealedLog,
+    ),
   }));
   const priors = priorPaths.map((p) => ({
     label: basename(p),

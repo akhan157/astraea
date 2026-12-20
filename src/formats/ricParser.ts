@@ -41,6 +41,7 @@ export const MAX_RIC_GRAINS = 100;
 interface RawGrainBlock {
   type: string;
   typeSeen: boolean;
+  propsSeen: boolean;
   props: Record<string, string>;
   seenPropKeys: Set<string>;
 }
@@ -111,12 +112,16 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
 
   let section: '' | 'config' | 'grains' | 'nozzle' | 'propellant' = '';
   let sectionIndent = 0;
+  let sectionFieldIndent: number | null = null;
+  let nestedEmptyIndent: number | null = null;
   let inPropTabs = false;
   let propTabsIndent = 0;
   let propTabItemIndent = 0;
+  let propTabFieldIndent: number | null = null;
   let inGrainProps = false;
   let grainItemIndent = 0;
   let grainPropsIndent = 0;
+  let grainPropsFieldIndent: number | null = null;
 
   const configMap: Record<string, string> = {};
   const seenConfigKeys = new Set<string>();
@@ -147,12 +152,16 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
       seenSections.add(secName);
       section = secName;
       sectionIndent = indent;
+      sectionFieldIndent = null;
+      nestedEmptyIndent = null;
       inPropTabs = false;
       inGrainProps = false;
       continue;
     }
     if (indent <= 2 && /^[a-zA-Z0-9_]+:$/.test(trimmed) && trimmed !== 'data:') {
       section = '';
+      sectionFieldIndent = null;
+      nestedEmptyIndent = null;
       inPropTabs = false;
       inGrainProps = false;
       continue;
@@ -168,39 +177,54 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
       throw new InvalidRicFileError(`malformed YAML syntax on line ${lineNo}: '${trimmed}'`);
     }
 
-    if (section === 'config') {
+    if (section === 'config' || section === 'nozzle') {
       if (indent <= sectionIndent) {
-        throw new InvalidRicFileError(`malformed YAML indentation in config on line ${lineNo}: '${trimmed}'`);
+        throw new InvalidRicFileError(`malformed YAML indentation in ${section} on line ${lineNo}: '${trimmed}'`);
+      }
+      // If we are inside an unrecognized empty sub-mapping (e.g. `extra:\n      throat: 0.025`),
+      // keep nested keys scoped out of the parent section instead of flattening them in.
+      if (nestedEmptyIndent !== null && indent > nestedEmptyIndent) {
+        continue;
+      }
+      nestedEmptyIndent = null;
+      if (sectionFieldIndent === null) {
+        sectionFieldIndent = indent;
+      } else if (indent !== sectionFieldIndent) {
+        throw new InvalidRicFileError(`malformed YAML indentation in ${section} on line ${lineNo}: '${trimmed}'`);
       }
       const m = trimmed.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
       if (!m) {
-        throw new InvalidRicFileError(`malformed YAML in config on line ${lineNo}: '${trimmed}'`);
+        throw new InvalidRicFileError(`malformed YAML in ${section} on line ${lineNo}: '${trimmed}'`);
       }
-      recordUniqueField(configMap, seenConfigKeys, m[1], m[2], 'config');
-    } else if (section === 'nozzle') {
-      if (indent <= sectionIndent) {
-        throw new InvalidRicFileError(`malformed YAML indentation in nozzle on line ${lineNo}: '${trimmed}'`);
-      }
-      const m = trimmed.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
-      if (!m) {
-        throw new InvalidRicFileError(`malformed YAML in nozzle on line ${lineNo}: '${trimmed}'`);
-      }
-      recordUniqueField(nozzleMap, seenNozzleKeys, m[1], m[2], 'nozzle');
+      const targetMap = section === 'config' ? configMap : nozzleMap;
+      const targetSeen = section === 'config' ? seenConfigKeys : seenNozzleKeys;
+      recordUniqueField(targetMap, targetSeen, m[1], m[2], section);
+      if (m[2].trim() === '') nestedEmptyIndent = indent;
     } else if (section === 'propellant') {
       if (indent <= sectionIndent) {
         throw new InvalidRicFileError(`malformed YAML indentation in propellant on line ${lineNo}: '${trimmed}'`);
       }
+      if (!inPropTabs && nestedEmptyIndent !== null && indent > nestedEmptyIndent) {
+        continue;
+      }
+      if (!inPropTabs) nestedEmptyIndent = null;
       if (trimmed === 'tabs:') {
+        if (sectionFieldIndent !== null && indent !== sectionFieldIndent) {
+          throw new InvalidRicFileError(`malformed YAML indentation in propellant on line ${lineNo}: '${trimmed}'`);
+        }
+        if (sectionFieldIndent === null) sectionFieldIndent = indent;
         if (seenPropKeys.has('tabs')) {
           throw new InvalidRicFileError(`duplicate 'tabs' section in propellant on line ${lineNo}`);
         }
         seenPropKeys.add('tabs');
         inPropTabs = true;
         propTabsIndent = indent;
+        propTabFieldIndent = null;
         continue;
       }
       if (inPropTabs && indent === propTabsIndent && !trimmed.startsWith('- ')) {
         inPropTabs = false;
+        nestedEmptyIndent = null;
       }
       if (inPropTabs) {
         if (trimmed.startsWith('- ')) {
@@ -208,6 +232,8 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
             throw new InvalidRicFileError(`malformed YAML indentation in propellant.tabs on line ${lineNo}: '${trimmed}'`);
           }
           propTabItemIndent = indent;
+          propTabFieldIndent = null;
+          nestedEmptyIndent = null;
           const tab = { map: {} as Record<string, string>, seenKeys: new Set<string>() };
           const rest = trimmed.slice(2).trim();
           if (rest.length > 0) {
@@ -215,11 +241,22 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
             if (!m) {
               throw new InvalidRicFileError(`malformed YAML in propellant.tabs on line ${lineNo}: '${trimmed}'`);
             }
+            propTabFieldIndent = indent + 2;
             recordUniqueField(tab.map, tab.seenKeys, m[1], m[2], `propellant.tabs[${propTabs.length}]`);
+            if (m[2].trim() === '') nestedEmptyIndent = propTabFieldIndent;
           }
           propTabs.push(tab);
         } else if (propTabs.length > 0) {
           if (indent <= propTabItemIndent) {
+            throw new InvalidRicFileError(`malformed YAML indentation in propellant.tabs on line ${lineNo}: '${trimmed}'`);
+          }
+          if (nestedEmptyIndent !== null && indent > nestedEmptyIndent) {
+            continue;
+          }
+          nestedEmptyIndent = null;
+          if (propTabFieldIndent === null) {
+            propTabFieldIndent = indent;
+          } else if (indent !== propTabFieldIndent) {
             throw new InvalidRicFileError(`malformed YAML indentation in propellant.tabs on line ${lineNo}: '${trimmed}'`);
           }
           const m = trimmed.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
@@ -228,15 +265,22 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
           }
           const curTab = propTabs[propTabs.length - 1];
           recordUniqueField(curTab.map, curTab.seenKeys, m[1], m[2], `propellant.tabs[${propTabs.length - 1}]`);
+          if (m[2].trim() === '') nestedEmptyIndent = indent;
         } else {
           throw new InvalidRicFileError(`malformed YAML in propellant.tabs on line ${lineNo}: '${trimmed}'`);
         }
       } else {
+        if (sectionFieldIndent === null) {
+          sectionFieldIndent = indent;
+        } else if (indent !== sectionFieldIndent) {
+          throw new InvalidRicFileError(`malformed YAML indentation in propellant on line ${lineNo}: '${trimmed}'`);
+        }
         const m = trimmed.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
         if (!m) {
           throw new InvalidRicFileError(`malformed YAML in propellant on line ${lineNo}: '${trimmed}'`);
         }
         recordUniqueField(propMap, seenPropKeys, m[1], m[2], 'propellant');
+        if (m[2].trim() === '') nestedEmptyIndent = indent;
       }
     } else if (section === 'grains') {
       if (trimmed.startsWith('- ')) {
@@ -246,11 +290,14 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
         if (grains.length >= MAX_RIC_GRAINS) {
           throw new InvalidRicFileError(`grain count exceeds cap of ${MAX_RIC_GRAINS}`);
         }
-        const g: RawGrainBlock = { type: '', typeSeen: false, props: {}, seenPropKeys: new Set<string>() };
+        const g: RawGrainBlock = { type: '', typeSeen: false, propsSeen: false, props: {}, seenPropKeys: new Set<string>() };
         grains.push(g);
         grainItemIndent = indent;
+        grainPropsFieldIndent = null;
+        nestedEmptyIndent = null;
         const rest = trimmed.slice(2).trim();
         if (rest === 'properties:') {
+          g.propsSeen = true;
           inGrainProps = true;
           grainPropsIndent = indent + 2;
         } else if (rest.length > 0) {
@@ -275,8 +322,14 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
         if (indent <= grainItemIndent) {
           throw new InvalidRicFileError(`malformed YAML indentation in grains[${curIdx}] on line ${lineNo}: '${trimmed}'`);
         }
+        if (cur.propsSeen) {
+          throw new InvalidRicFileError(`duplicate field 'properties' in grains[${curIdx}]`);
+        }
+        cur.propsSeen = true;
         inGrainProps = true;
         grainPropsIndent = indent;
+        grainPropsFieldIndent = null;
+        nestedEmptyIndent = null;
         continue;
       }
       const typeM = trimmed.match(/^type:\s*(.+)$/);
@@ -287,10 +340,20 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
         cur.type = unquote(typeM[1], `grains[${curIdx}].type`);
         cur.typeSeen = true;
         inGrainProps = false;
+        nestedEmptyIndent = null;
         continue;
       }
       if (inGrainProps) {
         if (indent <= grainPropsIndent) {
+          throw new InvalidRicFileError(`malformed YAML indentation in grains[${curIdx}].properties on line ${lineNo}: '${trimmed}'`);
+        }
+        if (nestedEmptyIndent !== null && indent > nestedEmptyIndent) {
+          continue;
+        }
+        nestedEmptyIndent = null;
+        if (grainPropsFieldIndent === null) {
+          grainPropsFieldIndent = indent;
+        } else if (indent !== grainPropsFieldIndent) {
           throw new InvalidRicFileError(`malformed YAML indentation in grains[${curIdx}].properties on line ${lineNo}: '${trimmed}'`);
         }
         const m = trimmed.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
@@ -298,6 +361,7 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
           throw new InvalidRicFileError(`malformed YAML in grains[${curIdx}].properties on line ${lineNo}: '${trimmed}'`);
         }
         recordUniqueField(cur.props, cur.seenPropKeys, m[1], m[2], `grains[${curIdx}].properties`);
+        if (m[2].trim() === '') nestedEmptyIndent = indent;
       } else {
         throw new InvalidRicFileError(`malformed YAML in grains[${curIdx}] on line ${lineNo}: '${trimmed}'`);
       }

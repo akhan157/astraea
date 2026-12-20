@@ -162,6 +162,17 @@ describe('OpenMotor (.ric) parser & heterogeneous coupled grain stack solver', (
     // Malformed YAML indentation: grain property dedented to or above `properties:` level
     expect(() => parseOpenMotorRic(SAMPLE_MIXED_BATES_RIC.replace('      length: 0.150', '    length: 0.150'))).toThrow(/malformed YAML indentation/i);
 
+    // Nested field under an unrelated empty sub-mapping must NOT be flattened into nozzle
+    expect(() => parseOpenMotorRic(SAMPLE_MIXED_BATES_RIC.replace('    throat: 0.025', '    extra:\n      throat: 0.025'))).toThrow(/missing required field 'throat'/i);
+
+    // Duplicate `properties:` container in the same grain must fail closed instead of merging
+    expect(() => parseOpenMotorRic(
+      SAMPLE_MIXED_BATES_RIC.replace(
+        '      length: 0.150\n    type: BATES',
+        '      length: 0.150\n    properties:\n      diameter: 0.098\n    type: BATES',
+      ),
+    )).toThrow(/duplicate field 'properties'/i);
+
     // Oversized file exceeds MAX_RIC_BYTES
     const oversized = SAMPLE_MIXED_BATES_RIC + '#'.repeat(MAX_RIC_BYTES + 10);
     expect(() => parseOpenMotorRic(oversized)).toThrow(/exceeds 2 MB cap/i);

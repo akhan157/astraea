@@ -601,6 +601,25 @@ describe('reviewed calibration preview and application', () => {
     reviewControlledFit();
     expect(applyReviewButton().disabled).toBe(true);
   });
+
+  it('keeps Apply disabled when calibrated-apogee self-check is unavailable', async () => {
+    const stub = activeTestEngine();
+    const base = stub.invoke;
+    stub.invoke = async (cmd, args, options) => {
+      if (cmd === 'simulate_flight') {
+        const opts = (args as { options?: { dragCdScale?: number } } | undefined)?.options;
+        if (opts?.dragCdScale !== undefined) {
+          return flightResult({ apogeeAltitude: 0, telemetry: [] });
+        }
+      }
+      return base(cmd, args, options);
+    };
+    render(<CalibrationCard log={REVIEW_LOG} />);
+    await previewControlledFit();
+    expect(document.querySelector('[data-calibration-apogee-check]')?.getAttribute('data-calibration-apogee-check')).not.toBe('passed');
+    reviewControlledFit();
+    expect(applyReviewButton().disabled).toBe(true);
+  });
 });
 
 const foreignFit = (): DragCalibration => ({ ...CALIBRATION, fitProvenance: { flightModelBinding: {

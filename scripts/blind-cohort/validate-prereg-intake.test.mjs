@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import {
   classifyTelemetryCandidate,
   collectPriorTelemetryHashes,
+  parseCliArgs,
+  resolveTelemetryPathForManifest,
   sha256Buffer,
   validatePreregIntake,
 } from './validate-prereg-intake.mjs';
@@ -184,5 +186,88 @@ describe('validate-prereg-intake (outcome-blind pre-registration guard)', () => 
     const rcuOutcome = b28.sealedOutcomes.find((o) => String(o.path).includes('rcu_export.csv'));
     expect(rcuOutcome).toBeDefined();
     expect(allReal.has(rcuOutcome.sha256)).toBe(true);
+  });
+
+  it('rejects Astraea exported sim CSV, 100+ comments + non-telemetry header, isolated spikes, pressure increase, and never echoes outcome cells', () => {
+    // 1. Outcome-blindness: unrecognized header containing outcome-like values must NEVER echo them
+    const leakyHeader = classifyTelemetryCandidate({
+      fileName: 'summary.csv',
+      buffer: Buffer.from('apogee_m,1245,peak_velocity_m_s,217\n0,1,2,3\n', 'utf8'),
+    });
+    expect(leakyHeader.rejections.some((r) => r.code === 'unrecognized-header')).toBe(true);
+    const serialized = JSON.stringify(leakyHeader);
+    expect(serialized).not.toContain('1245');
+    expect(serialized).not.toContain('217');
+    expect(serialized).not.toContain('apogee_m');
+
+    // 2. Astraea's own simulated CSV export (`flightExport.ts` schema) must be rejected as simulator-csv
+    const astraeaSimCsv = [
+      'time_s,altitude_m,airspeed_m_s,mach,accel_g,dynamic_pressure_pa,aoa_deg,thrust_n,drag_n,mass_kg',
+      ...Array.from({ length: 25 }, (_, i) => `${(i * 0.2).toFixed(2)},${(i * 25).toFixed(1)},120,0.35,4.2,8500,0.4,500,45,3.2`),
+    ].join('\n');
+    const astraeaRes = classifyTelemetryCandidate({
+      fileName: 'flight-export.csv',
+      buffer: Buffer.from(astraeaSimCsv, 'utf8'),
+    });
+    expect(astraeaRes.rejections.some((r) => r.code === 'simulator-csv')).toBe(true);
+
+    // 3. >100 comment lines followed by unrecognized header must still fail closed
+    const manyComments = [
+      ...Array.from({ length: 110 }, (_, i) => `# comment line ${i}`),
+      'time_s,temperature_c',
+      ...Array.from({ length: 25 }, (_, i) => `${(i * 0.5).toFixed(1)},${(20 + i * 2).toFixed(1)}`),
+    ].join('\n');
+    const commentsRes = classifyTelemetryCandidate({
+      fileName: 'commented-temp.csv',
+      buffer: Buffer.from(manyComments, 'utf8'),
+    });
+    expect(commentsRes.rejections.some((r) => r.code === 'unrecognized-header')).toBe(true);
+
+    // 4. Three isolated 7 m glitch spikes (non-consecutive) must be rejected as standby
+    const isolatedSpikes = [
+      'time_s,altitude_m',
+      ...Array.from({ length: 25 }, (_, i) => `${(i * 0.5).toFixed(1)},${(i === 6 || i === 10 || i === 14) ? '7.0' : '0.0'}`),
+    ].join('\n');
+    expect(
+      classifyTelemetryCandidate({ fileName: 'spikes.csv', buffer: Buffer.from(isolatedSpikes, 'utf8') })
+        .rejections.some((r) => r.code === 'zero-launch-standby'),
+    ).toBe(true);
+
+    // 5. Sustained upward pressure increase (wrong direction for climb) must be rejected as standby
+    const risingPress = [
+      'time_s,pressure_pa',
+      ...Array.from({ length: 25 }, (_, i) => `${(i * 0.5).toFixed(1)},${(101325 + i * 30).toFixed(1)}`),
+    ].join('\n');
+    expect(
+      classifyTelemetryCandidate({ fileName: 'rising-press.csv', buffer: Buffer.from(risingPress, 'utf8') })
+        .rejections.some((r) => r.code === 'zero-launch-standby'),
+    ).toBe(true);
+
+    // 6. Real metadata preamble (`Device,EasyMini`) before valid header and scientific-notation headerless CSV pass
+    const withPreamble = [
+      'Device,EasyMini',
+      'Firmware,1.9.10',
+      'time_s,altitude_m',
+      ...Array.from({ length: 20 }, (_, i) => `${(i * 0.2).toFixed(1)},${(i * 15).toFixed(1)}`),
+    ].join('\n');
+    expect(classifyTelemetryCandidate({ fileName: 'easymini.csv', buffer: Buffer.from(withPreamble, 'utf8') }).rejections).toHaveLength(0);
+
+    const sciHeaderless = Array.from({ length: 20 }, (_, i) => `${(i * 0.2).toExponential(2)},${(i * 15).toExponential(2)}`).join('\n');
+    expect(classifyTelemetryCandidate({ fileName: 'sci.csv', buffer: Buffer.from(sciHeaderless, 'utf8') }).rejections).toHaveLength(0);
+  });
+
+  it('parses multiple paths after --prior and resolves relative telemetryPath against the manifest directory', () => {
+    const parsed = parseCliArgs(['cand.json', '--prior', 'a.json', 'b.json', '--prior', 'c.json', '--json']);
+    expect(parsed).toEqual({
+      manifestPath: 'cand.json',
+      jsonMode: true,
+      priorPaths: ['a.json', 'b.json', 'c.json'],
+    });
+
+    const resolved = resolveTelemetryPathForManifest(
+      'docs/internal/collegiate-1.0/B1-SEALED-MANIFEST.json',
+      'B27-SEALED-MANIFEST.json',
+    );
+    expect(resolved).toBe(resolve(process.cwd(), 'docs/internal/collegiate-1.0/B27-SEALED-MANIFEST.json'));
   });
 });
