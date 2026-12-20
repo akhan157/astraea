@@ -154,6 +154,7 @@ try {
       elev1,
       coastMassKg,
       refAreaM2,
+      burnTimeS: motor1.burnTime,
       base1,
       modelSamples,
       peakMach,
@@ -166,7 +167,7 @@ try {
   for (const method of ['altitude-derivative', 'energy-integral', 'velocity-integral']) {
     const rows = [];
     for (const p of prepared) {
-      const opts = { massKg: p.coastMassKg, refAreaM2: p.refAreaM2, launchElevationM: p.elev1 };
+      const opts = { massKg: p.coastMassKg, refAreaM2: p.refAreaM2, launchElevationM: p.elev1, burnTimeS: p.burnTimeS };
       let scale = null;
       let status = 'eligible';
       let reason = '';
@@ -178,7 +179,7 @@ try {
         try {
           if (method === 'altitude-derivative') {
             const fit = dragFit.fitDragScale({
-              logSamples: p.log1.samples,
+              samples: p.log1.samples,
               modelTelemetry: p.base1.raw.telemetry,
               coastMassKg: p.coastMassKg,
               refAreaM2: p.refAreaM2,

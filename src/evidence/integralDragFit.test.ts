@@ -110,17 +110,47 @@ describe('Gate 2 integral coast drag estimators (energy-integral & velocity-inte
     expect(mean(energyErrs)).toBeLessThan(mean(derivErrs));
   });
 
-  it('rejects isolated single-sample barometric spikes without corrupting coast Cd', () => {
+  it('rejects isolated and multi-sample barometric ejection glitches without corrupting coast Cd', () => {
     const model = simulateSyntheticVerticalCoast(0.50, opts.massKg, opts.refAreaM2, opts.launchElevationM, 0);
     const spikedLog = simulateSyntheticVerticalCoast(0.60, opts.massKg, opts.refAreaM2, opts.launchElevationM, 0);
-    // Inject extreme single-sample ejection/baro glitch mid-coast and near apogee
+    // Inject single-sample mid-coast spike AND a 5-sample 24,680 m ejection glitch burst
     const mid = Math.floor(spikedLog.length * 0.45);
-    const nearAp = Math.floor(spikedLog.length * 0.85);
+    const burst = Math.floor(spikedLog.length * 0.85);
     spikedLog[mid] = { ...spikedLog[mid], altitudeM: spikedLog[mid].altitudeM + 500 };
-    spikedLog[nearAp] = { ...spikedLog[nearAp], altitudeM: 24_680 };
+    for (let k = 0; k < 5 && burst + k < spikedLog.length; k++) {
+      spikedLog[burst + k] = { ...spikedLog[burst + k], altitudeM: 24_680 };
+    }
 
     const res = fitDragScaleIntegral(spikedLog, model, opts, 'energy-integral');
     expect(res.scale).toBeCloseTo(1.20, 2);
+  });
+
+  it('uses burnTimeS to prevent spike-plus-sustainer motors from opening coast during powered flight', () => {
+    // Build a spike-plus-sustainer vertical flight where peak velocity occurs at t=0.4s
+    // while low sustainer thrust continues until burnTimeS = 1.85s (like Estes C6-5).
+    const simSpikeSustainer = (trueCd: number): TrajectorySample[] => {
+      const samples: TrajectorySample[] = [];
+      let h = 0;
+      let v = 0;
+      const dt = 0.02;
+      for (let i = 0; i < 450; i++) {
+        const t = i * dt;
+        samples.push({ timeS: t, altitudeM: h });
+        if (t > 1.85 && v < -2) break;
+        const thrustA = t <= 0.35 ? 240 : t <= 1.85 ? 11 : 0;
+        const rho = getAtmosphereAt(Math.max(0, opts.launchElevationM + h)).density;
+        const dragA = (0.5 * rho * v * Math.abs(v) * opts.refAreaM2 * trueCd) / opts.massKg;
+        const a = thrustA - STANDARD_GRAVITY_MS2 - dragA;
+        h += v * dt + 0.5 * a * dt * dt;
+        v += a * dt;
+      }
+      return samples;
+    };
+    const model = simSpikeSustainer(0.50);
+    const log = simSpikeSustainer(0.65);
+    const res = fitDragScaleIntegral(log, model, { ...opts, burnTimeS: 1.85 }, 'energy-integral');
+    expect(res.logFit.windowStartS).toBeGreaterThanOrEqual(1.85);
+    expect(res.scale).toBeCloseTo(1.30, 1);
   });
 
   it('fails closed on non-positive mass/area or insufficient samples', () => {

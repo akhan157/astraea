@@ -32,6 +32,16 @@ import {
 
 export type IntegralEstimatorKind = 'energy-integral' | 'velocity-integral';
 
+export interface IntegralCoastOptions extends CoastOptions {
+  /**
+   * Optional known motor burn time (s). When provided, the coast window opens
+   * no earlier than `t_liftoff + burnTimeS + halfW`, preventing spike-plus-
+   * sustainer motors (e.g. Estes C6) from opening the coast window during
+   * powered flight.
+   */
+  burnTimeS?: number;
+}
+
 export interface IntegralCoastFit {
   kind: IntegralEstimatorKind;
   cdFitted: number;
@@ -86,7 +96,7 @@ function localLinear(
 /** Extract smoothed `(t, h, v)` coast samples using at most a first derivative (no `d²h/dt²`). */
 function extractSmoothedCoast(
   samples: readonly TrajectorySample[],
-  options: CoastOptions,
+  options: IntegralCoastOptions,
 ): SmoothedPoint[] {
   if (!(options.massKg > 0) || !Number.isFinite(options.massKg)) {
     throw new RangeError('integralCoastFit: massKg must be positive finite');
@@ -97,20 +107,44 @@ function extractSmoothedCoast(
   if (!Number.isFinite(options.launchElevationM)) {
     throw new RangeError('integralCoastFit: launchElevationM must be finite');
   }
+  if (
+    options.burnTimeS !== undefined &&
+    (!Number.isFinite(options.burnTimeS) || options.burnTimeS < 0)
+  ) {
+    throw new RangeError('integralCoastFit: burnTimeS must be nonnegative finite when provided');
+  }
 
-  const valid = samples
+  const rawValid = samples
     .filter((s) => Number.isFinite(s.timeS) && Number.isFinite(s.altitudeM))
     .slice()
     .sort((a, b) => a.timeS - b.timeS);
+  if (rawValid.length < MIN_COAST_POINTS) {
+    throw new Error(`integralCoastFit: need at least ${MIN_COAST_POINTS} valid samples (got ${rawValid.length})`);
+  }
+
+  // Pass 1: physical vertical-rate glitch filter (rejects multi-sample barometric
+  // ejection spikes such as 24,000 m pressure glitches where |dh/dt| > 600 m/s
+  // relative to the last accepted physical sample).
+  const valid: TrajectorySample[] = [rawValid[0]];
+  for (let i = 1; i < rawValid.length; i++) {
+    const prev = valid[valid.length - 1];
+    const cur = rawValid[i];
+    const dt = cur.timeS - prev.timeS;
+    if (dt > 1e-6) {
+      const rate = Math.abs((cur.altitudeM - prev.altitudeM) / dt);
+      if (rate > 600 && Math.abs(cur.altitudeM - prev.altitudeM) > 15) {
+        continue;
+      }
+    }
+    valid.push(cur);
+  }
   if (valid.length < MIN_COAST_POINTS) {
-    throw new Error(`integralCoastFit: need at least ${MIN_COAST_POINTS} valid samples (got ${valid.length})`);
+    throw new Error(`integralCoastFit: too few non-glitch samples (${valid.length})`);
   }
 
   const times = valid.map((s) => s.timeS);
   const rawAlts = valid.map((s) => s.altitudeM);
-  // 5-point rolling median despike: removes isolated single-sample barometric
-  // pressure glitches (e.g. ejection-charge spikes or corrupted sensor packets)
-  // without distorting smooth ascent trajectories.
+  // Pass 2: 5-point rolling median despike for isolated smaller baro glitches.
   const alts = rawAlts.map((val, i) => {
     const win: number[] = [];
     for (let j = Math.max(0, i - 2); j <= Math.min(rawAlts.length - 1, i + 2); j++) {
@@ -158,12 +192,32 @@ function extractSmoothedCoast(
     throw new Error(`integralCoastFit: too few smoothed ascent samples (${smoothed.length})`);
   }
 
-  // Locate smoothed peak velocity (burnout proxy), open coast one half-width later
+  // Locate smoothed peak velocity (burnout proxy), and when `burnTimeS` is known,
+  // also bound burnout below by `t_liftoff + burnTimeS` so spike-plus-sustainer
+  // motors cannot open the coast window during powered flight.
   let peakVIdx = 0;
   for (let i = 1; i < smoothed.length; i++) {
     if (smoothed[i].v > smoothed[peakVIdx].v) peakVIdx = i;
   }
-  const coastStartS = smoothed[peakVIdx].t + halfW;
+  let burnoutAnchorS = smoothed[peakVIdx].t;
+  if (options.burnTimeS !== undefined && options.burnTimeS > 0) {
+    const padH = smoothed[0].h;
+    let climbIdx = -1;
+    for (let i = 0; i < smoothed.length; i++) {
+      if (smoothed[i].h - padH > 2.0 && smoothed[i].v > 2.0) {
+        climbIdx = i;
+        break;
+      }
+    }
+    if (climbIdx >= 0) {
+      let liftoffIdx = climbIdx;
+      while (liftoffIdx > 0 && smoothed[liftoffIdx].h - padH > 0.5) {
+        liftoffIdx--;
+      }
+      burnoutAnchorS = Math.max(burnoutAnchorS, smoothed[liftoffIdx].t + options.burnTimeS);
+    }
+  }
+  const coastStartS = burnoutAnchorS + halfW;
   const coastEndS = apogeeS - halfW;
   const coast = smoothed.filter(
     (p) => p.t >= coastStartS && p.t <= coastEndS && p.v >= MIN_VELOCITY_MS,
@@ -189,7 +243,7 @@ function extractSmoothedCoast(
  */
 export function fitCoastCdIntegral(
   samples: readonly TrajectorySample[],
-  options: CoastOptions,
+  options: IntegralCoastOptions,
   kind: IntegralEstimatorKind = 'energy-integral',
 ): IntegralCoastFit {
   const coast = extractSmoothedCoast(samples, options);
@@ -288,7 +342,7 @@ export function fitCoastCdIntegral(
 export function fitDragScaleIntegral(
   logSamples: readonly TrajectorySample[],
   modelSamples: readonly TrajectorySample[],
-  options: CoastOptions,
+  options: IntegralCoastOptions,
   kind: IntegralEstimatorKind = 'energy-integral',
 ): { scale: number; logFit: IntegralCoastFit; modelFit: IntegralCoastFit } {
   const logFit = fitCoastCdIntegral(logSamples, options, kind);
