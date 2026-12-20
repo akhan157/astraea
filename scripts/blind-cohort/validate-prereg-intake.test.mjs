@@ -292,6 +292,33 @@ describe('validate-prereg-intake (outcome-blind pre-registration guard)', () => 
       ...Array.from({ length: 15 }, (_, i) => `${(i * 0.2).toFixed(1)},${(i * 15).toFixed(1)}`),
     ].join('\n');
     expect(classifyTelemetryCandidate({ fileName: 'meta20.csv', buffer: Buffer.from(twentyMeta, 'utf8') }).rejections).toHaveLength(0);
+
+    // 11. Altitude-only log with isolated 7 m spikes separated by blank altitude cells must NOT pass
+    const altOnlyBlankSpikes = [
+      'time_s,altitude_m',
+      ...Array.from({ length: 20 }, (_, i) => {
+        const alt = (i === 6 || i === 8 || i === 10) ? '7.0' : (i === 7 || i === 9 ? '' : '0.0');
+        return `${(i * 0.5).toFixed(1)},${alt}`;
+      }),
+    ].join('\n');
+    expect(
+      classifyTelemetryCandidate({ fileName: 'alt-blank-spikes.csv', buffer: Buffer.from(altOnlyBlankSpikes, 'utf8') })
+        .rejections.some((r) => r.code === 'zero-launch-standby'),
+    ).toBe(true);
+
+    // 12. Commented secondary Astraea simulator header (`#` or `;` prefix) must still reject as simulator-csv
+    const commentedSimHeader = classifyTelemetryCandidate({
+      fileName: 'masked-comment.csv',
+      buffer: Buffer.from(`# time_s,altitude_m\n; time_s,altitude_m,aoa_deg,thrust_n,drag_n\n${VALID_HARDWARE_CSV}`, 'utf8'),
+    });
+    expect(commentedSimHeader.rejections.some((r) => r.code === 'simulator-csv')).toBe(true);
+
+    // 13. Valid telemetry whose first two columns are text (`device,status,altitude_m`) must pass
+    const textLeadCols = [
+      'device,status,altitude_m',
+      ...Array.from({ length: 20 }, (_, i) => `EasyMini,boost,${(i * 15).toFixed(1)}`),
+    ].join('\n');
+    expect(classifyTelemetryCandidate({ fileName: 'text-lead.csv', buffer: Buffer.from(textLeadCols, 'utf8') }).rejections).toHaveLength(0);
   });
 
   it('parses multiple paths after --prior and resolves relative telemetryPath against the manifest directory', () => {

@@ -266,11 +266,18 @@ export function classifyTelemetryCandidate({ fileName, buffer }) {
 
   // 2. Comment & preamble simulator signature check across entire file (already bounded by MAX_TELEMETRY_BYTES)
   let simCommentDetected = false;
+  let simColDetected = false;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (SIMULATOR_COMMENT_PATTERNS.some((re) => re.test(line))) {
+    if (!simCommentDetected && SIMULATOR_COMMENT_PATTERNS.some((re) => re.test(line))) {
       simCommentDetected = true;
-      break;
+    }
+    const trimmed = line.trim();
+    if (!simColDetected && (trimmed.startsWith('#') || trimmed.startsWith(';'))) {
+      const commentCells = splitCsvRow(trimmed.slice(1).trim());
+      if (commentCells.length >= 2 && commentCells.some((c) => isSimulatorOnlyColumn(c.toLowerCase()))) {
+        simColDetected = true;
+      }
     }
   }
   if (simCommentDetected) {
@@ -347,7 +354,9 @@ export function classifyTelemetryCandidate({ fileName, buffer }) {
     });
   }
 
-  let simColDetected = headerCells.some((c) => isSimulatorOnlyColumn(c));
+  if (headerCells.some((c) => isSimulatorOnlyColumn(c))) {
+    simColDetected = true;
+  }
 
   // 3. Zero-launch / standby check (strictly outcome-blind: never exposes peak values)
   if (!unrecognizedHeader) {
@@ -371,15 +380,6 @@ export function classifyTelemetryCandidate({ fileName, buffer }) {
         if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith(';')) continue;
         const cells = splitCsvRow(trimmed);
         if (cells.length < 2) continue;
-
-        // Also inspect any non-numeric secondary header row (e.g. `# time_s,altitude_m`
-        // prepended ahead of a real simulator CSV header) so simulator columns cannot hide.
-        if (!simColDetected && !Number.isFinite(parseStrictNumber(cells[0])) && !Number.isFinite(parseStrictNumber(cells[1]))) {
-          if (cells.some((c) => isSimulatorOnlyColumn(c.toLowerCase()))) {
-            simColDetected = true;
-          }
-          continue;
-        }
 
         let rowHasSignal = false;
         let altValM = NaN;
@@ -407,13 +407,20 @@ export function classifyTelemetryCandidate({ fileName, buffer }) {
             rowHasSignal = true;
           }
         }
-        if (rowHasSignal) {
-          // Preserve row boundaries by pushing NaN for missing channels so blank cells
-          // break consecutive excursion runs instead of bridging isolated spikes.
-          altSamplesM.push(altValM);
-          rawPressSamples.push(pressVal);
-          validRows++;
+
+        // Also inspect any non-signal secondary header row (e.g. `# time_s,altitude_m`
+        // prepended ahead of a real simulator CSV header) so simulator columns cannot hide.
+        if (!rowHasSignal) {
+          if (!simColDetected && cells.some((c) => isSimulatorOnlyColumn(c.toLowerCase()))) {
+            simColDetected = true;
+          }
         }
+
+        // Preserve row boundaries unconditionally (even when every channel on the row is blank)
+        // so missing cells always break consecutive excursion runs in single- or multi-channel logs.
+        altSamplesM.push(altValM);
+        rawPressSamples.push(pressVal);
+        if (rowHasSignal) validRows++;
       }
 
       if (validRows < MIN_TELEMETRY_SAMPLES) {
