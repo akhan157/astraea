@@ -333,6 +333,8 @@ interface ProjectState {
    * `_2`/`_3` suffix so a different motor of the same id is never overwritten.
    */
   addMotorRecord: (record: MotorRecord, label: string, bind?: boolean) => string;
+  /** Register one or more imported motors as a single undoable step. Returns assigned keys. */
+  addMotorRecords: (records: readonly MotorRecord[], label: string, bind?: boolean) => string[];
   undo: () => void;
   redo: () => void;
   dismissToast: (id: number) => void;
@@ -601,27 +603,38 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     editProject: (edit) => commitConsole(edit),
 
     addMotorRecord: (record, label, bind = true) => {
+      return get().addMotorRecords([record], label, bind)[0];
+    },
+
+    addMotorRecords: (records, label, bind = true) => {
+      if (records.length === 0) return [];
       const { project, motors } = get();
-      const existing = mergeMotorRecords(project.motorRecords, motors);
+      let existing = mergeMotorRecords(project.motorRecords, motors);
       const pinnedIds = new Set(project.cases.filter((entry) => entry.inputs !== undefined).map((entry) => entry.motorRecordId));
-      // Treat historical pins as occupied even when their designation matches.
-      const occupied = existing.map((entry) => pinnedIds.has(entry.id)
-        ? { ...entry, provenance: { ...entry.provenance, source: 'certified' as const } } : entry);
-      const key = importMotorKey(record.motor, occupied);
-      const stored: MotorRecord = { ...record, id: key, motor: copyMotor(record.motor) };
-      const rest = existing.filter((r) => r.id !== key);
+      const nextMotors = { ...motors };
+      const keys: string[] = [];
+      for (const record of records) {
+        // Treat historical pins and previously-added records in this batch as occupied.
+        const occupied = existing.map((entry) => pinnedIds.has(entry.id)
+          ? { ...entry, provenance: { ...entry.provenance, source: 'certified' as const } } : entry);
+        const key = importMotorKey(record.motor, occupied);
+        const stored: MotorRecord = { ...record, id: key, motor: copyMotor(record.motor) };
+        existing = [...existing.filter((r) => r.id !== key), stored];
+        nextMotors[key] = stored;
+        keys.push(key);
+      }
       set({
         project: {
           ...project,
-          motorRecords: [...rest, stored],
-          workspace: bind ? { ...project.workspace, motorId: key } : project.workspace,
+          motorRecords: existing,
+          workspace: bind ? { ...project.workspace, motorId: keys[0] } : project.workspace,
         },
-        motors: { ...motors, [key]: stored },
+        motors: nextMotors,
         past: [...get().past, entryOf(label)].slice(-100),
         future: [],
         file: { kind: 'dirty-unsaved' },
       });
-      return key;
+      return keys;
     },
 
     undo: () => {

@@ -62,6 +62,7 @@ function ProjectAltimetryCard(): JSX.Element {
     if (isGpx) {
       const fixes = parseGpxTrack(trimmed);
       const { enu } = gpsToEnu(fixes);
+      const padEle = fixes.find((f) => f.eleM !== null)?.eleM ?? undefined;
       const samples = gpsAltitudeSeries(enu).map((s) => ({ timeS: s.timeS, altitudeM: s.altitudeM }));
       return {
         ledgerKind: 'gps-gpx',
@@ -70,6 +71,7 @@ function ProjectAltimetryCard(): JSX.Element {
           hasVelocity: false,
           timeUnit: { unit: 's', basis: 'header' },
           altitudeUnit: { unit: 'm', basis: 'header' },
+          ...(padEle !== undefined ? { padBaroAltAslM: padEle } : {}),
         },
       };
     }
@@ -87,7 +89,7 @@ function ProjectAltimetryCard(): JSX.Element {
   ): Promise<void> => {
     const epoch = useProjectStore.getState().projectEpoch;
     const chosenUnits = currentUnits.current;
-    const { samples, hasVelocity, ...units } = result;
+    const { samples, hasVelocity, padBaroAltAslM, ...units } = result;
     const originalBytes = bytes ?? new TextEncoder().encode(text);
     // Commit the new bytes only on success: a rejected input leaves the prior
     // text, source name, and provenance untouched (fail-closed).
@@ -106,7 +108,13 @@ function ProjectAltimetryCard(): JSX.Element {
     setResampled(null);
     setProvenance(record);
     rememberLoadedLog({
-      log: { samples, hasVelocity, provenance: record, originalBytes },
+      log: {
+        samples,
+        hasVelocity,
+        provenance: record,
+        originalBytes,
+        ...(padBaroAltAslM !== undefined ? { padBaroAltAslM } : {}),
+      },
       csvText: text,
       sourceName: fileName,
       unitOverrides: chosenUnits,

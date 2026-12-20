@@ -15,7 +15,7 @@ import { createProjectStore, type ProjectStore, writeProject, type MotorRecord, 
 import { defaultProjectBackend, InvalidProjectError, StaleRevisionError } from '../formats/projectStorage';
 import {
   describeImport,
-  importMotorFile,
+  importMotorFiles,
   importVehicleFile,
   openProjectFromFile,
   projectArchiveBudget,
@@ -244,23 +244,32 @@ async function importRequestedFile(file: File, request: ReturnType<typeof beginO
   }
   if (gate.kind === 'eng' || gate.kind === 'rse') {
     try {
-      const motor = await importMotorFile(file);
+      const motors = await importMotorFiles(file);
       if (!applyOrReportChange(request)) return;
-      const record: MotorRecord = {
+      const importedAt = new Date().toISOString();
+      const records: MotorRecord[] = motors.map((motor) => ({
         id: normalizeMotorId(motor.id),
         motor,
-        provenance: { source: 'import', sourceFile: file.name, importedAt: new Date().toISOString() },
-      };
-      useProjectStore.getState().addMotorRecord(record, `Import motor ${motor.designation}`, false);
-      if (request.feedback === feedbackIntent) useProjectIo.setState({
-        report: {
-          kind: 'ok',
-          title: `Imported ${file.name}`,
-          message:
-            `Motor ${motor.designation} (${impulseText(motor.totalImpulse)}) is registered in the catalog. ` +
-            `Your design still flies ${currentMotorName()}; choose the new motor in the Motor stage to fly it.`,
-        },
-      });
+        provenance: { source: 'import', sourceFile: file.name, importedAt },
+      }));
+      const label = motors.length === 1
+        ? `Import motor ${motors[0].designation}`
+        : `Import ${motors.length} motors from ${file.name}`;
+      useProjectStore.getState().addMotorRecords(records, label, false);
+      if (request.feedback === feedbackIntent) {
+        const message = motors.length === 1
+          ? `Motor ${motors[0].designation} (${impulseText(motors[0].totalImpulse)}) is registered in the catalog. ` +
+            `Your design still flies ${currentMotorName()}; choose the new motor in the Motor stage to fly it.`
+          : `${motors.length} motors (${motors.map((m) => `${m.designation} · ${impulseText(m.totalImpulse)}`).join(', ')}) are registered in the catalog. ` +
+            `Your design still flies ${currentMotorName()}; choose a motor in the Motor stage to fly it.`;
+        useProjectIo.setState({
+          report: {
+            kind: 'ok',
+            title: `Imported ${file.name}`,
+            message,
+          },
+        });
+      }
     } catch (err) {
       if (applyOrReportChange(request) && canReport(request)) useProjectIo.setState({ report: couldNotLoad(file, reasonOf(err), 'No motor was added and your current design was not changed.') });
     }

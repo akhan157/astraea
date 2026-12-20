@@ -12,6 +12,7 @@ import type {
   ParachuteComponent,
   RocketComponent,
 } from './types';
+import type { CanopyDiameterBasis, CanopyPresetId } from '../recovery/canopyPresets';
 import { nextComponentId } from '../state/componentOps';
 
 export type VendorPartCategory = 'bodytube' | 'nosecone' | 'parachute';
@@ -47,10 +48,15 @@ export interface VendorNoseconeSpec extends VendorPartSpecBase {
 
 export interface VendorParachuteSpec extends VendorPartSpecBase {
   readonly category: 'parachute';
+  /** Reference diameter (m) matching `diameterBasis` (`D_p` for projected-inflated, `D_0` for nominal-flat). */
   readonly diameterM: number;
+  /** Drag coefficient referenced to `pi/4 * diameterM^2` on the SAME `diameterBasis` (so `Cd·A` is invariant). */
   readonly cd: number;
+  readonly diameterBasis: CanopyDiameterBasis;
+  readonly canopyPresetId: CanopyPresetId;
   readonly massKg: number;
   readonly deployRole?: ParachuteComponent['deployRole'];
+  readonly deployAltitudeM?: number;
   readonly packedLengthM?: number;
   readonly packedDiameterM?: number;
 }
@@ -392,6 +398,12 @@ export const VENDOR_PARTS_CATALOG: readonly VendorPartSpec[] = [
   },
 
   // ── Recovery Parachutes (Fruity Chutes & SkyAngle) ──────────────────────
+  // Published Fruity Chutes sizes (e.g., Iris Ultra 36"/60"/96", CFC 18") are
+  // inflated/projected diameters D_p paired with projected drag coefficients
+  // Cd_p (2.2 toroidal, 1.5 elliptical) on S_p = pi/4 * D_p^2, preserving
+  // invariant drag area Cd*A = Cd_p*S_p = Cd_0*S_0 (see canopyPresets.ts).
+  // SkyAngle CERT-3 sizes likewise reference effective Cd to the circular cap
+  // reference area rather than total laid-flat gore area.
   {
     sku: 'FC-CFCD-18',
     manufacturer: 'Fruity Chutes',
@@ -399,11 +411,13 @@ export const VENDOR_PARTS_CATALOG: readonly VendorPartSpec[] = [
     category: 'parachute',
     diameterM: 18 * INCH_M,
     cd: 1.5,
+    diameterBasis: 'projected-inflated',
+    canopyPresetId: 'elliptical',
     massKg: 1.4 * OZ_KG,
     deployRole: 'drogue',
     packedLengthM: 0.09,
     packedDiameterM: 0.045,
-    summary: '457 mm elliptical drogue · nominal Cd 1.5 · 40 g',
+    summary: '457 mm projected elliptical drogue · projected Cd 1.5 · 40 g',
     tags: ['drogue', 'recovery', 'hpr', 'fruity-chutes'],
   },
   {
@@ -413,11 +427,13 @@ export const VENDOR_PARTS_CATALOG: readonly VendorPartSpec[] = [
     category: 'parachute',
     diameterM: 36 * INCH_M,
     cd: 2.2,
+    diameterBasis: 'projected-inflated',
+    canopyPresetId: 'toroidal-iris',
     massKg: 3.1 * OZ_KG,
     deployRole: 'main',
     packedLengthM: 0.12,
     packedDiameterM: 0.065,
-    summary: '914 mm toroidal main · nominal Cd 2.2 · 88 g',
+    summary: '914 mm projected toroidal main · projected Cd 2.2 · 88 g',
     tags: ['main', 'recovery', 'hpr', 'fruity-chutes', 'toroidal'],
   },
   {
@@ -427,11 +443,13 @@ export const VENDOR_PARTS_CATALOG: readonly VendorPartSpec[] = [
     category: 'parachute',
     diameterM: 60 * INCH_M,
     cd: 2.2,
+    diameterBasis: 'projected-inflated',
+    canopyPresetId: 'toroidal-iris',
     massKg: 9.2 * OZ_KG,
     deployRole: 'main',
     packedLengthM: 0.16,
     packedDiameterM: 0.09,
-    summary: '1524 mm toroidal main · nominal Cd 2.2 · 261 g (L2/L3)',
+    summary: '1524 mm projected toroidal main · projected Cd 2.2 · 261 g (L2/L3)',
     tags: ['main', 'recovery', 'hpr', 'fruity-chutes', 'toroidal'],
   },
   {
@@ -441,11 +459,13 @@ export const VENDOR_PARTS_CATALOG: readonly VendorPartSpec[] = [
     category: 'parachute',
     diameterM: 96 * INCH_M,
     cd: 2.2,
+    diameterBasis: 'projected-inflated',
+    canopyPresetId: 'toroidal-iris',
     massKg: 21.0 * OZ_KG,
     deployRole: 'main',
     packedLengthM: 0.24,
     packedDiameterM: 0.125,
-    summary: '2438 mm toroidal main · nominal Cd 2.2 · 595 g (L3/IREC)',
+    summary: '2438 mm projected toroidal main · projected Cd 2.2 · 595 g (L3/IREC)',
     tags: ['main', 'recovery', 'hpr', 'fruity-chutes', 'irec'],
   },
   {
@@ -455,11 +475,13 @@ export const VENDOR_PARTS_CATALOG: readonly VendorPartSpec[] = [
     category: 'parachute',
     diameterM: 78 * INCH_M,
     cd: 1.36,
+    diameterBasis: 'projected-inflated',
+    canopyPresetId: 'cruciform',
     massKg: 24.0 * OZ_KG,
     deployRole: 'main',
     packedLengthM: 0.22,
     packedDiameterM: 0.115,
-    summary: '1981 mm cruciform-elliptical main · nominal Cd 1.36 · 680 g',
+    summary: '1981 mm projected cruciform-elliptical main · projected Cd 1.36 · 680 g',
     tags: ['main', 'recovery', 'hpr', 'skyangle', 'l3'],
   },
   {
@@ -469,11 +491,13 @@ export const VENDOR_PARTS_CATALOG: readonly VendorPartSpec[] = [
     category: 'parachute',
     diameterM: 120 * INCH_M,
     cd: 1.36,
+    diameterBasis: 'projected-inflated',
+    canopyPresetId: 'cruciform',
     massKg: 54.0 * OZ_KG,
     deployRole: 'main',
     packedLengthM: 0.30,
     packedDiameterM: 0.145,
-    summary: '3048 mm heavy-duty main · nominal Cd 1.36 · 1.53 kg (IREC 30k / L3)',
+    summary: '3048 mm projected heavy-duty main · projected Cd 1.36 · 1.53 kg (IREC 30k / L3)',
     tags: ['main', 'recovery', 'hpr', 'skyangle', 'l3', 'irec'],
   },
 ];
@@ -563,9 +587,10 @@ export function createComponentFromVendorPart(
         axialOffset,
         materialId: 'cardboard',
         deployRole: part.deployRole,
+        ...(part.deployAltitudeM !== undefined ? { deployAltitudeM: part.deployAltitudeM } : {}),
         packedLengthM: part.packedLengthM,
         packedDiameterM: part.packedDiameterM,
-        comment: `${part.manufacturer} ${part.sku}`,
+        comment: `${part.manufacturer} ${part.sku} (${part.diameterBasis})`,
       };
       return comp;
     }

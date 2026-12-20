@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { InvalidRicFileError, parseOpenMotorRic } from './ricParser';
-import { simulateCoupledBates, simulateCoupledGrainStack } from '../propulsion/grainRegression';
+import { InvalidRicFileError, MAX_RIC_BYTES, parseOpenMotorRic } from './ricParser';
+import { MAX_WEB_SAMPLES, regressBates, simulateCoupledBates, simulateCoupledGrainStack } from '../propulsion/grainRegression';
 
 const SAMPLE_MIXED_BATES_RIC = `data:
   config:
@@ -141,8 +141,45 @@ describe('OpenMotor (.ric) parser & heterogeneous coupled grain stack solver', (
     expect(sim.peakPressurePa).toBeGreaterThan(1e6);
   });
 
-  it('fails closed on empty files, missing grains, and unsupported custom grain geometries', () => {
+  it('fails closed on empty files, missing grains, unsupported geometry, malformed YAML, duplicate fields, and oversized files', () => {
     expect(() => parseOpenMotorRic('')).toThrow(InvalidRicFileError);
     expect(() => parseOpenMotorRic(SAMPLE_MIXED_BATES_RIC.replace('type: BATES', 'type: CustomDXF'))).toThrow(/unsupported grain geometry/i);
+
+    // Malformed YAML: tab indentation
+    expect(() => parseOpenMotorRic('data:\n\tgrains:\n')).toThrow(/tab indentation/i);
+
+    // Malformed YAML: unclosed quote
+    expect(() => parseOpenMotorRic(SAMPLE_MIXED_BATES_RIC.replace('Cherry APCP', '"Cherry APCP'))).toThrow(/unclosed string quote/i);
+
+    // Malformed YAML: garbage non-key-value line in section
+    expect(() => parseOpenMotorRic(SAMPLE_MIXED_BATES_RIC.replace('throat: 0.025', 'not a valid yaml line'))).toThrow(/malformed YAML/i);
+
+    // Duplicate field in nozzle or grain properties
+    expect(() => parseOpenMotorRic(SAMPLE_MIXED_BATES_RIC.replace('throat: 0.025', 'throat: 0.025\n    throat: 0.030'))).toThrow(/duplicate field 'throat'/i);
+    expect(() => parseOpenMotorRic(SAMPLE_MIXED_BATES_RIC.replace('length: 0.150', 'length: 0.150\n      length: 0.200'))).toThrow(/duplicate field 'length'/i);
+
+    // Oversized file exceeds MAX_RIC_BYTES
+    const oversized = SAMPLE_MIXED_BATES_RIC + '#'.repeat(MAX_RIC_BYTES + 10);
+    expect(() => parseOpenMotorRic(oversized)).toThrow(/exceeds 2 MB cap/i);
+  });
+
+  it('emits explicit warnings for multi-pressure-regime tabs and ignored/approximated fields', () => {
+    const multiRegime = SAMPLE_MIXED_BATES_RIC.replace(
+      '      n: 0.35',
+      '      n: 0.35\n    - a: 0.0000510\n      cstar: 1510.0\n      k: 1.21\n      n: 0.42',
+    ).replace('inhibitedEnds: Neither', 'inhibitedEnds: Top');
+    const parsed = parseOpenMotorRic(multiRegime);
+    expect(parsed.warnings.some((w) => /2 pressure-regime burn-rate tabs/i.test(w))).toBe(true);
+    expect(parsed.warnings.some((w) => /inhibitedEnds='Top'/i.test(w))).toBe(true);
+  });
+
+  it('enforces hard webSamples cap on tiny webStep in grainRegression to prevent unbounded allocation', () => {
+    expect(() =>
+      regressBates(
+        { outerDiameter: 0.1, coreDiameter: 0.02, length: 0.2, inhibitedEnds: true },
+        1e-9,
+        0.01,
+      ),
+    ).toThrow(new RegExp(`exceeds cap of ${MAX_WEB_SAMPLES}`));
   });
 });

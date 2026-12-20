@@ -14,8 +14,9 @@
  * - `EndBurner`
  * - `RodAndTube`
  *
- * Unsupported custom/bitmap grain geometries (e.g. `D-Grain`, `DXF`, `Custom`)
- * fail closed with an explicit error naming the unsupported grain type.
+ * Unsupported custom/bitmap grain geometries (e.g. `D-Grain`, `DXF`, `Custom`),
+ * malformed YAML syntax, duplicate fields, and oversized files fail closed with
+ * `InvalidRicFileError`.
  */
 
 import type { CoupledGrainStackSpec, GrainSegmentSpec } from '../propulsion/grainRegression';
@@ -35,9 +36,11 @@ export interface ParsedOpenMotorRic {
 }
 
 export const MAX_RIC_BYTES = 2 * 1024 * 1024;
+export const MAX_RIC_GRAINS = 100;
 
 interface RawGrainBlock {
   type: string;
+  typeSeen: boolean;
   props: Record<string, string>;
 }
 
@@ -60,12 +63,23 @@ function parseOptNumField(map: Record<string, string>, key: string): number | un
   return Number.isFinite(v) ? v : undefined;
 }
 
-function unquote(v: string): string {
+function unquote(v: string, ctx: string): string {
   const t = v.trim();
-  if ((t.startsWith("'") && t.endsWith("'")) || (t.startsWith('"') && t.endsWith('"'))) {
+  if (t.startsWith("'") || t.startsWith('"')) {
+    const q = t[0];
+    if (t.length < 2 || !t.endsWith(q)) {
+      throw new InvalidRicFileError(`malformed YAML: unclosed string quote in ${ctx}`);
+    }
     return t.slice(1, -1);
   }
   return t;
+}
+
+function setUniqueField(map: Record<string, string>, key: string, rawVal: string, ctx: string): void {
+  if (Object.prototype.hasOwnProperty.call(map, key)) {
+    throw new InvalidRicFileError(`duplicate field '${key}' in ${ctx}`);
+  }
+  map[key] = unquote(rawVal, `${ctx}.${key}`);
 }
 
 /**
@@ -76,7 +90,7 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
   if (typeof text !== 'string' || text.trim().length === 0) {
     throw new InvalidRicFileError('empty input');
   }
-  if (text.length > MAX_RIC_BYTES) {
+  if (text.length > MAX_RIC_BYTES || new TextEncoder().encode(text).byteLength > MAX_RIC_BYTES) {
     throw new InvalidRicFileError(`file exceeds ${MAX_RIC_BYTES / (1024 * 1024)} MB cap`);
   }
 
@@ -92,33 +106,26 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
   const propMap: Record<string, string> = {};
   const propTabs: Array<Record<string, string>> = [];
   const grains: RawGrainBlock[] = [];
+  const seenSections = new Set<string>();
 
-  for (const rawLine of lines) {
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+    const rawLine = lines[lineIdx];
+    const lineNo = lineIdx + 1;
+    if (/^ *\t/.test(rawLine)) {
+      throw new InvalidRicFileError(`malformed YAML: tab indentation on line ${lineNo}`);
+    }
     const trimmed = rawLine.trim();
     if (trimmed.length === 0 || trimmed.startsWith('#')) continue;
     const indent = rawLine.length - rawLine.trimStart().length;
 
     // Top-level sections under `data:` (indent 2) or root (indent 0)
-    if (trimmed === 'config:' && indent <= 2) {
-      section = 'config';
-      inPropTabs = false;
-      inGrainProps = false;
-      continue;
-    }
-    if (trimmed === 'grains:' && indent <= 2) {
-      section = 'grains';
-      inPropTabs = false;
-      inGrainProps = false;
-      continue;
-    }
-    if (trimmed === 'nozzle:' && indent <= 2) {
-      section = 'nozzle';
-      inPropTabs = false;
-      inGrainProps = false;
-      continue;
-    }
-    if (trimmed === 'propellant:' && indent <= 2) {
-      section = 'propellant';
+    if ((trimmed === 'config:' || trimmed === 'grains:' || trimmed === 'nozzle:' || trimmed === 'propellant:') && indent <= 2) {
+      const secName = trimmed.slice(0, -1) as 'config' | 'grains' | 'nozzle' | 'propellant';
+      if (seenSections.has(secName)) {
+        throw new InvalidRicFileError(`duplicate section '${secName}' on line ${lineNo}`);
+      }
+      seenSections.add(secName);
+      section = secName;
       inPropTabs = false;
       inGrainProps = false;
       continue;
@@ -129,15 +136,32 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
       inGrainProps = false;
       continue;
     }
+    if (indent <= 2 && trimmed === 'data:') {
+      continue;
+    }
+    if (section === '') {
+      // Allow root metadata lines (e.g. `type: ...` or `- 1` after OpenMotor's root enum tag)
+      if (/^[a-zA-Z0-9_]+:\s*/.test(trimmed) || trimmed.startsWith('- ')) {
+        continue;
+      }
+      throw new InvalidRicFileError(`malformed YAML syntax on line ${lineNo}: '${trimmed}'`);
+    }
 
     if (section === 'config') {
-      const m = trimmed.match(/^([a-zA-Z0-9_]+):\s*(.+)$/);
-      if (m) configMap[m[1]] = unquote(m[2]);
+      const m = trimmed.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
+      if (!m) {
+        throw new InvalidRicFileError(`malformed YAML in config on line ${lineNo}: '${trimmed}'`);
+      }
+      if (m[2].trim() !== '') setUniqueField(configMap, m[1], m[2], 'config');
     } else if (section === 'nozzle') {
-      const m = trimmed.match(/^([a-zA-Z0-9_]+):\s*(.+)$/);
-      if (m) nozzleMap[m[1]] = unquote(m[2]);
+      const m = trimmed.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
+      if (!m) {
+        throw new InvalidRicFileError(`malformed YAML in nozzle on line ${lineNo}: '${trimmed}'`);
+      }
+      if (m[2].trim() !== '') setUniqueField(nozzleMap, m[1], m[2], 'nozzle');
     } else if (section === 'propellant') {
       if (trimmed === 'tabs:') {
+        if (inPropTabs) throw new InvalidRicFileError(`duplicate 'tabs' section in propellant on line ${lineNo}`);
         inPropTabs = true;
         continue;
       }
@@ -145,46 +169,82 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
         if (trimmed.startsWith('- ')) {
           const tab: Record<string, string> = {};
           const rest = trimmed.slice(2).trim();
-          const m = rest.match(/^([a-zA-Z0-9_]+):\s*(.+)$/);
-          if (m) tab[m[1]] = unquote(m[2]);
+          if (rest.length > 0) {
+            const m = rest.match(/^([a-zA-Z0-9_]+):\s*(.+)$/);
+            if (!m) {
+              throw new InvalidRicFileError(`malformed YAML in propellant.tabs on line ${lineNo}: '${trimmed}'`);
+            }
+            setUniqueField(tab, m[1], m[2], `propellant.tabs[${propTabs.length}]`);
+          }
           propTabs.push(tab);
         } else if (propTabs.length > 0) {
-          const m = trimmed.match(/^([a-zA-Z0-9_]+):\s*(.+)$/);
-          if (m) propTabs[propTabs.length - 1][m[1]] = unquote(m[2]);
+          const m = trimmed.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
+          if (!m) {
+            throw new InvalidRicFileError(`malformed YAML in propellant.tabs on line ${lineNo}: '${trimmed}'`);
+          }
+          if (m[2].trim() !== '') {
+            setUniqueField(propTabs[propTabs.length - 1], m[1], m[2], `propellant.tabs[${propTabs.length - 1}]`);
+          }
+        } else {
+          throw new InvalidRicFileError(`malformed YAML in propellant.tabs on line ${lineNo}: '${trimmed}'`);
         }
       } else {
-        const m = trimmed.match(/^([a-zA-Z0-9_]+):\s*(.+)$/);
-        if (m) propMap[m[1]] = unquote(m[2]);
+        const m = trimmed.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
+        if (!m) {
+          throw new InvalidRicFileError(`malformed YAML in propellant on line ${lineNo}: '${trimmed}'`);
+        }
+        if (m[2].trim() !== '') setUniqueField(propMap, m[1], m[2], 'propellant');
       }
     } else if (section === 'grains') {
       if (trimmed.startsWith('- ')) {
-        const g: RawGrainBlock = { type: '', props: {} };
+        if (grains.length >= MAX_RIC_GRAINS) {
+          throw new InvalidRicFileError(`grain count exceeds cap of ${MAX_RIC_GRAINS}`);
+        }
+        const g: RawGrainBlock = { type: '', typeSeen: false, props: {} };
         grains.push(g);
         const rest = trimmed.slice(2).trim();
         if (rest === 'properties:') {
           inGrainProps = true;
-        } else {
+        } else if (rest.length > 0) {
           inGrainProps = false;
           const m = rest.match(/^type:\s*(.+)$/);
-          if (m) g.type = unquote(m[1]);
+          if (!m) {
+            throw new InvalidRicFileError(`malformed YAML in grains[${grains.length - 1}] on line ${lineNo}: '${trimmed}'`);
+          }
+          g.type = unquote(m[1], `grains[${grains.length - 1}].type`);
+          g.typeSeen = true;
         }
         continue;
       }
-      if (grains.length === 0) continue;
-      const cur = grains[grains.length - 1];
+      if (grains.length === 0) {
+        throw new InvalidRicFileError(`malformed YAML in grains on line ${lineNo}: '${trimmed}'`);
+      }
+      const curIdx = grains.length - 1;
+      const cur = grains[curIdx];
       if (trimmed === 'properties:') {
         inGrainProps = true;
         continue;
       }
       const typeM = trimmed.match(/^type:\s*(.+)$/);
       if (typeM && indent <= 4) {
-        cur.type = unquote(typeM[1]);
+        if (cur.typeSeen) {
+          throw new InvalidRicFileError(`duplicate field 'type' in grains[${curIdx}]`);
+        }
+        cur.type = unquote(typeM[1], `grains[${curIdx}].type`);
+        cur.typeSeen = true;
         inGrainProps = false;
         continue;
       }
       if (inGrainProps) {
-        const m = trimmed.match(/^([a-zA-Z0-9_]+):\s*(.+)$/);
-        if (m) cur.props[m[1]] = unquote(m[2]);
+        const m = trimmed.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
+        if (!m) {
+          throw new InvalidRicFileError(`malformed YAML in grains[${curIdx}].properties on line ${lineNo}: '${trimmed}'`);
+        }
+        if (m[2].trim() !== '') {
+          setUniqueField(cur.props, m[1], m[2], `grains[${curIdx}].properties`);
+        }
+      } else {
+        throw new InvalidRicFileError(`malformed YAML in grains[${curIdx}] on line ${lineNo}: '${trimmed}'`);
       }
     }
   }
@@ -220,13 +280,29 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
       `Propellant defines ${propTabs.length} pressure-regime burn-rate tabs; Astraea uses tab 0 (a=${burnRateCoeffSi.toExponential(2)}, n=${burnRateExponent}).`,
     );
   }
+  if (nozzleMap.slagCoeff !== undefined && Number(nozzleMap.slagCoeff) > 0) {
+    warnings.push('Nozzle slag coefficient in .ric is not modeled by Astraea quasi-steady 1D nozzle expansion.');
+  }
+  if (nozzleMap.erosionCoeff !== undefined && Number(nozzleMap.erosionCoeff) > 0) {
+    warnings.push('Nozzle throat erosion coefficient in .ric is not modeled; throat diameter stays constant.');
+  }
+  if (firstTab.cstar === undefined) {
+    warnings.push('Propellant tab 0 omitted cstar; defaulted to 1500 m/s.');
+  }
+  if (firstTab.k === undefined) {
+    warnings.push('Propellant tab 0 omitted specific heat ratio k; defaulted to 1.20.');
+  }
 
   const segments: GrainSegmentSpec[] = grains.map((g, idx) => {
     const ctx = `grains[${idx}] (${g.type || 'unknown'})`;
     const kindNorm = g.type.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
     const od = parseNumField(g.props, 'diameter', ctx);
     const len = parseNumField(g.props, 'length', ctx);
-    const inh = (g.props.inhibitedEnds ?? 'Neither').toLowerCase() === 'both';
+    const rawInh = (g.props.inhibitedEnds ?? 'Neither').trim().toLowerCase();
+    if (rawInh !== 'neither' && rawInh !== 'both') {
+      warnings.push(`${ctx}: inhibitedEnds='${g.props.inhibitedEnds}' is approximated as uninhibited ('Neither'); Astraea supports 'Neither' or 'Both'.`);
+    }
+    const inh = rawInh === 'both';
 
     if (kindNorm === 'bates') {
       const core = parseNumField(g.props, 'coreDiameter', ctx);

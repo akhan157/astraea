@@ -82,7 +82,7 @@ export const CANOPY_PRESETS: Record<CanopyPresetId, CanopyPreset> = {
     projectedDiameterRatio: 0.66,
     openingShockCx: 1.35,
     fillingFactorNf: 3.5,
-    note: 'High-drag annular/toroidal canopy (e.g., Fruity Chutes Iris Ultra: vendor Cd ≈ 2.2 is referenced to projected/inlet area, ≈ 0.97 on laid-flat area).',
+    note: 'High-drag annular/toroidal canopy (e.g., Fruity Chutes Iris Ultra: published size is projected/inflated diameter D_p paired with projected Cd_p ≈ 2.2 on S_p, invariant with laid-flat Cd_0 ≈ 0.97 on D_0 ≈ D_p / 0.66).',
   },
   cruciform: {
     id: 'cruciform',

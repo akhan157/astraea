@@ -56,6 +56,9 @@ interface FitState {
   motorCasingKg: number;
   refDiameterM: number;
   launchElevationM: number;
+  observedLaunchElevationM?: number;
+  fitDesign: ReturnType<typeof designOf>;
+  fitMotor: NonNullable<ReturnType<typeof motorOfId>>;
   logApogeeM: number;
   modelApogeeM: number;
   modelKey: string;
@@ -64,6 +67,36 @@ interface FitState {
   modelTelemetry: ReadonlyArray<ModelTelemetryPoint>;
   logSamples: ReadonlyArray<TrajectorySample>;
   abstention: CalibrationAbstentionResult;
+}
+
+async function runCalibratedApogeeSelfCheck(
+  design: ReturnType<typeof designOf>,
+  motor: NonNullable<ReturnType<typeof motorOfId>>,
+  scale: number,
+  expectedEngineIdentity: EngineIdentity,
+): Promise<{ calibratedModelApogeeM: number } | { calibratedApogeeCheckError: string }> {
+  try {
+    const calCheck = await simulateFlightRecorded(design.vehicle, motor, {
+      ...sixDofOptions(design.options),
+      dragCdScale: scale,
+    });
+    if (compareEngineIdentity(calCheck.engineIdentity, expectedEngineIdentity) === 'different') {
+      return { calibratedApogeeCheckError: 'calibrated self-check flight used a different engine than the baseline fit' };
+    }
+    let telPeak = -Infinity;
+    for (const pt of calCheck.value.telemetry) {
+      if (Number.isFinite(pt.altitude) && pt.altitude > telPeak) telPeak = pt.altitude;
+    }
+    if (Number.isFinite(telPeak) && telPeak > 0) {
+      return { calibratedModelApogeeM: telPeak };
+    }
+    if (Number.isFinite(calCheck.value.apogeeAltitude) && calCheck.value.apogeeAltitude > 0) {
+      return { calibratedModelApogeeM: calCheck.value.apogeeAltitude };
+    }
+    return { calibratedApogeeCheckError: 'calibrated self-check flight returned no positive finite apogee' };
+  } catch (err) {
+    return { calibratedApogeeCheckError: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 const gramsOf = (kg: number): string => `${(kg * 1000).toFixed(1)} g`;
@@ -183,10 +216,12 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
   );
   const [state, setState] = useState<FitState | null>(null);
   const [busy, setBusy] = useState(false);
+  const [refitBusy, setRefitBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [review, setReview] = useState(emptyCalibrationReview);
   const [refit, setRefit] = useState<{ fit: DragFit; abstention: CalibrationAbstentionResult; key: string; eventKey: string } | null>(null);
   const seq = useRef(0);
+  const refitSeq = useRef(0);
 
   // What the fit depends on: the log, and the design/motor/site without any calibration.
   const modelKey = useMemo(() => {
@@ -200,6 +235,7 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
       file: log.provenance.sourceFileName,
       time: log.provenance.timeUnitAssumption,
       altitude: log.provenance.altitudeUnitAssumption,
+      padBaroAltAslM: log.padBaroAltAslM ?? null,
       samples: log.samples,
     }),
     [log],
@@ -229,9 +265,15 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
     // A successful reimport requires a fresh source review, even for identical samples.
     setState((previous) => previous?.key === currentKey ? null : previous);
     seq.current++;
+    refitSeq.current++;
     setBusy(false);
+    setRefitBusy(false);
   }, [log]);
-  useEffect(() => { setReview(emptyCalibrationReview()); }, [currentKey]);
+  useEffect(() => {
+    setReview(emptyCalibrationReview());
+    refitSeq.current++;
+    setRefitBusy(false);
+  }, [currentKey]);
   const eligibility = shown === null ? null : calibrationReviewResult(review, shown.modelEvents, shown.fit);
   const alreadyApplied = shown !== null && applied !== undefined && eligibility?.status === 'conditional' && eligibility.evidence !== null
     && contentKeyOf(applied) === contentKeyOf(buildDragCalibration(shown.fit, shown.provenance, applied.appliedAt, shown.flightModel, eligibility.evidence, shown.modelKey, shown.normalizedLogKey, shown.engineIdentity));
@@ -270,7 +312,9 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
       return;
     }
     const mine = ++seq.current;
+    refitSeq.current++;
     setBusy(true);
+    setRefitBusy(false);
     setError(null);
     setReview(emptyCalibrationReview());
     setRefit(null);
@@ -292,6 +336,9 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
       if (compareEngineIdentity(recordedFlight.engineIdentity, recordedAnalysis.engineIdentity) === 'different') {
         throw new Error('Calibration model flight and mass analysis used different engines; fit refused.');
       }
+      const engineIdentity = recordedAnalysis.engineIdentity.sha256 === null
+        ? Object.freeze({ kind: recordedFlight.engineIdentity.kind, sha256: null })
+        : recordedFlight.engineIdentity;
       const flight = recordedFlight.value;
       const analysis = recordedAnalysis.value;
       const refDiameterM = analysis.referenceDiameter;
@@ -303,34 +350,17 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
         launchElevationM: design.options.launchAltitudeASL,
         modelTelemetry: flight.telemetry,
       });
-      let calibratedModelApogeeM: number | undefined;
-      try {
-        const calCheck = await simulateFlightRecorded(design.vehicle, motor, {
-          ...sixDofOptions(design.options),
-          dragCdScale: fit.scale,
-        });
-        let telPeak = -Infinity;
-        for (const pt of calCheck.value.telemetry) {
-          if (Number.isFinite(pt.altitude) && pt.altitude > telPeak) telPeak = pt.altitude;
-        }
-        if (Number.isFinite(telPeak) && telPeak > 0) {
-          calibratedModelApogeeM = telPeak;
-        } else if (Number.isFinite(calCheck.value.apogeeAltitude)) {
-          calibratedModelApogeeM = calCheck.value.apogeeAltitude;
-        }
-      } catch {
-        // Non-fatal: fallback to screening without the calibrated self-check flight.
-      }
+      const apogeeCheck = await runCalibratedApogeeSelfCheck(design, motor, fit.scale, engineIdentity);
       const abstention = screenCalibrationAbstention(fit, flight.telemetry, log.samples, {
-        calibratedModelApogeeM,
+        ...(log.padBaroAltAslM !== undefined ? { observedLaunchElevationM: log.padBaroAltAslM } : {}),
+        ...apogeeCheck,
       });
       let logApogeeM = -Infinity;
       for (const sample of log.samples) logApogeeM = Math.max(logApogeeM, sample.altitudeM);
       if (seq.current === mine) {
         setState({
           key: currentKey,
-          engineIdentity: recordedAnalysis.engineIdentity.sha256 === null
-            ? Object.freeze({ kind: recordedFlight.engineIdentity.kind, sha256: null }) : recordedFlight.engineIdentity,
+          engineIdentity,
           flightModel: resolveFlightModel(store.project.flightModel),
           fit,
           provenance: log.provenance,
@@ -338,6 +368,9 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
           motorCasingKg: motor.dryMass,
           refDiameterM,
           launchElevationM: design.options.launchAltitudeASL,
+          observedLaunchElevationM: log.padBaroAltAslM,
+          fitDesign: design,
+          fitMotor: motor,
           logApogeeM,
           modelApogeeM: flight.apogeeAltitude,
           modelKey,
@@ -359,7 +392,15 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
   };
 
   const handleApply = () => {
-    if (shown === null || eligibility?.status !== 'conditional' || eligibility.evidence === null || !shown.abstention.eligible) return;
+    if (
+      refitBusy
+      || shown === null
+      || eligibility?.status !== 'conditional'
+      || eligibility.evidence === null
+      || !shown.abstention.eligible
+      || shown.abstention.fitApogeeCheckStatus === 'failed'
+      || shown.abstention.elevationCheckStatus === 'failed'
+    ) return;
     try {
       consoleActions.setDragCalibration(buildDragCalibration(shown.fit, shown.provenance, new Date().toISOString(), shown.flightModel, eligibility.evidence, shown.modelKey, shown.normalizedLogKey, shown.engineIdentity), 'Apply drag calibration');
     } catch (err) {
@@ -367,16 +408,30 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
     }
   };
 
-  const handleRefit = () => {
+  const handleRefit = async () => {
     if (original === null || eventReview?.evidence === null || eventReview === null || eventReview.key === null) return;
+    const mine = ++refitSeq.current;
+    const fitKey = original.key;
+    const eventKey = eventReview.key;
     setError(null);
     setRefit(null);
+    setRefitBusy(true);
     try {
       const fit = refitDragScaleWithinEvents(original.fit, eventReview.evidence);
-      const abstention = screenCalibrationAbstention(fit, original.modelTelemetry, original.logSamples);
-      setRefit({ fit, abstention, key: original.key, eventKey: eventReview.key });
+      const apogeeCheck = await runCalibratedApogeeSelfCheck(original.fitDesign, original.fitMotor, fit.scale, original.engineIdentity);
+      const abstention = screenCalibrationAbstention(fit, original.modelTelemetry, original.logSamples, {
+        ...(original.observedLaunchElevationM !== undefined ? { observedLaunchElevationM: original.observedLaunchElevationM } : {}),
+        ...apogeeCheck,
+      });
+      if (refitSeq.current === mine) {
+        setRefit({ fit, abstention, key: fitKey, eventKey });
+      }
     } catch (error) {
-      setError(error instanceof Error ? error.message : String(error));
+      if (refitSeq.current === mine) {
+        setError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (refitSeq.current === mine) setRefitBusy(false);
     }
   };
 
@@ -475,6 +530,32 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
               <KvRow label="Reference diameter" value={`${(shown.refDiameterM * 1000).toFixed(1)} mm`} tone="muted" />
               <KvRow label="Site elevation" value={`${shown.launchElevationM.toFixed(0)} m`} tone="muted" />
               <KvRow label="Highest logged altitude / model apogee" value={`${shown.logApogeeM.toFixed(1)} m / ${shown.modelApogeeM.toFixed(1)} m`} unit="uncalibrated" tone="muted" />
+              <div data-calibration-elevation-check={shown.abstention.elevationCheckStatus}>
+                <KvRow
+                  label="Pad elevation check"
+                  value={
+                    shown.abstention.elevationCheckStatus === 'passed'
+                      ? `Passed (Δ ${Math.round(shown.abstention.elevationMismatchM ?? 0)} m)`
+                      : shown.abstention.elevationCheckStatus === 'failed'
+                        ? `Blocked (Δ ${Math.round(shown.abstention.elevationMismatchM ?? 0)} m)`
+                        : 'Unavailable (log has no ASL column)'
+                  }
+                  tone={shown.abstention.elevationCheckStatus === 'passed' ? 'ok' : 'muted'}
+                />
+              </div>
+              <div data-calibration-apogee-check={shown.abstention.fitApogeeCheckStatus}>
+                <KvRow
+                  label="Calibrated apogee self-check"
+                  value={
+                    shown.abstention.fitApogeeCheckStatus === 'passed'
+                      ? `Passed (${(shown.abstention.fitApogeeWorseningPp ?? 0) >= 0 ? '+' : ''}${(shown.abstention.fitApogeeWorseningPp ?? 0).toFixed(1)} pp)`
+                      : shown.abstention.fitApogeeCheckStatus === 'failed'
+                        ? 'Blocked (failed or inconsistent)'
+                        : 'Unavailable (insufficient apogee evidence)'
+                  }
+                  tone={shown.abstention.fitApogeeCheckStatus === 'passed' ? 'ok' : 'muted'}
+                />
+              </div>
             </Well>
           </div>
           {shown.fit.warning !== null && <Notice tone="warn" role="status">{shown.fit.warning}</Notice>}
@@ -491,7 +572,9 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
           </Note>
           <CalibrationReview values={review} onChange={setReview} />
           <div className="flex flex-wrap items-center gap-2">
-            <Button disabled={eventReview?.evidence === null || eventReview === null} onClick={handleRefit}>Refit within reviewed events</Button>
+            <Button disabled={refitBusy || eventReview?.evidence === null || eventReview === null} onClick={() => void handleRefit()}>
+              {refitBusy ? 'Refitting…' : 'Refit within reviewed events'}
+            </Button>
             {eventReview?.error !== null && eventReview?.error !== undefined && <Note>{eventReview.error}</Note>}
           </div>
           <Note>Excludes points overlapping burnout or recovery without altering raw samples or smoothing; motion and mass review is still required to apply.</Note>
@@ -501,7 +584,7 @@ function LogFit({ log }: { log: ImportedLog | null }): JSX.Element {
               : `Analysis-only preview — ${eligibility.status}. ${eligibility.reasons.join('; ')}.`}
           </Notice></div>}
           <div className="flex flex-wrap items-center gap-2">
-            <Button primary disabled={alreadyApplied || eligibility?.status !== 'conditional' || !shown.abstention.eligible} onClick={handleApply}>Apply to this project</Button>
+            <Button primary disabled={refitBusy || alreadyApplied || eligibility?.status !== 'conditional' || !shown.abstention.eligible} onClick={handleApply}>Apply to this project</Button>
             {alreadyApplied && <Note>This fit is already applied.</Note>}
           </div>
         </div>

@@ -122,6 +122,50 @@ const ALT_AGL_HEADERS: Record<string, true> = {
   'baro_altitude_agl_(ft)': true,
 };
 
+/** Explicit ASL / MSL altitude headers (meters). */
+const ALT_ASL_HEADERS_M: Record<string, true> = {
+  altitude_asl: true,
+  alt_asl: true,
+  altitude_msl: true,
+  alt_msl: true,
+  altitude_asl_m: true,
+  alt_asl_m: true,
+  altitude_msl_m: true,
+  alt_msl_m: true,
+  'altitude asl (m)': true,
+  'altitude_asl_(m)': true,
+  'altitude msl (m)': true,
+  'altitude_msl_(m)': true,
+  'baro_altitude_asl_(m)': true,
+  baro_altitude_asl_m: true,
+  baro_alt_asl_m: true,
+  elevation_m: true,
+  gps_alt_m: true,
+  gps_altitude_m: true,
+  pressure_altitude_m: true,
+};
+
+/** Explicit ASL / MSL altitude headers (feet). */
+const ALT_ASL_HEADERS_FT: Record<string, true> = {
+  altitude_asl_ft: true,
+  alt_asl_ft: true,
+  altitude_msl_ft: true,
+  alt_msl_ft: true,
+  'altitude asl (ft)': true,
+  'altitude_asl_(ft)': true,
+  'altitude_asl_(feet)': true,
+  'altitude msl (ft)': true,
+  'altitude_msl_(ft)': true,
+  'altitude_msl_(feet)': true,
+  'baro_altitude_asl_(feet)': true,
+  'baro_altitude_asl_(ft)': true,
+  baro_altitude_asl: true,
+  baro_alt_asl_ft: true,
+  elevation_ft: true,
+  gps_alt_ft: true,
+  gps_altitude_ft: true,
+};
+
 /** Altitude headers carrying feet; values are scaled to meters. */
 export const ALT_HEADERS_FT: Record<string, true> = {
   altitude_ft: true,
@@ -296,6 +340,8 @@ export interface TrajectoryParse {
   altitudeUnit: ResolvedLogUnit<LogAltitudeUnit>;
   /** True when a recognized velocity column supplied `velocityMs` for at least one sample. */
   hasVelocity: boolean;
+  /** Observed launch-pad elevation above sea level (m ASL) when logged by an ASL/MSL column. */
+  padBaroAltAslM?: number;
 }
 
 /**
@@ -340,16 +386,45 @@ function findAltitudeColumn(lowerCells: readonly string[]): number {
   return lowerCells.findIndex((c) => ALT_HEADERS[c] === true);
 }
 
+function findAslAltitudeColumn(
+  lowerCells: readonly string[],
+  altIdx: number,
+  altHeader: string | null,
+): { index: number; feet: boolean } {
+  const explicitM = lowerCells.findIndex((c) => ALT_ASL_HEADERS_M[c] === true);
+  if (explicitM !== -1) return { index: explicitM, feet: false };
+  const explicitFt = lowerCells.findIndex((c) => ALT_ASL_HEADERS_FT[c] === true);
+  if (explicitFt !== -1) return { index: explicitFt, feet: true };
+  // Altus Metrum and similar logs carry `height` (AGL) alongside `altitude` (baro ASL).
+  if (altHeader !== null && ALT_AGL_HEADERS[altHeader] === true) {
+    const companionIdx = lowerCells.findIndex(
+      (c, idx) => idx !== altIdx && ALT_HEADERS[c] === true && ALT_AGL_HEADERS[c] !== true,
+    );
+    if (companionIdx !== -1) {
+      return { index: companionIdx, feet: ALT_HEADERS_FT[lowerCells[companionIdx]] === true };
+    }
+  }
+  return { index: -1, feet: false };
+}
+
 function parseLogCore(
   text: string,
   overrides: LogUnitOverrides,
-): { samples: TrajectorySample[]; timeUnit: ResolvedLogUnit<LogTimeUnit>; altitudeUnit: ResolvedLogUnit<LogAltitudeUnit> } {
+): {
+  samples: TrajectorySample[];
+  timeUnit: ResolvedLogUnit<LogTimeUnit>;
+  altitudeUnit: ResolvedLogUnit<LogAltitudeUnit>;
+  padBaroAltAslM?: number;
+} {
   if (utf8ByteLengthExceeds(text, MAX_ALTIMETRY_CSV_BYTES)) {
     throw new Error(`Altimetry CSV exceeds the ${MAX_ALTIMETRY_CSV_BYTES / (1024 * 1024)} MB size limit.`);
   }
   const samples: TrajectorySample[] = [];
   let velIdx = -1;
   let velFeet = false;
+  let aslIdx = -1;
+  let aslFeet = false;
+  let padBaroAltAslM: number | undefined;
   const cleanText = text.startsWith('\uFEFF') ? text.slice(1) : text;
   const lines = cleanText.split(/\r?\n/);
   if (lines.length > MAX_ALTIMETRY_CSV_ROWS) {
@@ -385,6 +460,7 @@ function parseLogCore(
       timeHeader = lower[tIdx];
       altHeader = lower[aIdx];
       ({ index: velIdx, feet: velFeet } = findVelocityColumn(lower));
+      ({ index: aslIdx, feet: aslFeet } = findAslAltitudeColumn(lower, aIdx, altHeader));
       headerSeen = true;
       headerLineIndex = i;
       break;
@@ -418,6 +494,7 @@ function parseLogCore(
         timeHeader = lower[tIdx];
         altHeader = lower[aIdx];
         ({ index: velIdx, feet: velFeet } = findVelocityColumn(lower));
+        ({ index: aslIdx, feet: aslFeet } = findAslAltitudeColumn(lower, aIdx, altHeader));
         headerSeen = true;
         continue;
       }
@@ -447,6 +524,12 @@ function parseLogCore(
       };
       const v = velIdx === -1 ? null : parseFinite(cells[velIdx]);
       if (v !== null) sample.velocityMs = velFeet ? v * FEET_TO_M : v;
+      if (padBaroAltAslM === undefined && aslIdx !== -1) {
+        const aslVal = parseFinite(cells[aslIdx]);
+        if (aslVal !== null) {
+          padBaroAltAslM = aslFeet ? aslVal * FEET_TO_M : aslVal;
+        }
+      }
       samples.push(sample);
     }
   }
@@ -459,7 +542,11 @@ function parseLogCore(
 
   // Downstream resample/align assume ascending time.
   samples.sort((x, y) => x.timeS - y.timeS);
-  return { samples, ...(resolved ?? resolveUnits(timeHeader, altHeader, overrides)) };
+  return {
+    samples,
+    ...(resolved ?? resolveUnits(timeHeader, altHeader, overrides)),
+    ...(padBaroAltAslM !== undefined ? { padBaroAltAslM } : {}),
+  };
 }
 
 function findVelocityColumn(lowerCells: readonly string[]): { index: number; feet: boolean } {

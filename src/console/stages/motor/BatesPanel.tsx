@@ -16,7 +16,7 @@ import {
   type CoupledBatesResult,
   type GrainSegmentSpec,
 } from '../../../propulsion/grainRegression';
-import { parseOpenMotorRic, type ParsedOpenMotorRic } from '../../../formats/ricParser';
+import { MAX_RIC_BYTES, parseOpenMotorRic, type ParsedOpenMotorRic } from '../../../formats/ricParser';
 import { C } from '../../kit/theme';
 import { Button } from '../../kit/Fields';
 import { ProvenancePill } from '../../kit/ProvenancePill';
@@ -64,6 +64,7 @@ export function BatesPanel({
   const [importedRic, setImportedRic] = useState<{ fileName: string; parsed: ParsedOpenMotorRic } | null>(null);
   const [ricError, setRicError] = useState<string | null>(null);
   const ricInputRef = useRef<HTMLInputElement | null>(null);
+  const ricUploadSeq = useRef(0);
   const [outerDmm, setOuterDmm] = useState('54');
   const [coreDmm, setCoreDmm] = useState('18');
   const [lengthMm, setLengthMm] = useState('100');
@@ -78,16 +79,36 @@ export function BatesPanel({
   const [gammaStr, setGammaStr] = useState(String(DEFAULT_PRESET.gamma));
   const [rhoStr, setRhoStr] = useState(String(DEFAULT_PRESET.propDensity));
 
+  const isRicActive = grainMode === 'ric' && importedRic !== null;
+
   const handleRicUpload = async (file: File | undefined): Promise<void> => {
     if (!file) return;
+    const seq = ++ricUploadSeq.current;
     setRicError(null);
+    // Enforce size cap BEFORE reading bytes into memory.
+    if (file.size > MAX_RIC_BYTES) {
+      const mb = (file.size / (1024 * 1024)).toFixed(2);
+      setRicError(
+        `File "${file.name}" (${mb} MB) exceeds the ${MAX_RIC_BYTES / (1024 * 1024)} MB OpenMotor .ric size cap and was not read.`,
+      );
+      return;
+    }
     try {
-      const parsed = parseOpenMotorRic(await file.text());
+      const text = await file.text();
+      if (ricUploadSeq.current !== seq) return;
+      const parsed = parseOpenMotorRic(text);
+      if (ricUploadSeq.current !== seq) return;
       setImportedRic({ fileName: file.name, parsed });
       setGrainMode('ric');
     } catch (err) {
+      if (ricUploadSeq.current !== seq) return;
       setRicError(err instanceof Error ? err.message : String(err));
     }
+  };
+
+  const selectManualMode = (mode: 'bates' | 'finocyl' | 'star' | 'moonburner' | 'cslot'): void => {
+    ricUploadSeq.current++;
+    setGrainMode(mode);
   };
 
   const applyPreset = (id: CoupledBatesPropellantPreset['id']): void => {
@@ -249,7 +270,7 @@ export function BatesPanel({
             key={gId}
             small
             primary={grainMode === gId}
-            onClick={() => setGrainMode(gId)}
+            onClick={() => selectManualMode(gId)}
           >
             {gId === 'bates' ? 'BATES' : gId === 'finocyl' ? 'Finocyl' : gId === 'star' ? 'Star' : gId === 'moonburner' ? 'Moon' : 'C-slot'}
           </Button>
@@ -268,24 +289,66 @@ export function BatesPanel({
         <Button small primary={grainMode === 'ric'} onClick={() => ricInputRef.current?.click()}>
           Import .ric
         </Button>
-        {importedRic && grainMode === 'ric' && (
-          <span className="font-geist-mono text-[11px]" style={{ color: C.dim }}>
-            {importedRic.fileName} ({importedRic.parsed.grainSummary} · {importedRic.parsed.propellantName})
-          </span>
-        )}
       </div>
+      {isRicActive && importedRic && (
+        <div
+          data-testid="ric-active-banner"
+          className="flex flex-wrap items-center justify-between gap-2 rounded px-2.5 py-2 text-[11.5px]"
+          style={{
+            background: `color-mix(in srgb, ${C.accent} 10%, ${C.sunken})`,
+            border: `1px solid color-mix(in srgb, ${C.accent} 35%, transparent)`,
+            color: C.fg,
+          }}
+        >
+          <div>
+            <span className="font-medium">Imported .ric active:</span>{' '}
+            <span className="font-geist-mono">{importedRic.fileName}</span>{' '}
+            <span style={{ color: C.muted }}>
+              ({importedRic.parsed.grainSummary} · {importedRic.parsed.propellantName}) — manual controls below are locked.
+            </span>
+          </div>
+          <Button small onClick={() => selectManualMode('bates')}>
+            Return to manual editor
+          </Button>
+        </div>
+      )}
+      {isRicActive && importedRic && importedRic.parsed.warnings.length > 0 && (
+        <div
+          role="status"
+          data-testid="ric-warnings"
+          className="rounded px-2.5 py-2 text-[11.5px]"
+          style={{
+            background: 'rgba(245,158,11,.10)',
+            border: '1px solid rgba(245,158,11,.35)',
+            color: C.warn,
+          }}
+        >
+          <div className="font-medium">OpenMotor .ric import notes:</div>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4">
+            {importedRic.parsed.warnings.map((w, i) => (
+              <li key={i}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {ricError && (
         <div role="alert" className="rounded p-2 text-[11.5px]" style={{ color: C.bad, border: `1px solid ${C.bad}` }}>
           {ricError}
         </div>
       )}
 
+      <fieldset
+        disabled={isRicActive}
+        data-testid="bates-manual-controls"
+        className={`flex flex-col gap-3 border-0 p-0 ${isRicActive ? 'opacity-50' : ''}`}
+      >
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[11px]" style={{ color: C.muted }}>Preset:</span>
         {(Object.keys(COUPLED_BATES_PRESETS) as CoupledBatesPropellantPreset['id'][]).map((id) => (
           <Button
             key={id}
             small
+            disabled={isRicActive}
             primary={presetId === id}
             onClick={() => applyPreset(id)}
           >
@@ -293,7 +356,7 @@ export function BatesPanel({
           </Button>
         ))}
         {recipeThermo && (
-          <Button small onClick={applyRecipe}>
+          <Button small disabled={isRicActive} onClick={applyRecipe}>
             Use recipe c*/γ ({recipeThermo.cstar.toFixed(0)} m/s)
           </Button>
         )}
@@ -349,6 +412,7 @@ export function BatesPanel({
           <input aria-label="Grain web step (mm)" value={webStepMm} onChange={(e) => setWebStepMm(e.target.value)} className={FIELD} style={FIELD_STYLE} />
         </label>
       </div>
+      </fieldset>
 
       {grain.ok ? (
         <>

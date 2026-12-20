@@ -787,6 +787,20 @@ export const consoleActions = {
       .getState()
       .addMotorRecord({ id: normalizeMotorId(motor.id), motor, provenance }, `Import motor ${motor.designation}`),
 
+  addMotors: (motors: readonly MotorSpec[], provenance: MotorRecord['provenance'], bind = true): string[] => {
+    if (motors.length === 0) return [];
+    const label = motors.length === 1
+      ? `Import motor ${motors[0].designation}`
+      : `Import ${motors.length} motors (${motors.map((m) => m.designation).slice(0, 3).join(', ')}${motors.length > 3 ? '…' : ''})`;
+    return useProjectStore
+      .getState()
+      .addMotorRecords(
+        motors.map((motor) => ({ id: normalizeMotorId(motor.id), motor, provenance })),
+        label,
+        bind,
+      );
+  },
+
   loadPreset: (id: string): void => useProjectStore.getState().loadPreset(id),
   undo: (): void => useProjectStore.getState().undo(),
   redo: (): void => useProjectStore.getState().redo(),
@@ -1189,6 +1203,7 @@ export interface WSView extends ConsoleSessionView {
   setDragCalibration: typeof consoleActions.setDragCalibration;
   setVehicle: typeof consoleActions.setVehicle;
   addMotor: (motor: MotorSpec, provenance: MotorRecord['provenance']) => string;
+  addMotors: (motors: readonly MotorSpec[], provenance: MotorRecord['provenance'], bind?: boolean) => string[];
   loadPreset: (id: string) => void;
   undo: () => void;
   redo: () => void;
@@ -1271,6 +1286,7 @@ export function useWS<T>(selector?: (view: WSView) => T): WSView | T {
       setDragCalibration: consoleActions.setDragCalibration,
       setVehicle: consoleActions.setVehicle,
       addMotor: consoleActions.addMotor,
+      addMotors: consoleActions.addMotors,
       loadPreset: consoleActions.loadPreset,
       undo: consoleActions.undo,
       redo: consoleActions.redo,

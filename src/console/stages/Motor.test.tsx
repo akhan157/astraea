@@ -21,6 +21,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { APCP_REFERENCE_PRESSURE } from '../../propulsion/nozzleChemistry';
 import { CERTIFIED_MOTORS } from '../../propulsion/motorDatabase';
 import { useProjectStore } from '../../state/project';
+import { importProjectFile, useProjectIo } from '../../state/projectIo';
+import { importMotorFiles } from '../../io/files';
 import { useSessionStore } from '../../state/session';
 import { MotorStage } from './Motor';
 import { consoleActions } from '../store';
@@ -397,5 +399,61 @@ describe('Motor stage — propellant recipe (Labs)', () => {
     render(<MotorStage />);
     openTool('Propellant recipe');
     expect(screen.getByText(/Propellant recipes need the Astraea engine/)).toBeTruthy();
+  });
+});
+
+const MULTI_MOTOR_ENG = [
+  '; Concatenated multi-motor RASP .eng file',
+  'PackA10 18 70 TestMaker 2.5 10.0 14.0 0.012 0.025',
+  '0.00 0.0',
+  '0.10 14.0',
+  '0.80 0.0',
+  'PackB20 24 95 TestMaker 5.0 20.0 30.0 0.025 0.052',
+  '0.00 0.0',
+  '0.15 30.0',
+  '1.10 0.0',
+  '',
+].join('\n');
+
+describe('Motor stage & project I/O — multi-motor RASP .eng import', () => {
+  it('imports all motors from a concatenated .eng file through ImportFlow in one atomic undo step', async () => {
+    render(<MotorStage />);
+    const pastBefore = useProjectStore.getState().past.length;
+    fireEvent.click(screen.getByRole('button', { name: /Import \.eng \/ \.rse/i }));
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(fileInput).not.toBeNull();
+    const file = new File([MULTI_MOTOR_ENG], 'pack.eng', { type: 'text/plain' });
+    fireEvent.change(fileInput, { target: { files: [file] } });
+
+    await waitFor(() => expect(document.querySelector('[data-multi-motor-preview="2"]')).not.toBeNull());
+    expect(screen.getByText(/PackA10/)).toBeTruthy();
+    expect(screen.getByText(/PackB20/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add to catalog' }));
+    const records = useProjectStore.getState().project.motorRecords;
+    expect(records.some((r) => r.motor.designation === 'PackA10')).toBe(true);
+    expect(records.some((r) => r.motor.designation === 'PackB20')).toBe(true);
+    expect(useProjectStore.getState().past).toHaveLength(pastBefore + 1);
+
+    // Single undo removes both imported motors cleanly
+    act(() => useProjectStore.getState().undo());
+    const afterUndo = useProjectStore.getState().project.motorRecords;
+    expect(afterUndo.some((r) => r.motor.designation === 'PackA10')).toBe(false);
+    expect(afterUndo.some((r) => r.motor.designation === 'PackB20')).toBe(false);
+  });
+
+  it('imports all motors via importMotorFiles and projectIo without silently dropping secondary blocks', async () => {
+    const file = new File([MULTI_MOTOR_ENG], 'pack-io.eng', { type: 'text/plain' });
+    const parsed = await importMotorFiles(file);
+    expect(parsed).toHaveLength(2);
+    expect(parsed.map((m) => m.designation)).toEqual(['PackA10', 'PackB20']);
+
+    await act(async () => {
+      await importProjectFile(file);
+    });
+    const records = useProjectStore.getState().project.motorRecords;
+    expect(records.some((r) => r.motor.designation === 'PackA10')).toBe(true);
+    expect(records.some((r) => r.motor.designation === 'PackB20')).toBe(true);
+    expect(useProjectIo.getState().report?.message).toMatch(/2 motors.*PackA10.*PackB20/);
   });
 });

@@ -4,9 +4,10 @@ import {
   createComponentFromVendorPart,
   searchVendorParts,
 } from './vendorParts';
-import { STANDARD_MATERIALS, type RocketComponent, type RocketVehicle } from './types';
+import { STANDARD_MATERIALS, type ParachuteComponent, type RocketComponent, type RocketVehicle } from './types';
 import { aggregateVehicleMass } from './mass';
 import { exportToOrk, parseOrkFile } from '../formats/orkParser';
+import { CANOPY_PRESETS, resolveCanopyDragArea } from '../recovery/canopyPresets';
 
 describe('vendorParts (Apache-2.0 commercial parts catalog)', () => {
   it('has unique SKUs, valid physical dimensions, and known standard materials for every entry', () => {
@@ -33,6 +34,12 @@ describe('vendorParts (Apache-2.0 commercial parts catalog)', () => {
         expect(part.diameterM).toBeGreaterThan(0.1);
         expect(part.cd).toBeGreaterThan(0.5);
         expect(part.massKg).toBeGreaterThan(0);
+        expect(['nominal-flat', 'projected-inflated']).toContain(part.diameterBasis);
+        expect(CANOPY_PRESETS[part.canopyPresetId]).toBeDefined();
+        if (part.diameterBasis === 'projected-inflated') {
+          expect(part.summary.toLowerCase()).not.toContain('nominal cd');
+          expect(part.summary.toLowerCase()).toContain('projected cd');
+        }
       }
     }
   });
@@ -50,7 +57,29 @@ describe('vendorParts (Apache-2.0 commercial parts catalog)', () => {
     expect(none).toHaveLength(0);
   });
 
-  it('builds a complete 75 mm fiberglass rocket from catalog parts with valid mass and .ork round-trip', async () => {
+  it('aligns Fruity Chutes Iris Ultra projected diameter/Cd with canopyPresets area invariance', () => {
+    const iris60 = VENDOR_PARTS_CATALOG.find((p) => p.sku === 'FC-IRIS-60')!;
+    expect(iris60.category).toBe('parachute');
+    if (iris60.category !== 'parachute') return;
+    expect(iris60.diameterBasis).toBe('projected-inflated');
+    expect(iris60.canopyPresetId).toBe('toroidal-iris');
+    expect(iris60.cd).toBe(CANOPY_PRESETS['toroidal-iris'].projectedCd);
+
+    const resolved = resolveCanopyDragArea(
+      iris60.diameterM,
+      iris60.cd,
+      iris60.diameterBasis,
+      iris60.canopyPresetId,
+    );
+    const directSolverArea = iris60.cd * Math.PI * 0.25 * iris60.diameterM ** 2;
+    expect(resolved.dragAreaM2).toBeCloseTo(directSolverArea, 10);
+    // Equivalent laid-flat nominal Cd agrees with toroidal-iris preset nominalCd (0.97) within ~1.5%
+    expect(Math.abs(resolved.equivalentNominalCd - CANOPY_PRESETS['toroidal-iris'].nominalCd)).toBeLessThan(0.02);
+    // Published Fruity Chutes 60" Iris Ultra drag area is ~4.01 m^2 (~19 lb @ 20 ft/s)
+    expect(resolved.dragAreaM2).toBeCloseTo(4.013, 2);
+  });
+
+  it('builds a complete 75 mm fiberglass rocket from catalog parts with valid mass and .ork round-trip preserving parachute fields', async () => {
     const noseSpec = VENDOR_PARTS_CATALOG.find((p) => p.sku === 'WM-FGNC-75-5VK')!;
     const tubeSpec = VENDOR_PARTS_CATALOG.find((p) => p.sku === 'WM-FWFG-75-48')!;
     const drogueSpec = VENDOR_PARTS_CATALOG.find((p) => p.sku === 'FC-CFCD-18')!;
@@ -59,8 +88,11 @@ describe('vendorParts (Apache-2.0 commercial parts catalog)', () => {
     const comps: RocketComponent[] = [];
     comps.push(createComponentFromVendorPart(noseSpec, comps));
     comps.push(createComponentFromVendorPart(tubeSpec, comps));
-    comps.push(createComponentFromVendorPart(drogueSpec, comps));
-    comps.push(createComponentFromVendorPart(mainSpec, comps));
+    const drogue = createComponentFromVendorPart(drogueSpec, comps) as ParachuteComponent;
+    comps.push(drogue);
+    const main = createComponentFromVendorPart(mainSpec, comps) as ParachuteComponent;
+    main.deployAltitudeM = 244;
+    comps.push(main);
 
     const vehicle: RocketVehicle = {
       id: 'catalog-75mm-test',
@@ -76,11 +108,22 @@ describe('vendorParts (Apache-2.0 commercial parts catalog)', () => {
     expect(mass.cg).toBeGreaterThan(0.3);
     expect(mass.cg).toBeLessThan(1.4);
 
-    // Round-trip through OpenRocket XML
+    // Round-trip through OpenRocket XML preserves diameter, Cd, deployRole, and deployAltitudeM
     const orkBytes = await exportToOrk(vehicle);
     const parsed = await parseOrkFile(orkBytes);
     expect(parsed.components.filter((c) => c.type === 'nosecone')).toHaveLength(1);
     expect(parsed.components.filter((c) => c.type === 'bodytube')).toHaveLength(1);
-    expect(parsed.components.filter((c) => c.type === 'parachute')).toHaveLength(2);
+    const parsedChutes = parsed.components.filter((c): c is ParachuteComponent => c.type === 'parachute');
+    expect(parsedChutes).toHaveLength(2);
+
+    const parsedDrogue = parsedChutes.find((c) => c.deployRole === 'drogue');
+    const parsedMain = parsedChutes.find((c) => c.deployRole === 'main');
+    expect(parsedDrogue).toBeDefined();
+    expect(parsedMain).toBeDefined();
+    expect(parsedDrogue!.diameter).toBeCloseTo(drogue.diameter, 6);
+    expect(parsedDrogue!.cd).toBeCloseTo(drogue.cd, 6);
+    expect(parsedMain!.diameter).toBeCloseTo(main.diameter, 6);
+    expect(parsedMain!.cd).toBeCloseTo(main.cd, 6);
+    expect(parsedMain!.deployAltitudeM).toBeCloseTo(244, 4);
   });
 });

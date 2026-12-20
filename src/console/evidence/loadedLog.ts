@@ -20,6 +20,8 @@ export interface ImportedLog {
    * `provenance.sha256Hex` is the checksum of these bytes.
    */
   originalBytes: Uint8Array;
+  /** Observed launch-pad elevation above sea level (m ASL) when logged by the file (baro ASL / GPX ele). */
+  padBaroAltAslM?: number;
 }
 
 /** The imported log plus what the Altimetry card needs to show it again. */

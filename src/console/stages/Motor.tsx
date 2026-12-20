@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { FileUp, FlaskConical } from 'lucide-react';
 import type { MotorSpec } from '../../propulsion/motorDatabase';
 import { impulseClassFor, normalizeMotorId, validateMotorSpec } from '../../propulsion/motorDatabase';
-import { parseRaspEng, parseRseXml } from '../../formats/engParser';
+import { parseRaspEngAll, parseRseXml } from '../../formats/engParser';
 import { assessMounts, reasonMotorExcluded, type MountAssessment } from '../../application/caseResolver';
 import { motorProvenance, engineIsAvailable, useWS, useSessionStore } from '../store';
 import { show } from '../kit/units';
@@ -330,24 +330,67 @@ export function MotorStage({ embedded = false }: { embedded?: boolean } = {}) {
           </div>
         </div>
       </div>
-      <ImportFlow<MotorSpec> open={importOpen} setOpen={setImportOpen} title="Import a thrust curve" accept=".eng,.rse,.xml" hint="RASP .eng or RockSim .rse files, as published on ThrustCurve.org."
-        parse={(text, name): Parsed<MotorSpec> => {
-          const m = /\.rse$|\.xml$/i.test(name) || text.trim().startsWith('<') ? parseRseXml(text) : parseRaspEng(text);
-          validateMotorSpec(m);
+      <ImportFlow<MotorSpec[]> open={importOpen} setOpen={setImportOpen} title="Import a thrust curve" accept=".eng,.rse,.xml" hint="RASP .eng (single or multi-motor) or RockSim .rse files, as published on ThrustCurve.org."
+        parse={(text, name): Parsed<MotorSpec[]> => {
+          const parsedMotors = /\.rse$|\.xml$/i.test(name) || text.trim().startsWith('<')
+            ? [parseRseXml(text)]
+            : parseRaspEngAll(text);
           const warnings: string[] = [];
-          const cls = impulseClassFor(m.totalImpulse);
-          if (m.impulseClass && cls !== m.impulseClass) warnings.push(`Declared class ${m.impulseClass}, but the curve integrates to ${m.totalImpulse.toFixed(1)} N·s (class ${cls}).`);
-          if (mounts.boreM !== null && m.diameter > mounts.boreM + 1e-6) warnings.push(`At ${(m.diameter * 1000).toFixed(0)} mm it is wider than the motor mount (${(mounts.boreM * 1000).toFixed(0)} mm inner).`);
-          if (motorsById[normalizeMotorId(m.id)]) warnings.push('A motor with this id is already loaded; importing registers the new curve under the next free id instead of replacing it.');
+          const seenIds = new Set<string>();
+          for (const m of parsedMotors) {
+            validateMotorSpec(m);
+            const prefix = parsedMotors.length > 1 ? `${m.designation}: ` : '';
+            const cls = impulseClassFor(m.totalImpulse);
+            if (m.impulseClass && cls !== m.impulseClass) {
+              warnings.push(`${prefix}Declared class ${m.impulseClass}, but the curve integrates to ${m.totalImpulse.toFixed(1)} N·s (class ${cls}).`);
+            }
+            if (mounts.boreM !== null && m.diameter > mounts.boreM + 1e-6) {
+              warnings.push(`${prefix}At ${(m.diameter * 1000).toFixed(0)} mm it is wider than the motor mount (${(mounts.boreM * 1000).toFixed(0)} mm inner).`);
+            }
+            const normId = normalizeMotorId(m.id);
+            if (motorsById[normId] || seenIds.has(normId)) {
+              warnings.push(`${prefix}A motor with this id is already loaded; importing registers the new curve under the next free id instead of replacing it.`);
+            }
+            seenIds.add(normId);
+          }
+          if (parsedMotors.length === 1) {
+            const m = parsedMotors[0];
+            const cls = impulseClassFor(m.totalImpulse);
+            return {
+              value: parsedMotors,
+              warnings,
+              preview: <div className="grid grid-cols-3 gap-3 p-3 text-[12.5px]">
+                <Stat label="Motor"><span className="font-geist-mono">{m.designation}</span></Stat><Stat label="Maker">{m.manufacturer}</Stat><Stat label="Class"><span className="font-geist-mono">{cls}</span></Stat>
+                <Stat label="Impulse"><span className="font-geist-mono">{m.totalImpulse.toFixed(1)} N·s</span></Stat><Stat label="Burn"><ValueUnit value={m.burnTime} kind="time" digits={2} /></Stat><Stat label="Curve points"><span className="font-geist-mono">{m.thrustCurve.length}{m.massTable?.length ? ` · ${m.massTable.length} CG pts` : ''}</span></Stat>
+              </div>,
+            };
+          }
           return {
-            value: m, warnings,
-            preview: <div className="grid grid-cols-3 gap-3 p-3 text-[12.5px]">
-              <Stat label="Motor"><span className="font-geist-mono">{m.designation}</span></Stat><Stat label="Maker">{m.manufacturer}</Stat><Stat label="Class"><span className="font-geist-mono">{cls}</span></Stat>
-              <Stat label="Impulse"><span className="font-geist-mono">{m.totalImpulse.toFixed(1)} N·s</span></Stat><Stat label="Burn"><ValueUnit value={m.burnTime} kind="time" digits={2} /></Stat><Stat label="Curve points"><span className="font-geist-mono">{m.thrustCurve.length}{m.massTable?.length ? ` · ${m.massTable.length} CG pts` : ''}</span></Stat>
-            </div>
+            value: parsedMotors,
+            warnings,
+            preview: (
+              <div className="space-y-2 p-3 text-[12px]" data-multi-motor-preview={parsedMotors.length}>
+                <div className="font-medium" style={{ color: C.fg }}>
+                  {parsedMotors.length} motors in this file — all will be added to the catalog:
+                </div>
+                <ul className="max-h-40 space-y-1 overflow-auto thin-scroll">
+                  {parsedMotors.map((m, idx) => (
+                    <li key={`${m.id}-${idx}`} className="flex items-center justify-between gap-2 rounded px-2 py-1" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+                      <span className="font-geist-mono">{m.designation} <span style={{ color: C.dim }}>({m.manufacturer})</span></span>
+                      <span className="font-geist-mono text-[11px]" style={{ color: C.muted }}>
+                        Class {impulseClassFor(m.totalImpulse)} · {m.totalImpulse.toFixed(1)} N·s · {m.burnTime.toFixed(2)} s
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ),
           };
         }}
-        onConfirm={(m) => { setPreview(s.addMotor(m, { source: 'import' })); }} confirmLabel="Add to catalog" />
+        onConfirm={(imported) => {
+          const keys = s.addMotors(imported, { source: 'import' });
+          if (keys[0]) setPreview(keys[0]);
+        }} confirmLabel="Add to catalog" />
     </div>
   );
 }
