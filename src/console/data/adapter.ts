@@ -189,6 +189,7 @@ const INERTIAL: { confidence: Confidence; reason: string } = { confidence: 'mode
 
 const MASS_MODELED: { confidence: Confidence; reason: string } = { confidence: 'modeled', reason: 'From material density and geometry.' };
 const MASS_MEASURED: { confidence: Confidence; reason: string } = { confidence: 'measured', reason: 'Weighed part (mass override).' };
+const MASS_FROM_FILE: { confidence: Confidence; reason: string } = { confidence: 'modeled', reason: 'From the imported file\'s material density and the part geometry; not weighed.' };
 const MASS_MIXED: { confidence: Confidence; reason: string } = {
   confidence: 'modeled',
   reason: 'Sum of weighed overrides and material-derived part masses; some masses are still modeled.',
@@ -260,14 +261,15 @@ export function stabilityBreakdown(analysis: StabilityAnalysis, vehicle: RocketV
     if (g.massKg !== undefined) for (const id of targets) measuredMassIds.add(id);
     if (g.cgFromFrontM !== undefined) for (const id of targets) measuredCgIds.add(id);
   }
-  const anyOverride = vehicle.components.some((c) => c.massOverride !== undefined) || measuredMassIds.size > 0;
-  const allOverridden = vehicle.components.length > 0 && vehicle.components.every((c) => c.massOverride !== undefined || measuredMassIds.has(c.id));
-  const allCgMeasured = vehicle.components.length > 0 && vehicle.components.every((c) => c.cgOverride !== undefined || measuredCgIds.has(c.id));
+  const weighed = (c: RocketComponent) => c.massOverride !== undefined && c.massOverrideSource === undefined;
+  const anyOverride = vehicle.components.some(weighed) || measuredMassIds.size > 0;
+  const allOverridden = vehicle.components.length > 0 && vehicle.components.every((c) => weighed(c) || measuredMassIds.has(c.id));
+  const allCgMeasured = vehicle.components.length > 0 && vehicle.components.every((c) => (c.cgOverride !== undefined && c.cgOverrideSource === undefined) || measuredCgIds.has(c.id));
   const cgMeasuredTag = { confidence: 'measured' as const, reason: 'Measured dry CG entered or imported from OpenRocket override.' };
   const rows = explained.components.map((c) => {
     const comp = vehicle.components.find((x) => x.id === c.id);
-    const mc = comp?.massOverride !== undefined || measuredMassIds.has(c.id) ? MASS_MEASURED : MASS_MODELED;
-    const cc = comp?.cgOverride !== undefined || measuredCgIds.has(c.id) ? cgMeasuredTag : CG_MODELED;
+    const mc = (comp !== undefined && weighed(comp)) || measuredMassIds.has(c.id) ? MASS_MEASURED : comp?.massOverrideSource ? MASS_FROM_FILE : MASS_MODELED;
+    const cc = (comp?.cgOverride !== undefined && comp.cgOverrideSource === undefined) || measuredCgIds.has(c.id) ? cgMeasuredTag : CG_MODELED;
     return {
       partId: c.id,
       name: c.name,

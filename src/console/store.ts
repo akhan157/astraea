@@ -632,6 +632,11 @@ export const consoleActions = {
           if (c.id !== id) return c;
           const next: Record<string, unknown> = { ...c };
           delete next[field];
+          if (field === 'massOverride') {
+            delete next.massOverrideSource;
+            // The centroid was only pinned to go with the override; the shape supplies it again.
+            if (next.cgOverrideSource !== undefined) { delete next.cgOverride; delete next.cgOverrideSource; }
+          }
           return next as unknown as RocketComponent;
         }),
       },
@@ -642,7 +647,13 @@ export const consoleActions = {
       ...project,
       vehicle: {
         ...project.vehicle,
-        components: project.vehicle.components.map((c) => (c.id === id ? ({ ...c, ...patch } as RocketComponent) : c)),
+        components: project.vehicle.components.map((c) => {
+          if (c.id !== id) return c;
+          const next = { ...c, ...patch } as RocketComponent;
+          // A mass the user types is theirs, no longer the imported file's.
+          if ('massOverride' in patch) delete next.massOverrideSource;
+          return next;
+        }),
       },
     })),
 

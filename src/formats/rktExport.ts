@@ -13,6 +13,7 @@
  */
 
 import { internalPartMassKg } from '../core/internalParts';
+import { structuralMassAtDensity } from '../core/mass';
 import {
   RocketVehicle,
   RocketComponent,
@@ -29,11 +30,33 @@ export class UnsupportedRktComponentError extends Error {
   }
 }
 
-/** Shared with omission previews: a supported type can still carry lossy overrides. */
+const KNOWN_MASS_TYPES: ReadonlySet<RocketComponent['type']> = new Set(['nosecone', 'bodytube', 'transition', 'trapezoidfinset']);
+
+/**
+ * Shared with omission previews: overrides RockSim cannot carry. Structural parts
+ * write a positive mass override (with its CG) as KnownMass/KnownCG; internal parts
+ * fold it into their MassObject. RockSim has no CG-only override, and its zero
+ * KnownMass means "not set", so those still fail closed.
+ */
 export function rktOverrideRefusals(component: RocketComponent): string[] {
+  // RockSim has no node for these at all; that refusal is the one to show.
+  if (component.type === 'freeformfinset' || component.type === 'ellipticalfinset') return [];
+  const massWritten = component.massOverride !== undefined && component.massOverride > 0
+    && (KNOWN_MASS_TYPES.has(component.type) || component.type === 'internal');
   return (['massOverride', 'cgOverride'] as const)
-    .filter((field) => component[field] !== undefined)
+    .filter((field) => component[field] !== undefined && !(massWritten && (field === 'massOverride' || KNOWN_MASS_TYPES.has(component.type))))
     .map((field) => `"${component.name}" carries ${field}; RockSim export refuses unsupported mass/CG overrides rather than dropping them.`);
+}
+
+/** KnownMass/KnownCG nodes for a structural part with a mass override. RockSim's one flag governs both, so the CG is always written. */
+function knownMassNodes(comp: Parameters<typeof structuralMassAtDensity>[0], indent: string): string[] {
+  if (comp.massOverride === undefined) return [];
+  const { mass, localCG } = structuralMassAtDensity(comp, 1); // the override wins; density is unused
+  return [
+    `${indent}<KnownMass>${toRktUnit(mass)}</KnownMass>`,
+    `${indent}<KnownCG>${toRktUnit(localCG)}</KnownCG>`,
+    `${indent}<UseKnownCG>1</UseKnownCG>`,
+  ];
 }
 
 /** XML text escaping (attribute-safe; used for element text). */
@@ -133,6 +156,7 @@ export function exportRkt(vehicle: RocketVehicle): string {
           `          <Len>${toRktUnit(comp.length)}</Len>`,
           `          <AftDia>${toRktUnit(comp.baseDiameter)}</AftDia>`,
           `          <WallThickness>${toRktUnit(comp.wallThickness)}</WallThickness>`,
+          ...knownMassNodes(comp, '          '),
           '        </NoseCone>',
         );
         break;
@@ -145,6 +169,7 @@ export function exportRkt(vehicle: RocketVehicle): string {
           `          <Len>${toRktUnit(comp.length)}</Len>`,
           `          <OD>${toRktUnit(comp.outerDiameter)}</OD>`,
           `          <ID>${toRktUnit(comp.innerDiameter)}</ID>`,
+          ...knownMassNodes(comp, '          '),
         );
         if (comp.isMotorMount) {
           lines.push('          <MotorMount>');
@@ -165,6 +190,7 @@ export function exportRkt(vehicle: RocketVehicle): string {
           `          <ForeDia>${toRktUnit(comp.foreDiameter)}</ForeDia>`,
           `          <AftDia>${toRktUnit(comp.aftDiameter)}</AftDia>`,
           `          <WallThickness>${toRktUnit(comp.wallThickness)}</WallThickness>`,
+          ...knownMassNodes(comp, '          '),
           '        </Transition>',
         );
         break;
@@ -180,6 +206,7 @@ export function exportRkt(vehicle: RocketVehicle): string {
           `            <SemiSpan>${toRktUnit(comp.span)}</SemiSpan>`,
           `            <SweepDistance>${toRktUnit(comp.sweepLength)}</SweepDistance>`,
           `            <Thickness>${toRktUnit(comp.thickness)}</Thickness>`,
+          ...knownMassNodes(comp, '            '),
           '          </FinSet>',
         );
         break;

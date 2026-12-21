@@ -6,6 +6,11 @@ import { describe, expect, it } from 'vitest';
 import { aggregateVehicleMass } from '../core/mass';
 import { STANDARD_MATERIALS } from '../core/types';
 import { exportToOrk, parseOrkFileWithReport } from './orkParser';
+import { exportRkt } from './rktExport';
+import { parseRktString } from './rktParser';
+import { createProjectEnvelope, readProject, writeProject } from './projectJson';
+import { stabilityBreakdown } from '../console/data/adapter';
+import { stabilityAnalysisFor } from '../console/testFixtures';
 
 const FIXTURE = new Uint8Array(readFileSync('scripts/fixtures/freeform-fins-synthetic.ork'));
 
@@ -78,5 +83,22 @@ describe('imported material densities', () => {
     const a = aggregateVehicleMass(vehicle), b = aggregateVehicleMass(again.vehicle);
     expect(b.totalMass).toBeCloseTo(a.totalMass, 6);
     expect(b.cg).toBeCloseTo(a.cg, 6);
+  });
+
+  it('never presents a density-derived mass or centroid as measured, even after a save', async () => {
+    const { vehicle } = await parseOrkFileWithReport(await ork('<material type="bulk" density="925">Mystery foam</material>'));
+    const saved = readProject(writeProject(createProjectEnvelope({ vehicle }))).vehicle;
+    expect(saved.components[0]).toMatchObject({ massOverrideSource: 'file-density', cgOverrideSource: 'geometry' });
+    const row = stabilityBreakdown(stabilityAnalysisFor(saved), saved).rows[0];
+    expect(row.mass).toMatchObject({ confidence: 'modeled', reason: expect.stringContaining('not weighed') });
+    expect(row.cg.confidence).toBe('modeled');
+  });
+
+  it('can still be exported to RockSim with the file mass', async () => {
+    const { vehicle } = await parseOrkFileWithReport(await ork('<material type="bulk" density="925">Mystery foam</material><aftshoulderlength>0.04</aftshoulderlength><aftshoulderradius>0.0235</aftshoulderradius><aftshoulderthickness>0.002</aftshoulderthickness>'));
+    const again = parseRktString(exportRkt(vehicle));
+    expect(part(again, 'Nose').mass).toBeCloseTo(part(vehicle, 'Nose').mass, 6);
+    expect(part(again, 'Nose').localCG).toBeCloseTo(part(vehicle, 'Nose').localCG, 5);
+    expect(part(again, 'Nose shoulder').mass).toBeCloseTo(part(vehicle, 'Nose shoulder').mass, 6);
   });
 });

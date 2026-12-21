@@ -882,7 +882,11 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
     if (density !== undefined) {
       const { mass, localCG } = structuralMassAtDensity(comp, density);
       comp.massOverride = mass;
-      if (comp.type !== 'bodytube') comp.cgOverride = localCG; // a tube's default is already its centroid
+      comp.massOverrideSource = 'file-density';
+      if (comp.type !== 'bodytube') { // a tube's default is already its centroid
+        comp.cgOverride = localCG;
+        comp.cgOverrideSource = 'geometry';
+      }
     }
     if (note) {
       losses.defaulted.push(density !== undefined
@@ -1050,6 +1054,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           if (shoulderDensity !== undefined) {
             const od = 2 * shoulderR, bore = pendingShoulder.innerDiameter ?? 0;
             pendingShoulder.massOverride = shoulderDensity * Math.PI / 4 * (od * od - bore * bore) * shoulderLen;
+            pendingShoulder.massOverrideSource = 'file-density';
           }
           if (String(sub.aftshouldercapped ?? '').toLowerCase() === 'true') {
             losses.defaulted.push(`Nose shoulder cap on “${nose.name}” is not modelled; the open shoulder's mass is counted.`);
@@ -1681,6 +1686,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
             const density = uncataloguedDensity(sub, internal.materialId);
             if (density !== undefined) {
               internal.massOverride = density * Math.PI / 4 * (od * od - internal.innerDiameter * internal.innerDiameter) * length;
+              internal.massOverrideSource = 'file-density';
               losses.defaulted.push(`${INTERNAL_PART_LABELS[part]} “${internal.name}”: material density ${density} kg/m³ is not in Astraea's catalog; its file mass (${(internal.massOverride * 1000).toFixed(1)} g) is kept as a mass override.`);
             } else {
               const note = materialSubstitution(sub, internal.name, internal.materialId);
@@ -1857,6 +1863,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           // Mutate in place so post-traversal references (e.g. parsedChutes,
           // pendingRings, hostTube) stay attached to the component in `components`.
           components[groupStart].cgOverride = ownCg;
+          delete components[groupStart].cgOverrideSource; // this CG was stated in the file
         }
         if (groupMass !== undefined || groupCg !== undefined) {
           const memberIds = components.slice(groupStart).map((c) => c.id);

@@ -657,10 +657,10 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
           </FieldRow>
         )}
         <FieldRow
-          label="Weighed mass"
+          label={c.massOverrideSource ? 'Mass from imported file' : 'Weighed mass'}
           changed={isChanged('massOverride')}
           onRevert={() => revert('massOverride')}
-          hint="Enter a weighed mass to replace the computed one. Weighed masses count as measured."
+          hint={c.massOverrideSource ? "Worked out from the density in the imported file, so it does not follow size changes. Type a weighed mass, or clear it to use the catalog material." : "Enter a weighed mass to replace the computed one. Weighed masses count as measured."}
           below={c.massOverride === undefined ? undefined : (
             <SliderField
               value={c.massOverride}

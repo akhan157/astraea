@@ -1069,8 +1069,14 @@ function validateComponent(value: unknown, index: number): RocketComponent {
   if (comp.massOverride !== undefined) {
     common.massOverride = requireFinite(comp.massOverride, `${id}.massOverride`);
   }
+  if (comp.massOverrideSource !== undefined) {
+    common.massOverrideSource = requireOneOf(comp.massOverrideSource, ['file-density'] as const, `${id}.massOverrideSource`);
+  }
   if (comp.cgOverride !== undefined) {
     common.cgOverride = requireFinite(comp.cgOverride, `${id}.cgOverride`);
+  }
+  if (comp.cgOverrideSource !== undefined) {
+    common.cgOverrideSource = requireOneOf(comp.cgOverrideSource, ['geometry'] as const, `${id}.cgOverrideSource`);
   }
   if (comp.color !== undefined) {
     if (typeof comp.color !== 'string') {

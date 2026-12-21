@@ -276,7 +276,7 @@ export function describeRktPreview(vehicle: RocketVehicle): OmissionPreview {
   }
   omissions.push('For OpenRocket, use the .ork export. OpenRocket 24.12 rejected this RockSim subset in compatibility testing.');
   omissions.push('Component ids, materials, and colors are not serialized. Material-derived masses are recomputed on import; ' +
-    'explicit mass-object and parachute masses are carried. Mass/CG overrides are refused.');
+    'explicit mass-object and parachute masses are carried, and so are mass overrides (with their CG) on nose cones, tubes, transitions and trapezoid fins. A CG override without a mass is refused.');
   omissions.push(
     'Fin-set, parachute, and mass-component axial stations are carried only as ' +
       'tube attachment — exact axial offsets, fin cross-sections, wall thickness, ' +

@@ -89,7 +89,7 @@ export function liftoffStability(
   const cg = (dry * dryCg + motor.totalMass * motorCg) / total;
   const margin = (cp - cg) / stab.refDiameter;
   const where = vehicle.components.some((c) => (c.type === 'bodytube' || (c.type === 'internal' && c.part === 'innertube')) && c.isMotorMount === true) ? 'at its mount' : 'at the tail';
-  const weighed = vehicle.components.some((c) => c.massOverride !== undefined) ? ' including weighed parts' : '';
+  const weighed = vehicle.components.some((c) => c.massOverride !== undefined && c.massOverrideSource === undefined) ? ' including weighed parts' : '';
   return {
     ...base,
     loadedCg: {
