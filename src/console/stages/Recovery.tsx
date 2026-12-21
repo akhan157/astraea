@@ -1,8 +1,8 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Umbrella } from 'lucide-react';
 import type { ParachuteComponent } from '../../core/types';
-import { useWS } from '../store';
-import { useFreshness } from '../hooks';
+import { consoleActions, useWS } from '../store';
+import { useFreshness, useUnits } from '../hooks';
 import { C } from '../kit/theme';
 import { InfoPopover } from '../kit/InfoPopover';
 import { ProvenancePill } from '../kit/ProvenancePill';
@@ -10,8 +10,16 @@ import { ResultValue, ValueUnit } from '../kit/Value';
 import { EmptyState, GateRow } from '../kit/Status';
 import { DataTable, Stat } from '../kit/Table';
 import { chuteEvents, resolveRecoveryChutes } from '../../sim/parachuteRoles';
-import { show } from '../kit/units';
+import { show, toSI } from '../kit/units';
 import { Button } from '../kit/Fields';
+import {
+  CANOPY_PRESETS,
+  CANOPY_PRESET_LIST,
+  estimateKnackeFillingTimeS,
+  resolveCanopyDragArea,
+  type CanopyDiameterBasis,
+  type CanopyPresetId,
+} from '../../recovery/canopyPresets';
 import { StageHeader } from './common';
 import { NoParachuteNote } from '../shell/NoParachuteNote';
 import { FlightTimeline } from './FlightTimeline';
@@ -128,9 +136,167 @@ export function RecoveryStage({ embedded = false }: { embedded?: boolean } = {})
           <p className="px-3 py-2 text-[11px]" data-recovery-cd-note style={{ borderTop: `1px solid ${C.line}`, color: C.dim }}>
             Canopy drag uses D = ½·ρ·v²·Cd·(π/4·D²) on flat circular diameter (matching OpenRocket). Manufacturer ratings above 0.85 are often referenced to projected rather than flat diameter; in flight, porosity, spill holes and swing typically reduce effective Cd to ~0.60–0.80.
           </p>
+          {chutes.length > 0 && <CanopyBasisPanel chutes={chutes} selectedId={s.selectedId} />}
         </div>
         <RecoveryCard />
       </div>
+    </div>
+  );
+}
+
+/** Plain digits for a number input; `show().text` groups thousands ("2,400"), which the input rejects. */
+const diameterInput = (diameterM: number, units: ReturnType<typeof useUnits>): string =>
+  show(diameterM, 'len', units, 2).value.toFixed(2);
+
+/**
+ * Explicit canopy diameter-basis & Knacke preset converter (Gate 1).
+ * Raw imported `.ork` diameter/Cd values are NEVER rescaled automatically;
+ * users inspect the invariant Cd·A conversion and apply explicitly as one undo step.
+ */
+function CanopyBasisPanel({ chutes, selectedId }: { chutes: ParachuteComponent[]; selectedId: string | null }) {
+  const units = useUnits();
+  const activeChute = chutes.find((c) => c.id === selectedId) ?? chutes[0];
+  const [presetId, setPresetId] = useState<CanopyPresetId>('flat-circular');
+  const [basis, setBasis] = useState<CanopyDiameterBasis>('nominal-flat');
+  const [vendorDiamStr, setVendorDiamStr] = useState<string>(() => diameterInput(activeChute.diameter, units));
+  const [vendorCdStr, setVendorCdStr] = useState<string>(() => activeChute.cd.toFixed(2));
+
+  useEffect(() => {
+    setVendorDiamStr(diameterInput(activeChute.diameter, units));
+    setVendorCdStr(activeChute.cd.toFixed(2));
+  }, [activeChute.id, activeChute.diameter, activeChute.cd, units]);
+
+  const lenUnit = show(activeChute.diameter, 'len', units, 2).unit;
+  const preset = CANOPY_PRESETS[presetId];
+
+  const resolved = useMemo(() => {
+    const rawD = Number(vendorDiamStr);
+    const rawCd = Number(vendorCdStr);
+    if (!Number.isFinite(rawD) || rawD <= 0 || !Number.isFinite(rawCd) || rawCd <= 0) return null;
+    const diamM = toSI(rawD, 'len', units);
+    try {
+      const area = resolveCanopyDragArea(diamM, rawCd, basis, presetId);
+      const fillS = estimateKnackeFillingTimeS(area.equivalentNominalDiameterM, 25, preset.fillingFactorNf);
+      return { ...area, fillS };
+    } catch {
+      return null;
+    }
+  }, [vendorDiamStr, vendorCdStr, units, basis, presetId, preset.fillingFactorNf]);
+
+  const applyPresetCd = (nextPresetId: CanopyPresetId, nextBasis: CanopyDiameterBasis) => {
+    const p = CANOPY_PRESETS[nextPresetId];
+    setVendorCdStr((nextBasis === 'nominal-flat' ? p.nominalCd : p.projectedCd).toFixed(2));
+  };
+
+  return (
+    <div
+      data-canopy-basis-controls="true"
+      className="space-y-2 px-3 py-2.5 text-[11.5px]"
+      style={{ borderTop: `1px solid ${C.line}`, background: C.sunken }}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-medium" style={{ color: C.fg }}>
+          Canopy diameter basis &amp; preset · <span style={{ color: C.accent }}>{activeChute.name}</span>
+        </span>
+        <span className="text-[10.5px]" style={{ color: C.dim }}>
+          Raw .ork values are never rescaled automatically
+        </span>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <label className="flex flex-col gap-0.5 text-[11px]">
+          <span style={{ color: C.muted }}>Canopy preset</span>
+          <select
+            aria-label="Canopy preset"
+            value={presetId}
+            onChange={(e) => {
+              const id = e.target.value as CanopyPresetId;
+              setPresetId(id);
+              applyPresetCd(id, basis);
+            }}
+            className="rounded px-2 py-1"
+            style={{ background: C.panel, border: `1px solid ${C.line}`, color: C.fg }}
+          >
+            {CANOPY_PRESET_LIST.map((p) => (
+              <option key={p.id} value={p.id}>{p.label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-0.5 text-[11px]">
+          <span style={{ color: C.muted }}>Vendor diameter basis</span>
+          <select
+            aria-label="Canopy diameter basis"
+            value={basis}
+            onChange={(e) => {
+              const nextBasis = e.target.value as CanopyDiameterBasis;
+              setBasis(nextBasis);
+              applyPresetCd(presetId, nextBasis);
+            }}
+            className="rounded px-2 py-1"
+            style={{ background: C.panel, border: `1px solid ${C.line}`, color: C.fg }}
+          >
+            <option value="nominal-flat">Laid-flat nominal (D₀)</option>
+            <option value="projected-inflated">Projected / inflated (Dₚ)</option>
+          </select>
+        </label>
+        <label className="flex flex-col gap-0.5 text-[11px]">
+          <span style={{ color: C.muted }}>Vendor diameter ({lenUnit})</span>
+          <input
+            aria-label="Vendor canopy diameter"
+            type="number"
+            step="any"
+            min={0}
+            value={vendorDiamStr}
+            onChange={(e) => setVendorDiamStr(e.target.value)}
+            className="rounded px-2 py-1 font-geist-mono"
+            style={{ background: C.panel, border: `1px solid ${C.line}`, color: C.fg }}
+          />
+        </label>
+        <label className="flex flex-col gap-0.5 text-[11px]">
+          <span style={{ color: C.muted }}>Vendor Cd ({basis === 'nominal-flat' ? 'Cd₀' : 'Cdₚ'})</span>
+          <input
+            aria-label="Vendor canopy Cd"
+            type="number"
+            step="any"
+            min={0}
+            value={vendorCdStr}
+            onChange={(e) => setVendorCdStr(e.target.value)}
+            className="rounded px-2 py-1 font-geist-mono"
+            style={{ background: C.panel, border: `1px solid ${C.line}`, color: C.fg }}
+          />
+        </label>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        {resolved ? (
+          <span className="font-geist-mono" data-canopy-basis-preview="true" style={{ color: C.muted }}>
+            Cd·A = <b style={{ color: C.fg }}>{resolved.dragAreaM2.toFixed(3)} m²</b>
+            {' · '}equiv. laid-flat D₀ = <b style={{ color: C.fg }}>{show(resolved.equivalentNominalDiameterM, 'len', units, 2).text} {lenUnit}</b>, Cd₀ = <b style={{ color: C.fg }}>{resolved.equivalentNominalCd.toFixed(2)}</b>
+            {' · '}projected Dₚ = {show(resolved.projectedDiameterM, 'len', units, 2).text} {lenUnit}
+            {' · '}fill ~{resolved.fillS.toFixed(1)} s @ 25 m/s
+          </span>
+        ) : (
+          <span style={{ color: C.warn }}>Enter positive finite diameter and Cd to preview equivalent laid-flat parameters.</span>
+        )}
+        <Button
+          small
+          disabled={!resolved}
+          onClick={() => {
+            if (!resolved) return;
+            consoleActions.setComponent(
+              activeChute.id,
+              {
+                diameter: Number(resolved.equivalentNominalDiameterM.toFixed(4)),
+                cd: Number(resolved.equivalentNominalCd.toFixed(3)),
+              },
+              `Apply ${preset.label} (${basis}) to ${activeChute.name}`,
+            );
+            // The chute now stores laid-flat values; leaving "projected" selected would convert them again.
+            setBasis('nominal-flat');
+          }}
+        >
+          Apply laid-flat equivalent
+        </Button>
+      </div>
+      <p className="text-[10.5px]" style={{ color: C.dim }}>{preset.note}</p>
     </div>
   );
 }

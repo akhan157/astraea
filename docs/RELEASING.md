@@ -71,3 +71,15 @@ gh workflow run update-feed.yml -R akhan157/astraea -f tag=v0.11.1
 ```
 
 Then ship the fix as a new patch version. The updater never offers a downgrade.
+
+## OS Code Signing (`release` GitHub environment secrets)
+
+`.github/workflows/release.yml` automatically enables native OS signing and post-build signature verification whenever the secrets below are configured in the GitHub **`release`** environment (falling back cleanly to ad-hoc macOS / unsigned Windows builds when absent):
+
+| Platform | Required `release` environment secrets | Verification performed in CI |
+| --- | --- | --- |
+| **macOS (Developer ID + Notarization)** | `APPLE_CERTIFICATE` (base64 `.p12`), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY` (`Developer ID Application: ...`), plus App Store Connect API key (`APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_CONTENT` base64 `.p8`) or Apple ID (`APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`) | `codesign --verify --deep --strict` + `spctl --assess --type exec` |
+| **Windows (Authenticode PFX)** | `WINDOWS_CERTIFICATE` (base64 `.pfx`) and `WINDOWS_CERTIFICATE_PASSWORD` (timestamped via `http://timestamp.digicert.com`, SHA-256) | `Get-AuthenticodeSignature` (`Status == Valid`) on `.msi` and `*-setup.exe` |
+| **Tauri In-App Updater** | `TAURI_SIGNING_PRIVATE_KEY` (already configured; public key pinned in `src-tauri/tauri.conf.json`) | Verified by `scripts/verify-desktop-release.mjs` |
+
+> **Alternative Windows OSS signing routes:** If using **Azure Trusted Signing** or **SignPath.io** (free for Apache-2.0 open-source projects) instead of a raw `.pfx`, replace the `Prepare Windows Authenticode certificate` step in `.github/workflows/release.yml` with the provider's official GitHub Action and keep the `Verify Windows Authenticode signatures` check unchanged.

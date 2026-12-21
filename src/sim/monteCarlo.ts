@@ -170,6 +170,16 @@ export type MonteCarloOutcomeClass =
   | 'time-limit-endpoint'
   | 'computational-failure';
 
+/** Committed-path diagnostic for why a run left `StageValidity::Valid` or the envelope. */
+export interface EnvelopeExcursionDiagnostic {
+  reason: string;
+  phase: string;
+  durationS: number;
+  peakQPa: number;
+  peakAlphaDeg: number;
+  peakMach: number;
+}
+
 /** One requested absolute run's carried ledger entry. */
 export interface MonteCarloRunOutcome {
   runIndex: number;
@@ -183,6 +193,8 @@ export interface MonteCarloRunOutcome {
   validity: string | null;
   enveloped: boolean | null;
   offNominalExcursion: boolean | null;
+  /** Committed-path excursion details when present (absent on supported runs and older records). */
+  excursion?: EnvelopeExcursionDiagnostic;
   failureMessage: string | null;
   /** Engine-reported per-run apogee, m AGL (absent on older records and failures). */
   apogeeM?: number;
@@ -761,6 +773,51 @@ export function finalizeMonteCarloChunks(
 }
 
 /* ───────────── classified-v1 outcome ledger (strict footprint) ───────────── */
+
+export interface RejectionReasonSummary {
+  reason: string;
+  phase: string;
+  count: number;
+  maxDurationS: number;
+  maxPeakQPa: number;
+  maxPeakAlphaDeg: number;
+  maxPeakMach: number;
+}
+
+/**
+ * Aggregate committed-path rejection diagnostics across unsupported nominal
+ * touchdown runs by `(reason, phase)` in descending count order.
+ */
+export function summarizeRejectionReasons(
+  runs: readonly MonteCarloRunOutcome[] | undefined
+): RejectionReasonSummary[] {
+  if (!runs || runs.length === 0) return [];
+  const buckets = new Map<string, RejectionReasonSummary>();
+  for (const run of runs) {
+    if (run.outcome !== 'unsupported-nominal-touchdown') continue;
+    const reason = run.excursion?.reason ?? 'uninstrumented';
+    const phase = run.excursion?.phase ?? 'unknown';
+    const key = `${reason}|${phase}`;
+    const cur = buckets.get(key) ?? {
+      reason,
+      phase,
+      count: 0,
+      maxDurationS: 0,
+      maxPeakQPa: 0,
+      maxPeakAlphaDeg: 0,
+      maxPeakMach: 0,
+    };
+    cur.count += 1;
+    if (run.excursion) {
+      cur.maxDurationS = Math.max(cur.maxDurationS, run.excursion.durationS);
+      cur.maxPeakQPa = Math.max(cur.maxPeakQPa, run.excursion.peakQPa);
+      cur.maxPeakAlphaDeg = Math.max(cur.maxPeakAlphaDeg, run.excursion.peakAlphaDeg);
+      cur.maxPeakMach = Math.max(cur.maxPeakMach, run.excursion.peakMach);
+    }
+    buckets.set(key, cur);
+  }
+  return [...buckets.values()].sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason));
+}
 
 /** Counts every requested outcome class. The five class counts sum to requested. */
 export function countOutcomes(

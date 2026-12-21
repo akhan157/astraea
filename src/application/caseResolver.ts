@@ -66,6 +66,8 @@ export interface McEnsembleInput {
   chuteCdPctSigma?: number;
   mainDeployAltSigmaM?: number;
   drogueDelaySigmaS?: number;
+  windUvSigmaMps?: number;
+  windGustFloorMps?: number;
   /** Complete captured wind dependency; empty sounding = manual table drive. */
   wind: {
     probeAltitudeM: number;
@@ -643,6 +645,8 @@ export function snapshotCase(resolved: ResolvedCase): RunSnapshot {
               chuteCdPctSigma: ensemble.chuteCdPctSigma,
               mainDeployAltSigmaM: ensemble.mainDeployAltSigmaM,
               drogueDelaySigmaS: ensemble.drogueDelaySigmaS,
+              windUvSigmaMps: ensemble.windUvSigmaMps,
+              windGustFloorMps: ensemble.windGustFloorMps,
             }),
           ),
           mcCanonical,

@@ -1,5 +1,6 @@
 // Run with node --test scripts/desktop-release-checks.mjs. No network or release credentials.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -117,4 +118,34 @@ test('draft and feed agree on all seven files, detached signatures and eleven ro
   assert.throws(() => check(), /ENOENT/);
   rmSync(join(dir, assets[0] + '.sig'));
   assert.throws(() => check(), /Missing 1 required/);
+});
+
+test('macOS signing exports only configured secrets to the Tauri build', { skip: process.platform === 'win32' }, () => {
+  const yml = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const [prepare, build] = yml.split('uses: tauri-apps/tauri-action');
+  // Tauri reads a set-but-empty APPLE_* variable as configured, so an unset secret must not reach it.
+  assert.doesNotMatch(build, /^\s+APPLE_\w+: \$\{\{ secrets\./m);
+  const step = prepare.slice(prepare.indexOf('id: mac_sign'));
+  const script = step.slice(step.indexOf('run: |\n') + 7).split('\n')
+    .filter(line => line.startsWith('          ')).map(line => line.slice(10)).join('\n');
+  const dir = mkdtempSync(join(tmpdir(), 'astraea-mac-sign-'));
+  try {
+    const run = secrets => {
+      const [env, out] = ['env', 'out'].map(name => join(dir, name));
+      writeFileSync(env, ''); writeFileSync(out, '');
+      execFileSync('bash', ['-e', '-c', script], { env: {
+        PATH: process.env.PATH, RUNNER_TEMP: dir, GITHUB_ENV: env, GITHUB_OUTPUT: out, ...secrets } });
+      return { env: readFileSync(env, 'utf8'), out: readFileSync(out, 'utf8') };
+    };
+    const unset = run({ APPLE_CERTIFICATE: '', APPLE_SIGNING_IDENTITY: '' });
+    assert.equal(unset.env, '');
+    assert.match(unset.out, /enabled=false/);
+    const signed = run({ APPLE_SIGNING_IDENTITY: 'Developer ID Application: X', APPLE_CERTIFICATE: 'line1\nline2', APPLE_ID: '' });
+    assert.match(signed.out, /enabled=true/);
+    assert.match(signed.env, /^APPLE_CERTIFICATE<<(\S+)\nline1\nline2\n\1$/m);
+    assert.match(signed.env, /^APPLE_SIGNING_IDENTITY<</m);
+    assert.doesNotMatch(signed.env, /APPLE_ID/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
