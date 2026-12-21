@@ -241,7 +241,7 @@ it('reports recorded dispersion settings and full engine identity separately fro
   const sigmas = {
     windAzimuthDegSigma: 1, railAngleDegSigma: 2, impulsePctSigma: 3,
     windSpeedPctSigma: 4, dragPctSigma: 5, dryMassPctSigma: 6, chuteCdPctSigma: 7,
-    mainDeployAltSigmaM: 8, drogueDelaySigmaS: 0.25,
+    mainDeployAltSigmaM: 8, drogueDelaySigmaS: 0.25, windUvSigmaMps: 2, windGustFloorMps: 1.5,
   };
   const inputs = buildReportInputs({ ...result.current, dispersion, ensembleInputs: {
     ...sigmas, seed: 0, nRuns: 4, version: 'per-run-v2',

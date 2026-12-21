@@ -144,6 +144,10 @@ export function RecoveryStage({ embedded = false }: { embedded?: boolean } = {})
   );
 }
 
+/** Plain digits for a number input; `show().text` groups thousands ("2,400"), which the input rejects. */
+const diameterInput = (diameterM: number, units: ReturnType<typeof useUnits>): string =>
+  show(diameterM, 'len', units, 2).value.toFixed(2);
+
 /**
  * Explicit canopy diameter-basis & Knacke preset converter (Gate 1).
  * Raw imported `.ork` diameter/Cd values are NEVER rescaled automatically;
@@ -154,11 +158,11 @@ function CanopyBasisPanel({ chutes, selectedId }: { chutes: ParachuteComponent[]
   const activeChute = chutes.find((c) => c.id === selectedId) ?? chutes[0];
   const [presetId, setPresetId] = useState<CanopyPresetId>('flat-circular');
   const [basis, setBasis] = useState<CanopyDiameterBasis>('nominal-flat');
-  const [vendorDiamStr, setVendorDiamStr] = useState<string>(() => show(activeChute.diameter, 'len', units, 2).text);
+  const [vendorDiamStr, setVendorDiamStr] = useState<string>(() => diameterInput(activeChute.diameter, units));
   const [vendorCdStr, setVendorCdStr] = useState<string>(() => activeChute.cd.toFixed(2));
 
   useEffect(() => {
-    setVendorDiamStr(show(activeChute.diameter, 'len', units, 2).text);
+    setVendorDiamStr(diameterInput(activeChute.diameter, units));
     setVendorCdStr(activeChute.cd.toFixed(2));
   }, [activeChute.id, activeChute.diameter, activeChute.cd, units]);
 
@@ -285,6 +289,8 @@ function CanopyBasisPanel({ chutes, selectedId }: { chutes: ParachuteComponent[]
               },
               `Apply ${preset.label} (${basis}) to ${activeChute.name}`,
             );
+            // The chute now stores laid-flat values; leaving "projected" selected would convert them again.
+            setBasis('nominal-flat');
           }}
         >
           Apply laid-flat equivalent

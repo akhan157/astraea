@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { COUPLED_BATES_PRESETS, saintRobertSiFromMmPerSecMpaN, simulateCoupledBates } from './grainRegression';
-import { buildSradMotorSpec, exportSradRaspEng, impulseClassFromNs, SRAD_UNVALIDATED_NOTE } from './sradBridge';
+import { buildSradMotorSpec, exportSradRaspEng, impulseClassFromNs, sradMotorNote, SRAD_UNVALIDATED_NOTE } from './sradBridge';
 import { parseRaspEng } from '../formats/engParser';
 
 describe('SRAD grain ballistics -> 6-DOF MotorSpec & RASP .eng bridge', () => {
@@ -60,6 +60,14 @@ describe('SRAD grain ballistics -> 6-DOF MotorSpec & RASP .eng bridge', () => {
     expect(parsed.diameter).toBeCloseTo(0.054, 4);
     expect(parsed.propellantMass).toBeCloseTo(motor.propellantMass, 3);
     expect(parsed.thrustCurve.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('discloses an assumed casing mass in the note and the exported file', () => {
+    const motor = buildSradMotorSpec(sim, { designation: 'K500', outerDiameterM: 0.054, totalLengthM: 0.34 });
+    const eng = exportSradRaspEng(motor, sradMotorNote(motor, false));
+    expect(eng).toContain(`Dry casing mass ASSUMED ${(motor.dryMass * 1000).toFixed(0)} g`);
+    expect(() => parseRaspEng(eng)).not.toThrow();
+    expect(sradMotorNote(motor, true)).toBe(SRAD_UNVALIDATED_NOTE);
   });
 
   it('fails closed on invalid physical dimensions or dry casing mass', () => {

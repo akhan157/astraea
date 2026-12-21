@@ -25,7 +25,7 @@ import { calibratedApogeeInterval, expectedErrorLine } from '../data/expectedErr
 import { downloadText, projectFileName } from '../../io/files';
 import { flightWindSource, flightWindTable } from '../../application/flightWind';
 import { boosterLandingAvailability, landingAvailability } from '../../application/flightLanding';
-import { ENGINEERING_SIGMA_KEYS } from '../../application/workspace';
+import { ENGINEERING_SIGMA_KEYS, VECTOR_WIND_SIGMA_KEYS } from '../../application/workspace';
 import { BLIND_VALIDATED_MACH_MAX, DEV_EMPIRICAL_MACH_MAX } from '../evidenceClaims';
 import type { Dispersion } from '../data/contract';
 import type { RocketVehicle } from '../../core/types';
@@ -270,7 +270,7 @@ export function buildReportInputs(d: ReturnType<typeof useVerificationData>): Re
   const ens = d.ensembleInputs;
   const sigmas: Record<string, number> = {};
   if (ens) {
-    for (const key of ['windAzimuthDegSigma', 'railAngleDegSigma', 'impulsePctSigma', ...ENGINEERING_SIGMA_KEYS] as const) {
+    for (const key of ['windAzimuthDegSigma', 'railAngleDegSigma', 'impulsePctSigma', ...ENGINEERING_SIGMA_KEYS, ...VECTOR_WIND_SIGMA_KEYS] as const) {
       const value = ens[key];
       if (value !== undefined && value > 0) sigmas[key] = value;
     }

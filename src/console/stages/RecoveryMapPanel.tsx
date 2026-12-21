@@ -31,7 +31,7 @@ import { stableStringify } from '../../application/caseResolver';
 import { boosterLandingAvailability, landingAvailability } from '../../application/flightLanding';
 import { flightStagesOf } from '../../application/staging';
 import { weatherLayers, weatherSnapshot } from '../../application/weatherSnapshots';
-import { blendPadAnemometer, buildBoundaryLayerWindSpreads } from '../../sim/weather';
+import { blendPadAnemometer } from '../../sim/weather';
 import { computeKdeContours } from '../../sim/kdeContours';
 import { summarizeRejectionReasons, type HazardBranchKind, type LandingPoint } from '../../sim/monteCarlo';
 import { MAX_FLIGHT_LOG_BYTES, parseFlightComputerLog, type ParsedFlightLog } from '../../io/flightLogs';
@@ -112,6 +112,15 @@ function downloadText(filename: string, content: string, mime: string): void {
 interface BranchCloudRecord {
   inputKey: string;
   landings: LandingPoint[];
+}
+
+function kdeOf(landings: readonly LandingPoint[]) {
+  if (landings.length < 5) return undefined;
+  try {
+    return computeKdeContours(landings.map((p) => ({ x: p.x, y: p.y })), { gridResolution: 48 });
+  } catch {
+    return undefined;
+  }
 }
 
 export function RecoveryMapPanel() {
@@ -246,39 +255,21 @@ export function RecoveryMapPanel() {
     return { x: b.landingPosition.x, y: b.landingPosition.y };
   }, [run?.boosterTrajectory, boosterAvail.available]);
 
-  const activeKde = useMemo(() => {
-    if (activeLandings.length < 5) return undefined;
-    try {
-      return computeKdeContours(
-        activeLandings.map((p) => ({ x: p.x, y: p.y })),
-        { gridResolution: 48 },
-      );
-    } catch {
-      return undefined;
-    }
-  }, [activeLandings]);
+  const nominalKde = useMemo(() => kdeOf(nominalLandings), [nominalLandings]);
+  const activeKde = useMemo(
+    () => (activeLandings === nominalLandings ? nominalKde : kdeOf(activeLandings)),
+    [activeLandings, nominalLandings, nominalKde],
+  );
+  // The all-terminal diagnostic is an on-screen view only. Files leaving the app name the
+  // cloud "nominal", so they carry the supported nominal cloud whatever the toggle says.
+  const exportKde = hazardBranch === 'nominal' ? nominalKde : activeKde;
 
   const gpsComparison = useMemo(() => {
     if (!actualLog || !predictedTouchdownEnu) return null;
     const apogeeVal = typeof run?.summary.apogee.value === 'number' ? run.summary.apogee.value : null;
-    // Compare GPS against the nominal KDE only (never an off-nominal hazard envelope).
-    const nominalKde =
-      hazardBranch === 'nominal'
-        ? activeKde
-        : nominalLandings.length >= 5
-          ? (() => {
-              try {
-                return computeKdeContours(
-                  nominalLandings.map((p) => ({ x: p.x, y: p.y })),
-                  { gridResolution: 48 },
-                );
-              } catch {
-                return undefined;
-              }
-            })()
-          : undefined;
+    // Compare GPS against the supported nominal KDE only (never a hazard branch or the diagnostic cloud).
     return comparePredictedVsActualGps(pad, predictedTouchdownEnu, apogeeVal, actualLog, nominalKde);
-  }, [actualLog, pad, predictedTouchdownEnu, run?.summary.apogee.value, hazardBranch, activeKde, nominalLandings]);
+  }, [actualLog, pad, predictedTouchdownEnu, run?.summary.apogee.value, nominalKde]);
 
   const keepOutReports = useMemo(() => {
     const pts = activeLandings.map((p) => ({ x: p.x, y: p.y }));
@@ -479,17 +470,6 @@ export function RecoveryMapPanel() {
       const seed = ensembleConfig.seed + 101;
       const windUvSigmaMps = (ensembleConfig.windUvSigmaMps ?? 0) > 0 ? ensembleConfig.windUvSigmaMps : undefined;
       const windGustFloorMps = (ensembleConfig.windGustFloorMps ?? 0) > 0 ? ensembleConfig.windGustFloorMps : undefined;
-      const windLayerSpreads =
-        (windUvSigmaMps !== undefined || windGustFloorMps !== undefined) &&
-        baseOpts.windTable &&
-        baseOpts.windTable.length > 0
-          ? buildBoundaryLayerWindSpreads(
-              baseOpts.windTable,
-              baseOpts.launchAltitudeASL ?? 0,
-              windUvSigmaMps ?? 0,
-              windGustFloorMps ?? 0,
-            )
-          : undefined;
       const sigmas = {
         windAzimuthDegSigma: ensembleConfig.windAzimuthDegSigma,
         railAngleDegSigma: ensembleConfig.railAngleDegSigma,
@@ -502,7 +482,6 @@ export function RecoveryMapPanel() {
         drogueDelaySigmaS: ensembleConfig.drogueDelaySigmaS,
         ...(windUvSigmaMps !== undefined ? { windUvSigmaMps } : {}),
         ...(windGustFloorMps !== undefined ? { windGustFloorMps } : {}),
-        ...(windLayerSpreads !== undefined ? { windLayerSpreads } : {}),
         hazardBranch,
       };
       const classified = isStaged
@@ -678,7 +657,7 @@ export function RecoveryMapPanel() {
     boosterPoints: showBooster ? boosterPoints : undefined,
     predictedTouchdownEnu,
     boosterTouchdownEnu: showBooster ? boosterTouchdownEnu : undefined,
-    kde: showKde ? activeKde : undefined,
+    kde: showKde ? exportKde : undefined,
     kdeBranch: hazardBranch,
     waiverRadiusM,
     keepOuts,
@@ -814,7 +793,7 @@ export function RecoveryMapPanel() {
               checked={showAllTerminalDiag}
               onChange={(e) => setShowAllTerminalDiag(e.target.checked)}
             />
-            <span>All-terminal diagnostic (incl. unsupported)</span>
+            <span>All-terminal diagnostic (incl. unsupported; on screen only, not exported)</span>
           </label>
         </div>
       )}

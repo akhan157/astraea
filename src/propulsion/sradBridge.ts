@@ -13,6 +13,21 @@ import type { MotorSpec } from './motorDatabase';
 export const SRAD_UNVALIDATED_NOTE =
   'Labs SRAD derived thrust curve — unvalidated hardware prediction; static-test before flight.';
 
+/** Dry-mass fraction of propellant assumed when no casing mass is entered. */
+const ASSUMED_DRY_MASS_FRACTION = 0.45;
+
+/** Casing dry mass flown when the user enters none (kg). A placeholder, not a measurement. */
+export function assumedDryCasingMassKg(propellantMassKg: number): number {
+  return Math.max(0.05, Number((propellantMassKg * ASSUMED_DRY_MASS_FRACTION).toFixed(4)));
+}
+
+/** Motor note; says so when the casing mass was assumed rather than entered. */
+export function sradMotorNote(motor: MotorSpec, dryMassEntered: boolean): string {
+  return dryMassEntered
+    ? SRAD_UNVALIDATED_NOTE
+    : `${SRAD_UNVALIDATED_NOTE} Dry casing mass ASSUMED ${(motor.dryMass * 1000).toFixed(0)} g (45% of propellant, 50 g minimum); enter the weighed mass.`;
+}
+
 /** Standard NAR/TRA impulse letter class from total impulse (N·s). */
 export function impulseClassFromNs(totalImpulseNs: number): string {
   if (!Number.isFinite(totalImpulseNs) || totalImpulseNs <= 0) return 'A';
@@ -149,7 +164,7 @@ export function buildSradMotorSpec(
     ? cleanLabel
     : `${impulseClass}${Math.round(avgThrust)}-SRAD`;
   const id = `srad_${designation.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
-  const dryMass = opts.dryCasingMassKg ?? Math.max(0.05, Number((sim.propellantMassKg * 0.45).toFixed(4)));
+  const dryMass = opts.dryCasingMassKg ?? assumedDryCasingMassKg(sim.propellantMassKg);
   const totalMass = Number((dryMass + sim.propellantMassKg).toFixed(4));
 
   return {

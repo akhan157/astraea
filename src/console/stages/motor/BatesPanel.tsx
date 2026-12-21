@@ -17,7 +17,7 @@ import {
   type GrainSegmentSpec,
 } from '../../../propulsion/grainRegression';
 import { MAX_RIC_BYTES, parseOpenMotorRic, type ParsedOpenMotorRic } from '../../../formats/ricParser';
-import { buildSradMotorSpec, exportSradRaspEng, SRAD_UNVALIDATED_NOTE } from '../../../propulsion/sradBridge';
+import { assumedDryCasingMassKg, buildSradMotorSpec, exportSradRaspEng, sradMotorNote } from '../../../propulsion/sradBridge';
 import { consoleActions } from '../../store';
 import { C } from '../../kit/theme';
 import { Button } from '../../kit/Fields';
@@ -516,13 +516,13 @@ export function BatesPanel({
 
           <div className="flex flex-wrap items-center justify-between gap-2 rounded p-2 text-[11.5px]" data-srad-flight-bridge="true" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
             <label className="inline-flex items-center gap-1.5 text-[11px]" style={{ color: C.muted }}>
-              <span>Dry casing mass (g, optional)</span>
+              <span>Dry casing mass (g; assumed 45% of propellant if blank)</span>
               <input
                 aria-label="SRAD dry casing mass (g)"
                 type="number"
                 min={1}
                 step="any"
-                placeholder={String(Math.round(Math.max(50, grain.sim.propellantMassKg * 450)))}
+                placeholder={String(Math.round(assumedDryCasingMassKg(grain.sim.propellantMassKg) * 1000))}
                 value={casingDryMassGStr}
                 onChange={(e) => setCasingDryMassGStr(e.target.value)}
                 className="w-[74px] rounded px-1.5 py-0.5 font-geist-mono text-[11.5px]"
@@ -554,9 +554,9 @@ export function BatesPanel({
                       source: 'derived',
                       sourceFile: isRicActive && importedRic ? importedRic.fileName : undefined,
                       importedAt: new Date().toISOString(),
-                      note: SRAD_UNVALIDATED_NOTE,
+                      note: sradMotorNote(spec, dryG !== undefined),
                     });
-                    setSradBridgeStatus(`Loaded "${spec.designation}" (${spec.impulseClass}, ${spec.totalImpulse.toFixed(0)} N·s) into project for 6-DOF flight. Labs SRAD — static-test before flight.`);
+                    setSradBridgeStatus(`Loaded "${spec.designation}" (${spec.impulseClass}, ${spec.totalImpulse.toFixed(0)} N·s) into project for 6-DOF flight. ${sradMotorNote(spec, dryG !== undefined)}`);
                   } catch (err) {
                     setSradBridgeStatus(err instanceof Error ? err.message : String(err));
                   }
@@ -583,7 +583,7 @@ export function BatesPanel({
                       totalLengthM: lenM,
                       dryCasingMassKg: dryG !== undefined ? dryG / 1000 : undefined,
                     });
-                    const eng = exportSradRaspEng(spec);
+                    const eng = exportSradRaspEng(spec, sradMotorNote(spec, dryG !== undefined));
                     const blob = new Blob([eng], { type: 'text/plain;charset=utf-8' });
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement('a');
@@ -591,7 +591,7 @@ export function BatesPanel({
                     a.download = `${spec.designation}.eng`;
                     a.click();
                     URL.revokeObjectURL(url);
-                    setSradBridgeStatus(`Exported ${spec.designation}.eng (RASP format, Labs SRAD disclosure included).`);
+                    setSradBridgeStatus(`Exported ${spec.designation}.eng (RASP format). ${sradMotorNote(spec, dryG !== undefined)}`);
                   } catch (err) {
                     setSradBridgeStatus(err instanceof Error ? err.message : String(err));
                   }

@@ -682,7 +682,7 @@ function MonteCarlo() {
                 </label>
               );
             })}
-            <label className="flex min-w-0 flex-col gap-0.5 text-[11px]" title="Vertically correlated (u, v) upper-air wind uncertainty (m/s). Automatically builds boundary-layer spreads when a layered wind profile is active.">
+            <label className="flex min-w-0 flex-col gap-0.5 text-[11px]" title="Vertically correlated (u, v) wind uncertainty (m/s), applied at every altitude and combined with the gust floor in quadrature.">
               <span className="truncate">Vector wind σ (m/s)</span>
               <input
                 aria-label="Monte Carlo windUvSigmaMps"
