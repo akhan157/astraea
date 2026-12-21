@@ -16,7 +16,7 @@ export const FIELD_LABELS: Record<string, string> = {
   shapeParameter: 'Power exponent n', ogiveRadiusRatio: 'Ogive radius ratio k',
   outerDiameter: 'Outer diameter', innerDiameter: 'Inner diameter',
   foreDiameter: 'Fore diameter', aftDiameter: 'Aft diameter', finCount: 'Fin count', rootChord: 'Root chord', tipChord: 'Tip chord', span: 'Span', sweepLength: 'Sweep',
-  thickness: 'Thickness', crossSection: 'Cross-section', axialOffset: 'Position', materialId: 'Material', massOverride: 'Weighed mass', mass: 'Mass', diameter: 'Diameter', cd: 'Cd',
+  thickness: 'Thickness', crossSection: 'Cross-section', axialOffset: 'Position', materialId: 'Material', massOverride: 'Mass override', mass: 'Mass', diameter: 'Diameter', cd: 'Cd',
   railLength: 'Rail length', railElevationDeg: 'Rail angle', railAzimuthDeg: 'Rail azimuth', launchAltitudeASL: 'Site elevation', windSpeedSurface: 'Wind', windAzimuthDeg: 'Wind from',
   mainDeployAltitudeAGL: 'Main deploy', deployRole: 'Parachute role', packedLengthM: 'Packed length', packedDiameterM: 'Packed diameter', motorId: 'Motor', motorCurve: 'Motor curve', shearPa: 'Fin shear modulus', dragCalibration: 'Drag calibration',
   altitudeM: 'Site elevation', temperatureC: 'Site temperature', nozzleExitDiameter: 'Nozzle exit diameter',

@@ -183,7 +183,8 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
       }
       return;
     }
-    s.setComponent(c.id, { [f]: committedPart[f] } as Partial<RocketComponent>, `Revert ${f}`);
+    const source = f === 'massOverride' ? { massOverrideSource: committedPart.massOverrideSource } : {};
+    s.setComponent(c.id, { [f]: committedPart[f], ...source } as Partial<RocketComponent>, `Revert ${f}`);
   };
   const optionalNumber = (
     field: string,

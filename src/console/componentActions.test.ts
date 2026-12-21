@@ -51,6 +51,10 @@ describe('component operations through the project store', () => {
     // The change list names the mass once, not the bookkeeping field beside it.
     expect(geometryChangedPartIds(before, useProjectStore.getState().project.vehicle)).toEqual([]);
 
+    // Reverting to the imported mass brings its source back with it.
+    consoleActions.setComponent(id, { massOverride: 0.2, massOverrideSource: 'file-density' }, 'Revert massOverride');
+    expect(part(id).massOverrideSource).toBe('file-density');
+
     imported();
     consoleActions.clearComponentField(id, 'massOverride', 'Cleared mass');
     for (const field of ['massOverride', 'massOverrideSource', 'cgOverride', 'cgOverrideSource']) expect(part(id)).not.toHaveProperty(field);
