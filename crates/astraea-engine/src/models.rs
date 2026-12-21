@@ -526,6 +526,8 @@ pub struct RunOutcomeDto {
     pub apogee_m: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub landing_speed_mps: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub landing_descent_rate_mps: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -632,6 +634,7 @@ pub fn to_run_outcome_dto(r: &astraea_core::monte_carlo::ClassifiedRun) -> RunOu
         failure_message: r.failure_message.clone(),
         apogee_m: r.apogee_m,
         landing_speed_mps: r.landing_speed_mps,
+        landing_descent_rate_mps: r.landing_descent_rate_mps,
     }
 }
 
@@ -1637,6 +1640,8 @@ pub struct FlightResultDto {
     pub landing_distance: f64,
     #[serde(rename = "landingVelocity")]
     pub landing_velocity: f64,
+    #[serde(rename = "landingDescentRate")]
+    pub landing_descent_rate: f64,
     #[serde(rename = "landingKineticEnergy")]
     pub landing_kinetic_energy: f64,
     #[serde(rename = "landingElevationRelM", skip_serializing_if = "Option::is_none")]
@@ -1790,6 +1795,7 @@ pub fn to_flight_dto(r: &astraea_core::six_dof::SimulationResult) -> FlightResul
         },
         landing_distance: r.landing_distance,
         landing_velocity: r.landing_velocity,
+        landing_descent_rate: r.landing_descent_rate,
         landing_kinetic_energy: r.landing_kinetic_energy,
         landing_elevation_rel_m: if r.landing_elevation_rel_m != 0.0 || r.landing_terrain_slope_deg != 0.0 {
             Some(r.landing_elevation_rel_m)
@@ -1804,7 +1810,7 @@ pub fn to_flight_dto(r: &astraea_core::six_dof::SimulationResult) -> FlightResul
         drogue_opening_shock_n: r.drogue_opening_shock_n,
         main_opening_shock_n: r.main_opening_shock_n,
         is_landing_safe: certified && r.terminated && r.landing_kinetic_energy <= 20.0,
-        is_landing_velocity_safe: certified && r.terminated && r.landing_velocity <= 6.0,
+        is_landing_velocity_safe: certified && r.terminated && r.landing_descent_rate <= 6.0,
         terminated: r.terminated,
         termination_reason: if r.terminated {
             "touchdown".to_string()

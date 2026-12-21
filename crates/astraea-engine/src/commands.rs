@@ -923,6 +923,7 @@ pub fn run_staged_ensemble_classified(
             excursion: r.envelope_excursion,
             apogee_m: r.apogee_altitude,
             landing_speed_mps: r.landing_velocity,
+            landing_descent_rate_mps: r.landing_descent_rate,
         })
     };
 
@@ -1091,6 +1092,7 @@ impl EnsembleParts {
                 excursion: r.envelope_excursion,
                 apogee_m: r.apogee_altitude,
                 landing_speed_mps: r.landing_velocity,
+                landing_descent_rate_mps: r.landing_descent_rate,
             })
         }
     }

@@ -3527,7 +3527,10 @@ pub struct SimulationResult {
     pub weathercock_angle_deg: f64,
     pub landing_position: LandingPosition,
     pub landing_distance: f64,
+    /// Total ground speed at touchdown (m/s), including sideways drift.
     pub landing_velocity: f64,
+    /// Downward velocity component at touchdown (m/s).
+    pub landing_descent_rate: f64,
     pub landing_kinetic_energy: f64,
     pub landing_mass: f64,
     /// Touchdown terrain elevation relative to launch pad (m; `0.0` without `terrain_grid`).
@@ -5594,6 +5597,8 @@ fn simulate_driver(
     let landing_speed = vel.norm();
     let (mot_current, _) = motor_mass_at(motor, t);
     let landing_mass = vehicle.dry_mass + mot_current;
+    // Kinetic energy uses the total ground speed; the landing-speed limit is a descent rate.
+    let landing_descent_rate = (-vel.z).max(0.0);
     let landing_ke = 0.5 * landing_mass * landing_speed * landing_speed;
     let drift = (pos.x * pos.x + pos.y * pos.y).sqrt();
     let terminated = event_state.touched_down;
@@ -5642,6 +5647,7 @@ fn simulate_driver(
         landing_position: LandingPosition { x: pos.x, y: pos.y },
         landing_distance: drift,
         landing_velocity: landing_speed,
+        landing_descent_rate,
         landing_kinetic_energy: landing_ke,
         landing_mass,
         landing_elevation_rel_m: ground_z_at(terrain, &pos),

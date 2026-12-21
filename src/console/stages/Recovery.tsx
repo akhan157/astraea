@@ -61,13 +61,14 @@ export function RecoveryStage({ embedded = false }: { embedded?: boolean } = {})
       <NoParachuteNote components={s.design.vehicle.components} className="shrink-0 px-4 pt-3" />
       <div className="min-h-0 flex-1 space-y-4 overflow-auto p-4 thin-scroll" style={{ opacity: stale ? 0.85 : 1 }}>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-4 rounded-md p-3.5" style={{ background: C.panel, border: `1px solid ${C.line}` }}>
-          <Stat label="Landing speed">{landing.available ? <ResultValue r={run.summary.landingSpeed} size="lg" label="Landing speed" /> : `N/A — ${landing.reason}`}</Stat>
+          {run.summary.descentRate && <Stat label="Descent rate at touchdown">{landing.available ? <ResultValue r={run.summary.descentRate} size="lg" label="Descent rate at touchdown" /> : `N/A — ${landing.reason}`}</Stat>}
+          <Stat label="Total touchdown speed" sub={<span className="text-[11px]" style={{ color: C.dim }}>includes sideways drift; sets landing energy</span>}>{landing.available ? <ResultValue r={run.summary.landingSpeed} size="lg" label="Total touchdown speed" /> : `N/A — ${landing.reason}`}</Stat>
           <Stat
             label="Landing energy"
             sub={
               <div className="space-y-1">
                 <span className="inline-flex items-center gap-1 text-[11px]" style={{ color: C.dim }}>whole-vehicle estimate
-                  <InfoPopover title="Landing energy">Whole-vehicle kinetic energy from one lumped mass; per-section energy is not computed in the 6-DOF solver and no standard energy threshold is applied. Landing speed is checked against the Tripoli Level 1 certification limit.</InfoPopover>
+                  <InfoPopover title="Landing energy">Whole-vehicle kinetic energy from one lumped mass; per-section energy is not computed in the 6-DOF solver and no standard energy threshold is applied. The descent rate is checked against the Tripoli Level 1 certification limit.</InfoPopover>
                 </span>
                 <button
                   type="button"

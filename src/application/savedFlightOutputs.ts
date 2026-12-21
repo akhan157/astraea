@@ -13,7 +13,7 @@ import { MAX_SAVED_TELEMETRY_POINTS } from './savedTelemetry';
 /** Dictionary ids in canonical presentation order. */
 export const SAVED_FLIGHT_OUTPUT_IDS = [
   'apogee', 'apogeeTime', 'maxSpeed', 'maxMach', 'maxAccelG', 'maxQ',
-  'railExitSpeed', 'burnoutAltitude', 'landingSpeed', 'landingEnergy',
+  'railExitSpeed', 'burnoutAltitude', 'descentRate', 'landingSpeed', 'landingEnergy',
   'drift', 'flightTime', 'weathercockAngleDeg', 'apogeeToTouchdown',
 ] as const;
 export type SavedFlightOutputId = (typeof SAVED_FLIGHT_OUTPUT_IDS)[number];
@@ -27,7 +27,8 @@ export const SAVED_FLIGHT_OUTPUT_LABELS: Readonly<Record<SavedFlightOutputId, st
   maxQ: 'Sampled Max-Q',
   railExitSpeed: 'Rail exit speed',
   burnoutAltitude: 'Burnout altitude',
-  landingSpeed: 'Landing speed',
+  descentRate: 'Descent rate at touchdown',
+  landingSpeed: 'Total touchdown speed',
   landingEnergy: 'Landing energy',
   drift: 'Drift from pad',
   flightTime: 'Flight time',
@@ -49,6 +50,7 @@ export const SAVED_FLIGHT_OUTPUT_UNITS: Readonly<Record<SavedFlightOutputId, str
   maxQ: 'Pa',
   railExitSpeed: 'm/s',
   burnoutAltitude: 'm',
+  descentRate: 'm/s',
   landingSpeed: 'm/s',
   landingEnergy: 'J',
   drift: 'm',
@@ -58,7 +60,7 @@ export const SAVED_FLIGHT_OUTPUT_UNITS: Readonly<Record<SavedFlightOutputId, str
 };
 
 /** IDs whose availability must obey the shared recorded landing rule. */
-export const SAVED_FLIGHT_LANDING_OUTPUT_IDS = ['landingSpeed', 'landingEnergy', 'apogeeToTouchdown'] as const;
+export const SAVED_FLIGHT_LANDING_OUTPUT_IDS = ['descentRate', 'landingSpeed', 'landingEnergy', 'apogeeToTouchdown'] as const;
 
 const CONFIDENCE_LEVELS: readonly Confidence[] = ['measured', 'calibrated', 'modeled', 'extrapolated', 'unknown'];
 const VALIDITY_LEVELS: readonly Validity[] = ['PASS', 'FAIL', 'UNKNOWN', 'NOT_APPLICABLE'];

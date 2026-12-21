@@ -217,6 +217,7 @@ pub struct RunObservation {
     /// Per-run scalar outputs for prediction bands (NaN when unknown).
     pub apogee_m: f64,
     pub landing_speed_mps: f64,
+    pub landing_descent_rate_mps: f64,
 }
 
 /// Derived outcome label for one requested absolute run index.
@@ -264,6 +265,7 @@ pub struct ClassifiedRun {
     pub failure_message: Option<String>,
     pub apogee_m: Option<f64>,
     pub landing_speed_mps: Option<f64>,
+    pub landing_descent_rate_mps: Option<f64>,
 }
 
 /// Denominator counts for one classified ensemble. All five outcome counts
@@ -919,6 +921,10 @@ fn classified_from_observation(index: i64, obs: RunObservation) -> ClassifiedRun
         failure_message: None,
         apogee_m: obs.apogee_m.is_finite().then_some(obs.apogee_m),
         landing_speed_mps: obs.landing_speed_mps.is_finite().then_some(obs.landing_speed_mps),
+        landing_descent_rate_mps: obs
+            .landing_descent_rate_mps
+            .is_finite()
+            .then_some(obs.landing_descent_rate_mps),
     }
 }
 
@@ -937,6 +943,7 @@ fn computational_failure(index: i64, message: String) -> ClassifiedRun {
         failure_message: Some(message),
         apogee_m: None,
         landing_speed_mps: None,
+        landing_descent_rate_mps: None,
     }
 }
 
@@ -1699,6 +1706,7 @@ mod tests {
             excursion: None,
             apogee_m: 100.0,
             landing_speed_mps: 5.0,
+            landing_descent_rate_mps: 4.0,
         }
     }
 

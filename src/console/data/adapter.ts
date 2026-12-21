@@ -17,6 +17,7 @@
  */
 import type { EllipticalFinSetComponent, RocketComponent, RocketVehicle, StabilityAnalysis, TrapezoidFinSetComponent } from '../../core/types';
 import type { MotorSpec } from '../../propulsion/motorDatabase';
+import { touchdownDescentRate } from '../../application/flightLanding';
 import type { SixDofSimulationResult, SixDofOptions } from '../../sim/sixDofSimulator';
 import {
   computeDispersionStatistics,
@@ -550,6 +551,7 @@ export function toFlightRun(
     railExitSpeed: r(res.railExitVelocity, 'm/s', { ...aero2, reason: 'Ground-speed magnitude at modeled full release after the configured guide travel; guide geometry and first rotational freedom are not resolved.' }),
     burnoutAltitude: r(res.burnoutAltitude, 'm', aero2),
     landingSpeed: r(res.landingVelocity, 'm/s', summaryLevel ?? RECOVERY),
+    ...(res.landingDescentRate === undefined ? {} : { descentRate: r(res.landingDescentRate, 'm/s', summaryLevel ?? RECOVERY) }),
     landingEnergy: r(res.landingKineticEnergy, 'J', summaryLevel ?? LANDING_ENERGY),
     drift: r(res.landingDistance, 'm', summaryLevel ?? { confidence: hasLayeredWind ? 'modeled' : 'extrapolated', reason: hasLayeredWind ? LAYERED_DRIFT_REASON : DRIFT_REASON }),
     flightTime: r(res.flightDuration, 's', INERTIAL),
@@ -693,13 +695,18 @@ function flightGates(
 
   const envelopeStatus: Gate['status'] = validity === 'FAIL' ? 'invalid' : res.enveloped ? 'pass' : 'unknown';
   const hasChute = vehicle.components.some((c) => c.type === 'parachute');
-  const landingRaw = !res.touchdownNominal || !Number.isFinite(res.landingVelocity) ? 'unknown' : res.landingVelocity <= LANDING_SPEED_GATE ? 'pass' : 'fail';
+  // Judged on descent rate, not total speed: drift with the wind is not a hard landing.
+  const descentRate = touchdownDescentRate(res);
+  const landingSpeedText = res.landingDescentRate === undefined
+    ? `Touches down at ${descentRate.toFixed(1)} m/s including drift`
+    : `Descends at ${descentRate.toFixed(1)} m/s at touchdown (${res.landingVelocity.toFixed(1)} m/s in total with drift)`;
+  const landingRaw = !res.touchdownNominal || !Number.isFinite(descentRate) ? 'unknown' : descentRate <= LANDING_SPEED_GATE ? 'pass' : 'fail';
   const landingStatus = qualifyByValidity(landingRaw, validity);
   const landingJudged = landingRaw === 'unknown'
-    ? 'No normal touchdown, so landing speed is not checked.'
+    ? 'No normal touchdown, so the descent rate is not checked.'
     : landingRaw === 'pass'
-      ? `Touches down at ${res.landingVelocity.toFixed(1)} m/s, at or below the limit.`
-      : `Touches down at ${res.landingVelocity.toFixed(1)} m/s, above the limit.`;
+      ? `${landingSpeedText}, at or below the limit.`
+      : `${landingSpeedText}, above the limit.`;
 
   return [
     {
@@ -730,10 +737,10 @@ function flightGates(
     },
     {
       id: 'landing_speed',
-      label: 'Landing speed',
+      label: summary.descentRate ? 'Descent rate at touchdown' : 'Landing speed',
       stage: 'recovery',
       status: landingStatus,
-      value: summary.landingSpeed,
+      value: summary.descentRate ?? summary.landingSpeed,
       threshold: `\u2264 ${LANDING_SPEED_GATE} m/s (35 ft/s)`,
       reason: `${notVouched(landingStatus, landingJudged)} ${TRIPOLI_LANDING_LIMIT} ${LANDING_ENERGY_NOTE}`,
       ...(landingStatus === 'fail'

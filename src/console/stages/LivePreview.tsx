@@ -9,6 +9,7 @@ import { runName, useWS } from '../store';
 import { FLUTTER_GATE, LANDING_SPEED_GATE, RAIL_EXIT_GATE } from '../data/adapter';
 import { useFlightPreview, useLiveFinFlutter, useThrustToWeight } from '../livePreview';
 import { C } from '../kit/theme';
+import { touchdownDescentRate } from '../../application/flightLanding';
 import { useProjectStore } from '../../state/project';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { DeltaChip, ValueUnit } from '../kit/Value';
@@ -86,8 +87,8 @@ export function LivePreview({ dryMass }: { dryMass?: number }) {
         <Row label="Max Mach" value={r?.maxMach ?? null} kind="mach" was={run?.maxMach.value} digits={2} />
         <Row label="Rail exit" value={r?.railExitVelocity ?? null} kind="speed" was={run?.railExitSpeed.value}
           warn={r !== null && r.railExitVelocity < RAIL_EXIT_GATE} title={`Engine gate: at least ${RAIL_EXIT_GATE} m/s off the rail`} />
-        <Row label="Descent" value={r && r.touchdownNominal ? r.landingVelocity : null} kind="speed" was={run?.landingNominal ? run.landingSpeed.value : undefined}
-          warn={r !== null && r.touchdownNominal && r.landingVelocity > LANDING_SPEED_GATE} title={`Tripoli Level 1 certification limit: at most ${LANDING_SPEED_GATE} m/s (35 ft/s) at touchdown`} />
+        <Row label="Descent" value={r && r.touchdownNominal ? touchdownDescentRate(r) : null} kind="speed" was={run?.landingNominal ? (run.descentRate ?? run.landingSpeed).value : undefined}
+          warn={r !== null && r.touchdownNominal && touchdownDescentRate(r) > LANDING_SPEED_GATE} title={`Tripoli Level 1 certification limit: at most ${LANDING_SPEED_GATE} m/s (35 ft/s) at touchdown`} />
         <Row label="Drift" value={r?.landingDistance ?? null} kind="dist" was={run?.drift.value} />
       </div>
       <Row label="Thrust : weight" value={tw?.average ?? null} kind="ratio" digits={1} warn={tw !== null && tw.average < MIN_THRUST_TO_WEIGHT}

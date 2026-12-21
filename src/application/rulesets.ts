@@ -156,6 +156,7 @@ export interface RuleInputs {
   marginAtRailExitCal?: number;
   driftM?: number;
   descentTimeS?: number;
+  /** Vertical descent rate at touchdown; total speed only for runs that never recorded it. */
   landingSpeedMps?: number;
   /** Largest section landing energy, J. */
   maxSectionEnergyJ?: number;
@@ -185,7 +186,7 @@ export function evaluateRuleset(rs: Ruleset, x: RuleInputs): RuleCheck[] {
   atMost('marginMaxCal', 'Static margin, over-stable screen (liftoff)', x.marginAtRailExitCal, t.marginMaxCal, 'cal', 'caution');
   atMost('driftMaxM', 'Drift from pad', x.driftM, t.driftMaxM, 'm');
   atMost('descentTimeMaxS', 'Descent time', x.descentTimeS, t.descentTimeMaxS, 's');
-  atMost('landingSpeedMaxMps', 'Landing speed', x.landingSpeedMps, t.landingSpeedMaxMps, 'm/s');
+  atMost('landingSpeedMaxMps', 'Descent rate at touchdown', x.landingSpeedMps, t.landingSpeedMaxMps, 'm/s');
   atMost('sectionEnergyMaxJ', 'Largest section landing energy', x.maxSectionEnergyJ, t.sectionEnergyMaxJ, 'J');
   if (t.apogeeMinM !== undefined && t.apogeeMaxM !== undefined) {
     const v = x.apogeeM;
