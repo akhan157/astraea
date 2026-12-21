@@ -137,10 +137,11 @@ export interface SixDofSimulationResult {
   weathercockAngleDeg: number;    // total air-relative incidence at rail exit (deg) — not a measured turn into wind
   landingPosition: Vector3D;      // touchdown coordinates (m)
   landingDistance: number;        // total lateral drift from launch pad (m)
-  landingVelocity: number;        // m/s
+  landingVelocity: number;        // total ground speed at touchdown, drift included (m/s)
+  landingDescentRate?: number;    // downward component at touchdown (m/s); absent on older results
   landingKineticEnergy: number;   // Joules
   isLandingSafe: boolean;         // <= 20 J kinetic energy safety gate
-  isLandingVelocitySafe: boolean; // <= 6.0 m/s landing speed
+  isLandingVelocitySafe: boolean; // <= 6.0 m/s descent rate at touchdown
   terminated: boolean;            // true only on actual ground touchdown
   terminationReason: 'touchdown' | 'timeout'; // how the loop ended (throws propagate)
   touchdownNominal: boolean;      // touchdown sequenced after apogee (abnormal impact => false)
@@ -1442,6 +1443,7 @@ function simulateFlightStages(
   // remaining motor hardware), not the liftoff dry mass. Only meaningful
   // when the simulation actually terminated via touchdown (not timeout).
   const landingSpeed = Math.sqrt(vel.x * vel.x + vel.y * vel.y + vel.z * vel.z);
+  const landingDescentRate = Math.max(0, -vel.z);
   const motorStateAtLanding = getMotorMassAt(motor, stageMotorTime(t));
   const landingMass = vehicleDryMass + motorStateAtLanding.currentMass;
   const landingKineticEnergy = 0.5 * landingMass * Math.pow(landingSpeed, 2);
@@ -1481,9 +1483,10 @@ function simulateFlightStages(
     landingPosition: pos,
     landingDistance: lateralLandingDrift,
     landingVelocity: landingSpeed,
+    landingDescentRate,
     landingKineticEnergy,
     isLandingSafe: certified && terminated && landingKineticEnergy <= 20.0,
-    isLandingVelocitySafe: certified && terminated && landingSpeed <= 6.0,
+    isLandingVelocitySafe: certified && terminated && landingDescentRate <= 6.0,
     terminated,
     terminationReason: terminated ? 'touchdown' : 'timeout',
     touchdownNominal: terminated ? touchdownNominal : false,

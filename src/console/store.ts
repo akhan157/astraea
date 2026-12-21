@@ -267,7 +267,7 @@ export function airframeDraftPending(): boolean {
 /** Plain name of a component field for History and the staged-edit list: `outerDiameter` → "outer diameter". */
 export function fieldLabel(field: string): string {
   const special: Record<string, string> = {
-    axialOffset: 'position', massOverride: 'weighed mass', cd: 'drag coefficient', finCount: 'fin count',
+    axialOffset: 'position', massOverride: 'mass override', cd: 'drag coefficient', finCount: 'fin count',
     packedLengthM: 'packed length', packedDiameterM: 'packed diameter', isMotorMount: 'motor mount', materialId: 'material',
     sweepLength: 'sweep', rootChord: 'root chord', tipChord: 'tip chord',
   };
@@ -632,6 +632,11 @@ export const consoleActions = {
           if (c.id !== id) return c;
           const next: Record<string, unknown> = { ...c };
           delete next[field];
+          if (field === 'massOverride') {
+            delete next.massOverrideSource;
+            // The centroid was only pinned to go with the override; the shape supplies it again.
+            if (next.cgOverrideSource !== undefined) { delete next.cgOverride; delete next.cgOverrideSource; }
+          }
           return next as unknown as RocketComponent;
         }),
       },
@@ -642,7 +647,13 @@ export const consoleActions = {
       ...project,
       vehicle: {
         ...project.vehicle,
-        components: project.vehicle.components.map((c) => (c.id === id ? ({ ...c, ...patch } as RocketComponent) : c)),
+        components: project.vehicle.components.map((c) => {
+          if (c.id !== id) return c;
+          const next = { ...c, ...patch } as RocketComponent;
+          // A mass the user types is theirs, no longer the imported file's; a revert passes the source back.
+          if ('massOverride' in patch && patch.massOverrideSource === undefined) delete next.massOverrideSource;
+          return next;
+        }),
       },
     })),
 

@@ -73,7 +73,7 @@ describe('Essentials results', () => {
     render(<Tooltip.Provider><ResultsTable run={current} compact /></Tooltip.Provider>);
     expect(screen.getAllByRole('columnheader')).toHaveLength(5);
     expect(within(landingRow('Apogee')).getAllByRole('cell')[3].textContent).toBe('No change');
-    const cells = within(landingRow('Landing speed')).getAllByRole('cell');
+    const cells = within(landingRow('Total touchdown speed')).getAllByRole('cell');
     expect(cells[2].textContent).toBe('N/A');
     expect(cells[3].textContent).toBe('N/A');
   });
@@ -107,7 +107,7 @@ describe('recorded recovery outputs', () => {
     previous.summary.landingEnergy.value = 30;
     (which === 'current' ? current : previous).summary.landingNominal = false;
     install(current, previous); render(<Tooltip.Provider><ResultsTable run={current} /></Tooltip.Provider>);
-    for (const label of ['Landing speed', 'Landing energy']) {
+    for (const label of ['Total touchdown speed', 'Landing energy']) {
       expect(landingRow(label).querySelector('[title="Change since the last run"]')).toBeNull();
       expect(within(landingRow(label)).getAllByRole('cell')[2].textContent).toBe('N/A');
     }
@@ -119,12 +119,12 @@ describe('recorded recovery outputs', () => {
     install(current, previous);
     const recovery = render(<Tooltip.Provider><RecoveryStage /></Tooltip.Provider>);
     expect(intervalStat().textContent).toContain('N/A — run stopped on its time limit');
-    for (const label of ['Landing speed', 'Landing energy']) {
+    for (const label of ['Total touchdown speed', 'Landing energy']) {
       expect(within(intervalStat().parentElement!).getByText(label).parentElement!.textContent).toContain('N/A — run stopped on its time limit');
     }
     recovery.unmount();
     render(<Tooltip.Provider><ResultsTable run={current} /></Tooltip.Provider>);
-    for (const label of ['Landing speed', 'Landing energy']) {
+    for (const label of ['Total touchdown speed', 'Landing energy']) {
       const cells = within(landingRow(label)).getAllByRole('cell');
       expect(cells[1].textContent).toBe('N/A — run stopped on its time limit');
       expect(cells[2].textContent).toBe('N/A');
@@ -137,7 +137,7 @@ describe('recorded recovery outputs', () => {
     previous.summary.landingSpeed.value = 10;
     previous.summary.landingEnergy.value = 30;
     install(current, previous); render(<Tooltip.Provider><ResultsTable run={current} /></Tooltip.Provider>);
-    for (const label of ['Landing speed', 'Landing energy']) {
+    for (const label of ['Total touchdown speed', 'Landing energy']) {
       expect(landingRow(label).querySelector('[title="Change since the last run"]')).not.toBeNull();
     }
   });
@@ -145,14 +145,14 @@ describe('recorded recovery outputs', () => {
     const current = run(); install(current);
     const recovery = render(<Tooltip.Provider><RecoveryStage /></Tooltip.Provider>);
     const grid = intervalStat().parentElement!;
-    expect(within(grid).getByLabelText(/^Landing speed /).getAttribute('aria-label')).toContain('m/s, Modeled');
+    expect(within(grid).getByLabelText(/^Total touchdown speed /).getAttribute('aria-label')).toContain('m/s, Modeled');
     expect(within(grid).getByLabelText(/^Landing energy /).getAttribute('aria-label')).toContain('J, Modeled');
     expect(within(grid).getByLabelText(/^Drift /).getAttribute('aria-label')).toContain('m, Extrapolated');
     expect(intervalStat().textContent).toMatch(/20(?:\.0+)?\s*s/);
     recovery.unmount();
 
     const trace = buildTrace(), outputs = trace.simulation.outputs;
-    expect(trace.simulation.outputDictionary).toEqual({ revision: 'RMP10-C06/2', document: 'docs/internal/output-dictionary.md', units: 'canonical SI; null when unavailable; no display rounding' });
+    expect(trace.simulation.outputDictionary).toEqual({ revision: 'RMP10-C06/3', document: 'docs/internal/output-dictionary.md', units: 'canonical SI; null when unavailable; no display rounding' });
     expect(trace.simulation.sampledMaxQ).toEqual(current.sampledMaxQ);
     for (const id of ['landingSpeed', 'landingEnergy', 'drift'] as const) {
       expect(outputs[id]).toMatchObject({ value: current.summary[id].value, unit: current.summary[id].unit,

@@ -379,6 +379,7 @@ export function VerifyStage() {
       },
       recovery: {
         landingSpeedMps: typeof inputs.flight?.landingSpeedMps === 'number' ? inputs.flight.landingSpeedMps : null,
+        descentRateMps: typeof inputs.flight?.descentRateMps === 'number' ? inputs.flight.descentRateMps : null,
         driftM: typeof inputs.flight?.driftM === 'number' ? inputs.flight.driftM : null,
         sections: sectionRows,
       },

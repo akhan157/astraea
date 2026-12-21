@@ -17,6 +17,7 @@
  */
 import type { EllipticalFinSetComponent, RocketComponent, RocketVehicle, StabilityAnalysis, TrapezoidFinSetComponent } from '../../core/types';
 import type { MotorSpec } from '../../propulsion/motorDatabase';
+import { touchdownDescentRate } from '../../application/flightLanding';
 import type { SixDofSimulationResult, SixDofOptions } from '../../sim/sixDofSimulator';
 import {
   computeDispersionStatistics,
@@ -188,6 +189,7 @@ const INERTIAL: { confidence: Confidence; reason: string } = { confidence: 'mode
 
 const MASS_MODELED: { confidence: Confidence; reason: string } = { confidence: 'modeled', reason: 'From material density and geometry.' };
 const MASS_MEASURED: { confidence: Confidence; reason: string } = { confidence: 'measured', reason: 'Weighed part (mass override).' };
+const MASS_FROM_FILE: { confidence: Confidence; reason: string } = { confidence: 'modeled', reason: 'From the imported file\'s material density and the part geometry; not weighed.' };
 const MASS_MIXED: { confidence: Confidence; reason: string } = {
   confidence: 'modeled',
   reason: 'Sum of weighed overrides and material-derived part masses; some masses are still modeled.',
@@ -259,14 +261,15 @@ export function stabilityBreakdown(analysis: StabilityAnalysis, vehicle: RocketV
     if (g.massKg !== undefined) for (const id of targets) measuredMassIds.add(id);
     if (g.cgFromFrontM !== undefined) for (const id of targets) measuredCgIds.add(id);
   }
-  const anyOverride = vehicle.components.some((c) => c.massOverride !== undefined) || measuredMassIds.size > 0;
-  const allOverridden = vehicle.components.length > 0 && vehicle.components.every((c) => c.massOverride !== undefined || measuredMassIds.has(c.id));
-  const allCgMeasured = vehicle.components.length > 0 && vehicle.components.every((c) => c.cgOverride !== undefined || measuredCgIds.has(c.id));
+  const weighed = (c: RocketComponent) => c.massOverride !== undefined && c.massOverrideSource === undefined;
+  const anyOverride = vehicle.components.some(weighed) || measuredMassIds.size > 0;
+  const allOverridden = vehicle.components.length > 0 && vehicle.components.every((c) => weighed(c) || measuredMassIds.has(c.id));
+  const allCgMeasured = vehicle.components.length > 0 && vehicle.components.every((c) => (c.cgOverride !== undefined && c.cgOverrideSource === undefined) || measuredCgIds.has(c.id));
   const cgMeasuredTag = { confidence: 'measured' as const, reason: 'Measured dry CG entered or imported from OpenRocket override.' };
   const rows = explained.components.map((c) => {
     const comp = vehicle.components.find((x) => x.id === c.id);
-    const mc = comp?.massOverride !== undefined || measuredMassIds.has(c.id) ? MASS_MEASURED : MASS_MODELED;
-    const cc = comp?.cgOverride !== undefined || measuredCgIds.has(c.id) ? cgMeasuredTag : CG_MODELED;
+    const mc = (comp !== undefined && weighed(comp)) || measuredMassIds.has(c.id) ? MASS_MEASURED : comp?.massOverrideSource ? MASS_FROM_FILE : MASS_MODELED;
+    const cc = (comp?.cgOverride !== undefined && comp.cgOverrideSource === undefined) || measuredCgIds.has(c.id) ? cgMeasuredTag : CG_MODELED;
     return {
       partId: c.id,
       name: c.name,
@@ -550,6 +553,7 @@ export function toFlightRun(
     railExitSpeed: r(res.railExitVelocity, 'm/s', { ...aero2, reason: 'Ground-speed magnitude at modeled full release after the configured guide travel; guide geometry and first rotational freedom are not resolved.' }),
     burnoutAltitude: r(res.burnoutAltitude, 'm', aero2),
     landingSpeed: r(res.landingVelocity, 'm/s', summaryLevel ?? RECOVERY),
+    ...(res.landingDescentRate === undefined ? {} : { descentRate: r(res.landingDescentRate, 'm/s', summaryLevel ?? RECOVERY) }),
     landingEnergy: r(res.landingKineticEnergy, 'J', summaryLevel ?? LANDING_ENERGY),
     drift: r(res.landingDistance, 'm', summaryLevel ?? { confidence: hasLayeredWind ? 'modeled' : 'extrapolated', reason: hasLayeredWind ? LAYERED_DRIFT_REASON : DRIFT_REASON }),
     flightTime: r(res.flightDuration, 's', INERTIAL),
@@ -693,13 +697,18 @@ function flightGates(
 
   const envelopeStatus: Gate['status'] = validity === 'FAIL' ? 'invalid' : res.enveloped ? 'pass' : 'unknown';
   const hasChute = vehicle.components.some((c) => c.type === 'parachute');
-  const landingRaw = !res.touchdownNominal || !Number.isFinite(res.landingVelocity) ? 'unknown' : res.landingVelocity <= LANDING_SPEED_GATE ? 'pass' : 'fail';
+  // Judged on descent rate, not total speed: drift with the wind is not a hard landing.
+  const descentRate = touchdownDescentRate(res);
+  const landingSpeedText = res.landingDescentRate === undefined
+    ? `Touches down at ${descentRate.toFixed(1)} m/s including drift`
+    : `Descends at ${descentRate.toFixed(1)} m/s at touchdown (${res.landingVelocity.toFixed(1)} m/s in total with drift)`;
+  const landingRaw = !res.touchdownNominal || !Number.isFinite(descentRate) ? 'unknown' : descentRate <= LANDING_SPEED_GATE ? 'pass' : 'fail';
   const landingStatus = qualifyByValidity(landingRaw, validity);
   const landingJudged = landingRaw === 'unknown'
-    ? 'No normal touchdown, so landing speed is not checked.'
+    ? 'No normal touchdown, so the descent rate is not checked.'
     : landingRaw === 'pass'
-      ? `Touches down at ${res.landingVelocity.toFixed(1)} m/s, at or below the limit.`
-      : `Touches down at ${res.landingVelocity.toFixed(1)} m/s, above the limit.`;
+      ? `${landingSpeedText}, at or below the limit.`
+      : `${landingSpeedText}, above the limit.`;
 
   return [
     {
@@ -730,10 +739,10 @@ function flightGates(
     },
     {
       id: 'landing_speed',
-      label: 'Landing speed',
+      label: summary.descentRate ? 'Descent rate at touchdown' : 'Landing speed',
       stage: 'recovery',
       status: landingStatus,
-      value: summary.landingSpeed,
+      value: summary.descentRate ?? summary.landingSpeed,
       threshold: `\u2264 ${LANDING_SPEED_GATE} m/s (35 ft/s)`,
       reason: `${notVouched(landingStatus, landingJudged)} ${TRIPOLI_LANDING_LIMIT} ${LANDING_ENERGY_NOTE}`,
       ...(landingStatus === 'fail'

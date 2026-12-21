@@ -5,7 +5,7 @@
  * agree; a failed rule is never dropped; an invalid run never exports a PASS;
  * and a pending run after an edit never mixes revisions in the report.
  */
-import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { Tooltip } from 'radix-ui';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { VerifyStage } from './Verify';
@@ -19,7 +19,7 @@ import { useAnalysisStore } from '../../state/analysis';
 import { useOnboardingStore } from '../shell/onboardingState';
 import { consoleActions, currentRunKey, designOf, type FlightPayload } from '../store';
 import { toFlightRun } from '../data/adapter';
-import { consoleJobStub, flightResult, resetConsoleState, stubEngine } from '../testFixtures';
+import { activeTestEngine, consoleJobStub, flightResult, resetConsoleState, stabilityAnalysisFor, stubEngine } from '../testFixtures';
 
 let teardown: () => void;
 const initialMode = useOnboardingStore.getState().interfaceMode;
@@ -256,4 +256,20 @@ it('reports recorded dispersion settings and full engine identity separately fro
   const legacy = buildReportInputs({ ...result.current, dispersion, ensembleInputs: undefined });
   expect(verificationReportMarkdown(legacy)).toContain('Seed unrecorded');
   expect(legacy.dispersion?.sigmas).toEqual({});
+});
+
+// Last on purpose: the per-vehicle stability result it stubs stays cached for the file.
+describe('landing speed basis', () => {
+  it('judges the landing limit on descent rate but section energy on total touchdown speed', async () => {
+    const { vehicle } = useProjectStore.getState().project;
+    activeTestEngine().invoke = async (cmd) => (cmd === 'stability' ? stabilityAnalysisFor(vehicle) : {});
+    act(() => { commitRun({ landingVelocity: 14, landingDescentRate: 5 }); });
+    const { result } = renderHook(() => useVerificationData());
+    const rule = result.current.qualifiedChecks.find((c) => c.id === 'landingSpeedMaxMps');
+    expect(rule).toMatchObject({ value: 5, status: 'pass' });
+    await waitFor(() => expect(result.current.sections.length).toBeGreaterThan(0));
+    for (const sec of result.current.sections) expect(sec.energyJ).toBeCloseTo(0.5 * sec.massKg * 14 ** 2, 9);
+    const inputs = buildReportInputs(result.current);
+    expect(inputs.flight).toMatchObject({ landingSpeedMps: 14, descentRateMps: 5 });
+  });
 });

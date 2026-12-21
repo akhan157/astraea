@@ -269,7 +269,7 @@ describe('RockSim (.rkt) export', () => {
   });
 });
 for (const feature of ['massOverride', 'cgOverride'] as const) {
-  for (const value of [0, 0.025]) {
+  for (const value of feature === 'massOverride' ? [0] : [0, 0.025]) {
     it(`refuses ${feature}=${value} before silently changing a roundtrip`, () => {
       const vehicle: RocketVehicle = {
         ...PRESET_ESTES_ALPHA,
@@ -295,4 +295,22 @@ it('preserves alternating attached-part sibling order through its own export', (
   const imported = parseRktString(exportRkt(vehicle));
   expect(imported.components.map((part) => part.name)).toEqual(vehicle.components.map((part) => part.name));
   expect(aggregateVehicleMass(imported).cg).toBeCloseTo(aggregateVehicleMass(vehicle).cg, 9);
+});
+
+it('writes mass overrides as RockSim KnownMass/KnownCG and reads them back', () => {
+  const vehicle: RocketVehicle = {
+    ...PRESET_ESTES_ALPHA,
+    components: PRESET_ESTES_ALPHA.components.map((part) => part.type === 'bodytube' ? { ...part, massOverride: 0.025 }
+      : part.type === 'nosecone' ? { ...part, massOverride: 0.012, cgOverride: 0.04 }
+        : part.type === 'trapezoidfinset' ? { ...part, massOverride: 0.006, cgOverride: 0.03 } : part),
+  };
+  const imported = parseRktString(exportRkt(vehicle));
+  for (const type of ['nosecone', 'bodytube', 'trapezoidfinset']) {
+    const [a, b] = [vehicle, imported].map((v) => {
+      const id = v.components.find((c) => c.type === type)!.id;
+      return aggregateVehicleMass(v).components.find((c) => c.id === id)!;
+    });
+    expect(b.mass).toBeCloseTo(a.mass, 9);
+    expect(b.localCG).toBeCloseTo(a.localCG, 6);
+  }
 });

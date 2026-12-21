@@ -376,6 +376,25 @@ function computeEllipticalFinMass(comp: EllipticalFinSetComponent, materialDensi
   return { mass, localCG: comp.cgOverride !== undefined ? comp.cgOverride : localCG };
 }
 
+export type StructuralComponent =
+  | NoseconeComponent | BodyTubeComponent | TransitionComponent
+  | TrapezoidFinSetComponent | EllipticalFinSetComponent | FreeformFinSetComponent;
+
+/**
+ * Geometry mass and CG of a structural part at an arbitrary density (kg/m³), for
+ * importers holding a density the catalog lacks. The part's own overrides still win.
+ */
+export function structuralMassAtDensity(comp: StructuralComponent, density: number): { mass: number; localCG: number } {
+  switch (comp.type) {
+    case 'nosecone': return computeNoseconeMass(comp, density);
+    case 'bodytube': return computeBodyTubeMass(comp, density);
+    case 'transition': return computeTransitionMass(comp, density);
+    case 'trapezoidfinset': return computeTrapezoidFinMass(comp, density);
+    case 'ellipticalfinset': return computeEllipticalFinMass(comp, density);
+    case 'freeformfinset': return computeFreeformFinMass(comp, density);
+  }
+}
+
 /**
  * Aggregates all components into an axial chain and calculates total mass and CG.
  */

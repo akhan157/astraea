@@ -63,7 +63,10 @@ export interface ReportInputs {
     maxSpeedMps?: number;
     maxMach?: number;
     railExitMps?: number;
+    /** Total touchdown speed, drift included. */
     landingSpeedMps?: number;
+    /** Descent rate at touchdown; absent on runs that never recorded it. */
+    descentRateMps?: number;
     driftM?: number;
     flightTimeS?: number;
     validity?: string;
@@ -71,7 +74,7 @@ export interface ReportInputs {
     terminationReason?: 'touchdown' | 'timeout';
     landingUnavailableReason?: string;
   };
-  dispersion?: { runs: number; seed?: number; sampler?: string; engine?: string; apogee?: { p10: number; p50: number; p90: number }; landingSpeed?: { p10: number; p50: number; p90: number }; pad?: { p50: number; p90: number; p99: number }; waiverRadiusM?: number; insideFraction?: number; sigmas: Record<string, number> };
+  dispersion?: { runs: number; seed?: number; sampler?: string; engine?: string; apogee?: { p10: number; p50: number; p90: number }; descentRate?: { p10: number; p50: number; p90: number }; landingSpeed?: { p10: number; p50: number; p90: number }; pad?: { p50: number; p90: number; p99: number }; waiverRadiusM?: number; insideFraction?: number; sigmas: Record<string, number> };
   windModel: string;
   uncertaintyLine?: string;
   provenance: {
@@ -141,7 +144,8 @@ function buildVerificationReportMarkdown(r: ReportInputs, fmt: (s: string) => st
     L.push(`| Apogee | ${f(x.apogeeM, 0)} m AGL${ft(x.apogeeM)} at ${f(x.apogeeTimeS, 1)} s |`);
     L.push(`| Max speed / Mach | ${f(x.maxSpeedMps, 1)} m/s / ${f(x.maxMach, 2)} |`);
     L.push(`| Rail exit speed | ${f(x.railExitMps, 1)} m/s${x.railExitMps ? ` (${(x.railExitMps / 0.3048).toFixed(0)} ft/s)` : ''} |`);
-    L.push(`| Landing speed | ${landingBlocked ? `unavailable (${unavailableReason})` : `${f(x.landingSpeedMps, 2)} m/s`} |`);
+    if (x.descentRateMps !== undefined && !landingBlocked) L.push(`| Descent rate at touchdown | ${f(x.descentRateMps, 2)} m/s |`);
+    L.push(`| Total touchdown speed (with drift) | ${landingBlocked ? `unavailable (${unavailableReason})` : `${f(x.landingSpeedMps, 2)} m/s`} |`);
     L.push(`| Drift | ${landingBlocked ? `unavailable (${unavailableReason})` : `${f(x.driftM, 0)} m${ft(x.driftM)}`} |`);
     L.push(`| Flight time | ${f(x.flightTimeS, 1)} s |`);
     L.push(`| Run validity | ${fmt(x.validity ?? '—')} |`);
@@ -178,7 +182,8 @@ function buildVerificationReportMarkdown(r: ReportInputs, fmt: (s: string) => st
     L.push(`${d.runs} runs. Seed ${d.seed ?? 'unrecorded'}. Sampler ${fmt(d.sampler ?? 'unrecorded')}. Engine ${fmt(d.engine ?? 'unrecorded')}.`, '');
     L.push(`Sigmas: ${settings || (d.seed === undefined ? 'unrecorded' : 'none active')}.`, '');
     if (d.apogee) L.push(`- Apogee P10 / P50 / P90: ${f(d.apogee.p10, 0)} / ${f(d.apogee.p50, 0)} / ${f(d.apogee.p90, 0)} m`);
-    if (d.landingSpeed) L.push(`- Landing speed P10 / P50 / P90: ${f(d.landingSpeed.p10, 2)} / ${f(d.landingSpeed.p50, 2)} / ${f(d.landingSpeed.p90, 2)} m/s`);
+    if (d.descentRate) L.push(`- Descent rate at touchdown P10 / P50 / P90: ${f(d.descentRate.p10, 2)} / ${f(d.descentRate.p50, 2)} / ${f(d.descentRate.p90, 2)} m/s`);
+    if (d.landingSpeed) L.push(`- Total touchdown speed (with drift) P10 / P50 / P90: ${f(d.landingSpeed.p10, 2)} / ${f(d.landingSpeed.p50, 2)} / ${f(d.landingSpeed.p90, 2)} m/s`);
     if (d.pad) L.push(`- Landing distance from pad P50 / P90 / P99: ${f(d.pad.p50, 0)} / ${f(d.pad.p90, 0)} / ${f(d.pad.p99, 0)} m`);
     if (d.waiverRadiusM !== undefined && d.insideFraction !== undefined) L.push(`- Inside the ${d.waiverRadiusM.toFixed(0)} m boundary: ${(d.insideFraction * 100).toFixed(1)} % of supported landings`);
     L.push('');

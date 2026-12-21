@@ -44,7 +44,7 @@ import { Checkbox } from '../kit/Controls';
 import { flightWindSource, flightWindTable } from '../../application/flightWind';
 import { ENGINEERING_SIGMA_KEYS, RECOMMENDED_ENGINEERING_SIGMAS, type EngineeringSigmaKey } from '../../application/workspace';
 import { summarizeRejectionReasons } from '../../sim/monteCarlo';
-import { apogeeBand, evaluateWaiverContainment, landingSpeedBand, padContainment } from '../../application/dispersionStats';
+import { apogeeBand, evaluateWaiverContainment, descentRateBand, landingSpeedBand, padContainment } from '../../application/dispersionStats';
 import { flightEvidence } from '../data/evidenceLine';
 
 /** Model chooser rendered as a real control; `<details>` keeps the disclosure semantics. */
@@ -110,7 +110,7 @@ function FlightChrome({ compact, findings = true }: { compact: boolean; findings
 /** Plain names of the run-summary results, for the confidence summary. */
 const RESULT_LABEL: Record<string, string> = {
   apogee: 'Apogee', apogeeTime: 'Time to apogee', maxSpeed: 'Max speed', maxMach: 'Max Mach', maxAccelG: 'Max acceleration', maxQ: 'Sampled Max-Q',
-  railExitSpeed: 'Rail exit speed', burnoutAltitude: 'Burnout altitude', landingSpeed: 'Landing speed', landingEnergy: 'Landing energy',
+  railExitSpeed: 'Rail exit speed', burnoutAltitude: 'Burnout altitude', descentRate: 'Descent rate at touchdown', landingSpeed: 'Total touchdown speed', landingEnergy: 'Landing energy',
   drift: 'Drift', flightTime: 'Flight time', weathercockAngleDeg: 'Incidence at rail exit',
 };
 
@@ -425,14 +425,15 @@ export function ResultsTable({ run, compact = false }: { run: FlightRun; compact
     ...(run.summary.maxQ ? [{ id: 'maxQ' as const, label: 'Sampled Max-Q' }] : []),
     { id: 'railExitSpeed', label: 'Rail exit speed', better: 'up' },
     { id: 'burnoutAltitude', label: 'Burnout altitude' },
-    { id: 'landingSpeed', label: 'Landing speed', better: 'down' },
+    ...(run.summary.descentRate ? [{ id: 'descentRate' as const, label: 'Descent rate at touchdown', better: 'down' as const }] : []),
+    { id: 'landingSpeed', label: 'Total touchdown speed', better: 'down' },
     { id: 'landingEnergy', label: 'Landing energy', better: 'down' },
     { id: 'drift', label: 'Drift from pad' },
     { id: 'weathercockAngleDeg', label: 'Incidence at rail exit' },
     { id: 'flightTime', label: 'Flight time' },
   ];
   type Row = typeof rows[number];
-  const isLanding = (r: Row) => r.id === 'landingSpeed' || r.id === 'landingEnergy';
+  const isLanding = (r: Row) => r.id === 'descentRate' || r.id === 'landingSpeed' || r.id === 'landingEnergy';
   const columns: Column<Row>[] = [
     { key: 'l', label: 'Result', width: '1.2fr', render: r => r.label },
     {
@@ -538,7 +539,9 @@ function EvidenceLine({ run }: { run: FlightRun }) {
 function DispersionBands({ d, eligible, waiver }: { d: NonNullable<WSView['mc']>['partial'] & object; eligible: { x: number; y: number }[]; waiver: number | undefined }) {
   const units = useUnits();
   const apogee = d.runs ? apogeeBand(d.runs) : null;
-  const landing = d.runs ? landingSpeedBand(d.runs) : null;
+  const descent = d.runs ? descentRateBand(d.runs) : null;
+  const landing = descent ?? (d.runs ? landingSpeedBand(d.runs) : null);
+  const landingLabel = descent ? 'Descent rate' : 'Total touchdown speed';
   const contain = padContainment(eligible, waiver);
   const waiverShown = waiver !== undefined ? show(waiver, 'dist', units, 0) : null;
   return (
@@ -553,9 +556,9 @@ function DispersionBands({ d, eligible, waiver }: { d: NonNullable<WSView['mc']>
       )}
       {landing && (
         <div className="grid grid-cols-3 gap-3">
-          <Stat label="Landing speed P10"><ValueUnit value={landing.p10} kind="speed" /></Stat>
-          <Stat label="Landing speed P50"><ValueUnit value={landing.p50} kind="speed" /></Stat>
-          <Stat label="Landing speed P90"><ValueUnit value={landing.p90} kind="speed" /></Stat>
+          <Stat label={`${landingLabel} P10`}><ValueUnit value={landing.p10} kind="speed" /></Stat>
+          <Stat label={`${landingLabel} P50`}><ValueUnit value={landing.p50} kind="speed" /></Stat>
+          <Stat label={`${landingLabel} P90`}><ValueUnit value={landing.p90} kind="speed" /></Stat>
         </div>
       )}
       {contain && (

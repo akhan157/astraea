@@ -23,7 +23,7 @@ import type { SimCase } from '../../formats/projectJson';
 
 /** Which direction a change is good in; the same map the live Flight table uses. */
 const BETTER: Partial<Record<SavedFlightOutputId, 'up' | 'down'>> = {
-  railExitSpeed: 'up', landingSpeed: 'down', landingEnergy: 'down',
+  railExitSpeed: 'up', descentRate: 'down', landingSpeed: 'down', landingEnergy: 'down',
 };
 
 const LANDING_OUTPUTS: ReadonlySet<SavedFlightOutputId> = new Set(SAVED_FLIGHT_LANDING_OUTPUT_IDS);

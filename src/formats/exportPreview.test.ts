@@ -304,21 +304,28 @@ describe('describeStlPreview', () => {
   });
 });
 
-for (const feature of ['massOverride', 'cgOverride'] as const) {
-  for (const value of [0, 0.025]) {
-    it(`RockSim preview and direct export agree on ${feature}=${value} refusal`, () => {
-      const vehicle: RocketVehicle = {
-        ...PRESET_ESTES_ALPHA,
-        components: PRESET_ESTES_ALPHA.components.map((part) => part.type === 'bodytube' ? { ...part, [feature]: value } : part),
-      };
-      const preview = describeRktPreview(vehicle);
-      expect(preview.canExport).toBe(false);
-      expect(preview.refused).toHaveLength(1);
-      expect(preview.refused[0]).toMatch(new RegExp(feature));
-      expect(() => exportRkt(vehicle)).toThrow(preview.refused[0]);
-    });
-  }
+for (const [feature, value] of [['massOverride', 0], ['cgOverride', 0], ['cgOverride', 0.025]] as const) {
+  it(`RockSim preview and direct export agree on ${feature}=${value} refusal`, () => {
+    const vehicle: RocketVehicle = {
+      ...PRESET_ESTES_ALPHA,
+      components: PRESET_ESTES_ALPHA.components.map((part) => part.type === 'bodytube' ? { ...part, [feature]: value } : part),
+    };
+    const preview = describeRktPreview(vehicle);
+    expect(preview.canExport).toBe(false);
+    expect(preview.refused).toHaveLength(1);
+    expect(preview.refused[0]).toMatch(new RegExp(feature));
+    expect(() => exportRkt(vehicle)).toThrow(preview.refused[0]);
+  });
 }
+
+it('RockSim preview and direct export both accept a positive mass override on a body tube', () => {
+  const vehicle: RocketVehicle = {
+    ...PRESET_ESTES_ALPHA,
+    components: PRESET_ESTES_ALPHA.components.map((part) => part.type === 'bodytube' ? { ...part, massOverride: 0.025 } : part),
+  };
+  expect(describeRktPreview(vehicle).canExport).toBe(true);
+  expect(exportRkt(vehicle)).toContain('<KnownMass>25</KnownMass>');
+});
 
 for (const separator of ['transition', 'nosecone'] as const) {
   it(`preview agrees with the writer that a ${separator} closes the previous tube attachment`, () => {
@@ -341,7 +348,7 @@ it('RockSim preview states the mass-preservation subset precisely', () => {
   const omissions = describeRktPreview(PRESET_ESTES_ALPHA).omissions.join(' ');
   expect(omissions).toMatch(/Material-derived masses are recomputed/);
   expect(omissions).toMatch(/mass-object and parachute masses are carried/);
-  expect(omissions).toMatch(/overrides are refused/);
+  expect(omissions).toMatch(/CG override without a mass is refused/);
 });
 
 describe('describeOrkPreview', () => {
@@ -484,4 +491,16 @@ describe('portable export filenames', () => {
   it('leaves space for suffixes even for long Unicode names', () => {
     expect(slugify('星'.repeat(300))).toBe('星'.repeat(50));
   });
+});
+
+it('refuses a fin set RockSim cannot represent for its shape, not for the mass it carries', () => {
+  const vehicle: RocketVehicle = {
+    ...PRESET_ESTES_ALPHA,
+    components: PRESET_ESTES_ALPHA.components.map((part) => part.type === 'trapezoidfinset'
+      ? { ...part, type: 'ellipticalfinset' as const, massOverride: 0.01 } as unknown as RocketVehicle['components'][number] : part),
+  };
+  const preview = describeRktPreview(vehicle);
+  expect(preview.refused).toHaveLength(1);
+  expect(preview.refused[0]).toContain('no elliptical fin-set node');
+  expect(() => exportRkt(vehicle)).toThrow(/ellipticalfinset/);
 });

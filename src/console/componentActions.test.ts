@@ -5,6 +5,7 @@
  */
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
+import { geometryChangedPartIds } from './diff';
 import { consoleActions } from './store';
 import { useProjectStore } from '../state/project';
 import { useSessionStore } from '../state/session';
@@ -30,6 +31,33 @@ describe('component operations through the project store', () => {
     expect(useProjectStore.getState().project.vehicle.components).toHaveLength(count);
     consoleActions.redo();
     expect(useProjectStore.getState().project.vehicle.components).toHaveLength(count + 1);
+  });
+
+  it('treats a typed mass as the user\'s own, and clearing an imported mass releases its pinned CG', () => {
+    const imported = () => {
+      const { project } = useProjectStore.getState();
+      const id = project.vehicle.components.find((c) => c.type === 'bodytube')!.id;
+      useProjectStore.setState({ project: { ...project, vehicle: { ...project.vehicle, components: project.vehicle.components.map((c) => c.id === id
+        ? { ...c, massOverride: 0.2, massOverrideSource: 'file-density' as const, cgOverride: 0.1, cgOverrideSource: 'geometry' as const } : c) } } });
+      return id;
+    };
+    const part = (id: string) => useProjectStore.getState().project.vehicle.components.find((c) => c.id === id)!;
+
+    const id = imported();
+    const before = useProjectStore.getState().project.vehicle;
+    consoleActions.setComponent(id, { massOverride: 0.25 }, 'Weighed mass');
+    expect(part(id).massOverride).toBe(0.25);
+    expect(part(id).massOverrideSource).toBeUndefined();
+    // The change list names the mass once, not the bookkeeping field beside it.
+    expect(geometryChangedPartIds(before, useProjectStore.getState().project.vehicle)).toEqual([]);
+
+    // Reverting to the imported mass brings its source back with it.
+    consoleActions.setComponent(id, { massOverride: 0.2, massOverrideSource: 'file-density' }, 'Revert massOverride');
+    expect(part(id).massOverrideSource).toBe('file-density');
+
+    imported();
+    consoleActions.clearComponentField(id, 'massOverride', 'Cleared mass');
+    for (const field of ['massOverride', 'massOverrideSource', 'cgOverride', 'cgOverrideSource']) expect(part(id)).not.toHaveProperty(field);
   });
 
   it('removes a part as one undo step and refuses the last remaining part', () => {

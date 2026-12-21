@@ -144,7 +144,7 @@ describe('run cases', () => {
     };
     const saved = withRunCases(project, [record]);
     const archive = saved.cases[0].flightOutputs!;
-    expect(archive.dictionaryRevision).toBe('RMP10-C06/2');
+    expect(archive.dictionaryRevision).toBe('RMP10-C06/3');
     expect(archive.flags).toEqual({ validity: 'PASS', enveloped: true, offNominalExcursion: false,
       landingNominal: true, terminationReason: 'touchdown' });
     expect(archive.sampledMaxQ).toEqual(run.sampledMaxQ);

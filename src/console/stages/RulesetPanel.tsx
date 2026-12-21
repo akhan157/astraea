@@ -20,7 +20,7 @@ import { Checkbox } from '../kit/Controls';
 import { InfoPopover } from '../kit/InfoPopover';
 import { RULESETS, evaluateRuleset, recoverySections, rulesetOf, type RecoverySection, type RuleCheck, type Ruleset, type RulesetId } from '../../application/rulesets';
 import { verificationReportHtml, verificationReportMarkdown, type ReportInputs, type ReportSection } from '../../application/verificationReport';
-import { apogeeBand, landingSpeedBand, padContainment } from '../../application/dispersionStats';
+import { apogeeBand, descentRateBand, landingSpeedBand, padContainment } from '../../application/dispersionStats';
 import { calibratedApogeeInterval, expectedErrorLine } from '../data/expectedError';
 import { downloadText, projectFileName } from '../../io/files';
 import { flightWindSource, flightWindTable } from '../../application/flightWind';
@@ -176,6 +176,8 @@ export function useVerificationData() {
   const landingAvail = run ? landingAvailability(run) : null;
   const boosterAvail = run ? boosterLandingAvailability(run.boosterTrajectory) : null;
   const landing = landingAvail?.available ? run?.summary.landingSpeed.value : undefined;
+  // Section energy uses total speed; landing limits are judged on the descent rate.
+  const descentRate = landingAvail?.available ? (run?.summary.descentRate ?? run?.summary.landingSpeed)?.value : undefined;
   const boosterLanding = boosterAvail?.available ? run?.boosterTrajectory?.landingVelocity : undefined;
   const stages = s.design.vehicle.staging?.stages;
   const isStaged = stages !== undefined && stages.length > 1;
@@ -230,7 +232,7 @@ export function useVerificationData() {
     marginAtRailExitCal: liftoff?.margin.value,
     driftM: drift,
     descentTimeS: descent,
-    landingSpeedMps: landing,
+    landingSpeedMps: descentRate,
     maxSectionEnergyJ: maxSectionEnergy,
     apogeeM: summary?.apogee.value,
   });
@@ -305,6 +307,7 @@ export function buildReportInputs(d: ReturnType<typeof useVerificationData>): Re
       apogeeM: run.summary.apogee.value, apogeeTimeS: run.summary.apogeeTime.value, maxSpeedMps: run.summary.maxSpeed.value,
       maxMach: run.summary.maxMach.value, railExitMps: run.summary.railExitSpeed.value,
       landingSpeedMps: landingAvail?.available ? run.summary.landingSpeed.value : undefined,
+      descentRateMps: landingAvail?.available ? run.summary.descentRate?.value : undefined,
       driftM: landingAvail?.available ? run.summary.drift.value : undefined,
       flightTimeS: run.summary.flightTime.value, validity: run.summary.validity,
       landingNominal: run.summary.landingNominal,
@@ -314,6 +317,7 @@ export function buildReportInputs(d: ReturnType<typeof useVerificationData>): Re
     ...(dispersion?.runs ? { dispersion: {
       runs: dispersion.runs.length,
       apogee: apogeeBand(dispersion.runs) ?? undefined,
+      descentRate: descentRateBand(dispersion.runs) ?? undefined,
       landingSpeed: landingSpeedBand(dispersion.runs) ?? undefined,
       pad: pad ?? undefined,
       waiverRadiusM: workspace.waiverRadiusM,
@@ -435,7 +439,7 @@ export function RulesetPanel({ details = false }: { details?: boolean } = {}) {
                       <td colSpan={3} className="px-2 py-1 text-[11px] font-medium" style={{ color: C.muted }}>
                         {group.stageLabel}
                         {speedShown !== null
-                          ? <span className="ml-2 font-geist-mono font-normal" style={{ color: C.dim }}>landing {speedShown.text} {speedShown.unit}</span>
+                          ? <span className="ml-2 font-geist-mono font-normal" style={{ color: C.dim }}>touchdown {speedShown.text} {speedShown.unit} incl. drift</span>
                           : <span className="ml-2 font-normal" style={{ color: C.dim }}>{group.landingUnavailableReason ? `landing unavailable (${group.landingUnavailableReason})` : 'needs a run for landing speed'}</span>}
                       </td>
                     </tr>

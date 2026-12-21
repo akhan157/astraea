@@ -64,7 +64,10 @@ export interface FlightReadinessPacketInput {
     railExitAoaDeg: number | null;
   };
   recovery: {
+    /** Total touchdown speed, drift included. */
     landingSpeedMps: number | null;
+    /** Descent rate at touchdown, when the run recorded it. */
+    descentRateMps?: number | null;
     driftM: number | null;
     sections: ReadinessSectionEnergy[];
   };
@@ -153,11 +156,11 @@ export function buildReadinessPacketMarkdown(input: FlightReadinessPacketInput):
     `| Rail-Exit Incidence (AoA) | ${fmtOpt(input.ascent.railExitAoaDeg, 1, '°')} |`,
     '',
     '## Recovery & Per-Section Landing Kinetic Energy (`engineering-model`)',
-    `- **Nominal Touchdown Speed:** ${fmtOpt(input.recovery.landingSpeedMps, 2, 'm/s')} · **Modeled Drift:** ${fmtOpt(input.recovery.driftM, 0, 'm')}`,
+    `- ${input.recovery.descentRateMps == null ? '' : `**Descent rate at touchdown:** ${fmtOpt(input.recovery.descentRateMps, 2, 'm/s')} · `}**Total Touchdown Speed (with drift):** ${fmtOpt(input.recovery.landingSpeedMps, 2, 'm/s')} · **Modeled Drift:** ${fmtOpt(input.recovery.driftM, 0, 'm')}`,
   );
 
   if (input.recovery.sections.length > 0) {
-    lines.push('', '| Section | Mass (kg) | Descent (m/s) | Kinetic Energy (J) | Limit (J) |', '| --- | ---: | ---: | ---: | ---: |');
+    lines.push('', '| Section | Mass (kg) | Speed (m/s) | Kinetic Energy (J) | Limit (J) |', '| --- | ---: | ---: | ---: | ---: |');
     for (const sec of input.recovery.sections) {
       lines.push(
         `| ${escapeMdInline(sec.sectionName)} | ${fmtOpt(sec.massKg, 3, '')} | ${fmtOpt(sec.descentSpeedMps, 2, '')} | ${fmtOpt(sec.kineticEnergyJ, 1, '')} | ${sec.limitJ !== undefined && Number.isFinite(sec.limitJ) ? sec.limitJ.toFixed(0) : '—'} |`,
@@ -257,8 +260,8 @@ export function buildReadinessPacketHtml(input: FlightReadinessPacketInput): str
     </tbody>
   </table>
   <h2>Recovery &amp; Per-Section Landing Energy</h2>
-  <p><strong>Touchdown Speed:</strong> ${escapeHtml(fmtOpt(input.recovery.landingSpeedMps, 2, 'm/s'))} · <strong>Modeled Drift:</strong> ${escapeHtml(fmtOpt(input.recovery.driftM, 0, 'm'))}</p>
-  ${sectionsRows ? `<table><thead><tr><th>Section</th><th>Mass (kg)</th><th>Descent (m/s)</th><th>KE (J)</th><th>Limit (J)</th></tr></thead><tbody>${sectionsRows}</tbody></table>` : ''}
+  <p>${input.recovery.descentRateMps == null ? '' : `<strong>Descent rate at touchdown:</strong> ${escapeHtml(fmtOpt(input.recovery.descentRateMps, 2, 'm/s'))} · `}<strong>Total Touchdown Speed (with drift):</strong> ${escapeHtml(fmtOpt(input.recovery.landingSpeedMps, 2, 'm/s'))} · <strong>Modeled Drift:</strong> ${escapeHtml(fmtOpt(input.recovery.driftM, 0, 'm'))}</p>
+  ${sectionsRows ? `<table><thead><tr><th>Section</th><th>Mass (kg)</th><th>Speed (m/s)</th><th>KE (J)</th><th>Limit (J)</th></tr></thead><tbody>${sectionsRows}</tbody></table>` : ''}
   <p data-readiness-ejection-warning="true"><strong>Hardware test warning:</strong> ${escapeHtml(MANDATORY_EJECTION_WARNING)}</p>
   ${hazardRows ? `<h2>Dispersion &amp; Conditional Hazard Branches</h2><table><thead><tr><th>Branch</th><th>Provenance</th><th>Samples</th><th>KDE 90% Area</th><th>Conditional Waiver Capture</th></tr></thead><tbody>${hazardRows}</tbody></table>` : ''}
 </body>

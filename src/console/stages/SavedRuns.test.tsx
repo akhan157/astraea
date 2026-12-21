@@ -285,15 +285,15 @@ describe('saved run vertical slice', () => {
     expect(saved.cases[0].summary).not.toHaveProperty('apogeeToTouchdown');
     expect(Object.keys(saved.cases[0].flightOutputs!.outputs)).toEqual(expect.arrayContaining(['apogeeToTouchdown']));
     let row = compare(1);
-    expect(row('Landing speed')).toEqual(['5.1m/s', 'N/A — no nominal touchdown', 'N/A']);
+    expect(row('Total touchdown speed')).toEqual(['5.1m/s', 'N/A — no nominal touchdown', 'N/A']);
     expect(row('Landing energy')).toEqual(['14J', 'N/A — no nominal touchdown', 'N/A']);
     expect(row('Apogee → touchdown')).toEqual(['155.7s', 'N/A — no nominal touchdown', 'N/A']);
     row = compare(2);
-    expect(row('Landing speed')).toEqual(['5.1m/s', 'N/A — run stopped on its time limit', 'N/A']);
+    expect(row('Total touchdown speed')).toEqual(['5.1m/s', 'N/A — run stopped on its time limit', 'N/A']);
     expect(row('Landing energy')[2]).toBe('N/A');
     expect(row('Apogee → touchdown')).toEqual(['155.7s', 'N/A — run stopped on its time limit', 'N/A']);
     row = compare(3);
-    expect(row('Landing speed')).toEqual(['5.1m/s', '6.1m/s', '+1.0 m/s']);
+    expect(row('Total touchdown speed')).toEqual(['5.1m/s', '6.1m/s', '+1.0 m/s']);
     expect(row('Landing energy')).toEqual(['14J', '20J', '+6 J']);
     // A suppressed small/equal delta stays blank rather than showing a fabricated zero.
     expect(row('Apogee')[2]).toBe('');
@@ -383,14 +383,14 @@ describe('saved run vertical slice', () => {
     expect(row('Apogee')[1]).toMatch(/4,593\s*ft/);
     expect(row('Apogee')[2]).toMatch(/\+95\s*ft/);
     // An actual zero is available and shown; it is not confused with unavailable null.
-    expect(row('Landing speed')[1]).toMatch(/^0\s*ft\/s/);
-    expect(row('Landing speed')[2]).toMatch(/−17\s*ft\/s/);
+    expect(row('Total touchdown speed')[1]).toMatch(/^0\s*ft\/s/);
+    expect(row('Total touchdown speed')[2]).toMatch(/−17\s*ft\/s/);
     expect(row('Landing energy')[1]).toMatch(/^0\s*ft·lbf/);
     // Outputs that only exist in the canonical dictionary are compared too.
     expect(row('Burnout altitude')[0]).toMatch(/\s*ft/);
     expect(row('Incidence at rail exit')[0]).toMatch(/°/);
     expect(row('Sampled Max-Q')[0]).toMatch(/psi/);
-    expect(within(table).getByLabelText(/^Landing speed 0 ft\/s, Modeled/)).toBeTruthy();
+    expect(within(table).getByLabelText(/^Total touchdown speed 0 ft\/s, Modeled/)).toBeTruthy();
     useSessionStore.getState().setUnits('metric');
   });
 
@@ -407,8 +407,8 @@ describe('saved run vertical slice', () => {
     fireEvent.change(screen.getByLabelText('Saved variant'), { target: { value: saved.cases[1].id } });
     const table = screen.getByRole('table', { name: /Canonical flight outputs/ });
     const row = (label: string) => [...within(table).getByText(label).closest('tr')!.querySelectorAll('td')].map(td => td.textContent ?? '');
-    expect(row('Landing speed')[1]).toBe('N/A — no nominal touchdown');
-    expect(row('Landing speed')[2]).toBe('N/A');
+    expect(row('Total touchdown speed')[1]).toBe('N/A — no nominal touchdown');
+    expect(row('Total touchdown speed')[2]).toBe('N/A');
     expect(row('Landing energy')[1]).toBe('N/A — no nominal touchdown');
     expect(row('Apogee')[2]).toBe('');
   });
@@ -453,7 +453,7 @@ describe('saved run vertical slice', () => {
     adoptProject(readProject(writeProject(saved)));
     render(<SavedRuns />);
     const card = (id: string) => document.querySelector(`[data-saved-run-id="${id}"]`) as HTMLElement;
-    expect(card(saved.cases[0].id).textContent).toContain('RMP10-C06/2');
+    expect(card(saved.cases[0].id).textContent).toContain('RMP10-C06/3');
     const flags = card(saved.cases[0].id).querySelector('[data-output-flags]')!;
     expect(flags.textContent).toContain('off-nominal excursion yes');
     expect(flags.textContent).toContain('Validity UNKNOWN');
@@ -500,7 +500,7 @@ describe('saved run vertical slice', () => {
     fireEvent.change(screen.getByLabelText('Saved variant'), { target: { value: saved.cases[1].id } });
     const table = screen.getByRole('table', { name: /Canonical flight outputs/ });
     const row = (label: string) => [...within(table).getByText(label).closest('tr')!.querySelectorAll('td')].map(td => td.textContent ?? '');
-    expect(row('Landing speed')).toEqual(['5.1m/s', reason, 'N/A']);
+    expect(row('Total touchdown speed')).toEqual(['5.1m/s', reason, 'N/A']);
     expect(row('Landing energy')).toEqual(['14J', reason, 'N/A']);
     // A record that advertises an available numeric interval cannot override the
     // archived flags: neither the value nor a delta may appear.

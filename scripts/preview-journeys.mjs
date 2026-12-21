@@ -210,7 +210,7 @@ export async function previewJourneys(page, origin) {
   assert.equal(await recoveryNote.count(), 1, 'Recovery must show one no-parachute note');
   assert.equal((await recoveryNote.innerText()).trim(), 'No parachute in this design.');
   const recoveryNoteBox = await recoveryNote.boundingBox();
-  const landingStatBox = await page.getByText('Landing speed', { exact: true }).first().boundingBox();
+  const landingStatBox = await page.getByText('Total touchdown speed', { exact: true }).first().boundingBox();
   assert.ok(recoveryNoteBox && landingStatBox && recoveryNoteBox.y < landingStatBox.y, 'the Recovery note must sit above the recorded stats');
   await expect(page.getByText('Descent events', { exact: true })).toBeVisible();
 

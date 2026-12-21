@@ -29,7 +29,7 @@ import {
   type MeasuredMassGroup,
 } from '../core/types';
 import { decodeXmlText, emptyImportLosses, type ImportLosses } from './importLosses';
-import { aggregateVehicleMass } from '../core/mass';
+import { aggregateVehicleMass, structuralMassAtDensity, type StructuralComponent } from '../core/mass';
 import { recoveryChutes } from '../sim/parachuteRoles';
 
 /**
@@ -391,6 +391,27 @@ function fileDensity(sub: Record<string, unknown>): number | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const d = parseNum(raw['@_density'], Number.NaN);
   return Number.isFinite(d) && d > 0 ? d : undefined;
+}
+
+/** The file's density when it differs from the catalog material's by more than 5 %. */
+function uncataloguedDensity(sub: Record<string, unknown>, materialId: string): number | undefined {
+  const density = fileDensity(sub);
+  const known = STANDARD_MATERIALS[materialId]?.density;
+  return density !== undefined && known !== undefined && Math.abs(known - density) / density > 0.05 ? density : undefined;
+}
+
+/** Import-report line for a part whose file material became a different catalog material, if it did. */
+function materialSubstitution(sub: Record<string, unknown>, partName: string, materialId: string): string | undefined {
+  const raw = sub.material as Record<string, unknown> | string | undefined;
+  const text = typeof raw === 'string' ? raw : raw?.['#text'];
+  const label = typeof text === 'string' ? text.trim() : '';
+  const density = fileDensity(sub);
+  if (!label && density === undefined) return undefined; // the file names no material
+  const used = STANDARD_MATERIALS[materialId];
+  const same = [materialId, used.name].some((n) => n.toLowerCase() === label.toLowerCase());
+  if (same && (density === undefined || Math.abs(used.density - density) / density <= 0.05)) return undefined;
+  if (!label && density !== undefined && Math.abs(used.density - density) / density < 1e-3) return undefined;
+  return `“${partName}”: file material ${label ? `“${label}”` : '(unnamed)'}${density !== undefined ? ` (${density} kg/m³)` : ''} imported as ${used.name} (${used.density} kg/m³).`;
 }
 
 /** Reads `<finpoints><point x= y=/>…</finpoints>` (document order) into fin points. */
@@ -850,6 +871,30 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
     components.push(tabComp); stageOf[tabComp.id] = Math.max(0, currentStage);
   };
 
+  /**
+   * Reports a material substitution and, when the file's density is not the catalog's,
+   * keeps the file's mass. The CG is pinned too: a bare mass override would otherwise
+   * replace the shape's own centroid with a generic default.
+   */
+  const keepFileMaterial = (sub: Record<string, unknown>, comp: StructuralComponent): void => {
+    const note = materialSubstitution(sub, comp.name, comp.materialId);
+    const density = comp.massOverride === undefined ? uncataloguedDensity(sub, comp.materialId) : undefined;
+    if (density !== undefined) {
+      const { mass, localCG } = structuralMassAtDensity(comp, density);
+      comp.massOverride = mass;
+      comp.massOverrideSource = 'file-density';
+      if (comp.type !== 'bodytube') { // a tube's default is already its centroid
+        comp.cgOverride = localCG;
+        comp.cgOverrideSource = 'geometry';
+      }
+    }
+    if (note) {
+      losses.defaulted.push(density !== undefined
+        ? `${note} The file's density sets its mass, kept as a mass override (${((comp.massOverride ?? 0) * 1000).toFixed(1)} g); it does not change if you resize the part.`
+        : note);
+    }
+  };
+
   const checkFinCantAndFillets = (sub: Record<string, unknown>, finName: string): void => {
     if (parseNum(sub.cant, 0) !== 0) {
       throw new InvalidOrkFileError(`Fin set '${finName}' is canted; import refused rather than flying it uncanted.`);
@@ -979,6 +1024,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           ...(mapped.shapeParameter !== undefined ? { shapeParameter: mapped.shapeParameter } : {}),
           ...(mapped.ogiveRadiusRatio !== undefined ? { ogiveRadiusRatio: mapped.ogiveRadiusRatio } : {}),
         };
+        keepFileMaterial(sub, nose);
         components.push(nose); stageOf[nose.id] = Math.max(0, currentStage);
         pushedPrimary = true;
         const noseFront = chainX;
@@ -1004,6 +1050,12 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
             length: shoulderLen, outerDiameter: 2 * shoulderR, innerDiameter: Math.max(0, 2 * (shoulderR - t)),
             axialOffset: 0, materialId: nose.materialId,
           };
+          const shoulderDensity = uncataloguedDensity(sub, nose.materialId);
+          if (shoulderDensity !== undefined) {
+            const od = 2 * shoulderR, bore = pendingShoulder.innerDiameter ?? 0;
+            pendingShoulder.massOverride = shoulderDensity * Math.PI / 4 * (od * od - bore * bore) * shoulderLen;
+            pendingShoulder.massOverrideSource = 'file-density';
+          }
           if (String(sub.aftshouldercapped ?? '').toLowerCase() === 'true') {
             losses.defaulted.push(`Nose shoulder cap on “${nose.name}” is not modelled; the open shoulder's mass is counted.`);
           }
@@ -1077,6 +1129,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           massOverride: ownMass,
         };
         if (sub.motormount !== undefined) tube.isMotorMount = true;
+        keepFileMaterial(sub, tube);
         components.push(tube); stageOf[tube.id] = Math.max(0, currentStage);
         pushedPrimary = true;
         if (pendingShoulder) {
@@ -1174,6 +1227,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           materialId: resolveMaterialId(sub, 'cardboard'),
           massOverride: ownMass,
         };
+        keepFileMaterial(sub, transition);
         components.push(transition); stageOf[transition.id] = Math.max(0, currentStage);
         pushedPrimary = true;
         const transitionFront = chainX;
@@ -1248,7 +1302,8 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
               materialId: resolveMaterialId(sub, 'balsa'),
               massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
             };
-            components.push(fins); stageOf[fins.id] = Math.max(0, currentStage);
+            keepFileMaterial(sub, fins);
+        components.push(fins); stageOf[fins.id] = Math.max(0, currentStage);
             pushedPrimary = true;
             pushFinTabMass(sub, fins, rootChord);
             losses.defaulted.push(
@@ -1270,7 +1325,8 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
               materialId: resolveMaterialId(sub, 'balsa'),
               massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
             };
-            components.push(fins); stageOf[fins.id] = Math.max(0, currentStage);
+            keepFileMaterial(sub, fins);
+        components.push(fins); stageOf[fins.id] = Math.max(0, currentStage);
             pushedPrimary = true;
             pushFinTabMass(sub, fins, rootChord);
           }
@@ -1321,7 +1377,8 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
             materialId: resolveMaterialId(sub, 'balsa'),
             massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
           };
-          components.push(fins); stageOf[fins.id] = Math.max(0, currentStage);
+          keepFileMaterial(sub, fins);
+        components.push(fins); stageOf[fins.id] = Math.max(0, currentStage);
           pushedPrimary = true;
           pushFinTabMass(sub, fins, rootChord);
         }
@@ -1397,6 +1454,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           materialId: resolveMaterialId(sub, 'balsa'),
           massOverride: sub.overridemass !== undefined ? parseNum(sub.overridemass) : undefined,
         };
+        keepFileMaterial(sub, fins);
         components.push(fins); stageOf[fins.id] = Math.max(0, currentStage);
         pushedPrimary = true;
         pushFinTabMass(sub, fins, rootChord);
@@ -1625,18 +1683,19 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           if (ownMass !== undefined) internal.massOverride = ownMass;
           else {
             // Keep the file's mass when its material is not one Astraea knows within 5 %.
-            const density = fileDensity(sub);
-            const known = STANDARD_MATERIALS[internal.materialId]?.density;
-            if (density !== undefined && known !== undefined && Math.abs(known - density) / density > 0.05) {
+            const density = uncataloguedDensity(sub, internal.materialId);
+            if (density !== undefined) {
               internal.massOverride = density * Math.PI / 4 * (od * od - internal.innerDiameter * internal.innerDiameter) * length;
+              internal.massOverrideSource = 'file-density';
               losses.defaulted.push(`${INTERNAL_PART_LABELS[part]} “${internal.name}”: material density ${density} kg/m³ is not in Astraea's catalog; its file mass (${(internal.massOverride * 1000).toFixed(1)} g) is kept as a mass override.`);
+            } else {
+              const note = materialSubstitution(sub, internal.name, internal.materialId);
+              if (note) losses.defaulted.push(note);
             }
           }
           if (autoBore) {
-            const density = fileDensity(sub);
-            const known = STANDARD_MATERIALS[internal.materialId]?.density;
             parentBodyTube.pendingRings ??= [];
-            parentBodyTube.pendingRings.push({ c: internal, density: internal.massOverride !== undefined && sub.overridemass === undefined && density !== undefined && known !== undefined && Math.abs(known - density) / density > 0.05 ? density : undefined });
+            parentBodyTube.pendingRings.push({ c: internal, density: internal.massOverride !== undefined && sub.overridemass === undefined ? uncataloguedDensity(sub, internal.materialId) : undefined });
           }
           if (part === 'innertube') {
             if (sub.motormount !== undefined) internal.isMotorMount = true;
@@ -1804,6 +1863,7 @@ export async function parseOrkFileWithReport(data: ArrayBuffer | Uint8Array): Pr
           // Mutate in place so post-traversal references (e.g. parsedChutes,
           // pendingRings, hostTube) stay attached to the component in `components`.
           components[groupStart].cgOverride = ownCg;
+          delete components[groupStart].cgOverrideSource; // this CG was stated in the file
         }
         if (groupMass !== undefined || groupCg !== undefined) {
           const memberIds = components.slice(groupStart).map((c) => c.id);

@@ -35,6 +35,11 @@ export function landingSpeedBand(runs: readonly MonteCarloRunOutcome[]): Band | 
   return bandOf(eligible(runs).map((r) => r.landingSpeedMps ?? NaN));
 }
 
+/** Descent rate at touchdown; null for ensembles recorded before the engine reported it. */
+export function descentRateBand(runs: readonly MonteCarloRunOutcome[]): Band | null {
+  return bandOf(eligible(runs).map((r) => r.landingDescentRateMps ?? NaN));
+}
+
 export interface Containment {
   /** Distance from the PAD (not the cloud mean) containing 50/90/99 % of samples. */
   p50: number;

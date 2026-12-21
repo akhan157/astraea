@@ -13,6 +13,7 @@
  */
 import type { RocketVehicle, StabilityAnalysis, TransitionComponent } from '../core/types';
 import { boattailSeparationCheck } from '../aero/protuberance';
+import { touchdownDescentRate } from '../application/flightLanding';
 import type { SixDofSimulationResult } from '../sim/sixDofSimulator';
 import {
   errorText,
@@ -158,7 +159,7 @@ function flightChecks(flight: SixDofSimulationResult | null, reason: string, p: 
   if (unqualified !== null) {
     const keepValue = flight.validity !== 'FAIL';
     const rail = flight.railExitVelocity;
-    const landing = flight.landingVelocity;
+    const landing = touchdownDescentRate(flight);
     const apogee = flight.apogeeAltitude;
     return [
       {
@@ -204,14 +205,14 @@ function flightChecks(flight: SixDofSimulationResult | null, reason: string, p: 
     });
   }
 
-  // Touchdown speed is only a descent rate when the run actually landed
-  // after apogee; a timeout or abnormal impact is not judged.
-  if (!flight.terminated || !flight.touchdownNominal || !Number.isFinite(flight.landingVelocity)) {
+  // Judged only when the run actually landed after apogee; a timeout or
+  // abnormal impact has no descent rate. Sideways drift is not counted.
+  if (!flight.terminated || !flight.touchdownNominal || !Number.isFinite(touchdownDescentRate(flight))) {
     results.push(
       notEvaluated('descent-rate', DESCENT_TITLE, descentThreshold, 'The run did not end in a nominal touchdown under recovery.'),
     );
   } else {
-    const v = flight.landingVelocity;
+    const v = touchdownDescentRate(flight);
     const ok = v <= p.maxDescentMps;
     results.push({
       id: 'descent-rate',
@@ -220,8 +221,8 @@ function flightChecks(flight: SixDofSimulationResult | null, reason: string, p: 
       value: flightQuantity(flight, v, 'm/s'),
       threshold: descentThreshold,
       message: ok
-        ? `Touches down at ${speedText(v, p)}.`
-        : `Touches down at ${speedText(v, p)}, above the ${speedText(p.maxDescentMps, p)} limit.`,
+        ? `Descends at ${speedText(v, p)} at touchdown.`
+        : `Descends at ${speedText(v, p)} at touchdown, above the ${speedText(p.maxDescentMps, p)} limit.`,
     });
   }
 

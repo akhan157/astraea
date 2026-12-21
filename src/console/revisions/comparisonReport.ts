@@ -72,7 +72,7 @@ function sections(c: SnapshotComparison, generated: string): Section[] {
       notes: ['Deltas are target minus baseline. A dash means the value is unavailable.'],
       columns: ['Metric', 'Baseline', 'Target', 'Delta'],
       rows: c.metricDeltas.map(r => {
-        const flight = ['apogee', 'maxMach', 'railExitSpeed', 'landingSpeed', 'descentTime', 'drift', 'maxSectionEnergy'].includes(r.id);
+        const flight = ['apogee', 'maxMach', 'railExitSpeed', 'descentRate', 'landingSpeed', 'descentTime', 'drift', 'maxSectionEnergy'].includes(r.id);
         if (flight && (!baselineFresh || !variantFresh)) {
           return [r.label, formatMetric(baselineFresh ? r.baseline : null, r.unit),
             formatMetric(variantFresh ? r.variant : null, r.unit), 'needs fresh run'];

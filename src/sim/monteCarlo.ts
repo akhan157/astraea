@@ -198,8 +198,10 @@ export interface MonteCarloRunOutcome {
   failureMessage: string | null;
   /** Engine-reported per-run apogee, m AGL (absent on older records and failures). */
   apogeeM?: number;
-  /** Engine-reported per-run landing speed, m/s. */
+  /** Engine-reported per-run total touchdown speed including drift, m/s. */
   landingSpeedMps?: number;
+  /** Engine-reported per-run descent rate at touchdown, m/s (absent on older records). */
+  landingDescentRateMps?: number;
 }
 
 export interface MonteCarloOutcomeCounts {
