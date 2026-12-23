@@ -37,10 +37,10 @@ export function EvidenceStudio(): JSX.Element {
           Import a flight log, compare it with the prediction, and calibrate this rocket’s drag to your own flight.
         </p>
       </header>
-      <AltimetryCard key={epoch} />
+      <AltimetryCard key={`altimetry-${epoch}`} />
       <CalibrationCard log={log} />
       <SimFlightOverlay />
-      <ShareFlightCard key={generation} />
+      <ShareFlightCard key={`share-${generation}`} />
       <ProjectLedger />
     </div>
   );

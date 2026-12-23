@@ -1,0 +1,18 @@
+/* Studio's look, with a longer left menu. */
+html[data-fe="studio3"] { --st-ink: #1f2a33; --st-paper: rgba(18, 22, 27, .84); --st-paper-line: rgba(255, 255, 255, .13); }
+html[data-fe="studio3"][data-theme="light"] { --st-paper: rgba(255, 255, 255, .9); --st-paper-line: rgba(11, 18, 32, .14); }
+
+html[data-fe="studio3"] .st-rail button { flex: none; position: relative; margin-bottom: 0; }
+html[data-fe="studio3"] .st-rail button:first-child::after { content: none; }
+html[data-fe="studio3"] .st-rail button[data-phase] { margin-top: 9px; }
+html[data-fe="studio3"] .st-rail button[data-phase]::before { content: ''; position: absolute; left: 10px; right: 10px; top: -6px; border-top: 1px solid var(--c-line); }
+@media (max-height: 790px) {
+  html[data-fe="studio3"] .st-rail { padding-block: 5px; }
+  html[data-fe="studio3"] .st-rail button { gap: 1px; padding: 4px 0; }
+}
+@media (max-height: 690px) {
+  html[data-fe="studio3"] .st-rail { gap: 0; padding-block: 3px; }
+  html[data-fe="studio3"] .st-rail button { gap: 0; padding: 3px 0 2px; }
+  html[data-fe="studio3"] .st-rail button[data-phase] { margin-top: 5px; }
+  html[data-fe="studio3"] .st-rail button[data-phase]::before { top: -3px; }
+}

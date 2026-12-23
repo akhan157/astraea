@@ -46,7 +46,7 @@ export function firstOpenVerdictEntry(entries: readonly VerdictEntry[]): Verdict
   return null;
 }
 
-export function RunSummaryStrip({ run, stale }: { run: FlightRun; stale: boolean }) {
+export function RunSummaryStrip({ run, stale, checksNoun = 'checks' }: { run: FlightRun; stale: boolean; checksNoun?: string }) {
   const s = useWS();
   const verification = useVerificationData();
   const target = s.design.mission.targetApogeeM;
@@ -91,7 +91,7 @@ export function RunSummaryStrip({ run, stale }: { run: FlightRun; stale: boolean
           {fix && <span className="hidden min-w-0 truncate @min-[900px]:block" style={{ color: C.muted }} title={fix.hint}>{fix.hint}</span>}
         </span>
       ) : verdict.kind === 'pass' ? (
-        <span className="inline-flex items-center gap-1.5" data-run-summary-verdict="pass" style={{ color: C.ok }}><CheckCircle2 size={13} aria-hidden="true" />All {counts.pass} checks passed</span>
+        <span className="inline-flex items-center gap-1.5" data-run-summary-verdict="pass" style={{ color: C.ok }}><CheckCircle2 size={13} aria-hidden="true" />All {counts.pass} {checksNoun} passed</span>
       ) : verdict.kind === 'caution' ? (
         <span className="inline-flex items-center gap-1.5" data-run-summary-verdict="caution" style={{ color: C.warn }}><AlertTriangle size={13} aria-hidden="true" />{verdict.title}</span>
       ) : null}

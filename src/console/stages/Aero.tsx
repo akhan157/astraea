@@ -51,7 +51,7 @@ function aeroDockDefault(available: number): number {
  * the numbers a design review asks for first. The 3D view is one click away
  * but collapsed by default: geometry is edited in Design.
  */
-export function AeroStage() {
+export function AeroStage({ embedded = false }: { embedded?: boolean } = {}) {
   const s = useWS();
   const preview = usePreviewDesign();
   const vehicle = preview.vehicle;
@@ -102,28 +102,18 @@ export function AeroStage() {
     </span>
   );
   const mDigits = (v: number | undefined, d = 3) => (v !== undefined && Number.isFinite(v) ? v.toFixed(d) : '—');
-  return (
-    <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto" data-aero-workbench>
-      <StageHeader
-        stage="aero"
-        title="Aero"
-        sub={stale ? 'Updating coefficients for the current geometry…' : 'Live coefficients across Mach 0–6 from the current design.'}
-        info={<>
-          <p>Every curve is recomputed from the part tree as you edit; nothing here needs a flight run except CNα along the ascent and the flown-Mach band.</p>
-          <p>Sweep and drag tables extend to Mach 6.0. Blind flight validation reaches <strong>M {BLIND_VALIDATED_MACH_MAX.toFixed(2)}</strong> (dev empirical scope <strong>M {DEV_EMPIRICAL_MACH_MAX.toFixed(2)}</strong>); the hatched region beyond M {DEV_EMPIRICAL_MACH_MAX.toFixed(2)} is extrapolated.</p>
-          {s.design.aeroModel !== undefined && <p>Built-up aero model {s.design.aeroModel.modelId} {s.design.aeroModel.modelVersion} (hybrid: legacy drag override M 0.80–1.20).</p>}
-        </>}
-        right={<>
-          <ProvenancePill tier={sweep?.fallbackToLegacy || vehicle.flightDragSource === 'legacy' ? 'engineering-model' : 'benchmarked'} />
-          {model}
-          <button type="button" className="ws-ghost inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] whitespace-nowrap" aria-pressed={show3d} onClick={() => setShow3d(!show3d)} data-aero-3d-toggle>
-            <Box size={12} aria-hidden="true" />{show3d ? 'Hide 3D view' : 'Show 3D view'}
-          </button>
+  const provenance = <ProvenancePill tier={sweep?.fallbackToLegacy || vehicle.flightDragSource === 'legacy' ? 'engineering-model' : 'benchmarked'} />;
+  const csvButton = (
           <button type="button" className="ws-ghost inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] whitespace-nowrap disabled:opacity-40" disabled={!sweep || stale} onClick={() => void exportCsv()} title={csvStatus ?? 'Export the full Mach sweep as a RASAero-style CSV'}>
             <Download size={12} aria-hidden="true" />CSV
           </button>
-        </>}
-      />
+  );
+  const about = <>
+          <p>Every curve is recomputed from the part tree as you edit; nothing here needs a flight run except CNα along the ascent and the flown-Mach band.</p>
+          <p>Sweep and drag tables extend to Mach 6.0. Blind flight validation reaches <strong>M {BLIND_VALIDATED_MACH_MAX.toFixed(2)}</strong> (dev empirical scope <strong>M {DEV_EMPIRICAL_MACH_MAX.toFixed(2)}</strong>); the hatched region beyond M {DEV_EMPIRICAL_MACH_MAX.toFixed(2)} is extrapolated.</p>
+          {s.design.aeroModel !== undefined && <p>Built-up aero model {s.design.aeroModel.modelId} {s.design.aeroModel.modelVersion} (hybrid: legacy drag override M 0.80–1.20).</p>}
+  </>;
+  const summary = <>
       {candidateSelected && <div className="px-3 py-2"><CandidateRefusalNotice title="Legacy aero preview not evaluated" message={CANDIDATE_REFUSAL.legacyAero} /></div>}
       <KpiStrip aria-label="Aero summary">
         <Kpi label="CD₀ subsonic" sub="power-off, M 0.3" info="Total drag coefficient, power-off, at Mach 0.3 on a sea-level standard day. Referenced to the body cross-section.">{mDigits(cdAt(0.3))}</Kpi>
@@ -136,14 +126,8 @@ export function AeroStage() {
         </Kpi>
         <Kpi label="Peak flight Mach" sub={run ? (fresh.state === 'stale' ? 'last run · out of date' : 'committed run') : 'needs a run'}>{maxMach !== undefined && Number.isFinite(maxMach) ? maxMach.toFixed(2) : '—'}</Kpi>
       </KpiStrip>
-      <WithDock storageKey="aero" secondaryLabel="aero tools" initial={aeroDockDefault}
-        main={
-          <div className="thin-scroll absolute inset-0 overflow-auto p-3" style={{ background: C.bg }}>
-            {show3d && (
-              <div className="ws-card relative mb-3 h-[300px] overflow-hidden" data-aero-3d>
-                <Viewport vehicle={vehicle} aeroModel={preview.aeroModel} motor={s.motor() ?? undefined} markers look={{ selected: s.selectedId, hovered: s.hoverId }} onPick={(id) => s.set({ selectedId: id || s.selectedId })} onHover={(id) => s.set({ hoverId: id })} readout={<StabilityStrip />} />
-              </div>
-            )}
+  </>;
+  const charts = <>
             {error && <p role="alert" className="mb-3 text-[12px]" style={{ color: C.bad }}>Aero preview unavailable: {error}</p>}
             {sweep?.fallbackToLegacy && (
               <p
@@ -204,6 +188,43 @@ export function AeroStage() {
             <p className="mt-2.5 text-[11px]" style={{ color: C.dim }}>
               Hatched: beyond the M {DEV_EMPIRICAL_MACH_MAX.toFixed(2)} dev empirical scope (blind flight validation ≤ M {BLIND_VALIDATED_MACH_MAX.toFixed(2)}; extrapolated above). {maxMach !== undefined && Number.isFinite(maxMach) ? 'Tinted: Mach range flown in the committed run. ' : ''}Pad coefficients on a sea-level standard day.
             </p>
+  </>;
+  if (embedded) return (
+    <div data-aero-workbench="embedded">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+        <span className="mr-auto text-[12px]" style={{ color: C.muted }}>{stale ? 'Updating coefficients for the current geometry…' : 'Live coefficients across Mach 0–6 from the current design.'}</span>
+        {provenance}{model}{csvButton}<InfoPopover title="About these curves">{about}</InfoPopover>
+      </div>
+      {summary}
+      <div className="p-3">{charts}</div>
+    </div>
+  );
+  return (
+    <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto" data-aero-workbench>
+      <StageHeader
+        stage="aero"
+        title="Aero"
+        sub={stale ? 'Updating coefficients for the current geometry…' : 'Live coefficients across Mach 0–6 from the current design.'}
+        info={about}
+        right={<>
+          {provenance}
+          {model}
+          <button type="button" className="ws-ghost inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] whitespace-nowrap" aria-pressed={show3d} onClick={() => setShow3d(!show3d)} data-aero-3d-toggle>
+            <Box size={12} aria-hidden="true" />{show3d ? 'Hide 3D view' : 'Show 3D view'}
+          </button>
+          {csvButton}
+        </>}
+      />
+      {summary}
+      <WithDock storageKey="aero" secondaryLabel="aero tools" initial={aeroDockDefault}
+        main={
+          <div className="thin-scroll absolute inset-0 overflow-auto p-3" style={{ background: C.bg }}>
+            {show3d && (
+              <div className="ws-card relative mb-3 h-[300px] overflow-hidden" data-aero-3d>
+                <Viewport vehicle={vehicle} aeroModel={preview.aeroModel} motor={s.motor() ?? undefined} markers look={{ selected: s.selectedId, hovered: s.hoverId }} onPick={(id) => s.set({ selectedId: id || s.selectedId })} onHover={(id) => s.set({ hoverId: id })} readout={<StabilityStrip />} />
+              </div>
+            )}
+            {charts}
           </div>
         }
         tabs={[
@@ -223,7 +244,7 @@ type BreakdownEntry = { row: StabilityRow; secondary: boolean; downwash?: boolea
 const DASH = <span style={{ color: C.dim }}>—</span>;
 const FIN_TYPES = new Set(['trapezoidfinset', 'ellipticalfinset', 'freeformfinset']);
 
-function Breakdown() {
+export function Breakdown() {
   const s = useWS();
   const stab = useStability();
   const cStab = useCommittedStability();
@@ -302,7 +323,7 @@ function Breakdown() {
   );
 }
 
-function FlutterPanel() {
+export function FlutterPanel() {
   const s = useWS();
   const candidateSelected = useProjectStore((state) => isCandidateFlightModel(resolveFlightModel(state.project.flightModel)));
   const committed = candidateSelected ? undefined : s.committed;

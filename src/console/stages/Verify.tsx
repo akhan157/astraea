@@ -187,7 +187,7 @@ function ScoreTable({ rows, label, onFix, selected, expandable = false }: { rows
  * `?`, Copilot's advisories sit beside the scorecard, and validation against a
  * real flight log is one disclosure away.
  */
-export function VerifyStage() {
+export function VerifyStage({ passTitle }: { /** Replaces the all-clear heading. */ passTitle?: string } = {}) {
   const s = useWS();
   const units = useUnits();
   const verification = useVerificationData();
@@ -299,7 +299,7 @@ export function VerifyStage() {
   const unverified = unknowns + counts.needsRun;
   const VERDICT_TONE: Record<typeof overall.kind, string> = { fail: C.bad, stale: C.changed, 'needs-run': C.unknown, unknown: C.unknown, pending: C.unknown, caution: C.warn, pass: C.ok, empty: C.dim };
   const verdict = {
-    text: overall.title,
+    text: overall.kind === 'pass' ? passTitle ?? overall.title : overall.title,
     tone: VERDICT_TONE[overall.kind],
     sub: overall.kind === 'stale' && s.committed?.run
       ? `Design changed since ${runName(s.committed.run)}. ${verification.runPending ? 'Updating…' : `Press ${shortcutLabel('run')} to re-check.`}`
