@@ -4,7 +4,7 @@ import type { RocketComponent, RocketVehicle } from '../../core/types';
 import type { Layout } from '../../console/viewport/layout';
 import { arrange, breakupOf, restPose, stationOn } from './hang';
 import { autoSpeed, curveAt } from './motion';
-import { Heights, onSurface, pickTiles, tileXY } from './realGround';
+import { Heights, onSurface, pickTiles, sunlit, tileXY, towardHills } from './realGround';
 
 const part = (start: number, end: number) => ({ start, end, cg: (start + end) / 2, mass: 1 });
 const rocket = (parts: [string, string, number, number, object?][]) => ({
@@ -79,6 +79,15 @@ describe('real ground tiles', () => {
   });
   it('stays under the tile limit for a long flight', () => {
     expect(pickTiles(site, { minE: -30000, maxE: 40000, minN: -20000, maxN: 30000 }, 16).length).toBeLessThanOrEqual(140);
+  });
+  it('lights slopes facing the north-west, and leaves level ground as photographed', () => {
+    expect(sunlit(0, 0)).toBeCloseTo(1, 9);
+    expect(sunlit(0.3, -0.3)).toBeGreaterThan(1.1);
+    expect(sunlit(-0.3, 0.3)).toBeLessThan(0.8);
+  });
+  it('finds the hills, or says there are none', () => {
+    expect(towardHills(() => 0)).toBeNull();
+    expect(towardHills((e, n) => Math.max(0, 600 - Math.hypot(e - 6000, n) / 4))).toBeCloseTo(Math.PI / 2, 1);
   });
   it('reads heights from the drawn triangles', () => {
     expect(onSurface((u, v) => 3 * u - 2 * v + 7, 0.37, 0.81)).toBeCloseTo(3 * 0.37 - 2 * 0.81 + 7, 9);

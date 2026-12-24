@@ -19,7 +19,7 @@ import { VerificationCountsSummary } from '../console/stages/VerificationSummary
 import { useRecoveryNote } from '../state/workingSession';
 import { useSessionStore } from '../state/session';
 import { shortcutLabel } from '../lib/platform';
-import { FRONTENDS, setFrontend, useFrontend, type FrontendId } from './select';
+import { offeredFrontends, setFrontend, useFrontend, type FrontendId } from './select';
 import { useShownRun, type ToolId } from './tools';
 
 const dialogOpen = () => Array.from(document.querySelectorAll('[role="dialog"]:not([data-fe-pane]), [role="alertdialog"]'))
@@ -174,7 +174,7 @@ export function DisplayMenu({ themeLabel }: { themeLabel: string }) {
       <Popover.Trigger asChild><button type="button" className="ws-ghost fe-text-btn"><Monitor size={14} aria-hidden="true" />Display</button></Popover.Trigger>
       <Popover.Portal>
         <Popover.Content align="end" sideOffset={6} collisionPadding={8} aria-label="Display settings" className="ws-pop fe-menu z-50">
-          <div className="fe-menu-row"><span>Version</span><Segmented ariaLabel="Version" size="sm" value={frontend} onChange={setFrontend} options={FRONTENDS.map((f) => ({ value: f.id, label: f.label, title: f.title }))} /></div>
+          <div className="fe-menu-row"><span>Version</span><Segmented ariaLabel="Version" size="sm" value={frontend} onChange={setFrontend} options={offeredFrontends(frontend).map((f) => ({ value: f.id, label: f.label, title: f.title }))} /></div>
           <div className="fe-menu-row"><span>{themeLabel}</span><Segmented ariaLabel={themeLabel} size="sm" value={s.theme} onChange={(t) => s.setTheme(t)} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }]} /></div>
           <div className="fe-menu-row"><span>Units</span><UnitsSwitch /></div>
           <div><p className="mb-1.5">Detail inside the panels</p><WorkspaceDetail /></div>
@@ -203,7 +203,7 @@ export function useHeadline(): { items: HeadlineItem[]; note: string | null } {
   const { run, candidate } = useShownRun();
   const liftoff = useLiftoffStability();
   const stale = useChanges().length > 0;
-  const none = <span style={{ color: C.dim }}>{candidate ? 'Experimental' : 'Not run'}</span>;
+  const none = <span style={{ color: C.dim }}>{candidate ? <><span aria-hidden="true">—</span><span className="sr-only">Not shown for the experimental model</span></> : 'Not run'}</span>;
   const items: HeadlineItem[] = [
     { id: 'apogee', label: 'Apogee', value: run ? <ResultValue r={run.summary.apogee} size="lg" label="Apogee" /> : none, tool: 'results', old: stale },
     { id: 'mach', label: 'Top speed', value: run ? <ResultValue r={run.summary.maxMach} size="lg" label="Max Mach" /> : none, tool: 'timeline', old: stale },

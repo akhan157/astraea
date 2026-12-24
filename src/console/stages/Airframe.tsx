@@ -26,6 +26,8 @@ import { parseSnapshotEnvelope } from '../../application/revisions';
 import { ComparePanel } from '../shell/ComparePanel';
 import { RevisionPanel } from '../revisions/RevisionPanel';
 import { LivePreview } from './LivePreview';
+import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
+import { Note } from '../evidence/studioKit';
 
 // Presentation only. Verification, exports and edits still require exact-key results.
 // Keep a solved pair together so a new vehicle is never combined with old mass data.
@@ -354,10 +356,12 @@ function MassBudget({ readout }: { readout: SizingReadout }) {
   const [massDraft, setMassDraft] = useState('');
   const [cgDraft, setCgDraft] = useState('');
   const [measuredErr, setMeasuredErr] = useState<string | null>(null);
+  const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
+  if (candidateSelected) return <div className="p-3"><Note role="status">Weight and balance are not worked out while the experimental flight model is selected. Disable it in Flight to see them.</Note></div>;
   if (!display) return null;
   const { stab } = display;
   const motor = display.motor;
-  if (motor === null) return null;
+  if (motor === null) return <div className="p-3"><Note role="status">Choose a motor to see the weight and balance point at liftoff.</Note></div>;
   const total = stab.totalMass.value;
   const groups = s.design.vehicle.measuredMass ?? [];
   const wholeIdx = groups.findIndex((g) => !g.componentIds || g.componentIds.length === 0);

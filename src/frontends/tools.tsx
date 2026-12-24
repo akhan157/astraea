@@ -156,7 +156,7 @@ export const TOOLS: Tool[] = [
 
   { id: 'aero', group: 'air', name: 'Drag and stability curves', about: 'How drag and stability change with speed.', icon: ChartLine, stage: 'aero', Body: () => <AeroStage embedded /> },
   { id: 'breakdown', group: 'air', name: 'Stability by part', about: 'Which parts keep the rocket pointing forward.', icon: Table2, stage: 'aero', tab: 'breakdown', Body: Breakdown },
-  { id: 'inputs', group: 'air', name: 'Aero inputs', about: 'Drag source, surface finish and the other numbers behind the curves.', icon: SlidersHorizontal, stage: 'aero', tab: 'inputs', Body: AeroControls },
+  { id: 'inputs', group: 'air', name: 'Aero inputs', about: 'Drag source, surface finish and the other numbers behind the curves.', icon: SlidersHorizontal, stage: 'aero', tab: 'inputs', Body: () => <AeroControls /> },
   { id: 'flutter', group: 'air', name: 'Fin flutter', about: 'How close the fins come to fluttering during the flight.', icon: Waves, stage: 'aero', tab: 'flutter', Body: FlutterPanel },
   { id: 'structures', group: 'air', name: 'Structural loads', about: 'Loads on the airframe at the highest air pressure.', icon: Gauge, stage: 'aero', tab: 'structures', Body: StructuralPanel },
   { id: 'thermal', group: 'air', name: 'Heating', about: 'How hot the nose and fins get.', icon: Thermometer, stage: 'aero', tab: 'thermal', Body: ThermalPanel },

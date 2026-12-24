@@ -28,9 +28,9 @@ import { smoothPath, type LandingSpread } from '../studio/FlightView';
 import { Flame, HAZE, PlainField, Sky, Smoke, type Puff } from './effects';
 import { arrange, breakupOf, cordsFor, mix, restPose, stationOn, SWING_S, type Piece } from './hang';
 import { autoSpeed, curveAt, ease } from './motion';
-import { loadGround, type Ground } from './realGround';
+import { loadGround, towardHills, type Ground } from './realGround';
 
-type View = 'whole' | 'ride' | 'ground';
+type View = 'whole' | 'land' | 'ride' | 'ground';
 const REAL_KEY = 'fe.realGround';
 /** Seconds the parts take to settle after the recorded touchdown. */
 const REST_S = 3;
@@ -116,6 +116,12 @@ function SpeckWatch({ at, size, onChange }: { at: Vec; size: number; onChange: (
     const speck = (size / (2 * far * Math.tan((c.fov * Math.PI) / 360))) * view.height < 40;
     if (speck !== last.current) { last.current = speck; onChange(speck); }
   });
+  return null;
+}
+
+/** Hills can stand between the camera and where it wants to be; lift it over them. */
+function StayAboveGround({ at }: { at: (x: number, z: number) => number }) {
+  useFrame(({ camera }) => { const low = at(camera.position.x, camera.position.z) + 4; if (camera.position.y < low) { camera.position.y = low; camera.updateMatrixWorld(); } }, -0.5);
   return null;
 }
 
@@ -239,6 +245,12 @@ export function FlightView({ run, design, stale, spread }: { run: FlightRun; des
     return { min: [b.min.x - pad, Math.min(0, b.min.y), b.min.z - pad], max: [b.max.x + pad, b.max.y, b.max.z + pad] };
   }, [path, spread, top]);
 
+  // Landscape: low, wide, and turned so the highest land stands behind the flight.
+  const across = useMemo((): Vec => {
+    const b = ground ? towardHills(ground.heightAt) : null;
+    return b === null ? [0.6, 0.13, 0.8] : [-Math.sin(b), 0.13, Math.cos(b)];
+  }, [ground]);
+
   // ── This moment ──
   const point = sampleTelemetryAt(run.telemetry, times, t);
   const pos = at(t);
@@ -335,12 +347,14 @@ export function FlightView({ run, design, stale, spread }: { run: FlightRun; des
   const marks = run.events.filter((e, i, l) => l.findIndex((o) => o.kind === e.kind) === i && !['ignition', 'liftoff'].includes(e.kind));
   const rank = (k: string) => (k === 'apogee_drogue' ? 1 : k === 'touchdown' ? 2 : k === 'main' ? 3 : 4);
   const haze = Math.max(9000, top * 4);
-  const whole = view === 'whole';
+  const whole = view === 'whole' || view === 'land';
   const middle: Vec = stage === 'rest' ? [0, 1, 2].map((i) => (close.min[i] + close.max[i]) / 2) as Vec : [pos[0], pos[1] + frame.high * 0.5, pos[2]];
 
   const slope = ground && down ? groundAt(landing[0], landing[2]) : 0;
   const padOff = ground ? ground.padAslM - site.altitudeASLM : 0;
   const toggleReal = () => { const next = !(wantReal && state.kind !== 'failed'); setWantReal(false); if (next) requestAnimationFrame(() => setWantReal(true)); try { localStorage.setItem(REAL_KEY, next ? 'yes' : 'no'); } catch { /* remembered only when storage works */ } };
+  const asks = `Downloads aerial photos and terrain heights around ${site.latDeg.toFixed(3)}, ${site.lonDeg.toFixed(3)} from public map servers. They can see which area you ask for.`;
+  const choose = (v: View) => { setView(v); if (v === 'land' && (!wantReal || state.kind === 'failed')) toggleReal(); };
   const notes = [
     canopy && breakup && (settle > 0 ? 'How the parts settle on the ground is drawn, not simulated.' : 'How the parts hang is drawn, not simulated. Path, height and speed are from the run.'),
   ].filter(Boolean).join(' ');
@@ -367,7 +381,8 @@ export function FlightView({ run, design, stale, spread }: { run: FlightRun; des
         <directionalLight position={[-3, 6, 4]} intensity={2} />
         {view === 'ground'
           ? <FromTheGround look={middle} top={top} size={frame.high} at={groundAt} />
-          : <CameraRig shot={{ ...(whole ? { key: spread ? 'whole|spread' : 'whole', box: all, dir: [0.75, 0.3, 1] as Vec } : { key: `ride|${stage}`, box: close, dir: [0.8, stage === 'rest' ? 0.35 : 0.16, 1] as Vec }), fill: whole ? 0.86 : 0.92, inset: { top: whole ? 64 : 52, bottom: (whole ? 165 : 120) + (stale ? 25 : 0) }, follow: whole ? undefined : pos }} />}
+          : <CameraRig shot={{ ...(whole ? { key: `${view}|${spread ? 'spread' : ''}|${view === 'land' ? across : ''}`, box: all, dir: view === 'land' ? across : [0.75, 0.3, 1] as Vec } : { key: `ride|${stage}`, box: close, dir: [0.8, stage === 'rest' ? 0.35 : 0.16, 1] as Vec }), fill: view === 'land' ? 0.6 : whole ? 0.86 : 0.92, inset: { top: whole ? 64 : 52, bottom: (whole ? 165 : 120) + (stale ? 25 : 0) }, follow: whole ? undefined : pos }} />}
+        {ground && view !== 'ground' && <StayAboveGround at={groundAt} />}
         {whole && <SpeckWatch at={pos} size={length} onChange={setSpeck} />}
         {whole && <Rings rings={rings} real={real} at={groundAt} />}
         <Line points={[[0, 0, 0], rail]} color="#2b3238" lineWidth={whole ? 2 : 4} />
@@ -394,9 +409,9 @@ export function FlightView({ run, design, stale, spread }: { run: FlightRun; des
       </Stage>
 
       <div className="nf-top">
-        <Segmented ariaLabel="Camera" size="sm" value={view} onChange={(v) => setView(v as View)} options={[{ value: 'whole', label: 'Whole flight' }, { value: 'ride', label: 'Ride along' }, { value: 'ground', label: 'From the pad' }]} />
+        <Segmented ariaLabel="Camera" size="sm" value={view} onChange={(v) => choose(v as View)} options={[{ value: 'whole', label: 'Whole flight' }, { value: 'land', label: 'Landscape', title: `Low across the real hills around the pad. ${asks}` }, { value: 'ride', label: 'Ride along' }, { value: 'ground', label: 'From the pad' }]} />
         <button type="button" className="nf-real" aria-pressed={wantReal && state.kind !== 'failed'} disabled={state.kind === 'loading'} onClick={toggleReal}
-          title={`Downloads aerial photos and terrain heights around ${site.latDeg.toFixed(3)}, ${site.lonDeg.toFixed(3)} from public map servers. They can see which area you ask for.`}>
+          title={asks}>
           {state.kind === 'loading' ? <LoaderCircle size={13} className="nf-spin" aria-hidden="true" /> : <Globe2 size={13} aria-hidden="true" />}
           {state.kind === 'loading' ? `Loading ground${state.total ? ` ${Math.round((state.done / state.total) * 100)}%` : ''}` : 'Real ground'}
         </button>

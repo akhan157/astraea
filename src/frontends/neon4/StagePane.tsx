@@ -46,7 +46,7 @@ const STAGE_VIEWS: { value: StageView; label: string; title: string }[] = [
   { value: 'workbench', label: '3D and 2D', title: 'The current viewer, with the 2D drawing, x-ray and comparison' },
 ];
 
-/** Neon 5 is Neon 4 with its own flight view. */
+/** Flightline is Neon 4 with its own flight view. */
 export const FlightViewContext = createContext<ComponentType<Parameters<typeof FlightView>[0]>>(FlightView);
 
 const LANDING: readonly PanelId[] = ['map', 'monte-carlo'];
@@ -226,6 +226,12 @@ export function StagePane({ view, setView, activePanel, openPanel, openTool, sho
               <button type="button" className="ws-primary fe-run" onClick={() => openPanel('parts')}>
                 Add your first part
               </button>
+            </div>
+          </div>
+        ) : candidate && view !== 'flight' ? (
+          <div className="nn-empty-stage">
+            <div className="nn-empty-card">
+              <CandidateRefusalNotice title="No picture with the experimental model" message="The rocket is drawn from the standard model's layout. You can still edit every part, and the picture returns when you turn the experimental model off in Flight." />
             </div>
           </div>
         ) : view === 'workbench' ? (

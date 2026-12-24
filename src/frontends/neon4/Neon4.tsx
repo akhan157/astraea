@@ -4,7 +4,7 @@
  */
 import '../frontends.css';
 import './neon4.css';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -70,8 +70,12 @@ interface SavedLayout {
   beside: Partial<Record<PanelId, boolean>>;
 }
 
+export type PanelBodies = Partial<Record<PanelId, ComponentType<{ open: OpenPanel }>>>;
+/** Flightline is Neon 4 with some panels of its own. */
+export const PanelsContext = createContext<PanelBodies>({});
+
 /** Panels Neon 4 lays out itself. Everything else is the shared tool. */
-const OWN: Partial<Record<PanelId, ComponentType<{ open: OpenPanel }>>> = {
+const OWN: PanelBodies = {
   packing: Packing, recovery: Descent, results: Results, timeline: ChartsAndEvents, 'model-history': ModelAndAssumptions, checks: Checks, exports: Exports, card: LaunchCard,
 };
 /** Steps where the stability of the rocket is something you can act on. */
@@ -112,6 +116,7 @@ export default function Neon4() {
 
 function Neon4Body({ openPalette }: { openPalette: () => void }) {
   const s = useWS();
+  const replaced = useContext(PanelsContext);
   const runStatus = useRunStatus();
   const { counts: checkCounts } = useVerificationVerdict();
 
@@ -234,7 +239,7 @@ function Neon4Body({ openPalette }: { openPalette: () => void }) {
   const prevStep = activeStepIdx > 0 ? WORKFLOW_STEPS[activeStepIdx - 1] : null;
   const nextStep = activeStepIdx >= 0 && activeStepIdx < WORKFLOW_STEPS.length - 1 ? WORKFLOW_STEPS[activeStepIdx + 1] : null;
 
-  const Body: ComponentType<{ open: OpenPanel }> | null = activePanel === null || activePanel === 'parts' ? null : OWN[activePanel] ?? (TOOL[toolOf(activePanel)].Body as ComponentType<{ open: OpenPanel }>);
+  const Body: ComponentType<{ open: OpenPanel }> | null = activePanel === null || activePanel === 'parts' ? null : replaced[activePanel] ?? OWN[activePanel] ?? (TOOL[toolOf(activePanel)].Body as ComponentType<{ open: OpenPanel }>);
   const partCount = s.design.vehicle.components.length;
 
   const groupedSteps = useMemo(

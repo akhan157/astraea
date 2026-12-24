@@ -30,7 +30,7 @@ export function pickTiles(site: Site, reach: Reach, maxZoom: number): Tile[] {
     const visit = (t: Tile) => {
       const nw = latLonToEnu(site, latOf(t.y, t.z), lonOf(t.x, t.z)), se = latLonToEnu(site, latOf(t.y + 1, t.z), lonOf(t.x + 1, t.z));
       const de = Math.max(nw.eastM - reach.maxE, reach.minE - se.eastM, 0), dn = Math.max(se.northM - reach.maxN, reach.minN - nw.northM, 0);
-      if (t.z < finest && Math.hypot(de, dn) < (se.eastM - nw.eastM) * 0.4 && out.length <= MOST) {
+      if (t.z < finest && Math.hypot(de, dn) < (se.eastM - nw.eastM) * (t.z < 12 ? 0.8 : 0.4) && out.length <= MOST) {
         for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) visit({ z: t.z + 1, x: t.x * 2 + i, y: t.y * 2 + j });
       } else out.push(t);
     };
@@ -92,7 +92,7 @@ async function pool<T, R>(jobs: readonly T[], width: number, run: (job: T) => Pr
   return out;
 }
 
-const SEG = 24;
+const SEG = 48;
 
 /** Height of the drawn surface at `u`, `v` across a tile whose corners sit on `height`: each cell is two flat triangles. */
 export function onSurface(height: (u: number, v: number) => number, u: number, v: number): number {
@@ -104,16 +104,23 @@ export function onSurface(height: (u: number, v: number) => number, u: number, v
   return h1 + (1 - a) * (below - h1) + (1 - b) * (right - h1);
 }
 
+/** How much brighter or darker than level ground a slope is, rising `east` and `north` metres per metre, under a low sun in the north-west as on printed relief maps. */
+export function sunlit(east: number, north: number): number {
+  const x = -east * 1.6, y = -north * 1.6, up = 0.62;
+  return Math.max(0.45, Math.min(1.35, (x * -0.555 + y * 0.555 + up) / Math.hypot(x, y, 1) / up));
+}
+
 /** Photos stop at about two metres a dot. Up close, a little grain keeps the ground from turning to fog; it fades out by 250 m. */
 function grain(m: THREE.MeshBasicMaterial): THREE.MeshBasicMaterial {
   m.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGround;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = position;');
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float shade;\nvarying float vShade;\nvarying vec3 vGround;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = (modelMatrix * vec4(position, 1.)).xyz;\nvShade = shade;');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vGround;
+      varying float vShade;
       float gHash(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
       float gNoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(gHash(i),gHash(i+vec2(1,0)),f.x),mix(gHash(i+vec2(0,1)),gHash(i+vec2(1,1)),f.x),f.y); }
       float gLayer(float s){ float px = fwidth(vGround.x/s)+fwidth(vGround.z/s); return (gNoise(vGround.xz/s)-.5)*(1.-smoothstep(.25,.9,px)); }`)
-      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= 1. + (gLayer(1.9)*.22 + gLayer(.45)*.24 + gLayer(.09)*.2) * (1.-smoothstep(40.,250.,length(vGround-cameraPosition)));');
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vShade;\ndiffuseColor.rgb *= 1. + (gLayer(1.9)*.22 + gLayer(.45)*.24 + gLayer(.09)*.2) * (1.-smoothstep(40.,250.,length(vGround-cameraPosition)));');
   };
   m.customProgramCacheKey = () => 'ground-grain';
   return m;
@@ -121,7 +128,7 @@ function grain(m: THREE.MeshBasicMaterial): THREE.MeshBasicMaterial {
 
 function tileMesh(site: Site, t: Tile, dem: Heights | null, padAslM: number, photo: ImageBitmap | null): THREE.Mesh {
   const row = SEG + 3; // one extra ring, dropped to hide cracks between tile sizes
-  const pos = new Float32Array(row * row * 3), uv = new Float32Array(row * row * 2);
+  const pos = new Float32Array(row * row * 3), uv = new Float32Array(row * row * 2), shade = new Float32Array(row * row);
   const wide = 40075016 * Math.cos((site.latDeg * Math.PI) / 180) / 2 ** t.z;
   const skirt = wide * 0.012 + 3;
   for (let j = 0; j < row; j++) for (let i = 0; i < row; i++) {
@@ -129,7 +136,10 @@ function tileMesh(site: Site, t: Tile, dem: Heights | null, padAslM: number, pho
     const edge = i === 0 || j === 0 || i === row - 1 || j === row - 1;
     const { eastM, northM } = latLonToEnu(site, latOf(t.y + v, t.z), lonOf(t.x + u, t.z));
     const k = dem ? 2 ** (t.z - dem.tile.z) : 1;
-    const h = dem ? dem.at((t.x + u) / k, (t.y + v) / k) - padAslM : 0;
+    const high = (du: number, dv: number) => (dem ? dem.at((t.x + u + du) / k, (t.y + v + dv) / k) : padAslM);
+    const h = high(0, 0) - padAslM;
+    const d = 1 / SEG, span = 2 * d * wide;
+    shade[j * row + i] = sunlit((high(d, 0) - high(-d, 0)) / span, (high(0, -d) - high(0, d)) / span);
     pos.set([eastM, h - (edge ? skirt : 0), -northM], (j * row + i) * 3);
     uv.set([u, v], (j * row + i) * 2);
   }
@@ -138,6 +148,7 @@ function tileMesh(site: Site, t: Tile, dem: Heights | null, padAslM: number, pho
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setAttribute('shade', new THREE.BufferAttribute(shade, 1));
   geo.setIndex(index);
   let map: THREE.Texture | null = null;
   if (photo) {
@@ -190,4 +201,17 @@ export async function loadGround(site: Site, reach: Reach, signal: AbortSignal, 
     attribution: `${got.source.attribution} · ${DEM_SOURCES['aws-terrarium'].attribution}`,
     dispose: () => group.children.forEach((c) => { const m = c as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; m.geometry.dispose(); (m.material.map?.image as ImageBitmap | undefined)?.close?.(); m.material.map?.dispose(); m.material.dispose(); }),
   };
+}
+
+/** Compass direction, radians from north, in which the land stands highest against the sky. Null where it is all but level. */
+export function towardHills(heightAt: (east: number, north: number) => number): number | null {
+  let best = { bearing: 0, rise: 0.008 }, found = false;
+  for (let i = 0; i < 36; i++) {
+    const bearing = (i / 36) * 2 * Math.PI;
+    for (const far of [1500, 2500, 4000, 6000, 9000, 13000, 18000, 25000]) {
+      const rise = heightAt(Math.sin(bearing) * far, Math.cos(bearing) * far) / far;
+      if (rise > best.rise) { best = { bearing, rise }; found = true; }
+    }
+  }
+  return found ? best.bearing : null;
 }

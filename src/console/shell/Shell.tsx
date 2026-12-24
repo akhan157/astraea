@@ -18,6 +18,7 @@ import { useChanges, useFreshness, useLiftoffStability, useCommittedLiftoffStabi
 import { resolveStage } from '../../state/session';
 import { MARGIN_MAX, MARGIN_MIN } from '../data/adapter';
 import { DEPENDS, RESULTS_OF, type Change } from '../diff';
+import { setFrontend } from '../../frontends/select';
 import { C } from '../kit/theme';
 import { show } from '../kit/units';
 import { InlineText, Kbd, Segmented } from '../kit/Fields';
@@ -528,6 +529,10 @@ export function StatusBar() {
         </>}
       </div>
       <span className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-3">
+        <button type="button" onClick={() => setFrontend('flightline')} title="Open this project in the new version. Switch back any time from Display."
+          className="hidden h-6 items-center rounded px-1.5 hover:bg-[var(--c-hover)] md:inline-flex" style={{ border: `1px solid ${C.line}`, color: C.fg }}>
+          Try Flightline
+        </button>
         <Popover.Root>
           <Popover.Trigger asChild>
             <button type="button" data-tour-target="workspace-mode" aria-label={`Workspace detail · ${workspaceModes[interfaceMode].label}`}
@@ -560,7 +565,7 @@ export function StatusBar() {
         </button>
         <Segmented ariaLabel="Display units" size="sm" value={s.units} onChange={(v) => s.set({ units: v })} options={[{ value: 'metric', label: 'mm · m' }, { value: 'imperial', label: 'in · ft' }]} />
         {interfaceMode !== 'essentials' && (
-          <span className="hidden min-[1400px]:inline" style={{ color: C.dim }}>{s.native ? 'Astraea engine · 6-DOF' : 'Engine unavailable in this browser'}{run && ` · ${run.durationMs.toFixed(0)} ms`}</span>
+          <span className="hidden min-[1640px]:inline" style={{ color: C.dim }}>{s.native ? 'Astraea engine · 6-DOF' : 'Engine unavailable in this browser'}{run && ` · ${run.durationMs.toFixed(0)} ms`}</span>
         )}
         <button onClick={(event) => window.dispatchEvent(new CustomEvent('ws:shortcuts', { detail: event.currentTarget }))} aria-label="Keyboard shortcuts" className="hidden hover:text-[var(--c-fg)] md:inline-flex"><Keyboard size={12} /></button>
       </span>
