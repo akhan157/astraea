@@ -1,0 +1,66 @@
+/* Studio's look, with a longer left menu. */
+html[data-fe="studio4"] { --st-ink: #1f2a33; --st-paper: rgba(18, 22, 27, .84); --st-paper-line: rgba(255, 255, 255, .13); }
+html[data-fe="studio4"][data-theme="light"] { --st-paper: rgba(255, 255, 255, .9); --st-paper-line: rgba(11, 18, 32, .14); }
+
+html[data-fe="studio4"] .st-rail button { flex: none; position: relative; margin-bottom: 0; }
+html[data-fe="studio4"] .st-rail button:first-child::after { content: none; }
+html[data-fe="studio4"] .st-rail button[data-phase] { margin-top: 9px; }
+html[data-fe="studio4"] .st-rail button[data-phase]::before { content: ''; position: absolute; left: 10px; right: 10px; top: -6px; border-top: 1px solid var(--c-line); }
+@media (max-height: 790px) {
+  html[data-fe="studio4"] .st-rail { padding-block: 5px; }
+  html[data-fe="studio4"] .st-rail button { gap: 1px; padding: 4px 0; }
+}
+@media (max-height: 690px) {
+  html[data-fe="studio4"] .st-rail { gap: 0; padding-block: 3px; }
+  html[data-fe="studio4"] .st-rail button { gap: 0; padding: 3px 0 2px; }
+  html[data-fe="studio4"] .st-rail button[data-phase] { margin-top: 5px; }
+  html[data-fe="studio4"] .st-rail button[data-phase]::before { top: -3px; }
+}
+
+/* What the last run changed */
+html[data-fe="studio4"] .st-head .st-change { display: block; font-size: 12px; font-weight: 400; color: var(--c-muted); font-variant-numeric: tabular-nums; }
+html[data-fe="studio4"] .st-head button[data-old] .st-change { opacity: .6; }
+html[data-fe="studio4"] .st-head .st-change-note { color: var(--c-muted); }
+/* Beside a selected part there is less room, so the checks go on a line of their own without a heading. */
+html[data-fe="studio4"] .st-main:has(.st-card) .st-head [data-headline="checks"] { padding-block: 0 4px; }
+html[data-fe="studio4"] .st-main:has(.st-card) .st-head [data-headline="checks"] > span:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* Tools that were drawn for a wide, short strip, laid out for a tall panel. */
+@container (max-width: 760px) {
+  /* Results: the explanation goes under its number, across the panel. */
+  html[data-fe="studio4"] [data-tool="results"] [role="row"]:has([data-result-basis]) { grid-template-columns: 1.3fr 1fr 1fr !important; row-gap: 1px; padding-block: 8px; }
+  html[data-fe="studio4"] [data-tool="results"] [role="cell"]:has([data-result-basis]) { grid-column: 1 / -1; max-width: 68ch; }
+  html[data-fe="studio4"] [data-tool="results"] [role="table"]:has([data-result-basis]) > [role="row"]:first-child { grid-template-columns: 1.3fr 1fr 1fr !important; }
+  html[data-fe="studio4"] [data-tool="results"] [role="table"]:has([data-result-basis]) > [role="row"]:first-child > :last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+  /* Export: the report card stacks, files sit two to a row. */
+  html[data-fe="studio4"] [data-tool="exports"] section.ws-card:has(> div > .h-10) { flex-direction: column; align-items: stretch; }
+  html[data-fe="studio4"] [data-export-gallery] .grid.md\:grid-cols-2 { grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); }
+
+  /* Motor: the list, then the chosen motor under it. */
+  html[data-fe="studio4"] .fe-flow [data-motor-workspace] { min-width: 0; }
+  html[data-fe="studio4"] [data-motor-workspace] .h-\[300px\] { height: auto; grid-template-columns: minmax(0, 1fr); }
+  html[data-fe="studio4"] [data-motor-workspace] .h-\[300px\] > :first-child { max-height: 276px; border-right: 0 !important; border-bottom: 1px solid var(--c-line); }
+  html[data-fe="studio4"] [data-motor-workspace] .h-\[300px\] [role="row"] { grid-template-columns: minmax(110px, 1fr) minmax(78px, 124px) 60px 56px 44px !important; }
+
+  /* Parachutes: name and trigger on one line, sizes on the next. */
+  html[data-fe="studio4"] [data-tool="recovery"] [role="row"]:has(> :nth-child(6)) { grid-template-columns: repeat(4, 1fr) !important; row-gap: 3px; padding-block: 7px; }
+  html[data-fe="studio4"] [data-tool="recovery"] [role="row"]:has(> :nth-child(6)) > * { text-align: left; }
+  html[data-fe="studio4"] [data-tool="recovery"] [role="row"]:has(> :nth-child(6)) > :nth-child(-n+2) { grid-column: span 2; }
+
+  /* Checks: what to do about a result gets its own line. */
+  html[data-fe="studio4"] [data-tool="checks"] [role="row"]:has(> :nth-child(5)) { grid-template-columns: minmax(0, 1.5fr) minmax(0, .7fr) minmax(0, 1fr) 84px; }
+  html[data-fe="studio4"] [data-tool="checks"] [role="row"] > [role="columnheader"]:nth-child(5) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  html[data-fe="studio4"] [data-tool="checks"] [role="row"] > [role="cell"]:nth-child(5) { grid-column: 1 / -1; }
+  html[data-fe="studio4"] [data-tool="checks"] [role="row"] > [role="cell"]:nth-child(5):not(:has(button)) { display: none; }
+  html[data-fe="studio4"] [data-tool="checks"] [role="row"] > [role="cell"] .truncate, html[data-fe="studio4"] [data-tool="checks"] [role="row"] > .truncate { white-space: normal; overflow: visible; }
+
+  /* Mass budget: fits the panel, so Apply is never off the edge. */
+  html[data-fe="studio4"] .fe-flow [data-mass-budget] { min-width: 0; }
+  html[data-fe="studio4"] [data-mass-budget] [role="row"]:has(> :nth-child(4):last-child) { grid-template-columns: minmax(0, 1fr) 104px 84px 96px !important; column-gap: 10px; }
+  html[data-fe="studio4"] [data-mass-budget] [role="row"]:has(> :nth-child(5)) { grid-template-columns: minmax(0, 1fr) 104px 80px 92px 62px !important; column-gap: 8px; }
+
+  /* Landing map: the title, then the buttons in one row. */
+  html[data-fe="studio4"] [data-recovery-map-panel] > div:first-child { flex-wrap: wrap; padding-bottom: 8px; }
+  html[data-fe="studio4"] [data-recovery-map-panel] > div:first-child > :last-child { margin-left: 0; }
+}

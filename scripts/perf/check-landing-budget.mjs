@@ -95,8 +95,14 @@ const appBytes = (await Promise.all(appJs.map(async file => (await stat(join(dis
   .reduce((sum, bytes) => sum + bytes, 0);
 assert(appBytes <= 2 * 1024 * 1024, `Workstation initial JS exceeds 2 MiB (${appBytes} bytes)`);
 for (const module of ['viewport/ViewportScene', 'stages/Aero', 'stages/Flight', 'stages/Build']) {
-  const record = manifest[`src/console/${module}.tsx`];
-  assert(record?.isDynamicEntry && !appJs.includes(record.file),
+  // A module that other lazy pages also import becomes a shared chunk, which the
+  // manifest lists by chunk name instead of source path. Either way it must be a
+  // chunk of its own that nothing loads at startup.
+  const own = manifest[`src/console/${module}.tsx`];
+  const name = module.split('/').at(-1);
+  const shared = Object.entries(manifest).filter(([key, r]) => key.startsWith('_') && r.name === name && r.file.endsWith('.js'));
+  const record = own ?? (shared.length === 1 ? shared[0][1] : undefined);
+  assert(record && (!own || own.isDynamicEntry) && !appJs.includes(record.file),
     `${module} should be loaded on demand`);
 }
 console.log(`Workstation static graph: ${appJs.length} JS assets, ${appBytes} bytes`);

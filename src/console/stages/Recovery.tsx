@@ -34,7 +34,7 @@ import { CandidateRefusalNotice } from './Candidate';
  * Recovery results. `embedded` is the Design dock tab: no workspace header,
  * the same cards in a scrolling column.
  */
-export function RecoveryStage({ embedded = false }: { embedded?: boolean } = {}) {
+export function RecoveryStage({ embedded = false, descentOnly = false }: { embedded?: boolean; /** Leaves out the parachute list and the bay card, for a layout that shows them elsewhere. */ descentOnly?: boolean } = {}) {
   const s = useWS();
   const run = s.committed?.run;
   const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
@@ -47,8 +47,8 @@ export function RecoveryStage({ embedded = false }: { embedded?: boolean } = {})
     if (sel?.type !== 'parachute' && chutes[0]) s.set({ selectedId: chutes[0].id });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (candidateSelected) return <div className={embedded ? "flex min-h-0 flex-col" : "flex min-h-0 flex-1 flex-col"}>{header()}<NoParachuteNote components={s.design.vehicle.components} className="shrink-0 px-4 pt-3" /><div className="min-h-0 flex-1 space-y-3 overflow-auto p-4"><CandidateRefusalNotice title="Legacy recovery readout not evaluated" message={CANDIDATE_REFUSAL.legacyAero} /><p className="text-[11.5px]" style={{ color: C.muted }}>Candidate recorded events and landing availability are presented in Flight. No legacy recovery gate or landing value is substituted.</p><RecoveryCard /></div></div>;
-  if (!run) return <div className={embedded ? "flex min-h-0 flex-col" : "flex min-h-0 flex-1 flex-col"}>{header()}<NoParachuteNote components={s.design.vehicle.components} className="shrink-0 px-4 pt-3" /><div className="min-h-0 flex-1 overflow-auto"><EmptyState icon={<Umbrella size={22} />} title="No flight yet" action={<Button primary onClick={() => void s.run()}>Run simulation</Button>} /><RecoveryCard /></div></div>;
+  if (candidateSelected) return <div className={embedded ? "flex min-h-0 flex-col" : "flex min-h-0 flex-1 flex-col"}>{header()}<NoParachuteNote components={s.design.vehicle.components} className="shrink-0 px-4 pt-3" /><div className="min-h-0 flex-1 space-y-3 overflow-auto p-4"><CandidateRefusalNotice title="Legacy recovery readout not evaluated" message={CANDIDATE_REFUSAL.legacyAero} /><p className="text-[11.5px]" style={{ color: C.muted }}>Candidate recorded events and landing availability are presented in Flight. No legacy recovery gate or landing value is substituted.</p>{!descentOnly && <RecoveryCard />}</div></div>;
+  if (!run) return <div className={embedded ? "flex min-h-0 flex-col" : "flex min-h-0 flex-1 flex-col"}>{header()}<NoParachuteNote components={s.design.vehicle.components} className="shrink-0 px-4 pt-3" /><div className="min-h-0 flex-1 overflow-auto"><EmptyState icon={<Umbrella size={22} />} title="No flight yet" action={<Button primary onClick={() => void s.run()}>Run simulation</Button>} />{!descentOnly && <RecoveryCard />}</div></div>;
   const descent = recordedDescentInterval(run);
   const landing = landingAvailability(run);
   const boosterAvail = run.boosterTrajectory ? boosterLandingAvailability(run.boosterTrajectory) : null;
@@ -116,31 +116,39 @@ export function RecoveryStage({ embedded = false }: { embedded?: boolean } = {})
             ]} />
           <FlightTimeline run={run} descent />
         </div>
-        <div className="rounded-md" style={{ background: C.panel, border: `1px solid ${C.line}` }}>
-          <DataTable rows={chutes} rowKey={(c) => c.id} activeKey={s.selectedId} onRowClick={(k) => s.set({ selectedId: k })}
-            columns={[
-              { key: 'n', label: 'Parachute', width: '1.4fr', render: (c) => c.name },
-              { key: 'role', label: 'Opens', width: '1.1fr', render: (c) => {
-                const r = resolveRecoveryChutes(s.design.vehicle.components);
-                if (!r.ok) return <span style={{ color: C.bad }} title={r.reason}>role clash</span>;
-                const events = chuteEvents(c, { drogue: r.drogue, main: r.main });
-                const how = c.deployRole === undefined ? ' (by position)' : '';
-                return events.length === 0
-                  ? <span style={{ color: C.changed }} title="Another chute already has each role, so this one is not flown.">not flown</span>
-                  : <span title={events.includes('main') ? `Main opens at ${show(s.design.options.mainDeployAltitudeAGL, 'dist', s.units).text} ${show(s.design.options.mainDeployAltitudeAGL, 'dist', s.units).unit} on the way down` : 'Opens at apogee'}>{events.map((e) => (e === 'drogue' ? 'apogee' : 'main altitude')).join(' + ')}{how}</span>;
-              } },
-              { key: 'd', label: 'Diameter', align: 'right', width: '100px', render: (c) => <ValueUnit value={c.diameter} kind="len" /> },
-              { key: 'cd', label: 'Cd', align: 'right', width: '60px', render: (c) => <span className="font-geist-mono">{c.cd.toFixed(2)}</span> },
-              { key: 'm', label: 'Packed mass', align: 'right', width: '100px', render: (c) => <ValueUnit value={c.mass} kind="mass" /> },
-              { key: 'p', label: 'Packed size', align: 'right', width: '110px', render: (c) => c.packedLengthM ? <ValueUnit value={c.packedLengthM} kind="len" /> : <span style={{ color: C.dim }} title="Not entered. Excluded from clearance checks, never guessed.">not entered</span> }
-            ]} />
-          <p className="px-3 py-2 text-[11px]" data-recovery-cd-note style={{ borderTop: `1px solid ${C.line}`, color: C.dim }}>
-            Canopy drag uses D = ½·ρ·v²·Cd·(π/4·D²) on flat circular diameter (matching OpenRocket). Manufacturer ratings above 0.85 are often referenced to projected rather than flat diameter; in flight, porosity, spill holes and swing typically reduce effective Cd to ~0.60–0.80.
-          </p>
-          {chutes.length > 0 && <CanopyBasisPanel chutes={chutes} selectedId={s.selectedId} />}
-        </div>
-        <RecoveryCard />
+        {!descentOnly && <><RecoveryChuteList /><RecoveryCard /></>}
       </div>
+    </div>
+  );
+}
+
+/** Every parachute, when it opens, and the canopy size converter. */
+export function RecoveryChuteList() {
+  const s = useWS();
+  const chutes = s.design.vehicle.components.filter((c): c is ParachuteComponent => c.type === 'parachute');
+  return (
+    <div className="rounded-md" style={{ background: C.panel, border: `1px solid ${C.line}` }}>
+      <DataTable rows={chutes} rowKey={(c) => c.id} activeKey={s.selectedId} onRowClick={(k) => s.set({ selectedId: k })}
+        columns={[
+          { key: 'n', label: 'Parachute', width: '1.4fr', render: (c) => c.name },
+          { key: 'role', label: 'Opens', width: '1.1fr', render: (c) => {
+            const r = resolveRecoveryChutes(s.design.vehicle.components);
+            if (!r.ok) return <span style={{ color: C.bad }} title={r.reason}>role clash</span>;
+            const events = chuteEvents(c, { drogue: r.drogue, main: r.main });
+            const how = c.deployRole === undefined ? ' (by position)' : '';
+            return events.length === 0
+              ? <span style={{ color: C.changed }} title="Another chute already has each role, so this one is not flown.">not flown</span>
+              : <span title={events.includes('main') ? `Main opens at ${show(s.design.options.mainDeployAltitudeAGL, 'dist', s.units).text} ${show(s.design.options.mainDeployAltitudeAGL, 'dist', s.units).unit} on the way down` : 'Opens at apogee'}>{events.map((e) => (e === 'drogue' ? 'apogee' : 'main altitude')).join(' + ')}{how}</span>;
+          } },
+          { key: 'd', label: 'Diameter', align: 'right', width: '100px', render: (c) => <ValueUnit value={c.diameter} kind="len" /> },
+          { key: 'cd', label: 'Cd', align: 'right', width: '60px', render: (c) => <span className="font-geist-mono">{c.cd.toFixed(2)}</span> },
+          { key: 'm', label: 'Packed mass', align: 'right', width: '100px', render: (c) => <ValueUnit value={c.mass} kind="mass" /> },
+          { key: 'p', label: 'Packed size', align: 'right', width: '110px', render: (c) => c.packedLengthM ? <ValueUnit value={c.packedLengthM} kind="len" /> : <span style={{ color: C.dim }} title="Not entered. Excluded from clearance checks, never guessed.">not entered</span> }
+        ]} />
+      <p className="px-3 py-2 text-[11px]" data-recovery-cd-note style={{ borderTop: `1px solid ${C.line}`, color: C.dim }}>
+        Canopy drag uses D = ½·ρ·v²·Cd·(π/4·D²) on flat circular diameter (matching OpenRocket). Manufacturer ratings above 0.85 are often referenced to projected rather than flat diameter; in flight, porosity, spill holes and swing typically reduce effective Cd to ~0.60–0.80.
+      </p>
+      {chutes.length > 0 && <CanopyBasisPanel chutes={chutes} selectedId={s.selectedId} />}
     </div>
   );
 }

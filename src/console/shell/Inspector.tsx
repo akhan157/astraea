@@ -28,7 +28,7 @@ type Spec = {
 const LEN = (field: string, label: string, min = 0.0005, max = 10): Spec => ({ field, label, kind: 'len', min, max });
 const FINE = { sliderStepMetric: 0.1, sliderStepImperial: 0.005 };
 
-const SPECS: Record<RocketComponent['type'], { title: string; fields: Spec[] }[]> = {
+export const SPECS: Record<RocketComponent['type'], { title: string; fields: Spec[] }[]> = {
   nosecone: [{ title: 'Profile', fields: [LEN('length', 'Length', 0.02, 3), LEN('baseDiameter', 'Base diameter', 0.01, 1), { ...LEN('wallThickness', 'Wall', 0.0003, 0.02), ...FINE }] }],
   bodytube: [{ title: 'Tube', fields: [LEN('length', 'Length', 0.02, 6), LEN('outerDiameter', 'Outer diameter', 0.01, 1), LEN('innerDiameter', 'Inner diameter', 0, 1)] }],
   transition: [{ title: 'Transition', fields: [LEN('length', 'Length', 0.01, 2), LEN('foreDiameter', 'Fore diameter', 0.01, 1), LEN('aftDiameter', 'Aft diameter', 0.01, 1), { ...LEN('wallThickness', 'Wall', 0.0003, 0.02), ...FINE }] }],

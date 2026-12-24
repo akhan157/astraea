@@ -10,13 +10,23 @@
  * the only compute path and fails closed where it cannot run, which the
  * engine notice states up front. The desktop app also offers updates.
  */
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import Workstation from './console/Workstation';
 import { WorkstationRecovery } from './WorkstationRecovery';
 import { BrowserPreviewBanner, ImportReportBanner } from './console/shell/ProjectChrome';
 import { UpdateBanner } from './desktop/UpdateBanner';
 import { discardPreservedWorkingSession, downloadPreservedWorkingSession, restorePreservedWorkingSession, useRecoveryNote } from './state/workingSession';
 import { C } from './console/kit/theme';
+import { useFrontend } from './frontends/select';
+
+// Alternative front ends over the same engine and project; even their list loads only when asked for.
+const Alternative = lazy(() => import('./frontends/Alternative'));
+
+function Frontend() {
+  const id = useFrontend((s) => s.id);
+  if (id === 'current') return <Workstation />;
+  return <Suspense fallback={<p className="m-auto text-[13px]" style={{ color: C.muted }}>Opening your rocket…</p>}><Alternative id={id} /></Suspense>;
+}
 
 export function WorkingSessionNote() {
   const { message, tone, dismiss, preserved } = useRecoveryNote();
@@ -69,7 +79,7 @@ export const App: React.FC = () => (
     <WorkstationRecovery>
       <BrowserPreviewBanner />
       <ImportReportBanner />
-      <Workstation />
+      <Frontend />
     </WorkstationRecovery>
   </div>
 );

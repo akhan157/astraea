@@ -114,25 +114,33 @@ export function MissionStage({ embedded = false }: { embedded?: boolean } = {}) 
           </Card>
         </div>
 
-        <section>
-          <div className="mb-2 text-[10.5px] tracking-[0.12em] uppercase" style={{ color: C.dim }}>Start from a popular example</div>
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
-            {PRESETS.map((p) => (
-              <button key={p.id} onClick={() => replaceDesign(`the ${p.label} example`, () => s.loadPreset(p.id))} className="rounded-md p-3 text-left hover:bg-white/[0.03]" style={{ border: `1px solid ${presetKeyOf(s.design.vehicle) === p.id ? `color-mix(in srgb, ${C.accent} 45%, transparent)` : C.line}`, background: C.panel }}>
-                <div className="text-[13px]">{p.label}</div>
-                <div className="mt-1 text-[11.5px] leading-snug" style={{ color: C.muted }}>{p.mission.name}</div>
-                <div className="mt-2 font-geist-mono text-[11px]" style={{ color: C.dim }}>{s.motors[p.motorId]?.designation} · {p.mission.site}</div>
-                {p.practice && <div className="mt-1 text-[11px]" style={{ color: C.dim }}>{p.practice.tag}</div>}
-              </button>
-            ))}
-          </div>
-          <div className="mt-2 text-[11.5px]" style={{ color: C.dim }}>The bundled motor catalog is a small certified set; import a motor file (.eng or .rse) to fly other motors.</div>
-          <div className="mt-1 text-[11.5px]" style={{ color: C.dim }}>Loading an example replaces your design with an editable copy; it asks first if you have unsaved edits, and Undo brings your design back. Drop an OpenRocket (.ork), RockSim (.rkt) or Astraea project file anywhere in the window to import it.</div>
-        </section>
+        <ExampleDesigns />
 
         <SiteEditor />
       </div>
     </div>
+  );
+}
+
+/** The bundled example rockets, each loaded as an editable copy. */
+export function ExampleDesigns() {
+  const s = useWS();
+  return (
+    <section>
+      <div className="mb-2 text-[10.5px] tracking-[0.12em] uppercase" style={{ color: C.dim }}>Start from a popular example</div>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
+        {PRESETS.map((p) => (
+          <button key={p.id} onClick={() => replaceDesign(`the ${p.label} example`, () => s.loadPreset(p.id))} className="rounded-md p-3 text-left hover:bg-white/[0.03]" style={{ border: `1px solid ${presetKeyOf(s.design.vehicle) === p.id ? `color-mix(in srgb, ${C.accent} 45%, transparent)` : C.line}`, background: C.panel }}>
+            <div className="text-[13px]">{p.label}</div>
+            <div className="mt-1 text-[11.5px] leading-snug" style={{ color: C.muted }}>{p.mission.name}</div>
+            <div className="mt-2 font-geist-mono text-[11px]" style={{ color: C.dim }}>{s.motors[p.motorId]?.designation} · {p.mission.site}</div>
+            {p.practice && <div className="mt-1 text-[11px]" style={{ color: C.dim }}>{p.practice.tag}</div>}
+          </button>
+        ))}
+      </div>
+      <div className="mt-2 text-[11.5px]" style={{ color: C.dim }}>The bundled motor catalog is a small certified set; import a motor file (.eng or .rse) to fly other motors.</div>
+      <div className="mt-1 text-[11.5px]" style={{ color: C.dim }}>Loading an example replaces your design with an editable copy; it asks first if you have unsaved edits, and Undo brings your design back. Drop an OpenRocket (.ork), RockSim (.rkt) or Astraea project file anywhere in the window to import it.</div>
+    </section>
   );
 }
 

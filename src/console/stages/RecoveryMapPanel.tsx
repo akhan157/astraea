@@ -362,12 +362,15 @@ export function RecoveryMapPanel() {
           enableTerrain3d,
           pmtilesUrl: imagerySource === 'offline-pmtiles' ? pmtilesUrl : undefined,
         });
-        const [maplibregl, pmtiles] = await Promise.all([
+        const [maplibregl, pmtiles, worker] = await Promise.all([
           import('maplibre-gl'),
           import('pmtiles'),
+          // The bundler does not see MapLibre's own worker file, so name it: without it no overlay is ever drawn.
+          import('maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'),
           import('maplibre-gl/dist/maplibre-gl.css'),
         ]);
         if (disposed || !mapContainerRef.current) return;
+        maplibregl.setWorkerUrl(worker.default);
         maplibreglRef = maplibregl;
         const protocol = new pmtiles.Protocol();
         try {

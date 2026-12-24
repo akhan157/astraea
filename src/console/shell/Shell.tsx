@@ -6,7 +6,7 @@ import {
   Target, Flame, Wind, Activity, ShieldCheck, Package, Undo2, Redo2, Search, Play, Loader2, PanelLeft, PanelRight, ChevronRight, ChevronDown,
   Rows3, CircleDot, Keyboard, LayoutTemplate, X, Sun, Moon, Layers, Bookmark, SlidersHorizontal, Compass, PencilRuler, FlaskConical, CloudSun,
   HelpCircle, BookOpen, AlertTriangle
-} from 'lucide-react';
+, ArrowRight } from 'lucide-react';
 import type { RocketComponent } from '../../core/types';
 import { useSizingPreview } from './sizingGesture';
 import { useWS, STAGES, PRESETS, presetKeyOf, runName, currentCandidateReadiness, runPreflight, type StageId, type StageRef } from '../store';
@@ -18,6 +18,7 @@ import { useChanges, useFreshness, useLiftoffStability, useCommittedLiftoffStabi
 import { resolveStage } from '../../state/session';
 import { MARGIN_MAX, MARGIN_MIN } from '../data/adapter';
 import { DEPENDS, RESULTS_OF, type Change } from '../diff';
+import { setFrontend } from '../../frontends/select';
 import { C } from '../kit/theme';
 import { show } from '../kit/units';
 import { InlineText, Kbd, Segmented } from '../kit/Fields';
@@ -49,7 +50,7 @@ export function BrandMark({ size = 18 }: { size?: number }) {
 }
 
 /** One-line run state for the breadcrumb pill. */
-function useRunStatus(): { tone: 'ok' | 'changed' | 'idle' | 'running' | 'bad'; text: string; long: string } {
+export function useRunStatus(): { tone: 'ok' | 'changed' | 'idle' | 'running' | 'bad'; text: string; long: string } {
   const s = useWS();
   const changes = useChanges();
   const flightFreshness = useFreshness('flight');
@@ -78,12 +79,9 @@ function useRunStatus(): { tone: 'ok' | 'changed' | 'idle' | 'running' | 'bad'; 
   return { tone: 'ok', text: `${name} · current`, long: `${name} · matches current design` };
 }
 
-export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: (event: MouseEvent<HTMLButtonElement>) => void; onToggleLeft?: () => void; onToggleRight?: () => void }) {
+/** Whether Run can start, what it is called, and why not when it cannot. */
+export function useRunControl() {
   const s = useWS();
-  const toggleLeft = onToggleLeft ?? (() => s.set({ leftOpen: !s.leftOpen }));
-  const toggleRight = onToggleRight ?? (() => s.set({ rightOpen: !s.rightOpen }));
-  const presetKey = presetKeyOf(s.design.vehicle);
-  const copyOf = presetKey === null ? null : PRESETS.find((p) => p.id === presetKey)?.label ?? null;
   const readiness = runPreflight();
   const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
   const candidateReadiness = candidateSelected ? currentCandidateReadiness() : null;
@@ -95,6 +93,16 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
     : !ready ? (candidateSelected ? candidateReadiness?.issues[0]?.message ?? 'the candidate inputs are incomplete' : readiness.issues[0]?.message ?? 'the inputs are incomplete')
       : null;
   const runTitle = `Run the ${candidateSelected ? 'candidate' : '6-DOF'} simulation  ${shortcutLabel('run')}${blocker ? ` (can't run: ${blocker})` : ''}`;
+  return { ready, runLabel, blocker, runTitle };
+}
+
+export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: (event: MouseEvent<HTMLButtonElement>) => void; onToggleLeft?: () => void; onToggleRight?: () => void }) {
+  const s = useWS();
+  const toggleLeft = onToggleLeft ?? (() => s.set({ leftOpen: !s.leftOpen }));
+  const toggleRight = onToggleRight ?? (() => s.set({ rightOpen: !s.rightOpen }));
+  const presetKey = presetKeyOf(s.design.vehicle);
+  const copyOf = presetKey === null ? null : PRESETS.find((p) => p.id === presetKey)?.label ?? null;
+  const { ready, runLabel, blocker, runTitle } = useRunControl();
   const status = useRunStatus();
   const interfaceMode = useOnboardingStore((st) => st.interfaceMode);
   const toneColor = status.tone === 'ok' ? C.ok : status.tone === 'changed' ? C.changed : status.tone === 'running' ? C.accent : status.tone === 'bad' ? C.bad : C.dim;
@@ -521,6 +529,10 @@ export function StatusBar() {
         </>}
       </div>
       <span className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-3">
+        <button type="button" onClick={() => setFrontend('flightline')} title="Open this project in the new version. Switch back any time from Display."
+          className="hidden h-6 items-center rounded px-1.5 hover:bg-[var(--c-hover)] md:inline-flex" style={{ border: `1px solid ${C.line}`, color: C.fg }}>
+          Try Flightline
+        </button>
         <Popover.Root>
           <Popover.Trigger asChild>
             <button type="button" data-tour-target="workspace-mode" aria-label={`Workspace detail · ${workspaceModes[interfaceMode].label}`}
@@ -553,7 +565,7 @@ export function StatusBar() {
         </button>
         <Segmented ariaLabel="Display units" size="sm" value={s.units} onChange={(v) => s.set({ units: v })} options={[{ value: 'metric', label: 'mm · m' }, { value: 'imperial', label: 'in · ft' }]} />
         {interfaceMode !== 'essentials' && (
-          <span className="hidden min-[1400px]:inline" style={{ color: C.dim }}>{s.native ? 'Astraea engine · 6-DOF' : 'Engine unavailable in this browser'}{run && ` · ${run.durationMs.toFixed(0)} ms`}</span>
+          <span className="hidden min-[1640px]:inline" style={{ color: C.dim }}>{s.native ? 'Astraea engine · 6-DOF' : 'Engine unavailable in this browser'}{run && ` · ${run.durationMs.toFixed(0)} ms`}</span>
         )}
         <button onClick={(event) => window.dispatchEvent(new CustomEvent('ws:shortcuts', { detail: event.currentTarget }))} aria-label="Keyboard shortcuts" className="hidden hover:text-[var(--c-fg)] md:inline-flex"><Keyboard size={12} /></button>
       </span>
@@ -651,7 +663,10 @@ export function parseTyped(q: string, ctx: { selected: RocketComponent | undefin
   return { target, field: spec.field, si, extraPatch: spec.extraPatch, text: `${target.name} · ${spec.label} → ${shownNum}${unit}` };
 }
 
-export function Palette({ open, setOpen, openShortcuts, onCloseAutoFocus }: { open: boolean; setOpen: (o: boolean) => void; openShortcuts: () => void; onCloseAutoFocus?: (event: Event) => void }) {
+/** A place a front end can open by name from search. */
+export interface PalettePlace { id: string; label: string; about: string }
+
+export function Palette({ open, setOpen, openShortcuts, onCloseAutoFocus, places, onPlace }: { places?: readonly PalettePlace[]; onPlace?: (id: string) => void; open: boolean; setOpen: (o: boolean) => void; openShortcuts: () => void; onCloseAutoFocus?: (event: Event) => void }) {
   const s = useWS();
   const [q, setQ] = useState('');
   const selected = s.design.vehicle.components.find((c) => c.id === s.selectedId);
@@ -706,6 +721,11 @@ export function Palette({ open, setOpen, openShortcuts, onCloseAutoFocus }: { op
                       <Flame size={13} color={C.dim} />Use {m.manufacturer} {m.designation}<span className="ml-auto font-geist-mono text-[11px]" style={{ color: C.dim }}>{m.totalImpulse.toFixed(0)} N·s</span>
                     </Command.Item>
                   ))}
+                </Command.Group>
+              )}
+              {!typed && q.trim() !== '' && places && places.length > 0 && (
+                <Command.Group heading="Open" className={group}>
+                  {places.map((p) => <Command.Item key={p.id} value={`${p.label} ${p.about}`} className={item} onSelect={() => { onPlace?.(p.id); close(); }}><ArrowRight size={13} color={C.dim} />{p.label}</Command.Item>)}
                 </Command.Group>
               )}
               {!typed && <>

@@ -93,7 +93,7 @@ export function flightDockDefault(available: number): number {
  * 34 px of canvas; on a tall one they keep their own rows. Both are the same
  * components either way, so nothing is hidden or renamed.
  */
-function FlightChrome({ compact, findings = true }: { compact: boolean; findings?: boolean }) {
+export function FlightChrome({ compact, findings = true }: { compact: boolean; findings?: boolean }) {
   // The experimental flight-model chooser is a research tool: hidden unless
   // research options are on (palette: "Show research model options").
   const research = useSessionStore((s) => s.researchMode);
@@ -127,7 +127,7 @@ function runTransonicModel(run: FlightRun, vehicle?: Design['vehicle']): { isCla
 const POSE_KEY = 'ws.flight.pose';
 
 /** Mission & Weather: the goal, the site and the upper-air profile the run flies through. */
-function MissionWeather() {
+export function MissionWeather() {
   return (
     <div data-mission-weather>
       <MissionStage embedded />
@@ -136,23 +136,14 @@ function MissionWeather() {
   );
 }
 
-export function FlightStage() {
+/** The experimental candidate model: its setup, its run, or why it cannot run. */
+export function CandidateFlight() {
   const s = useWS();
-  const essentials = useOnboardingStore(st => st.interfaceMode === 'essentials');
-  // Remember the optional 3D pane independently of the initial results tab.
-  const [showPose, setShowPoseState] = useState(() => { try { return localStorage.getItem(POSE_KEY) === '1'; } catch { return false; } });
-  const setShowPose = (update: (v: boolean) => boolean) => setShowPoseState((v) => { const next = update(v); try { localStorage.setItem(POSE_KEY, next ? '1' : '0'); } catch { /* preference only */ } return next; });
-  const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
   const candidate = s.committed?.candidate;
   const run = s.committed?.run;
-  const fresh = useFreshness('flight');
-  const compactChrome = useMediaQuery(SHORT_WINDOW_QUERY);
-  if (candidateSelected) {
-    const readiness = currentCandidateReadiness();
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <StageHeader stage="flight" title="Flight" sub={<span className="rounded px-1.5 py-0.5 text-[10px]" style={{ background: 'rgba(245,181,68,.12)', color: C.warn }}>Experimental candidate · unqualified</span>} />
-        <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3 thin-scroll">
+  const readiness = currentCandidateReadiness();
+  return (
+    <>
           <CandidateModelPanel />
           {candidate === undefined && run !== undefined && <CandidateRefusalNotice title="Legacy result not selected" message="The committed result below is not shown because it was produced by the legacy model, not the selected candidate model." />}
           {candidate === undefined ? (
@@ -173,52 +164,41 @@ export function FlightStage() {
               <CandidateResultPanel result={candidate} engineIdentity={s.committed?.engineIdentity} />
             </div>
           )}
-        </div>
-      </div>
-    );
-  }
-  // Both layouts share the keyed dock. The first result adds siblings above
-  // it and must not discard the user's open studies or selected tab.
-  if (!run) {
-    return (
-      <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <StageHeader stage="flight" title="Flight" />
-        <FlightChrome compact={compactChrome} />
-        {s.runError && (
+    </>
+  );
+}
+
+export function FlightRunError() {
+  const s = useWS();
+  if (!s.runError) return null;
+  return (
           <div role="alert" data-flight-run-error="true" className="shrink-0 px-3 py-2 text-[12px]"
             style={{ color: C.bad, background: `color-mix(in srgb, ${C.bad} 10%, ${C.panel})`, borderBottom: `1px solid color-mix(in srgb, ${C.bad} 35%, transparent)` }}>
             <strong className="font-semibold">Run failed:</strong> {s.runError}
           </div>
-        )}
-        <WithDock key="flight-dock" storageKey="flight" secondaryLabel="studies · Monte Carlo" initial={flightDockDefault} main={
+  );
+}
+
+/** What Flight shows before the first run. */
+export function NoFlightYet() {
+  const s = useWS();
+  return (
         <EmptyState
           icon={<Activity size={22} />}
           title={s.running ? 'Running the 6-DOF simulation…' : 'No flight yet'}
           body={s.native ? 'Run a simulation to see flight events, summary metrics, and checks.' : 'This browser cannot run WebAssembly Workers, so simulation is unavailable.'}
           action={s.running ? <Button onClick={s.cancelRun}>Cancel run</Button> : <Button primary disabled={!s.native || !runPreflight().runnable} onClick={() => void s.run()}>Run simulation</Button>}
         />
-        } tabs={[{ id: 'mission', label: 'Mission & Weather', body: <MissionWeather /> }, { id: 'mc', secondary: !s.mc, label: 'Monte Carlo', body: <MonteCarlo /> }, { id: 'map', secondary: true, label: 'Recovery map', body: <RecoveryMapPanel /> }, { id: 'trade', secondary: true, label: 'Trade study', body: <TradeStudyPanel /> }]} />
-      </div>
-    );
-  }
+  );
+}
 
-  const resultsTab = { id: 'summary', label: 'Results', body: <ResultsTable run={run} compact={essentials} /> };
-  const resultEntries = Object.entries(run.summary).filter((e): e is [string, Result] => typeof e[1] === 'object' && e[1] !== null);
-  const allResults = resultEntries.map(([, r]) => r);
-  const resultLabels = resultEntries.map(([key]) => RESULT_LABEL[key] ?? key);
-  const flightTier = expectedErrorLine(run).startsWith('Average') ? 'benchmarked' : 'engineering-model';
+/** Everything that qualifies the results on screen: a failed run, stale results, an ignition lockout. */
+export function FlightNotices({ run }: { run: FlightRun }) {
+  const s = useWS();
+  const fresh = useFreshness('flight');
   return (
-    <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto" data-tour-target="flight-results">
-      <StageHeader stage="flight" title="Flight" inlineSub sub={fresh.state === 'current' ? <span className="inline-flex items-center gap-2"><ValidityBadge v={run.summary.validity} enveloped={run.summary.enveloped} /><ProvenancePill tier={flightTier} /></span> : <span style={{ color: C.changed }}>{runName(run)} · out of date</span>}
-        fill={<RunSummaryStrip run={run} stale={fresh.state === 'stale'} />}
-        right={s.running ? <Button small onClick={s.cancelRun}>Cancel run</Button> : <ConfidenceSummary results={allResults} labels={resultLabels} />} />
-      <FlightChrome compact={compactChrome} findings={false} />
-      {s.runError && (
-        <div role="alert" data-flight-run-error="true" className="shrink-0 px-3 py-2 text-[12px]"
-          style={{ color: C.bad, background: `color-mix(in srgb, ${C.bad} 10%, ${C.panel})`, borderBottom: `1px solid color-mix(in srgb, ${C.bad} 35%, transparent)` }}>
-          <strong className="font-semibold">Run failed:</strong> {s.runError}
-        </div>
-      )}
+    <>
+      <FlightRunError />
       {fresh.state === 'stale' && (
         <div
           role="status"
@@ -256,6 +236,66 @@ export function FlightStage() {
           </span>
         </div>
       )}
+    </>
+  );
+}
+
+/** How many of the run's results are modeled, extrapolated or unknown. */
+export function RunConfidence({ run }: { run: FlightRun }) {
+  const resultEntries = Object.entries(run.summary).filter((e): e is [string, Result] => typeof e[1] === 'object' && e[1] !== null);
+  const allResults = resultEntries.map(([, r]) => r);
+  const resultLabels = resultEntries.map(([key]) => RESULT_LABEL[key] ?? key);
+  return <ConfidenceSummary results={allResults} labels={resultLabels} />;
+}
+
+export function RunValidity({ run }: { run: FlightRun }) {
+  const flightTier = expectedErrorLine(run).startsWith('Average') ? 'benchmarked' : 'engineering-model';
+  return <span className="inline-flex items-center gap-2"><ValidityBadge v={run.summary.validity} enveloped={run.summary.enveloped} /><ProvenancePill tier={flightTier} /></span>;
+}
+
+export function FlightStage() {
+  const s = useWS();
+  const essentials = useOnboardingStore(st => st.interfaceMode === 'essentials');
+  // Remember the optional 3D pane independently of the initial results tab.
+  const [showPose, setShowPoseState] = useState(() => { try { return localStorage.getItem(POSE_KEY) === '1'; } catch { return false; } });
+  const setShowPose = (update: (v: boolean) => boolean) => setShowPoseState((v) => { const next = update(v); try { localStorage.setItem(POSE_KEY, next ? '1' : '0'); } catch { /* preference only */ } return next; });
+  const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
+  const run = s.committed?.run;
+  const fresh = useFreshness('flight');
+  const compactChrome = useMediaQuery(SHORT_WINDOW_QUERY);
+  if (candidateSelected) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <StageHeader stage="flight" title="Flight" sub={<span className="rounded px-1.5 py-0.5 text-[10px]" style={{ background: 'rgba(245,181,68,.12)', color: C.warn }}>Experimental candidate · unqualified</span>} />
+        <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3 thin-scroll">
+          <CandidateFlight />
+        </div>
+      </div>
+    );
+  }
+  // Both layouts share the keyed dock. The first result adds siblings above
+  // it and must not discard the user's open studies or selected tab.
+  if (!run) {
+    return (
+      <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <StageHeader stage="flight" title="Flight" />
+        <FlightChrome compact={compactChrome} />
+        <FlightRunError />
+        <WithDock key="flight-dock" storageKey="flight" secondaryLabel="studies · Monte Carlo" initial={flightDockDefault} main={
+          <NoFlightYet />
+        } tabs={[{ id: 'mission', label: 'Mission & Weather', body: <MissionWeather /> }, { id: 'mc', secondary: !s.mc, label: 'Monte Carlo', body: <MonteCarlo /> }, { id: 'map', secondary: true, label: 'Recovery map', body: <RecoveryMapPanel /> }, { id: 'trade', secondary: true, label: 'Trade study', body: <TradeStudyPanel /> }]} />
+      </div>
+    );
+  }
+
+  const resultsTab = { id: 'summary', label: 'Results', body: <ResultsTable run={run} compact={essentials} /> };
+  return (
+    <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto" data-tour-target="flight-results">
+      <StageHeader stage="flight" title="Flight" inlineSub sub={fresh.state === 'current' ? <RunValidity run={run} /> : <span style={{ color: C.changed }}>{runName(run)} · out of date</span>}
+        fill={<RunSummaryStrip run={run} stale={fresh.state === 'stale'} />}
+        right={s.running ? <Button small onClick={s.cancelRun}>Cancel run</Button> : <RunConfidence run={run} />} />
+      <FlightChrome compact={compactChrome} findings={false} />
+      <FlightNotices run={run} />
       <WithDock key="flight-dock" storageKey="flight" secondaryLabel="studies · Monte Carlo" initial={flightDockDefault}
         hideMain={!showPose}
         tabBarRight={
@@ -292,7 +332,7 @@ export function FlightStage() {
 }
 
 /** The engine's event record, in flight order. */
-function Events({ run }: { run: FlightRun }) {
+export function Events({ run }: { run: FlightRun }) {
   const rows = useMemo(() => displayFlightEvents(run.events), [run.events]);
   return (
     <div className="min-h-0">
@@ -524,7 +564,7 @@ export function ResultsTable({ run, compact = false }: { run: FlightRun; compact
 }
 
 /** Criterion 4: which coverage checks back this run's configuration. */
-function EvidenceLine({ run }: { run: FlightRun }) {
+export function EvidenceLine({ run }: { run: FlightRun }) {
   const e = flightEvidence(run);
   return (
     <div data-flight-evidence className="px-3 py-2 text-[11.5px] leading-snug" style={{ color: C.dim }}>
@@ -594,7 +634,7 @@ function DispersionBands({ d, eligible, waiver }: { d: NonNullable<WSView['mc']>
   );
 }
 
-function MonteCarlo() {
+export function MonteCarlo() {
   const s = useWS();
   const units = useUnits();
   const config = useProjectStore((state) => state.project.workspace.ensemble);
@@ -866,33 +906,12 @@ export function LaunchInspector() {
   );
 }
 
-export function FlightInspector() {
+/** What this run can and cannot be trusted for: model, expected error, calibration interval and speed scope. */
+export function RunScopeNotes({ run }: { run: FlightRun }) {
   const s = useWS();
-  const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
-  const run = candidateSelected ? undefined : s.committed?.run;
-  const transonic = run ? runTransonicModel(run, s.committed?.design.vehicle) : null;
+  const transonic = runTransonicModel(run, s.committed?.design.vehicle);
   return (
-    <div className="flex h-full flex-col overflow-auto thin-scroll" style={{ background: C.panel }}>
-      <div className="px-4 py-3" style={{ borderBottom: `1px solid ${C.line}` }}>
-        <div className="text-[11px]" style={{ color: C.dim }}>Flight</div>
-        <div className="text-[14px] font-medium">Launch conditions</div>
-      </div>
-      {run && (
-        <InspectorSection title={runName(run)}>
-          {run.ignitionLockedOut === true && (
-            <div
-              role="status"
-              data-ignition-lockout="true"
-              className="mb-2 rounded px-2.5 py-1.5 text-[11px] leading-snug"
-              style={{ background: 'rgba(239,68,68,0.10)', border: '1px solid rgba(239,68,68,0.45)', color: C.fg }}
-            >
-              <span className="font-semibold" style={{ color: C.bad }}>Ignition lockout</span>
-              {run.lockoutReason ? ` · ${run.lockoutReason}` : ''}
-            </div>
-          )}
-          <div className="grid grid-cols-2 gap-3">
-            <Stat label="Apogee"><ResultValue r={run.summary.apogee} size="lg" label="Apogee" /></Stat>
-            <Stat label="Max Mach"><ResultValue r={run.summary.maxMach} size="lg" label="Max Mach" /></Stat>
+    <>
             {transonic && (
               <div className="col-span-2 -mt-1 flex items-center justify-between gap-2 text-[11px]" data-flight-transonic-model={transonic.isClassic ? 'classic_oracle' : 'rans_matrix_a'}>
                 <span style={{ color: C.dim }}>Transonic model</span>
@@ -920,6 +939,37 @@ export function FlightInspector() {
                 Transonic scope note (Mach 0.9–1.2, Classic parity): designs with large fins near a boattail carry a known 13–15 % high-apogee bias.
               </div>
             )}
+    </>
+  );
+}
+
+export function FlightInspector() {
+  const s = useWS();
+  const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
+  const run = candidateSelected ? undefined : s.committed?.run;
+  return (
+    <div className="flex h-full flex-col overflow-auto thin-scroll" style={{ background: C.panel }}>
+      <div className="px-4 py-3" style={{ borderBottom: `1px solid ${C.line}` }}>
+        <div className="text-[11px]" style={{ color: C.dim }}>Flight</div>
+        <div className="text-[14px] font-medium">Launch conditions</div>
+      </div>
+      {run && (
+        <InspectorSection title={runName(run)}>
+          {run.ignitionLockedOut === true && (
+            <div
+              role="status"
+              data-ignition-lockout="true"
+              className="mb-2 rounded px-2.5 py-1.5 text-[11px] leading-snug"
+              style={{ background: 'rgba(239,68,68,0.10)', border: '1px solid rgba(239,68,68,0.45)', color: C.fg }}
+            >
+              <span className="font-semibold" style={{ color: C.bad }}>Ignition lockout</span>
+              {run.lockoutReason ? ` · ${run.lockoutReason}` : ''}
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-3">
+            <Stat label="Apogee"><ResultValue r={run.summary.apogee} size="lg" label="Apogee" /></Stat>
+            <Stat label="Max Mach"><ResultValue r={run.summary.maxMach} size="lg" label="Max Mach" /></Stat>
+            <RunScopeNotes run={run} />
             <Stat label="Rail exit"><ResultValue r={run.summary.railExitSpeed} label="Rail exit speed" /></Stat>
             <Stat label="Drift"><ResultValue r={run.summary.drift} label="Drift" /></Stat>
           </div>

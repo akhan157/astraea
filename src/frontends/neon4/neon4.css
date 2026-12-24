@@ -1,0 +1,1371 @@
+/*
+ * Neon frontend stylesheet — strictly scoped under html[data-fe="neon4"].
+ *
+ * Aesthetic: crisp aerospace instrument workbench. Slate-graphite surfaces with
+ * subtle architectural layering in dark mode; high-contrast engineering paper
+ * in light mode. Every tool lives on the left; the visual stage on the right
+ * always receives at least 50% of the window width whenever a tool is open.
+ */
+
+html[data-fe="neon4"] {
+  --c-bg: #0b0e14;
+  --c-panel: #10141c;
+  --c-raised: #171d28;
+  --c-sunken: #0c1017;
+  --c-chrome: #0f131b;
+  --c-hover: rgba(186, 206, 232, 0.065);
+  --c-line: rgba(186, 206, 232, 0.105);
+  --c-line-strong: rgba(186, 206, 232, 0.21);
+  --c-fg: #eaf0f7;
+  --c-muted: #9da8b8;
+  --c-dim: #7b8798;
+  --c-faint: #3c4656;
+  --c-accent: #4cc8e6;
+  --c-accent-fg: #04151c;
+  --c-changed: #f0b44c;
+  --c-ok: #3cd093;
+  --c-warn: #f0b44c;
+  --c-bad: #f27488;
+  --c-unknown: #939fae;
+
+  --nn-drawer-bg: #121720;
+  --nn-dock-bg: #0e121a;
+  --nn-stage-bar-bg: #10151e;
+  --nn-glass: rgba(16, 20, 28, 0.88);
+  --nn-glass-line: rgba(186, 206, 232, 0.16);
+  --nn-accent-soft: rgba(76, 200, 230, 0.14);
+  --nn-accent-ring: rgba(76, 200, 230, 0.34);
+  --st-ink: #1e293b;
+  --st-paper: rgba(16, 20, 28, 0.88);
+  --st-paper-line: rgba(186, 206, 232, 0.16);
+}
+
+html[data-fe="neon4"][data-theme="light"] {
+  --c-bg: #eef2f6;
+  --c-panel: #ffffff;
+  --c-raised: #ffffff;
+  --c-sunken: #f3f6fa;
+  --c-chrome: #ffffff;
+  --c-hover: rgba(15, 23, 42, 0.055);
+  --c-line: rgba(15, 23, 42, 0.10);
+  --c-line-strong: rgba(15, 23, 42, 0.20);
+  --c-fg: #0f172a;
+  --c-muted: #425064;
+  --c-dim: #5c6b7f;
+  --c-faint: #cbd5e1;
+  --c-accent: #0369a1;
+  --c-accent-fg: #ffffff;
+  --c-changed: #a15507;
+  --c-ok: #0d7448;
+  --c-warn: #a15507;
+  --c-bad: #be123c;
+  --c-unknown: #475569;
+
+  --nn-drawer-bg: #fcfdff;
+  --nn-dock-bg: #f8fafc;
+  --nn-stage-bar-bg: #ffffff;
+  --nn-glass: rgba(255, 255, 255, 0.92);
+  --nn-glass-line: rgba(15, 23, 42, 0.15);
+  --nn-accent-soft: rgba(3, 105, 161, 0.10);
+  --nn-accent-ring: rgba(3, 105, 161, 0.30);
+  --st-ink: #1e293b;
+  --st-paper: rgba(255, 255, 255, 0.92);
+  --st-paper-line: rgba(15, 23, 42, 0.15);
+}
+
+/* ── Root shell ─────────────────────────────────────────────────────────── */
+
+html[data-fe="neon4"] .nn {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--c-bg);
+  color: var(--c-fg);
+}
+
+/* ── Top bar ────────────────────────────────────────────────────────────── */
+
+html[data-fe="neon4"] .nn-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 5px 12px;
+  background: var(--c-panel);
+  border-bottom: 1px solid var(--c-line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+html[data-fe="neon4"] .nn-top > * {
+  flex: none;
+}
+
+html[data-fe="neon4"] .nn-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding-right: 4px;
+}
+
+html[data-fe="neon4"] .nn-brand-name {
+  font-size: 13.5px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--c-fg);
+}
+
+html[data-fe="neon4"] .nn-top-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--c-line);
+  margin: 0 2px;
+}
+
+html[data-fe="neon4"] .nn-top input[aria-label="Vehicle name"] {
+  width: 256px;
+  max-width: 280px;
+  font-weight: 600;
+}
+
+@media (max-width: 1380px) {
+  html[data-fe="neon4"] .nn-top input[aria-label="Vehicle name"] {
+    width: 210px;
+  }
+}
+
+html[data-fe="neon4"] .nn-top .fe-search {
+  margin-left: auto;
+  min-width: 170px;
+  background: var(--c-sunken);
+}
+
+html[data-fe="neon4"] .nn-runbar {
+  background: var(--c-panel);
+  padding-left: 10px;
+  margin-left: 2px;
+  border-left: 1px solid var(--c-line);
+}
+
+/* ── Main horizontal workspace ──────────────────────────────────────────── */
+
+html[data-fe="neon4"] .nn-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+/* ── Left Workflow Spine ────────────────────────────────────────────────── */
+
+html[data-fe="neon4"] .nn-spine {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--c-panel);
+  border-right: 1px solid var(--c-line);
+  overflow-y: auto;
+  transition: width 140ms ease;
+}
+
+html[data-fe="neon4"] .nn-spine-list {
+  flex: 1;
+  padding: 8px 6px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+html[data-fe="neon4"] .nn-phase {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+html[data-fe="neon4"] .nn-phase + .nn-phase {
+  padding-top: 7px;
+  border-top: 1px solid var(--c-line);
+}
+
+html[data-fe="neon4"] .nn-phase-heading {
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--c-dim);
+  padding: 0 8px 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html[data-fe="neon4"] .nn[data-compact-spine] .nn-phase-heading {
+  text-align: center;
+  padding: 0 2px 3px;
+}
+
+html[data-fe="neon4"] .nn-phase ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+html[data-fe="neon4"] .nn-step-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--c-muted);
+  text-align: left;
+  position: relative;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+
+html[data-fe="neon4"] .nn[data-compact-spine] .nn-step-btn {
+  justify-content: center;
+  padding: 0;
+}
+
+html[data-fe="neon4"] .nn-step-btn:hover {
+  background: var(--c-hover);
+  color: var(--c-fg);
+}
+
+html[data-fe="neon4"] .nn-step-btn[aria-pressed="true"] {
+  background: var(--nn-accent-soft);
+  color: var(--c-fg);
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--c-accent);
+}
+
+html[data-fe="neon4"] .nn-step-btn[aria-pressed="true"] .nn-step-icon {
+  color: var(--c-accent);
+}
+
+html[data-fe="neon4"] .nn-step-icon {
+  flex: none;
+  color: var(--c-dim);
+}
+
+html[data-fe="neon4"] .nn-step-btn:hover .nn-step-icon {
+  color: var(--c-muted);
+}
+
+html[data-fe="neon4"] .nn-step-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html[data-fe="neon4"] .nn-rail-count {
+  flex: none;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: var(--c-sunken);
+  border: 1px solid var(--c-line);
+  color: var(--c-muted);
+}
+
+html[data-fe="neon4"] .nn-rail-count[data-empty] {
+  color: var(--c-changed);
+  border-color: color-mix(in srgb, var(--c-changed) 45%, transparent);
+}
+
+html[data-fe="neon4"] .nn-rail-fail {
+  color: var(--c-bad);
+  background: color-mix(in srgb, var(--c-bad) 14%, transparent);
+  border-color: color-mix(in srgb, var(--c-bad) 40%, transparent);
+}
+
+html[data-fe="neon4"] .nn-rail-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c-dim);
+}
+
+html[data-fe="neon4"] .nn-rail-dot[data-tone="ok"] {
+  background: var(--c-ok);
+}
+
+html[data-fe="neon4"] .nn-rail-dot[data-tone="changed"] {
+  background: var(--c-changed);
+}
+
+html[data-fe="neon4"] .nn-rail-dot[data-tone="running"] {
+  background: var(--c-accent);
+}
+
+html[data-fe="neon4"] .nn-rail-dot[data-tone="bad"] {
+  background: var(--c-bad);
+}
+
+html[data-fe="neon4"] .nn-spine-foot {
+  flex: none;
+  padding: 6px;
+  border-top: 1px solid var(--c-line);
+}
+
+html[data-fe="neon4"] .nn-spine-toggle {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--c-dim);
+}
+
+html[data-fe="neon4"] .nn[data-compact-spine] .nn-spine-toggle {
+  justify-content: center;
+  padding: 0;
+}
+
+html[data-fe="neon4"] .nn-spine-toggle:hover {
+  background: var(--c-hover);
+  color: var(--c-fg);
+}
+
+/* ── Left Tool Drawer ───────────────────────────────────────────────────── */
+
+html[data-fe="neon4"] .nn-drawer {
+  flex: 0 1 auto;
+  min-width: 300px;
+  max-width: calc(50vw - 52px);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--nn-drawer-bg);
+}
+
+html[data-fe="neon4"] .nn-drawer-head {
+  flex: none;
+  padding: 10px 12px 10px 14px;
+  background: var(--c-panel);
+  border-bottom: 1px solid var(--c-line);
+}
+
+html[data-fe="neon4"] .nn-drawer-kicker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--c-dim);
+}
+
+html[data-fe="neon4"] .nn-drawer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+html[data-fe="neon4"] .nn-drawer-title {
+  margin-top: 2px;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--c-fg);
+}
+
+html[data-fe="neon4"] .nn-drawer-about {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--c-muted);
+}
+
+html[data-fe="neon4"] .nn-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 9px;
+}
+
+html[data-fe="neon4"] .nn-subtab {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--c-muted);
+  border: 1px solid transparent;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
+}
+
+html[data-fe="neon4"] .nn-subtab:hover {
+  background: var(--c-hover);
+  color: var(--c-fg);
+}
+
+html[data-fe="neon4"] .nn-subtab[aria-pressed="true"] {
+  background: var(--nn-accent-soft);
+  color: var(--c-fg);
+  font-weight: 600;
+  border-color: var(--nn-accent-ring);
+}
+
+html[data-fe="neon4"] .nn-asbuilt-link {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  color: var(--c-accent);
+  background: var(--nn-accent-soft);
+  border: 1px solid var(--nn-accent-ring);
+}
+
+html[data-fe="neon4"] .nn-asbuilt-link:hover {
+  filter: brightness(1.08);
+}
+
+html[data-fe="neon4"] .nn-drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* Parts split (PartsTree + PartInspector) */
+html[data-fe="neon4"] .nn-parts-split {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+html[data-fe="neon4"] .nn-parts-tree {
+  flex: 0 0 auto;
+  min-height: 130px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+html[data-fe="neon4"] .nn-parts-inspector {
+  flex: 1;
+  min-height: 160px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+html[data-fe="neon4"] .nn-parts-tree > *,
+html[data-fe="neon4"] .nn-parts-inspector > * {
+  flex: 1;
+  min-height: 0;
+}
+
+/* ── Scoped tool adaptations so every panel breathes inside a <= 50% drawer ── */
+
+@container (max-width: 680px) {
+  html[data-fe="neon4"] .fe-flow [data-motor-workspace] {
+    min-width: 0;
+  }
+  html[data-fe="neon4"] .fe-flow [data-motor-workspace="embedded"] > div > div:first-child {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+  html[data-fe="neon4"] .fe-flow [data-motor-workspace="embedded"] > div > div:first-child > div:first-child {
+    max-height: 230px;
+    border-right: 0 !important;
+    border-bottom: 1px solid var(--c-line);
+  }
+  html[data-fe="neon4"] .fe-flow [data-mass-budget] {
+    min-width: 0;
+  }
+  html[data-fe="neon4"] .fe-flow [data-mass-budget] [role="row"]:not([data-table-divider]) {
+    grid-template-columns: minmax(124px, 1.35fr) minmax(68px, 1fr) 74px 80px 52px !important;
+    gap: 8px;
+    padding-inline: 10px;
+  }
+  html[data-fe="neon4"] .nn-drawer-body[data-tool="breakdown"] [role="row"]:not([data-table-divider]) {
+    grid-template-columns: minmax(120px, 1.3fr) minmax(88px, 1.1fr) 68px 82px 54px !important;
+    gap: 8px;
+    padding-inline: 10px;
+  }
+  html[data-fe="neon4"] .fe-flow [data-verification-export] {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding: 14px;
+  }
+  html[data-fe="neon4"] .fe-flow :is(.sm\:grid-cols-2, .md\:grid-cols-2, .grid-cols-2):not(.\32xl\:grid-cols-3) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+html[data-fe="neon4"] .nn-drawer-body[data-tool="card"] {
+  padding: 12px;
+}
+
+html[data-fe="neon4"] .nn-drawer-body[data-tool="card"] .fe-card {
+  margin: 0 auto;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
+}
+
+/* ── Right Visual Stage (STRICT >= 50% whenever a tool is open) ─────────── */
+
+html[data-fe="neon4"] .nn-stage {
+  flex: 1 1 50%;
+  min-width: 50%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+  outline: none;
+  background: var(--c-bg);
+}
+
+html[data-fe="neon4"] .nn-stage-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+  padding: 5px 12px;
+  background: var(--nn-stage-bar-bg);
+  border-bottom: 1px solid var(--c-line);
+}
+
+html[data-fe="neon4"] .nn-stage-modes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+html[data-fe="neon4"] .nn-bar-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--c-line);
+  margin: 0 2px;
+}
+
+html[data-fe="neon4"] .nn-bar-btn {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+html[data-fe="neon4"] .nn-stage-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+html[data-fe="neon4"] .nn-stage-dims {
+  font-size: 11.5px;
+  color: var(--c-muted);
+  white-space: nowrap;
+}
+
+html[data-fe="neon4"] .nn-part-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 210px;
+  height: 26px;
+  padding: 0 4px 0 7px;
+  border-radius: 6px;
+  background: var(--nn-accent-soft);
+  border: 1px solid var(--nn-accent-ring);
+  color: var(--c-fg);
+  font-size: 11.5px;
+}
+
+html[data-fe="neon4"] .nn-part-pill-name {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html[data-fe="neon4"] .nn-part-pill-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--c-panel);
+  border: 1px solid var(--c-line-strong);
+  color: var(--c-fg);
+}
+
+html[data-fe="neon4"] .nn-part-pill-edit:hover {
+  border-color: var(--c-accent);
+  color: var(--c-accent);
+}
+
+html[data-fe="neon4"] .nn-part-pill-clear {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  color: var(--c-muted);
+}
+
+html[data-fe="neon4"] .nn-part-pill-clear:hover {
+  background: var(--c-hover);
+  color: var(--c-fg);
+}
+
+html[data-fe="neon4"] .nn-flight-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--c-accent);
+  background: var(--nn-accent-soft);
+  border: 1px solid var(--nn-accent-ring);
+}
+
+html[data-fe="neon4"] .nn-flight-jump:hover {
+  filter: brightness(1.08);
+}
+
+html[data-fe="neon4"] .nn-compare-tray {
+  flex: none;
+  max-height: 36%;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--c-line);
+  background: var(--c-panel);
+}
+
+/* ── Main canvas area ───────────────────────────────────────────────────── */
+
+html[data-fe="neon4"] .nn-canvas-host {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+html[data-fe="neon4"] .nn-workbench-fill {
+  position: absolute;
+  inset: 0;
+}
+
+html[data-fe="neon4"] .nn-canvas-host[data-view="shape"] {
+  background: radial-gradient(ellipse 75% 60% at 50% 46%, #99a6b2 0%, #73808c 48%, #47525c 100%);
+}
+
+html[data-fe="neon4"][data-theme="light"] .nn-canvas-host[data-view="shape"] {
+  background: radial-gradient(ellipse 75% 60% at 50% 46%, #ffffff 0%, #e5ebf1 55%, #cad3dc 100%);
+}
+
+html[data-fe="neon4"] .nn-canvas-host[data-view="inside"] {
+  background: #e1e6e2;
+}
+
+html[data-fe="neon4"] .nn-canvas-host[data-view="flight"] {
+  background: #b9cbd8;
+}
+
+html[data-fe="neon4"] .nn-empty-stage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--c-viewport-bg);
+}
+
+html[data-fe="neon4"] .nn-empty-card {
+  max-width: 420px;
+  padding: 24px 28px;
+  border-radius: 12px;
+  background: var(--c-panel);
+  border: 1px solid var(--c-line-strong);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+html[data-fe="neon4"] .nn-empty-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--nn-accent-soft);
+  color: var(--c-accent);
+}
+
+html[data-fe="neon4"] .nn-empty-card h3 {
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--c-fg);
+}
+
+html[data-fe="neon4"] .nn-empty-card p {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--c-muted);
+}
+
+/* ── Grounded Telemetry Dock ────────────────────────────────────────────── */
+
+html[data-fe="neon4"] .nn-dock {
+  flex: none;
+  background: var(--nn-dock-bg);
+  border-top: 1px solid var(--c-line);
+}
+
+html[data-fe="neon4"] .nn-dock-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  font-size: 11.5px;
+  border-bottom: 1px solid var(--c-line);
+}
+
+html[data-fe="neon4"] .nn-dock-banner[data-tone="stale"] {
+  background: color-mix(in srgb, var(--c-changed) 11%, var(--nn-dock-bg));
+  color: var(--c-changed);
+}
+
+html[data-fe="neon4"] .nn-dock-banner[data-tone="candidate"] {
+  background: color-mix(in srgb, var(--c-accent) 11%, var(--nn-dock-bg));
+  color: var(--c-accent);
+}
+
+html[data-fe="neon4"] .nn-dock-rerun {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--c-panel);
+  border: 1px solid currentColor;
+  color: inherit;
+}
+
+html[data-fe="neon4"] .nn-dock-rerun:hover {
+  background: var(--c-hover);
+}
+
+html[data-fe="neon4"] .nn-dock-grid {
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+html[data-fe="neon4"] .nn-metric {
+  flex: 1 1 0;
+  min-width: 74px;
+  padding: 6px 10px 7px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-right: 1px solid var(--c-line);
+  transition: background-color 110ms ease;
+}
+
+html[data-fe="neon4"] .nn-metric[data-headline="apogee"] {
+  flex: 1.15 1 0;
+  min-width: 90px;
+}
+
+html[data-fe="neon4"] .nn-metric[data-headline="stability"],
+html[data-fe="neon4"] .nn-metric[data-headline="rail"] {
+  flex: 1.05 1 0;
+  min-width: 84px;
+}
+
+html[data-fe="neon4"] .nn-metric[data-headline="checks"] {
+  flex: 1.7 1 auto;
+  min-width: 148px;
+}
+
+html[data-fe="neon4"] .nn-metric:last-child {
+  border-right: 0;
+}
+
+html[data-fe="neon4"] .nn-metric:hover {
+  background: var(--c-hover);
+}
+
+html[data-fe="neon4"] .nn-metric-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 550;
+  color: var(--c-muted);
+  white-space: nowrap;
+}
+
+html[data-fe="neon4"] .nn-old-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--c-changed);
+}
+
+html[data-fe="neon4"] .nn-metric-value {
+  display: flex;
+  align-items: center;
+  min-height: 20px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--c-fg);
+  white-space: nowrap;
+}
+
+html[data-fe="neon4"] .nn-metric-value .text-\[18px\] {
+  font-size: 14.5px;
+  line-height: 1.2;
+}
+
+html[data-fe="neon4"] .nn-metric[data-headline="checks"] .nn-metric-value {
+  white-space: normal;
+}
+
+html[data-fe="neon4"] .nn-metric [data-verification-counts] {
+  flex-wrap: wrap;
+  gap: 2px 7px;
+  font-size: 10.5px;
+  line-height: 1.25;
+}
+
+html[data-fe="neon4"] .nn-metric[data-old] .nn-metric-value {
+  opacity: 0.68;
+}
+
+html[data-fe="neon4"] .nn-metric-sub {
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+/* ── Scoped styles for imported Studio interactive views (Resize / Cutaway / Flight 3D) ── */
+
+html[data-fe="neon4"] .st-fill,
+html[data-fe="neon4"] .st-stage {
+  position: absolute;
+  inset: 0;
+}
+
+html[data-fe="neon4"] .st-stage canvas {
+  touch-action: none;
+}
+
+html[data-fe="neon4"] .st-pins {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+html[data-fe="neon4"] .st-pin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+}
+
+html[data-fe="neon4"] .st-lost {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+}
+
+html[data-fe="neon4"] .st-verdict {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  max-width: 248px;
+  padding: 8px 12px 9px;
+  border-radius: 8px;
+  background: var(--nn-glass);
+  border: 1px solid var(--nn-glass-line);
+  font-size: 12px;
+  color: var(--c-muted);
+}
+
+html[data-fe="neon4"] .st-verdict b {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  color: var(--c-fg);
+}
+
+html[data-fe="neon4"] .st-verdict b::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c-unknown);
+}
+
+html[data-fe="neon4"] .st-verdict[data-state="ok"] b::before { background: var(--c-ok); }
+html[data-fe="neon4"] .st-verdict[data-state="low"] b::before { background: var(--c-bad); }
+html[data-fe="neon4"] .st-verdict[data-state="high"] b::before { background: var(--c-warn); }
+
+html[data-fe="neon4"] .st-cal {
+  color: var(--c-fg);
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-fe="neon4"] .st-toast {
+  position: absolute;
+  left: 50%;
+  top: 14px;
+  translate: -50% 0;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--c-raised);
+  border: 1px solid var(--c-line-strong);
+  font-size: 12px;
+}
+
+/* Direct resize grips */
+html[data-fe="neon4"] .st-grip { position: relative; width: 0; height: 0; transition: opacity 120ms ease; }
+html[data-fe="neon4"] .st-grip[data-quiet] { opacity: 0.25; }
+html[data-fe="neon4"] .st-dot {
+  position: absolute;
+  left: -13px;
+  top: -13px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  touch-action: none;
+  border-radius: 50%;
+}
+html[data-fe="neon4"] .st-dot::before {
+  content: '';
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 3px solid #0b87a4;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  transition: scale 120ms ease;
+}
+html[data-fe="neon4"] .st-dot:hover::before,
+html[data-fe="neon4"] .st-grip[data-on] .st-dot::before { scale: 1.32; }
+html[data-fe="neon4"] .st-dot:active { cursor: grabbing; }
+html[data-fe="neon4"] .st-dot:focus-visible { outline: 2px solid #0b87a4; background: rgba(255, 255, 255, 0.5); }
+
+html[data-fe="neon4"] .st-dim,
+html[data-fe="neon4"] .st-type {
+  position: absolute;
+  top: 0;
+  left: 15px;
+  translate: 0 -50%;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: #10161c;
+  color: #dfe7ee;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+html[data-fe="neon4"] .st-dim b { color: #ffffff; font-weight: 650; font-variant-numeric: tabular-nums; }
+html[data-fe="neon4"] .st-type { width: 84px; background: #ffffff; color: #10161c; font-size: 13px; outline: 2px solid #0b87a4; }
+html[data-fe="neon4"] .st-grip[data-side="left"] :is(.st-dim, .st-type) { left: auto; right: 15px; }
+html[data-fe="neon4"] .st-grip[data-side="up"] :is(.st-dim, .st-type) { left: 0; top: -13px; translate: -50% -100%; }
+html[data-fe="neon4"] .st-grip[data-side="down"] :is(.st-dim, .st-type) { left: 0; top: 13px; translate: -50% 0; }
+
+/* Leader pins and cutaway labels */
+html[data-fe="neon4"] .st-pin[data-lane="top"]::after,
+html[data-fe="neon4"] .st-pin[data-lane="bottom"]::after {
+  content: '';
+  position: absolute;
+  left: var(--stem-x, 50%);
+  width: 1px;
+  height: var(--stem, 0);
+  background: currentColor;
+  opacity: 0.5;
+  pointer-events: none;
+}
+html[data-fe="neon4"] .st-pin[data-lane="top"]::after { top: 100%; }
+html[data-fe="neon4"] .st-pin[data-lane="bottom"]::after { bottom: 100%; }
+
+html[data-fe="neon4"] .st-note { color: #ffffff; }
+html[data-fe="neon4"][data-theme="light"] .st-note { color: #10161c; }
+html[data-fe="neon4"] .st-note > span {
+  display: block;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: #10161c;
+  color: #ffffff;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+html[data-fe="neon4"] .st-part { color: var(--st-ink); }
+html[data-fe="neon4"] .st-part button {
+  display: block;
+  text-align: left;
+  padding: 2px 6px 2px 8px;
+  border-left: 3px solid var(--tone);
+  border-radius: 0 4px 4px 0;
+  line-height: 1.25;
+  background: #e1e6e2;
+  color: var(--st-ink);
+  white-space: nowrap;
+}
+html[data-fe="neon4"] .st-part button:hover { background: #ffffff; }
+html[data-fe="neon4"] .st-part button[aria-pressed="true"] { background: var(--st-ink); color: #ffffff; }
+html[data-fe="neon4"] .st-part b { display: block; font-size: 12px; font-weight: 650; }
+html[data-fe="neon4"] .st-part span { font-size: 11.5px; }
+
+html[data-fe="neon4"] .st-apart {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  color: var(--c-fg);
+  background: var(--nn-glass);
+  border: 1px solid var(--nn-glass-line);
+  font-size: 12px;
+}
+html[data-fe="neon4"] .st-apart input { width: 190px; accent-color: var(--c-accent); }
+html[data-fe="neon4"] .st-aside {
+  position: absolute;
+  left: 12px;
+  bottom: 14px;
+  max-width: 200px;
+  font-size: 11.5px;
+  color: #3a454e;
+}
+
+/* Flight 3D playback overlays */
+html[data-fe="neon4"] .st-mark button {
+  translate: 9px -50%;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: #10161c;
+  color: #dfe7ee;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+html[data-fe="neon4"] .st-mark button b { color: #ffffff; font-weight: 650; }
+html[data-fe="neon4"] .st-mark::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10161c;
+  border: 1.5px solid #ffffff;
+}
+html[data-fe="neon4"] .st-now i {
+  position: absolute;
+  left: -9px;
+  top: -9px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 3px solid #ffffff;
+  box-shadow: 0 0 0 1.5px #10161c, inset 0 0 0 1.5px #10161c;
+  pointer-events: none;
+}
+html[data-fe="neon4"] .st-ring { pointer-events: none; }
+html[data-fe="neon4"] .st-ring span {
+  display: block;
+  translate: -50% -50%;
+  font-size: 11.5px;
+  color: #2f3829;
+  white-space: nowrap;
+}
+html[data-fe="neon4"] .st-play {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  translate: -50% 0;
+  width: min(640px, calc(100% - 24px));
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: var(--nn-glass);
+  border: 1px solid var(--nn-glass-line);
+  display: grid;
+  gap: 7px;
+}
+html[data-fe="neon4"] .st-play-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+html[data-fe="neon4"] .st-play-now b { font-size: 13.5px; min-width: 100px; }
+html[data-fe="neon4"] .st-play-now span { min-width: 62px; }
+html[data-fe="neon4"] .st-play-now > :last-child { margin-left: auto; }
+html[data-fe="neon4"] .st-play-row { display: flex; align-items: center; gap: 10px; }
+html[data-fe="neon4"] .st-round {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--c-accent);
+  color: var(--c-accent-fg);
+}
+html[data-fe="neon4"] .st-track { position: relative; flex: 1; }
+html[data-fe="neon4"] .st-track input { display: block; width: 100%; accent-color: var(--c-accent); }
+html[data-fe="neon4"] .st-track div { position: absolute; inset: 0 8px; pointer-events: none; }
+html[data-fe="neon4"] .st-track i { position: absolute; top: -3px; width: 2px; height: 5px; background: var(--c-fg); }
+html[data-fe="neon4"] .st-stale { color: var(--c-changed); font-size: 12px; }
+
+/* ── Compact height adaptation (e.g. 1366x650) ──────────────────────────── */
+
+@media (max-height: 700px) {
+  html[data-fe="neon4"] .nn-spine-list {
+    padding: 5px 5px 4px;
+    gap: 5px;
+  }
+  html[data-fe="neon4"] .nn-phase + .nn-phase {
+    padding-top: 5px;
+  }
+  html[data-fe="neon4"] .nn-phase-heading {
+    padding: 0 7px 2px;
+    font-size: 9.5px;
+  }
+  html[data-fe="neon4"] .nn-step-btn {
+    height: 26px;
+    font-size: 12px;
+    gap: 7px;
+  }
+  html[data-fe="neon4"] .nn-drawer-head {
+    padding: 8px 10px 8px 12px;
+  }
+  html[data-fe="neon4"] .nn-drawer-title {
+    font-size: 15.5px;
+  }
+  html[data-fe="neon4"] .nn-metric {
+    padding: 5px 9px 6px;
+  }
+}
+
+@container (max-width: 720px) {
+  html[data-fe="neon4"] .st-verdict span,
+  html[data-fe="neon4"] .st-aside {
+    display: none;
+  }
+  html[data-fe="neon4"] .nn-stage-dims {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-fe="neon4"] .nn-spine,
+  html[data-fe="neon4"] .nn-step-btn,
+  html[data-fe="neon4"] .nn-subtab,
+  html[data-fe="neon4"] .nn-metric {
+    transition: none !important;
+  }
+}
+
+/* ── Neon 2 ── */
+html[data-fe="neon4"] .nn-drawer-kicker .nn-drawer-title { margin: 0; min-width: 0; }
+html[data-fe="neon4"] .nn-step-of { margin-right: auto; padding-left: 10px; font-weight: 450; white-space: nowrap; color: var(--c-muted); }
+html[data-fe="neon4"] .nn-hide { display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; white-space: nowrap; }
+
+/* What the last run changed */
+html[data-fe="neon4"] .nn-dock-change { padding: 5px 12px; font-size: 12px; color: var(--c-fg); border-bottom: 1px solid var(--c-line); }
+html[data-fe="neon4"] .nn-metric-change { font-size: 11px; color: var(--c-fg); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Results: one line per number; an opened explanation takes the full width. */
+html[data-fe="neon4"] .nn-basis { padding: 8px 12px 16px; font-size: 12px; line-height: 1.45; color: var(--c-muted); max-width: 72ch; }
+html[data-fe="neon4"] .nn-basis strong { font-weight: 600; color: var(--c-fg); }
+@container (max-width: 760px) {
+  html[data-fe="neon4"] [data-tool="results"] [role="row"]:has(> :nth-child(3):last-child) { grid-template-columns: minmax(0, 1fr) 100px 70px !important; }
+  html[data-fe="neon4"] [data-tool="results"] [role="row"]:has(> :nth-child(5)) { grid-template-columns: minmax(0, 1fr) 84px 84px 88px 62px !important; }
+  html[data-fe="neon4"] [data-tool="results"] [role="cell"]:has(> details[open]) { grid-column: 1 / -1; max-width: 68ch; }
+
+  /* Parachutes: name and trigger on one line, sizes on the next. */
+  html[data-fe="neon4"] :is([data-tool="recovery"], [data-tool="packing"]) [role="row"]:has(> :nth-child(6)) { grid-template-columns: repeat(4, 1fr) !important; row-gap: 3px; padding-block: 7px; }
+  html[data-fe="neon4"] :is([data-tool="recovery"], [data-tool="packing"]) [role="row"]:has(> :nth-child(6)) > * { text-align: left; }
+  html[data-fe="neon4"] :is([data-tool="recovery"], [data-tool="packing"]) [role="row"]:has(> :nth-child(6)) > :nth-child(-n+2) { grid-column: span 2; }
+
+  html[data-fe="neon4"] [data-recovery-map-panel] > div:first-child { flex-wrap: wrap; padding-bottom: 8px; }
+  html[data-fe="neon4"] [data-recovery-map-panel] > div:first-child > :last-child { margin-left: 0; }
+}
+html[data-fe="neon4"] .nn-metric[data-headline="checks"] { flex: 1 1 0; min-width: 150px; }
+html[data-fe="neon4"] .nn-metric[data-headline="rail"], html[data-fe="neon4"] .nn-metric[data-headline="descent"] { min-width: 96px; }
+
+/* ── Neon 3 ── */
+html[data-fe="neon4"] .nn-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+html[data-fe="neon4"] .nn-panes { flex: 1; min-height: 0; display: flex; }
+html[data-fe="neon4"] .nn-drawer[data-wide] { flex: 1; width: auto; min-width: 0; max-width: none; }
+
+/* Key numbers: one line each, along the whole bottom. */
+html[data-fe="neon4"] .nn-dock-grid { flex-wrap: wrap; overflow: visible; }
+html[data-fe="neon4"] .nn-dock .nn-metric { flex: 1 1 auto; min-width: 0; flex-flow: row wrap; align-items: baseline; gap: 0 8px; padding: 7px 12px; }
+html[data-fe="neon4"] .nn-dock .nn-metric-label { font-size: 12px; }
+html[data-fe="neon4"] .nn-dock .nn-metric-change, html[data-fe="neon4"] .nn-dock .nn-metric-sub { font-size: 12px; }
+
+/* With the whole width, forms stay readable instead of stretching. */
+@container (min-width: 900px) {
+  html[data-fe="neon4"] .nn-drawer-body[data-tool="launch"] > * { max-width: 760px; }
+  html[data-fe="neon4"] .nn-drawer-body[data-tool="airbrakes"] textarea { max-width: 760px; }
+  html[data-fe="neon4"] .nn-drawer-body[data-tool="results"] [role="table"] { max-width: 900px; }
+  /* The chosen motor shows everything, not a cropped strip. */
+  html[data-fe="neon4"] .fe-flow [data-motor-workspace] .h-\[300px\] { height: auto; min-height: 400px; }
+  /* The flutter verdict stays in view beside its long list. */
+  html[data-fe="neon4"] .nn-drawer-body[data-tool="flutter"] > .grid > :last-child { position: sticky; top: 0; align-self: start; }
+}
+@container (min-width: 900px) {
+  html[data-fe="neon4"] .nn-drawer-body[data-tool="inputs"] .group.min-h-\[30px\] { max-width: 640px; }
+}
+
+/* Where to go next, named. */
+html[data-fe="neon4"] .nn-drawer-kicker { flex-wrap: wrap; row-gap: 4px; }
+html[data-fe="neon4"] .nn-next { display: inline-flex; align-items: center; gap: 4px; color: var(--c-accent); white-space: nowrap; }
+/* Beside the rocket the heading has half the room; the menu already shows the step. */
+html[data-fe="neon4"] .nn-drawer:not([data-wide]) :is(.nn-step-of, .nn-drawer-actions > .fe-icon) { display: none; }
+html[data-fe="neon4"] .nn-dock .nn-metric { padding-inline: 10px; }
+@media (max-width: 1560px) {
+  html[data-fe="neon4"] .nn-dock .nn-metric-change[data-same] { display: none; }
+  html[data-fe="neon4"] .nn-dock .nn-metric { padding-inline: 8px; column-gap: 6px; }
+}
+
+/* ── Neon 4 ── */
+/* Parts: the whole list until one is picked. */
+html[data-fe="neon4"] .nn-parts-split:not([data-picked]) .nn-parts-tree { flex: 1; }
+/* The strip already says the stability, so the picture does not repeat it. */
+html[data-fe="neon4"] .st-verdict { display: none; }
+
+/* One strip, one line. */
+html[data-fe="neon4"] .nn-dock-grid { flex-wrap: nowrap; overflow: hidden; }
+html[data-fe="neon4"] .nn-dock .nn-metric { flex: 1 1 auto; flex-wrap: nowrap; white-space: nowrap; }
+html[data-fe="neon4"] .nn-dock .nn-metric[data-headline="checks"], html[data-fe="neon4"] .nn-dock .nn-metric[data-headline] { min-width: max-content; }
+html[data-fe="neon4"] .nn-metric[data-headline="goal"]:not([data-near]) .nn-metric-value { color: var(--c-changed); }
+html[data-fe="neon4"] .nn-dock-state { display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--c-changed); border-right: 1px solid var(--c-line); }
+html[data-fe="neon4"] .nn-dock-state:hover:not(:disabled) { background: var(--c-hover); }
+
+html[data-fe="neon4"] .nn-review { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; color: var(--c-warn); }
+html[data-fe="neon4"] .nn-review[data-low] { color: var(--c-bad); }
+html[data-fe="neon4"] .nn-review-card { width: 320px; background: var(--c-raised); color: var(--c-fg); border: 1px solid var(--c-line-strong); padding: 14px; border-radius: 10px; font-size: 13px; line-height: 1.5; }
+html[data-fe="neon4"] .nn-review-card h3 { font-size: 14px; font-weight: 600; }
+html[data-fe="neon4"] .nn-review-card p { margin-top: 6px; color: var(--c-muted); }
+html[data-fe="neon4"] .nn-review-card b { color: var(--c-fg); }
+html[data-fe="neon4"] .nn-review-card div { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 12px; }
+html[data-fe="neon4"] .nn-review-card div button { justify-content: center; border: 1px solid var(--c-line); }
+
+html[data-fe="neon4"] .nn-note { padding: 10px 12px 0; font-size: 12.5px; color: var(--c-muted); }
+html[data-fe="neon4"] .nn-scope { max-width: 760px; padding: 12px 12px 14px; }
+html[data-fe="neon4"] .nn-edit-chute { border: 1px solid var(--c-line); }
+html[data-fe="neon4"] .nn-elsewhere { padding: 10px 16px; font-size: 12.5px; color: var(--c-muted); }
+html[data-fe="neon4"] .nn-elsewhere button { color: var(--c-accent); text-decoration: underline; text-underline-offset: 2px; }
+html[data-fe="neon4"] .nn-trace { margin: 0 16px 16px; border: 1px solid var(--c-line); border-radius: 8px; overflow: hidden; }
+html[data-fe="neon4"] .nn-trace summary { padding: 9px 12px; font-size: 12.5px; cursor: pointer; }
+
+/* Shown once, elsewhere: flight logs have their own step, and reports are made in Checks. */
+html[data-fe="neon4"] [data-tool="checks"] [data-tour-target="verify-validation"],
+html[data-fe="neon4"] [data-tool="exports"] [data-verification-export] { display: none; }
+
+html[data-fe="neon4"] .nn-goal { display: flex; align-items: center; gap: 12px; margin: 12px 16px 0; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--c-changed) 45%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--c-changed) 8%, var(--c-panel)); }
+html[data-fe="neon4"] .nn-goal[data-near] { border-color: var(--c-line); background: var(--c-panel); }
+html[data-fe="neon4"] .nn-goal p { flex: 1; min-width: 0; }
+html[data-fe="neon4"] .nn-goal b { display: block; font-size: 14px; font-weight: 600; }
+html[data-fe="neon4"] .nn-goal span { font-size: 12.5px; color: var(--c-muted); }
+html[data-fe="neon4"] .nn-goal button { white-space: nowrap; color: var(--c-accent); }
+
+/* Descent, drawn to scale. */
+html[data-fe="neon4"] .nn-fall { margin: 14px 16px 0; padding: 14px 16px 8px; border: 1px solid var(--c-line); border-radius: 8px; background: var(--c-panel); }
+html[data-fe="neon4"] .nn-fall figcaption b { display: block; font-size: 14px; font-weight: 600; }
+html[data-fe="neon4"] .nn-fall figcaption span { font-size: 12.5px; color: var(--c-muted); }
+html[data-fe="neon4"] .nn-fall > div { position: relative; }
+html[data-fe="neon4"] .nn-fall[data-stale] > div { opacity: 0.6; }
+html[data-fe="neon4"] .nn-fall p { position: absolute; pointer-events: none; line-height: 1.25; }
+html[data-fe="neon4"] .nn-fall p b { display: block; font-size: 13px; font-weight: 600; }
+html[data-fe="neon4"] .nn-fall p span { font-size: 12px; color: var(--c-muted); }
+html[data-fe="neon4"] .nn-fall .nn-fall-rate b { font-size: 16px; font-variant-numeric: tabular-nums; }
+html[data-fe="neon4"] .nn-fall svg { display: block; }
+html[data-fe="neon4"] .nn-fall-ground { stroke: var(--c-line-strong); }
+html[data-fe="neon4"] .nn-fall-up { fill: none; stroke: var(--c-dim); stroke-width: 1.5; stroke-dasharray: 4 4; }
+html[data-fe="neon4"] .nn-fall-down { fill: none; stroke: var(--c-accent); stroke-width: 2.5; }
+html[data-fe="neon4"] .nn-fall-dot { fill: var(--c-fg); }
+html[data-fe="neon4"] .nn-fall-chute { fill: color-mix(in srgb, var(--c-accent) 30%, var(--c-panel)); stroke: var(--c-accent); stroke-width: 1.3; }
+html[data-fe="neon4"] .nn-fall-foot { fill: var(--c-muted); font-size: 12px; }
+
+html[data-fe="neon4"] .nn-dock { container-type: inline-size; }
+html[data-fe="neon4"] .nn-dock .nn-metric { padding-inline: 8px; gap: 0 5px; }
+html[data-fe="neon4"] .nn-dock .nn-metric-value { font-size: 13px; }
+html[data-fe="neon4"] .nn-dock .nn-metric-value .text-\[18px\] { font-size: 14px; }
+html[data-fe="neon4"] .nn-metric[data-headline="checks"] .nn-metric-value { font-family: inherit; font-size: 12px; }
+html[data-fe="neon4"] .nn-metric-change[data-same] { display: none; }
+/* Least useful first when room runs out. The change stays in the tooltip and in Results. */
+@container (max-width: 1330px) {
+  html[data-fe="neon4"] .nn-dock :is([data-headline="mach"], [data-headline="rail"], [data-headline="descent"]) .nn-metric-change { display: none; }
+}
+@container (max-width: 1150px) {
+  html[data-fe="neon4"] .nn-dock [data-headline="mach"], html[data-fe="neon4"] .nn-dock .nn-metric-change { display: none; }
+}
+
+/* On a short screen the list keeps at least three rows once its own controls are counted. */
+html[data-fe="neon4"] .nn-parts-split[data-picked] .nn-parts-tree { min-height: 250px; }
+@media (max-height: 700px) { html[data-fe="neon4"] .nn-parts-split[data-picked] [aria-label="Pick state legend"] { display: none; } }
+html[data-fe="neon4"] .nn-fall p { text-shadow: 0 0 3px var(--c-panel), 0 0 3px var(--c-panel), 0 0 5px var(--c-panel), 0 0 5px var(--c-panel); }
