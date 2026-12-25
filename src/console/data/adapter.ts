@@ -38,6 +38,7 @@ import { getAtmosphereAt } from '../../sim/flightSimulator';
 import { parseMomentArmHistory } from '../../application/momentArmHistory';
 import { dispatchVehicle, effectiveFlightDragSource, hasPhysicsOptions, physicsOptionsOf } from '../../application/caseResolver';
 import { builtUpDragStatus } from './builtUpDrag';
+import { resolveRecoveryChutes } from '../../sim/parachuteRoles';
 import { EVENT_LABEL } from '../../application/flightEvents';
 import { describeDragCalibration, type DragCalibration } from '../../application/dragCalibration';
 import { aeroModelDefect, isUsableAeroModel, type AeroModelSelection } from '../../application/aeroModel';
@@ -367,7 +368,13 @@ export function isMultiStageEvents(events: readonly FlightEvent[]): boolean {
  * ignition, burnout, separation, and lockout milestones without mutating the
  * persisted canonical `EVENT_LABEL` entries on `FlightRun.events`.
  */
-export function displayFlightEvents(events: readonly FlightEvent[]): FlightEvent[] {
+export function displayFlightEvents(recorded: readonly FlightEvent[], components: readonly RocketComponent[] = []): FlightEvent[] {
+  // One parachute has no separate drogue and main: it opens once, so the second marker is dropped.
+  const chutes = resolveRecoveryChutes(components);
+  const single = chutes.ok && chutes.drogue !== null && chutes.drogue.id === chutes.main?.id;
+  const events = single
+    ? recorded.filter((e) => e.kind !== 'main').map((e) => (e.kind === 'apogee_drogue' ? { ...e, label: 'Apogee · parachute' } : e))
+    : recorded;
   if (!isMultiStageEvents(events)) return [...events];
   let stageNum = 1;
   return events.map((e) => {

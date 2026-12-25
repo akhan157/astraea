@@ -164,4 +164,14 @@ describe('multi-stage event display labels and burn windows', () => {
       [2.5, 4.9],
     ]);
   });
+
+  it('shows one opening for a rocket with a single parachute, and both for a drogue and a main', () => {
+    const events = [
+      { t: 10, kind: 'apogee_drogue', label: 'Apogee · drogue', altitude: 620, velocity: 0 },
+      { t: 20, kind: 'main', label: 'Main', altitude: 300, velocity: 20 },
+    ] as Parameters<typeof displayFlightEvents>[0];
+    const chute = (id: string) => ({ id, type: 'parachute' }) as never;
+    expect(displayFlightEvents(events, [chute('a')]).map((e) => e.label)).toEqual(['Apogee · parachute']);
+    expect(displayFlightEvents(events, [chute('a'), chute('b')])).toHaveLength(2);
+  });
 });

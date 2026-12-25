@@ -151,7 +151,7 @@ export function RecoveryCard(): React.JSX.Element {
   // have one already overrun the bay: that failure is proven either way.
   const clearanceState: 'fits' | 'overrun' | 'unknown' | null = clearance === null
     ? null
-    : !clearance.fits ? 'overrun' : excludedCount > 0 ? 'unknown' : 'fits';
+    : !clearance.fits ? 'overrun' : excludedCount > 0 || selectedBay === null ? 'unknown' : 'fits';
 
   const pinForceN = pinPreset === '2-56' ? PIN_2_56.shearForceN : PIN_4_40.shearForceN;
   const targetPressurePa = pinCount !== null && pinCount > 0 && boreV !== null
@@ -309,10 +309,13 @@ export function RecoveryCard(): React.JSX.Element {
               value={clearance === null ? '—' : clearanceState === 'overrun'
                 ? `OVERRUN · ${(-clearance.remaining * 1000).toFixed(0)} mm past aft`
                 : clearanceState === 'unknown'
-                  ? `UNKNOWN · ${excludedCount} packed length${excludedCount === 1 ? '' : 's'} missing`
+                  ? selectedBay === null ? 'NOT CHECKED · pick a bay' : `UNKNOWN · ${excludedCount} packed length${excludedCount === 1 ? '' : 's'} missing`
                   : `FITS · ${(clearance.remaining * 1000).toFixed(0)} mm spare`}
               tone={clearance === null ? 'dim' : clearanceState === 'overrun' ? 'bad' : clearanceState === 'unknown' ? 'muted' : 'ok'}
             />
+            {selectedBay === null && (
+              <p role="status" className="text-[10.5px]" style={{ color: C.muted }}>Typed-in bays only size the density and charge. To check that everything fits, choose a tube as the bay and give each parachute a packed length.</p>
+            )}
             {excludedCount > 0 && (
               <p role="status" className="text-[10.5px]" style={{ color: C.muted }}>
                 {clearanceState === 'overrun'

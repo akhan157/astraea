@@ -82,7 +82,9 @@ export function weatherPlace(site: { latDeg: number; lonDeg: number }, missionSi
   }
   return {
     tone: 'info',
-    text: `Weather for ${where}. Astraea can’t name this place, so check it is ${hasLabel ? `“${label}”` : 'your launch site'}.`,
+    text: hasLabel
+      ? `Weather for ${where}, set as ${label}. If your field is outside town, enter its own latitude and longitude.`
+      : `Weather for ${where}. Check this is your launch site.`,
     suggestion: null,
     blockFetch: null,
   };

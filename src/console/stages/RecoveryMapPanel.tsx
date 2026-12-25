@@ -143,14 +143,16 @@ export function RecoveryMapPanel() {
     s.design.vehicle.components.some((c) => c.type === 'parachute' && /drogue/i.test(c.name ?? '')),
   );
 
+  // The vehicle's launch site is what the flight uses; the workspace copy is only a fallback.
+  const padElevationM = s.design.vehicle.launchSite?.altitudeM ?? site.altitudeASLM;
   const pad: GeoPadOrigin = useMemo(
     () => ({
       latDeg: site.latDeg,
       lonDeg: site.lonDeg,
-      elevationAslM: site.altitudeASLM,
+      elevationAslM: padElevationM,
       name: s.design.vehicle.name || 'Launch Pad',
     }),
-    [site.latDeg, site.lonDeg, site.altitudeASLM, s.design.vehicle.name],
+    [site.latDeg, site.lonDeg, padElevationM, s.design.vehicle.name],
   );
 
   const [imagerySource, setImagerySource] = useState<ImagerySourceId>(() =>

@@ -494,7 +494,7 @@ export function SaveControl() {
               Download editable copy (.astraea.json)
             </button>
             <p className="mt-2 text-[11px] leading-snug" style={{ color: C.dim }}>
-              Reopening restores your design and saved runs; Undo starts fresh.
+              Reopening brings back your design and its run history. Press Run simulation to see its results again. Undo starts fresh.
             </p>
           </div>
           {status !== null && (

@@ -785,7 +785,7 @@ export const consoleActions = {
       mission: { ...store.mission, site: place.label },
       project: {
         ...project,
-        workspace: { ...project.workspace, site: { ...project.workspace.site, latDeg: place.latDeg, lonDeg: place.lonDeg } },
+        workspace: { ...project.workspace, site: { ...project.workspace.site, latDeg: place.latDeg, lonDeg: place.lonDeg, ...(place.elevationM === undefined || place.elevationM < 0 ? {} : { altitudeASLM: place.elevationM }) } },
         vehicle: place.elevationM === undefined || place.elevationM < 0 ? project.vehicle
           : { ...project.vehicle, launchSite: { ...launchSite, altitudeM: place.elevationM } },
       },

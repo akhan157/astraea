@@ -353,7 +353,7 @@ export function VerifyStage({ passTitle }: { /** Replaces the all-clear heading.
         name: null,
         latDeg: site.latDeg,
         lonDeg: site.lonDeg,
-        elevationAslM: site.altitudeASLM,
+        elevationAslM: project.vehicle.launchSite?.altitudeM ?? site.altitudeASLM,
         waiverRadiusM: project.workspace.waiverRadiusM,
       },
       weather: {

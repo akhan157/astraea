@@ -61,7 +61,9 @@ export function FlightCard({ passTitle }: { passTitle?: string } = {}) {
             <Line label="Rail angle, direction"><ValueUnit value={o.railElevationDeg} kind="angle" />, <ValueUnit value={o.railAzimuthDeg} kind="angle" /></Line>
             <Line label="Wind, from"><ValueUnit value={o.windSpeedSurface} kind="speed" />, <ValueUnit value={o.windAzimuthDeg} kind="angle" /></Line>
             <Line label="Parachutes">{chutes.length ? chutes.map((c) => c.name).join(', ') : 'None'}</Line>
-            <Line label="Main opens at"><ValueUnit value={o.mainDeployAltitudeAGL} kind="dist" /></Line>
+            {chutes.length > 1
+              ? <Line label="Main opens at"><ValueUnit value={o.mainDeployAltitudeAGL} kind="dist" /></Line>
+              : chutes.length === 1 && chutes[0].deployRole !== 'main' && <Line label="Parachute opens at">Apogee</Line>}
           </dl>
           {current && (
             <dl>

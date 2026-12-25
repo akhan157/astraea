@@ -64,7 +64,7 @@ export function Results({ open }: { open: OpenPanel }) {
   return (
     <>
       <ChangeNote />
-      <div className="px-3 pt-2.5" onClickCapture={onFix}><RunSummaryStrip run={run} stale={stale} checksNoun="safety checks" /></div>
+      <div className="px-3 pt-2.5" onClickCapture={onFix}><RunSummaryStrip run={run} stale={stale} checksNoun="flight checks" /></div>
       <FlightChrome compact={false} findings={false} />
       <FlightNotices run={run} />
       <div className="flex flex-wrap items-center gap-3 px-3 py-2">{!stale && <RunValidity run={run} />}<RunConfidence run={run} /></div>
@@ -228,7 +228,7 @@ export const LaunchCard = () => <FlightCard passTitle="All safety checks pass" /
 export function Exports({ open }: { open: OpenPanel }) {
   return (
     <>
-      <p className="nn-elsewhere">Design review reports are made in one place. <button type="button" onClick={() => open('checks')}>Open Checks and rules</button></p>
+      <p className="nn-elsewhere">Reports for design reviews: <button type="button" onClick={() => open('checks')}>Checks and rules</button>. Flight data as CSV: <button type="button" onClick={() => open('timeline')}>Flight, charts and events</button>.</p>
       <div className="fe-stage"><BuildStage /></div>
       <details className="nn-trace"><summary>Trace file: what “File + evidence” packs beside an export</summary><BuildInspector /></details>
     </>

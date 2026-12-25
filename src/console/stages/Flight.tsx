@@ -335,7 +335,8 @@ export function FlightStage() {
 
 /** The engine's event record, in flight order. */
 export function Events({ run }: { run: FlightRun }) {
-  const rows = useMemo(() => displayFlightEvents(run.events), [run.events]);
+  const components = useWS((s) => (s.committed?.run === run ? s.committed.design.vehicle.components : undefined));
+  const rows = useMemo(() => displayFlightEvents(run.events, components), [run.events, components]);
   return (
     <div className="min-h-0">
       <PanelHeader title="Flight events" sub={`${rows.length} markers · max-Q is derived from recorded samples`} />
@@ -605,9 +606,9 @@ function DispersionBands({ d, eligible, waiver }: { d: NonNullable<WSView['mc']>
       )}
       {contain && (
         <div className="grid grid-cols-3 gap-3" data-pad-containment>
-          <Stat label="50% land within (from pad)"><ValueUnit value={contain.p50} kind="dist" /></Stat>
-          <Stat label="90% land within"><ValueUnit value={contain.p90} kind="dist" /></Stat>
-          <Stat label="99% land within"><ValueUnit value={contain.p99} kind="dist" /></Stat>
+          <Stat label="50% land this close to the pad"><ValueUnit value={contain.p50} kind="dist" /></Stat>
+          <Stat label="90% land this close to the pad"><ValueUnit value={contain.p90} kind="dist" /></Stat>
+          <Stat label="99% land this close to the pad"><ValueUnit value={contain.p99} kind="dist" /></Stat>
         </div>
       )}
       {contain && waiver !== undefined && waiverShown && (() => {

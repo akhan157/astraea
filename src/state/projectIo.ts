@@ -320,10 +320,15 @@ async function importRequestedFile(file: File, request: ReturnType<typeof beginO
         key: `import:${file.name}`,
         project: {
           ...store.project,
-          vehicle: imported.vehicle,
+          // A design file says nothing about where you launch, so the site stays.
+          vehicle: imported.vehicle.launchSite === undefined && store.project.vehicle.launchSite !== undefined
+            ? { ...imported.vehicle, launchSite: store.project.vehicle.launchSite }
+            : imported.vehicle,
           ...(nextWorkspace ? { workspace: nextWorkspace } : {}),
         },
       });
+      // A different rocket now: Save must ask for a name, not overwrite the copy of the last one.
+      useProjectIo.setState({ activeLibrarySlot: null });
       const fileMotors = [...new Set(imported.fileMotors)];
       report = {
         kind: 'ok',

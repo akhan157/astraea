@@ -79,6 +79,8 @@ describe('RecoveryCard', () => {
     // Manual inputs return; the strip notes the manual source.
     fireEvent.change(screen.getByLabelText('Bay length m'), { target: { value: '1.000' } });
     expect(screen.getByRole('img', { name: /Bay strip: manual entry/ })).toBeTruthy();
+    // Nothing is known about what goes in a typed-in bay, so it never says it fits.
+    expect(readKvValue('Clearance')).toMatch(/^NOT CHECKED/);
     expect(readKvValue('Bay volume')).toBe('0.0079');
     expect(screen.getByText('LOOSE')).toBeTruthy();
   });

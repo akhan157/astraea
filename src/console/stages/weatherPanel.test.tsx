@@ -119,6 +119,6 @@ describe('weather location', () => {
     const site = useProjectStore.getState().project.workspace.site;
     act(() => consoleActions.setWorkspace({ site: { ...site, latDeg: -33.5, lonDeg: 151.2 } }, 'Weather location'));
     render(<WeatherPanel />);
-    expect(document.querySelector('[data-weather-place]')?.textContent).toBe('Weather for 33.5000° S, 151.2000° E. Astraea can’t name this place, so check it is “Local field”.');
+    expect(document.querySelector('[data-weather-place]')?.textContent).toBe('Weather for 33.5000° S, 151.2000° E, set as Local field. If your field is outside town, enter its own latitude and longitude.');
   });
 });

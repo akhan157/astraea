@@ -11,6 +11,7 @@ import { Globe2, LoaderCircle, Pause, Play } from 'lucide-react';
 import * as THREE from 'three';
 import type { FlightRun } from '../../console/data/contract';
 import type { Design } from '../../console/design';
+import { displayFlightEvents } from '../../console/data/adapter';
 import { useSessionStore } from '../../state/session';
 import { useProjectStore } from '../../state/project';
 import { useUnits } from '../../console/hooks';
@@ -164,6 +165,7 @@ export function FlightView({ run, design, stale, spread }: { run: FlightRun; des
   const units = useUnits();
   const theme = useWS().theme;
   const site = useProjectStore((s) => s.project.workspace.site);
+  const padAltitudeM = useProjectStore((s) => s.project.vehicle.launchSite?.altitudeM ?? s.project.workspace.site.altitudeASLM);
   const scrub = useSessionStore((st) => st.scrubT);
   const setScrub = (scrubT: number) => useSessionStore.setState({ scrubT });
   const [view, setView] = useState<View>('whole');
@@ -344,14 +346,14 @@ export function FlightView({ run, design, stale, spread }: { run: FlightRun; des
   const rings = useMemo(() => { const step = nice(Math.max(20, top * 0.2)); return [1, 2, 3].map((n) => n * step); }, [top]);
   const r90 = useMemo(() => (spread?.r90 == null ? null : CIRCLE.map(([x, , z]): Vec => { const px = spread.mean.x + x * spread.r90!, pz = -spread.mean.y + z * spread.r90!; return [px, groundAt(px, pz) + 1.5, pz]; })), [spread, groundAt]);
   const say = (v: number, kind: Parameters<typeof show>[1]) => { const x = show(v, kind, units); return `${x.text}\u00a0${x.unit}`; };
-  const marks = run.events.filter((e, i, l) => l.findIndex((o) => o.kind === e.kind) === i && !['ignition', 'liftoff'].includes(e.kind));
+  const marks = displayFlightEvents(run.events, design.vehicle.components).filter((e, i, l) => l.findIndex((o) => o.kind === e.kind) === i && !['ignition', 'liftoff'].includes(e.kind));
   const rank = (k: string) => (k === 'apogee_drogue' ? 1 : k === 'touchdown' ? 2 : k === 'main' ? 3 : 4);
   const haze = Math.max(9000, top * 4);
   const whole = view === 'whole' || view === 'land';
   const middle: Vec = stage === 'rest' ? [0, 1, 2].map((i) => (close.min[i] + close.max[i]) / 2) as Vec : [pos[0], pos[1] + frame.high * 0.5, pos[2]];
 
   const slope = ground && down ? groundAt(landing[0], landing[2]) : 0;
-  const padOff = ground ? ground.padAslM - site.altitudeASLM : 0;
+  const padOff = ground ? ground.padAslM - padAltitudeM : 0;
   const toggleReal = () => { const next = !(wantReal && state.kind !== 'failed'); setWantReal(false); if (next) requestAnimationFrame(() => setWantReal(true)); try { localStorage.setItem(REAL_KEY, next ? 'yes' : 'no'); } catch { /* remembered only when storage works */ } };
   const asks = `Downloads aerial photos and terrain heights around ${site.latDeg.toFixed(3)}, ${site.lonDeg.toFixed(3)} from public map servers. They can see which area you ask for.`;
   const choose = (v: View) => { setView(v); if (v === 'land' && (!wantReal || state.kind === 'failed')) toggleReal(); };
@@ -360,7 +362,7 @@ export function FlightView({ run, design, stale, spread }: { run: FlightRun; des
   ].filter(Boolean).join(' ');
   const groundNotes = [
     ground && down && Math.abs(slope) >= 1 && `The map puts the landing spot ${say(Math.abs(slope), 'dist')} ${slope > 0 ? 'above' : 'below'} the pad. The simulation lands on level ground.`,
-    ground && Math.abs(padOff) > 30 && `The map puts this pad ${say(ground.padAslM, 'dist')} above sea level; Goal & pad says ${say(site.altitudeASLM, 'dist')}.`,
+    ground && Math.abs(padOff) > 30 && `The map puts this pad ${say(ground.padAslM, 'dist')} above sea level; Goal & pad says ${say(padAltitudeM, 'dist')}.`,
     ground && ground.missing > 0 && `${ground.missing} map tiles did not load.`,
   ].filter((n): n is string => Boolean(n));
 
