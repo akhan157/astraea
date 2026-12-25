@@ -3,7 +3,6 @@
  * refusals that name why. The store wrapper is tested in the Console slice
  * (`src/console/componentActions.test.ts`).
  */
-// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import type { BodyTubeComponent, RocketComponent } from '../core/types';
 import {

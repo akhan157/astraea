@@ -6,7 +6,6 @@
  * absolute `per-run-v2` ranges, progress per chunk, and a cancel that stops
  * before the next chunk and records nothing.
  */
-// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RocketVehicle } from '../../core/types';
 import { CERTIFIED_MOTORS } from '../../propulsion/motorDatabase';

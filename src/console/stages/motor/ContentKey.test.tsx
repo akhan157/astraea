@@ -3,7 +3,6 @@
  * this documents the keeping of the console-only invariant while exercising
  * the design's motor-content key against a committed snapshot.
  */
-// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import type { MotorSpec } from '../../../propulsion/motorDatabase';

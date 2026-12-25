@@ -2,7 +2,6 @@
  * Part-tree selection filter: type families with counts, fin-set grouping,
  * and the three-state pick where action-needed outranks selected.
  */
-// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import type { RocketComponent } from '../core/types';
 import type { MountAssessment } from '../application/caseResolver';

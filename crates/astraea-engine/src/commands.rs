@@ -1717,20 +1717,6 @@ mod ensemble_chunk_tests {
         assert_eq!(r.failed_runs, 0, "90° rail with 1° sigma must not lose runs");
         assert_eq!(r.successful_runs, 64);
     }
-
-    /// One-off evidence probe. Ignored by default because 10,000 real 6-DOF
-    /// flights are minutes of compute; run once with `--release --ignored`.
-    #[test]
-    #[ignore = "10k real 6-DOF flights; one-off P2 evidence probe"]
-    fn vertical_rail_10k_probe() {
-        let r = run_ensemble(vertical_rail_request(10_000)).unwrap();
-        eprintln!(
-            "P2 probe: 90° rail, 1° sigma, per-run-v2 — {} successful, {} failed",
-            r.successful_runs, r.failed_runs
-        );
-        assert_eq!(r.failed_runs, 0);
-        assert_eq!(r.successful_runs, 10_000);
-    }
 }
 
 #[cfg(test)]
