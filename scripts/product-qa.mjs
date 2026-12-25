@@ -3,8 +3,9 @@ import { chromium } from 'playwright';
 import { expect } from 'playwright/test';
 import { createServer, preview } from 'vite';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { selectGroups } from './journey-shards.mjs';
+import { resolveParallelWorkers, runParallelShards, selectGroups } from './journey-shards.mjs';
 
 const headers = await readFile(new URL('../dist/_headers', import.meta.url), 'utf8');
 const csp = headers.match(/^  Content-Security-Policy: (.+)$/m)?.[1];
@@ -12,6 +13,13 @@ assert.ok(csp);
 const stages = ['Design', 'Aero', 'Flight', 'Verify', 'Build'];
 const rounds = Number(process.env.QA_ROUNDS ?? 2);
 assert.ok(Number.isSafeInteger(rounds) && rounds > 0);
+const parallelWorkers = resolveParallelWorkers(process.env, {
+  maxWorkers: process.env.QA_LARGE === '1' ? 7 : 6,
+});
+if (parallelWorkers > 1) {
+  await runParallelShards(fileURLToPath(import.meta.url), parallelWorkers, { label: 'Product QA' });
+  process.exit(0);
+}
 const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false,
   headers: { 'Content-Security-Policy': csp } } });
 const errors = [];
