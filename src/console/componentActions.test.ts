@@ -3,7 +3,6 @@
  * remove, reorder and optional-field clear is one undo step through the
  * project store, and a refused edit changes nothing.
  */
-// @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import { geometryChangedPartIds } from './diff';
 import { consoleActions } from './store';
