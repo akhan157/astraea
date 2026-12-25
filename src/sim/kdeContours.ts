@@ -159,28 +159,6 @@ export function netContourAreaM2(polygons: readonly Point2D[][]): number {
   return Math.max(0, total);
 }
 
-/** Evaluate 2D Gaussian KDE density at `(x, y)` given pre-inverted bandwidth matrix. */
-function evalKdeDensity(
-  x: number,
-  y: number,
-  pts: readonly LandingPoint[],
-  invXX: number,
-  invXY: number,
-  invYY: number,
-  normConst: number,
-): number {
-  let sum = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const dx = x - pts[i].x;
-    const dy = y - pts[i].y;
-    const q = dx * dx * invXX + 2 * dx * dy * invXY + dy * dy * invYY;
-    if (q < 36) {
-      sum += Math.exp(-0.5 * q);
-    }
-  }
-  return sum * normConst;
-}
-
 /**
  * Marching-squares iso-contour segment extraction & closed loop stitching.
  * Grid values are stored row-major `grid[iy * nx + ix]`.
@@ -450,27 +428,31 @@ export function computeKdeContours(
   const invYY = bwXX / det;
   const normConst = 1 / (n * 2 * Math.PI * Math.sqrt(det));
 
-  const kernelCenters: LandingPoint[] = landings.map((p) => ({
-    x: meanX + centerScale * (p.x - meanX),
-    y: meanY + centerScale * (p.y - meanY),
-  }));
+  const kx = new Float64Array(n);
+  const ky = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    kx[i] = meanX + centerScale * (landings[i].x - meanX);
+    ky[i] = meanY + centerScale * (landings[i].y - meanY);
+  }
 
   // Bounding box covering both raw samples and expanded kernel centers + 4.5-sigma margin
   let rawMinX = Infinity;
   let rawMaxX = -Infinity;
   let rawMinY = Infinity;
   let rawMaxY = -Infinity;
-  for (const p of landings) {
-    if (p.x < rawMinX) rawMinX = p.x;
-    if (p.x > rawMaxX) rawMaxX = p.x;
-    if (p.y < rawMinY) rawMinY = p.y;
-    if (p.y > rawMaxY) rawMaxY = p.y;
-  }
-  for (const p of kernelCenters) {
-    if (p.x < rawMinX) rawMinX = p.x;
-    if (p.x > rawMaxX) rawMaxX = p.x;
-    if (p.y < rawMinY) rawMinY = p.y;
-    if (p.y > rawMaxY) rawMaxY = p.y;
+  for (let i = 0; i < n; i++) {
+    const px = landings[i].x;
+    const py = landings[i].y;
+    if (px < rawMinX) rawMinX = px;
+    if (px > rawMaxX) rawMaxX = px;
+    if (py < rawMinY) rawMinY = py;
+    if (py > rawMaxY) rawMaxY = py;
+    const cx = kx[i];
+    const cy = ky[i];
+    if (cx < rawMinX) rawMinX = cx;
+    if (cx > rawMaxX) rawMaxX = cx;
+    if (cy < rawMinY) rawMinY = cy;
+    if (cy > rawMaxY) rawMaxY = cy;
   }
   const padX = Math.max(4.5 * Math.sqrt(bwXX), 0.15 * (rawMaxX - rawMinX), 25);
   const padY = Math.max(4.5 * Math.sqrt(bwYY), 0.15 * (rawMaxY - rawMinY), 25);
@@ -488,31 +470,70 @@ export function computeKdeContours(
   for (let ix = 0; ix < nx; ix++) xs[ix] = minX + ix * dx;
   for (let iy = 0; iy < ny; iy++) ys[iy] = minY + iy * dy;
 
+  // Exact 6-sigma support bounds: for positive-definite 2x2 covariance bw,
+  // q = d^T bw^-1 d < 36 implies |dx| < 6 * sqrt(bwXX) and |dy| < 6 * sqrt(bwYY).
+  const cutX = 6.000001 * Math.sqrt(bwXX);
+  const cutY = 6.000001 * Math.sqrt(bwYY);
+  const invDx = 1 / dx;
+  const invDy = 1 / dy;
+  const twoInvXY = 2 * invXY;
+
   const values = new Float64Array(nx * ny);
-  let totalMass = 0;
-  const cellArea = dx * dy;
-  for (let iy = 1; iy < ny - 1; iy++) {
-    const y = ys[iy];
-    for (let ix = 1; ix < nx - 1; ix++) {
-      const d = evalKdeDensity(xs[ix], y, kernelCenters, invXX, invXY, invYY, normConst);
-      values[iy * nx + ix] = d;
-      totalMass += d * cellArea;
+  for (let i = 0; i < n; i++) {
+    const cx = kx[i];
+    const cy = ky[i];
+    const ix0 = Math.max(1, Math.floor((cx - cutX - minX) * invDx));
+    const ix1 = Math.min(nx - 2, Math.ceil((cx + cutX - minX) * invDx));
+    const iy0 = Math.max(1, Math.floor((cy - cutY - minY) * invDy));
+    const iy1 = Math.min(ny - 2, Math.ceil((cy + cutY - minY) * invDy));
+    for (let iy = iy0; iy <= iy1; iy++) {
+      const ddy = ys[iy] - cy;
+      const ddyTerm = ddy * ddy * invYY;
+      const crossTerm = ddy * twoInvXY;
+      const rowOff = iy * nx;
+      for (let ix = ix0; ix <= ix1; ix++) {
+        const ddx = xs[ix] - cx;
+        const q = ddx * (ddx * invXX + crossTerm) + ddyTerm;
+        if (q < 36) {
+          values[rowOff + ix] += Math.exp(-0.5 * q);
+        }
+      }
     }
   }
 
+  let totalMass = 0;
+  const cellArea = dx * dy;
   // Sort interior cell densities descending to compute exact cumulative probability mass thresholds
   const sortedDens = new Float64Array((nx - 2) * (ny - 2));
   let idx = 0;
   for (let iy = 1; iy < ny - 1; iy++) {
+    const rowOff = iy * nx;
     for (let ix = 1; ix < nx - 1; ix++) {
-      sortedDens[idx++] = values[iy * nx + ix];
+      const d = values[rowOff + ix] * normConst;
+      values[rowOff + ix] = d;
+      totalMass += d * cellArea;
+      sortedDens[idx++] = d;
     }
   }
   sortedDens.sort(); // ascending; iterate backwards for descending cumulative mass
 
-  const sampleDens = landings.map((p) =>
-    evalKdeDensity(p.x, p.y, kernelCenters, invXX, invXY, invYY, normConst),
-  );
+  const sampleDens = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const px = landings[i].x;
+    const py = landings[i].y;
+    let sum = 0;
+    for (let j = 0; j < n; j++) {
+      const ddx = px - kx[j];
+      if (ddx <= -cutX || ddx >= cutX) continue;
+      const ddy = py - ky[j];
+      if (ddy <= -cutY || ddy >= cutY) continue;
+      const q = ddx * ddx * invXX + ddx * ddy * twoInvXY + ddy * ddy * invYY;
+      if (q < 36) {
+        sum += Math.exp(-0.5 * q);
+      }
+    }
+    sampleDens[i] = sum * normConst;
+  }
 
   const levels: KdeContourLevel[] = levelsPct.map((levelPct) => {
     const targetMass = (levelPct / 100) * totalMass;
