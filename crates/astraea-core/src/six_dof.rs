@@ -579,13 +579,15 @@ fn integrate_into(
         // skipped by the strict `knot > t` test.
         let floor = f64::EPSILON * 1.0f64.max(t.abs()).max(t_end.abs());
         let mut inside: Option<f64> = None;
-        for &knot in cut_knots {
-            if knot > t && knot < next_time {
-                if split && knot - t <= floor {
-                    continue;
+        if cut_knots.last().is_some_and(|&last| t < last) {
+            for &knot in cut_knots {
+                if knot > t && knot < next_time {
+                    if split && knot - t <= floor {
+                        continue;
+                    }
+                    inside = Some(knot);
+                    break;
                 }
-                inside = Some(knot);
-                break;
             }
         }
         if let Some(knot) = inside {
@@ -2760,6 +2762,189 @@ pub(crate) fn stage_mechanics(
     )
 }
 
+/// Precomputed per-flight invariants hoisted out of the 6-DOF RK stage loop.
+/// Every value uses the exact same `v8_math` / forward-sum arithmetic as the
+/// unhoisted helpers so trajectories remain bit-for-bit identical.
+struct MotorCache {
+    total_impulse: Option<f64>,
+    cum_impulse: Vec<f64>,
+}
+
+impl MotorCache {
+    fn new(motor: &MotorSpec) -> Self {
+        let curve = &motor.thrust_curve;
+        let mut cum_impulse = Vec::with_capacity(curve.len());
+        if curve.len() < 2 {
+            return Self { total_impulse: None, cum_impulse };
+        }
+        let end = motor.burn_time.max(0.0);
+        let mut impulse = 0.0;
+        cum_impulse.push(0.0);
+        for i in 0..curve.len() - 1 {
+            let a = &curve[i];
+            let b = &curve[i + 1];
+            if end > a.time {
+                let seg_end = end.min(b.time);
+                if seg_end > a.time {
+                    let f = (seg_end - a.time) / (b.time - a.time);
+                    let thrust_end = a.thrust + f * (b.thrust - a.thrust);
+                    impulse += 0.5 * (a.thrust + thrust_end) * (seg_end - a.time);
+                }
+            }
+            cum_impulse.push(impulse);
+        }
+        let total_impulse = if impulse.is_finite() && impulse > 0.0 {
+            Some(impulse)
+        } else {
+            None
+        };
+        Self { total_impulse, cum_impulse }
+    }
+
+    /// Returns `(thrust, motor_mass, dm_dt)` bit-for-bit identical to
+    /// `(motor_thrust_at, motor_mass_at.0, motor_mass_flow_at)`.
+    #[inline]
+    fn sample(&self, motor: &MotorSpec, t: f64) -> (f64, f64, f64) {
+        if !t.is_finite() {
+            panic!("motor query: time must be finite");
+        }
+        if let Some(tbl) = motor.mass_table.as_deref() {
+            let thrust = self.thrust_at(motor, t);
+            let (m, _, dm_dt, _) = mass_table_at(tbl, t);
+            return (thrust, m, dm_dt);
+        }
+        if t >= motor.burn_time {
+            return (0.0, motor.dry_mass, 0.0);
+        }
+        if t <= 0.0 {
+            let dm_dt = if t == 0.0 {
+                let total = self.total_impulse.unwrap_or_else(|| motor_impulse_total(motor));
+                -motor.propellant_mass * 0.0 / total
+            } else {
+                0.0
+            };
+            return (0.0, motor.total_mass, dm_dt);
+        }
+        let total = self.total_impulse.unwrap_or_else(|| motor_impulse_total(motor));
+        let curve = &motor.thrust_curve;
+        if curve.len() < 2 {
+            let prop = motor.propellant_mass;
+            return (0.0, motor.dry_mass + prop, 0.0);
+        }
+        let (thrust, delivered) = self.thrust_and_impulse(curve, t);
+        let prop = motor.propellant_mass * (1.0 - delivered / total).max(0.0).min(1.0);
+        let dm_dt = -motor.propellant_mass * thrust / total;
+        (thrust, motor.dry_mass + prop, dm_dt)
+    }
+
+    #[inline]
+    fn thrust_at(&self, motor: &MotorSpec, t: f64) -> f64 {
+        if t <= 0.0 || t >= motor.burn_time {
+            return 0.0;
+        }
+        let curve = &motor.thrust_curve;
+        if curve.len() < 2 {
+            return 0.0;
+        }
+        self.thrust_and_impulse(curve, t).0
+    }
+
+    #[inline]
+    fn thrust_and_impulse(&self, curve: &[ThrustPoint], t: f64) -> (f64, f64) {
+        if t < curve[0].time {
+            return (0.0, 0.0);
+        }
+        let last = curve.len() - 1;
+        if t > curve[last].time {
+            return (0.0, self.cum_impulse[last]);
+        }
+        let idx = curve.partition_point(|p| p.time < t);
+        let i = if idx == 0 { 0 } else { idx - 1 };
+        let a = &curve[i];
+        let b = &curve[i + 1];
+        let dt = b.time - a.time;
+        let thrust = if dt <= 0.0 {
+            a.thrust
+        } else {
+            let f = (t - a.time) / dt;
+            a.thrust + f * (b.thrust - a.thrust)
+        };
+        let delivered = if t > a.time && dt > 0.0 {
+            self.cum_impulse[i] + 0.5 * (a.thrust + thrust) * (t - a.time)
+        } else {
+            self.cum_impulse[i]
+        };
+        (thrust, delivered)
+    }
+}
+
+struct FlightHoist {
+    wind_azimuth_deg: f64,
+    sin_wind_towards: f64,
+    cos_wind_towards: f64,
+    fin_cant_rad: f64,
+    sin_fin_cant: f64,
+    normal_subsonic_ok: bool,
+    motor_cache: MotorCache,
+}
+
+impl FlightHoist {
+    fn new(vehicle: &Vehicle, motor: &MotorSpec, wind_azimuth_deg: f64, fin_cant_rad: f64) -> Self {
+        let towards = wind_azimuth_deg * PI / 180.0 + PI;
+        Self {
+            wind_azimuth_deg,
+            sin_wind_towards: crate::v8_math::js_sin(towards),
+            cos_wind_towards: crate::v8_math::js_cos(towards),
+            fin_cant_rad,
+            sin_fin_cant: crate::v8_math::js_sin(fin_cant_rad),
+            normal_subsonic_ok: normal_slope_at_mach(0.0, vehicle).is_ok(),
+            motor_cache: MotorCache::new(motor),
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stage_mechanics_with_terms_ex(
+    t_stage: f64,
+    st: &RigidState,
+    launch_altitude_asl: f64,
+    wind_speed_surface: f64,
+    wind_azimuth_deg: f64,
+    vehicle: &Vehicle,
+    motor: &MotorSpec,
+    terms: Option<&DiagnosticTerms>,
+    hoist: Option<&FlightHoist>,
+    need_alpha: bool,
+) -> StageMechanics {
+    let alt_asl = launch_altitude_asl + st.r.z;
+    let (density, sos) = match active_air_at(terms, alt_asl) {
+        None => atmosphere_at(alt_asl),
+        Some((rho, sos, _)) => (rho, sos),
+    };
+    let wind = match terms.and_then(|t| t.wind.as_ref()) {
+        Some(profile) => profile.wind_at(alt_asl),
+        None => match hoist {
+            Some(h) if h.wind_azimuth_deg == wind_azimuth_deg => {
+                let speed = if wind_speed_surface == 0.0 {
+                    0.0
+                } else {
+                    wind_speed_surface * (st.r.z.max(1.0) / 2.0).powf(0.14)
+                };
+                Vec3 {
+                    x: speed * h.sin_wind_towards,
+                    y: speed * h.cos_wind_towards,
+                    z: 0.0,
+                }
+            }
+            _ => wind_vector_at(st.r.z, wind_speed_surface, wind_azimuth_deg),
+        },
+    };
+    stage_mechanics_with_flow_ex(
+        t_stage, st, alt_asl, density, sos, wind, None, vehicle, motor,
+        hoist.map(|h| &h.motor_cache), need_alpha,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn stage_mechanics_with_terms(
     t_stage: f64,
@@ -2771,16 +2956,10 @@ fn stage_mechanics_with_terms(
     motor: &MotorSpec,
     terms: Option<&DiagnosticTerms>,
 ) -> StageMechanics {
-    let alt_asl = launch_altitude_asl + st.r.z;
-    let (density, sos) = match active_air_at(terms, alt_asl) {
-        None => atmosphere_at(alt_asl),
-        Some((rho, sos, _)) => (rho, sos),
-    };
-    let wind = match terms.and_then(|t| t.wind.as_ref()) {
-        Some(profile) => profile.wind_at(alt_asl),
-        None => wind_vector_at(st.r.z, wind_speed_surface, wind_azimuth_deg),
-    };
-    stage_mechanics_with_flow(t_stage, st, alt_asl, density, sos, wind, None, vehicle, motor)
+    stage_mechanics_with_terms_ex(
+        t_stage, st, launch_altitude_asl, wind_speed_surface, wind_azimuth_deg,
+        vehicle, motor, terms, None, true,
+    )
 }
 
 /// Single shared mechanical assembly; profile callers supply actual E1 flow,
@@ -2790,12 +2969,22 @@ pub(crate) fn stage_mechanics_with_flow(
     t_stage: f64, st: &RigidState, alt_asl: f64, density: f64, sos: f64,
     wind: Vec3, local: Option<&crate::environment::Evaluation>, vehicle: &Vehicle, motor: &MotorSpec,
 ) -> StageMechanics {
+    stage_mechanics_with_flow_ex(t_stage, st, alt_asl, density, sos, wind, local, vehicle, motor, None, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stage_mechanics_with_flow_ex(
+    t_stage: f64, st: &RigidState, alt_asl: f64, density: f64, sos: f64,
+    wind: Vec3, local: Option<&crate::environment::Evaluation>, vehicle: &Vehicle, motor: &MotorSpec,
+    motor_cache: Option<&MotorCache>, need_alpha: bool,
+) -> StageMechanics {
     let powered = t_stage < motor.burn_time;
-    let thrust = motor_thrust_at(motor, t_stage);
-    let (mot_mass, _) = motor_mass_at(motor, t_stage);
+    let (thrust, m_mot, dm_dt) = match motor_cache {
+        Some(cache) => cache.sample(motor, t_stage),
+        None => (motor_thrust_at(motor, t_stage), motor_mass_at(motor, t_stage).0, motor_mass_flow_at(motor, t_stage)),
+    };
 
     let m_dry = vehicle.dry_mass;
-    let m_mot = mot_mass;
     let mass = m_dry + m_mot;
     let m_rad = motor.diameter / 2.0;
     let m_len = motor.length;
@@ -2824,7 +3013,6 @@ pub(crate) fn stage_mechanics_with_flow(
     let iyy = transverse(dry.x);
     let izz = transverse(dry.z);
 
-    let dm_dt = motor_mass_flow_at(motor, t_stage);
     let diyy_mot_c_dt = ((3.0 * m_rad * m_rad + m_len * m_len) / 12.0) * dm_dt;
     let x_c_dot = (dm_dt * m_dry * (x_mot - x_dry)) / (mass * mass) + m_mot * x_mot_dot / mass;
     let d_dry_dot = -x_c_dot;
@@ -2849,7 +3037,11 @@ pub(crate) fn stage_mechanics_with_flow(
     let lat_speed = (rel_body.x * rel_body.x + rel_body.z * rel_body.z).sqrt();
     // TS `Math.atan2` (V8, not glibc): the loads assembly mirrors the oracle's
     // incidence computation through this shim.
-    let alpha_total = crate::v8_math::js_atan2(lat_speed, rel_body.y);
+    let alpha_total = if need_alpha {
+        crate::v8_math::js_atan2(lat_speed, rel_body.y)
+    } else {
+        0.0
+    };
 
     StageMechanics {
         alt_asl, density, speed_of_sound: sos, powered, thrust, mass,
@@ -3055,14 +3247,47 @@ fn compute_flight_loads_full(
     main_elapsed_s: Option<f64>,
     main_inflation_duration_s: f64,
 ) -> Result<FlightLoads, String> {
+    compute_flight_loads_full_ex(
+        t_stage, st, drogue_deployed, main_deployed, rail_bound, launch_altitude_asl,
+        wind_speed_surface, wind_azimuth_deg, fin_cant_rad, vehicle, motor, drag_cd_scale,
+        terms, main_elapsed_s, main_inflation_duration_s, None, true, true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compute_flight_loads_full_ex(
+    t_stage: f64,
+    st: &RigidState,
+    drogue_deployed: bool,
+    main_deployed: bool,
+    rail_bound: bool,
+    launch_altitude_asl: f64,
+    wind_speed_surface: f64,
+    wind_azimuth_deg: f64,
+    fin_cant_rad: f64,
+    vehicle: &Vehicle,
+    motor: &MotorSpec,
+    drag_cd_scale: f64,
+    terms: Option<&DiagnosticTerms>,
+    main_elapsed_s: Option<f64>,
+    main_inflation_duration_s: f64,
+    hoist: Option<&FlightHoist>,
+    need_alpha_in_recovery: bool,
+    need_diag: bool,
+) -> Result<FlightLoads, String> {
     if !t_stage.is_finite() {
         panic!("loads assembly: stage time must be finite");
     }
     if !fin_cant_rad.is_finite() || !wind_speed_surface.is_finite() || !wind_azimuth_deg.is_finite() {
         panic!("loads assembly: wind/cant configuration must be finite");
     }
-    let mech = stage_mechanics_with_terms(t_stage, st, launch_altitude_asl, wind_speed_surface,
-        wind_azimuth_deg, vehicle, motor, terms);
+    let canopy = live_canopy(vehicle, drogue_deployed, main_deployed);
+    let recovery = canopy.is_some();
+    let need_alpha = !recovery || need_alpha_in_recovery || need_diag;
+    let mech = stage_mechanics_with_terms_ex(
+        t_stage, st, launch_altitude_asl, wind_speed_surface,
+        wind_azimuth_deg, vehicle, motor, terms, hoist, need_alpha,
+    );
     let alt_asl = mech.alt_asl;
     let density = mech.density;
     let powered = mech.powered;
@@ -3091,10 +3316,8 @@ fn compute_flight_loads_full(
     let alpha_total_deg = alpha_total * 180.0 / PI;
     let r_body = vehicle.r_body();
 
-    let mut cd = aero_at_mach(mach, powered, vehicle);
+    let mut cd = if recovery { 0.0 } else { aero_at_mach(mach, powered, vehicle) };
     let mut eff_area = vehicle.ref_area();
-    let canopy = live_canopy(vehicle, drogue_deployed, main_deployed);
-    let recovery = canopy.is_some();
     let disable_tumble = terms.map_or(false, |t| t.disable_drogue_tumble_drag);
     let mut drag_axial = if let Some(live) = canopy {
         eff_area = live.eff_area;
@@ -3139,7 +3362,15 @@ fn compute_flight_loads_full(
             if ab.override_airframe { drag_axial = brake; } else { drag_axial += brake; }
         }
     }
-    let (cna_slope, cp, normal_first_moment) = normal_slope_at_mach(mach, vehicle)?;
+    let (cna_slope, cp, normal_first_moment) = if recovery
+        && !need_diag
+        && mach <= 0.8
+        && hoist.is_some_and(|h| h.normal_subsonic_ok)
+    {
+        (0.0, 0.0, 0.0)
+    } else {
+        normal_slope_at_mach(mach, vehicle)?
+    };
 
     let incidence_for_validity = if recovery || rail_bound { 0.0 } else { alpha_total_deg };
     let states_finite = st.r.x.is_finite() && st.r.y.is_finite() && st.r.z.is_finite()
@@ -3235,10 +3466,14 @@ fn compute_flight_loads_full(
     let pitch_damp = rate.pitch_damp;
     let roll_damp = rate.roll_damp;
     let yaw_damp = rate.yaw_damp;
+    let sin_fin_cant = match hoist {
+        Some(h) if h.fin_cant_rad == fin_cant_rad => h.sin_fin_cant,
+        _ => crate::v8_math::js_sin(fin_cant_rad),
+    };
     let roll_torque = if vehicle.damping.roll_radius_first_moment > 0.0 {
-        q_inf * vehicle.ref_area() * vehicle.damping.roll_radius_first_moment * crate::v8_math::js_sin(fin_cant_rad)
+        q_inf * vehicle.ref_area() * vehicle.damping.roll_radius_first_moment * sin_fin_cant
     } else {
-        q_inf * vehicle.ref_area() * r_body * crate::v8_math::js_sin(fin_cant_rad) * 4.0
+        q_inf * vehicle.ref_area() * r_body * sin_fin_cant * 4.0
     };
 
     let moment_b = Vec3 {
@@ -3727,16 +3962,26 @@ pub fn simulate_flight(
 ) -> Result<SimulationResult, String> {
     let physics = flight_physics_inputs(options)?;
     let terms = physics.terms.as_ref();
+    let hoist = FlightHoist::new(
+        vehicle,
+        motor,
+        options.wind_azimuth_deg.unwrap_or(90.0),
+        options.fin_cant_angle_deg.unwrap_or(0.0) * PI / 180.0,
+    );
     let evaluator = |context: LoadContext, state: &RigidState| {
         let main_elapsed = context.main_deploy_time.map(|t0| (context.time - t0).max(0.0));
-        compute_flight_loads_full(
+        let need_diag = options.record_moment_arm_history
+            && context.phase == LoadPhase::MacroSample;
+        let need_alpha_in_recovery = options.record_telemetry
+            && matches!(context.phase, LoadPhase::MacroSample | LoadPhase::TouchdownSample);
+        compute_flight_loads_full_ex(
             context.time, state, context.drogue_deployed, context.main_deployed,
             context.rail_bound, context.launch_altitude_asl,
             context.wind_speed_surface, context.wind_azimuth_deg,
             context.fin_cant_rad, vehicle, motor, context.drag_cd_scale,
             terms, main_elapsed, context.main_inflation_duration_s,
-        ).map(|fl| fl.into_driver(options.record_moment_arm_history
-            && context.phase == LoadPhase::MacroSample))
+            Some(&hoist), need_alpha_in_recovery, need_diag,
+        ).map(|fl| fl.into_driver(need_diag))
     };
     simulate_flight_with_evaluator(vehicle, motor, options, &evaluator)
 }
@@ -4375,6 +4620,16 @@ pub fn simulate_staged_flight_with_forced_lockout(
     let event_brackets: std::cell::RefCell<Vec<(f64, Option<(f64, RigidState)>, Option<(f64, RigidState)>)>> =
         std::cell::RefCell::new(tracked_times.into_iter().map(|te| (te, None, None)).collect());
 
+    let wind_az = options.wind_azimuth_deg.unwrap_or(90.0);
+    let fin_cant = options.fin_cant_angle_deg.unwrap_or(0.0) * PI / 180.0;
+    let stage_hoists: Vec<FlightHoist> = stages
+        .iter()
+        .enumerate()
+        .map(|(k, s)| {
+            let veh = if locked_out[k] { &inert_vehicles[k] } else { &s.vehicle };
+            FlightHoist::new(veh, &s.motor, wind_az, fin_cant)
+        })
+        .collect();
     let evaluator = |context: LoadContext, state: &RigidState| {
         if matches!(context.phase, LoadPhase::MacroSample | LoadPhase::TouchdownSample) {
             if let Some(ts) = t_sep {
@@ -4400,14 +4655,18 @@ pub fn simulate_staged_flight_with_forced_lockout(
             (context.time - tl[k].1, &s.vehicle)
         };
         let main_elapsed = context.main_deploy_time.map(|t0| (context.time - t0).max(0.0));
-        compute_flight_loads_full(
+        let need_diag = options.record_moment_arm_history
+            && context.phase == LoadPhase::MacroSample;
+        let need_alpha_in_recovery = options.record_telemetry
+            && matches!(context.phase, LoadPhase::MacroSample | LoadPhase::TouchdownSample);
+        compute_flight_loads_full_ex(
             t_local, state, context.drogue_deployed, context.main_deployed,
             context.rail_bound, context.launch_altitude_asl,
             context.wind_speed_surface, context.wind_azimuth_deg,
             context.fin_cant_rad, veh, &s.motor, context.drag_cd_scale,
             stage_terms[k].as_ref(), main_elapsed, context.main_inflation_duration_s,
-        ).map(|fl| fl.into_driver(options.record_moment_arm_history
-            && context.phase == LoadPhase::MacroSample))
+            Some(&stage_hoists[k]), need_alpha_in_recovery, need_diag,
+        ).map(|fl| fl.into_driver(need_diag))
     };
     let outcome = simulate_driver(
         &stages[final_stage_idx].vehicle,
