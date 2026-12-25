@@ -2,7 +2,7 @@
  * Neon 4's picture: Shape (drag dots), Inside (cut open), Flight, and the
  * current 3D and 2D viewer. Which one opens is decided per tab in layout.ts.
  */
-import { Fragment, createContext, useCallback, useContext, useEffect, useState, type ComponentType } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentType } from 'react';
 import {
   AlertTriangle,
   Box,
@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useVerificationVerdict } from '../../console/stages/VerificationSummary';
 import { useDesignCanvas } from '../../console/stages/Airframe';
-import { CandidateRefusalNotice } from '../../console/stages/Candidate';
+import { CandidateRefusalNotice } from '../../console/stages/CandidateRefusalNotice';
 import { NoFlightYet } from '../../console/stages/Flight';
 import { PART_ICON } from '../../console/shell/Shell';
 import { useRunControl } from '../../console/shell/Shell';
@@ -105,6 +105,16 @@ export function StagePane({ view, setView, activePanel, openPanel, openTool, sho
   const empty = components.length === 0 && view !== 'flight';
   const selectedPart = s.selectedId ? components.find((c) => c.id === s.selectedId) : undefined;
   const stab = canvas.readout.display?.stab;
+  // Reframe when the rocket gets much longer or shorter, so an edit never pushes the fins off screen.
+  const length = stab?.length ?? 0;
+  const framed = useRef(length);
+  useEffect(() => {
+    if (!(length > 0)) return;
+    const ratio = framed.current > 0 ? length / framed.current : 1;
+    if (ratio < 1.2 && ratio > 1 / 1.2) { if (framed.current === 0) framed.current = length; return; }
+    const wait = setTimeout(() => { framed.current = length; if (view === 'shape' || view === 'inside') fitAll(); }, 400);
+    return () => clearTimeout(wait);
+  }, [length, view, fitAll]);
   const fmt = (v: number, kind: 'len' | 'mass') => {
     const r = show(v, kind, units);
     return `${r.text} ${r.unit}`;
@@ -322,7 +332,7 @@ export function TelemetryDock({ openTool }: { openTool: (id: ToolId) => void }) 
           const diff = by[it.id];
           return (
             <Fragment key={it.id}>
-              {it.id === 'checks' && miss && (
+              {it.id === 'checks' && miss && target !== undefined && (
                 <button type="button" className="nn-metric" data-headline="goal" data-old={stale || undefined} data-near={miss.near || undefined} title={`Goal ${dist(target)}. Click to change it.`} onClick={() => openTool('launch')}>
                   <span className="nn-metric-label">Goal {dist(target)}</span>
                   <span className="nn-metric-value font-geist-mono tnum">{dist(Math.abs(miss.diff))} {miss.diff >= 0 ? 'over' : 'under'}</span>

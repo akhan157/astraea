@@ -82,7 +82,7 @@ describe('weather location', () => {
     render(<WeatherPanel />);
     const place = document.querySelector('[data-weather-place]');
     expect(place?.getAttribute('data-weather-place')).toBe('warn');
-    expect(place?.textContent).toMatch(/Coordinates never set: 47\.6062° N, 122\.3321° W is Astraea’s placeholder \(Seattle, WA\), not your launch site, “Local field”/);
+    expect(place?.textContent).toMatch(/The launch site’s location isn’t set yet: “Local field” is only a name\. Find the nearest town/);
     expect(screen.getByRole('button', { name: 'Fetch sounding' }).hasAttribute('disabled')).toBe(true);
   });
 
@@ -93,6 +93,13 @@ describe('weather location', () => {
     const place = document.querySelector('[data-weather-place]');
     expect(place?.getAttribute('data-weather-place')).toBe('ok');
     expect(place?.textContent).toBe('Weather for Huntsville, AL (34.7304° N, 86.5861° W), the mission’s launch site.');
+  });
+
+  it('accepts the long name the place finder writes for the same town', () => {
+    useProjectStore.getState().loadPreset('nasaStudent');
+    useProjectStore.setState({ mission: { ...useProjectStore.getState().mission, site: 'Huntsville, Alabama, United States' } });
+    render(<WeatherPanel />);
+    expect(document.querySelector('[data-weather-place]')?.getAttribute('data-weather-place')).toBe('ok');
   });
 
   it('warns when the coordinates name another place than the mission site, and one click fixes it with Undo', () => {
@@ -112,6 +119,6 @@ describe('weather location', () => {
     const site = useProjectStore.getState().project.workspace.site;
     act(() => consoleActions.setWorkspace({ site: { ...site, latDeg: -33.5, lonDeg: 151.2 } }, 'Weather location'));
     render(<WeatherPanel />);
-    expect(document.querySelector('[data-weather-place]')?.textContent).toBe('Weather for 33.5000° S, 151.2000° E. Astraea can’t name this place, so check it is “Local field”.');
+    expect(document.querySelector('[data-weather-place]')?.textContent).toBe('Weather for 33.5000° S, 151.2000° E, set as Local field. If your field is outside town, enter its own latitude and longitude.');
   });
 });

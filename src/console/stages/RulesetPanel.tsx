@@ -332,7 +332,7 @@ export function buildReportInputs(d: ReturnType<typeof useVerificationData>): Re
       engine: run?.engineIdentity ? `${run.engineIdentity.kind}${run.engineIdentity.sha256 ? ` sha256 ${run.engineIdentity.sha256}` : ''}` : undefined,
       runAt: run ? new Date(run.at).toISOString() : undefined,
       transonicModel: transonicModelLabel(s.design.vehicle),
-      atmosphere: 'US76 atmosphere (0–86 km)',
+      atmosphere: 'US76 atmosphere (0–1000 km; above 100 km rarefied)',
       empiricalScope: `blind M ≤ ${BLIND_VALIDATED_MACH_MAX.toFixed(2)} · dev M ≤ ${DEV_EMPIRICAL_MACH_MAX.toFixed(2)}`,
       aboveEmpiricalMach,
       maxMach,

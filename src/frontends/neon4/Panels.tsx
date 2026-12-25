@@ -11,7 +11,7 @@ import { RecoveryCard } from '../../console/evidence/RecoveryCard';
 import { NoParachuteNote } from '../../console/shell/NoParachuteNote';
 import { VerifyInspector, VerifyStage } from '../../console/stages/Verify';
 import { BuildInspector, BuildStage } from '../../console/stages/Build';
-import { CandidateRefusalNotice } from '../../console/stages/Candidate';
+import { CandidateRefusalNotice } from '../../console/stages/CandidateRefusalNotice';
 import { canopyStateAt } from '../../console/viewport/canopy';
 import { useFreshness, useUnits } from '../../console/hooks';
 import { runName, useWS } from '../../console/store';
@@ -64,7 +64,7 @@ export function Results({ open }: { open: OpenPanel }) {
   return (
     <>
       <ChangeNote />
-      <div className="px-3 pt-2.5" onClickCapture={onFix}><RunSummaryStrip run={run} stale={stale} checksNoun="safety checks" /></div>
+      <div className="px-3 pt-2.5" onClickCapture={onFix}><RunSummaryStrip run={run} stale={stale} checksNoun="flight checks" /></div>
       <FlightChrome compact={false} findings={false} />
       <FlightNotices run={run} />
       <div className="flex flex-wrap items-center gap-3 px-3 py-2">{!stale && <RunValidity run={run} />}<RunConfidence run={run} /></div>
@@ -192,7 +192,7 @@ function GoalLine({ open }: { open: OpenPanel }) {
   const target = s.design.mission.targetApogeeM;
   const miss = goalMiss(run?.summary.apogee.value, target);
   const say = (v: number) => { const x = show(v, 'dist', units); return `${x.text} ${x.unit}`; };
-  if (!miss) return null;
+  if (!miss || target === undefined) return null;
   return (
     <section className="nn-goal" data-near={miss.near || undefined} data-old={stale || undefined} aria-label="Altitude goal">
       <p><b>{miss.near ? 'Close to the altitude goal' : `${say(Math.abs(miss.diff))} ${miss.diff > 0 ? 'above' : 'below'} the altitude goal`}</b>
@@ -228,7 +228,7 @@ export const LaunchCard = () => <FlightCard passTitle="All safety checks pass" /
 export function Exports({ open }: { open: OpenPanel }) {
   return (
     <>
-      <p className="nn-elsewhere">Design review reports are made in one place. <button type="button" onClick={() => open('checks')}>Open Checks and rules</button></p>
+      <p className="nn-elsewhere">Reports for design reviews: <button type="button" onClick={() => open('checks')}>Checks and rules</button>. Flight data as CSV: <button type="button" onClick={() => open('timeline')}>Flight, charts and events</button>.</p>
       <div className="fe-stage"><BuildStage /></div>
       <details className="nn-trace"><summary>Trace file: what “File + evidence” packs beside an export</summary><BuildInspector /></details>
     </>

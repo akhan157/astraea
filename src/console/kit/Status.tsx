@@ -31,7 +31,7 @@ export function FreshnessBadge({ state, detail, onClick }: { state: Freshness; d
 /* ───────────── run validity (engine's four-state) ───────────── */
 
 export function ValidityBadge({ v, enveloped }: { v: Validity; enveloped: boolean }) {
-  const map = { PASS: { c: C.ok, t: 'Valid run' }, FAIL: { c: C.bad, t: 'Invalid run' }, UNKNOWN: { c: C.unknown, t: 'Validity unknown' }, NOT_APPLICABLE: { c: C.dim, t: 'N/A' } }[v];
+  const map = { PASS: { c: C.ok, t: 'Run completed' }, FAIL: { c: C.bad, t: 'Invalid run' }, UNKNOWN: { c: C.unknown, t: 'Validity unknown' }, NOT_APPLICABLE: { c: C.dim, t: 'N/A' } }[v];
   return (
     <span className="inline-flex items-center gap-1.5 text-[11px]" style={{ color: C.muted }} title="The engine's own run validity and envelope check">
       <span className="h-1.5 w-1.5 rounded-full" style={{ background: map.c }} />{map.t}

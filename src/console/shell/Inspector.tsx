@@ -2,7 +2,7 @@ import { INTERNAL_PART_KINDS, INTERNAL_PART_LABELS, type BodyTubeComponent, type
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { RocketComponent } from '../../core/types';
 import { STANDARD_MATERIALS, AIRFOIL_SECTION_NAMES } from '../../core/types';
-import { nextComponentId } from '../../state/componentOps';
+import { keepTubeWall, minTubeOuterDiameter, nextComponentId } from '../../state/componentOps';
 import { useWS } from '../store';
 import { useSizingGesture } from './sizingGesture';
 import { useChanges, useCommittedStability, useStability, usePreviewDesign, useUnits } from '../hooks';
@@ -60,7 +60,7 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
     setComponent: (id: string, patch: Partial<RocketComponent>, label: string): void => {
       gesture.update(label, `edit:${id}:${Object.keys(patch).sort().join(',')}`, (project) => ({
         ...project,
-        vehicle: { ...project.vehicle, components: project.vehicle.components.map((x) => (x.id === id ? ({ ...x, ...patch } as RocketComponent) : x)) },
+        vehicle: { ...project.vehicle, components: project.vehicle.components.map((x) => (x.id === id ? ({ ...x, ...keepTubeWall(x, patch) } as RocketComponent) : x)) },
       }));
     },
     clearComponentField: (id: string, field: string, label: string): void => committed.clearComponentField(id, field, label),
@@ -102,7 +102,7 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
   const partSanityWarnings = partSanityFindings.filter((f) => f.severity === 'warning');
   const fieldMin = (f: Spec): number | undefined => {
     if (c.type !== 'bodytube') return f.min;
-    if (f.field === 'outerDiameter') return Math.max(f.min ?? 0.01, c.innerDiameter > 0 ? c.innerDiameter + 0.0005 : 0.01);
+    if (f.field === 'outerDiameter') return Math.max(f.min ?? 0.01, minTubeOuterDiameter(c));
     if (f.field === 'length') return Math.max(f.min ?? 0.02, tubeLengthMin);
     return f.min;
   };
@@ -115,7 +115,7 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
   const len = (v: number): string => { const d = show(v, 'len', units); return `${d.text} ${d.unit}`; };
   /** Why a bound exists, said beside the field when a typed value is limited. */
   const minReasonFor = (f: Spec): string | undefined => {
-    if (c.type === 'bodytube' && f.field === 'outerDiameter' && c.innerDiameter > 0) return `the outer diameter must be larger than the inner diameter (${len(c.innerDiameter)})`;
+    if (c.type === 'bodytube' && f.field === 'outerDiameter' && c.innerDiameter > 0) return `the ${len((c.outerDiameter - c.innerDiameter) / 2)} wall leaves no room inside a smaller tube; make the wall thinner with the inner diameter`;
     if (c.type === 'bodytube' && f.field === 'length' && tubeLengthMin > (f.min ?? 0)) return `parts attached to this tube reach ${len(tubeLengthMin)} from its front`;
     return f.min === undefined ? undefined : `the smallest allowed is ${f.kind === 'len' ? len(f.min) : String(f.min)}`;
   };

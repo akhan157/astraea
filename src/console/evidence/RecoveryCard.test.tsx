@@ -46,8 +46,15 @@ describe('RecoveryCard', () => {
     // 8 g in a 0.142 L bay sits below the 0.25 floor -> under-packed badge.
     expect(screen.getByText('LOOSE')).toBeTruthy();
     expect(screen.getByText(/under-packed/)).toBeTruthy();
-    const bp = Number.parseFloat(readKvValue('BP mass'));
-    expect(bp).toBeGreaterThan(0);
+    // No charge until the pins are entered, and none at all for pins this tube cannot take.
+    expect(Number.parseFloat(readKvValue('BP mass'))).toBeNaN();
+    fireEvent.change(screen.getByLabelText('Shear pin count'), { target: { value: '4' } });
+    expect(Number.parseFloat(readKvValue('BP mass'))).toBeNaN();
+    expect(screen.getByRole('alert').textContent).toMatch(/too strong for this tube, so no charge is given/);
+    fireEvent.change(screen.getByLabelText('Shear pin preset'), { target: { value: '2-56' } });
+    fireEvent.change(screen.getByLabelText('Shear pin count'), { target: { value: '1' } });
+    expect(Number.parseFloat(readKvValue('BP mass'))).toBeGreaterThan(0);
+    expect(screen.queryByRole('alert')).toBeNull();
     // 4F BP empirical constants, full body-tube assumption disclosure, and ground-test warning.
     expect(screen.getByText(/R 119\.2 J\/kg·K · 1837 K/)).toBeTruthy();
     expect(screen.getByText(/full body-tube length/i)).toBeTruthy();
@@ -79,6 +86,8 @@ describe('RecoveryCard', () => {
     // Manual inputs return; the strip notes the manual source.
     fireEvent.change(screen.getByLabelText('Bay length m'), { target: { value: '1.000' } });
     expect(screen.getByRole('img', { name: /Bay strip: manual entry/ })).toBeTruthy();
+    // Nothing is known about what goes in a typed-in bay, so it never says it fits.
+    expect(readKvValue('Clearance')).toMatch(/^NOT CHECKED/);
     expect(readKvValue('Bay volume')).toBe('0.0079');
     expect(screen.getByText('LOOSE')).toBeTruthy();
   });

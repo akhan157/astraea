@@ -4,9 +4,10 @@ import { useStability, useUnits } from '../hooks';
 import { C } from '../kit/theme';
 import { show } from '../kit/units';
 import { ResultValue, ValueUnit } from '../kit/Value';
-import { Button, FieldRow, InlineText, InspectorSection, NumberField } from '../kit/Fields';
+import { Button, FieldRow, InlineText, InspectorSection } from '../kit/Fields';
 import { Stat } from '../kit/Table';
 import { LaunchInspector } from './Flight';
+import { TargetField } from './TargetField';
 import { StageHeader } from './common';
 import { SiteEditor } from './SiteEditor';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
@@ -49,7 +50,9 @@ export function MissionStage({ embedded = false }: { embedded?: boolean } = {}) 
       <div className={embedded ? 'space-y-4 p-4' : 'min-h-0 flex-1 space-y-4 overflow-auto p-4 thin-scroll'}>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
           <Card title="Target apogee">
-            <ValueUnit value={target} kind="dist" size="xl" />
+            {target === undefined
+              ? <div className="text-[13px]" style={{ color: C.muted }}>No goal set. Add a target apogee in the Goal section to compare flights with it.</div>
+              : <ValueUnit value={target} kind="dist" size="xl" />}
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
@@ -67,7 +70,10 @@ export function MissionStage({ embedded = false }: { embedded?: boolean } = {}) 
                 {bandText && <span className="font-geist-mono" style={{ color: C.muted }}>· {bandText}</span>}
               </button>
             </div>
-            {run && (
+            {run && target === undefined && (
+              <div className="mt-3 flex items-baseline justify-between text-[12px]"><span style={{ color: C.muted }}>Predicted, {runName(run)}</span><ResultValue r={run.summary.apogee} label="Predicted apogee" /></div>
+            )}
+            {run && target !== undefined && (
               <div className="mt-3">
                 <div className="relative h-[6px] rounded-full" style={{ background: C.line }}>
                   <span className="absolute -top-[4px] h-[14px] w-[2px]" style={{ left: '50%', background: C.muted }} title="Target" />
@@ -168,7 +174,7 @@ export function MissionInspector() {
         </label>
       </InspectorSection>
       <InspectorSection title="Goal">
-        <FieldRow label="Target apogee"><NumberField value={m.targetApogeeM} kind="dist" min={10} max={100000} onChange={(v) => s.setMission({ targetApogeeM: v }, 'Target apogee')} /></FieldRow>
+        <FieldRow label="Target apogee"><TargetField /></FieldRow>
         <FieldRow label="Site"><input aria-label="Mission site" value={m.site} onChange={(e) => s.setMission({ site: e.target.value }, 'Site')} className="w-[150px] rounded px-2 py-1 text-[12.5px] outline-none" style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.fg }} /></FieldRow>
       </InspectorSection>
       <LaunchInspector />

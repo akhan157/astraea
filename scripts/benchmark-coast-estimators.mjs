@@ -179,7 +179,7 @@ try {
         try {
           if (method === 'altitude-derivative') {
             const fit = dragFit.fitDragScale({
-              samples: p.log1.samples,
+              log: p.log1.samples,
               modelTelemetry: p.base1.raw.telemetry,
               coastMassKg: p.coastMassKg,
               refAreaM2: p.refAreaM2,

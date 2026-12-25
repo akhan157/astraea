@@ -221,9 +221,9 @@ function sharedDesign(project: ProjectEnvelope): ProjectEnvelope {
     vehicle: { ...project.vehicle, author: 'Withheld', notes: undefined, components },
     workspace: {
       ...project.workspace,
-      site: { ...DEFAULT_WORKSPACE.site, altitudeASLM: project.workspace.site.altitudeASLM },
+      site: { ...DEFAULT_WORKSPACE.site, altitudeASLM: project.vehicle.launchSite?.altitudeM ?? project.workspace.site.altitudeASLM },
     },
-    mission: { ...DEFAULT_MISSION, targetApogeeM: project.mission.targetApogeeM },
+    mission: { ...DEFAULT_MISSION, ...(project.mission.targetApogeeM === undefined ? {} : { targetApogeeM: project.mission.targetApogeeM }) },
     flightModel: project.flightModel,
     aeroModel: project.aeroModel,
     finShearModulusPa: project.finShearModulusPa,

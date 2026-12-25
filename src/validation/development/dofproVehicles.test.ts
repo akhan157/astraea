@@ -56,6 +56,27 @@ describe('development aggregate reconstruction', () => {
     }
   });
 
+  it('rescales file-density modeled overrides instead of treating them as weighed masses', () => {
+    const original = shell();
+    original.components[1] = {
+      ...original.components[1],
+      massOverride: 0.25,
+      massOverrideSource: 'file-density',
+      cgOverride: 0.2,
+      cgOverrideSource: 'geometry',
+    };
+    const target = { massKg: 0.15, cgM: 0.27 };
+    const reconstruction = reconcileStageAggregate(original, target);
+    const after = aggregateVehicleMass(reconstruction.vehicle);
+    expect(reconstruction.modeledMassScale).toBeGreaterThan(0);
+    expect(reconstruction.modeledMassScale).toBeLessThan(1);
+    expect(after.totalMass).toBeCloseTo(target.massKg, 12);
+    expect(after.cg).toBeCloseTo(target.cgM, 12);
+    // Explicit weighed nose mass stays untouched while file-density tube mass rescales.
+    expect(after.components.find((p) => p.id === 'nose')!.mass).toBeCloseTo(0.02, 12);
+    expect(after.components.find((p) => p.id === 'tube')!.mass).toBeCloseTo(0.25 * reconstruction.modeledMassScale, 12);
+  });
+
   it('refuses aggregates requiring negative internal mass or a load outside the airframe', () => {
     expect(() => reconcileStageAggregate(shell(), { massKg: 0.06, cgM: 0.27 })).toThrow(/no positive internal residual mass/);
     expect(() => reconcileStageAggregate(shell(), { massKg: 0.15, cgM: 2 })).toThrow(/outside the airframe/);

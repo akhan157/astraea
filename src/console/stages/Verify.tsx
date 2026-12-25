@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import { ArrowRight, ChevronDown, ChevronRight, Download, FlaskConical, Play } from 'lucide-react';
 import { consoleActions, presetKeyOf, runName, useWS, type StageRef } from '../store';
+import { setConsoleState } from '../hooks';
 import { PRESET_DESIGNS } from '../../state/project';
 import { useSessionStore } from '../../state/session';
 import { useUnits } from '../hooks';
@@ -107,7 +108,7 @@ function displayLimit(text: string): string {
     .replace(/(\d+)\.0(\s*(?:m\/s|m|ft\/s|ft|s|J|ft·lbf))/g, '$1$2');
 }
 
-function ScoreTable({ rows, label, onFix, selected, expandable = false }: { rows: Row[]; label: string; onFix: (stage: StageRef) => void; selected?: string | null; expandable?: boolean }) {
+function ScoreTable({ rows, label, onFix, selected, expandable = false }: { rows: Row[]; label: string; onFix: (stage: StageRef, check?: string) => void; selected?: string | null; expandable?: boolean }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const toggleRow = (key: string) => setExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
   return (
@@ -153,7 +154,7 @@ function ScoreTable({ rows, label, onFix, selected, expandable = false }: { rows
               <span role="cell" className="flex min-w-0 items-center gap-2 text-[11.5px]" style={{ color: r.fix ? C.fg : C.faint }}>
                 {r.fix ? <>
                   <span className="min-w-0 truncate" title={r.fix.hint}>{r.fix.hint}</span>
-                  <button type="button" onClick={(e) => { e.stopPropagation(); onFix(r.fix!.stage); }} className="ml-auto inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] hover:bg-[var(--c-hover)]" style={{ color: C.accent }}>
+                  <button type="button" onClick={(e) => { e.stopPropagation(); onFix(r.fix!.stage, r.key); }} className="ml-auto inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] hover:bg-[var(--c-hover)]" style={{ color: C.accent }}>
                     {STAGE_LABEL[r.fix.stage]}<ArrowRight size={11} aria-hidden="true" />
                   </button>
                 </> : '—'}
@@ -204,7 +205,7 @@ export function VerifyStage({ passTitle }: { /** Replaces the all-clear heading.
   const booster = activeRun?.boosterTrajectory;
   const boosterAvail = booster ? boosterLandingAvailability(booster) : null;
   const { ruleset, qualifiedChecks, qualifiedGates, entries, workspace, counts, verdict: overall } = verification;
-  const go = (stage: StageRef) => s.set({ stage });
+  const go = goToFix;
   const presetKey = presetKeyOf(s.design.vehicle);
   const practiceNote = presetKey ? PRESET_DESIGNS[presetKey]?.practice?.note : undefined;
   // Rows show the same qualified statuses the verdict counts.
@@ -353,7 +354,7 @@ export function VerifyStage({ passTitle }: { /** Replaces the all-clear heading.
         name: null,
         latDeg: site.latDeg,
         lonDeg: site.lonDeg,
-        elevationAslM: site.altitudeASLM,
+        elevationAslM: project.vehicle.launchSite?.altitudeM ?? site.altitudeASLM,
         waiverRadiusM: project.workspace.waiverRadiusM,
       },
       weather: {
@@ -714,13 +715,13 @@ const FIX: Record<string, { stage: StageRef; hint: string }> = {
   geometry_sanity: { stage: 'design', hint: 'Adjust the flagged part dimensions or motor fit in Design.' },
   static_margin: { stage: 'airframe', hint: 'Move mass forward, or change fin span or position.' },
   rail_exit: { stage: 'mission', hint: 'Use a longer rail, or a motor with more thrust at liftoff.' },
-  flutter: { stage: 'aero', hint: 'Thicker fins, a stiffer material, a tested shear modulus, or less speed.' },
+  flutter: { stage: 'design', hint: 'Thicker fins, a stiffer material, a tested shear modulus, or less speed.' },
   envelope: { stage: 'flight', hint: 'Check where Mach or angle of attack left the modeled range.' },
   landing_speed: { stage: 'recovery', hint: 'A larger main parachute or a higher drag coefficient lowers touchdown speed.' },
   validity: { stage: 'build', hint: 'The engine flagged this run; inspect Build → Trace JSON or review Flight conditions.' }
 };
 
-const STAGE_LABEL: Record<StageRef, string> = { design: 'Design', mission: 'Mission & Weather', airframe: 'Design', motor: 'Motor', aero: 'Aero', flight: 'Flight', recovery: 'Recovery', verify: 'Verify', build: 'Build' };
+export const STAGE_LABEL: Record<StageRef, string> = { design: 'Design', mission: 'Mission & Weather', airframe: 'Design', motor: 'Motor', aero: 'Aero', flight: 'Flight', recovery: 'Recovery', verify: 'Verify', build: 'Build' };
 
 /**
  * Where to change a check, pointing the same way as its result. A passing
@@ -736,6 +737,17 @@ export function fixOf(g: Gate): { stage: StageRef; hint: string } | null {
   if (g.status === 'fail' && base !== undefined) return { stage, hint: base.hint };
   if (g.status === 'unknown') return { stage, hint: 'Supply the missing input, then check again.' };
   return null;
+}
+
+const FIN_CHECKS = ['static_margin', 'marginMinCal', 'marginMaxCal', 'flutter'];
+
+/** Open the place that fixes a check. A fin check opens with the aft fins selected, ready to edit. */
+export function goToFix(stage: StageRef, check?: string): void {
+  const components = useProjectStore.getState().project.vehicle.components;
+  const fins = check !== undefined && FIN_CHECKS.includes(check.replace(/^rule:/, ''))
+    ? components.filter((c) => c.type.endsWith('finset')).at(-1)
+    : undefined;
+  setConsoleState({ stage, ...(fins ? { selectedId: fins.id, rightOpen: true } : {}) });
 }
 
 export function VerifyInspector() {
@@ -758,7 +770,7 @@ export function VerifyInspector() {
       {fix && (
         <InspectorSection title="Where to change it">
           <p className="mb-2 text-[12.5px] leading-relaxed" style={{ color: C.muted }}>{fix.hint}</p>
-          <Button small onClick={() => s.set({ stage: fix.stage })}>Go to {STAGE_LABEL[fix.stage]} <ArrowRight size={12} /></Button>
+          <Button small onClick={() => goToFix(fix.stage, g.id)}>Go to {STAGE_LABEL[fix.stage]} <ArrowRight size={12} /></Button>
         </InspectorSection>
       )}
     </div>

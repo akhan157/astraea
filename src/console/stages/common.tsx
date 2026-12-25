@@ -45,10 +45,12 @@ export { requestDockTab } from '../../state/session';
  * except the main area's 160 px minimum, for reading a Trade study or a Monte
  * Carlo setup whole. Expand is a view state: it never changes the stored height.
  */
-export function WithDock({ main, tabs, secondaryLabel, initial = 260, storageKey, hideMain = false, tabBarRight, tabBarLeft, onTabChange }: {
+export function WithDock({ main, tabs, secondaryLabel, secondaryOpens, initial = 260, storageKey, hideMain = false, tabBarRight, tabBarLeft, onTabChange }: {
   main: ReactNode;
   tabs: { id: string; label: ReactNode; body: ReactNode; secondary?: boolean }[];
   secondaryLabel?: string;
+  /** Tab the Show button lands on, when its label names one. */
+  secondaryOpens?: string;
   initial?: DockDefault;
   storageKey: string;
   hideMain?: boolean;
@@ -92,6 +94,7 @@ export function WithDock({ main, tabs, secondaryLabel, initial = 260, storageKey
   const toggleTabs = () => {
     revealSecondary.current = !showAll;
     if (selectedSecondary) setTab(tabs[0].id);
+    else if (!showAll && secondaryOpens !== undefined) setTab(secondaryOpens);
     setOpen(!showAll);
   };
   useEffect(() => { if (tab !== undefined) onTabChange?.(tab); }, []); // eslint-disable-line react-hooks/exhaustive-deps

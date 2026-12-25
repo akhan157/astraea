@@ -20,6 +20,8 @@ import type { Design, WSView } from '../store';
 import { FlightPose, FlightTimeline } from './FlightTimeline';
 import { WeatherPanel } from './WeatherPanel';
 import { SiteEditor } from './SiteEditor';
+import { PlaceFinder } from './PlaceFinder';
+import { TargetField } from './TargetField';
 import { TradeStudyPanel } from './TradeStudy';
 import { RecoveryMapPanel } from './RecoveryMapPanel';
 import { useProjectStore } from '../../state/project';
@@ -33,12 +35,13 @@ import { useOnboardingStore } from '../shell/onboardingState';
 import { RunReadiness } from '../shell/RunReadiness';
 import { DragCalibrationChip } from '../evidence/CalibrationChip';
 import { BUILT_UP_DRAG_REFUSED, axialDragText, builtUpDragWasRefused, parseStagedAxialDrag } from '../data/builtUpDrag';
-import { displayFlightEvents } from '../data/adapter';
+import { displayFlightEvents, excursionLabel } from '../data/adapter';
 import { shortcutLabel } from '../../lib/platform';
 import { boosterLandingAvailability, landingAvailability } from '../../application/flightLanding';
 import { BLIND_VALIDATED_MACH_MAX, DEV_EMPIRICAL_MACH_MAX } from '../evidenceClaims';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
-import { CandidateModelPanel, CandidateResultPanel, CandidateRefusalNotice } from './Candidate';
+import { CandidateModelPanel, CandidateResultPanel } from './Candidate';
+import { CandidateRefusalNotice } from './CandidateRefusalNotice';
 import { Note } from '../evidence/studioKit';
 import { Checkbox } from '../kit/Controls';
 import { flightWindSource, flightWindTable } from '../../application/flightWind';
@@ -281,7 +284,7 @@ export function FlightStage() {
         <StageHeader stage="flight" title="Flight" />
         <FlightChrome compact={compactChrome} />
         <FlightRunError />
-        <WithDock key="flight-dock" storageKey="flight" secondaryLabel="studies · Monte Carlo" initial={flightDockDefault} main={
+        <WithDock key="flight-dock" storageKey="flight" secondaryLabel="studies · Monte Carlo" secondaryOpens="mc" initial={flightDockDefault} main={
           <NoFlightYet />
         } tabs={[{ id: 'mission', label: 'Mission & Weather', body: <MissionWeather /> }, { id: 'mc', secondary: !s.mc, label: 'Monte Carlo', body: <MonteCarlo /> }, { id: 'map', secondary: true, label: 'Recovery map', body: <RecoveryMapPanel /> }, { id: 'trade', secondary: true, label: 'Trade study', body: <TradeStudyPanel /> }]} />
       </div>
@@ -296,7 +299,7 @@ export function FlightStage() {
         right={s.running ? <Button small onClick={s.cancelRun}>Cancel run</Button> : <RunConfidence run={run} />} />
       <FlightChrome compact={compactChrome} findings={false} />
       <FlightNotices run={run} />
-      <WithDock key="flight-dock" storageKey="flight" secondaryLabel="studies · Monte Carlo" initial={flightDockDefault}
+      <WithDock key="flight-dock" storageKey="flight" secondaryLabel="studies · Monte Carlo" secondaryOpens="mc" initial={flightDockDefault}
         hideMain={!showPose}
         tabBarRight={
           <button
@@ -333,7 +336,8 @@ export function FlightStage() {
 
 /** The engine's event record, in flight order. */
 export function Events({ run }: { run: FlightRun }) {
-  const rows = useMemo(() => displayFlightEvents(run.events), [run.events]);
+  const components = useWS((s) => (s.committed?.run === run ? s.committed.design.vehicle.components : undefined));
+  const rows = useMemo(() => displayFlightEvents(run.events, components), [run.events, components]);
   return (
     <div className="min-h-0">
       <PanelHeader title="Flight events" sub={`${rows.length} markers · max-Q is derived from recorded samples`} />
@@ -346,7 +350,7 @@ export function Events({ run }: { run: FlightRun }) {
           { key: 'v', label: 'Speed', align: 'right', width: '110px', render: (e) => <ValueUnit value={e.velocity} kind="speed" /> },
         ]} />
       <BoosterSummaryCard run={run} />
-      {run.flutter && <p className="px-3 py-2 text-[11.5px]" style={{ color: C.dim }}>{run.flutter.provenance}</p>}
+      {run.flutter && <p className="px-3 py-2 text-[11.5px]" style={{ color: C.dim }}>Fin flutter check: {run.flutter.provenance}</p>}
     </div>
   );
 }
@@ -603,9 +607,9 @@ function DispersionBands({ d, eligible, waiver }: { d: NonNullable<WSView['mc']>
       )}
       {contain && (
         <div className="grid grid-cols-3 gap-3" data-pad-containment>
-          <Stat label="50% land within (from pad)"><ValueUnit value={contain.p50} kind="dist" /></Stat>
-          <Stat label="90% land within"><ValueUnit value={contain.p90} kind="dist" /></Stat>
-          <Stat label="99% land within"><ValueUnit value={contain.p99} kind="dist" /></Stat>
+          <Stat label="50% land this close to the pad"><ValueUnit value={contain.p50} kind="dist" /></Stat>
+          <Stat label="90% land this close to the pad"><ValueUnit value={contain.p90} kind="dist" /></Stat>
+          <Stat label="99% land this close to the pad"><ValueUnit value={contain.p99} kind="dist" /></Stat>
         </div>
       )}
       {contain && waiver !== undefined && waiverShown && (() => {
@@ -662,10 +666,10 @@ export function MonteCarlo() {
       <div className="sticky top-0 flex h-[236px] min-h-0 items-center justify-center p-2" style={{ borderRight: `1px solid ${C.line}` }}>
         {d && eligible.length > 0
           ? <LandingScatter landings={eligible} mean={d.mean} rings={rings} boundaryM={waiver} />
-          : <EmptyState title={d ? 'No supported footprint' : 'No dispersion yet'} body={d ? 'The ledger has no supported nominal terminal samples, so no footprint is drawn. Every requested run stays counted below; scenario variation is not probability.' : 'Monte Carlo re-flies the current design many times with varied wind direction, rail angle and motor impulse, and shows where it lands.'} />}
+          : <EmptyState title={d ? 'No supported footprint' : 'No dispersion yet'} body={d ? 'No flight landed normally inside what the model supports, so there is no landing area to draw. The counts below show what happened.' : 'Monte Carlo re-flies the current design many times with varied wind direction, rail angle and motor impulse, and shows where it lands.'} />}
       </div>
       <div className="min-h-0 space-y-3 p-3">
-        <PanelHeader title="Landing dispersion" sub="per-run-v2, seeded" right={<ProvenancePill tier="engineering-model" />} />
+        <PanelHeader title="Landing dispersion" sub="Same seed, same flights" right={<ProvenancePill tier="engineering-model" />} />
         <div className="grid grid-cols-3 gap-2" data-mc-controls="true">
           {(['nRuns', 'seed', 'windAzimuthDegSigma', 'railAngleDegSigma', 'impulsePctSigma'] as const).map((field) => <label key={field} className="flex min-w-0 flex-col gap-0.5 text-[11px]"><span className="truncate" title={field}>{MC_FIELD_LABELS[field]}</span><input aria-label={`Monte Carlo ${field}`} type="number" min={field === 'nRuns' ? 1 : 0} max={field === 'nRuns' ? 1000 : undefined} value={config[field]} onChange={(e) => {
             if (!Number.isFinite(e.target.valueAsNumber)) return;
@@ -675,13 +679,19 @@ export function MonteCarlo() {
         </div>
         {d?.counts && (
           <div data-mc-outcome-counts className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11.5px]">
-            <span>Requested <b className="font-geist-mono">{d.counts.requested}</b></span>
-            <span>Supported nominal <b className="font-geist-mono">{d.counts.supportedNominalTerminal}</b></span>
-            <span>Unsupported touchdown <b className="font-geist-mono">{d.counts.unsupportedNominalTouchdown}</b></span>
-            <span>Non-nominal impact <b className="font-geist-mono">{d.counts.nonNominalImpact}</b></span>
-            <span>Time-limit endpoint <b className="font-geist-mono">{d.counts.timeLimitEndpoint}</b></span>
-            <span>Computational failure <b className="font-geist-mono">{d.counts.computationalFailure}</b></span>
+            <span>Flights run <b className="font-geist-mono">{d.counts.requested}</b></span>
+            <span>Landed normally <b className="font-geist-mono">{d.counts.supportedNominalTerminal}</b></span>
+            <span>Landed, model unsure <b className="font-geist-mono">{d.counts.unsupportedNominalTouchdown}</b></span>
+            <span>Recovery failed <b className="font-geist-mono">{d.counts.nonNominalImpact}</b></span>
+            <span>Ran out of time <b className="font-geist-mono">{d.counts.timeLimitEndpoint}</b></span>
+            <span>Could not compute <b className="font-geist-mono">{d.counts.computationalFailure}</b></span>
           </div>
+        )}
+        <p className="text-[11px] leading-snug" style={{ color: C.muted }}>σ is how much each thing typically varies (one standard deviation).</p>
+        {setCount === 0 && (
+          <p data-mc-narrow className="text-[11.5px] leading-snug" style={{ color: C.warn }}>
+            Wind speed, drag and mass are not being varied, so the real landing area is wider than this. Choose “Use typical values” below, then run again.
+          </p>
         )}
         {rejectionSummary.length > 0 && (
           <div
@@ -689,12 +699,12 @@ export function MonteCarlo() {
             className="space-y-1 rounded-md p-2 text-[11px]"
             style={{ background: C.sunken, border: `1px solid ${C.line}` }}
           >
-            <div className="font-medium" style={{ color: C.fg }}>Unsupported-run excursion breakdown</div>
+            <div className="font-medium" style={{ color: C.fg }}>Why the model was unsure</div>
             {rejectionSummary.map((item) => (
-              <div key={`${item.reason}-${item.phase}`} className="flex flex-wrap items-center justify-between gap-2 font-geist-mono text-[10.5px]" style={{ color: C.muted }}>
-                <span>{item.reason} ({item.phase})</span>
+              <div key={`${item.reason}-${item.phase}`} className="flex flex-wrap items-center justify-between gap-2 text-[11px]" style={{ color: C.muted }}>
+                <span title={`${item.reason} (${item.phase})`}>{excursionLabel(item.reason, item.phase)}</span>
                 <span>
-                  n={item.count} · dt≤{item.maxDurationS.toFixed(2)}s · q≤{(item.maxPeakQPa / 1000).toFixed(1)}kPa · α≤{item.maxPeakAlphaDeg.toFixed(1)}°
+                  {item.count} flight{item.count === 1 ? '' : 's'}, up to {item.maxDurationS.toFixed(2)} s and {item.maxPeakAlphaDeg.toFixed(1)}°
                 </span>
               </div>
             ))}
@@ -703,9 +713,9 @@ export function MonteCarlo() {
         <div className="space-y-2 rounded-md p-2.5 text-[11px]" data-mc-engineering style={{ background: C.panel, border: `1px solid ${C.line}` }}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium" style={{ color: C.fg }}>
-              Engineering dispersions and waiver <span className="font-normal" style={{ color: C.dim }}>({setCount} set{waiver !== undefined ? `, ${show(waiver, 'dist', units, 0).text} ${distUnit}` : ''})</span>
+              Other things that vary, and your waiver <span className="font-normal" style={{ color: C.dim }}>({setCount} set{waiver !== undefined ? `, ${show(waiver, 'dist', units, 0).text} ${distUnit}` : ''})</span>
             </span>
-            <Button small onClick={() => consoleActions.setWorkspace({ ensemble: { ...config, ...Object.fromEntries(ENGINEERING_SIGMA_KEYS.map((k) => [k, RECOMMENDED_ENGINEERING_SIGMAS[k].value])) } }, 'Use recommended dispersions')}>Use recommended dispersions</Button>
+            <Button small onClick={() => consoleActions.setWorkspace({ ensemble: { ...config, ...Object.fromEntries(ENGINEERING_SIGMA_KEYS.map((k) => [k, RECOMMENDED_ENGINEERING_SIGMAS[k].value])) } }, 'Use recommended dispersions')}>Use typical values</Button>
           </div>
           <div className="grid grid-cols-3 gap-2">
             {ENGINEERING_SIGMA_KEYS.map((field) => {
@@ -775,9 +785,6 @@ export function MonteCarlo() {
           </div>
         </div>
         {d?.dragCalibration && <div><DragCalibrationChip calibration={d.dragCalibration} /></div>}
-        {d === undefined || axialDragText(d.axialDrag) === undefined
-          ? null
-          : <AxialDragLine physics={d.physicsOptions} manifest={{ axialDrag: axialDragText(d.axialDrag)! }} value={axialDragText(d.axialDrag)!} />}
         {job && <JobProgress job={job} onCancel={s.cancelMonteCarlo} onDismiss={s.dismissMonteCarlo} />}
         {stale && <p role="status" style={{ color: C.changed }}>Stale: ensemble or flight inputs changed. Rerun required.</p>}
         {d && statisticsAvailable && (
@@ -795,6 +802,12 @@ export function MonteCarlo() {
           <p role="status" style={{ color: C.changed }}>
             No supported nominal terminal sample: dispersion statistics are unavailable (not zero-filled). All requested runs remain in the outcome counts above.
           </p>
+        )}
+        {d !== undefined && axialDragText(d.axialDrag) !== undefined && (
+          <details className="text-[11.5px]" style={{ color: C.muted }}>
+            <summary className="cursor-pointer">How drag was worked out for these flights</summary>
+            <AxialDragLine physics={d.physicsOptions} manifest={{ axialDrag: axialDragText(d.axialDrag)! }} value={axialDragText(d.axialDrag)!} />
+          </details>
         )}
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: C.dim }}>
           <span>Input dispersion only — declared scenario spreads, not landing probability.</span>
@@ -896,6 +909,7 @@ export function LaunchInspector() {
           </div>
         )}
         <div className="mt-2">
+          <PlaceFinder />
           <SiteEditor />
         </div>
       </InspectorSection>
@@ -910,6 +924,7 @@ export function LaunchInspector() {
 export function RunScopeNotes({ run }: { run: FlightRun }) {
   const s = useWS();
   const transonic = runTransonicModel(run, s.committed?.design.vehicle);
+  const interval = calibratedApogeeInterval(run);
   return (
     <>
             {transonic && (
@@ -927,8 +942,9 @@ export function RunScopeNotes({ run }: { run: FlightRun }) {
                 </span>
               </div>
             )}
-            <div className="col-span-2 -mt-2 text-[10.5px] leading-snug" style={{ color: C.muted }}>{expectedErrorLine(run)}</div>
-            {calibratedApogeeInterval(run) && <div data-calibrated-interval className="col-span-2 -mt-1 text-[10.5px] leading-snug" style={{ color: C.muted }}>{calibratedApogeeInterval(run)!.text}</div>}
+            {interval
+              ? <div data-calibrated-interval className="col-span-2 -mt-2 text-[11px] leading-snug" style={{ color: C.muted }} title={`${expectedErrorLine(run)}. ${interval.text}`}>Likely apogee <ValueUnit value={interval.loM} kind="dist" /> to <ValueUnit value={interval.hiM} kind="dist" />, {interval.plain}. <span className="sr-only">{expectedErrorLine(run)}</span></div>
+              : <div className="col-span-2 -mt-2 text-[11px] leading-snug" style={{ color: C.muted }}>{expectedErrorLine(run)}</div>}
             {typeof run.summary.maxMach.value === 'number' && run.summary.maxMach.value > DEV_EMPIRICAL_MACH_MAX && (
               <div data-speed-scope-note className="col-span-2 -mt-1 text-[10.5px] leading-snug" style={{ color: C.warn }}>
                 Peak Mach {run.summary.maxMach.value.toFixed(2)} exceeds the M ≤ {DEV_EMPIRICAL_MACH_MAX.toFixed(2)} dev empirical scope (blind flight validation ≤ M {BLIND_VALIDATED_MACH_MAX.toFixed(2)}).
@@ -976,7 +992,7 @@ export function FlightInspector() {
         </InspectorSection>
       )}
       <InspectorSection title="Goal">
-        <FieldRow label="Target apogee"><NumberField value={s.design.mission.targetApogeeM} kind="dist" min={10} max={100000} onChange={(v) => s.setMission({ targetApogeeM: v }, 'Target apogee')} /></FieldRow>
+        <FieldRow label="Target apogee"><TargetField /></FieldRow>
       </InspectorSection>
       <LaunchInspector />
     </div>

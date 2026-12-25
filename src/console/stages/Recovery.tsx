@@ -28,7 +28,7 @@ import { recordedDescentInterval } from '../data/recoveryResults';
 import { boosterLandingAvailability, landingAvailability } from '../../application/flightLanding';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { CANDIDATE_REFUSAL } from '../../application/candidate';
-import { CandidateRefusalNotice } from './Candidate';
+import { CandidateRefusalNotice } from './CandidateRefusalNotice';
 
 /**
  * Recovery results. `embedded` is the Design dock tab: no workspace header,

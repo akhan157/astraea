@@ -133,7 +133,7 @@ export async function previewJourneys(page, origin) {
   await page.getByText('Read the validation record', { exact: true }).click();
   await expect(page.getByText(/The Estes Cosmic Cargo comparison uses estimated fin geometry/)).toBeVisible();
   const landingNotice = page.locator('[data-accuracy-notice]');
-  assert.match(await landingNotice.innerText(), /^Astraea 1\.0\b[\s\S]*5\.6%[\s\S]*not flight approval/i, 'The landing page states Astraea 1.0 accuracy and scope');
+  assert.match(await landingNotice.innerText(), /^On 61 measured flights[\s\S]*7–10%[\s\S]*2 of 5 flights[\s\S]*not flight approval/i, 'The landing page states measured accuracy, its misses and its scope');
   assert.match(await landingNotice.locator('a').getAttribute('href'), /docs\/accuracy\.md$/);
   // The desktop release is published on GitHub: the three OS cards, and nothing else, link to the
   // release that matches package.json, so a version bump cannot leave stale download links.
@@ -237,7 +237,7 @@ export async function previewJourneys(page, origin) {
   await expect(page.getByLabel('Run inputs')).not.toContainText('No parachute in this design.');
   await expect(page.locator('[data-flight-stale-banner="true"]')).toHaveCount(0);
   await expect(page.getByText(/not a current result/)).toHaveCount(0);
-  await expect(page.getByRole('main').getByText('Valid run', { exact: true })).toBeVisible();
+  await expect(page.getByRole('main').getByText('Run completed', { exact: true })).toBeVisible();
   pass('no-parachute note is current-design only, non-blocking, removed by a returning chute, and fully undone');
 
   await stage('Design');
@@ -526,10 +526,19 @@ export async function previewJourneys(page, origin) {
     let clicked = false;
     for (const [dx, dy] of [[18, -5], [-18, -5], [0, -29], [0, 18]]) {
       await page.mouse.click(target.x + dx, target.y + dy);
-      await page.waitForTimeout(450);
-      if ((await orbit()).version > before.version) { clicked = true; break; }
+      // A miss never moves the camera; a hit can take a slow machine a while to draw.
+      clicked = await expect.poll(async () => (await orbit()).version, { timeout: 3_000 }).toBeGreaterThan(before.version).then(() => true, () => false);
+      if (clicked) break;
     }
-    const after = await orbit();
+    // The turn is animated, and a slow machine can stall partway through it. Wait up to 10 s for a full
+    // turn that has stopped; a turn that never gets there still fails below.
+    let after = await orbit();
+    for (let settled = false, tries = 0; clicked && !settled && tries < 20; tries += 1) {
+      await page.waitForTimeout(500);
+      const now = await orbit();
+      settled = now.turned === after.turned && now.turned - before.turned > 10;
+      after = now;
+    }
     assert.ok(clicked, `clicking a viewcube face must change the camera orientation (orbit version stayed ${after.version})`);
     const turned = after.turned - before.turned;
     assert.ok(turned > 10, `clicking a viewcube face must turn the camera by more than 10° (turned ${turned.toFixed(1)}°)`);
@@ -750,7 +759,7 @@ export async function previewJourneys(page, origin) {
           visible: r.top >= base.top - 0.5 && r.bottom <= base.top + panel.clientHeight + 0.5,
         };
       };
-      const legend = [...panel.querySelectorAll('span')].find((span) => (span.textContent ?? '').includes('99% of samples within')) ?? null;
+      const legend = [...panel.querySelectorAll('span')].find((span) => (span.textContent ?? '').includes('99% within')) ?? null;
       return {
         panelH: panel.clientHeight,
         scatter: inside(panel.querySelector('[role="img"][aria-label*="simulated landing points"]')),

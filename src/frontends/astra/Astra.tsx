@@ -8,7 +8,7 @@ import { PartsTree } from '../../console/shell/PartsTree';
 import { PartInspector } from '../../console/shell/Inspector';
 import { ProjectMenu, SaveControl, VehicleNameField } from '../../console/shell/ProjectChrome';
 import { WorkspaceContext } from '../../console/shell/WorkspaceContext';
-import { CandidateRefusalNotice } from '../../console/stages/Candidate';
+import { CandidateRefusalNotice } from '../../console/stages/CandidateRefusalNotice';
 import { NoFlightYet } from '../../console/stages/Flight';
 import { useDesignCanvas } from '../../console/stages/Airframe';
 import { useFreshness } from '../../console/hooks';

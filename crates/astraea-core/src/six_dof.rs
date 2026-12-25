@@ -52,6 +52,18 @@ pub const RAIL_ELEVATION_MAX_DEG: f64 = 90.0;
 /// Threshold evidence is recorded beside the TS constant in `src/dynamics/loads.ts`.
 pub const AERO_NEGLIGIBLE_WEIGHT_FRACTION: f64 = 0.1;
 
+/// Longest total time a free flight may spend at 15-30 deg incidence and still
+/// be vouched for (`validity` PASS). Ordinary crosswind puts a rocket there for
+/// a few hundredths of a second as it leaves the rail.
+///
+/// Evidence (2026-12-24, three bundled examples, 0-12 m/s wind, 0.7-6 m rails):
+/// making the side force above 15 deg 50 % weaker or stronger moved apogee by at
+/// most 4.0 %, drift by 9.8 %, peak speed by 0.6 % and descent rate by 0.0 % in
+/// every run inside this limit. See `docs/internal/2.4-validation/brief-incidence.md`.
+/// The excursion is still reported (`off_nominal_excursion`,
+/// `envelope_excursion`); longer, steeper or other-cause excursions stay UNKNOWN.
+pub const BRIEF_INCIDENCE_LIMIT_S: f64 = 0.3;
+
 // ---------------------------------------------------------------------------
 // Small math types
 // ---------------------------------------------------------------------------
@@ -3395,9 +3407,20 @@ struct ExcursionTracker {
     saw_mach_gt_ceiling: bool,
     saw_rarefied: bool,
     saw_canopy: bool,
+    /// Any excursion not explained by airframe incidence.
+    saw_other_cause: bool,
 }
 
 impl ExcursionTracker {
+    /// Only 15-30 deg airframe incidence, for no longer than
+    /// `BRIEF_INCIDENCE_LIMIT_S` in total. Callers exclude unsupported stages.
+    fn is_brief_incidence(&self, max_alpha_deg: f64, max_altitude_asl: f64) -> bool {
+        !self.saw_other_cause
+            && max_alpha_deg > 15.0
+            && max_altitude_asl <= 86_000.0
+            && self.duration_s <= BRIEF_INCIDENCE_LIMIT_S
+    }
+
     fn phase_of(
         has_left_rail: bool,
         is_drogue_deployed: bool,
@@ -3422,6 +3445,9 @@ impl ExcursionTracker {
         if validity != StageValidity::Valid {
             if self.first_phase.is_none() {
                 self.first_phase = Some(phase);
+            }
+            if matches!(phase, "drogue" | "main") {
+                self.saw_other_cause = true;
             }
             if dt_s.is_finite() && dt_s > 0.0 {
                 self.duration_s += dt_s;
@@ -3467,6 +3493,9 @@ impl ExcursionTracker {
         }
         if chute_deployed {
             self.saw_canopy = true;
+        }
+        if chute_deployed || !(envelope_alpha_deg > 15.0) {
+            self.saw_other_cause = true;
         }
     }
 
@@ -5619,7 +5648,9 @@ fn simulate_driver(
         "FAIL"
     } else if !touchdown_nominal {
         "UNKNOWN"
-    } else if off_nominal || !enveloped {
+    } else if !enveloped {
+        "UNKNOWN"
+    } else if off_nominal && !excursion_tracker.is_brief_incidence(max_alpha_deg, max_altitude_asl) {
         "UNKNOWN"
     } else {
         "PASS"
@@ -6174,11 +6205,11 @@ mod tests {
         let vehicle = estes_alpha_vehicle();
         let motor = estes_c6_motor();
         // A declared crosswind drives a genuine incidence excursion after rail
-        // exit: 8 m/s stays inside the 30 deg envelope (Extrapolated only),
-        // 15 m/s is outside it (Unsupported).
-        for (wind, expected, enveloped) in [
-            (8.0, StageValidity::Extrapolated, true),
-            (15.0, StageValidity::Unsupported, false),
+        // exit: 8 m/s stays inside the 30 deg envelope (Extrapolated only, and
+        // brief enough to vouch for), 15 m/s is outside it (Unsupported).
+        for (wind, expected, enveloped, validity) in [
+            (8.0, StageValidity::Extrapolated, true, "PASS"),
+            (15.0, StageValidity::Unsupported, false, "UNKNOWN"),
         ] {
             let mut options = default_opts();
             options.wind_speed_surface = Some(wind);
@@ -6218,18 +6249,36 @@ mod tests {
                 "wind {wind}: expected {expected:?} on the committed ascent");
             assert!(airframe_bad.iter().cloned().fold(f64::NEG_INFINITY, f64::max) < drogue_time,
                 "wind {wind}: the excursion must be strictly before recovery");
-            // Summary semantics retain the earlier failure: no PASS recovery.
-            assert_eq!(run.validity, "UNKNOWN", "wind {wind}");
+            // The excursion stays on the record; only a brief one keeps PASS.
+            assert_eq!(run.validity, validity, "wind {wind}");
             assert!(run.off_nominal_excursion, "wind {wind}");
             assert_eq!(run.enveloped, enveloped,
                 "wind {wind}: only the 15 m/s case leaves the free-flight envelope");
             let exc = run.envelope_excursion.as_ref().expect("wind excursion diagnostic must be recorded");
             assert_eq!(exc.reason, if enveloped { "alpha_15_to_30" } else { "alpha_gt_30" });
             assert_eq!(exc.phase, "powered");
+            assert_eq!(exc.duration_s <= BRIEF_INCIDENCE_LIMIT_S && enveloped, validity == "PASS", "wind {wind}");
             assert!(exc.duration_s > 0.0, "wind {wind}: expected positive excursion duration, got {}", exc.duration_s);
             assert!(exc.peak_q_pa > 0.0, "wind {wind}: expected positive peak q, got {}", exc.peak_q_pa);
             assert!(exc.peak_alpha_deg > 15.0, "wind {wind}: expected peak alpha > 15 deg, got {}", exc.peak_alpha_deg);
         }
+    }
+
+    /// Only short, 15-30 deg, incidence-caused time off the rail is vouched for.
+    #[test]
+    fn brief_incidence_rule_rejects_long_or_other_cause_excursions() {
+        let ex = StageValidity::Extrapolated;
+        let mut t = ExcursionTracker::default();
+        t.record_detail(ex, "powered", 300.0, 20.0, 0.1, 10.0, false);
+        t.record_step(ex, "powered", BRIEF_INCIDENCE_LIMIT_S);
+        assert!(t.is_brief_incidence(20.0, 300.0));
+        assert!(!t.is_brief_incidence(20.0, 90_000.0), "upper atmosphere is another cause");
+        assert!(!t.is_brief_incidence(10.0, 300.0), "incidence must explain the excursion");
+        t.record_step(ex, "coast", 0.01);
+        assert!(!t.is_brief_incidence(20.0, 300.0), "over the time limit");
+        let mut canopy = ExcursionTracker::default();
+        canopy.record_step(ex, "main", 0.01);
+        assert!(!canopy.is_brief_incidence(20.0, 300.0), "a canopy excursion is another cause");
     }
 
     /// RMP09-C06 (committed vs speculative): a validity label reported by the

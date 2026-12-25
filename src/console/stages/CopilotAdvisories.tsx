@@ -12,21 +12,22 @@ import { nativeEngine, type FlightCase } from '../../copilot/engine';
 import { applyFix } from '../../copilot/apply';
 import type { CheckResult } from '../../copilot/types';
 import { calibrationEngineStatus } from '../../application/calibrationApplicability';
+import { rulesetOf } from '../../application/rulesets';
 import { getEngineIdentity } from '../../engine';
 import { useProjectStore } from '../../state/project';
 import { currentRunKey, useWS } from '../store';
 import { C } from '../kit/theme';
 import { InfoPopover } from '../kit/InfoPopover';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
-import { LANDING_SPEED_GATE, RAIL_EXIT_GATE, stabilityBreakdown } from '../data/adapter';
+import { stabilityBreakdown } from '../data/adapter';
 import { withLiftoffStability } from '../data/liftoffStability';
 import { copilotProfile, quantityText } from '../shell/CopilotPanel';
 import { show } from '../kit/units';
 import { Card } from './common';
 
 const WHY: Partial<Record<CheckResult['id'], string>> = {
-  'rail-exit': `Stricter than the scorecard's ${RAIL_EXIT_GATE} m/s (${(RAIL_EXIT_GATE * 3.28084).toFixed(0)} ft/s) safety screen: a team requirement, not a rule.`,
-  'descent-rate': `Stricter than the scorecard's ${LANDING_SPEED_GATE} m/s (35 ft/s) landing limit: a team requirement, not a rule.`,
+  'rail-exit': 'The same limit as Checks: the stricter of the app\'s own and your selected ruleset\'s.',
+  'descent-rate': 'The same limit as Checks: the stricter of the app\'s own and your selected ruleset\'s.',
   'apogee-target': 'Judged against the target apogee set in Flight → Mission & Weather.',
   'boattail-separation': 'A drag-model limitation, not a safety check.',
   'stability-high': 'The scorecard shows this as a caution, not a failure. Too much stability is not a safety problem; it costs altitude and weathercocks into wind.',
@@ -54,7 +55,8 @@ export function CopilotAdvisories() {
     const inputKey = currentRunKey();
     try {
       const motor = s.motor();
-      const launch = useProjectStore.getState().project.workspace.launch;
+      const workspace = useProjectStore.getState().project.workspace;
+      const launch = workspace.launch;
       let flightCase: FlightCase | null = null;
       if (motor && !isStaged) {
         if (design.dragCalibration !== undefined) {
@@ -81,7 +83,7 @@ export function CopilotAdvisories() {
         vehicle: design.vehicle,
         engine: withLiftoffStability(nativeEngine, motor, stabilityBreakdown),
         flightCase,
-        profile: copilotProfile(design.mission.targetApogeeM, s.units),
+        profile: copilotProfile(design.mission.targetApogeeM, s.units, rulesetOf(workspace.ruleset, workspace.customRules).thresholds),
       });
       if (mine === seq.current) setReply({ value, inputKey });
     } catch (err) {
@@ -98,12 +100,13 @@ export function CopilotAdvisories() {
   }, [design, s.units, candidateSelected, s.native]); // eslint-disable-line react-hooks/exhaustive-deps
   const checks = reply?.value.checks ?? [];
   const fixes = (reply?.value.fixes ?? []).filter((f) => f.kind === 'vehicle-edit');
-  const open = checks.filter((c) => c.status !== 'pass').length;
+  const open = checks.filter((c) => c.status === 'fail').length;
+  const notEvaluated = checks.filter((c) => c.status === 'not-evaluated').length;
   return (
     <Card data-copilot-advisories title={<span className="inline-flex items-center gap-1.5"><Sparkles size={11} aria-hidden="true" />Copilot advisories</span>}
       info={<><p>Rule-based engineering checks from the Astraea engine, on the same design the scorecard judges. Advisories are team-practice guidance; they never change pass/fail above.</p><p>Suggestions apply only when you click them, as one undoable edit.</p></>}
       right={<>
-        <span className="text-[11px]" style={{ color: C.dim }}>{busy ? 'Checking…' : reply ? `${open === 0 ? 'No open advisories' : `${open} open`}` : ''}</span>
+        <span className="text-[11px]" style={{ color: C.dim }}>{busy ? 'Checking…' : reply ? `${open === 0 ? 'No advisories' : `${open} to look at`}${notEvaluated > 0 ? ` · ${notEvaluated} not evaluated` : ''}` : ''}</span>
         <button type="button" onClick={() => void evaluate()} disabled={busy || candidateSelected || !s.native} aria-label="Re-run Copilot advisories" title="Re-run advisories" className="ws-icon-btn grid h-6 w-6 place-items-center rounded disabled:opacity-40">
           {busy ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
         </button>
@@ -111,6 +114,7 @@ export function CopilotAdvisories() {
       {candidateSelected && <p className="text-[12px]" style={{ color: C.muted }}>Not evaluated for the experimental candidate model.</p>}
       {!candidateSelected && isStaged && <p className="mb-1.5 text-[11.5px]" style={{ color: C.warn }}>Multi-stage flight advisories are not evaluated yet; stability and geometry checks still run.</p>}
       {!candidateSelected && !s.native && <p className="text-[12px]" style={{ color: C.muted }}>The engine is unavailable in this browser.</p>}
+      {!candidateSelected && s.native && <p className="mb-1.5 text-[11.5px]" style={{ color: C.dim }}>Quick estimates for the design as it is now. The checks use your last full run, so the numbers can differ.</p>}
       {error && <p role="alert" className="text-[12px]" style={{ color: C.bad }}>{error}</p>}
       {!reply && !error && !candidateSelected && s.native && <p className="text-[12px]" style={{ color: C.dim }}>Evaluating the current design…</p>}
       {checks.length > 0 && (

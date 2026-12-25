@@ -283,7 +283,7 @@ export function Viewport({ vehicle, aeroModel, ghostAeroModel, motor, ghost, loo
         )}
       </div>
       {readout && (readoutOpen
-        ? <div className="relative w-[250px] shrink-0 overflow-y-auto p-2" data-viewport-readout="open">
+        ? <div className="relative w-[250px] shrink-0 overflow-y-auto thin-scroll p-2" data-viewport-readout="open">
             <button type="button" onClick={toggleReadout} aria-expanded="true" aria-label="Hide the readout card" title="Hide the readout card" className="absolute top-3 right-3 z-10 rounded p-0.5 hover:bg-[var(--c-hover)]"><ChevronRight size={12} color={C.dim} /></button>
             {readout}
           </div>

@@ -6,6 +6,7 @@ import { useProjectStore } from '../../state/project';
 import { currentRunKey, useWS } from '../store';
 import { C } from '../kit/theme';
 import { show } from '../kit/units';
+import { rulesetOf, type RulesetThresholds } from '../../application/rulesets';
 import { CANDIDATE_REFUSAL } from '../../application/candidate';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { DEFAULT_CHECK_PROFILE, type CheckProfile } from '../../copilot/checks';
@@ -15,17 +16,22 @@ import { withLiftoffStability } from '../data/liftoffStability';
 
 /**
  * Copilot judges the same design Verify does: liftoff stability with the
- * loaded motor, the mission's target apogee, and Verify's 1–3 cal band. Its
- * rail-exit and descent limits are stricter team requirements, so those
- * checks are labelled as advisories with Verify's own limit beside them.
+ * loaded motor, the mission's target apogee, and the stricter of Verify's own
+ * limits and the selected ruleset's, so the two never disagree.
  */
-export function copilotProfile(targetApogeeM: number | undefined, units: 'metric' | 'imperial' = 'metric'): CheckProfile {
-  return { ...DEFAULT_CHECK_PROFILE, units, ...(targetApogeeM !== undefined && targetApogeeM > 0 ? { targetApogeeM } : {}) };
+export function copilotProfile(targetApogeeM: number | undefined, units: 'metric' | 'imperial' = 'metric', limits: RulesetThresholds = {}): CheckProfile {
+  return {
+    ...DEFAULT_CHECK_PROFILE, units,
+    minRailExitMps: Math.max(limits.railExitMinMps ?? RAIL_EXIT_GATE, RAIL_EXIT_GATE),
+    minStabilityCal: Math.max(limits.marginMinCal ?? DEFAULT_CHECK_PROFILE.minStabilityCal, DEFAULT_CHECK_PROFILE.minStabilityCal),
+    maxDescentMps: Math.min(limits.landingSpeedMaxMps ?? LANDING_SPEED_GATE, LANDING_SPEED_GATE),
+    ...(targetApogeeM !== undefined && targetApogeeM > 0 ? { targetApogeeM } : {}),
+  };
 }
 
 const ADVISORY: Partial<Record<CheckResult['id'], string>> = {
-  'rail-exit': `Copilot advisory: stricter than Verify's ${RAIL_EXIT_GATE} m/s (${(RAIL_EXIT_GATE * 3.28084).toFixed(0)} ft/s) screen.`,
-  'descent-rate': `Copilot advisory: stricter than Verify's ${LANDING_SPEED_GATE} m/s (35 ft/s) landing limit.`,
+  'rail-exit': 'The same limit as Checks: the stricter of the app\'s own and your selected ruleset\'s.',
+  'descent-rate': 'The same limit as Checks: the stricter of the app\'s own and your selected ruleset\'s.',
   'apogee-target': 'From the mission target in Mission.',
   'boattail-separation': 'Copilot advisory: a drag-model limitation, not a safety check.',
   'stability-high': 'Copilot advisory: Verify shows this as a caution, not a failure. Too much stability is not a safety problem.',
@@ -53,7 +59,8 @@ export function CopilotPanel() {
     const inputKey = currentRunKey();
     try {
       const motor = s.motor();
-      const launch = useProjectStore.getState().project.workspace.launch;
+      const workspace = useProjectStore.getState().project.workspace;
+      const launch = workspace.launch;
       const candidateSelected = isCandidateFlightModel(resolveFlightModel(useProjectStore.getState().project.flightModel));
       const engine = candidateSelected
         ? {
@@ -65,7 +72,7 @@ export function CopilotPanel() {
         vehicle: s.design.vehicle,
         engine: candidateSelected ? engine : withLiftoffStability(engine, motor, stabilityBreakdown),
         flightCase: !candidateSelected && motor ? { motor, launch } : null,
-        profile: copilotProfile(s.design.mission.targetApogeeM, s.units),
+        profile: copilotProfile(s.design.mission.targetApogeeM, s.units, rulesetOf(workspace.ruleset, workspace.customRules).thresholds),
       });
       setReply({ value, inputKey });
     } catch (err) { setStatus(err instanceof Error ? err.message : String(err)); }

@@ -63,7 +63,9 @@ describe('Essentials stage controls', () => {
     await act(async () => { await useConsoleJobs.getState().run(); });
     expect(tab('Timeline')).toBeTruthy();
     expect(tab('Trade study')).toBeTruthy();
-    expect(tab('Results')?.getAttribute('aria-selected')).toBe('true');
+    expect(tab('Results')).toBeTruthy();
+    // The button names Monte Carlo, so that is the tab it opens and keeps.
+    expect(tab('Monte Carlo')?.getAttribute('aria-selected')).toBe('true');
   });
 
   it('keeps the selected study when the first flight completes', async () => {

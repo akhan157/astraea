@@ -317,7 +317,7 @@ function Neon4Body({ openPalette }: { openPalette: () => void }) {
         <SearchButton onOpen={openPalette} label="Search or type…" />
         <TemporarySession />
         <DisplayMenu themeLabel="Theme" />
-        <HelpMenu />
+        <HelpMenu roomy />
         <span className="fe-runbar nn-runbar">
           <RunState />
           <RunButton />

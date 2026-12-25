@@ -63,6 +63,16 @@ describe('flight checks: one rule, four outcomes', () => {
       .toMatch(/vouches for this run/);
   });
 
+  it('says what went wrong, when, and what to change when wind turns the rocket too far', () => {
+    const envelopeExcursion = { reason: 'alpha_gt_30', phase: 'powered', durationS: 0.42, peakQPa: 800, peakAlphaDeg: 34.4, peakMach: 0.1 };
+    const bad = gate({ validity: 'UNKNOWN', enveloped: false, offNominalExcursion: true, envelopeExcursion }, 'validity');
+    expect(bad.reason).toMatch(/up to 34° just after leaving the rail.*for 0\.42 s/);
+    expect(bad.advice).toMatch(/longer rail/);
+    const brief = gate({ validity: 'PASS', offNominalExcursion: true, envelopeExcursion: { ...envelopeExcursion, reason: 'alpha_15_to_30', durationS: 0.12, peakAlphaDeg: 19 } }, 'validity');
+    expect(brief).toMatchObject({ status: 'pass', display: 'Valid' });
+    expect(brief.reason).toMatch(/One brief moment.*19°/);
+  });
+
   it('offers a fix only when something needs changing, pointing the same way as the result', () => {
     expect(fixOf(gate({}, 'rail_exit'))).toBeNull();
     expect(fixOf(gate({ railExitVelocity: 11, isRailExitSafe: false }, 'rail_exit'))).toEqual({ stage: 'mission', hint: expect.stringMatching(/longer rail/) });

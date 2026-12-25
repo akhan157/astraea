@@ -24,7 +24,7 @@ import {
 } from './projectJson';
 import { CERTIFIED_MOTORS } from '../propulsion/motorDatabase';
 import { DEFAULT_WORKSPACE } from '../application/workspace';
-import { DEFAULT_MISSION } from '../application/mission';
+import { DEFAULT_MISSION, LEGACY_DEFAULT_MISSION } from '../application/mission';
 import { savedTelemetryFixture } from '../application/savedTelemetry.fixture';
 import { captureRunInputs } from '../application/runInputs';
 // Frozen documents produced by each source line's OWN createProjectEnvelope +
@@ -707,7 +707,7 @@ describe('projectJson mission and fin shear override (1.3.0)', () => {
     const old: Record<string, unknown> = { ...workbenchDoc, schemaVersion: '1.2.0' };
     const parsed = readProject(JSON.stringify(old));
     expect(parsed.schemaVersion).toBe(PROJECT_SCHEMA_VERSION);
-    expect(parsed.mission).toEqual(DEFAULT_MISSION);
+    expect(parsed.mission).toEqual(LEGACY_DEFAULT_MISSION);
     expect(parsed.finShearModulusPa).toBeUndefined();
     expect(parsed.vehicle).toEqual(workbenchDoc.vehicle);
     expect(parsed.workspace).toEqual(workbenchDoc.workspace);

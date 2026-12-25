@@ -6,6 +6,7 @@
  * undoable project edit per operation.
  */
 import type { BodyTubeComponent, ComponentType, RocketComponent } from '../core/types';
+import { resolveRecoveryChutes } from '../sim/parachuteRoles';
 
 export type ComponentOpResult =
   | { ok: true; components: RocketComponent[]; selectId: string | null }
@@ -186,10 +187,39 @@ export function fittedComponent(components: readonly RocketComponent[], type: Co
   }
 }
 
+/** Resizing a tube keeps its wall: a new outer diameter alone moves the inner one with it. A solid rod stays solid. */
+export function keepTubeWall(component: RocketComponent, patch: Partial<RocketComponent>): Partial<RocketComponent> {
+  if (component.type !== 'bodytube' || !('outerDiameter' in patch) || 'innerDiameter' in patch) return patch;
+  const outer = patch.outerDiameter;
+  const wall = component.outerDiameter - component.innerDiameter;
+  if (!positive(outer) || !positive(component.innerDiameter) || !(wall > 0)) return patch;
+  return { ...patch, innerDiameter: Math.max(0, outer - wall) } as Partial<RocketComponent>;
+}
+
+/** Smallest outer diameter that still leaves a bore once the wall is kept. */
+export function minTubeOuterDiameter(tube: BodyTubeComponent): number {
+  return tube.innerDiameter > 0 ? Math.max(0.01, tube.outerDiameter - tube.innerDiameter + 0.0005) : 0.01;
+}
+
+/** Two parts of one name cannot be told apart in the parts list, the mass budget or the deployment text. */
+function distinctName(components: readonly RocketComponent[], added: RocketComponent): string {
+  const taken = new Set(components.map((c) => c.name));
+  if (!taken.has(added.name)) return added.name;
+  // A second parachute opens low as the main; the first then opens at apogee as the drogue.
+  if (added.type === 'parachute' && !taken.has('Main Parachute')) {
+    const roles = resolveRecoveryChutes([...components, added]);
+    if (roles.ok && roles.main?.id === added.id && roles.drogue?.id !== added.id) return 'Main Parachute';
+  }
+  let n = 2;
+  while (taken.has(`${added.name} ${n}`)) n += 1;
+  return `${added.name} ${n}`;
+}
+
 /** Append a new component of `type`, fitted to its neighbours; the new part becomes the selection. */
 export function addComponentOp(components: readonly RocketComponent[], type: ComponentType, referenceDiameterM: number): ComponentOpResult {
   if (!ADDABLE_COMPONENTS.some((c) => c.type === type)) return { ok: false, reason: `Unknown component type '${String(type)}'.` };
-  const added = fittedComponent(components, type, nextComponentId(components, type), referenceDiameterM);
+  const fitted = fittedComponent(components, type, nextComponentId(components, type), referenceDiameterM);
+  const added = { ...fitted, name: distinctName(components, fitted) };
   return { ok: true, components: [...components, added], selectId: added.id };
 }
 

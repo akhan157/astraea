@@ -32,7 +32,7 @@ describe('Wave 3a — RecoveryMapPanel offline UI, fail-closed landing & branch 
     const branchSelect = screen.getByLabelText('Hazard envelope branch');
     fireEvent.change(branchSelect, { target: { value: 'ballistic' } });
     expect(document.querySelector('[data-branch-unavailable="true"]')).not.toBeNull();
-    expect(document.querySelector('[data-kde-90-area="true"]')?.textContent).toBe('Run branch');
+    expect(document.querySelector('[data-kde-90-area="true"]')?.textContent).toBe('Run this case');
 
     // Clicking Apply pad wind with empty fields must fail closed with validation warning and NOT zero the wind!
     const applyWindBtn = screen.getByRole('button', { name: /Apply pad wind/i });
@@ -41,7 +41,7 @@ describe('Wave 3a — RecoveryMapPanel offline UI, fail-closed landing & branch 
     expect(useProjectStore.getState().project.workspace.launch.windSpeedMps).toBe(initialWind);
 
     // Save site metadata & local DEM reference honestly (no fake "airplane-mode ready" satellite tile claim)
-    const saveMetaBtn = screen.getByRole('button', { name: /Save site metadata & local DEM/i });
+    const saveMetaBtn = screen.getByRole('button', { name: /Save site for offline use/i });
     fireEvent.click(saveMetaBtn);
     expect(document.querySelector('[data-site-metadata-saved="true"]')?.textContent).toMatch(
       /no offline satellite tiles cached/i,

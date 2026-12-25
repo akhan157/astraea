@@ -494,7 +494,7 @@ export function LandingScatter({ landings, mean, rings, boundaryM }: { landings:
         </div>
       </div>
       <div className="mt-1 flex w-full flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[10.5px] leading-tight" style={{ color: C.muted }}>
-        {rings.map((r, i) => <span key={r.label} className="inline-flex items-center gap-1 whitespace-nowrap"><svg width="12" height="6" aria-hidden><line x1="0" y1="3" x2="12" y2="3" stroke={[C.s1, C.s2, C.s3][i]} strokeWidth="1.5" strokeDasharray={i === 2 ? '4 3' : undefined} /></svg>{r.label} of samples within {(r.r * f.value).toFixed(0)} {f.unit}</span>)}
+        {rings.map((r, i) => <span key={r.label} className="inline-flex items-center gap-1 whitespace-nowrap"><svg width="12" height="6" aria-hidden><line x1="0" y1="3" x2="12" y2="3" stroke={[C.s1, C.s2, C.s3][i]} strokeWidth="1.5" strokeDasharray={i === 2 ? '4 3' : undefined} /></svg>{r.label} within {(r.r * f.value).toFixed(0)} {f.unit}</span>)}{rings.length > 0 && <span className="whitespace-nowrap">measured from the average landing point, not the pad</span>}
         <span className="inline-flex items-center gap-1 whitespace-nowrap"><span className="h-2 w-2 rotate-45" style={{ background: C.accent }} />Pad</span>
         {boundaryM !== undefined && <span className="inline-flex items-center gap-1 whitespace-nowrap"><svg width="12" height="6" aria-hidden><line x1="0" y1="3" x2="12" y2="3" stroke={C.bad} strokeWidth="1.5" strokeDasharray="6 3" /></svg>Boundary {(boundaryM * f.value).toFixed(0)} {f.unit}</span>}
       </div>

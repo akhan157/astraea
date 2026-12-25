@@ -48,8 +48,9 @@ describe('model & evidence status panel', () => {
     expect(region.textContent).toContain('Legacy model contract');
     expect(region.textContent).not.toMatch(/qualified model|validated model|\bPASS\b/);
     const claim = region.querySelector('[data-validation-claim]');
-    expect(claim?.textContent).toContain('Astraea 1.0 default model');
+    expect(claim?.textContent).toContain('Astraea default built-up model');
     expect(claim?.textContent).toContain('B15–B27');
+    expect(claim?.textContent).toContain('B32–B38');
     expect(claim?.textContent).toMatch(/not flight approval/i);
     expect(region.querySelector('a[href*="docs/accuracy.md"]')).toBeTruthy();
   });

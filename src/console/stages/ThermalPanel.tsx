@@ -27,7 +27,7 @@ import { C } from '../kit/theme';
 import { ProvenancePill } from '../kit/ProvenancePill';
 import { Stat } from '../kit/Table';
 import { useWS } from '../store';
-import { CandidateRefusalNotice } from './Candidate';
+import { CandidateRefusalNotice } from './CandidateRefusalNotice';
 
 const ASSUMED_DESIGN_POINT_MACH = 2.0;
 const ASSUMED_TIP_RADIUS_M = 0.005;

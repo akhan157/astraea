@@ -23,11 +23,11 @@ export function flightEvidence(run: FlightRun): FlightEvidence {
   const gaps: string[] = [];
   if (drag.startsWith('calibrated') || /stage \d+: calibrated/.test(drag)) {
     const simulatorError = revisedSquareFinDrag ? '7.3' : '7.2';
-    checked.push(`Built-up drag: apogee within ${simulatorError} % of OpenRocket on 10 equal-input cases; 5.8 % average error on 23 published flights (RASAero II: 5.4 %)`);
+    checked.push(`Built-up drag: apogee within ${simulatorError} % of OpenRocket on 10 equal-input cases; 6.8 % mean |error| on 23 published flights (19/23 within ±10 %; RASAero II: 5.4 %)`);
   } else if (drag.startsWith('legacy')) {
     gaps.push('Legacy drag tables: no equal-input simulator check');
   }
-  if (/modelled via strip-integrated polygon planform/.test(drag)) checked.push('Freeform fins: strip-integrated built-up polygon planform (trapezoid equivalence within 1e-9)');
+  if (/modelled via strip-integrated polygon planform/.test(drag)) checked.push('Freeform fins: strip-integrated built-up polygon planform (8.8 % MAPE on 10 dev flights; 1 blind pass B28 at −1.98 %)');
   if (/modelled as its equivalent trapezoid/.test(drag)) checked.push('Freeform/elliptical fins as their equivalent trapezoid: lift slope within 3 %, CP within 0.5 % of length');
   if (/symmetric double wedge assumed/.test(drag)) gaps.push('Double-wedge bevels not given: symmetric wedge assumed');
   if (typeof m.airbrakes === 'string') checked.push('Air brakes: Camoes within 4.6 % of RocketPy; simulated closed-loop apogee tracking within 0.1 % of reachable targets (not flight-tested)');
@@ -43,14 +43,17 @@ export function flightEvidence(run: FlightRun): FlightEvidence {
   if (typeof mach === 'number' && Number.isFinite(mach)) {
     if (mach >= 1.5) {
       const simulatorError = revisedSquareFinDrag ? '2.8' : '3.4';
-      checked.push(`Supersonic: apogee within ${simulatorError} % of OpenRocket on a single-stage case; ARCAS axial force within 9.7 % of CFD and CP within 2.2 pp of tunnel data`);
-      if (revisedSquareFinDrag) gaps.push('High-Mach apogee was about 12 % low on two published flights with rounded fins');
+      checked.push(`Supersonic: apogee within ${simulatorError} % of OpenRocket on a single-stage case; 19-point ARCAS wind-tunnel CP MAE 3.61 pp (M 0.60–3.96)`);
+      if (revisedSquareFinDrag) gaps.push('Above Mach 2.5, published flights ran −15.6 % (Proteus 6) to −20.3 % (Qu8k) low and base-free supersonic tunnel axial force (M ≥ 1.5) remains unvalidated');
       else gaps.push('Supersonic fin drag reads high on thick or square-edged fins (open)');
-    } else if (mach >= 0.8) gaps.push('Transonic: fin drag peak near Mach 1 missing; axial force 22–32 % below the ARCAS tunnel data (open)');
+    } else if (mach >= 0.8) {
+      checked.push('Transonic: ARCAS wind-tunnel axial-force gates pass (< 15 %: 13.85 % short, 12.97 % long)');
+      gaps.push('Transonic: aft CP excursion near Mach 1.0–1.2 remains understated against ARCAS tunnel data (open)');
+    }
   }
   return {
     checked,
     gaps,
-    notChecked: ['Rail-exit speed, descent rates and landing drift: no qualified flight measurements yet'],
+    notChecked: ['Rail-exit speed (numerically verified only); recovery descent rates, landing drift, and 1-flight drag calibration remain Engineering model pending prospective flight validation'],
   };
 }

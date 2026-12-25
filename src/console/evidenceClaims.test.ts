@@ -17,6 +17,8 @@ describe('ACCURACY_CLAIM', () => {
     expect(ACCURACY_CLAIM).toContain('within ±10% on audited readings');
     expect(ACCURACY_CLAIM).toContain('mean error +2.41% to +2.51%');
     expect(ACCURACY_CLAIM).toContain('9 of 10 were within ±10%');
+    expect(ACCURACY_CLAIM).toContain('B28');
+    expect(ACCURACY_CLAIM).toContain('B32–B38');
     expect(ACCURACY_CLAIM).toContain('Not a prospective pass rate.');
     expect(ACCURACY_CLAIM).toMatch(/none the 1\.0\.0 release binary/);
     expect(ACCURACY_CLAIM).toMatch(/Engineering design tool — not flight approval\.$/);

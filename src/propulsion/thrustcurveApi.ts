@@ -369,6 +369,12 @@ export function matchManufacturer(text: string, list: readonly ManufacturerName[
 /** The API's commonName pattern (letter class and average thrust), case-insensitive. */
 const COMMON_NAME = /^(1\/8A|1\/4A|1\/2A|[A-O])[0-9]+$/i;
 
+/**
+ * A designation with an ejection-delay suffix as printed on the motor (C6-5,
+ * H128W-14A, D12-P). ThrustCurve lists motors without the delay.
+ */
+const DELAY_SUFFIX = /^((?:1\/8|1\/4|1\/2)?[A-O][0-9][A-Z0-9]*)-(?:[0-9]{1,2}[A-Z]?|P)$/i;
+
 export interface TextSearchAttempt {
   /** What was searched, in plain words: "designation", "common name", "manufacturer"… */
   field: string;
@@ -429,16 +435,22 @@ export async function searchMotorsByText(
     }
   }
 
+  // Searched as well as the text typed: some makers do list a dash.
+  const withoutDelay = DELAY_SUFFIX.exec(rest)?.[1] ?? null;
   const plans: Array<{ field: string; value: string; query: ThrustCurveSearchQuery }> = [];
   const base = { hasDataFiles: true, maxResults } as const;
   if (manufacturer !== null && rest === '') {
     plans.push({ field: 'manufacturer', value: manufacturer.name, query: { ...base, manufacturer: manufacturer.abbrev } });
   } else if (manufacturer !== null) {
     plans.push({ field: 'manufacturer and designation', value: `${manufacturer.name} ${rest}`, query: { ...base, manufacturer: manufacturer.abbrev, designation: rest } });
-    if (COMMON_NAME.test(rest)) plans.push({ field: 'manufacturer and common name', value: `${manufacturer.name} ${rest}`, query: { ...base, manufacturer: manufacturer.abbrev, commonName: rest } });
+    if (withoutDelay) plans.push({ field: 'manufacturer and designation without the delay', value: `${manufacturer.name} ${withoutDelay}`, query: { ...base, manufacturer: manufacturer.abbrev, designation: withoutDelay } });
+    const common = withoutDelay ?? rest;
+    if (COMMON_NAME.test(common)) plans.push({ field: 'manufacturer and common name', value: `${manufacturer.name} ${common}`, query: { ...base, manufacturer: manufacturer.abbrev, commonName: common } });
   } else {
     plans.push({ field: 'designation', value: trimmed, query: { ...base, designation: trimmed } });
-    if (COMMON_NAME.test(trimmed)) plans.push({ field: 'common name', value: trimmed, query: { ...base, commonName: trimmed } });
+    if (withoutDelay) plans.push({ field: 'designation without the delay', value: withoutDelay, query: { ...base, designation: withoutDelay } });
+    const common = withoutDelay ?? trimmed;
+    if (COMMON_NAME.test(common)) plans.push({ field: 'common name', value: common, query: { ...base, commonName: common } });
   }
 
   const merged = new Map<string, MotorSummary>();

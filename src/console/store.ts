@@ -36,7 +36,7 @@ import { aggregateMassOf, simulateCandidateRecorded } from '../tauri/bridge';
 import { useAnalysisStore } from '../state/analysis';
 import { PRESET_DESIGNS, pushUndoToast, useProjectStore, type Mission, type PresetDesign } from '../state/project';
 import { useSessionStore, type ConsoleStage, type SessionConsolePatch, type ThemeMode, type Units } from '../state/session';
-import { addComponentOp, moveComponentOp, removeComponentOp, type ComponentOpResult } from '../state/componentOps';
+import { addComponentOp, keepTubeWall, moveComponentOp, removeComponentOp, type ComponentOpResult } from '../state/componentOps';
 import { createComponentFromVendorPart, type VendorPartSpec } from '../core/vendorParts';
 import {
   addBoosterStageToVehicle,
@@ -649,7 +649,7 @@ export const consoleActions = {
         ...project.vehicle,
         components: project.vehicle.components.map((c) => {
           if (c.id !== id) return c;
-          const next = { ...c, ...patch } as RocketComponent;
+          const next = { ...c, ...keepTubeWall(c, patch) } as RocketComponent;
           // A mass the user types is theirs, no longer the imported file's; a revert passes the source back.
           if ('massOverride' in patch && patch.massOverrideSource === undefined) delete next.massOverrideSource;
           return next;
@@ -773,6 +773,24 @@ export const consoleActions = {
       const { waiverRadiusM: _drop, ...rest } = project.workspace;
       return { ...project, workspace: radiusM === undefined ? rest : { ...rest, waiverRadiusM: radiusM } };
     }),
+
+  /** Set the launch site from a named place in one undo step; an unknown elevation leaves the pad altitude alone. */
+  setLaunchPlace: (place: { label: string; latDeg: number; lonDeg: number; elevationM?: number }): void => {
+    const store = useProjectStore.getState();
+    const { project } = store;
+    const { launchSite } = project.vehicle;
+    store.editProject({
+      label: `Launch site: ${place.label}`,
+      key: 'launch-place',
+      mission: { ...store.mission, site: place.label },
+      project: {
+        ...project,
+        workspace: { ...project.workspace, site: { ...project.workspace.site, latDeg: place.latDeg, lonDeg: place.lonDeg, ...(place.elevationM === undefined || place.elevationM < 0 ? {} : { altitudeASLM: place.elevationM }) } },
+        vehicle: place.elevationM === undefined || place.elevationM < 0 ? project.vehicle
+          : { ...project.vehicle, launchSite: { ...launchSite, altitudeM: place.elevationM } },
+      },
+    });
+  },
 
   setWorkspace: (patch: Partial<Workspace>, label: string): void =>
     editProject(label, `ws:${Object.keys(patch).sort().join(',')}`, (project) => ({

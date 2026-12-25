@@ -372,6 +372,15 @@ describe('searchMotorsByText', () => {
     expect(fn.mock.calls.some(([url]) => String(url).endsWith('/metadata.json'))).toBe(false);
   });
 
+  it('finds a motor typed with its ejection delay (C6-5, H128W-14A)', async () => {
+    const { fn, bodies } = api('https://text-delay.test');
+    const out = await searchMotorsByText('C6-5', fn, { baseUrl: 'https://text-delay.test', minRequestIntervalMs: 0 });
+    expect(out.results.map((r) => r.id)).toContain(C6_RESULT.motorId);
+    expect(bodies.map((b) => b.designation ?? b.commonName)).toEqual(['C6-5', 'C6', 'C6']);
+    const k = await searchMotorsByText('AeroTech K550W-14A', fn, { baseUrl: 'https://text-delay.test', minRequestIntervalMs: 0 });
+    expect(k.results.map((r) => r.designation)).toEqual(['K550W']);
+  });
+
   it('merges designation and common-name hits by motor id', async () => {
     const { fn } = api('https://text2.test');
     const out = await searchMotorsByText('C6', fn, { baseUrl: 'https://text2.test', minRequestIntervalMs: 0 });

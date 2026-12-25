@@ -332,7 +332,8 @@ export function FlightTimeline({ run, descent = false }: { run: FlightRun; desce
     ...(hasStability && showStability ? (['stability'] as const) : []),
   ], [descent, hasAccel, showAccel, hasQ, showQ, hasAoa, showAoa, hasStability, showStability]);
 
-  const displayEvents = useMemo(() => displayFlightEvents(run.events), [run.events]);
+  const components = useWS((s) => (s.committed?.run === run ? s.committed.design.vehicle.components : undefined));
+  const displayEvents = useMemo(() => displayFlightEvents(run.events, components), [run.events, components]);
   const visibleEvents = useMemo(
     () => (descent ? displayEvents.filter((e) => DESCENT_EVENT_KINDS.has(e.kind)) : displayEvents),
     [descent, displayEvents],

@@ -284,7 +284,7 @@ export function AeroSweepCharts({
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]" style={{ color: C.dim }} data-atmosphere-note="true">
-        <span>US76 atmosphere (0–86 km)</span>
+        <span>US76 atmosphere (0–1000 km; &gt;100 km rarefied)</span>
         {hasEmpiricalBound && <span>Blind flight validation ends at M {BLIND_VALIDATED_MACH_MAX.toFixed(2)}; dev empirical scope ends at M {EMPIRICAL_SCOPE_MACH.toFixed(2)}; shaded region (&gt; M {EMPIRICAL_SCOPE_MACH.toFixed(2)}) is extrapolated.</span>}
       </div>
     </div>

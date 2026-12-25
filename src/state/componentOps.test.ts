@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { BodyTubeComponent, RocketComponent } from '../core/types';
 import {
   ADDABLE_COMPONENTS,
-  addComponentOp,
+  addComponentOp, keepTubeWall,
   defaultComponent,
   moveComponentOp,
   nextComponentId,
@@ -173,5 +173,20 @@ describe('new parts fit their neighbours', () => {
     expect(op.components.slice(0, 2)).toEqual(before);
     expect(op.components).toHaveLength(3);
     expect(op.selectId).toBe('trapezoidfinset-1');
+  });
+
+  it('names a second parachute as the main, and numbers other repeats', () => {
+    const chute = added([NOSE, LONG], 'parachute', 0.05);
+    expect(added([NOSE, LONG, chute], 'parachute', 0.05).name).toBe('Main Parachute');
+    const fins = added([NOSE, LONG], 'trapezoidfinset', 0.05);
+    expect(added([NOSE, LONG, fins], 'trapezoidfinset', 0.05).name).toBe(`${fins.name} 2`);
+  });
+
+  it('keeps the wall when only the outer diameter changes', () => {
+    const tube = { ...LONG, outerDiameter: 0.0762, innerDiameter: 0.0722 } as Parameters<typeof keepTubeWall>[0];
+    const next = keepTubeWall(tube, { outerDiameter: 0.1 }) as { innerDiameter: number };
+    expect(next.innerDiameter).toBeCloseTo(0.096, 9);
+    expect(keepTubeWall(tube, { outerDiameter: 0.1, innerDiameter: 0.09 })).toEqual({ outerDiameter: 0.1, innerDiameter: 0.09 });
+    expect(keepTubeWall({ ...tube, innerDiameter: 0 } as typeof tube, { outerDiameter: 0.1 })).toEqual({ outerDiameter: 0.1 });
   });
 });

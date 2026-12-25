@@ -32,7 +32,8 @@ describe('drag grips', () => {
     expect(settle(span, 0.18249, 0.001)).toBeCloseTo(0.182, 9);
   });
   it('never lets a tube close on its own bore, or fins slide off their tube', () => {
-    expect(handle('nsl-bt2', 'outerDiameter').min).toBeGreaterThan(0.145);
+    // The wall is kept while the tube shrinks, so the limit is the wall itself.
+    expect(handle('nsl-bt2', 'outerDiameter').min).toBeGreaterThanOrEqual(0.0075 - 1e-9);
     expect(handle('nsl-fins', 'axialOffset').max).toBeCloseTo(1.45 - 0.32, 6);
   });
   it('keeps aft fins at the tail when their tube is dragged longer', () => {

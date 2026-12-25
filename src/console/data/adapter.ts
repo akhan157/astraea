@@ -38,6 +38,7 @@ import { getAtmosphereAt } from '../../sim/flightSimulator';
 import { parseMomentArmHistory } from '../../application/momentArmHistory';
 import { dispatchVehicle, effectiveFlightDragSource, hasPhysicsOptions, physicsOptionsOf } from '../../application/caseResolver';
 import { builtUpDragStatus } from './builtUpDrag';
+import { resolveRecoveryChutes } from '../../sim/parachuteRoles';
 import { EVENT_LABEL } from '../../application/flightEvents';
 import { describeDragCalibration, type DragCalibration } from '../../application/dragCalibration';
 import { aeroModelDefect, isUsableAeroModel, type AeroModelSelection } from '../../application/aeroModel';
@@ -367,7 +368,13 @@ export function isMultiStageEvents(events: readonly FlightEvent[]): boolean {
  * ignition, burnout, separation, and lockout milestones without mutating the
  * persisted canonical `EVENT_LABEL` entries on `FlightRun.events`.
  */
-export function displayFlightEvents(events: readonly FlightEvent[]): FlightEvent[] {
+export function displayFlightEvents(recorded: readonly FlightEvent[], components: readonly RocketComponent[] = []): FlightEvent[] {
+  // One parachute has no separate drogue and main: it opens once, so the second marker is dropped.
+  const chutes = resolveRecoveryChutes(components);
+  const single = chutes.ok && chutes.drogue !== null && chutes.drogue.id === chutes.main?.id;
+  const events = single
+    ? recorded.filter((e) => e.kind !== 'main').map((e) => (e.kind === 'apogee_drogue' ? { ...e, label: 'Apogee · parachute' } : e))
+    : recorded;
   if (!isMultiStageEvents(events)) return [...events];
   let stageNum = 1;
   return events.map((e) => {
@@ -599,9 +606,58 @@ export function toFlightRun(
 
 /* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 flight checks: one rule, four outcomes \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */
 
+type ValidityFacts = Pick<SixDofSimulationResult, 'validity' | 'enveloped' | 'offNominalExcursion' | 'touchdownNominal' | 'terminationReason' | 'envelopeExcursion'>;
+
+const EXCURSION_WHEN: Record<string, string> = {
+  rail: 'on the rail', powered: 'just after leaving the rail or while the motor burned', coast: 'while coasting', drogue: 'under the drogue', main: 'under the main parachute',
+};
+
+const REASON_TEXT: Record<string, string> = {
+  alpha_15_to_30: 'Air met the rocket at 15–30°', alpha_gt_30: 'Air met the rocket at more than 30°',
+  mach_gt_ceiling: 'Faster than the model covers', altitude_rarefied: 'Higher than the air model goes',
+  canopy_extrapolated: 'Parachute opened too fast for the model',
+};
+
+/** A short label for an excursion group in the Monte Carlo ledger. */
+export const excursionLabel = (reason: string, phase: string): string =>
+  `${REASON_TEXT[reason] ?? 'Outside what the model covers'} ${EXCURSION_WHEN[phase] ?? 'during the flight'}`;
+
+/** What took the flight outside the model's range, in plain words; null when the engine did not say. */
+function excursionText(x: SixDofSimulationResult['envelopeExcursion']): string | null {
+  if (!x) return null;
+  const when = EXCURSION_WHEN[x.phase] ?? 'during the flight';
+  const time = x.durationS >= 0.005 ? ` for ${x.durationS.toFixed(2)} s` : ' for an instant';
+  switch (x.reason) {
+    case 'alpha_15_to_30':
+    case 'alpha_gt_30':
+      return `the air met the rocket at up to ${x.peakAlphaDeg.toFixed(0)}\u00b0 ${when}${time}, and the model is built for 15\u00b0 or less`;
+    case 'mach_gt_ceiling': return `it reached Mach ${x.peakMach.toFixed(1)}, faster than the model covers`;
+    case 'altitude_rarefied': return 'it climbed above 100 km, where the air model stops';
+    case 'canopy_extrapolated': return `a parachute was open at Mach ${x.peakMach.toFixed(1)}, faster than the model covers`;
+    default: return `part of the flight ${when} was outside the range the model covers`;
+  }
+}
+
+/** What to change when the engine does not vouch for a run. */
+function excursionAdvice(x: SixDofSimulationResult['envelopeExcursion']): string {
+  if (x?.reason.startsWith('alpha')) {
+    return x.phase === 'rail' || x.phase === 'powered'
+      ? 'Leave the rail faster (longer rail or more thrust at liftoff), or plan for less wind.'
+      : 'Check stability and the wind: the rocket turned too far from its direction of travel.';
+  }
+  if (x?.reason === 'mach_gt_ceiling') return 'Use a smaller motor, or treat these results as rough.';
+  if (x?.reason === 'canopy_extrapolated') return 'Open the parachute later, once the rocket has slowed down.';
+  return 'Check the flight for a missing parachute, a very fast segment or an unstable rocket.';
+}
+
 /** Plain-language reason the engine gave a run its validity. */
-export function validityExplanation(res: Pick<SixDofSimulationResult, 'validity' | 'enveloped' | 'offNominalExcursion' | 'touchdownNominal' | 'terminationReason'>): string {
-  if (res.validity === 'PASS') return 'The engine vouches for this run: it stayed inside its modeled range and landed normally.';
+export function validityExplanation(res: ValidityFacts): string {
+  const what = excursionText(res.envelopeExcursion);
+  if (res.validity === 'PASS') {
+    return res.offNominalExcursion && what
+      ? `The engine vouches for this run. One brief moment is worth knowing: ${what}. In our tests, moments this short changed apogee by 4% or less and drift by 10% or less.`
+      : 'The engine vouches for this run: it stayed inside its modeled range and landed normally.';
+  }
   if (res.validity === 'FAIL') {
     return res.terminationReason === 'timeout'
       ? 'The engine marked this run invalid: it stopped on its time limit before touchdown.'
@@ -609,8 +665,11 @@ export function validityExplanation(res: Pick<SixDofSimulationResult, 'validity'
   }
   if (res.validity === 'NOT_APPLICABLE') return 'The engine reports that validity does not apply to this run.';
   const causes: string[] = [];
-  if (!res.enveloped) causes.push('part of the flight left the modeled range (Mach 0\u20134, angle of attack up to 30\u00b0)');
-  if (res.offNominalExcursion) causes.push('part of the flight used extrapolated or unsupported model data');
+  if (what) causes.push(what);
+  else {
+    if (!res.enveloped) causes.push('part of the flight left the modeled range (Mach 0\u20134, angle of attack up to 30\u00b0)');
+    if (res.offNominalExcursion) causes.push('part of the flight used extrapolated or unsupported model data');
+  }
   if (!res.touchdownNominal) causes.push('it did not land normally under recovery');
   return `The engine does not vouch for this run${causes.length ? `: ${causes.join('; ')}` : ''}.`;
 }
@@ -684,9 +743,10 @@ function flightGates(
     : hasFreeformFins
       ? {
           id: 'flutter', label: 'Fin flutter margin', stage: 'aero', status: 'unknown',
-          value: unknown(NaN, '\u00d7', 'Freeform fins: NACA TN-4197 flutter not evaluated'),
+          value: unknown(NaN, '\u00d7', 'Flutter is not checked for custom-shaped fins yet.'),
           threshold: `\u2265 ${FLUTTER_GATE}\u00d7`,
-          reason: 'Freeform fins: NACA TN-4197 flutter not evaluated',
+          reason: 'Flutter is not checked for custom-shaped (freeform) fins yet: the NACA TN-4197 method used here needs a trapezoid or ellipse.',
+          advice: 'Model the closest trapezoid to screen flutter, or check it by hand.',
         }
       : {
           id: 'flutter', label: 'Fin flutter margin', stage: 'aero', status: 'n/a',
@@ -734,8 +794,8 @@ function flightGates(
         ? `Not judged: ${why}`
         : res.enveloped
           ? 'The whole flight stayed inside the range the 6-DOF model covers.'
-          : 'Part of the flight left the modeled range; results there are unknown.',
-      ...(envelopeStatus === 'unknown' ? { advice: 'Check where Mach or angle of attack left the modeled range.' } : envelopeStatus === 'invalid' ? validityFix : {}),
+          : `${why} Results after that point are unknown.`,
+      ...(envelopeStatus === 'unknown' ? { advice: excursionAdvice(res.envelopeExcursion) } : envelopeStatus === 'invalid' ? validityFix : {}),
     },
     {
       id: 'landing_speed',
@@ -758,7 +818,7 @@ function flightGates(
       display: VALIDITY_DISPLAY[validity],
       threshold: 'Must be valid',
       reason: why,
-      ...(validity === 'PASS' ? {} : { advice: 'Inspect Build → Trace JSON (or review Flight conditions) to see what the engine flagged.' }),
+      ...(validity === 'PASS' ? {} : { advice: excursionAdvice(res.envelopeExcursion) }),
     },
   ];
 }
