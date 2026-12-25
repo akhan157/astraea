@@ -47,10 +47,10 @@ describe('saved run vertical slice', () => {
     fireEvent.mouseDown(tab);
     fireEvent.click(tab);
     const ledger = document.querySelector('[data-mc-outcome-counts]');
-    expect(ledger?.textContent).toContain('Requested 4');
-    expect(ledger?.textContent).toContain('Supported nominal 4');
-    expect(ledger?.textContent).toContain('Time-limit endpoint 0');
-    expect(ledger?.textContent).toContain('Computational failure 0');
+    expect(ledger?.textContent).toContain('Flights run 4');
+    expect(ledger?.textContent).toContain('Landed normally 4');
+    expect(ledger?.textContent).toContain('Ran out of time 0');
+    expect(ledger?.textContent).toContain('Could not compute 0');
     act(() => { expect(useProjectStore.getState().loadSavedRun(saved.id)).toBe(true); });
     expect(useProjectStore.getState().projectEpoch).toBe(epoch + 1);
     expect(useAnalysisStore.getState().records.ensemble).toBeNull();

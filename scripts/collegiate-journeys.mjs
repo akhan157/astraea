@@ -67,7 +67,7 @@ export async function collegiateJourneys(browser, origin) {
   assert.ok(!/\b547 m\b/.test(apogeeLabel ?? ''), `imported vehicle flew like the template: ${apogeeLabel}`);
   await tab('Monte Carlo');
   await expect(page.locator('[data-mc-engineering]')).toBeVisible();
-  await page.getByRole('button', { name: 'Use recommended dispersions' }).click();
+  await page.getByRole('button', { name: 'Use typical values' }).click();
   await page.getByLabel('Monte Carlo nRuns').fill('24');
   await page.getByLabel('Landing boundary radius').fill('760');
   await page.getByRole('button', { name: /Run 24 flights/ }).click();

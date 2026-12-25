@@ -376,8 +376,8 @@ try {
       await seen(tab('Monte Carlo'), 'Monte Carlo tab', clip);
       if (await tab('Monte Carlo').getAttribute('aria-selected') !== 'true') throw new Error('The Monte Carlo tab is not selected');
       const counts = await page.locator('[data-mc-outcome-counts]').innerText();
-      const requestedShown = Number(counts.match(/Requested\s+(\d+)/)?.[1]);
-      const nominal = Number(counts.match(/Supported nominal\s+(\d+)/)?.[1]);
+      const requestedShown = Number(counts.match(/Flights run\s+(\d+)/)?.[1]);
+      const nominal = Number(counts.match(/Landed normally\s+(\d+)/)?.[1]);
       if (requestedShown !== requested) throw new Error(`${requestedShown} runs were requested, expected ${requested}`);
       const scatter = page.locator('main [role="img"][aria-label*="simulated landing points"]');
       const landingCount = Number((await scatter.getAttribute('aria-label')).match(/^(\d+)/)[1]);

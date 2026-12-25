@@ -664,10 +664,10 @@ export function MonteCarlo() {
       <div className="sticky top-0 flex h-[236px] min-h-0 items-center justify-center p-2" style={{ borderRight: `1px solid ${C.line}` }}>
         {d && eligible.length > 0
           ? <LandingScatter landings={eligible} mean={d.mean} rings={rings} boundaryM={waiver} />
-          : <EmptyState title={d ? 'No supported footprint' : 'No dispersion yet'} body={d ? 'The ledger has no supported nominal terminal samples, so no footprint is drawn. Every requested run stays counted below; scenario variation is not probability.' : 'Monte Carlo re-flies the current design many times with varied wind direction, rail angle and motor impulse, and shows where it lands.'} />}
+          : <EmptyState title={d ? 'No supported footprint' : 'No dispersion yet'} body={d ? 'No flight landed normally inside what the model supports, so there is no landing area to draw. The counts below show what happened.' : 'Monte Carlo re-flies the current design many times with varied wind direction, rail angle and motor impulse, and shows where it lands.'} />}
       </div>
       <div className="min-h-0 space-y-3 p-3">
-        <PanelHeader title="Landing dispersion" sub="per-run-v2, seeded" right={<ProvenancePill tier="engineering-model" />} />
+        <PanelHeader title="Landing dispersion" sub="Repeatable: the same seed gives the same flights" right={<ProvenancePill tier="engineering-model" />} />
         <div className="grid grid-cols-3 gap-2" data-mc-controls="true">
           {(['nRuns', 'seed', 'windAzimuthDegSigma', 'railAngleDegSigma', 'impulsePctSigma'] as const).map((field) => <label key={field} className="flex min-w-0 flex-col gap-0.5 text-[11px]"><span className="truncate" title={field}>{MC_FIELD_LABELS[field]}</span><input aria-label={`Monte Carlo ${field}`} type="number" min={field === 'nRuns' ? 1 : 0} max={field === 'nRuns' ? 1000 : undefined} value={config[field]} onChange={(e) => {
             if (!Number.isFinite(e.target.valueAsNumber)) return;
@@ -675,14 +675,20 @@ export function MonteCarlo() {
           }} className="w-full min-w-0 rounded p-1" style={{ background: C.sunken }} /></label>)}
           <div><Button primary small disabled={job?.state === 'running'} onClick={() => s.runMonteCarlo(n)}>Run {n} flights</Button></div>
         </div>
+        <p className="text-[11px] leading-snug" style={{ color: C.muted }}>σ is how much each thing typically varies (one standard deviation).</p>
+        {setCount === 0 && (
+          <p data-mc-narrow className="text-[11.5px] leading-snug" style={{ color: C.warn }}>
+            Wind speed, drag and mass are not being varied, so the real landing area is wider than this. Choose “Use typical values” below, then run again.
+          </p>
+        )}
         {d?.counts && (
           <div data-mc-outcome-counts className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11.5px]">
-            <span>Requested <b className="font-geist-mono">{d.counts.requested}</b></span>
-            <span>Supported nominal <b className="font-geist-mono">{d.counts.supportedNominalTerminal}</b></span>
-            <span>Unsupported touchdown <b className="font-geist-mono">{d.counts.unsupportedNominalTouchdown}</b></span>
-            <span>Non-nominal impact <b className="font-geist-mono">{d.counts.nonNominalImpact}</b></span>
-            <span>Time-limit endpoint <b className="font-geist-mono">{d.counts.timeLimitEndpoint}</b></span>
-            <span>Computational failure <b className="font-geist-mono">{d.counts.computationalFailure}</b></span>
+            <span>Flights run <b className="font-geist-mono">{d.counts.requested}</b></span>
+            <span>Landed normally <b className="font-geist-mono">{d.counts.supportedNominalTerminal}</b></span>
+            <span>Landed, model unsure <b className="font-geist-mono">{d.counts.unsupportedNominalTouchdown}</b></span>
+            <span>Recovery failed <b className="font-geist-mono">{d.counts.nonNominalImpact}</b></span>
+            <span>Ran out of time <b className="font-geist-mono">{d.counts.timeLimitEndpoint}</b></span>
+            <span>Could not compute <b className="font-geist-mono">{d.counts.computationalFailure}</b></span>
           </div>
         )}
         {rejectionSummary.length > 0 && (
@@ -691,7 +697,7 @@ export function MonteCarlo() {
             className="space-y-1 rounded-md p-2 text-[11px]"
             style={{ background: C.sunken, border: `1px solid ${C.line}` }}
           >
-            <div className="font-medium" style={{ color: C.fg }}>Unsupported-run excursion breakdown</div>
+            <div className="font-medium" style={{ color: C.fg }}>Why the model was unsure</div>
             {rejectionSummary.map((item) => (
               <div key={`${item.reason}-${item.phase}`} className="flex flex-wrap items-center justify-between gap-2 font-geist-mono text-[10.5px]" style={{ color: C.muted }}>
                 <span>{item.reason} ({item.phase})</span>
@@ -705,9 +711,9 @@ export function MonteCarlo() {
         <div className="space-y-2 rounded-md p-2.5 text-[11px]" data-mc-engineering style={{ background: C.panel, border: `1px solid ${C.line}` }}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium" style={{ color: C.fg }}>
-              Engineering dispersions and waiver <span className="font-normal" style={{ color: C.dim }}>({setCount} set{waiver !== undefined ? `, ${show(waiver, 'dist', units, 0).text} ${distUnit}` : ''})</span>
+              Other things that vary, and your waiver <span className="font-normal" style={{ color: C.dim }}>({setCount} set{waiver !== undefined ? `, ${show(waiver, 'dist', units, 0).text} ${distUnit}` : ''})</span>
             </span>
-            <Button small onClick={() => consoleActions.setWorkspace({ ensemble: { ...config, ...Object.fromEntries(ENGINEERING_SIGMA_KEYS.map((k) => [k, RECOMMENDED_ENGINEERING_SIGMAS[k].value])) } }, 'Use recommended dispersions')}>Use recommended dispersions</Button>
+            <Button small onClick={() => consoleActions.setWorkspace({ ensemble: { ...config, ...Object.fromEntries(ENGINEERING_SIGMA_KEYS.map((k) => [k, RECOMMENDED_ENGINEERING_SIGMAS[k].value])) } }, 'Use recommended dispersions')}>Use typical values</Button>
           </div>
           <div className="grid grid-cols-3 gap-2">
             {ENGINEERING_SIGMA_KEYS.map((field) => {

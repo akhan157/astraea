@@ -95,6 +95,13 @@ describe('weather location', () => {
     expect(place?.textContent).toBe('Weather for Huntsville, AL (34.7304° N, 86.5861° W), the mission’s launch site.');
   });
 
+  it('accepts the long name the place finder writes for the same town', () => {
+    useProjectStore.getState().loadPreset('nasaStudent');
+    useProjectStore.setState({ mission: { ...useProjectStore.getState().mission, site: 'Huntsville, Alabama, United States' } });
+    render(<WeatherPanel />);
+    expect(document.querySelector('[data-weather-place]')?.getAttribute('data-weather-place')).toBe('ok');
+  });
+
   it('warns when the coordinates name another place than the mission site, and one click fixes it with Undo', () => {
     useProjectStore.getState().loadPreset('spaceport');
     useProjectStore.setState({ mission: { ...useProjectStore.getState().mission, site: 'Huntsville, AL' } });

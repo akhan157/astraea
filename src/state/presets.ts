@@ -283,6 +283,8 @@ export function namedSiteAt(site: { latDeg: number; lonDeg: number }): SiteCoord
 
 /** The known coordinates for a site label (case and spacing ignored), or null. */
 export function namedSiteCalled(label: string): SiteCoordinates | null {
-  const key = label.trim().toLowerCase().replace(/\s+/g, ' ');
+  // The place finder writes "Huntsville, Alabama, United States"; the list has "Huntsville, AL".
+  const key = label.trim().toLowerCase().replace(/\s+/g, ' ').replace(/, united states$/, '')
+    .replace(/, (alabama|new mexico|washington)$/, (_, state: string) => `, ${{ alabama: 'al', 'new mexico': 'nm', washington: 'wa' }[state]}`);
   return NAMED_SITES.find((s) => s.label.toLowerCase() === key) ?? null;
 }
