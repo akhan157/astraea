@@ -146,7 +146,20 @@ jobs:
         if: steps.engine-wasm.outputs.cache-hit != 'true'
         run: pnpm build:engine
       - run: pnpm exec vite build
-      - run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
+      # The runner image already has Chromium's libraries, so skip apt unless one is
+      # missing: a slow package mirror can add three minutes for fonts alone.
+      - name: Install Chromium
+        if: matrix.browser == 'chromium'
+        run: |
+          pnpm exec playwright install chromium
+          browser=$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)
+          test -n "$browser"
+          if ldd "$browser" | grep 'not found'; then
+            pnpm exec playwright install-deps chromium
+          fi
+      - name: Install ${{ matrix.browser }} and its system packages
+        if: matrix.browser != 'chromium'
+        run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
       - name: ${{ matrix.name }}
         run: ${{ matrix.run }}
         env:
