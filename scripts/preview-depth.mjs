@@ -52,6 +52,10 @@ async function describeTab(target) {
 }
 
 export async function previewDepth(page, origin) {
+  // Force browser download events instead of the File System Access picker when
+  // previewDepth runs in a separate shard from previewJourneys.
+  await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
+  await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
   const stage = (name) => page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name, exact: true }).click();
   const menu = async (target, name) => {
     await target.getByRole('button', { name: 'Project menu', exact: true }).click();
