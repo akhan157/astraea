@@ -16,7 +16,7 @@ import { create } from 'zustand';
 import { engineAvailable } from '../engine';
 import { withWeatherProfile, type WeatherProfileKind } from '../application/weatherSnapshots';
 import type { WindLayer } from '../sim/weather';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import type { RocketComponent } from '../core/types';
 import type { MotorSpec } from '../propulsion/motorDatabase';
 import { CERTIFIED_MOTORS, normalizeMotorId } from '../propulsion/motorDatabase';
@@ -1195,14 +1195,32 @@ export interface ConsoleSessionView {
   setConfidenceStyle: (style: 'A' | 'B') => void;
 }
 
-function useConsoleSession(): ConsoleSessionView {
+/** The fields that change many times a second: on hover, scrubbing and playback. */
+interface LiveFieldsRead { hoverId: boolean; scrubT: boolean }
+
+/**
+ * `hoverId` and `scrubT` as getters that note who reads them. Only a component
+ * that has read one re-renders when it changes; without this every `useWS()`
+ * caller on screen re-rendered on each playback frame.
+ */
+function withLiveFields<T extends object>(view: T, read: LiveFieldsRead): T & Pick<ConsoleSessionView, 'hoverId' | 'scrubT'> {
+  const live = (key: 'hoverId' | 'scrubT'): PropertyDescriptor => ({
+    enumerable: true,
+    configurable: true,
+    get() { read[key] = true; return useSessionStore.getState()[key]; },
+  });
+  return Object.defineProperties(view, { hoverId: live('hoverId'), scrubT: live('scrubT') }) as T & Pick<ConsoleSessionView, 'hoverId' | 'scrubT'>;
+}
+
+function useConsoleSession(read: LiveFieldsRead): Omit<ConsoleSessionView, 'hoverId' | 'scrubT'> {
   const stage = useSessionStore((s) => s.stage);
   const selectedId = useSessionStore((s) => s.selectedId);
-  const hoverId = useSessionStore((s) => s.hoverId);
+  // Subscribed only once read; a change then gives the view a new identity.
+  const hoverId = useSessionStore((s) => (read.hoverId ? s.hoverId : null));
   const units = useSessionStore((s) => s.units);
   const theme = useSessionStore((s) => s.theme);
   const confidenceStyle = useSessionStore((s) => s.confidenceStyle);
-  const scrubT = useSessionStore((s) => s.scrubT);
+  const scrubT = useSessionStore((s) => (read.scrubT ? s.scrubT : null));
   const leftOpen = useSessionStore((s) => s.leftOpen);
   const rightOpen = useSessionStore((s) => s.rightOpen);
   const onboarding = useSessionStore((s) => s.onboarding);
@@ -1213,7 +1231,7 @@ function useConsoleSession(): ConsoleSessionView {
   const setTheme = useSessionStore((s) => s.setTheme);
   const setConfidenceStyle = useSessionStore((s) => s.setConfidenceStyle);
   return useMemo(
-    () => ({ stage, selectedId, hoverId, units, theme, confidenceStyle, scrubT, leftOpen, rightOpen, onboarding, selectedGate, environmentProfile, set, setUnits, setTheme, setConfidenceStyle }),
+    () => ({ stage, selectedId, units, theme, confidenceStyle, leftOpen, rightOpen, onboarding, selectedGate, environmentProfile, set, setUnits, setTheme, setConfidenceStyle }),
     [stage, selectedId, hoverId, units, theme, confidenceStyle, scrubT, leftOpen, rightOpen, onboarding, selectedGate, environmentProfile, set, setUnits, setTheme, setConfidenceStyle],
   );
 }
@@ -1283,7 +1301,8 @@ export function engineIsAvailable(): boolean {
 export function useWS(): WSView;
 export function useWS<T>(selector: (view: WSView) => T): T;
 export function useWS<T>(selector?: (view: WSView) => T): WSView | T {
-  const session = useConsoleSession();
+  const read = useRef<LiveFieldsRead>({ hoverId: false, scrubT: false }).current;
+  const session = useConsoleSession(read);
   const design = useDesign();
   const motors = useMotors();
   const committed = useCommittedRun();
@@ -1300,7 +1319,7 @@ export function useWS<T>(selector?: (view: WSView) => T): WSView | T {
   const native = useMemo(engineIsAvailable, []);
   const motor = useCallback(() => motorOfId(design.motorId), [design.motorId]);
   const view = useMemo(
-    () => ({
+    () => withLiveFields({
       ...session,
       design,
       motors,
@@ -1344,8 +1363,8 @@ export function useWS<T>(selector?: (view: WSView) => T): WSView | T {
       runMonteCarlo: runMonteCarloJob,
       cancelMonteCarlo,
       dismissMonteCarlo,
-    }),
-    [session, design, motors, motor, rev, pastCount, futureCount, committed, previous, jobs, native, run, cancelRun, runMonteCarloJob, cancelMonteCarlo, dismissMonteCarlo],
+    }, read),
+    [session, read, design, motors, motor, rev, pastCount, futureCount, committed, previous, jobs, native, run, cancelRun, runMonteCarloJob, cancelMonteCarlo, dismissMonteCarlo],
   );
   return selector === undefined ? view : selector(view);
 }

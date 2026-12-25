@@ -6,11 +6,20 @@ export type Kind = 'len' | 'dist' | 'speed' | 'mass' | 'force' | 'press' | 'ener
 const KIND_OF_UNIT: Record<string, Kind> = { m: 'dist', 'm/s': 'speed', kg: 'mass', N: 'force', Pa: 'press', J: 'energy', s: 'time', deg: 'angle', '1': 'mach', cal: 'cal', '×': 'ratio', g: 'g', 'm/s²': 'accel', '1/rad': 'cna' };
 export const kindOf = (unit: string): Kind => KIND_OF_UNIT[unit] ?? 'raw';
 
+// Building a formatter costs far more than using one, and playback formats
+// dozens of readouts per frame. `toLocaleString` builds one on every call.
+const formatters = new Map<number, Intl.NumberFormat>();
+function fixed(digits: number): Intl.NumberFormat {
+  let format = formatters.get(digits);
+  if (!format) formatters.set(digits, format = new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }));
+  return format;
+}
+
 export interface Shown { text: string; unit: string; value: number }
 
 export function show(si: number, kind: Kind, units: Units, digits?: number): Shown {
   const imp = units === 'imperial';
-  const f = (v: number, d: number, u: string): Shown => ({ text: Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—', unit: u, value: v });
+  const f = (v: number, d: number, u: string): Shown => ({ text: Number.isFinite(v) ? fixed(d).format(v) : '—', unit: u, value: v });
   switch (kind) {
     case 'len': return imp ? f(si * 39.3701, digits ?? 2, 'in') : f(si * 1000, digits ?? (si < 0.01 ? 1 : 0), 'mm');
     case 'dist': return imp ? f(si * 3.28084, digits ?? 0, 'ft') : f(si, digits ?? 0, 'm');

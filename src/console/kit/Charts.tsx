@@ -195,6 +195,44 @@ export function TimeStack({ t, panes, events = [], cursor, onCursor, onHover, hi
   /* Pane geometry: label line, then the plot band, then a little air before the next pane. */
   const geom = (i: number) => { const y0 = i * paneHeight + 4; return { y0, top: y0 + 14, h: paneHeight - 24 }; };
 
+  // Everything drawn from the samples alone. The cursor moves on every playback
+  // frame, and rebuilding these paths each time dominated that frame.
+  const paneLayer = useMemo(() => conv.map((p, i) => {
+    const { y0, top, h } = geom(i);
+    const Y = (v: number) => top + h - ((v - p.lo) / (p.hi - p.lo)) * h;
+    const yt = ticks(p.lo, p.hi, 2);
+    const d = linePath(p.t ?? t, p.vals, d0, d1, X, Y);
+    const overlayD = p.overlay && p.overlayVals ? linePath(p.overlay.t, p.overlayVals, d0, d1, X, Y) : '';
+    return (
+      <g key={p.id} data-pane-id={p.id}>
+        {yt.map((v) => <g key={v}><line x1={PAD.l} x2={w - PAD.r} y1={Y(v)} y2={Y(v)} stroke={C.line} strokeOpacity={0.65} /><text x={PAD.l - 6} y={Y(v) + 3} textAnchor="end" style={axisText}>{v.toLocaleString('en-US', { maximumFractionDigits: 2 })}</text></g>)}
+        {p.threshold && <g><line x1={PAD.l} x2={w - PAD.r} y1={Y(p.threshold.value * p.f)} y2={Y(p.threshold.value * p.f)} stroke={C.bad} strokeDasharray="4 3" strokeWidth={1} /><text x={w - PAD.r - 2} y={Y(p.threshold.value * p.f) - 3} textAnchor="end" style={{ ...axisText, fill: C.bad }}>{p.threshold.label}</text></g>}
+        {(() => {
+          const sortedRefs = [...(p.refLines ?? [])].sort((a, b) => b.value - a.value);
+          let prevLabelY = -Infinity;
+          return sortedRefs.map((r) => {
+            const y = Y(r.value * p.f);
+            const color = r.color ?? C.dim;
+            let labelY = y - 3;
+            if (labelY - prevLabelY < 11) labelY = Math.min(top + h, y + 9);
+            prevLabelY = labelY;
+            return (
+              <g key={`ref-${r.value}`} data-pane-ref={r.value}>
+                <line x1={PAD.l} x2={w - PAD.r} y1={y} y2={y} stroke={color} strokeOpacity={0.6} strokeDasharray="3 3" strokeWidth={1} />
+                {r.label && <text x={w - PAD.r - 2} y={labelY} textAnchor="end" style={{ ...axisText, fill: color, fillOpacity: 0.85 }}>{r.label}</text>}
+              </g>
+            );
+          });
+        })()}
+        <g clipPath={`url(#${clipId})`}>
+          {overlayD && p.overlay && <path data-pane-overlay={p.id} d={overlayD} fill="none" stroke={p.overlay.color} strokeWidth={1.5} strokeDasharray={p.overlay.dashed === false ? undefined : '4 3'} strokeLinejoin="round" />}
+          <path d={d} fill="none" stroke={p.color} strokeWidth={1.75} strokeLinejoin="round" />
+        </g>
+        <text x={PAD.l + 6} y={y0 + 9} style={{ fontSize: 11, fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif", fill: C.muted }}>{p.label}<tspan style={{ ...axisText }} dx={6}>{p.unit}</tspan>{p.overlay && <tspan style={{ ...axisText, fill: p.overlay.color }} dx={10}>-- {p.overlay.label}</tspan>}</text>
+      </g>
+    );
+  }), [conv, t, d0, d1, w, paneHeight, clipId]);
+
   const updateHover = (next: number | null) => {
     setHover(next);
     onHover?.(next);
@@ -257,41 +295,7 @@ export function TimeStack({ t, panes, events = [], cursor, onCursor, onHover, hi
               return <rect key={`${s}-${e}-${i}`} data-burn-highlight="true" x={X(a)} y={0} width={Math.max(1, X(b) - X(a))} height={plotH} fill={C.hover} />;
             })}
         </g>
-        {conv.map((p, i) => {
-          const { y0, top, h } = geom(i);
-          const Y = (v: number) => top + h - ((v - p.lo) / (p.hi - p.lo)) * h;
-          const yt = ticks(p.lo, p.hi, 2);
-          const d = linePath(p.t ?? t, p.vals, d0, d1, X, Y);
-          const overlayD = p.overlay && p.overlayVals ? linePath(p.overlay.t, p.overlayVals, d0, d1, X, Y) : '';
-          return (
-            <g key={p.id} data-pane-id={p.id}>
-              {yt.map((v) => <g key={v}><line x1={PAD.l} x2={w - PAD.r} y1={Y(v)} y2={Y(v)} stroke={C.line} strokeOpacity={0.65} /><text x={PAD.l - 6} y={Y(v) + 3} textAnchor="end" style={axisText}>{v.toLocaleString('en-US', { maximumFractionDigits: 2 })}</text></g>)}
-              {p.threshold && <g><line x1={PAD.l} x2={w - PAD.r} y1={Y(p.threshold.value * p.f)} y2={Y(p.threshold.value * p.f)} stroke={C.bad} strokeDasharray="4 3" strokeWidth={1} /><text x={w - PAD.r - 2} y={Y(p.threshold.value * p.f) - 3} textAnchor="end" style={{ ...axisText, fill: C.bad }}>{p.threshold.label}</text></g>}
-              {(() => {
-                const sortedRefs = [...(p.refLines ?? [])].sort((a, b) => b.value - a.value);
-                let prevLabelY = -Infinity;
-                return sortedRefs.map((r) => {
-                  const y = Y(r.value * p.f);
-                  const color = r.color ?? C.dim;
-                  let labelY = y - 3;
-                  if (labelY - prevLabelY < 11) labelY = Math.min(top + h, y + 9);
-                  prevLabelY = labelY;
-                  return (
-                    <g key={`ref-${r.value}`} data-pane-ref={r.value}>
-                      <line x1={PAD.l} x2={w - PAD.r} y1={y} y2={y} stroke={color} strokeOpacity={0.6} strokeDasharray="3 3" strokeWidth={1} />
-                      {r.label && <text x={w - PAD.r - 2} y={labelY} textAnchor="end" style={{ ...axisText, fill: color, fillOpacity: 0.85 }}>{r.label}</text>}
-                    </g>
-                  );
-                });
-              })()}
-              <g clipPath={`url(#${clipId})`}>
-                {overlayD && p.overlay && <path data-pane-overlay={p.id} d={overlayD} fill="none" stroke={p.overlay.color} strokeWidth={1.5} strokeDasharray={p.overlay.dashed === false ? undefined : '4 3'} strokeLinejoin="round" />}
-                <path d={d} fill="none" stroke={p.color} strokeWidth={1.75} strokeLinejoin="round" />
-              </g>
-              <text x={PAD.l + 6} y={y0 + 9} style={{ fontSize: 11, fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif", fill: C.muted }}>{p.label}<tspan style={{ ...axisText }} dx={6}>{p.unit}</tspan>{p.overlay && <tspan style={{ ...axisText, fill: p.overlay.color }} dx={10}>-- {p.overlay.label}</tspan>}</text>
-            </g>
-          );
-        })}
+        {paneLayer}
         {events.filter((e) => e.t >= d0 - 1e-9 && e.t <= d1 + 1e-9).map((e, eIdx) => {
           const emphasized = highlightEvent === e.kind || (cursor !== null && Math.abs(cursor - e.t) < span / 400);
           const color = EVENT_COLOR[e.kind] ?? C.lineStrong;
