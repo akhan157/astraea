@@ -133,7 +133,7 @@ export async function previewJourneys(page, origin) {
   await page.getByText('Read the validation record', { exact: true }).click();
   await expect(page.getByText(/The Estes Cosmic Cargo comparison uses estimated fin geometry/)).toBeVisible();
   const landingNotice = page.locator('[data-accuracy-notice]');
-  assert.match(await landingNotice.innerText(), /^Astraea 1\.0\b[\s\S]*5\.6%[\s\S]*not flight approval/i, 'The landing page states Astraea 1.0 accuracy and scope');
+  assert.match(await landingNotice.innerText(), /^On 61 measured flights[\s\S]*7–10%[\s\S]*2 of 5 flights[\s\S]*not flight approval/i, 'The landing page states measured accuracy, its misses and its scope');
   assert.match(await landingNotice.locator('a').getAttribute('href'), /docs\/accuracy\.md$/);
   // The desktop release is published on GitHub: the three OS cards, and nothing else, link to the
   // release that matches package.json, so a version bump cannot leave stale download links.

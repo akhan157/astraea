@@ -669,7 +669,7 @@ export function MonteCarlo() {
           : <EmptyState title={d ? 'No supported footprint' : 'No dispersion yet'} body={d ? 'No flight landed normally inside what the model supports, so there is no landing area to draw. The counts below show what happened.' : 'Monte Carlo re-flies the current design many times with varied wind direction, rail angle and motor impulse, and shows where it lands.'} />}
       </div>
       <div className="min-h-0 space-y-3 p-3">
-        <PanelHeader title="Landing dispersion" sub="Repeatable: the same seed gives the same flights" right={<ProvenancePill tier="engineering-model" />} />
+        <PanelHeader title="Landing dispersion" sub="Same seed, same flights" right={<ProvenancePill tier="engineering-model" />} />
         <div className="grid grid-cols-3 gap-2" data-mc-controls="true">
           {(['nRuns', 'seed', 'windAzimuthDegSigma', 'railAngleDegSigma', 'impulsePctSigma'] as const).map((field) => <label key={field} className="flex min-w-0 flex-col gap-0.5 text-[11px]"><span className="truncate" title={field}>{MC_FIELD_LABELS[field]}</span><input aria-label={`Monte Carlo ${field}`} type="number" min={field === 'nRuns' ? 1 : 0} max={field === 'nRuns' ? 1000 : undefined} value={config[field]} onChange={(e) => {
             if (!Number.isFinite(e.target.valueAsNumber)) return;
@@ -677,12 +677,6 @@ export function MonteCarlo() {
           }} className="w-full min-w-0 rounded p-1" style={{ background: C.sunken }} /></label>)}
           <div><Button primary small disabled={job?.state === 'running'} onClick={() => s.runMonteCarlo(n)}>Run {n} flights</Button></div>
         </div>
-        <p className="text-[11px] leading-snug" style={{ color: C.muted }}>σ is how much each thing typically varies (one standard deviation).</p>
-        {setCount === 0 && (
-          <p data-mc-narrow className="text-[11.5px] leading-snug" style={{ color: C.warn }}>
-            Wind speed, drag and mass are not being varied, so the real landing area is wider than this. Choose “Use typical values” below, then run again.
-          </p>
-        )}
         {d?.counts && (
           <div data-mc-outcome-counts className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11.5px]">
             <span>Flights run <b className="font-geist-mono">{d.counts.requested}</b></span>
@@ -692,6 +686,12 @@ export function MonteCarlo() {
             <span>Ran out of time <b className="font-geist-mono">{d.counts.timeLimitEndpoint}</b></span>
             <span>Could not compute <b className="font-geist-mono">{d.counts.computationalFailure}</b></span>
           </div>
+        )}
+        <p className="text-[11px] leading-snug" style={{ color: C.muted }}>σ is how much each thing typically varies (one standard deviation).</p>
+        {setCount === 0 && (
+          <p data-mc-narrow className="text-[11.5px] leading-snug" style={{ color: C.warn }}>
+            Wind speed, drag and mass are not being varied, so the real landing area is wider than this. Choose “Use typical values” below, then run again.
+          </p>
         )}
         {rejectionSummary.length > 0 && (
           <div
