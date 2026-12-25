@@ -482,7 +482,3 @@ export function CandidateResultPanel({ result, engineIdentity }: { result: Candi
     </section>
   );
 }
-
-export function CandidateRefusalNotice({ title, message }: { title: string; message: string }) {
-  return <Note tone="warn" role="status"><strong>{title}</strong> {message}</Note>;
-}

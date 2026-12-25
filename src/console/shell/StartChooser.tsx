@@ -1,3 +1,4 @@
+import { openSavedAndFly } from '../openSaved';
 import { ProjectDashboard } from './ProjectDashboard';
 import { WorkspaceDetail, workspaceModes } from './WorkspaceDetail';
 /**
@@ -29,7 +30,7 @@ import { useProjectStore } from '../../state/project';
 import { addComponentOp } from '../../state/componentOps';
 import type { ComponentType, RocketComponent, RocketVehicle } from '../../core/types';
 import { OPEN_FILE_ACCEPT } from '../../io/files';
-import { importProjectFile, openProjectFromLibrary } from '../../state/projectIo';
+import { importProjectFile } from '../../state/projectIo';
 import {
   deleteProjectSlot,
   LibraryStorageCorruptError,
@@ -202,7 +203,7 @@ export function StartChooser({ canResume, onResume }: { canResume: boolean; onRe
     setOpening(true);
     setImportError(null);
     try {
-      const status = await openProjectFromLibrary(entry);
+      const status = await openSavedAndFly(entry);
       if (status.kind !== 'ok') {
         setImportError(status.message);
         return;

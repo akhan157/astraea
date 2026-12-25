@@ -30,6 +30,7 @@ import {
   BP_4F_COMBUSTION_TEMP_K,
   BP_4F_GAS_CONSTANT,
   CHARGE_MASS_MARGIN,
+  MAX_SIZED_PRESSURE_PA,
   PIN_2_56,
   PIN_4_40,
   targetPressure,
@@ -87,7 +88,7 @@ export function RecoveryCard(): React.JSX.Element {
   const [bayDiameterText, setBayDiameterText] = useState<string>('0.100');
   const [chuteMassText, setChuteMassText] = useState<string>('320');
   const [pinPreset, setPinPreset] = useState<'2-56' | '4-40'>('4-40');
-  const [pinCountText, setPinCountText] = useState<string>('4');
+  const [pinCountText, setPinCountText] = useState<string>('');
 
   const selectedBay: DerivedBay | null = baySel === 'manual'
     ? null
@@ -157,7 +158,8 @@ export function RecoveryCard(): React.JSX.Element {
   const targetPressurePa = pinCount !== null && pinCount > 0 && boreV !== null
     ? targetPressure(pinCount, pinForceN, boreV)
     : null;
-  const bpMassG = targetPressurePa !== null && volumeM3 !== null
+  const tooStrong = targetPressurePa !== null && targetPressurePa > MAX_SIZED_PRESSURE_PA;
+  const bpMassG = targetPressurePa !== null && !tooStrong && volumeM3 !== null
     ? bpMass(targetPressurePa, volumeM3)
     : null;
 
@@ -373,6 +375,7 @@ export function RecoveryCard(): React.JSX.Element {
               value={pinCountText}
               min="1"
               step="1"
+              placeholder="how many"
               aria-label="Shear pin count"
               onChange={(e) => setPinCountText(e.target.value)}
               className="min-w-16 rounded px-1.5 py-1 font-geist-mono text-[11px] outline-none focus-visible:ring-1"
@@ -383,6 +386,12 @@ export function RecoveryCard(): React.JSX.Element {
           <div className="space-y-1 pt-2" style={{ borderTop: `1px solid ${C.line}` }}>
             <KvRow label="Target pressure" value={fmt(targetPressurePa !== null ? targetPressurePa / 1000 : null, 1)} unit="kPa" />
             <KvRow label="BP mass" value={fmt(bpMassG, 2)} unit="g" />
+            {targetPressurePa === null && <Note>Enter how many shear pins hold this joint. No pins, or a small motor that pushes the parachute out itself? Then you do not need this.</Note>}
+            {tooStrong && (
+              <p role="alert" className="text-[11.5px]" style={{ color: C.bad }}>
+                These pins are too strong for this tube, so no charge is given. Breaking them would take {fmt(targetPressurePa! / 1000, 0)} kPa; most teams stay between 55 and 140 kPa. Use fewer or smaller pins.
+              </p>
+            )}
             <Note>
               2× shear safety · 4F BP +{Math.round((CHARGE_MASS_MARGIN - 1) * 100)}% charge margin · R {BP_4F_GAS_CONSTANT} J/kg·K · {BP_4F_COMBUSTION_TEMP_K} K
             </Note>

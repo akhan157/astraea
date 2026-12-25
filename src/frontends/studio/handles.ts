@@ -3,6 +3,7 @@
  * and what a drag may do. Limits are the inspector's own, so a grip can never
  * make a shape the fields would refuse.
  */
+import { keepTubeWall, minTubeOuterDiameter } from '../../state/componentOps';
 import type { RocketComponent } from '../../core/types';
 import type { ProjectEnvelope } from '../../formats/projectJson';
 import type { Layout } from '../../console/viewport/layout';
@@ -48,7 +49,7 @@ export function handlesFor(components: readonly RocketComponent[], id: string, l
     const spec = SPECS[c.type].flatMap((g) => g.fields).find((f) => f.field === field)!;
     let min = spec.min ?? 0, max = spec.max ?? 10;
     if (c.type === 'bodytube' && field === 'length') { min = Math.max(min, tubeLengthFloor(components, index)); max = Math.max(max, min); }
-    if (c.type === 'bodytube' && field === 'outerDiameter') min = Math.max(min, c.innerDiameter > 0 ? c.innerDiameter + 0.0005 : 0.01);
+    if (c.type === 'bodytube' && field === 'outerDiameter') min = Math.max(min, minTubeOuterDiameter(c));
     if (field === 'axialOffset') max = Math.min(max, parentAxialBounds(components, index, c)?.offsetMax ?? max);
     return { field, label: field === 'axialOffset' ? 'Position' : spec.label, value: Number((c as unknown as Record<string, unknown>)[field]), min, max: Math.max(min, max), ...h };
   };
@@ -122,6 +123,6 @@ export function applyHandle(project: ProjectEnvelope, id: string, field: string,
   if (index < 0) return project;
   const patches = anchor
     ? new Map(tubeLengthPatches(components, index, anchor, value).map((p) => [p.id, p.patch as Partial<RocketComponent>]))
-    : new Map([[id, { [field]: value } as Partial<RocketComponent>]]);
+    : new Map([[id, keepTubeWall(components.find((c) => c.id === id)!, { [field]: value } as Partial<RocketComponent>)]]);
   return { ...project, vehicle: { ...project.vehicle, components: components.map((c) => (patches.has(c.id) ? ({ ...c, ...patches.get(c.id) } as RocketComponent) : c)) } };
 }

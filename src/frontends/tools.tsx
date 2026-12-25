@@ -37,7 +37,7 @@ import { TradeStudyPanel } from '../console/stages/TradeStudy';
 import { VerifyInspector, VerifyStage } from '../console/stages/Verify';
 import { BuildInspector, BuildStage } from '../console/stages/Build';
 import { EvidenceStudio } from '../console/evidence/EvidenceStudio';
-import { CandidateRefusalNotice } from '../console/stages/Candidate';
+import { CandidateRefusalNotice } from '../console/stages/CandidateRefusalNotice';
 import { FlightCard } from './FlightCard';
 import { requestCompare } from './compare';
 

@@ -7,7 +7,7 @@ import { useUnits } from '../console/hooks';
 import { useDesignCanvas } from '../console/stages/Airframe';
 import { FlightPose } from '../console/stages/FlightTimeline';
 import { NoFlightYet } from '../console/stages/Flight';
-import { CandidateRefusalNotice } from '../console/stages/Candidate';
+import { CandidateRefusalNotice } from '../console/stages/CandidateRefusalNotice';
 import { compareHandled, useCompareRequest } from './compare';
 import { useShownRun } from './tools';
 

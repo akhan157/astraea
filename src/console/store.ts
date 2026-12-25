@@ -36,7 +36,7 @@ import { aggregateMassOf, simulateCandidateRecorded } from '../tauri/bridge';
 import { useAnalysisStore } from '../state/analysis';
 import { PRESET_DESIGNS, pushUndoToast, useProjectStore, type Mission, type PresetDesign } from '../state/project';
 import { useSessionStore, type ConsoleStage, type SessionConsolePatch, type ThemeMode, type Units } from '../state/session';
-import { addComponentOp, moveComponentOp, removeComponentOp, type ComponentOpResult } from '../state/componentOps';
+import { addComponentOp, keepTubeWall, moveComponentOp, removeComponentOp, type ComponentOpResult } from '../state/componentOps';
 import { createComponentFromVendorPart, type VendorPartSpec } from '../core/vendorParts';
 import {
   addBoosterStageToVehicle,
@@ -649,7 +649,7 @@ export const consoleActions = {
         ...project.vehicle,
         components: project.vehicle.components.map((c) => {
           if (c.id !== id) return c;
-          const next = { ...c, ...patch } as RocketComponent;
+          const next = { ...c, ...keepTubeWall(c, patch) } as RocketComponent;
           // A mass the user types is theirs, no longer the imported file's; a revert passes the source back.
           if ('massOverride' in patch && patch.massOverrideSource === undefined) delete next.massOverrideSource;
           return next;

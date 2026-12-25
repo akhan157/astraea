@@ -7,6 +7,7 @@
  * visible, and expands the spotlight from interactive triggers (e.g. Inspector
  * inputs, persistent Run simulation button) directly onto their live results.
  */
+import { openSavedAndFly } from '../openSaved';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
 import {
@@ -40,7 +41,7 @@ import {
 import { useSessionStore } from '../../state/session';
 import { useProjectStore } from '../../state/project';
 import { type SavedProjectSummary } from '../../state/projectLibrary';
-import { saveProjectToFile, saveProjectToLibrary, openProjectFromLibrary } from '../../state/projectIo';
+import { saveProjectToFile, saveProjectToLibrary } from '../../state/projectIo';
 import { useChanges, useLiftoffStability } from '../hooks';
 import { useVerificationVerdict } from '../stages/VerificationSummary';
 import { C } from '../kit/theme';
@@ -539,7 +540,7 @@ export function Onboarding() {
         setSaveMessage({ kind: 'error', text: 'Save your latest changes before reopening this copy.' });
         return;
       }
-      const status = await openProjectFromLibrary(savedCopy);
+      const status = await openSavedAndFly(savedCopy);
       if (status.kind !== 'ok') {
         setSaveMessage({ kind: 'error', text: status.message });
         return;

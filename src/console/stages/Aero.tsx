@@ -28,7 +28,7 @@ import { MomentArmHistoryPanel } from '../evidence/MomentArmHistoryPanel';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { CANDIDATE_REFUSAL } from '../../application/candidate';
 import { BLIND_VALIDATED_MACH_MAX, DEV_EMPIRICAL_MACH_MAX } from '../evidenceClaims';
-import { CandidateRefusalNotice } from './Candidate';
+import { CandidateRefusalNotice } from './CandidateRefusalNotice';
 import { classifyBreakdownRows, NON_LIFTING_DIVIDER, NON_LIFTING_FOOTNOTE, unknownRowSentence } from './aeroBreakdownText';
 import type { StabilityRow } from '../data/contract';
 
@@ -275,7 +275,7 @@ export function Breakdown() {
           <ProvenancePill tier="engineering-model" />
         </div>
         <ul className="grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-x-6 gap-y-1.5 text-[12.5px] leading-relaxed">
-          {stab.notes.map((n) => <li key={n} className="flex gap-2"><span className="mt-[7px] h-1 w-1 shrink-0 rounded-full" style={{ background: n.startsWith('Overstable') || n.startsWith('Understable') ? C.warn : C.dim }} />{n}</li>)}
+          {stab.notes.map((note) => note.startsWith('Overstable') ? note.replace(/^Overstable: margin ([\d.]+) calibers.*$/, 'With no motor the margin is $1 calibers. A motor moves the balance point back, so judge the liftoff value above, not this one.') : note).map((n) => <li key={n} className="flex gap-2"><span className="mt-[7px] h-1 w-1 shrink-0 rounded-full" style={{ background: n.startsWith('Understable') ? C.warn : C.dim }} />{n}</li>)}
         </ul>
         <p className="mt-1.5 text-[11.5px]" style={{ color: C.dim }}>For stability at liftoff with the motor loaded, see Design or Verify.</p>
       </div>

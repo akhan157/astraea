@@ -40,7 +40,8 @@ import { shortcutLabel } from '../../lib/platform';
 import { boosterLandingAvailability, landingAvailability } from '../../application/flightLanding';
 import { BLIND_VALIDATED_MACH_MAX, DEV_EMPIRICAL_MACH_MAX } from '../evidenceClaims';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
-import { CandidateModelPanel, CandidateResultPanel, CandidateRefusalNotice } from './Candidate';
+import { CandidateModelPanel, CandidateResultPanel } from './Candidate';
+import { CandidateRefusalNotice } from './CandidateRefusalNotice';
 import { Note } from '../evidence/studioKit';
 import { Checkbox } from '../kit/Controls';
 import { flightWindSource, flightWindTable } from '../../application/flightWind';
@@ -283,7 +284,7 @@ export function FlightStage() {
         <StageHeader stage="flight" title="Flight" />
         <FlightChrome compact={compactChrome} />
         <FlightRunError />
-        <WithDock key="flight-dock" storageKey="flight" secondaryLabel="studies · Monte Carlo" initial={flightDockDefault} main={
+        <WithDock key="flight-dock" storageKey="flight" secondaryLabel="studies · Monte Carlo" secondaryOpens="mc" initial={flightDockDefault} main={
           <NoFlightYet />
         } tabs={[{ id: 'mission', label: 'Mission & Weather', body: <MissionWeather /> }, { id: 'mc', secondary: !s.mc, label: 'Monte Carlo', body: <MonteCarlo /> }, { id: 'map', secondary: true, label: 'Recovery map', body: <RecoveryMapPanel /> }, { id: 'trade', secondary: true, label: 'Trade study', body: <TradeStudyPanel /> }]} />
       </div>
@@ -298,7 +299,7 @@ export function FlightStage() {
         right={s.running ? <Button small onClick={s.cancelRun}>Cancel run</Button> : <RunConfidence run={run} />} />
       <FlightChrome compact={compactChrome} findings={false} />
       <FlightNotices run={run} />
-      <WithDock key="flight-dock" storageKey="flight" secondaryLabel="studies · Monte Carlo" initial={flightDockDefault}
+      <WithDock key="flight-dock" storageKey="flight" secondaryLabel="studies · Monte Carlo" secondaryOpens="mc" initial={flightDockDefault}
         hideMain={!showPose}
         tabBarRight={
           <button
@@ -349,7 +350,7 @@ export function Events({ run }: { run: FlightRun }) {
           { key: 'v', label: 'Speed', align: 'right', width: '110px', render: (e) => <ValueUnit value={e.velocity} kind="speed" /> },
         ]} />
       <BoosterSummaryCard run={run} />
-      {run.flutter && <p className="px-3 py-2 text-[11.5px]" style={{ color: C.dim }}>{run.flutter.provenance}</p>}
+      {run.flutter && <p className="px-3 py-2 text-[11.5px]" style={{ color: C.dim }}>Fin flutter check: {run.flutter.provenance}</p>}
     </div>
   );
 }
@@ -784,9 +785,6 @@ export function MonteCarlo() {
           </div>
         </div>
         {d?.dragCalibration && <div><DragCalibrationChip calibration={d.dragCalibration} /></div>}
-        {d === undefined || axialDragText(d.axialDrag) === undefined
-          ? null
-          : <AxialDragLine physics={d.physicsOptions} manifest={{ axialDrag: axialDragText(d.axialDrag)! }} value={axialDragText(d.axialDrag)!} />}
         {job && <JobProgress job={job} onCancel={s.cancelMonteCarlo} onDismiss={s.dismissMonteCarlo} />}
         {stale && <p role="status" style={{ color: C.changed }}>Stale: ensemble or flight inputs changed. Rerun required.</p>}
         {d && statisticsAvailable && (
@@ -804,6 +802,12 @@ export function MonteCarlo() {
           <p role="status" style={{ color: C.changed }}>
             No supported nominal terminal sample: dispersion statistics are unavailable (not zero-filled). All requested runs remain in the outcome counts above.
           </p>
+        )}
+        {d !== undefined && axialDragText(d.axialDrag) !== undefined && (
+          <details className="text-[11.5px]" style={{ color: C.muted }}>
+            <summary className="cursor-pointer">How drag was worked out for these flights</summary>
+            <AxialDragLine physics={d.physicsOptions} manifest={{ axialDrag: axialDragText(d.axialDrag)! }} value={axialDragText(d.axialDrag)!} />
+          </details>
         )}
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: C.dim }}>
           <span>Input dispersion only — declared scenario spreads, not landing probability.</span>

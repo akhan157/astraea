@@ -464,7 +464,7 @@ describe('browser project library storage failures', () => {
     expect(statusKind()).toBe('info');
     expect(statusText()).not.toMatch(/Saved “Rev A”/);
     expect(useProjectStore.getState().file.kind).not.toBe('saved');
-    expect(screen.getByText(/In this browser:/).textContent).not.toMatch(/saved \(revision/);
+    expect(screen.getByText(/Quick save:/).textContent).not.toMatch(/saved \(revision/);
     expect(document.querySelector('[data-project="status-save-file"]')).toBeTruthy();
   });
 

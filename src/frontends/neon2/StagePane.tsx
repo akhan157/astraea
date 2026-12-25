@@ -29,7 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import { useDesignCanvas } from '../../console/stages/Airframe';
-import { CandidateRefusalNotice } from '../../console/stages/Candidate';
+import { CandidateRefusalNotice } from '../../console/stages/CandidateRefusalNotice';
 import { NoFlightYet } from '../../console/stages/Flight';
 import { PART_ICON } from '../../console/shell/Shell';
 import { useRunControl } from '../../console/shell/Shell';

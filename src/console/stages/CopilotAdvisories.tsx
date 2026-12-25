@@ -100,12 +100,13 @@ export function CopilotAdvisories() {
   }, [design, s.units, candidateSelected, s.native]); // eslint-disable-line react-hooks/exhaustive-deps
   const checks = reply?.value.checks ?? [];
   const fixes = (reply?.value.fixes ?? []).filter((f) => f.kind === 'vehicle-edit');
-  const open = checks.filter((c) => c.status !== 'pass').length;
+  const open = checks.filter((c) => c.status === 'fail').length;
+  const notEvaluated = checks.filter((c) => c.status === 'not-evaluated').length;
   return (
     <Card data-copilot-advisories title={<span className="inline-flex items-center gap-1.5"><Sparkles size={11} aria-hidden="true" />Copilot advisories</span>}
       info={<><p>Rule-based engineering checks from the Astraea engine, on the same design the scorecard judges. Advisories are team-practice guidance; they never change pass/fail above.</p><p>Suggestions apply only when you click them, as one undoable edit.</p></>}
       right={<>
-        <span className="text-[11px]" style={{ color: C.dim }}>{busy ? 'Checking…' : reply ? `${open === 0 ? 'No open advisories' : `${open} open`}` : ''}</span>
+        <span className="text-[11px]" style={{ color: C.dim }}>{busy ? 'Checking…' : reply ? `${open === 0 ? 'No advisories' : `${open} to look at`}${notEvaluated > 0 ? ` · ${notEvaluated} not evaluated` : ''}` : ''}</span>
         <button type="button" onClick={() => void evaluate()} disabled={busy || candidateSelected || !s.native} aria-label="Re-run Copilot advisories" title="Re-run advisories" className="ws-icon-btn grid h-6 w-6 place-items-center rounded disabled:opacity-40">
           {busy ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
         </button>
@@ -113,6 +114,7 @@ export function CopilotAdvisories() {
       {candidateSelected && <p className="text-[12px]" style={{ color: C.muted }}>Not evaluated for the experimental candidate model.</p>}
       {!candidateSelected && isStaged && <p className="mb-1.5 text-[11.5px]" style={{ color: C.warn }}>Multi-stage flight advisories are not evaluated yet; stability and geometry checks still run.</p>}
       {!candidateSelected && !s.native && <p className="text-[12px]" style={{ color: C.muted }}>The engine is unavailable in this browser.</p>}
+      {!candidateSelected && s.native && <p className="mb-1.5 text-[11.5px]" style={{ color: C.dim }}>Quick estimates for the design as it is now. The checks use your last full run, so the numbers can differ.</p>}
       {error && <p role="alert" className="text-[12px]" style={{ color: C.bad }}>{error}</p>}
       {!reply && !error && !candidateSelected && s.native && <p className="text-[12px]" style={{ color: C.dim }}>Evaluating the current design…</p>}
       {checks.length > 0 && (

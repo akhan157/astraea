@@ -24,6 +24,7 @@ export function SiteEditor() {
   const [altitude, setAltitude] = useState(site ? toAlt(site.altitudeM) : '');
   const [temperature, setTemperature] = useState(site?.temperatureC === undefined ? '' : toTemp(site.temperatureC));
   const [error, setError] = useState<string | null>(null);
+  const dirty = altitude !== (site ? toAlt(site.altitudeM) : '') || temperature !== (site?.temperatureC === undefined ? '' : toTemp(site.temperatureC));
   useEffect(() => {
     setAltitude(site ? toAlt(site.altitudeM) : '');
     setTemperature(site?.temperatureC === undefined ? '' : toTemp(site.temperatureC));
@@ -81,7 +82,7 @@ export function SiteEditor() {
         />
       </FieldRow>
       <div className="flex flex-wrap gap-1.5 pt-1">
-        <Button primary small type="submit">Apply launch site</Button>
+        <Button primary={dirty} small type="submit">Apply launch site</Button>
         <Button small type="button" onClick={() => setVehicle({ launchSite: undefined }, 'Clear launch site')}>Clear launch site</Button>
       </div>
     </div>

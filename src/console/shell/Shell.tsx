@@ -188,7 +188,7 @@ export function HelpMenu({ roomy = false }: { roomy?: boolean } = {}) {
   return (
     <>
     <button type="button" onClick={openFeedback} title="Tell us what was confusing, missing or good"
-      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] transition-colors hover:bg-[var(--c-hover)]" style={{ border: `1px solid ${C.line}`, color: C.fg }}>
+      className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] transition-colors hover:bg-[var(--c-hover)]${roomy ? '' : ' md:max-[1499px]:hidden'}`} style={{ border: `1px solid ${C.line}`, color: C.fg }}>
       <MessageSquare size={14} strokeWidth={1.7} color={C.muted} aria-hidden="true" />
       <span className={roomy ? 'sr-only min-[1600px]:not-sr-only' : 'sr-only min-[1500px]:not-sr-only'}>Feedback</span>
     </button>
@@ -550,6 +550,11 @@ export function StatusBar() {
         <button type="button" onClick={() => setFrontend('flightline')} title="Open this project in the new version. Switch back any time from Display."
           className="hidden h-6 items-center rounded px-1.5 hover:bg-[var(--c-hover)] md:inline-flex" style={{ border: `1px solid ${C.line}`, color: C.fg }}>
           Try Flightline
+        </button>
+        {/* Laptop widths have no room for this label in the header, so it sits here, readable, instead of as a bare icon there. */}
+        <button type="button" onClick={openFeedback} title="Tell us what was confusing, missing or good"
+          className="hidden h-6 items-center gap-1 rounded px-1.5 hover:bg-[var(--c-hover)] md:max-[1499px]:inline-flex" style={{ border: `1px solid ${C.line}`, color: C.fg }}>
+          <MessageSquare size={12} strokeWidth={1.7} color={C.muted} aria-hidden="true" />Feedback
         </button>
         <Popover.Root>
           <Popover.Trigger asChild>

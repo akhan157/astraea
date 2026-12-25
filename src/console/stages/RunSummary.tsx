@@ -6,7 +6,7 @@
  */
 import { AlertTriangle, ArrowRight, CheckCircle2 } from 'lucide-react';
 import { runName, useWS, type StageRef } from '../store';
-import { fixOf } from './Verify';
+import { fixOf, goToFix, STAGE_LABEL } from './Verify';
 import { useVerificationData } from './RulesetPanel';
 import { C } from '../kit/theme';
 import { ResultValue, ValueUnit } from '../kit/Value';
@@ -87,7 +87,7 @@ export function RunSummaryStrip({ run, stale, checksNoun = 'checks' }: { run: Fl
               <GateStatusText status={openEntry.status as Gate['status']} />
             )}
           </span>
-          {fix && <button type="button" onClick={() => s.set({ stage: fix.stage })} aria-label={`Go to ${fix.stage[0].toUpperCase() + fix.stage.slice(1)}`} title={`Go to ${fix.stage[0].toUpperCase() + fix.stage.slice(1)}`} className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11.5px] hover:bg-white/5 @min-[700px]:px-2" style={{ border: `1px solid ${C.line}`, color: C.accent }}><span className="hidden @min-[700px]:inline">Go to {fix.stage[0].toUpperCase() + fix.stage.slice(1)}</span> <ArrowRight size={11} /></button>}
+          {fix && <button type="button" onClick={() => goToFix(fix.stage, openEntry.key)} aria-label={`Go to ${STAGE_LABEL[fix.stage]}`} title={`Go to ${STAGE_LABEL[fix.stage]}`} className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11.5px] hover:bg-white/5 @min-[700px]:px-2" style={{ border: `1px solid ${C.line}`, color: C.accent }}><span className="hidden @min-[700px]:inline">Go to {STAGE_LABEL[fix.stage]}</span> <ArrowRight size={11} /></button>}
           {fix && <span className="hidden min-w-0 truncate @min-[900px]:block" style={{ color: C.muted }} title={fix.hint}>{fix.hint}</span>}
         </span>
       ) : verdict.kind === 'pass' ? (

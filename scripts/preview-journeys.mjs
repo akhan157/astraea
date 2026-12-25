@@ -237,7 +237,7 @@ export async function previewJourneys(page, origin) {
   await expect(page.getByLabel('Run inputs')).not.toContainText('No parachute in this design.');
   await expect(page.locator('[data-flight-stale-banner="true"]')).toHaveCount(0);
   await expect(page.getByText(/not a current result/)).toHaveCount(0);
-  await expect(page.getByRole('main').getByText('Valid run', { exact: true })).toBeVisible();
+  await expect(page.getByRole('main').getByText('Run completed', { exact: true })).toBeVisible();
   pass('no-parachute note is current-design only, non-blocking, removed by a returning chute, and fully undone');
 
   await stage('Design');
@@ -759,7 +759,7 @@ export async function previewJourneys(page, origin) {
           visible: r.top >= base.top - 0.5 && r.bottom <= base.top + panel.clientHeight + 0.5,
         };
       };
-      const legend = [...panel.querySelectorAll('span')].find((span) => (span.textContent ?? '').includes('99% of samples within')) ?? null;
+      const legend = [...panel.querySelectorAll('span')].find((span) => (span.textContent ?? '').includes('99% within')) ?? null;
       return {
         panelH: panel.clientHeight,
         scatter: inside(panel.querySelector('[role="img"][aria-label*="simulated landing points"]')),

@@ -24,7 +24,7 @@ import { ProvenancePill } from '../kit/ProvenancePill';
 import { Stat } from '../kit/Table';
 import { C } from '../kit/theme';
 import { useWS } from '../store';
-import { CandidateRefusalNotice } from './Candidate';
+import { CandidateRefusalNotice } from './CandidateRefusalNotice';
 
 const ASSUMED_DESIGN_POINT_Q_PA = 25_000;
 

@@ -36,6 +36,14 @@ export const BP_4F_COMBUSTION_TEMP_K = 1837;
 /** Mass margin over the ideal-gas estimate to cover real expansion losses. */
 export const CHARGE_MASS_MARGIN = 1.20;
 
+/**
+ * Highest bay pressure a charge is sized for here (Pa, about 30 psi). Hobby
+ * bays usually separate at roughly 55 to 140 kPa (8 to 20 psi); a result far
+ * above that means the pins are too strong for the tube, not that it needs
+ * more powder.
+ */
+export const MAX_SIZED_PRESSURE_PA = 207_000;
+
 /** 2x safety factor on shear-pin break force for the target pressure. */
 export const SHEAR_SAFETY_FACTOR = 2.0;
 

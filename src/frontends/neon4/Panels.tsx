@@ -11,7 +11,7 @@ import { RecoveryCard } from '../../console/evidence/RecoveryCard';
 import { NoParachuteNote } from '../../console/shell/NoParachuteNote';
 import { VerifyInspector, VerifyStage } from '../../console/stages/Verify';
 import { BuildInspector, BuildStage } from '../../console/stages/Build';
-import { CandidateRefusalNotice } from '../../console/stages/Candidate';
+import { CandidateRefusalNotice } from '../../console/stages/CandidateRefusalNotice';
 import { canopyStateAt } from '../../console/viewport/canopy';
 import { useFreshness, useUnits } from '../../console/hooks';
 import { runName, useWS } from '../../console/store';

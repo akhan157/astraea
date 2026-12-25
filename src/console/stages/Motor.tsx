@@ -229,7 +229,7 @@ export function MotorStage({ embedded = false }: { embedded?: boolean } = {}) {
                     </span>
                   ),
                 },
-                { key: 'fit', label: 'Mount fit', width: '78px', render: (m) => <FitLabel f={fitOf(m, mounts, units)} /> },
+                { key: 'fit', label: 'Mount fit', width: '108px', render: (m) => <FitLabel f={fitOf(m, mounts, units)} /> },
                 { key: 'i', label: 'Impulse', align: 'right', width: '56px', render: (m) => <span className="font-geist-mono whitespace-nowrap text-[11px]">{m.totalImpulse.toFixed(0)}<span className="text-[10px]" style={{ color: C.dim }}> N·s</span></span> },
                 { key: 'dia', label: 'Diameter', align: 'right', width: '54px', render: (m) => <span className="whitespace-nowrap text-[11px]"><ValueUnit value={m.diameter} kind="len" /></span> },
                 { key: 'b', label: 'Burn', align: 'right', width: '44px', render: (m) => <span className="whitespace-nowrap text-[11px]"><ValueUnit value={m.burnTime} kind="time" digits={2} /></span> }

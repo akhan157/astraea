@@ -92,7 +92,7 @@ const list = shots.map((s, i) => `file '${s.file}'\nduration ${Math.max(0.001, (
 const listFile = path.join(frames, 'list.txt');
 fs.writeFileSync(listFile, `${list}\nfile '${shots.at(-1).file}'\n`);
 const video = path.join(out, `walkthrough-${ui}.mp4`);
-const made = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-vf', 'fps=30,scale=1920:1080:flags=lanczos,format=yuv420p', '-c:v', 'libx264', '-crf', '25', '-preset', 'medium', '-movflags', '+faststart', video], { stdio: 'inherit' });
+const made = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-vf', 'fps=30,scale=1920:1080:flags=lanczos:out_range=tv,format=yuv420p', '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-c:v', 'libx264', '-crf', '25', '-preset', 'medium', '-movflags', '+faststart', video], { stdio: 'inherit' });
 fs.rmSync(frames, { recursive: true, force: true });
 fs.writeFileSync(path.join(out, `chapters-${ui}.json`), JSON.stringify(chapters, null, 1));
 console.log(ui, `${shots.length} frames, ${(endT - shots[0].t).toFixed(1)} s, ffmpeg ${made.status}`, failed ? `STOPPED: ${String(failed).slice(0, 300)}` : 'complete');
