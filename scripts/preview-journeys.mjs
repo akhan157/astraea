@@ -526,10 +526,19 @@ export async function previewJourneys(page, origin) {
     let clicked = false;
     for (const [dx, dy] of [[18, -5], [-18, -5], [0, -29], [0, 18]]) {
       await page.mouse.click(target.x + dx, target.y + dy);
-      await page.waitForTimeout(450);
-      if ((await orbit()).version > before.version) { clicked = true; break; }
+      // A miss never moves the camera; a hit can take a slow machine a while to draw.
+      clicked = await expect.poll(async () => (await orbit()).version, { timeout: 3_000 }).toBeGreaterThan(before.version).then(() => true, () => false);
+      if (clicked) break;
     }
-    const after = await orbit();
+    // The turn is animated, and a slow machine can stall partway through it. Wait up to 10 s for a full
+    // turn that has stopped; a turn that never gets there still fails below.
+    let after = await orbit();
+    for (let settled = false, tries = 0; clicked && !settled && tries < 20; tries += 1) {
+      await page.waitForTimeout(500);
+      const now = await orbit();
+      settled = now.turned === after.turned && now.turned - before.turned > 10;
+      after = now;
+    }
     assert.ok(clicked, `clicking a viewcube face must change the camera orientation (orbit version stayed ${after.version})`);
     const turned = after.turned - before.turned;
     assert.ok(turned > 10, `clicking a viewcube face must turn the camera by more than 10° (turned ${turned.toFixed(1)}°)`);
