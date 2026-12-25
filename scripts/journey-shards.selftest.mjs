@@ -48,3 +48,13 @@ test('CI runs every shard of each browser and of product QA', async () => {
     assert.deepEqual(shards, Array.from({ length: count }, (_, i) => `${i + 1}/${count}`));
   }
 });
+
+test('Website workflow gates deploy on every Chromium browser shard', async () => {
+  const workflow = await readFile(new URL('../.github/workflows/website.yml', import.meta.url), 'utf8');
+  const matrixMatch = /shard:\s*\[([^\]]+)\]/.exec(workflow);
+  assert.ok(matrixMatch, 'website.yml must define a Chromium shard matrix');
+  const shards = [...matrixMatch[1].matchAll(/(\d+\/\d+)/g)].map((m) => m[1]).sort();
+  assert.ok(shards.length > 0);
+  assert.deepEqual(shards, Array.from({ length: shards.length }, (_, i) => `${i + 1}/${shards.length}`));
+  assert.match(workflow, /^\s*deploy:\n(?:\s+.*\n)*?\s+needs:\s*\[verify\]/m);
+});
