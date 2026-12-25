@@ -913,6 +913,7 @@ export function LaunchInspector() {
 export function RunScopeNotes({ run }: { run: FlightRun }) {
   const s = useWS();
   const transonic = runTransonicModel(run, s.committed?.design.vehicle);
+  const interval = calibratedApogeeInterval(run);
   return (
     <>
             {transonic && (
@@ -930,8 +931,9 @@ export function RunScopeNotes({ run }: { run: FlightRun }) {
                 </span>
               </div>
             )}
-            <div className="col-span-2 -mt-2 text-[10.5px] leading-snug" style={{ color: C.muted }}>{expectedErrorLine(run)}</div>
-            {calibratedApogeeInterval(run) && <div data-calibrated-interval className="col-span-2 -mt-1 text-[10.5px] leading-snug" style={{ color: C.muted }}>{calibratedApogeeInterval(run)!.text}</div>}
+            {interval
+              ? <div data-calibrated-interval className="col-span-2 -mt-2 text-[11px] leading-snug" style={{ color: C.muted }} title={`${expectedErrorLine(run)}. ${interval.text}`}>Likely apogee <ValueUnit value={interval.loM} kind="dist" /> to <ValueUnit value={interval.hiM} kind="dist" />, {interval.plain}. <span className="sr-only">{expectedErrorLine(run)}</span></div>
+              : <div className="col-span-2 -mt-2 text-[11px] leading-snug" style={{ color: C.muted }}>{expectedErrorLine(run)}</div>}
             {typeof run.summary.maxMach.value === 'number' && run.summary.maxMach.value > DEV_EMPIRICAL_MACH_MAX && (
               <div data-speed-scope-note className="col-span-2 -mt-1 text-[10.5px] leading-snug" style={{ color: C.warn }}>
                 Peak Mach {run.summary.maxMach.value.toFixed(2)} exceeds the M ≤ {DEV_EMPIRICAL_MACH_MAX.toFixed(2)} dev empirical scope (blind flight validation ≤ M {BLIND_VALIDATED_MACH_MAX.toFixed(2)}).

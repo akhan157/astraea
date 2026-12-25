@@ -846,13 +846,13 @@ export function RecoveryMapPanel() {
           )}
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
             <Checkbox checked={enableTerrain3d} onChange={setEnableTerrain3d} style={{ gap: 4, fontSize: 11 }}>
-              3D DEM Terrain
+              3D terrain
             </Checkbox>
             <Checkbox checked={showKde} onChange={setShowKde} style={{ gap: 4, fontSize: 11 }}>
-              KDE 50/85/90/99%
+              Landing areas (50/85/90/99%)
             </Checkbox>
             <Checkbox checked={showBooster} onChange={setShowBooster} style={{ gap: 4, fontSize: 11 }}>
-              Booster Track
+              Booster track
             </Checkbox>
             <Button
               small
@@ -861,17 +861,17 @@ export function RecoveryMapPanel() {
                 setLiveMapConsent((v) => !v);
               }}
             >
-              {liveMapConsent ? 'Switch to offline tactical view' : 'Load live 3D MapLibre tiles'}
+              {liveMapConsent ? 'Switch to offline map' : 'Load live map'}
             </Button>
             <Button small onClick={handleSaveSiteMetadata}>
               <WifiOff size={11} className="mr-1 inline" />
-              Save site metadata & local DEM
+              Save site for offline use
             </Button>
             <label
               className="cursor-pointer rounded px-2 py-0.5 text-[11px] hover:bg-white/10"
               style={{ border: `1px solid ${C.line}`, color: C.fg }}
             >
-              Import FAA SUA GeoJSON
+              Import airspace (FAA GeoJSON)
               <input
                 type="file"
                 accept=".json,.geojson"
@@ -904,13 +904,13 @@ export function RecoveryMapPanel() {
           ))}
           {mapLoadError && (
             <p role="status" className="text-[10.5px]" style={{ color: C.warn }}>
-              Live MapLibre tiles unavailable ({mapLoadError}); fell back to offline tactical canvas.
+              Live map unavailable ({mapLoadError}); showing the offline map instead.
             </p>
           )}
           <p className="text-[10px]" style={{ color: C.dim }}>
             {IMAGERY_SOURCES[imagerySource].attribution}
             {enableTerrain3d && imagerySource !== 'offline-pmtiles' ? ` · ${DEM_SOURCES['aws-terrarium'].attribution}` : ''}
-            {' · Zero OSM volunteer tile prefetching.'}
+            {' · Map tiles load only as you view them.'}
           </p>
         </div>
 
@@ -918,7 +918,7 @@ export function RecoveryMapPanel() {
         <div className="space-y-2 rounded p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: C.fg }}>
-              <ShieldAlert size={13} /> Conditional Hazard Layer
+              <ShieldAlert size={13} /> What if recovery fails?
             </span>
             <ProvenancePill tier="engineering-model" />
           </div>
@@ -934,17 +934,17 @@ export function RecoveryMapPanel() {
             >
               <option value="nominal">Nominal recovery</option>
               <option value="drogue-only" disabled={!hasDistinctDrogue}>
-                Conditional off-nominal: Drogue-only{!hasDistinctDrogue ? ' (requires dual deploy)' : ''}
+                If the main never opens (drogue only){!hasDistinctDrogue ? ' (requires dual deploy)' : ''}
               </option>
-              <option value="ballistic">Conditional off-nominal: Ballistic</option>
+              <option value="ballistic">If no parachute opens (ballistic)</option>
               <option value="stage2-no-light" disabled={!isStaged}>
-                Conditional off-nominal: Stage-2 No-Light{!isStaged ? ' (2-stage only)' : ''}
+                If the second stage does not light{!isStaged ? ' (2-stage only)' : ''}
               </option>
             </Select>
             {hazardBranch !== 'nominal' && (
               <Button small disabled={branchBusy || !s.native} onClick={() => void handleRunHazardBranch()}>
                 <Play size={11} className="mr-1 inline" />
-                {branchBusy ? 'Running branch…' : 'Run hazard branch'}
+                {branchBusy ? 'Running…' : 'Run this case'}
               </Button>
             )}
             <Button small onClick={handleAddSampleKeepOut}>
@@ -958,7 +958,7 @@ export function RecoveryMapPanel() {
           </div>
           {hazardBranch !== 'nominal' && !branchCloudFresh && (
             <p role="status" data-branch-unavailable="true" className="text-[10.5px]" style={{ color: C.warn }}>
-              No current {hazardBranch} ensemble computed yet. Nominal contours are hidden to prevent mislabeling; click “Run hazard branch” to compute this envelope.
+              This case has not been run yet, so its landing areas are not shown. Click “Run this case”.
             </p>
           )}
           {branchError && (
@@ -1185,10 +1185,10 @@ export function RecoveryMapPanel() {
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <div className="space-y-2 rounded p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
           <div className="font-medium" style={{ color: C.fg }}>
-            Predicted Landing & Contour Summary ({hazardBranch})
+            Predicted landing{hazardBranch === 'nominal' ? '' : ' (failure case)'}
           </div>
           <div className="grid grid-cols-3 gap-2">
-            <Stat label="Sustainer lat/lon">
+            <Stat label="Landing lat/lon">
               <span className="font-geist-mono text-[11px]" data-predicted-latlon="true">
                 {predictedLatLon
                   ? `${predictedLatLon.latDeg.toFixed(4)}, ${predictedLatLon.lonDeg.toFixed(4)}`
@@ -1204,13 +1204,13 @@ export function RecoveryMapPanel() {
                 </span>
               )}
             </Stat>
-            <Stat label="KDE 90% area">
+            <Stat label="90% landing area">
               <span className="font-geist-mono text-[11px]" data-kde-90-area="true">
                 {activeKde
                   ? `${((activeKde.levels.find((l) => Math.abs(l.levelPct - 90) < 1e-6)?.areaM2 ?? 0) / 1e6).toFixed(2)} km²`
                   : hazardBranch === 'nominal'
-                    ? 'Run MC'
-                    : 'Run branch'}
+                    ? 'Run Monte Carlo'
+                    : 'Run this case'}
               </span>
             </Stat>
           </div>
@@ -1270,7 +1270,7 @@ export function RecoveryMapPanel() {
           )}
           {actualLog && !predictedTouchdownEnu && (
             <p role="status" className="text-[11px]" style={{ color: C.muted }}>
-              GPS log loaded ({actualLog.format}). Run a flight to touchdown to compute predicted-vs-actual miss residuals.
+              GPS log loaded ({actualLog.format}). Run a flight to touchdown to compute how far off the prediction was.
             </p>
           )}
           {gpsComparison && (
@@ -1281,14 +1281,14 @@ export function RecoveryMapPanel() {
               <Stat label="Bearing error">
                 <span className="font-geist-mono">{gpsComparison.bearingErrorDeg.toFixed(0)}°</span>
               </Stat>
-              <Stat label="KDE 90% capture">
+              <Stat label="Inside 90% area?">
                 {gpsComparison.insideKde90 === null ? (
                   <span className="font-geist-mono" style={{ color: C.dim }}>
-                    No KDE
+                    No Monte Carlo
                   </span>
                 ) : (
                   <span className="font-geist-mono" style={{ color: gpsComparison.insideKde90 ? C.ok : C.warn }}>
-                    {gpsComparison.insideKde90 ? 'INSIDE' : 'OUTSIDE'}
+                    {gpsComparison.insideKde90 ? 'Yes' : 'No'}
                   </span>
                 )}
               </Stat>
