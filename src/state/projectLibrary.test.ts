@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
+import { IDBDatabase, IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { createProjectEnvelope, writeProject, InvalidProjectError, type ProjectEnvelope } from '../formats/projectJson';
 import { largeProject } from '../io/largeProject.fixture';
 import type { StorageLike } from '../formats/projectStorage';
@@ -11,6 +11,7 @@ import {
   LibraryStorageCorruptError,
   MAX_LIBRARY_SLOT_BYTES,
   MAX_LIBRARY_SLOTS,
+  PROJECT_LIBRARY_DB_VERSION,
   PROJECT_LIBRARY_FALLBACK_KEY,
   type SavedProjectResult,
 } from './projectLibrary';
@@ -510,4 +511,242 @@ it('saves a large guided session without storing whitespace or losing samples', 
   expect(saved.sizeBytes).toBeLessThan(MAX_LIBRARY_SLOT_BYTES);
   const reopened = await library.loadProjectSlot(saved.id);
   expect(reopened?.cases).toEqual(project.cases);
+});
+
+describe('projectLibrary — IndexedDB v2 split & v1->v2 swap/migration', () => {
+  function seedV1Database(
+    factory: IDBFactory,
+    dbName: string,
+    rows: Record<string, unknown>[],
+  ): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const req = factory.open(dbName, 1);
+      req.onupgradeneeded = () => {
+        req.result.createObjectStore('slots', { keyPath: 'id' });
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction('slots', 'readwrite');
+        const store = tx.objectStore('slots');
+        for (const row of rows) store.put(row);
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error ?? new Error('seed aborted')); };
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  function inspectRawStores(
+    factory: IDBFactory,
+    dbName: string,
+  ): Promise<{ version: number; storeNames: string[]; summaries: unknown[]; slots: unknown[] }> {
+    return new Promise((resolve, reject) => {
+      const req = factory.open(dbName, PROJECT_LIBRARY_DB_VERSION);
+      req.onsuccess = () => {
+        const db = req.result;
+        const storeNames = Array.from(db.objectStoreNames).sort();
+        const tx = db.transaction(['summaries', 'slots'], 'readonly');
+        const sReq = tx.objectStore('summaries').getAll();
+        const pReq = tx.objectStore('slots').getAll();
+        tx.oncomplete = () => {
+          const version = db.version;
+          db.close();
+          resolve({
+            version,
+            storeNames,
+            summaries: Array.isArray(sReq.result) ? sReq.result : [],
+            slots: Array.isArray(pReq.result) ? pReq.result : [],
+          });
+        };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  it('migrates a populated v1 database atomically to v2, preserving payloads, team labels, legacy revisions, and unknown entries', async () => {
+    const factory = new IDBFactory();
+    const dbName = 'migrate-v1-to-v2';
+
+    const alpha = makeProject('Alpha Migrated', PRESET_ESTES_ALPHA);
+    const alphaJson = writeProject(alpha, 0);
+
+    const teamProject: ProjectEnvelope = {
+      ...makeProject('Team Rocket', PRESET_NASA_STUDENT_LAUNCH),
+      team: { name: '  Aero  Club ', owner: ' Lin ', contributors: ['Sam'], history: [], reviews: [] } as unknown as ProjectEnvelope['team'],
+    };
+    const teamJson = writeProject(teamProject, 0);
+
+    const unknownFuture = { version: 99, id: 'future-entry', extra: { keep: true } };
+
+    await seedV1Database(factory, dbName, [
+      {
+        version: 1,
+        id: 'legacy-alpha',
+        name: 'Alpha Slot',
+        vehicleName: 'Alpha Migrated',
+        savedAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-02T00:00:00.000Z',
+        // No revision token (legacy v1 record)
+        sizeBytes: new TextEncoder().encode(alphaJson).byteLength,
+        componentCount: alpha.vehicle.components.length,
+        projectJson: alphaJson,
+      },
+      {
+        version: 1,
+        id: 'team-slot',
+        name: 'Team Slot',
+        vehicleName: 'Team Rocket',
+        savedAt: '2026-01-03T00:00:00.000Z',
+        updatedAt: '2026-01-04T00:00:00.000Z',
+        revision: 'rev-team-1',
+        sizeBytes: new TextEncoder().encode(teamJson).byteLength,
+        componentCount: teamProject.vehicle.components.length,
+        // Notice teamName/owner omitted on v1 row — migration must extract them into summaries
+        projectJson: teamJson,
+      },
+      unknownFuture,
+    ]);
+
+    const lib = createProjectLibrary({ indexedDB: factory, storage: null, dbName });
+    const listed = await lib.listSavedProjects();
+    expect(listed.map((s) => s.id)).toEqual(['team-slot', 'legacy-alpha']);
+    expect(listed[0]).toMatchObject({
+      id: 'team-slot',
+      name: 'Team Slot',
+      revision: 'rev-team-1',
+      teamName: 'Aero Club',
+      owner: 'Lin',
+    });
+    expect(listed[1]).toMatchObject({
+      id: 'legacy-alpha',
+      name: 'Alpha Slot',
+      savedAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-02T00:00:00.000Z',
+    });
+    expect(listed[1].revision).toBeUndefined();
+
+    // Payloads load identically after v1 -> v2 swap.
+    expect((await lib.loadProjectSlot('legacy-alpha'))?.vehicle.name).toBe('Alpha Migrated');
+    expect((await lib.loadProjectSlot('team-slot'))?.vehicle.name).toBe('Team Rocket');
+
+    // Inspect raw IndexedDB v2 stores directly: summaries hold zero projectJson,
+    // slots hold slim v2 payload records, and unknownFuture is preserved byte-for-byte.
+    const raw = await inspectRawStores(factory, dbName);
+    expect(raw.version).toBe(2);
+    expect(raw.storeNames).toEqual(['slots', 'summaries']);
+    expect(raw.summaries).toHaveLength(2);
+    for (const s of raw.summaries) {
+      expect(s).not.toHaveProperty('projectJson');
+      expect((s as { version: number }).version).toBe(2);
+    }
+    const migratedPayload = raw.slots.find((r) => (r as { id: string }).id === 'legacy-alpha') as Record<string, unknown>;
+    expect(Object.keys(migratedPayload).sort()).toEqual(['id', 'projectJson', 'version']);
+    expect(migratedPayload.version).toBe(2);
+    expect(raw.slots.find((r) => (r as { id: string }).id === 'future-entry')).toEqual(unknownFuture);
+
+    // Updating a legacy migrated slot with timestamp-only expectation upgrades its revision cleanly.
+    const updated = await lib.saveProjectSlot('Alpha Slot', makeProject('Alpha v2', PRESET_ESTES_ALPHA), {
+      expect: { id: 'legacy-alpha', updatedAt: '2026-01-02T00:00:00.000Z' },
+    });
+    expect(updated).toMatchObject({ id: 'legacy-alpha', savedAt: '2026-01-01T00:00:00.000Z', replaced: true });
+    expect(typeof updated.revision).toBe('string');
+    expect((await lib.loadProjectSlot('legacy-alpha'))?.vehicle.name).toBe('Alpha v2');
+
+    // Deleting removes from BOTH summaries and slots (no orphaned payload), leaving unknownFuture intact.
+    expect(await lib.deleteProjectSlot('team-slot', { expect: listed[0] })).toBe(true);
+    expect(await lib.loadProjectSlot('team-slot')).toBeNull();
+    const rawAfterDelete = await inspectRawStores(factory, dbName);
+    expect(rawAfterDelete.summaries.map((s) => (s as { id: string }).id)).toEqual(['legacy-alpha']);
+    expect(rawAfterDelete.slots.map((s) => (s as { id: string }).id).sort()).toEqual(['future-entry', 'legacy-alpha']);
+  });
+
+  it('never touches the slots payload store during listSavedProjects', async () => {
+    const factory = new IDBFactory();
+    const dbName = 'zero-payload-list';
+    const lib = createProjectLibrary({ indexedDB: factory, storage: null, dbName });
+
+    await lib.saveProjectSlot('Heavy', largeProject(2));
+    await lib.saveProjectSlot('Light', makeProject('Alpha', PRESET_ESTES_ALPHA));
+
+    const txSpy = vi.spyOn(IDBDatabase.prototype, 'transaction');
+    try {
+      const listed = await lib.listSavedProjects();
+      expect(listed).toHaveLength(2);
+      expect(txSpy).toHaveBeenCalled();
+      for (const [storeNames] of txSpy.mock.calls) {
+        const names = Array.isArray(storeNames) ? storeNames : [storeNames];
+        expect(names).toEqual(['summaries']);
+        expect(names).not.toContain('slots');
+      }
+    } finally {
+      txSpy.mockRestore();
+    }
+  });
+
+  it('handles cross-tab versionchange cleanly without blocking when another tab upgrades the DB', async () => {
+    const factory = new IDBFactory();
+    const dbName = 'cross-tab-versionchange';
+    const lib = createProjectLibrary({ indexedDB: factory, storage: null, dbName });
+    const saved = await lib.saveProjectSlot('Before Upgrade', makeProject('Rocket', PRESET_ESTES_ALPHA));
+
+    // Simulate another tab opening version 3: lib's db.onversionchange must close
+    // its v2 handle immediately rather than causing onblocked.
+    await new Promise<void>((resolve, reject) => {
+      const req = factory.open(dbName, 3);
+      req.onblocked = () => reject(new Error('Upgrade was blocked by open connection'));
+      req.onupgradeneeded = () => { /* no-op */ };
+      req.onsuccess = () => {
+        expect(req.result.version).toBe(3);
+        req.result.close();
+        resolve();
+      };
+      req.onerror = () => reject(req.error);
+    });
+
+    // Sanity-check the record is still readable at v3.
+    await new Promise<void>((resolve, reject) => {
+      const req = factory.open(dbName, 3);
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction('summaries', 'readonly');
+        const getReq = tx.objectStore('summaries').get(saved.id);
+        tx.oncomplete = () => {
+          expect((getReq.result as { name: string }).name).toBe('Before Upgrade');
+          db.close();
+          resolve();
+        };
+      };
+      req.onerror = () => reject(req.error);
+    });
+  });
+
+  it('keeps summaries and slots in sync when a write transaction aborts mid-save', async () => {
+    const factory = new IDBFactory();
+    const dbName = 'atomic-write-abort';
+    const lib = createProjectLibrary({ indexedDB: factory, storage: null, dbName });
+    const first = await lib.saveProjectSlot('First', makeProject('One', PRESET_ESTES_ALPHA));
+
+    // Abort on the second put() inside upsertByName (the slotsStore.put call).
+    const origPut = IDBObjectStore.prototype.put;
+    let putCalls = 0;
+    const putSpy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+      putCalls += 1;
+      if (putCalls === 2) {
+        this.transaction.abort();
+        throw new Error('Simulated quota abort');
+      }
+      return origPut.call(this, value, key);
+    });
+    try {
+      await expect(lib.saveProjectSlot('Second', makeProject('Two', PRESET_ESTES_ALPHA))).rejects.toThrow();
+    } finally {
+      putSpy.mockRestore();
+    }
+
+    const raw = await inspectRawStores(factory, dbName);
+    expect(raw.summaries.map((s) => (s as { id: string }).id)).toEqual([first.id]);
+    expect(raw.slots.map((s) => (s as { id: string }).id)).toEqual([first.id]);
+    expect((await lib.listSavedProjects()).map((s) => s.id)).toEqual([first.id]);
+  });
 });
