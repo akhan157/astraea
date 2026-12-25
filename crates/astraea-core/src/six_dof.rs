@@ -2978,7 +2978,7 @@ fn stage_mechanics_with_flow_ex(
     wind: Vec3, local: Option<&crate::environment::Evaluation>, vehicle: &Vehicle, motor: &MotorSpec,
     motor_cache: Option<&MotorCache>, need_alpha: bool,
 ) -> StageMechanics {
-    let powered = t_stage < motor.burn_time;
+    let powered = t_stage >= 0.0 && t_stage < motor.burn_time;
     let (thrust, m_mot, dm_dt) = match motor_cache {
         Some(cache) => cache.sample(motor, t_stage),
         None => (motor_thrust_at(motor, t_stage), motor_mass_at(motor, t_stage).0, motor_mass_flow_at(motor, t_stage)),
@@ -8987,6 +8987,37 @@ mod wind_profile_tests {
         assert!(hilly.flight_time < flat.flight_time, "elevated terrain ends descent sooner");
         assert!(hilly.drogue_opening_shock_n.unwrap_or(0.0) >= 0.0);
         assert!(hilly.main_opening_shock_n.unwrap_or(0.0) > 0.0);
+    }
+
+    #[test]
+    fn delayed_upper_stage_coast_uses_coasting_drag_not_powered() {
+        let mut v = estes_alpha_vehicle();
+        // Distinct powered vs coasting drag tables so choosing the wrong one is unmistakable.
+        v.aero_powered_cd = vec![0.30; v.aero_powered_cd.len()];
+        v.aero_coasting_cd = vec![0.75; v.aero_coasting_cd.len()];
+        let m = estes_c6_motor();
+        let state = RigidState {
+            r: Vec3 { x: 0.0, y: 0.0, z: 200.0 },
+            v: Vec3 { x: 0.0, y: 0.0, z: 80.0 },
+            q: Quat { w: 0.7071067811865476, x: 0.7071067811865475, y: 0.0, z: 0.0 },
+            w: Vec3 { x: 0.0, y: 0.0, z: 0.0 },
+        };
+        let delayed_coast = compute_flight_loads_full(
+            -0.5, &state, false, false, false, 0.0, 0.0, 90.0, 0.0, &v, &m, 1.0, None, None, 0.0,
+        )
+        .unwrap();
+        let post_burn_coast = compute_flight_loads_full(
+            m.burn_time + 0.5, &state, false, false, false, 0.0, 0.0, 90.0, 0.0, &v, &m, 1.0, None, None, 0.0,
+        )
+        .unwrap();
+        let powered = compute_flight_loads_full(
+            0.5, &state, false, false, false, 0.0, 0.0, 90.0, 0.0, &v, &m, 1.0, None, None, 0.0,
+        )
+        .unwrap();
+        assert_eq!(delayed_coast.thrust, 0.0);
+        // Delayed pre-ignition coast (t_stage = -0.5) must match coasting drag, not powered drag.
+        assert!((delayed_coast.drag_axial - post_burn_coast.drag_axial).abs() < 1e-9);
+        assert!(delayed_coast.drag_axial > powered.drag_axial * 2.0);
     }
 
     #[test]

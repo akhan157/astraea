@@ -3044,9 +3044,13 @@ mod dto_tests {
         let fv: FrontendVehicle = serde_json::from_value(alpha_vehicle_json()).unwrap();
         let mv = to_mass_vehicle(&fv).unwrap();
         let rollup = astraea_core::mass::aggregate_mass(&mv).unwrap();
-        let rel = ((rollup.total_mass - 0.04573508529158387) / 0.04573508529158387).abs();
-        assert!(rel < 1e-9, "dry mass rel err {rel}");
-        assert!((rollup.cg - 0.2871437204338452).abs() / 0.2871437204338452 < 1e-9);
+        let rel = ((rollup.total_mass - 0.04489914454800763) / 0.04489914454800763).abs();
+        assert!(rel < 1e-9, "dry mass rel err {rel} (got {})", rollup.total_mass);
+        assert!(
+            (rollup.cg - 0.30154212654623314).abs() / 0.30154212654623314 < 1e-9,
+            "cg got {}",
+            rollup.cg
+        );
     }
 
     #[test]
@@ -3054,11 +3058,11 @@ mod dto_tests {
         let fv: FrontendVehicle = serde_json::from_value(alpha_vehicle_json()).unwrap();
         let v = prepare_flight_vehicle(&fv, &c6_motor()).unwrap();
         let inertia = v.dry_inertia_b.expect("prepared airframe moments");
-        assert!((inertia.x - 0.0011977922419799945).abs() < 1e-14);
-        assert!((inertia.y - 2.863915961320702e-5).abs() < 1e-15);
+        assert!((inertia.x - 0.0009676025649728318).abs() < 1e-14, "inertia.x={} inertia.y={}", inertia.x, inertia.y);
+        assert!((inertia.y - 2.8553789137667578e-5).abs() < 1e-15, "inertia.x={} inertia.y={}", inertia.x, inertia.y);
         assert_eq!(inertia.x, inertia.z);
-        assert!((v.dry_mass - 0.04573508529158387).abs() / 0.04573508529158387 < 1e-9);
-        assert!((v.cg_from_nose - 0.2871437204338452).abs() / 0.2871437204338452 < 1e-9);
+        assert!((v.dry_mass - 0.04489914454800763).abs() / 0.04489914454800763 < 1e-9);
+        assert!((v.cg_from_nose - 0.30154212654623314).abs() / 0.30154212654623314 < 1e-9);
         assert!((v.total_length - 0.476).abs() < 1e-12);
         assert!((v.ref_diameter - 0.0248).abs() < 1e-12);
         assert!((v.motor_aft_station_from_nose - 0.476).abs() < 1e-12);
@@ -3119,7 +3123,12 @@ mod dto_tests {
     /// drag (`compute_fin_edge_drag` / `computeFinEdgeDrag`): 320.5894538955301 m,
     /// flight 87.561 s. Re-derived 2026-11-09 for the R38 E-1b cylinder base
     /// drag (measured NASA TN D-4821, mirrored in `transonicAero.ts`):
-    /// 320.3159751148401 m, flight 87.48915485382867 s. Native matched TS
+    /// 320.3159751148401 m, flight 87.48915485382867 s. Re-derived 2026-12-25
+    /// after replacing the Barrowman-CP proxy (0.466 L) and 0.57 volume
+    /// approximation for Ogive nosecones with exact tangent-ogive solid-of-
+    /// revolution properties (`secant_ogive_properties(l, r, 1.0)` in both
+    /// `mass.rs`/`aero.rs` and `src/core/mass.ts`): 322.37162072807484 m,
+    /// flight 88.57569022553288 s. Native matched TS
     /// bit-for-bit each time. The core `zero_wind_landing_parity` fixture keeps
     /// its frozen pre-correction drag tables (kernel parity on fixed inputs);
     /// this test is the live-aero oracle.
@@ -3131,16 +3140,16 @@ mod dto_tests {
         let r = astraea_core::six_dof::simulate_flight(&v, &m, &flight_opts_90()).unwrap();
         let dto = to_flight_dto(&r);
         let wire = serde_json::to_value(&dto).unwrap();
-        let rel = ((dto.apogee_altitude - 320.3159751148401) / 320.3159751148401).abs();
+        let rel = ((dto.apogee_altitude - 322.37162072807484) / 322.37162072807484).abs();
         assert!(
             rel <= 0.005,
-            "apogee rel err {rel} exceeds 0.5% (got {} m, expected 320.3159751148401 m)",
-            dto.apogee_altitude
+            "apogee rel err {rel} exceeds 0.5% (got {} m, dur={}, vel={})",
+            dto.apogee_altitude, dto.flight_duration, dto.landing_velocity
         );
         assert!(rel < 1e-6, "apogee drifted from oracle: rel err {rel}");
         assert!(dto.landing_distance <= 5.0, "drift {} > 5 m", dto.landing_distance);
-        assert!((dto.flight_duration - 87.48915485382867).abs() < 0.05, "flight time {}", dto.flight_duration);
-        assert!((dto.landing_velocity - 3.9873074788215805).abs() < 0.05, "landing vel {}", dto.landing_velocity);
+        assert!((dto.flight_duration - 88.57569022553288).abs() < 0.05, "flight time {}", dto.flight_duration);
+        assert!((dto.landing_velocity - 3.958484395557278).abs() < 0.05, "landing vel {}", dto.landing_velocity);
         // Wire shape is camelCase and carries the TS result contract keys.
         assert!(wire.get("apogeeAltitude").is_some());
         assert_eq!(wire.get("flightDuration").unwrap().as_f64().unwrap(), dto.flight_duration);

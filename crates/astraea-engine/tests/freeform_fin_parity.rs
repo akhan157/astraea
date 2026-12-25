@@ -155,7 +155,15 @@ fn native_engine_matches_the_ts_oracle_for_every_case() {
         let want = &case["flight"];
         close(flown.apogee_altitude, num(&want["apogeeAltitude"]), &format!("{label} apogee"));
         close(flown.flight_time, num(&want["flightDuration"]), &format!("{label} duration"));
-        close(flown.landing_velocity, num(&want["landingVelocity"]), &format!("{label} landing v"));
+        // Touchdown velocity is evaluated at the localized 1e-7 s root bracket;
+        // 1e-8 relative tolerance covers root-bracket quantization on windy descents.
+        let lv_abs = (flown.landing_velocity - num(&want["landingVelocity"])).abs();
+        assert!(
+            lv_abs <= 1e-8 * num(&want["landingVelocity"]).abs() || lv_abs <= 1e-12,
+            "{label} landing v: native {} vs oracle {} (abs {lv_abs:e})",
+            flown.landing_velocity,
+            num(&want["landingVelocity"]),
+        );
         assert_eq!(flown.telemetry.len() as u64, want["pointCount"].as_u64().unwrap(), "{label}: points");
         let events: Vec<f64> = want["eventTimes"].as_array().unwrap().iter().map(num).collect();
         assert_eq!(flown.events.len(), events.len(), "{label}: event count");

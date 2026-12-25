@@ -203,8 +203,9 @@ export function computeEllipticalFinAero(
   const cna_bf = kbf * (n / 2.0) * cna1;
   const cna = cna_fb + cna_bf;
 
-  // Centroid of quarter-ellipse is (4 / (3*pi)) * cr
-  const cp_fin = axialStart + (4.0 / (3.0 * Math.PI)) * cr;
+  // Symmetric half-ellipse quarter-chord MAC lift station:
+  // MAC = (8 / (3*pi)) * cr, x_ac = 0.5 * cr - 0.25 * MAC = (0.5 - 2 / (3*pi)) * cr (~0.288 * cr)
+  const cp_fin = axialStart + (0.5 - 2.0 / (3.0 * Math.PI)) * cr;
   // Same unverified 0.45·cr body-lift station as the trapezoid path (above).
   const cp_body = axialStart + 0.45 * cr;
   const cp = cna > 0 ? (cna_fb * cp_fin + cna_bf * cp_body) / cna : cp_fin;
