@@ -32,6 +32,7 @@
  * - docs/internal/2.2-validation/B32-B38-BLIND-REPORT.md
  */
 import { execFileSync } from 'node:child_process';
+import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
@@ -60,7 +61,7 @@ const B32_POST_UNSEAL_HW_AMENDMENT = [
     preregId: 'B32a',
     flightDate: '2024-05-26',
     siteNote: 'Same package (openrocket-sims-vs-real-flights), C40526',
-    zipPath: '/home/ak/rocketry-data/flight-library/packages/ds-forum-thread-openrocket-sims-vs-real-flights-openrocket-sims-vs-real-flights/telemetry-sealed/04_kjh-tp-C40526-i211.zip',
+    zipPath: join(FLIGHT_LIBRARY_ROOT, 'packages/ds-forum-thread-openrocket-sims-vs-real-flights-openrocket-sims-vs-real-flights/telemetry-sealed/04_kjh-tp-C40526-i211.zip'),
     zipSha256: 'afaa1896c5afad45602393413859240cecd408eba3226ab488396a9ae238f2f9',
     member: 'low_rate_05-26-2024_18_21_52.csv',
     hardwareLabel: 'Blue Raven SN0829 LR (C40526, I211W)',
@@ -70,7 +71,7 @@ const B32_POST_UNSEAL_HW_AMENDMENT = [
     preregId: 'B32b',
     flightDate: '2024-10-05',
     siteNote: 'Same package (openrocket-sims-vs-real-flights), Hutto TX C41005',
-    zipPath: '/home/ak/rocketry-data/flight-library/packages/ds-forum-thread-openrocket-sims-vs-real-flights-openrocket-sims-vs-real-flights/telemetry-sealed/05_kjh-tp-C41005-i284.zip',
+    zipPath: join(FLIGHT_LIBRARY_ROOT, 'packages/ds-forum-thread-openrocket-sims-vs-real-flights-openrocket-sims-vs-real-flights/telemetry-sealed/05_kjh-tp-C41005-i284.zip'),
     zipSha256: '51a1215ac1e3fa1b7ee3365051f2c46acd7942d396a0b843236f84f893a75b10',
     member: 'low_rate_10-05-2024_15_37_40.csv',
     hardwareLabel: 'Blue Raven SN0829 LR (C41005, I284W)',
@@ -80,7 +81,7 @@ const B32_POST_UNSEAL_HW_AMENDMENT = [
     preregId: 'B32c',
     flightDate: '2025-03-22',
     siteNote: 'Cross-package (openrocket-sims-vs-real-flights vs H250G prereg); Seymour TX (~418 m ASL) vs prereg Apache Pass (140 m)',
-    zipPath: '/home/ak/rocketry-data/flight-library/packages/ds-forum-thread-openrocket-sims-vs-real-flights-openrocket-sims-vs-real-flights/telemetry-sealed/08_kjh-tp-C50322-h250.zip',
+    zipPath: join(FLIGHT_LIBRARY_ROOT, 'packages/ds-forum-thread-openrocket-sims-vs-real-flights-openrocket-sims-vs-real-flights/telemetry-sealed/08_kjh-tp-C50322-h250.zip'),
     zipSha256: '9282942937ef6ba6da455f021998ace990f3e80d272ec03373fdaa4487203dcd',
     member: 'BlRv_SN0827-LR_03-22-2025_10_45_13.csv',
     hardwareLabel: 'Blue Raven SN0827 LR (C50322, H250G)',
@@ -90,7 +91,7 @@ const B32_POST_UNSEAL_HW_AMENDMENT = [
     preregId: 'B32c',
     flightDate: '2025-08-09',
     siteNote: 'Cross-package (openrocket-sims-vs-real-flights vs H250G prereg); Hearne TX (~84 m ASL) vs prereg Apache Pass (140 m); reuses B32c frozen pred',
-    zipPath: '/home/ak/rocketry-data/flight-library/packages/ds-forum-thread-openrocket-sims-vs-real-flights-openrocket-sims-vs-real-flights/telemetry-sealed/09_kjh-tp-C50809-h250.zip',
+    zipPath: join(FLIGHT_LIBRARY_ROOT, 'packages/ds-forum-thread-openrocket-sims-vs-real-flights-openrocket-sims-vs-real-flights/telemetry-sealed/09_kjh-tp-C50809-h250.zip'),
     zipSha256: '02da70f8c70a0410bfe2e85c0943ad5cfd520b5d977e6efcf6f86d1297058bd7',
     member: 'BlRv_SN0827-LR_08-09-2025_11_17_37.csv',
     hardwareLabel: 'Blue Raven SN0827 LR (C50809, H250G)',
@@ -1236,7 +1237,7 @@ try {
       preregRevisionHistory: 'Initial draft efeedb8 (digest 9fefe592..., B32–B39 incl. B9-Reserve and LEM-IV tagged two-stage) was revised prior to running predictions in 82b1e57 (digest ae2f93d9..., B32–B38, removing B9-Reserve and reclassifying LEM-IV as single-stage).',
       localCustodyLimitations: [
         'src/engine/astraea_engine.wasm is gitignored and verified against local SHA-256.',
-        'External corpus paths under /home/ak/rocketry-data/flight-library/ are local and not tracked in git.',
+        'External corpus paths under $FLIGHT_LIBRARY_ROOT are local and not tracked in git.',
         'Pre-reg (82b1e57), frozen predictions (bb9e878), and scoring were pushed together after scoring; digests prove internal consistency and local commit sequence rather than external third-party timestamping.',
         'B33 and B37 pad coordinates and UTC launch hours were taken from first-row metadata recorded in the package manifest (launch metadata, not flight outcomes).',
         'B34 and B38 carried packageBlindSafe=false from catalog scouting because repository/forum prose mentioned flight summaries while raw telemetry files remained chmod 0400 uninspected. B34 design file (03_NASA_25-26_ACTUAL_Subscale_Rocket.ork) sits alongside a Subscale Flight Analysis folder in the same repo as B9-Reserve and may reflect post-flight mass/drag tuning.',

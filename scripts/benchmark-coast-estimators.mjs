@@ -5,7 +5,7 @@
  * DOFPro airframes on the live built-up WASM engine.
  *
  * Usage:
- *   node scripts/benchmark-coast-estimators.mjs /home/ak/rocketry-data/dofpro-mirror /home/ak/rocketry-data/bench-root
+ *   node scripts/benchmark-coast-estimators.mjs $ROCKETRY_DATA_ROOT/dofpro-mirror $ROCKETRY_DATA_ROOT/bench-root
  */
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';

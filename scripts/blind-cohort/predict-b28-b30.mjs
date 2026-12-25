@@ -2,12 +2,13 @@
 // Runs on the frozen Astraea 2.1 WASM binary (6471daa4...) using ONLY design inputs
 // in quarantine/b28-inputs/ BEFORE any sealed flight log in quarantine/b28-sealed/ is read.
 import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createServer } from 'vite';
 
 const root = resolve(new URL('../..', import.meta.url).pathname);
-const qRoot = process.env.B28_QUARANTINE_ROOT ?? '/home/ak/rocketry-data/quarantine';
+const qRoot = process.env.B28_QUARANTINE_ROOT ?? join(homedir(), 'rocketry-data/quarantine');
 const inputsDir = join(qRoot, 'b28-inputs');
 const outPath = join(root, 'docs/internal/2.1-validation/B28-B30-PREDICTIONS.json');
 
