@@ -58,3 +58,13 @@ test('Website workflow gates deploy on every Chromium browser shard', async () =
   assert.deepEqual(shards, Array.from({ length: shards.length }, (_, i) => `${i + 1}/${shards.length}`));
   assert.match(workflow, /^\s*deploy:\n(?:\s+.*\n)*?\s+needs:\s*\[verify\]/m);
 });
+
+test('engine-wasm cache keys stay synchronized across CI and Website workflows', async () => {
+  const ci = await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const website = await readFile(new URL('../.github/workflows/website.yml', import.meta.url), 'utf8');
+  const ciKeys = [...ci.matchAll(/key:\s*(engine-wasm-[^\n]+)/g)].map((m) => m[1].trim());
+  const webKeys = [...website.matchAll(/key:\s*(engine-wasm-[^\n]+)/g)].map((m) => m[1].trim());
+  assert.equal(ciKeys.length, 3, 'ci.yml must have 3 engine-wasm cache steps');
+  assert.equal(webKeys.length, 2, 'website.yml must have 2 engine-wasm cache steps');
+  assert.equal(new Set([...ciKeys, ...webKeys]).size, 1, 'all engine-wasm cache keys must match');
+});

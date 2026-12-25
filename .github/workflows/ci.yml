@@ -35,7 +35,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, Node 24
         with:
           path: src/engine/astraea_engine.wasm
-          key: engine-wasm-v1-${{ hashFiles('crates/astraea-core/**', 'crates/astraea-engine/**', 'scripts/build-engine.mjs') }}
+          key: engine-wasm-v2-${{ hashFiles('crates/astraea-core/Cargo.toml', 'crates/astraea-core/build.rs', 'crates/astraea-core/src/**', 'crates/astraea-core/data/**', 'crates/astraea-engine/Cargo.toml', 'crates/astraea-engine/Cargo.lock', 'crates/astraea-engine/src/**', 'scripts/build-engine.mjs') }}
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         if: steps.engine-wasm.outputs.cache-hit != 'true'
         with:
@@ -83,7 +83,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, Node 24
         with:
           path: src/engine/astraea_engine.wasm
-          key: engine-wasm-v1-${{ hashFiles('crates/astraea-core/**', 'crates/astraea-engine/**', 'scripts/build-engine.mjs') }}
+          key: engine-wasm-v2-${{ hashFiles('crates/astraea-core/Cargo.toml', 'crates/astraea-core/build.rs', 'crates/astraea-core/src/**', 'crates/astraea-core/data/**', 'crates/astraea-engine/Cargo.toml', 'crates/astraea-engine/Cargo.lock', 'crates/astraea-engine/src/**', 'scripts/build-engine.mjs') }}
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         if: steps.engine-wasm.outputs.cache-hit != 'true'
         with:
@@ -170,7 +170,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, Node 24
         with:
           path: src/engine/astraea_engine.wasm
-          key: engine-wasm-v1-${{ hashFiles('crates/astraea-core/**', 'crates/astraea-engine/**', 'scripts/build-engine.mjs') }}
+          key: engine-wasm-v2-${{ hashFiles('crates/astraea-core/Cargo.toml', 'crates/astraea-core/build.rs', 'crates/astraea-core/src/**', 'crates/astraea-core/data/**', 'crates/astraea-engine/Cargo.toml', 'crates/astraea-engine/Cargo.lock', 'crates/astraea-engine/src/**', 'scripts/build-engine.mjs') }}
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         if: steps.engine-wasm.outputs.cache-hit != 'true'
         with:
