@@ -146,20 +146,59 @@ jobs:
         if: steps.engine-wasm.outputs.cache-hit != 'true'
         run: pnpm build:engine
       - run: pnpm exec vite build
+      - name: Playwright cache key inputs
+        id: pw-env
+        run: |
+          echo "image_version=${ImageVersion:-ubuntu24}" >> "$GITHUB_OUTPUT"
+          echo "playwright_version=$(node -p "require('./node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browser and system packages
+        id: pw-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, Node 24
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/playwright-apt
+          key: playwright-v1-${{ matrix.browser }}-${{ steps.pw-env.outputs.image_version }}-${{ steps.pw-env.outputs.playwright_version }}
       # The runner image already has Chromium's libraries, so skip apt unless one is
       # missing: a slow package mirror can add three minutes for fonts alone.
       - name: Install Chromium
         if: matrix.browser == 'chromium'
         run: |
-          pnpm exec playwright install chromium
-          browser=$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)
+          browser=$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit 2>/dev/null || true)
+          if [ -z "$browser" ]; then
+            pnpm exec playwright install chromium
+            browser=$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)
+          fi
           test -n "$browser"
           if ldd "$browser" | grep 'not found'; then
             pnpm exec playwright install-deps chromium
           fi
+      # Firefox and WebKit need system packages the image lacks. Cache the downloaded
+      # .deb archives by runner image and Playwright version so repeat runs install
+      # locally via dpkg without hitting Ubuntu's apt mirror.
       - name: Install ${{ matrix.browser }} and its system packages
         if: matrix.browser != 'chromium'
-        run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
+        env:
+          PW_CACHE_HIT: ${{ steps.pw-cache.outputs.cache-hit }}
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          if [ "$PW_CACHE_HIT" = "true" ] && compgen -G "$HOME/.cache/playwright-apt/*.deb" > /dev/null; then
+            if ! sudo DEBIAN_FRONTEND=noninteractive dpkg --force-confdef --force-confold -i "$HOME/.cache/playwright-apt/"*.deb; then
+              sudo apt-get update
+              sudo DEBIAN_FRONTEND=noninteractive apt-get -f install -y
+              pnpm exec playwright install-deps "$BROWSER"
+            fi
+            pnpm exec playwright install "$BROWSER"
+          else
+            sudo rm -f /etc/apt/apt.conf.d/docker-clean
+            printf 'APT::Keep-Downloaded-Packages "true";\nBinary::apt::APT::Keep-Downloaded-Packages "true";\n' | sudo tee /etc/apt/apt.conf.d/99keep-debs > /dev/null
+            sudo rm -f /var/cache/apt/archives/*.deb
+            pnpm exec playwright install --with-deps "$BROWSER"
+            mkdir -p "$HOME/.cache/playwright-apt"
+            if compgen -G "/var/cache/apt/archives/*.deb" > /dev/null; then
+              cp /var/cache/apt/archives/*.deb "$HOME/.cache/playwright-apt/"
+            fi
+          fi
       - name: ${{ matrix.name }}
         run: ${{ matrix.run }}
         env:
