@@ -16,14 +16,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  frontend:
+  checks:
     runs-on: ubuntu-24.04
-    # One build serves all three browsers, large-session recovery and the WebKit lifecycle check.
-    timeout-minutes: 50
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6, Node 24
         with:
           persist-credentials: false
+      - name: Runner CPU
+        run: lscpu | grep 'Model name'
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6, Node 24
         with:
@@ -35,37 +36,100 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: crates/astraea-engine
+          shared-key: engine-wasm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:engine
       - run: pnpm exec tsc --noEmit
       - run: node scripts/flight-inventory.mjs
       - run: node --test scripts/desktop-release-checks.mjs
       - run: node --test scripts/validation-custody.selftest.mjs scripts/validation-report.selftest.mjs
+      - run: node --test scripts/journey-shards.selftest.mjs
       - run: pnpm test
       - name: Startup trace page-script checks
         run: node scripts/startup-trace.node.mjs
       - run: pnpm build
       - run: node scripts/perf/check-landing-budget.mjs
-      - run: pnpm exec playwright install --with-deps chromium firefox webkit
-      # Reuse this build without consuming GitHub artifact-storage quota.
-      - name: Chromium acceptance
-        run: pnpm test:browser
-      - name: Workspace controls, cross-tab conflicts and large-session recovery
-        run: node scripts/product-qa.mjs
+
+  # Each browser gets its own runner. Every job builds the site itself (about 40 s):
+  # that costs less time than waiting for a shared build and uses no artifact storage.
+  browser:
+    name: browser (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Chromium acceptance 1/3
+            browser: chromium
+            shard: 1/3
+            run: pnpm test:browser
+          - name: Chromium acceptance 2/3
+            browser: chromium
+            shard: 2/3
+            run: pnpm test:browser
+          - name: Chromium acceptance 3/3
+            browser: chromium
+            shard: 3/3
+            run: pnpm test:browser
+          - name: Product QA
+            # Workspace controls, cross-tab conflicts and large-session recovery.
+            browser: chromium
+            run: node scripts/product-qa.mjs
+          - name: Firefox acceptance
+            browser: firefox
+            run: pnpm test:browser
+          - name: WebKit acceptance 1/2
+            browser: webkit
+            shard: 1/2
+            run: pnpm test:browser
+          - name: WebKit acceptance 2/2 and viewport context lifecycle
+            browser: webkit
+            shard: 2/2
+            run: pnpm test:browser && pnpm test:viewport-context
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6, Node 24
+        with:
+          persist-credentials: false
+      - name: Runner CPU
+        run: lscpu | grep 'Model name'
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6, Node 24
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: crates/astraea-engine
+          shared-key: engine-wasm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
+      - name: ${{ matrix.name }}
+        run: ${{ matrix.run }}
         env:
+          ASTRAEA_BROWSER: ${{ matrix.browser }}
+          ASTRAEA_JOURNEY_SHARD: ${{ matrix.shard }}
           QA_LARGE: '1'
-      - name: Firefox acceptance
-        run: pnpm test:browser
+
+  # The branch rules require a check named `frontend`. It passes only when every job
+  # above succeeded; always() matters because GitHub counts a skipped check as passing.
+  frontend:
+    if: always()
+    needs: [checks, browser]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every frontend job to succeed
         env:
-          ASTRAEA_BROWSER: firefox
-      - name: WebKit acceptance
-        run: pnpm test:browser
-        env:
-          ASTRAEA_BROWSER: webkit
-      - name: WebKit viewport context lifecycle
-        run: pnpm test:viewport-context
-        env:
-          ASTRAEA_BROWSER: webkit
+          CHECKS: ${{ needs.checks.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          echo "checks: $CHECKS, browser: $BROWSER"
+          test "$CHECKS" = success && test "$BROWSER" = success
 
   rust:
     runs-on: ubuntu-24.04
