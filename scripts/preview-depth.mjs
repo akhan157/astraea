@@ -161,6 +161,14 @@ export async function previewDepth(page, origin) {
 
   // Two independent UI sessions, one IndexedDB slot: a stale tab must not
   // overwrite the newer tab's bytes. Both tabs belong to this test profile.
+  // Seed the browser slot when previewDepth runs in a separate shard from previewJourneys.
+  if ((await describeTab(page)).storedName !== 'Preview acceptance rocket') {
+    await vehicleName.fill('Preview acceptance rocket');
+    await vehicleName.press('Tab');
+    await menu(page, 'Save in this browser');
+    await expect(page.locator('[data-project-status="ok"]')).toContainText('Saved in this browser');
+    await page.keyboard.press('Escape');
+  }
   await menu(page, 'Open the copy in this browser');
   await expect(page.getByRole('textbox', { name: 'Vehicle name' })).toHaveValue('Preview acceptance rocket');
   await page.keyboard.press('Escape');
