@@ -44,6 +44,18 @@ describe('parseGpxTrack', () => {
     ).toThrow(/parseable ISO time/);
     expect(() => parseGpxTrack(onePoint)).toThrow(/at least 2/);
   });
+
+  it('treats empty <ele/> as null and rejects empty lat/lon attributes', () => {
+    const emptyEle = GPX.replace('<ele>1800</ele>', '<ele/>');
+    const fixes = parseGpxTrack(emptyEle);
+    expect(fixes[1].eleM).toBeNull();
+
+    const emptyLat = GPX.replace('lat="40.0000"', 'lat=""');
+    expect(() => parseGpxTrack(emptyLat)).toThrow(/latitude/);
+
+    const emptyLon = GPX.replace('lon="-105.0000"', 'lon="   "');
+    expect(() => parseGpxTrack(emptyLon)).toThrow(/longitude/);
+  });
 });
 
 describe('gpsToEnu', () => {

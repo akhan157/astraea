@@ -75,6 +75,40 @@ function parseMm(val: unknown, fallbackMm: number = 0): number {
   return fallbackMm / 1000;
 }
 
+function parseOptionalMm(val: unknown): number | undefined {
+  if (val === undefined || val === null || val === '') return undefined;
+  if (typeof val === 'number') return Number.isFinite(val) ? val / 1000 : undefined;
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!trimmed) return undefined;
+    const num = Number(trimmed);
+    return Number.isFinite(num) ? num / 1000 : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Resolve RockSim `<Xb>` (mm) + `<LocationMode>` to Astraea's `axialOffset` (m
+ * from front of owning body tube):
+ *   0 = front of owning part (`axialOffset = xb`)
+ *   1 = tip of nose cone (`axialOffset = xb - parentTubeStart`)
+ *   2 = base of owning part (`axialOffset = parentTubeLength - itemLength - xb`)
+ */
+function resolveRktAxialOffset(
+  subPart: Record<string, unknown>,
+  parentTubeStart: number,
+  parentTubeLength: number,
+  itemLength: number,
+  fallback: number,
+): number {
+  const xb = parseOptionalMm(subPart.Xb);
+  if (xb === undefined) return fallback;
+  const mode = String(subPart.LocationMode ?? '0').trim();
+  if (mode === '1') return xb - parentTubeStart;
+  if (mode === '2') return parentTubeLength - itemLength - xb;
+  return xb;
+}
+
 function parseOptionalGrams(val: unknown): number | undefined {
   if (val === undefined || val === null || val === '') return undefined;
   if (typeof val === 'number') return Number.isFinite(val) && val >= 0 ? val / 1000 : undefined;
@@ -106,6 +140,8 @@ const RKT_STAGE_NAMES: Record<string, string> = {
 /** Parses an .rkt document and names what the import left behind (see importLosses.ts). */
 export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketVehicle; losses: ImportLosses } {
   const losses = emptyImportLosses();
+  let defaultedFinSeat = false;
+  let defaultedInternalSeat = false;
   const parser = new XMLParser({
     ignoreAttributes: false,
     attributeNamePrefix: '@_',
@@ -381,7 +417,7 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
               losses.defaulted.push(`Phantom body tube “${partName}” measured CG (${(ov.cgM * 1000).toFixed(1)} mm) was dropped because its length or diameter is zero.`);
             }
             if (part.AttachedParts && typeof part.AttachedParts === 'object') {
-              traverseAttached(part.AttachedParts as Record<string, unknown>, 0, true);
+              traverseAttached(part.AttachedParts as Record<string, unknown>, 0, 0, true);
             }
             continue;
           }
@@ -392,6 +428,13 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
               `Body tube “${partName}” inner diameter (${(rawId * 1000).toFixed(1)} mm) was invalid for outer diameter ${(od * 1000).toFixed(1)} mm; defaulted to ${(idDia * 1000).toFixed(1)} mm.`,
             );
           }
+          const tubeStart = components.reduce(
+            (sum, c) =>
+              c.type === 'nosecone' || c.type === 'bodytube' || c.type === 'transition'
+                ? sum + c.length
+                : sum,
+            0,
+          );
           lastTubeLen = length;
           const appliedCgM = ov.cgM !== undefined && ov.cgM >= 0 && ov.cgM <= length ? ov.cgM : undefined;
           if (ov.cgM !== undefined && appliedCgM === undefined) {
@@ -437,11 +480,11 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
 
           // Check for sub-parts attached to body tube
           if (part.AttachedParts && typeof part.AttachedParts === 'object') {
-            traverseAttached(part.AttachedParts as Record<string, unknown>, lastTubeLen, true);
+            traverseAttached(part.AttachedParts as Record<string, unknown>, tubeStart, lastTubeLen, true);
           } else {
             // Direct child tags: the tube's own fields sit beside its parts
             // here, so an unrecognised child is not reported as a dropped part.
-            traverseAttached(part, lastTubeLen, false);
+            traverseAttached(part, tubeStart, lastTubeLen, false);
           }
         } else if (key.toLowerCase() === 'transition') {
           const length = parseMm(part.Len, 80);
@@ -515,7 +558,12 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
     }
   }
 
-  function traverseAttached(attachedObj: Record<string, unknown>, parentTubeLength: number, reportSkipped: boolean) {
+  function traverseAttached(
+    attachedObj: Record<string, unknown>,
+    parentTubeStart: number,
+    parentTubeLength: number,
+    reportSkipped: boolean,
+  ) {
     for (const [subKey, subVal] of entries(attachedObj)) {
       const subItems = Array.isArray(subVal) ? subVal : [subVal];
 
@@ -566,7 +614,14 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
           }
 
           const safeThick = thickness > 0 ? thickness : 0.002;
-          const axialOffset = Math.max(0, parentTubeLength - rootChord);
+          if (parseOptionalMm(subPart.Xb) === undefined) defaultedFinSeat = true;
+          const axialOffset = resolveRktAxialOffset(
+            subPart,
+            parentTubeStart,
+            parentTubeLength,
+            rootChord,
+            Math.max(0, parentTubeLength - rootChord),
+          );
           if (sweep < 0) {
             const pts: FinPoint[] = tip > 1e-6
               ? [{ x: 0, y: 0 }, { x: sweep, y: span }, { x: sweep + tip, y: span }, { x: rootChord, y: 0 }]
@@ -646,6 +701,7 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
             losses.defaulted.push(`Measured CG on parachute “${subName}” (${(ov.cgM * 1000).toFixed(1)} mm) was not applied; Astraea seats parachutes at a single axial station.`);
           }
 
+          if (parseOptionalMm(subPart.Xb) === undefined) defaultedInternalSeat = true;
           const chute: ParachuteComponent = {
             id: subId,
             name: subName,
@@ -653,7 +709,7 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
             diameter: dia,
             cd,
             mass,
-            axialOffset: 0.05,
+            axialOffset: resolveRktAxialOffset(subPart, parentTubeStart, parentTubeLength, 0, 0.05),
             materialId: 'cardboard',
           };
           components.push(chute);
@@ -673,13 +729,21 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
             losses.defaulted.push(`Measured CG on mass object “${subName}” (${(ov.cgM * 1000).toFixed(1)} mm) was not applied; Astraea seats mass objects at a single axial station.`);
           }
 
+          if (parseOptionalMm(subPart.Xb) === undefined) defaultedInternalSeat = true;
+          const massLen = parseOptionalMm(subPart.Len) ?? 0.05;
           const massComp: MassComponent = {
             id: subId,
             name: subName,
             type: 'masscomponent',
             mass,
-            length: 0.05,
-            axialOffset: 0.05,
+            length: massLen > 0 ? massLen : 0.05,
+            axialOffset: resolveRktAxialOffset(
+              subPart,
+              parentTubeStart,
+              parentTubeLength,
+              massLen > 0 ? massLen : 0.05,
+              0.05,
+            ),
             materialId: 'cardboard',
           };
           components.push(massComp);
@@ -741,8 +805,8 @@ export function parseRktStringWithReport(xmlContent: string): { vehicle: RocketV
   ].filter((m): m is string => m !== null);
   if (materials.length > 0) losses.defaulted.push(`Materials set to defaults, not read from the file: ${materials.join(', ')}. Review mass and CG.`);
   const seats = [
-    hasFins ? 'fin sets at the aft end of their tube' : null,
-    kinds.has('parachute') || kinds.has('masscomponent') ? 'parachutes and mass objects 50 mm behind their tube’s front' : null,
+    defaultedFinSeat ? 'fin sets at the aft end of their tube' : null,
+    defaultedInternalSeat ? 'parachutes and mass objects 50 mm behind their tube’s front' : null,
   ].filter((m): m is string => m !== null);
   if (seats.length > 0) losses.defaulted.push(`Attached-part positions set to defaults: ${seats.join('; ')}.`);
 

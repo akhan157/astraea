@@ -314,3 +314,51 @@ it('writes mass overrides as RockSim KnownMass/KnownCG and reads them back', () 
     expect(b.localCG).toBeCloseTo(a.localCG, 6);
   }
 });
+
+it('round-trips non-default axialOffset on fins, parachutes, and mass objects via <LocationMode>/<Xb>', () => {
+  const vehicle: RocketVehicle = {
+    ...PRESET_ESTES_ALPHA,
+    components: [
+      ...PRESET_ESTES_ALPHA.components.slice(0, 2),
+      {
+        id: 'canard',
+        name: 'Forward Canards',
+        type: 'trapezoidfinset',
+        finCount: 4,
+        rootChord: 0.04,
+        tipChord: 0.02,
+        span: 0.03,
+        sweepLength: 0.01,
+        thickness: 0.002,
+        crossSection: 'rounded',
+        axialOffset: 0.03,
+        materialId: 'plywood',
+      },
+      {
+        id: 'aft-chute',
+        name: 'Aft Chute',
+        type: 'parachute',
+        diameter: 0.3,
+        cd: 0.8,
+        mass: 0.02,
+        axialOffset: 0.14,
+        materialId: 'cardboard',
+      },
+      {
+        id: 'ballast',
+        name: 'Nose Bay Ballast',
+        type: 'masscomponent',
+        mass: 0.04,
+        length: 0.06,
+        axialOffset: 0.09,
+        materialId: 'cardboard',
+      },
+    ],
+  };
+  const imported = parseRktString(exportRkt(vehicle));
+  for (const name of ['Forward Canards', 'Aft Chute', 'Nose Bay Ballast']) {
+    const src = vehicle.components.find((c) => c.name === name)!;
+    const dst = imported.components.find((c) => c.name === name)!;
+    expectPhysicalEqual(src, dst);
+  }
+});

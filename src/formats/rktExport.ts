@@ -200,6 +200,8 @@ export function exportRkt(vehicle: RocketVehicle): string {
         attachedParts.push(
           '          <FinSet>',
           `            <PartName>${xmlEscape(comp.name)}</PartName>`,
+          `            <LocationMode>0</LocationMode>`,
+          `            <Xb>${toRktUnit(comp.axialOffset)}</Xb>`,
           `            <FinCount>${comp.finCount}</FinCount>`,
           `            <RootChord>${toRktUnit(comp.rootChord)}</RootChord>`,
           `            <TipChord>${toRktUnit(comp.tipChord)}</TipChord>`,
@@ -216,6 +218,9 @@ export function exportRkt(vehicle: RocketVehicle): string {
         attachedParts.push(
           '          <MassObject>',
           `            <PartName>${xmlEscape(comp.name)}</PartName>`,
+          `            <LocationMode>0</LocationMode>`,
+          `            <Xb>${toRktUnit(comp.axialOffset)}</Xb>`,
+          `            <Len>${toRktUnit(comp.length)}</Len>`,
           `            <Mass>${toRktUnit(comp.mass)}</Mass>`,
           '          </MassObject>',
         );
@@ -227,6 +232,8 @@ export function exportRkt(vehicle: RocketVehicle): string {
         attachedParts.push(
           '          <MassObject>',
           `            <PartName>${xmlEscape(comp.name)}</PartName>`,
+          `            <LocationMode>0</LocationMode>`,
+          `            <Xb>${toRktUnit(comp.axialOffset)}</Xb>`,
           `            <Mass>${toRktUnit(internalPartMassKg(comp))}</Mass>`,
           '          </MassObject>',
         );
@@ -237,6 +244,8 @@ export function exportRkt(vehicle: RocketVehicle): string {
         attachedParts.push(
           '          <Parachute>',
           `            <PartName>${xmlEscape(comp.name)}</PartName>`,
+          `            <LocationMode>0</LocationMode>`,
+          `            <Xb>${toRktUnit(comp.axialOffset)}</Xb>`,
           `            <Dia>${toRktUnit(comp.diameter)}</Dia>`,
           `            <Cd>${comp.cd}</Cd>`,
           `            <Weight>${toRktUnit(comp.mass)}</Weight>`,

@@ -78,4 +78,24 @@ describe('SRAD grain ballistics -> 6-DOF MotorSpec & RASP .eng bridge', () => {
       buildSradMotorSpec(sim, { designation: 'Bad', outerDiameterM: 0.054, totalLengthM: 0.3, dryCasingMassKg: -0.1 }),
     ).toThrow(RangeError);
   });
+
+  it('preserves strict monotonicity on sub-millisecond curves and exact rounded mass sum', () => {
+    const fastSim = {
+      ...sim,
+      timeS: [0, 0.00002, 0.00004, 0.0001, 0.00018, 0.01],
+      thrustN: [120, 125, 130, 140, 135, 0],
+      propellantMassKg: 0.12344,
+    };
+    const motor = buildSradMotorSpec(fastSim, {
+      designation: 'Fast-SRAD',
+      outerDiameterM: 0.054,
+      totalLengthM: 0.34,
+      dryCasingMassKg: 0.12344,
+    });
+    expect(motor.thrustCurve[0]).toEqual({ time: 0, thrust: 0 });
+    for (let i = 1; i < motor.thrustCurve.length; i++) {
+      expect(motor.thrustCurve[i].time).toBeGreaterThan(motor.thrustCurve[i - 1].time);
+    }
+    expect(Number((motor.dryMass + motor.propellantMass).toFixed(4))).toBe(motor.totalMass);
+  });
 });

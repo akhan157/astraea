@@ -261,4 +261,30 @@ describe('RockSim (.rkt) KnownMass/KnownCG override handling & geometry hardenin
       });
     }
   }
+
+  it('honors <Xb> and <LocationMode> axial stations on FinSet, Parachute, and MassObject', () => {
+    const xml = `<?xml version="1.0" encoding="utf-8"?>
+<RockSimDocument><DesignInformation><RocketDesign><Name>AxialStations</Name>
+<Stage3Parts>
+  <NoseCone><PartName>Nose</PartName><ShapeCode>1</ShapeCode><Len>200</Len><AftDia>50</AftDia><WallThickness>2</WallThickness></NoseCone>
+  <BodyTube><PartName>Main</PartName><Len>600</Len><OD>50</OD><ID>48</ID><AttachedParts>
+    <FinSet><PartName>Canards</PartName><LocationMode>0</LocationMode><Xb>40</Xb><FinCount>4</FinCount><RootChord>60</RootChord><TipChord>20</TipChord><SemiSpan>40</SemiSpan><SweepDistance>20</SweepDistance><Thickness>2</Thickness></FinSet>
+    <FinSet><PartName>InsetFins</PartName><LocationMode>2</LocationMode><Xb>25</Xb><FinCount>4</FinCount><RootChord>100</RootChord><TipChord>40</TipChord><SemiSpan>70</SemiSpan><SweepDistance>30</SweepDistance><Thickness>3</Thickness></FinSet>
+    <Parachute><PartName>AftChute</PartName><LocationMode>1</LocationMode><Xb>450</Xb><Dia>500</Dia><Cd>0.8</Cd><Weight>30</Weight></Parachute>
+    <MassObject><PartName>ForwardBay</PartName><LocationMode>0</LocationMode><Xb>120</Xb><Len>80</Len><Mass>100</Mass></MassObject>
+  </AttachedParts></BodyTube>
+</Stage3Parts></RocketDesign></DesignInformation></RockSimDocument>`;
+    const vehicle = parseRktString(xml);
+    const canards = vehicle.components.find((c) => c.name === 'Canards');
+    const inset = vehicle.components.find((c) => c.name === 'InsetFins');
+    const chute = vehicle.components.find((c) => c.name === 'AftChute');
+    const bay = vehicle.components.find((c) => c.name === 'ForwardBay');
+    expect(canards?.type === 'trapezoidfinset' && canards.axialOffset).toBeCloseTo(0.04, 6);
+    // Mode 2 (from base of 600mm tube): 600 - 100 - 25 = 475 mm
+    expect(inset?.type === 'trapezoidfinset' && inset.axialOffset).toBeCloseTo(0.475, 6);
+    // Mode 1 (from tip of 200mm nose): 450 - 200 = 250 mm
+    expect(chute?.type === 'parachute' && chute.axialOffset).toBeCloseTo(0.25, 6);
+    expect(bay?.type === 'masscomponent' && bay.axialOffset).toBeCloseTo(0.12, 6);
+    expect(bay?.type === 'masscomponent' && bay.length).toBeCloseTo(0.08, 6);
+  });
 });

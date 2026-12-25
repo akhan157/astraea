@@ -195,7 +195,10 @@ export function deriveBays(vehicle: RocketVehicle): DerivedBays {
       });
       continue;
     }
-    if (tubeIndex < 0) continue;
+    if (tubeIndex < 0) {
+      if (comp.type === 'parachute') unplacedChutes.push(comp.name);
+      continue;
+    }
     if (comp.type !== 'parachute' && comp.type !== 'masscomponent') continue;
     const bay = bays[tubeIndex];
     const offset = comp.axialOffset ?? 0;
@@ -224,13 +227,19 @@ export function deriveBays(vehicle: RocketVehicle): DerivedBays {
     } else {
       if (!inSpan) continue;
       const cross = [comp.widthM, comp.heightM].filter(finitePositive);
+      const crossBore =
+        cross.length === 2
+          ? Math.hypot(cross[0], cross[1])
+          : cross.length === 1
+            ? cross[0]
+            : null;
       bay.items.push({
         kind: 'sled',
         id: comp.id,
         name: comp.name,
         lengthM: enteredOrMissing(comp.length),
-        diameterM: cross.length > 0
-          ? { value: Math.min(...cross), provenance: 'entered' }
+        diameterM: crossBore !== null
+          ? { value: crossBore, provenance: 'entered' }
           : { value: null, provenance: 'missing' },
         massG: null,
       });
