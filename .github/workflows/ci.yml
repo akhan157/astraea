@@ -183,7 +183,7 @@ jobs:
           BROWSER: ${{ matrix.browser }}
         run: |
           if [ "$PW_CACHE_HIT" = "true" ] && compgen -G "$HOME/.cache/playwright-apt/*.deb" > /dev/null; then
-            if ! sudo DEBIAN_FRONTEND=noninteractive dpkg --force-confdef --force-confold -i "$HOME/.cache/playwright-apt/"*.deb; then
+            if ! sudo DEBIAN_FRONTEND=noninteractive dpkg --auto-deconfigure --force-confdef --force-confold -i "$HOME/.cache/playwright-apt/"*.deb; then
               sudo apt-get update
               sudo DEBIAN_FRONTEND=noninteractive apt-get -f install -y
               pnpm exec playwright install-deps "$BROWSER"
