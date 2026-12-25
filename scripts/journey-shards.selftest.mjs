@@ -19,15 +19,18 @@ test('no selection runs everything and bad selections fail', () => {
   assert.throws(() => selectGroups(groups, 'g1', '1/2'));
 });
 
-test('CI runs every shard of each browser', async () => {
+test('CI runs every shard of each browser and of product QA', async () => {
   const workflow = await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const entries = workflow.split(/^ +- name: /m).slice(1);
-  for (const browser of ['chromium', 'firefox', 'webkit']) {
+  for (const [browser, command] of [
+    ['chromium', 'pnpm test:browser'], ['firefox', 'pnpm test:browser'], ['webkit', 'pnpm test:browser'],
+    ['chromium', 'node scripts/product-qa.mjs'],
+  ]) {
     const shards = entries
-      .filter((entry) => entry.includes(`browser: ${browser}\n`) && entry.includes('pnpm test:browser'))
+      .filter((entry) => entry.includes(`browser: ${browser}\n`) && entry.includes(`run: ${command}`))
       .map((entry) => /shard: (\d+\/\d+)/.exec(entry)?.[1] ?? '1/1').sort();
     const count = shards.length;
-    assert.ok(count > 0, `${browser} has no acceptance job`);
+    assert.ok(count > 0, `${browser} has no job for ${command}`);
     assert.deepEqual(shards, Array.from({ length: count }, (_, i) => `${i + 1}/${count}`));
   }
 });
