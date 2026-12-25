@@ -97,14 +97,24 @@ function buildMonotonicThrustCurve(
   const sorted = [...indices].sort((a, b) => a - b);
 
   const curve: { time: number; thrust: number }[] = [];
-  let lastT = -1;
+  let lastRawT = -1;
+  let lastRoundedT = -1;
   for (const idx of sorted) {
     const t = timeS[idx];
     const f = thrustN[idx];
-    if (t <= lastT + 1e-6 && idx !== n - 1) continue;
-    if (t <= lastT) continue;
-    curve.push({ time: Number(t.toFixed(4)), thrust: Number(f.toFixed(3)) });
-    lastT = t;
+    if (t <= lastRawT + 1e-6 && idx !== n - 1) continue;
+    if (t <= lastRawT) continue;
+    let roundedT = Number(t.toFixed(4));
+    if (roundedT <= lastRoundedT) {
+      if (idx === n - 1) {
+        roundedT = Number((lastRoundedT + 0.0001).toFixed(4));
+      } else {
+        continue;
+      }
+    }
+    curve.push({ time: roundedT, thrust: Number(f.toFixed(3)) });
+    lastRawT = t;
+    lastRoundedT = roundedT;
   }
   if (curve.length < 2) {
     throw new RangeError('buildSradMotorSpec: degenerate monotonic time axis');
@@ -113,8 +123,16 @@ function buildMonotonicThrustCurve(
   // ignition point so the curve satisfies standard RASP .eng & 6-DOF endpoint rules.
   if (curve[0].time === 0 && curve[0].thrust > 0) {
     const dtRise = Math.min(0.005, curve[1].time * 0.25);
-    curve[0] = { time: Number(dtRise.toFixed(4)), thrust: curve[0].thrust };
-    curve.unshift({ time: 0, thrust: 0 });
+    let riseTime = Number(dtRise.toFixed(4));
+    if (riseTime <= 0) {
+      riseTime = Number(Math.max(0.0001, curve[1].time * 0.5).toFixed(4));
+    }
+    if (riseTime > 0 && riseTime < curve[1].time) {
+      curve[0] = { time: riseTime, thrust: curve[0].thrust };
+      curve.unshift({ time: 0, thrust: 0 });
+    } else {
+      curve[0] = { time: 0, thrust: 0 };
+    }
   } else if (curve[0].time > 0) {
     curve.unshift({ time: 0, thrust: 0 });
   }
@@ -164,8 +182,10 @@ export function buildSradMotorSpec(
     ? cleanLabel
     : `${impulseClass}${Math.round(avgThrust)}-SRAD`;
   const id = `srad_${designation.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
-  const dryMass = opts.dryCasingMassKg ?? assumedDryCasingMassKg(sim.propellantMassKg);
-  const totalMass = Number((dryMass + sim.propellantMassKg).toFixed(4));
+  const dryMassRaw = opts.dryCasingMassKg ?? assumedDryCasingMassKg(sim.propellantMassKg);
+  const propellantMass = Number(sim.propellantMassKg.toFixed(4));
+  const dryMass = Number(dryMassRaw.toFixed(4));
+  const totalMass = Number((dryMass + propellantMass).toFixed(4));
 
   return {
     id,
@@ -178,9 +198,9 @@ export function buildSradMotorSpec(
     avgThrust: Number(avgThrust.toFixed(2)),
     maxThrust: Number(sim.peakThrustN.toFixed(2)),
     burnTime: Number(thrustCurve[thrustCurve.length - 1].time.toFixed(4)),
-    propellantMass: Number(sim.propellantMassKg.toFixed(4)),
+    propellantMass,
     totalMass,
-    dryMass: Number(dryMass.toFixed(4)),
+    dryMass,
     thrustCurve,
   };
 }

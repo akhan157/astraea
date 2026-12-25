@@ -109,7 +109,12 @@ export function parseGpxTrack(text: string): GpsFix[] {
       );
     }
     const eleRaw = p.ele;
-    const ele = eleRaw === undefined || eleRaw === null ? null : Number(eleRaw);
+    const ele =
+      eleRaw === undefined ||
+      eleRaw === null ||
+      (typeof eleRaw === 'string' && eleRaw.trim() === '')
+        ? null
+        : Number(eleRaw);
     fixes.push({ epochMs, timeS: 0, latDeg: lat, lonDeg: lon, eleM: ele !== null && Number.isFinite(ele) ? ele : null });
   }
   const t0 = fixes[0].epochMs;
@@ -191,6 +196,12 @@ function stringAttr(node: Record<string, unknown>, name: string): string | null 
 
 function numAttr(node: Record<string, unknown>, name: string): number | null {
   const raw = node[`@_${name}`] ?? node[name];
-  const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : Number.NaN;
-  return Number.isFinite(n) ? n : null;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
 }

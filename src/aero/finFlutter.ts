@@ -97,15 +97,40 @@ export function computeTrapezoidFinFlutter(
 
   // Dimensionally consistent NACA TN 4197 Equation 18
   // Numerator has units of Pa (G), Denominator has units of Pa (ambientPressure) -> Dimensionless inside sqrt
+  if (!Number.isFinite(speedOfSound) || speedOfSound <= 0 || !Number.isFinite(ambientPressure) || ambientPressure <= 0) {
+    return {
+      flutterVelocity: NaN,
+      flutterMach: NaN,
+      aspectRatio: AR,
+      taperRatio: lambda,
+      shearModulus: G,
+      thicknessToChord: tOverC,
+      isFlutterRiskSubsonic: false,
+      safeVelocity125: NaN,
+      safeVelocity150: NaN,
+      disclaimer: 'Invalid atmospheric inputs (speedOfSound and ambientPressure must be positive finite) for NACA TN-4197 fin flutter.',
+    };
+  }
   const numerator = 2.0 * G * Math.pow(tOverC, 3) * (AR + 2.0);
   const denominator = 1.337 * Math.pow(AR, 3) * Math.max(100, ambientPressure) * (lambda + 1.0);
 
-  let vf = 1000;
-  if (denominator > 0 && numerator > 0) {
-    vf = speedOfSound * Math.sqrt(numerator / denominator);
+  const vf = denominator > 0 && numerator > 0 ? speedOfSound * Math.sqrt(numerator / denominator) : NaN;
+  if (!Number.isFinite(vf)) {
+    return {
+      flutterVelocity: NaN,
+      flutterMach: NaN,
+      aspectRatio: AR,
+      taperRatio: lambda,
+      shearModulus: G,
+      thicknessToChord: tOverC,
+      isFlutterRiskSubsonic: false,
+      safeVelocity125: NaN,
+      safeVelocity150: NaN,
+      disclaimer: 'Non-finite NACA TN-4197 fin flutter velocity; verify fin geometry and material inputs.',
+    };
   }
 
-  const flutterVelocity = Number.isFinite(vf) ? Math.max(10, vf) : 2000;
+  const flutterVelocity = Math.max(10, vf);
   const flutterMach = flutterVelocity / speedOfSound;
 
   return {
@@ -159,15 +184,40 @@ export function computeEllipticalFinFlutter(
     };
   }
 
+  if (!Number.isFinite(speedOfSound) || speedOfSound <= 0 || !Number.isFinite(ambientPressure) || ambientPressure <= 0) {
+    return {
+      flutterVelocity: NaN,
+      flutterMach: NaN,
+      aspectRatio: AR,
+      taperRatio: lambda,
+      shearModulus: G,
+      thicknessToChord: tOverC,
+      isFlutterRiskSubsonic: false,
+      safeVelocity125: NaN,
+      safeVelocity150: NaN,
+      disclaimer: 'Invalid atmospheric inputs (speedOfSound and ambientPressure must be positive finite) for NACA TN-4197 fin flutter.',
+    };
+  }
   const numerator = 2.0 * G * Math.pow(tOverC, 3) * (AR + 2.0);
   const denominator = 1.337 * Math.pow(AR, 3) * Math.max(100, ambientPressure) * (lambda + 1.0);
 
-  let vf = 1000;
-  if (denominator > 0 && numerator > 0) {
-    vf = speedOfSound * Math.sqrt(numerator / denominator);
+  const vf = denominator > 0 && numerator > 0 ? speedOfSound * Math.sqrt(numerator / denominator) : NaN;
+  if (!Number.isFinite(vf)) {
+    return {
+      flutterVelocity: NaN,
+      flutterMach: NaN,
+      aspectRatio: AR,
+      taperRatio: lambda,
+      shearModulus: G,
+      thicknessToChord: tOverC,
+      isFlutterRiskSubsonic: false,
+      safeVelocity125: NaN,
+      safeVelocity150: NaN,
+      disclaimer: 'Non-finite NACA TN-4197 fin flutter velocity; verify fin geometry and material inputs.',
+    };
   }
 
-  const flutterVelocity = Number.isFinite(vf) ? Math.max(10, vf) : 2000;
+  const flutterVelocity = Math.max(10, vf);
   const flutterMach = flutterVelocity / speedOfSound;
 
   return {

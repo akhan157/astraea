@@ -708,7 +708,11 @@ function orkStageFacts(xml: string): Omit<OrkStage, 'componentIds'>[] {
     const ignBlock = b.match(/<ignitionconfiguration\b[^>]*>([\s\S]*?)<\/ignitionconfiguration>/)?.[1];
     const mount = b.match(/<motormount>([\s\S]*?)<\/motormount>/)?.[1];
     const sepBlock = head.match(/<separationconfiguration\b[^>]*>([\s\S]*?)<\/separationconfiguration>/)?.[1];
-    const num = (v: string | undefined) => (v === undefined ? undefined : Number(v));
+    const num = (v: string | undefined) => {
+      if (v === undefined || v.trim() === '') return undefined;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : undefined;
+    };
     out.push({
       name: tag(head, 'name') ?? `Stage ${out.length + 1}`,
       ...(motorBlock ? { motor: { manufacturer: tag(motorBlock, 'manufacturer') ?? '', designation: tag(motorBlock, 'designation') ?? '' } } : {}),
