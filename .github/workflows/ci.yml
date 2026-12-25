@@ -30,28 +30,39 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - name: Cache engine WASM
+        id: engine-wasm
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, Node 24
+        with:
+          path: src/engine/astraea_engine.wasm
+          key: engine-wasm-v1-${{ hashFiles('crates/astraea-core/**', 'crates/astraea-engine/**', 'scripts/build-engine.mjs') }}
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        if: steps.engine-wasm.outputs.cache-hit != 'true'
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.engine-wasm.outputs.cache-hit != 'true'
         with:
           workspaces: crates/astraea-engine
           shared-key: engine-wasm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build:engine
+      - name: Build engine WASM
+        if: steps.engine-wasm.outputs.cache-hit != 'true'
+        run: pnpm build:engine
       - run: pnpm exec tsc --noEmit
       - run: node scripts/flight-inventory.mjs
       - run: node --test scripts/desktop-release-checks.mjs
       - run: node --test scripts/validation-custody.selftest.mjs scripts/validation-report.selftest.mjs
       - run: node --test scripts/journey-shards.selftest.mjs
-      - run: pnpm test
+      - run: pnpm exec vitest run
       - name: Startup trace page-script checks
         run: node scripts/startup-trace.node.mjs
-      - run: pnpm build
+      - run: pnpm exec vite build
       - run: node scripts/perf/check-landing-budget.mjs
 
-  # Each browser gets its own runner. Every job builds the site itself (about 40 s):
-  # that costs less time than waiting for a shared build and uses no artifact storage.
+  # Each browser gets its own runner and builds the site itself (restoring the cached
+  # engine WASM when Rust inputs are unchanged): that costs less time than waiting for
+  # a shared build job and uses no artifact storage.
   browser:
     name: browser (${{ matrix.name }})
     runs-on: ubuntu-24.04
@@ -103,15 +114,26 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - name: Restore engine WASM
+        id: engine-wasm
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, Node 24
+        with:
+          path: src/engine/astraea_engine.wasm
+          key: engine-wasm-v1-${{ hashFiles('crates/astraea-core/**', 'crates/astraea-engine/**', 'scripts/build-engine.mjs') }}
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        if: steps.engine-wasm.outputs.cache-hit != 'true'
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.engine-wasm.outputs.cache-hit != 'true'
         with:
           workspaces: crates/astraea-engine
           shared-key: engine-wasm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
+      - name: Build engine WASM
+        if: steps.engine-wasm.outputs.cache-hit != 'true'
+        run: pnpm build:engine
+      - run: pnpm exec vite build
       - run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
       - name: ${{ matrix.name }}
         run: ${{ matrix.run }}
