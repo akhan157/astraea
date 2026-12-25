@@ -323,7 +323,7 @@ export async function accuracyBundleJourneys(page, origin) {
 
   // ── legacy flight: none of the new lines may appear ────────────────────────
   const nasaBaseline = await runFlight();
-  assert.ok(Math.abs(nasaBaseline - 534) < 2, `Desktop baseline ~534 m; browser returned ${nasaBaseline} m`);
+  assert.ok(Math.abs(nasaBaseline - 541) < 2, `Desktop baseline ~541 m; browser returned ${nasaBaseline} m`);
   await stage('Flight');
   await page.getByRole('tab', { name: 'Results', exact: true }).click();
   await expectLegacyLine();

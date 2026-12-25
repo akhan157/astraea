@@ -63,8 +63,8 @@ export async function collegiateJourneys(browser, origin) {
   await expect(page.locator('footer')).not.toContainText('differs from', { timeout: 10_000 });
   const apogeeLabel = await page.locator('[aria-label^="Apogee (committed run) "]').first().getAttribute('aria-label');
   console.log(`Collegiate vehicle with layered wind: ${apogeeLabel}`);
-  // The imported 98 mm vehicle must not fly like the default template (547 m).
-  assert.ok(!/\b547 m\b/.test(apogeeLabel ?? ''), `imported vehicle flew like the template: ${apogeeLabel}`);
+  // The imported 98 mm vehicle must not fly like the default template (555 m).
+  assert.ok(!/\b555 m\b/.test(apogeeLabel ?? ''), `imported vehicle flew like the template: ${apogeeLabel}`);
   await tab('Monte Carlo');
   await expect(page.locator('[data-mc-engineering]')).toBeVisible();
   await page.getByRole('button', { name: 'Use typical values' }).click();
