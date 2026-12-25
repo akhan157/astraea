@@ -4321,7 +4321,7 @@ pub fn simulate_staged_flight_with_forced_lockout(
                     stage_terms[st_idx].as_ref(), main_elapsed, context.main_inflation_duration_s,
                 ).map(|fl| fl.into_driver(false))
             };
-            let probe = simulate_driver(&stages[probe_driver_idx].vehicle, &probe_timeline, &probe_opts, &probe_eval, Some(t_ign), false, None)?;
+            let probe = simulate_driver(&stages[probe_driver_idx].vehicle, &probe_timeline, &probe_opts, &probe_eval, Some(t_ign), false, None, f64::INFINITY)?;
             if probe.touched_down {
                 for flag in &mut locked_out[k..] {
                     *flag = true;
@@ -4417,6 +4417,7 @@ pub fn simulate_staged_flight_with_forced_lockout(
         None,
         false,
         None,
+        f64::INFINITY,
     )?;
     let flight_end_t = outcome.final_time;
     let touched_down = outcome.touched_down;
@@ -4612,8 +4613,13 @@ fn simulate_flight_with_evaluator(
     options: &SixDofOptions,
     evaluator: &dyn Fn(LoadContext, &RigidState) -> Result<DriverLoads, String>,
 ) -> Result<SimulationResult, String> {
+    // After burnout only the state moves the loads: motor mass, thrust and mass
+    // rates are constant, and there is no scheduled air brake.
+    let steady_after = if vehicle.airbrakes.is_some() { f64::INFINITY } else {
+        motor.mass_table.as_ref().and_then(|m| m.last()).map_or(motor.burn_time, |p| p.time.max(motor.burn_time))
+    };
     // Legacy path: no diagnostic bookkeeping at all.
-    simulate_driver(vehicle, motor, options, evaluator, None, false, None).map(|outcome| outcome.result)
+    simulate_driver(vehicle, motor, options, evaluator, None, false, None, steady_after).map(|outcome| outcome.result)
 }
 
 /// Candidate-only bridge: an exact bounded stop.
@@ -4637,7 +4643,7 @@ pub(crate) fn drive_candidate(
         ));
     }
     let mut diagnostics = AdaptiveDiagnostics::for_motor(motor, controls);
-    simulate_driver(vehicle, motor, options, evaluator, Some(horizon_s), false, Some(&mut diagnostics))
+    simulate_driver(vehicle, motor, options, evaluator, Some(horizon_s), false, Some(&mut diagnostics), f64::INFINITY)
 }
 
 pub(crate) fn drive_profile_candidate(
@@ -4649,7 +4655,7 @@ pub(crate) fn drive_profile_candidate(
         return Err("bounded profile driver: horizon must be finite and positive".into());
     }
     let mut diagnostics = AdaptiveDiagnostics::for_motor(motor, controls);
-    simulate_driver(vehicle, motor, options, evaluator, Some(horizon_s), true, Some(&mut diagnostics))
+    simulate_driver(vehicle, motor, options, evaluator, Some(horizon_s), true, Some(&mut diagnostics), f64::INFINITY)
 }
 
 fn simulate_driver(
@@ -4660,6 +4666,8 @@ fn simulate_driver(
     horizon: Option<f64>,
     profile_events: bool,
     mut diagnostics: Option<&mut AdaptiveDiagnostics>,
+    // From this time the evaluator depends on the state alone.
+    steady_after: f64,
 ) -> Result<DriverOutcome, String> {
     validate_motor_spec(motor)?;
     let raw_rail_length = finite_opt(options.rail_length, 3.0, "railLength")?;
@@ -5523,6 +5531,33 @@ fn simulate_driver(
             });
         }
 
+        // A rocket at rest on the pad after burnout never moves again: with zero
+        // rail force every derivative is zero, so each later iteration repeats
+        // this one except for its time stamp. Advance the clock alone.
+        if horizon.is_none() && t > steady_after && !event_state.has_left_rail
+            && vel == Vec3::zero() && omega_p == 0.0 && omega_q == 0.0 && omega_r == 0.0
+            && pos.dot(&rail_vector) <= 0.0
+            && macro_detail.loads.force_n.dot(&rail_vector) <= 0.0
+            && prev_full_state == (RigidState { r: pos, v: vel, q, w: sim_omega_to_kernel(omega_p, omega_q, omega_r) })
+            && event_state == prev_event_state
+            && macro_detail.loads.validity == StageValidity::Valid
+            && probe.committed_validity.iter().all(|v| *v == StageValidity::Valid)
+        {
+            let row = telemetry.last().copied();
+            loop {
+                t += dt;
+                macro_iterations += 1;
+                if macro_iterations > MAX_MACRO_ITERATIONS {
+                    return Err("simulate6DofFlight: macro-iteration cap exceeded — time step cannot resolve the horizon".to_string());
+                }
+                if !(t < max_sim_time) { break; }
+                if let (true, Some(row)) = (options.record_telemetry, row) {
+                    telemetry.push(TelemetryPoint { time: js_to_fixed(t, 3), ..row });
+                }
+            }
+            break;
+        }
+
         prev_sample = EventSamplePair {
             t,
             altitude_along_rail: distance_along_rail,
@@ -6170,6 +6205,52 @@ mod tests {
         let default_low = wind_vector_at(0.0, 8.0, 180.0);
         let default_high = wind_vector_at(10_000.0, 8.0, 180.0);
         assert!((default_low.norm() - default_high.norm()).abs() > 1.0);
+    }
+
+    /// A rocket too heavy for its motor sits on the pad until the time limit.
+    /// Skipping that wait must not change one bit of the result, including for
+    /// vehicles at the edge of lifting off and with a tabulated motor mass.
+    #[test]
+    fn pad_hold_fast_forward_is_bit_identical() {
+        let tabulated = {
+            let mut m = estes_c6_motor();
+            m.mass_table = Some(vec![
+                MotorMassPoint { time: 0.0, mass: m.total_mass, cg_from_aft: 0.035 },
+                MotorMassPoint { time: 2.5, mass: m.dry_mass, cg_from_aft: 0.035 },
+            ]);
+            m
+        };
+        let mut held = 0;
+        for (motor, dry_mass, telemetry) in [
+            (estes_c6_motor(), 1.4, false),
+            (estes_c6_motor(), 1.5, false),
+            (estes_c6_motor(), 30.0, true),
+            (tabulated, 30.0, false),
+        ] {
+            let mut vehicle = estes_alpha_vehicle();
+            vehicle.dry_mass = dry_mass;
+            let options = SixDofOptions {
+                wind_speed_surface: Some(6.0), time_step: Some(0.05), record_telemetry: telemetry, ..Default::default()
+            };
+            let run = |fast: bool| {
+                let calls = std::cell::Cell::new(0usize);
+                let evaluator = |context: LoadContext, state: &RigidState| {
+                    calls.set(calls.get() + 1);
+                    legacy_driver_loads(context, state, &vehicle, &motor)
+                };
+                let result = if fast {
+                    simulate_flight_with_evaluator(&vehicle, &motor, &options, &evaluator).unwrap()
+                } else {
+                    simulate_driver(&vehicle, &motor, &options, &evaluator, None, false, None, f64::INFINITY).unwrap().result
+                };
+                (format!("{result:?}"), calls.get())
+            };
+            let (fast, fast_calls) = run(true);
+            let (full, full_calls) = run(false);
+            assert!(fast == full, "dry mass {dry_mass}: results differ");
+            if fast_calls * 20 < full_calls { held += 1; }
+        }
+        assert!(held >= 3, "the pad hold was skipped in only {held} cases");
     }
 
     /// 20 deg free-flight incidence: ignored for validity at ~1 m/s (aero force
