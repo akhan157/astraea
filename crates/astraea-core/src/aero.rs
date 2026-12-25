@@ -402,9 +402,13 @@ fn compute_nosecone_mass(
     let l = length;
     let (mut volume, centroid_frac) = match shape {
         NoseShape::Conical => ((1.0 / 3.0) * PI * r * r * l, 0.75),
-        NoseShape::Ogive => (0.57 * PI * r * r * l, 0.466),
+        NoseShape::Ogive => {
+            let props = crate::nose_geometry::secant_ogive_properties(l, r, 1.0);
+            (props.volume, props.solid_cg_frac)
+        }
         NoseShape::Parabolic => (0.5 * PI * r * r * l, 2.0 / 3.0),
-        NoseShape::VonKarman | NoseShape::Elliptical => (0.55 * PI * r * r * l, 0.5),
+        NoseShape::VonKarman => (0.5 * PI * r * r * l, 11.0 / 16.0),
+        NoseShape::Elliptical => ((2.0 / 3.0) * PI * r * r * l, 5.0 / 8.0),
         NoseShape::LvHaack => {
             let (vol_frac, cg_frac) = crate::nose_geometry::lv_haack_volume_and_cg_frac();
             (vol_frac * PI * r * r * l, cg_frac)
@@ -695,7 +699,7 @@ fn compute_elliptical_fin_mass(
     }
     let fin_area = (PI / 4.0) * root_chord * span;
     let volume = fin_area * thickness * f64::from(fin_count);
-    let local_cg = (4.0 / (3.0 * PI)) * root_chord;
+    let local_cg = 0.5 * root_chord;
     Ok(MassCg {
         mass: volume, // density applied by caller
         local_cg: cg_override.unwrap_or(local_cg),
@@ -1342,8 +1346,9 @@ pub fn compute_elliptical_fin_aero(
     let cna_bf = kbf * (n / 2.0) * cna1;
     let cna = cna_fb + cna_bf;
 
-    // Centroid of quarter-ellipse is (4 / (3*pi)) * cr.
-    let cp_fin = axial_start + (4.0 / (3.0 * PI)) * cr;
+    // Symmetric half-ellipse quarter-chord MAC lift station:
+    // MAC = (8 / (3*pi)) * cr, x_ac = 0.5 * cr - 0.25 * MAC = (0.5 - 2 / (3*pi)) * cr (~0.288 * cr).
+    let cp_fin = axial_start + (0.5 - 2.0 / (3.0 * PI)) * cr;
     // Same unverified 0.45·cr body-lift station as the trapezoid path (above).
     let cp_body = axial_start + 0.45 * cr;
     let cp = if cna > 0.0 {
@@ -2534,7 +2539,7 @@ fn compute_transonic_boattail_pressure_drag(
     aft_diameter: f64,
     reference_diameter: f64,
 ) -> f64 {
-    if mach <= 0.85 || length <= 0.0 || reference_diameter <= 0.0 {
+    if mach <= 0.85 || length <= 0.0 || reference_diameter <= 0.0 || aft_diameter >= fore_diameter {
         return 0.0;
     }
 
@@ -3300,7 +3305,7 @@ mod tests {
     fn elliptical_fin_aero_matches_oracle() {
         let e = compute_elliptical_fin_aero(3, 0.1, 0.07, 0.5, 0.05, 0.05);
         assert_rel(e.cna, 10.09975990348629);
-        assert_rel(e.cp, 0.5428824701995907);
+        assert_rel(e.cp, 0.531576006279515);
     }
 
     // -- Whole-vehicle stability ---------------------------------------
@@ -3312,10 +3317,10 @@ mod tests {
         assert_rel(s.total_length, 0.6);
         assert_rel(s.max_diameter, 0.04);
         assert_rel(s.reference_diameter, 0.04);
-        assert_rel(s.total_mass, 0.06841982638488608);
-        assert_rel(s.cg, 0.26389786468261806);
+        assert_rel(s.total_mass, 0.06681283059742525);
+        assert_rel(s.cg, 0.28187582339254486);
         assert_rel(s.cp, 0.4841833975589611);
-        assert_rel(s.static_margin_calibers, 5.5071383219085766);
+        assert_rel(s.static_margin_calibers, 5.057689354160407);
         assert_rel(s.total_cna, 14.81220086077251);
         assert!(s.cp > s.cg);
         assert!(s.is_stable);
@@ -3362,10 +3367,10 @@ mod tests {
         let s = stability(&v).unwrap();
         assert!(s.cp.is_finite());
         assert!(s.static_margin_calibers.is_finite());
-        assert_rel(s.total_mass, 0.06445982638488608);
-        assert_rel(s.cg, 0.24557692709886852);
+        assert_rel(s.total_mass, 0.06285283059742525);
+        assert_rel(s.cg, 0.26421915258206613);
         assert_rel(s.cp, 0.0699);
-        assert_rel(s.static_margin_calibers, -4.391923177471712);
+        assert_rel(s.static_margin_calibers, -4.857978814551653);
         assert_rel(s.total_cna, 2.0);
         assert!(!s.is_stable);
     }
@@ -3524,10 +3529,10 @@ mod tests {
             design_inputs: None,
         };
         let s = stability(&v).unwrap();
-        assert_rel(s.total_mass, 0.06898371980605539);
-        assert_rel(s.cg, 0.26579997013042206);
-        assert_rel(s.cp, 0.48022751051150425);
-        assert_rel(s.static_margin_calibers, 5.360688509527055);
+        assert_rel(s.total_mass, 0.06737672401859456);
+        assert_rel(s.cg, 0.2840788452167598);
+        assert_rel(s.cp, 0.4725121897140625);
+        assert_rel(s.static_margin_calibers, 4.710833612432568);
         assert_rel(s.total_cna, 13.079945554002808);
     }
 
@@ -3537,13 +3542,28 @@ mod tests {
         assert_rel(s.total_length, 2.9699999999999998);
         assert_rel(s.max_diameter, 0.152);
         assert_rel(s.reference_diameter, 0.152);
-        assert_rel(s.total_mass, 10.34788500549315);
-        assert_rel(s.cg, 1.7972237541913614);
+        assert_rel(s.total_mass, 10.244364250663459);
+        assert_rel(s.cg, 1.825217703148546);
         assert_rel(s.cp, 2.409174961652899);
-        assert_rel(s.static_margin_calibers, 4.025994785931167);
+        assert_rel(s.static_margin_calibers, 3.841824069107585);
         assert_rel(s.total_cna, 13.990945166157932);
         assert!(s.is_stable);
         assert_eq!(s.contributions.len(), 7);
+    }
+
+    #[test]
+    fn widening_flare_transition_has_zero_boattail_pressure_drag() {
+        // Widening flare (50 mm -> 100 mm) must never receive contracting-boattail pressure drag.
+        assert_eq!(
+            compute_transonic_boattail_pressure_drag(1.0, 0.1, 0.05, 0.10, 0.10),
+            0.0
+        );
+        assert_eq!(
+            compute_transonic_boattail_pressure_drag(1.0, 0.1, 0.05, 0.05, 0.05),
+            0.0
+        );
+        // Contracting boattail (100 mm -> 50 mm) still produces positive transonic pressure drag.
+        assert!(compute_transonic_boattail_pressure_drag(1.0, 0.1, 0.10, 0.05, 0.10) > 0.05);
     }
 
     // -- Fail-closed geometry (exact TS-equivalent messages) -----------

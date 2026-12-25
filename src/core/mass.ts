@@ -118,19 +118,26 @@ function computeNoseconeMass(comp: NoseconeComponent, materialDensity: number): 
       volume = (1 / 3) * Math.PI * r * r * l;
       centroidFrac = 0.75;
       break;
-    case 'ogive':
-      // Tangent ogive solid volume approximation ~ 0.57 * pi * r^2 * l
-      volume = 0.57 * Math.PI * r * r * l;
-      centroidFrac = 0.466;
+    case 'ogive': {
+      // Exact tangent-ogive solid of revolution (secant ogive with k = 1.0).
+      const props = secantOgiveProperties(l, r, 1.0);
+      volume = props.volume;
+      centroidFrac = props.solidCgFrac;
       break;
+    }
     case 'parabolic':
       volume = 0.5 * Math.PI * r * r * l;
       centroidFrac = 2 / 3;
       break;
     case 'vonkarman':
+      // Exact Haack C = 0 solid of revolution: V = (1/2) pi r^2 L, CG = (11/16) L.
+      volume = 0.5 * Math.PI * r * r * l;
+      centroidFrac = 11 / 16;
+      break;
     case 'elliptical':
-      volume = 0.55 * Math.PI * r * r * l;
-      centroidFrac = 0.5;
+      // Exact prolate half-ellipsoid: V = (2/3) pi r^2 L, CG = (5/8) L.
+      volume = (2 / 3) * Math.PI * r * r * l;
+      centroidFrac = 5 / 8;
       break;
     case 'lvhaack': {
       const { volFrac, cgFrac } = lvHaackVolumeAndCgFrac();
@@ -371,7 +378,7 @@ function computeEllipticalFinMass(comp: EllipticalFinSetComponent, materialDensi
   const finArea = (Math.PI / 4) * comp.rootChord * comp.span;
   const volume = finArea * comp.thickness * comp.finCount;
   const mass = volume * materialDensity;
-  const localCG = (4 / (3 * Math.PI)) * comp.rootChord;
+  const localCG = 0.5 * comp.rootChord;
 
   return { mass, localCG: comp.cgOverride !== undefined ? comp.cgOverride : localCG };
 }

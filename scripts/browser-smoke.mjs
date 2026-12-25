@@ -73,9 +73,9 @@ try {
   const meters = Number(label.match(/run\) ([\d,.]+) m/)[1].replaceAll(',', ''));
   // Regression pin from the packaged desktop NASA Student Launch baseline.
   // Rounded UI values: not an independent physical-validation claim.
-  // K3: the default flight is now the built-up drag (546.5 m on this template, was 532.8 m on the
-  // legacy tables); the legacy figure stays reachable with "Use built-up drag in flights" off.
-  assert.ok(Math.abs(meters - 547) < 2, `K3 default NASA Student Launch ~547 m (legacy tables: ~534 m); browser returned ${label}`);
+  // Built-up drag default (~555 m on this template after exact solid/hollow nosecone geometry;
+  // legacy tables stay reachable with "Use built-up drag in flights" off).
+  assert.ok(Math.abs(meters - 555) < 2, `Default NASA Student Launch ~555 m; browser returned ${label}`);
   console.log(`${browserName} smoke passed: ${label}; WebAssembly workers under production CSP`);
   // Independent journeys, in run order. Seconds are Chromium times on a slow CI
   // runner and only balance the shards.

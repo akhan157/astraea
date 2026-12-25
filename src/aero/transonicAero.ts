@@ -467,7 +467,7 @@ function computeTransonicBoattailPressureDrag(
   aftDiameter: number,
   referenceDiameter: number,
 ): number {
-  if (mach <= 0.85 || length <= 0 || referenceDiameter <= 0) return 0;
+  if (mach <= 0.85 || length <= 0 || referenceDiameter <= 0 || aftDiameter >= foreDiameter) return 0;
 
   // The correlation uses boattail length in body calibers and a positive
   // half-angle for a contracting tail.

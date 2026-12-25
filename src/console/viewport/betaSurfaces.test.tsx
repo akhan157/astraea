@@ -64,7 +64,7 @@ describe('3D viewport under the beta model', () => {
     expect(Number(shell()?.getAttribute('data-layout-length'))).toBeCloseTo(2.97, 9);
     expect(shell()?.getAttribute('data-layout-state')).toBe('ready');
     expect(shell()?.getAttribute('data-markers')).toBe('present');
-    expect(Number(shell()?.getAttribute('data-marker-cg'))).toBeCloseTo(1.7972237541913614, 9);
+    expect(Number(shell()?.getAttribute('data-marker-cg'))).toBeCloseTo(1.825217703148546, 9);
     expect(Number(shell()?.getAttribute('data-marker-cp'))).toBeCloseTo(2.4181789584971094, 9);
     expect(Number(shell()?.getAttribute('data-marker-cp'))).not.toBeCloseTo(2.409174961652899, 6);
   });

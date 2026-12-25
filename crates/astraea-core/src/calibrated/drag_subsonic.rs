@@ -346,7 +346,9 @@ pub fn evaluate_drag_subsonic(
     if design.nose_shape == NoseShape::PowerLaw {
         let exponent = design.power_law_exponent()?;
         if exponent <= 0.1 {
-            mt = 0.8 - 30.000000000000007 * (exponent - 0.1);
+            // Smooth linear ramp from blunt flat-face pressure drag (0.8 at n=0)
+            // to the slender blend anchor (0.2 at n=0.1).
+            mt = 0.8 - 6.0 * exponent;
         } else if exponent <= 0.3 {
             mt = 0.2 + ((mt - 0.2) / 0.19999999999999998) * (exponent - 0.1);
         }
@@ -553,5 +555,28 @@ mod tests {
         let delta_steep = d_rans.body_pressure - d_classic.body_pressure;
         let delta_mid = m_rans.body_pressure - m_classic.body_pressure;
         assert!((delta_mid / delta_steep - 0.5).abs() < 0.05, "L/dD=2.0 should be half of gamma=1 separation drag");
+    }
+
+    #[test]
+    fn power_law_subsonic_pressure_drag_stays_continuous_and_bounded_for_low_n() {
+        let make = |n: f64| Design {
+            nose_shape: NoseShape::PowerLaw,
+            nose_power_law_exponent: Some(n),
+            ..boattail_design(6.0, TransonicBoattailModel::LegacyOracle)
+        };
+        let d0 = evaluate_drag_subsonic(&make(0.0), 0.5, None, 1000.0, None).unwrap();
+        let d005 = evaluate_drag_subsonic(&make(0.05), 0.5, None, 1000.0, None).unwrap();
+        let d010 = evaluate_drag_subsonic(&make(0.10), 0.5, None, 1000.0, None).unwrap();
+        let d010_plus = evaluate_drag_subsonic(&make(0.100001), 0.5, None, 1000.0, None).unwrap();
+
+        assert!((d0.body_pressure - 0.8).abs() < 1e-12, "n=0 blunt face should be 0.8, got {}", d0.body_pressure);
+        assert!((d005.body_pressure - 0.5).abs() < 1e-12, "n=0.05 midpoint should be 0.5, got {}", d005.body_pressure);
+        assert!((d010.body_pressure - 0.2).abs() < 1e-12, "n=0.10 should be 0.2, got {}", d010.body_pressure);
+        assert!(
+            (d010.body_pressure - d010_plus.body_pressure).abs() < 1e-4,
+            "body_pressure must be continuous across n=0.10 ({} vs {})",
+            d010.body_pressure,
+            d010_plus.body_pressure
+        );
     }
 }

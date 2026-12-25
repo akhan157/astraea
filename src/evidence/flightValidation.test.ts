@@ -345,6 +345,6 @@ describe('real flight 2986 pipeline comparison', () => {
       }).apogeeAltitude;
     };
     expect(withPayload(25)).toBeGreaterThan(RECORDED_APOGEE_M);
-    expect(withPayload(30)).toBeLessThan(RECORDED_APOGEE_M);
+    expect(withPayload(31)).toBeLessThan(RECORDED_APOGEE_M);
   });
 });

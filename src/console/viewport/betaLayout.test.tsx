@@ -91,7 +91,7 @@ describe('beta model keeps the full rocket', () => {
     expect(snapshot.layout.refR).toBeCloseTo(0.076, 12);
 
     // The markers stay the selected model's own totals, never the legacy ones.
-    expect(snapshot.breakdown.cg.value).toBeCloseTo(1.7972237541913614, 9);
+    expect(snapshot.breakdown.cg.value).toBeCloseTo(1.825217703148546, 9);
     expect(snapshot.breakdown.cp.value).toBeCloseTo(2.4181789584971094, 9);
     expect(snapshot.breakdown.cp.value).not.toBeCloseTo(2.409174961652899, 6);
   });
