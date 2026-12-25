@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { selectGroups } from './journey-shards.mjs';
+import { resolveParallelWorkers, selectGroups } from './journey-shards.mjs';
 
 const groups = [59, 65, 106, 25, 55, 36, 23, 87, 329, 62, 100].map((seconds, i) => ({ name: `g${i}`, seconds }));
 
@@ -17,6 +17,20 @@ test('no selection runs everything and bad selections fail', () => {
   for (const shard of ['0/3', '4/3', '1', 'x', '1/99']) assert.throws(() => selectGroups(groups, undefined, shard));
   assert.throws(() => selectGroups(groups, 'typo'));
   assert.throws(() => selectGroups(groups, 'g1', '1/2'));
+});
+
+test('parallel worker resolution stays single-process in CI or targeted runs and caps local defaults', () => {
+  assert.equal(resolveParallelWorkers({}, { cpuCount: 16 }), 4);
+  assert.equal(resolveParallelWorkers({}, { cpuCount: 6 }), 3);
+  assert.equal(resolveParallelWorkers({}, { cpuCount: 2 }), 1);
+  assert.equal(resolveParallelWorkers({ CI: 'true' }, { cpuCount: 16 }), 1);
+  assert.equal(resolveParallelWorkers({ ASTRAEA_ONLY_JOURNEYS: 'preview' }, { cpuCount: 16 }), 1);
+  assert.equal(resolveParallelWorkers({ ASTRAEA_JOURNEY_SHARD: '1/4' }, { cpuCount: 16 }), 1);
+  assert.equal(resolveParallelWorkers({ CI: 'true', ASTRAEA_BROWSER_WORKERS: '3' }, { cpuCount: 16 }), 3);
+  assert.equal(resolveParallelWorkers({ ASTRAEA_BROWSER_WORKERS: '1' }, { cpuCount: 16 }), 1);
+  for (const bad of ['0', '-1', 'abc', '1.5', '9']) {
+    assert.throws(() => resolveParallelWorkers({ ASTRAEA_BROWSER_WORKERS: bad }, { cpuCount: 16 }));
+  }
 });
 
 test('CI runs every shard of each browser and of product QA', async () => {
