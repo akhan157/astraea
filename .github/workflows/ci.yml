@@ -43,6 +43,7 @@ jobs:
       - run: node scripts/flight-inventory.mjs
       - run: node --test scripts/desktop-release-checks.mjs
       - run: node --test scripts/validation-custody.selftest.mjs scripts/validation-report.selftest.mjs
+      - run: node --test scripts/journey-shards.selftest.mjs
       - run: pnpm test
       - name: Startup trace page-script checks
         run: node scripts/startup-trace.node.mjs
@@ -59,8 +60,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Chromium acceptance
+          - name: Chromium acceptance 1/3
             browser: chromium
+            shard: 1/3
+            run: pnpm test:browser
+          - name: Chromium acceptance 2/3
+            browser: chromium
+            shard: 2/3
+            run: pnpm test:browser
+          - name: Chromium acceptance 3/3
+            browser: chromium
+            shard: 3/3
             run: pnpm test:browser
           - name: Product QA
             # Workspace controls, cross-tab conflicts and large-session recovery.
@@ -69,8 +79,13 @@ jobs:
           - name: Firefox acceptance
             browser: firefox
             run: pnpm test:browser
-          - name: WebKit acceptance and viewport context lifecycle
+          - name: WebKit acceptance 1/2
             browser: webkit
+            shard: 1/2
+            run: pnpm test:browser
+          - name: WebKit acceptance 2/2 and viewport context lifecycle
+            browser: webkit
+            shard: 2/2
             run: pnpm test:browser && pnpm test:viewport-context
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6, Node 24
@@ -97,6 +112,7 @@ jobs:
         run: ${{ matrix.run }}
         env:
           ASTRAEA_BROWSER: ${{ matrix.browser }}
+          ASTRAEA_JOURNEY_SHARD: ${{ matrix.shard }}
           QA_LARGE: '1'
 
   # The branch rules require a check named `frontend`. It passes only when every job

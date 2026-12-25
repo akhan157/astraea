@@ -14,6 +14,7 @@ import { responsiveJourneys } from './responsive-journeys.mjs';
 import { v013Journeys } from './v013-journeys.mjs';
 import { v014Journeys } from './v014-journeys.mjs';
 import { v015Journeys } from './v015-journeys.mjs';
+import { selectGroups } from './journey-shards.mjs';
 
 // Vite preview does not apply Pages' _headers. Exercise the built app with
 // the exact production CSP, including worker and WebAssembly restrictions.
@@ -70,23 +71,29 @@ try {
   // legacy tables); the legacy figure stays reachable with "Use built-up drag in flights" off.
   assert.ok(Math.abs(meters - 547) < 2, `K3 default NASA Student Launch ~547 m (legacy tables: ~534 m); browser returned ${label}`);
   console.log(`${browserName} smoke passed: ${label}; WebAssembly workers under production CSP`);
-  // Evidence runs may scope the journeys (the server, CSP, browser and the
-  // baseline smoke assertion above are always the same ones).
-  const only = process.env.ASTRAEA_ONLY_JOURNEYS;
-  if (only === undefined || only === 'sizing') await sizingJourney(browser, origin);
-  if (only === undefined || only === 'sizing') await interruptedEditJourney(browser, origin);
-  if (only === undefined || only === 'iteration') await iterationJourney(browser, origin);
-  if (only === undefined || only === 'responsive') await landingJourney(browser, origin);
-  if (only === undefined || only === 'responsive') await firstVisitJourney(browser, origin);
-  if (only === undefined || only === 'collegiate') await collegiateJourneys(browser, origin);
-  if (only === undefined || only === 'v013') await v013Journeys(browser, origin);
-  if (only === undefined || only === 'v014') await v014Journeys(browser, origin);
-  if (only === undefined || only === 'v015') await v015Journeys(browser, origin);
-  if (only === undefined || only === 'responsive') await responsiveJourneys(browser, origin);
-  if (only !== 'sizing' && only !== 'iteration' && only !== 'collegiate' && only !== 'responsive' && only !== 'v013' && only !== 'v014' && only !== 'v015') {
-    if (only !== 'accuracy') {
+  // Independent journeys, in run order. Seconds are Chromium times on a slow CI
+  // runner and only balance the shards.
+  const groups = [
+    { name: 'sizing', seconds: 59, run: async () => {
+      await sizingJourney(browser, origin);
+      await interruptedEditJourney(browser, origin);
+    } },
+    { name: 'iteration', seconds: 65, run: () => iterationJourney(browser, origin) },
+    { name: 'responsive', seconds: 106, run: async () => {
+      await landingJourney(browser, origin);
+      await firstVisitJourney(browser, origin);
+    } },
+    { name: 'collegiate', seconds: 25, run: () => collegiateJourneys(browser, origin) },
+    { name: 'v013', seconds: 55, run: () => v013Journeys(browser, origin) },
+    { name: 'v014', seconds: 36, run: () => v014Journeys(browser, origin) },
+    { name: 'v015', seconds: 23, run: () => v015Journeys(browser, origin) },
+    { name: 'responsive', seconds: 87, run: () => responsiveJourneys(browser, origin) },
+    // previewDepth continues on the project that previewJourneys leaves open.
+    { name: 'preview', seconds: 329, run: async () => {
       await previewJourneys(page, origin);
       await previewDepth(page, origin);
+    } },
+    { name: 'calibration', seconds: 62, run: async () => {
       // This workflow imports an unrelated file and needs an empty single-copy
       // slot. Never let it replace the other tab's project from previewDepth.
       const isolated = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
@@ -103,11 +110,18 @@ try {
       } finally {
         await isolated.close();
       }
-    }
-    await accuracyBundleJourneys(page, origin);
-    if (only !== 'accuracy') await shareFlightJourney(page, origin);
-  }
+    } },
+    // Share opens on the project the accuracy journeys leave in this browser.
+    { name: 'accuracy', seconds: 100, run: async () => {
+      await accuracyBundleJourneys(page, origin);
+      await shareFlightJourney(page, origin);
+    } },
+  ];
+  const selected = selectGroups(groups, process.env.ASTRAEA_ONLY_JOURNEYS, process.env.ASTRAEA_JOURNEY_SHARD);
+  console.log(`${browserName} journeys: ${selected.map((group) => group.name).join(', ')}`);
+  for (const group of selected) await group.run();
   assert.deepEqual(errors, [], 'Browser runtime / CSP errors');
+  console.log(`${browserName} finished with no browser runtime or CSP errors`);
 } finally {
   await browser?.close();
   if (server) await new Promise((resolve, reject) => server.httpServer.close((error) => error ? reject(error) : resolve()));
