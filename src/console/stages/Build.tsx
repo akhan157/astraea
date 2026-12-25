@@ -35,7 +35,7 @@ import { exportableProject } from '../../state/project';
 import { useChanges, useFlightQualification, useFreshness, useStabilityOf, useUnits } from '../hooks';
 import { candidateOutputDictionary } from '../../application/candidateResult';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
-import { useGates } from './Verify';
+import { useGates } from '../gates';
 import { buildReportInputs, RulesetSummaryPill, useVerificationData } from './RulesetPanel';
 import { verificationReportHtml, verificationReportMarkdown } from '../../application/verificationReport';
 import type { Result, FlightRun } from '../data/contract';

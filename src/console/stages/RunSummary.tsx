@@ -6,7 +6,7 @@
  */
 import { AlertTriangle, ArrowRight, CheckCircle2 } from 'lucide-react';
 import { runName, useWS, type StageRef } from '../store';
-import { fixOf, goToFix, STAGE_LABEL } from './Verify';
+import { fixOf, goToFix, STAGE_LABEL } from './verifyFix';
 import { useVerificationData } from './RulesetPanel';
 import { C } from '../kit/theme';
 import { ResultValue, ValueUnit } from '../kit/Value';

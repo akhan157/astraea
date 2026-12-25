@@ -14,7 +14,6 @@ import { StartChooser, openStartChooser } from './shell/StartChooser';
 import { useRecoveryNote } from '../state/workingSession';
 import { saveProjectToFile } from '../state/projectIo';
 import { DesignStage } from './stages/Airframe';
-import { VerifyStage, VerifyInspector } from './stages/Verify';
 import { Onboarding } from './shell/Onboarding';
 import { HelpCenter } from './shell/HelpCenter';
 import { openHelpCenter, shouldShowWelcomeOnStart, useOnboardingStore } from './shell/onboardingState';
@@ -46,21 +45,26 @@ function splitStage<M extends Record<string, unknown>, K extends keyof M>(
 
 let aeroMod: Promise<typeof import('./stages/Aero')> | null = null;
 let flightMod: Promise<typeof import('./stages/Flight')> | null = null;
+let verifyMod: Promise<typeof import('./stages/Verify')> | null = null;
 let buildMod: Promise<typeof import('./stages/Build')> | null = null;
 
 const loadAero = () => (aeroMod ??= import('./stages/Aero'));
 const loadFlight = () => (flightMod ??= import('./stages/Flight'));
+const loadVerify = () => (verifyMod ??= import('./stages/Verify'));
 const loadBuild = () => (buildMod ??= import('./stages/Build'));
 
 const { Component: AeroStage, preload: preloadAero } = splitStage(loadAero, 'AeroStage');
 const { Component: FlightStage, preload: preloadFlight } = splitStage(loadFlight, 'FlightStage');
 const { Component: FlightInspector, preload: preloadFlightInsp } = splitStage(loadFlight, 'FlightInspector');
+const { Component: VerifyStage, preload: preloadVerify } = splitStage(loadVerify, 'VerifyStage');
+const { Component: VerifyInspector, preload: preloadVerifyInsp } = splitStage(loadVerify, 'VerifyInspector');
 const { Component: BuildStage, preload: preloadBuild } = splitStage(loadBuild, 'BuildStage');
 const { Component: BuildInspector, preload: preloadBuildInsp } = splitStage(loadBuild, 'BuildInspector');
 
 const STAGE_PREFETCHERS = [
   preloadAero,
   preloadFlight, preloadFlightInsp,
+  preloadVerify, preloadVerifyInsp,
   preloadBuild, preloadBuildInsp,
 ];
 
