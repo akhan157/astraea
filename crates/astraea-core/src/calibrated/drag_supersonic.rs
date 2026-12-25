@@ -362,11 +362,11 @@ pub struct FinBevel {
 pub fn fin_bevel(airfoil: Airfoil, mean_chord: f64, fx1: f64, fx3: f64) -> FinBevel {
     if airfoil == Airfoil::DoubleWedge {
         let mut s = fx1;
-        if s == mean_chord {
-            s = mean_chord - 0.01;
+        if s >= mean_chord {
+            s = (mean_chord - 0.01).max(mean_chord * 0.5);
         }
-        if s == 0.0 {
-            s = 0.01;
+        if s <= 0.0 {
+            s = 0.01_f64.min(mean_chord * 0.5);
         }
         return FinBevel {
             s,

@@ -296,6 +296,7 @@ struct MainBody {
 enum TailKind {
     Fincan,
     Boat,
+    Standalone,
 }
 
 /// Optional native station (meters) in inches; absent stays absent.
@@ -330,9 +331,9 @@ struct Tail {
 impl Tail {
     fn consume_fincan(&mut self, v: &VehicleInput, ext: &[usize]) -> Result<(), CalibratedError> {
         let gi = ext[self.pos];
-        let (t_id, t_len, t_fore, t_aft) = match &v.components[gi] {
-            ComponentInput::Transition { id, length, fore_diameter, aft_diameter, .. } => {
-                (id.clone(), *length, *fore_diameter, *aft_diameter)
+        let (t_id, t_len, t_fore, t_aft, t_loc) = match &v.components[gi] {
+            ComponentInput::Transition { id, length, fore_diameter, aft_diameter, calibrated_location, .. } => {
+                (id.clone(), *length, *fore_diameter, *aft_diameter, *calibrated_location)
             }
             _ => return Ok(()),
         };
@@ -349,12 +350,18 @@ impl Tail {
                     "multiple standalone expanding transitions are unsupported (at '{t_id}')"
                 )));
             }
-            req_pos_inches(t_len, &format!("transition '{t_id}'.length"))?;
+            let len = req_pos_inches(t_len, &format!("transition '{t_id}'.length"))?;
             let aft = req_inches(t_aft, &format!("transition '{t_id}'.aftDiameter"))?;
+            let front = match opt_station(t_loc, &format!("transition '{t_id}'.noseStationM"))? {
+                Some(station) => station,
+                None => self.cursor,
+            };
             self.standalone = Some(gi);
             self.standalone_front = self.running;
             self.running = aft;
+            self.cursor = self.cursor.max(front + len);
             self.pos += 1;
+            self.order.push(TailKind::Standalone);
             return Ok(());
         };
         let (f_id, f_len, f_outer, f_loc) = match &v.components[f] {
@@ -501,7 +508,8 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
             outlines.insert(i, (geometry, strips));
         }
         let root = p.root_chord;
-        let bevel = (cross_section == "double_wedge").then_some(root / 2.0);
+        let mean_chord = p.area / p.span;
+        let bevel = (cross_section == "double_wedge").then_some(mean_chord / 2.0);
         normalized.to_mut().components[i] = ComponentInput::TrapezoidFinSet {
             id: id.clone(), fin_count: *fin_count, root_chord: Some(root),
             tip_chord: Some(p.tip_chord), span: Some(p.span),
@@ -1097,21 +1105,20 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
                 let location = boat_loc.unwrap_or_else(|| next_station(&chain));
                 chain.push(frustum(PartKind::Reducer, boat_len, boat_front, boat_rear, location, boat_smooth));
             }
-        }
-    }
-    // designFromCdx1 appends the native Transition after the standard BoatTail
-    // and FinCan entries, independent of its XML key's position.
-    if let Some(gi) = tail.standalone {
-        match &v.components[gi] {
-            ComponentInput::Transition { id, length, aft_diameter, calibrated_location, .. } => {
-                let len = req_pos_inches(*length, &format!("transition '{id}'.length"))?;
-                let fore = tail.standalone_front;
-                let aft = req_inches(*aft_diameter, &format!("transition '{id}'.aftDiameter"))?;
-                let location = opt_station(*calibrated_location, &format!("transition '{id}'.noseStationM"))?
-                    .unwrap_or_else(|| next_station(&chain));
-                chain.push(frustum(PartKind::Expansion, len, fore, aft, location, false));
+            TailKind::Standalone => {
+                let gi = tail.standalone.unwrap();
+                match &v.components[gi] {
+                    ComponentInput::Transition { id, length, aft_diameter, calibrated_location, .. } => {
+                        let len = req_pos_inches(*length, &format!("transition '{id}'.length"))?;
+                        let fore = tail.standalone_front;
+                        let aft = req_inches(*aft_diameter, &format!("transition '{id}'.aftDiameter"))?;
+                        let location = opt_station(*calibrated_location, &format!("transition '{id}'.noseStationM"))?
+                            .unwrap_or_else(|| next_station(&chain));
+                        chain.push(frustum(PartKind::Expansion, len, fore, aft, location, false));
+                    }
+                    _ => unreachable!(),
+                }
             }
-            _ => unreachable!(),
         }
     }
 
@@ -1123,7 +1130,11 @@ pub fn design_from_vehicle(v: &VehicleInput) -> Result<Design, CalibratedError> 
         let mut ext_pos = tail.pos;
         let mut ext_running = tail.running;
         let mut ext_cursor = next_station(&chain);
-        let mut last_body_tube_front = last_tube_front;
+        let mut last_body_tube_front = if tail.follower.is_some() {
+            tail.follower_front
+        } else {
+            last_tube_front
+        };
         while ext_pos < externals.len() {
             let gi = externals[ext_pos];
             match &v.components[gi] {
@@ -1443,7 +1454,8 @@ mod from_vehicle_unit_tests {
             let v = polygon(&[(0.0, 0.0), (0.04, 0.05), (0.08, 0.10), (0.13, 0.10), (0.16, 0.0)], section);
             let polygon_design = design_from_vehicle(&v).unwrap();
             let mut native = simple_vehicle();
-            let bevel = (section == "double_wedge").then_some(0.08);
+            // Symmetric double-wedge default bevel is half the mean chord: 0.25 * (0.16 + 0.05) = 0.0525 m.
+            let bevel = (section == "double_wedge").then_some(0.0525);
             native.components.push(ComponentInput::TrapezoidFinSet {
                 id: "fin".into(),
                 fin_count: 4.0,
@@ -1577,5 +1589,141 @@ mod from_vehicle_unit_tests {
         let d = design_from_vehicle(&v).unwrap();
         assert!((d.chain[1].diameter - d.chain[0].diameter).abs() < 1e-12);
         assert!((d.chain[1].diameter - 0.075 / INCH_M).abs() < 1e-9);
+    }
+
+    #[test]
+    fn fin_after_boattail_following_fincan_anchors_to_follower_tube() {
+        // [nose, tube1, expansion, tube2 (follower), boattail, trailing fin]
+        let v = VehicleInput {
+            components: vec![
+                ComponentInput::Nosecone {
+                    id: "nose".into(),
+                    shape: "ogive".into(),
+                    exact_shape: None,
+                    length: Some(0.20),
+                    base_diameter: Some(0.05),
+                    tip_radius: None,
+                    power_law_exponent: None,
+                    ogive_radius_ratio: None,
+                    calibrated_location: None,
+                },
+                ComponentInput::BodyTube {
+                    id: "tube1".into(),
+                    length: Some(0.40),
+                    outer_diameter: Some(0.05),
+                    rail_guide_diameter: None,
+                    rail_guide_height: None,
+                    launch_lug_diameter: None,
+                    launch_shoe_area: None,
+                    calibrated_location: None,
+                },
+                ComponentInput::Transition {
+                    id: "exp".into(),
+                    length: Some(0.10),
+                    fore_diameter: Some(0.05),
+                    aft_diameter: Some(0.08),
+                    shape: None,
+                    calibrated_location: None,
+                },
+                ComponentInput::BodyTube {
+                    id: "tube2".into(),
+                    length: Some(0.50),
+                    outer_diameter: Some(0.08),
+                    rail_guide_diameter: None,
+                    rail_guide_height: None,
+                    launch_lug_diameter: None,
+                    launch_shoe_area: None,
+                    calibrated_location: None,
+                },
+                ComponentInput::Transition {
+                    id: "boat".into(),
+                    length: Some(0.10),
+                    fore_diameter: Some(0.08),
+                    aft_diameter: Some(0.05),
+                    shape: None,
+                    calibrated_location: None,
+                },
+                ComponentInput::TrapezoidFinSet {
+                    id: "fins".into(),
+                    fin_count: 4.0,
+                    root_chord: Some(0.12),
+                    tip_chord: Some(0.06),
+                    span: Some(0.08),
+                    sweep_length: Some(0.04),
+                    thickness: Some(0.003),
+                    cross_section: "square".into(),
+                    axial_offset: Some(0.38),
+                    airfoil_section: None,
+                    leading_edge_bevel: None,
+                    trailing_edge_bevel: None,
+                    leading_edge_radius: None,
+                },
+            ],
+            ..VehicleInput::default()
+        };
+        let d = design_from_vehicle(&v).unwrap();
+        let follower = d.chain.iter().rev().find(|p| p.kind == PartKind::Body).unwrap();
+        let fin = follower.fin.as_ref().expect("fin should attach to follower body tube");
+        // Follower starts at 0.20 + 0.40 + 0.10 = 0.70 m; axial_offset = 0.38 m => LE = 1.08 m.
+        let expected_le_in = (0.20 + 0.40 + 0.10 + 0.38) / INCH_M;
+        assert!(
+            (fin.leading_edge - expected_le_in).abs() < 1e-9,
+            "expected LE {expected_le_in} in, got {} in",
+            fin.leading_edge
+        );
+    }
+
+    #[test]
+    fn consecutive_expansion_and_reducer_preserve_order_and_base_diameter() {
+        // [nose, tube 50mm, standalone expansion 50->60mm, reducer 60->40mm]
+        let v = VehicleInput {
+            components: vec![
+                ComponentInput::Nosecone {
+                    id: "nose".into(),
+                    shape: "ogive".into(),
+                    exact_shape: None,
+                    length: Some(0.20),
+                    base_diameter: Some(0.05),
+                    tip_radius: None,
+                    power_law_exponent: None,
+                    ogive_radius_ratio: None,
+                    calibrated_location: None,
+                },
+                ComponentInput::BodyTube {
+                    id: "tube".into(),
+                    length: Some(0.40),
+                    outer_diameter: Some(0.05),
+                    rail_guide_diameter: None,
+                    rail_guide_height: None,
+                    launch_lug_diameter: None,
+                    launch_shoe_area: None,
+                    calibrated_location: None,
+                },
+                ComponentInput::Transition {
+                    id: "exp".into(),
+                    length: Some(0.10),
+                    fore_diameter: Some(0.05),
+                    aft_diameter: Some(0.06),
+                    shape: None,
+                    calibrated_location: None,
+                },
+                ComponentInput::Transition {
+                    id: "red".into(),
+                    length: Some(0.10),
+                    fore_diameter: Some(0.06),
+                    aft_diameter: Some(0.04),
+                    shape: None,
+                    calibrated_location: None,
+                },
+            ],
+            ..VehicleInput::default()
+        };
+        let d = design_from_vehicle(&v).unwrap();
+        assert_eq!(d.chain.len(), 4);
+        assert_eq!(d.chain[2].kind, PartKind::Expansion);
+        assert_eq!(d.chain[3].kind, PartKind::Reducer);
+        assert!((d.chain[2].location - 0.60 / INCH_M).abs() < 1e-9);
+        assert!((d.chain[3].location - 0.70 / INCH_M).abs() < 1e-9);
+        assert!((d.chain[3].aft_diameter() - 0.04 / INCH_M).abs() < 1e-9);
     }
 }
