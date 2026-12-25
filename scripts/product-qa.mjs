@@ -4,6 +4,7 @@ import { expect } from 'playwright/test';
 import { createServer, preview } from 'vite';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import { selectGroups } from './journey-shards.mjs';
 
 const headers = await readFile(new URL('../dist/_headers', import.meta.url), 'utf8');
 const csp = headers.match(/^  Content-Security-Policy: (.+)$/m)?.[1];
@@ -18,82 +19,97 @@ let browser;
 try {
   browser = await chromium.launch({ args: process.env.ASTRAEA_HARDWARE === '1'
     ? ['--use-angle=gl', '--enable-gpu'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  for (const mode of ['essentials', 'advanced', 'research']) {
-    const page = await browser.newPage({ viewport: { width: 1536, height: 960 } });
-    page.setDefaultTimeout(8000);
-    page.on('pageerror', err => errors.push([mode, err.message]));
-    await page.addInitScript(interfaceMode => {
-      localStorage.setItem('astraea.workstation.toured', '1');
-      localStorage.setItem('astraea.onboarding.v1', JSON.stringify({ welcomeDismissed: true, interfaceMode }));
-    }, mode);
-    await page.goto(new URL('app/', server.resolvedUrls.local[0]).href);
-    const nav = page.getByRole('navigation', { name: 'Workspaces' });
-    const main = page.getByRole('main');
-    const go = async name => {
-      await nav.getByRole('button', { name, exact: true }).click();
-      await expect(main).toHaveAttribute('aria-label', name);
-    };
-    await page.locator('[data-mass-budget][aria-busy=false]').waitFor();
-    const parts = page.getByRole('treeitem');
-    const total = await parts.count();
-    assert.equal(total, 7);
-    let exercised = 0;
-    for (let n = 0; n < total; n++) {
-      await parts.nth(n).click();
-      const sliders = page.locator('[data-inspector-panel] input[type=range]:enabled');
-      const count = await sliders.count();
-      exercised += count;
-      for (let i = 0; i < count; i++) {
-        const slider = sliders.nth(i);
-        const before = await slider.inputValue();
-        const label = await slider.getAttribute('aria-label');
-        const max = await slider.getAttribute('max');
-        await slider.press(Number(before) >= Number(max) ? 'ArrowLeft' : 'ArrowRight');
-        if (await slider.inputValue() === before) {
-          assert.fail('No visible step ' + [mode, n, label, before].join(' '));
-        }
-        await page.keyboard.press('Control+z');
-        await expect(slider, mode + ' ' + n + ' ' + label).toHaveValue(before);
-        await expect(slider).toBeFocused();
-      }
-      console.log('Part', mode, n, count);
-    }
-    assert.ok(exercised >= 26, 'Too few controls in ' + mode);
-    const session = await page.context().newCDPSession(page);
-    for (let round = 0; round < rounds; round++) {
-      for (const name of round % 2 ? [...stages].reverse() : stages) {
-        await go(name);
-        await expect(main.getByRole('heading', { level: 1 })).toHaveCount(1);
-        const ready = { Build: '[data-export-gallery]', Verify: '[data-verify-verdict]' };
-        await expect(main.locator(ready[name] ?? '[role="tab"]').first()).toBeVisible();
-        const tabs = main.getByRole('tab');
-        const names = await tabs.allInnerTexts();
-        if (round === 0) console.log('Tabs', mode, name, JSON.stringify(names));
-        for (const label of round % 2 ? names.reverse() : names) {
-          const tab = tabs.filter({ hasText: label.split('\n')[0] }).first();
-          await tab.click();
-          await expect(tab).toHaveAttribute('aria-selected', 'true');
-          await expect(main).toBeVisible();
-        }
-      }
-      await go('Design');
-      await main.getByRole('tab', { name: 'Mass budget' }).click();
-      await page.locator('[data-mass-budget][aria-busy=false]').waitFor();
-      await session.send('HeapProfiler.collectGarbage');
-      const metrics = await session.send('Memory.getDOMCounters');
-      const heap = await session.send('Runtime.getHeapUsage');
-      console.log('Round', mode, round, metrics, heap.usedSize);
-    }
-    await page.close();
-  }
-  await occupiedSlot(browser, server.resolvedUrls.local[0]);
-  await immediateReload(browser, server.resolvedUrls.local[0]);
-  await crossTabLibrary(browser, server.resolvedUrls.local[0]);
-  if (process.env.QA_LARGE === '1') await largeSession(browser, server.resolvedUrls.local[0]);
+  const origin = server.resolvedUrls.local[0];
+  const modeGroup = (mode, seconds) => ({ name: mode, seconds, run: () => workspaceControls(browser, origin, mode) });
+  // Every group opens its own browser context. Seconds are from a slow CI runner
+  // and only balance the shards.
+  const groups = [
+    modeGroup('essentials', 49),
+    modeGroup('advanced', 56),
+    modeGroup('research', 59),
+    { name: 'occupied-slot', seconds: 19, run: () => occupiedSlot(browser, origin) },
+    { name: 'immediate-reload', seconds: 83, run: () => immediateReload(browser, origin) },
+    { name: 'cross-tab-library', seconds: 30, run: () => crossTabLibrary(browser, origin) },
+    ...(process.env.QA_LARGE === '1'
+      ? [{ name: 'large-session', seconds: 45, run: () => largeSession(browser, origin) }] : []),
+  ];
+  const selected = selectGroups(groups, undefined, process.env.ASTRAEA_JOURNEY_SHARD);
+  console.log(`Product QA groups: ${selected.map((group) => group.name).join(', ')}`);
+  for (const group of selected) await group.run();
   assert.deepEqual(errors, []);
+  console.log('Product QA finished with no page errors');
 } finally {
   await browser?.close();
   await server.close();
+}
+
+async function workspaceControls(browser, origin, mode) {
+  const page = await browser.newPage({ viewport: { width: 1536, height: 960 } });
+  page.setDefaultTimeout(8000);
+  page.on('pageerror', err => errors.push([mode, err.message]));
+  await page.addInitScript(interfaceMode => {
+    localStorage.setItem('astraea.workstation.toured', '1');
+    localStorage.setItem('astraea.onboarding.v1', JSON.stringify({ welcomeDismissed: true, interfaceMode }));
+  }, mode);
+  await page.goto(new URL('app/', origin).href);
+  const nav = page.getByRole('navigation', { name: 'Workspaces' });
+  const main = page.getByRole('main');
+  const go = async name => {
+    await nav.getByRole('button', { name, exact: true }).click();
+    await expect(main).toHaveAttribute('aria-label', name);
+  };
+  await page.locator('[data-mass-budget][aria-busy=false]').waitFor();
+  const parts = page.getByRole('treeitem');
+  const total = await parts.count();
+  assert.equal(total, 7);
+  let exercised = 0;
+  for (let n = 0; n < total; n++) {
+    await parts.nth(n).click();
+    const sliders = page.locator('[data-inspector-panel] input[type=range]:enabled');
+    const count = await sliders.count();
+    exercised += count;
+    for (let i = 0; i < count; i++) {
+      const slider = sliders.nth(i);
+      const before = await slider.inputValue();
+      const label = await slider.getAttribute('aria-label');
+      const max = await slider.getAttribute('max');
+      await slider.press(Number(before) >= Number(max) ? 'ArrowLeft' : 'ArrowRight');
+      if (await slider.inputValue() === before) {
+        assert.fail('No visible step ' + [mode, n, label, before].join(' '));
+      }
+      await page.keyboard.press('Control+z');
+      await expect(slider, mode + ' ' + n + ' ' + label).toHaveValue(before);
+      await expect(slider).toBeFocused();
+    }
+    console.log('Part', mode, n, count);
+  }
+  assert.ok(exercised >= 26, 'Too few controls in ' + mode);
+  const session = await page.context().newCDPSession(page);
+  for (let round = 0; round < rounds; round++) {
+    for (const name of round % 2 ? [...stages].reverse() : stages) {
+      await go(name);
+      await expect(main.getByRole('heading', { level: 1 })).toHaveCount(1);
+      const ready = { Build: '[data-export-gallery]', Verify: '[data-verify-verdict]' };
+      await expect(main.locator(ready[name] ?? '[role="tab"]').first()).toBeVisible();
+      const tabs = main.getByRole('tab');
+      const names = await tabs.allInnerTexts();
+      if (round === 0) console.log('Tabs', mode, name, JSON.stringify(names));
+      for (const label of round % 2 ? names.reverse() : names) {
+        const tab = tabs.filter({ hasText: label.split('\n')[0] }).first();
+        await tab.click();
+        await expect(tab).toHaveAttribute('aria-selected', 'true');
+        await expect(main).toBeVisible();
+      }
+    }
+    await go('Design');
+    await main.getByRole('tab', { name: 'Mass budget' }).click();
+    await page.locator('[data-mass-budget][aria-busy=false]').waitFor();
+    await session.send('HeapProfiler.collectGarbage');
+    const metrics = await session.send('Memory.getDOMCounters');
+    const heap = await session.send('Runtime.getHeapUsage');
+    console.log('Round', mode, round, metrics, heap.usedSize);
+  }
+  await page.close();
 }
 
 async function crossTabLibrary(browser, origin) {
