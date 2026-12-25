@@ -1,12 +1,13 @@
 // Wave 3 Pre-Sealed Blind Cohort B31 Predictor (prs2026/Procyon — Relapse two-stage high-Mach)
 // Runs on frozen shipped 2.1 WASM binary BEFORE unsealing quarantine/b31-sealed/.
 import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createServer } from 'vite';
 
 const root = resolve(new URL('../..', import.meta.url).pathname);
-const inDir = join(process.env.B31_QUARANTINE_ROOT ?? '/home/ak/rocketry-data/quarantine', 'b31-inputs');
+const inDir = join(process.env.B31_QUARANTINE_ROOT ?? join(homedir(), 'rocketry-data/quarantine'), 'b31-inputs');
 const outPath = join(root, 'docs/internal/2.1-validation/B31-PREDICTIONS.json');
 
 const server = await createServer({ configFile: join(root, 'vite.config.ts'), root, server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });

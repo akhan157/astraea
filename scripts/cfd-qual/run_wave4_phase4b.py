@@ -41,7 +41,7 @@ sys.path.insert(0, SCRIPT_DIR)
 import mesh_axi_body as mab  # noqa: E402
 
 INCH = 0.0254
-SU2_DEFAULT = "/home/ak/rocketry-data/tools/su2-8.6.0/bin/SU2_CFD"
+SU2_DEFAULT = os.environ.get("SU2_CFD_BIN", os.path.expanduser("~/rocketry-data/tools/su2-8.6.0/bin/SU2_CFD"))
 CFG_TEMPLATE = os.path.join(SCRIPT_DIR, "rma57i09_sstm.cfg")
 RUN_PROFILE_PY = os.path.join(SCRIPT_DIR, "run_and_profile.py")
 
@@ -327,7 +327,7 @@ def build_job_plan() -> List[Tuple[str, str, float, str]]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--su2", default=SU2_DEFAULT)
-    ap.add_argument("--work-root", default="/home/ak/rocketry-data/wave4-su2")
+    ap.add_argument("--work-root", default=os.environ.get("WAVE4_SU2_WORK_ROOT", os.path.expanduser("~/rocketry-data/wave4-su2")))
     ap.add_argument("--out-json", required=True)
     ap.add_argument("--threads", type=int, default=6)
     args = ap.parse_args()

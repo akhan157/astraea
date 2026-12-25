@@ -2,12 +2,13 @@
 // Downloads ONLY design inputs (.ork) to b31-inputs/ and seals raw Raven flight telemetry
 // untouched (chmod 0400) into b31-sealed/ with SHA-256 manifest BEFORE any prediction.
 import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
 import { mkdir, writeFile, chmod } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 
 const root = resolve(new URL('../..', import.meta.url).pathname);
-const qRoot = process.env.B31_QUARANTINE_ROOT ?? '/home/ak/rocketry-data/quarantine';
+const qRoot = process.env.B31_QUARANTINE_ROOT ?? join(homedir(), 'rocketry-data/quarantine');
 const inDir = join(qRoot, 'b31-inputs');
 const sealDir = join(qRoot, 'b31-sealed');
 const manifestPath = join(root, 'docs/internal/2.1-validation/B31-SEALED-MANIFEST.json');
