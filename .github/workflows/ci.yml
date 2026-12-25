@@ -16,7 +16,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # On pull requests, skip heavy suites when every changed file is documentation.
+  # Push to main/release, workflow_dispatch, and release workflow_call always run full CI.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tier: ${{ steps.filter.outputs.tier }}
+      run_checks: ${{ steps.filter.outputs.run_checks }}
+      run_unit_tests: ${{ steps.filter.outputs.run_unit_tests }}
+      run_browser: ${{ steps.filter.outputs.run_browser }}
+      run_rust: ${{ steps.filter.outputs.run_rust }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6, Node 24
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Classify changed files
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            printf 'tier=full\nrun_checks=true\nrun_unit_tests=true\nrun_browser=true\nrun_rust=true\n' >> "$GITHUB_OUTPUT"
+            echo "Non-PR event ($EVENT_NAME): running full CI"
+            exit 0
+          fi
+          if git rev-parse --verify HEAD^1 > /dev/null 2>&1 && files=$(git diff --name-only HEAD^1 HEAD); then
+            printf '%s\n' "$files" | node scripts/ci-path-filter.mjs
+          else
+            printf 'tier=full\nrun_checks=true\nrun_unit_tests=true\nrun_browser=true\nrun_rust=true\n' >> "$GITHUB_OUTPUT"
+            echo "Could not diff PR merge commit: failing safe to full CI"
+          fi
+
   checks:
+    needs: [changes]
+    if: needs.changes.outputs.run_checks == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -54,6 +90,7 @@ jobs:
       - run: node --test scripts/desktop-release-checks.mjs
       - run: node --test scripts/validation-custody.selftest.mjs scripts/validation-report.selftest.mjs
       - run: node --test scripts/journey-shards.selftest.mjs
+      - run: node --test scripts/ci-path-filter.selftest.mjs
       - name: Startup trace page-script checks
         run: node scripts/startup-trace.node.mjs
       - run: pnpm exec vite build
@@ -61,6 +98,8 @@ jobs:
 
   unit-tests:
     name: unit-tests (${{ matrix.shard }})
+    needs: [changes]
+    if: needs.changes.outputs.run_unit_tests == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -104,6 +143,8 @@ jobs:
   # a shared build job and uses no artifact storage.
   browser:
     name: browser (${{ matrix.name }})
+    needs: [changes]
+    if: needs.changes.outputs.run_browser == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -245,41 +286,71 @@ jobs:
           ASTRAEA_JOURNEY_SHARD: ${{ matrix.shard }}
           QA_LARGE: '1'
 
-  # The branch rules require a check named `frontend`. It passes only when every job
-  # above succeeded; always() matters because GitHub counts a skipped check as passing.
+  # The branch rules require a check named `frontend`. It passes only when `changes`
+  # succeeded and every required frontend job either succeeded or was intentionally
+  # skipped for a docs-only PR; always() matters because GitHub counts skipped as passing.
   frontend:
     if: always()
-    needs: [checks, unit-tests, browser]
+    needs: [changes, checks, unit-tests, browser]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require every frontend job to succeed
+      - name: Require every applicable frontend job to succeed
         env:
+          CHANGES: ${{ needs.changes.result }}
+          TIER: ${{ needs.changes.outputs.tier }}
+          RUN_CHECKS: ${{ needs.changes.outputs.run_checks }}
+          RUN_UNIT_TESTS: ${{ needs.changes.outputs.run_unit_tests }}
+          RUN_BROWSER: ${{ needs.changes.outputs.run_browser }}
           CHECKS: ${{ needs.checks.result }}
           UNIT_TESTS: ${{ needs.unit-tests.result }}
           BROWSER: ${{ needs.browser.result }}
         run: |
-          echo "checks: $CHECKS, unit-tests: $UNIT_TESTS, browser: $BROWSER"
-          test "$CHECKS" = success && test "$UNIT_TESTS" = success && test "$BROWSER" = success
+          echo "changes: $CHANGES (tier=$TIER), checks: $CHECKS (run=$RUN_CHECKS), unit-tests: $UNIT_TESTS (run=$RUN_UNIT_TESTS), browser: $BROWSER (run=$RUN_BROWSER)"
+          test "$CHANGES" = success
+          ok() {
+            if [ "$1" = "true" ]; then
+              test "$2" = "success"
+            else
+              test "$2" = "skipped" || test "$2" = "success"
+            fi
+          }
+          ok "$RUN_CHECKS" "$CHECKS"
+          ok "$RUN_UNIT_TESTS" "$UNIT_TESTS"
+          ok "$RUN_BROWSER" "$BROWSER"
 
   rust:
+    if: always()
+    needs: [changes]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
+      - name: Require path classification to succeed
+        if: needs.changes.result != 'success'
+        run: |
+          echo "changes job did not succeed (${{ needs.changes.result }})"
+          exit 1
+      - name: Skip Rust checks on docs-only PR
+        if: needs.changes.outputs.run_rust != 'true'
+        run: echo "Docs-only PR (tier=${{ needs.changes.outputs.tier }}); skipping Rust checks."
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6, Node 24
+        if: needs.changes.outputs.run_rust == 'true'
         with:
           persist-credentials: false
       - name: Tauri apt cache key inputs
+        if: needs.changes.outputs.run_rust == 'true'
         id: tauri-env
         run: |
           echo "image_version=${ImageVersion:-ubuntu24}" >> "$GITHUB_OUTPUT"
       - name: Cache Tauri system packages
+        if: needs.changes.outputs.run_rust == 'true'
         id: tauri-apt
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, Node 24
         with:
           path: ~/.cache/tauri-apt
           key: tauri-apt-v1-${{ steps.tauri-env.outputs.image_version }}-webkit41-ayatana-rsvg-xdo-ssl
       - name: Install Tauri system libraries
+        if: needs.changes.outputs.run_rust == 'true'
         env:
           TAURI_CACHE_HIT: ${{ steps.tauri-apt.outputs.cache-hit }}
           TAURI_PKGS: libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
@@ -302,20 +373,26 @@ jobs:
             fi
           fi
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        if: needs.changes.outputs.run_rust == 'true'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: needs.changes.outputs.run_rust == 'true'
         with:
           workspaces: |
             crates/astraea-core
             crates/astraea-engine
             src-tauri
       - name: astraea-core tests
+        if: needs.changes.outputs.run_rust == 'true'
         run: cargo test --manifest-path crates/astraea-core/Cargo.toml
       - name: Engine command and parity tests
+        if: needs.changes.outputs.run_rust == 'true'
         run: cargo test --manifest-path crates/astraea-engine/Cargo.toml --locked
       - name: Desktop shell builds
+        if: needs.changes.outputs.run_rust == 'true'
         # tauri-build needs a frontend dist directory to exist at compile time.
         run: mkdir -p dist && cargo check --manifest-path src-tauri/Cargo.toml --locked
       - name: Startup trace boundary checks
+        if: needs.changes.outputs.run_rust == 'true'
         run: |
           rustc --edition=2021 --test src-tauri/src/startup_trace.rs -o "$RUNNER_TEMP/astraea-startup-trace-tests"
           "$RUNNER_TEMP/astraea-startup-trace-tests"
