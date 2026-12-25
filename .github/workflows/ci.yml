@@ -285,7 +285,7 @@ jobs:
           TAURI_PKGS: libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
         run: |
           if [ "$TAURI_CACHE_HIT" = "true" ] && compgen -G "$HOME/.cache/tauri-apt/*.deb" > /dev/null; then
-            if ! sudo DEBIAN_FRONTEND=noninteractive dpkg --auto-deconfigure --force-confdef --force-confold -i "$HOME/.cache/tauri-apt/"*.deb; then
+            if ! sudo DEBIAN_FRONTEND=noninteractive dpkg --force-unsafe-io --auto-deconfigure --force-confdef --force-confold -i "$HOME/.cache/tauri-apt/"*.deb; then
               sudo apt-get update
               sudo DEBIAN_FRONTEND=noninteractive apt-get -f install -y
               sudo DEBIAN_FRONTEND=noninteractive apt-get install -y $TAURI_PKGS
