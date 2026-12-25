@@ -223,7 +223,9 @@ pub struct RunObservation {
 /// Derived outcome label for one requested absolute run index.
 ///
 /// `Supported` means native validity `PASS` + declared Mach/alpha envelope +
-/// touchdown-nominal only. It is not empirical qualification, recovery
+/// touchdown-nominal only. `PASS` includes flights whose only excursion was
+/// brief 15-30 deg incidence (`six_dof::BRIEF_INCIDENCE_LIMIT_S`); the
+/// excursion stays on the run's record. It is not empirical qualification, recovery
 /// success or physical probability. `ComputationalFailure` is only an engine
 /// error or a non-finite endpoint; it never reclassifies a physics/support
 /// result.
@@ -899,7 +901,7 @@ pub fn classify_observation(obs: &RunObservation) -> RunOutcomeClass {
         RunOutcomeClass::TimeLimitEndpoint
     } else if !obs.touchdown_nominal {
         RunOutcomeClass::NonNominalImpact
-    } else if obs.validity == "PASS" && obs.enveloped && !obs.off_nominal_excursion {
+    } else if obs.validity == "PASS" && obs.enveloped {
         RunOutcomeClass::SupportedNominalTerminal
     } else {
         RunOutcomeClass::UnsupportedNominalTouchdown
@@ -1723,13 +1725,16 @@ mod tests {
     }
 
     #[test]
-    fn classified_support_requires_no_off_nominal_excursion() {
+    fn classified_support_follows_native_validity_for_excursions() {
+        // The engine keeps PASS only for brief incidence; the class follows it.
         let mut excursion = observation(true, true, "PASS", true);
         excursion.off_nominal_excursion = true;
+        assert_eq!(classify_observation(&excursion), RunOutcomeClass::SupportedNominalTerminal);
+        excursion.validity = "UNKNOWN".to_string();
         assert_eq!(
             classify_observation(&excursion),
             RunOutcomeClass::UnsupportedNominalTouchdown,
-            "a PASS/enveloped/nominal touchdown with an off-nominal excursion must not enter the qualified footprint"
+            "an excursion the engine does not vouch for must not enter the qualified footprint"
         );
         // Valid-timeout pairing: the same native flags but no terminal
         // touchdown remain a time-limit endpoint, never a supported sample.

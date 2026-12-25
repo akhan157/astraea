@@ -167,7 +167,7 @@ export function ModelStatusPanel(): JSX.Element {
       )}
       <Row label="Transonic & scope" data-row="run-provenance">
         <div>
-          Transonic / boattail: <strong>{transonicModelLabel(project.vehicle)}</strong> · US76 atmosphere (0–86 km) · blind validation M ≤ {BLIND_VALIDATED_MACH_MAX.toFixed(2)} · dev empirical scope M ≤ {DEV_EMPIRICAL_MACH_MAX.toFixed(2)}
+          Transonic / boattail: <strong>{transonicModelLabel(project.vehicle)}</strong> · US76 atmosphere (0–1000 km; &gt;100 km rarefied) · blind validation M ≤ {BLIND_VALIDATED_MACH_MAX.toFixed(2)} · dev empirical scope M ≤ {DEV_EMPIRICAL_MACH_MAX.toFixed(2)}
         </div>
         {aboveMachScope && (
           <div style={{ color: C.warn }}>

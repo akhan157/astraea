@@ -17,6 +17,18 @@ export function reportWhere(desktop: boolean, userAgent: string): Where {
   return 'Desktop app — Linux';
 }
 
+/** A pre-filled feedback form: the person's own words, which version of the app they used, and the browser. */
+export function feedbackUrl(input: { goal: string; problem: string; frontend: string; version: string; userAgent: string }): string {
+  const params = new URLSearchParams({
+    template: 'feedback.yml',
+    goal: input.goal.slice(0, 1500),
+    problem: input.problem.slice(0, 3000),
+    frontend: input.frontend,
+    version: `${input.version} · ${input.userAgent}`.slice(0, 300),
+  });
+  return `${REPO_URL}/issues/new?${params.toString()}`;
+}
+
 /**
  * A pre-filled bug report: only the app version, where it runs and the
  * browser/OS string are filled in. No project, coordinates or file content is

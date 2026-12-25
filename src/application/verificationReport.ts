@@ -195,12 +195,12 @@ function buildVerificationReportMarkdown(r: ReportInputs, fmt: (s: string) => st
   if (r.provenance.aboveEmpiricalMach) {
     L.push(`- **Caution:** Peak Mach (${f(r.provenance.maxMach, 2)}) exceeds the M ≤ ${devCeiling} development empirical scope (blind flight validation ends at M ${blindCeiling}); supersonic drag and stability above Mach ${devCeiling} are extrapolated.`);
   }
-  L.push('- Rail exit speed is numerically verified (frictionless 1D kinematics); static margin is Barrowman analytical and wind-tunnel checked subsonically (transonic/supersonic CP migration is not wind-tunnel or flight-validated); both quantities are not flight-validated.');
-  L.push(`- Blind flight-validated apogee scope covers single-stage flights up to Mach ${blindCeiling}; development empirical scope covers Mach ≤ ${devCeiling} under 7-layer US76 atmosphere (0–86 km); flights above Mach ${devCeiling} and transonic fin/boattail interference carry larger, documented errors; see the accuracy record.`);
+  L.push('- Rail exit speed is numerically verified (frictionless 1D kinematics); static margin is Barrowman analytical with ARCAS wind-tunnel CP checked across M 0.60–3.96 (3.61 pp MAE; M 1.0–1.2 aft excursion understated); both quantities are not flight-validated.');
+  L.push(`- Blind flight-validated apogee scope covers single-stage flights up to Mach ${blindCeiling}; development empirical scope covers Mach ≤ ${devCeiling} under US76 atmosphere (0–1000 km; above 100 km rarefied); flights above Mach ${devCeiling} and transonic fin/boattail interference carry larger, documented errors; see the accuracy record.`);
   L.push('- Dispersion percentiles describe the declared input spreads; they are not a landing-probability guarantee.', '');
   L.push('## Provenance', '');
   L.push(`- Transonic / boattail model: ${fmt(r.provenance.transonicModel ?? 'Astraea 1.1 RANS-calibrated')}`);
-  L.push(`- Atmosphere: ${fmt(r.provenance.atmosphere ?? 'US76 atmosphere (0–86 km)')}`);
+  L.push(`- Atmosphere: ${fmt(r.provenance.atmosphere ?? 'US76 atmosphere (0–1000 km; above 100 km rarefied)')}`);
   L.push(`- Empirical scope: ${fmt(r.provenance.empiricalScope ?? `blind M ≤ ${blindCeiling} · dev M ≤ ${devCeiling}`)}${r.provenance.aboveEmpiricalMach ? ` (caution: peak Mach ${f(r.provenance.maxMach, 2)} exceeds M ≤ ${devCeiling})` : ''}`);
   if (r.provenance.staging && r.provenance.staging.stageCount > 1) {
     const st = r.provenance.staging;

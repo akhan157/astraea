@@ -31,7 +31,7 @@
 
 ## What’s on main
 
-**The [v2.3.0 release](https://github.com/akhan157/astraea/releases/tag/v2.3.0) is the latest desktop download.** It ships the 2.0–2.3 workstation, frontier physics, recovery map, I/O hardening, aerothermal & Max-Q structural screening, 3D/mixed grain & `.ric` import, and commercial parts library on the unified `a7f44c6e…` WASM engine; end-to-end validation records and honest provenance boundaries are documented in [docs/accuracy.md](docs/accuracy.md) and the [roadmap](docs/roadmap.md).
+**[Open Astraea in your browser](https://astraea-5e2.pages.dev/app/)** for the newest version. The [v2.3.0 release](https://github.com/akhan157/astraea/releases/tag/v2.3.0) is the latest desktop download. What has and has not been validated is in [docs/accuracy.md](docs/accuracy.md); what comes next is in the [roadmap](docs/roadmap.md).
 
 | Milestone | What you can try on `main` |
 | --- | --- |
@@ -172,22 +172,17 @@ The [full roadmap](docs/roadmap.md) distinguishes published releases, work merge
 ## Evidence and release status
 
 <!-- evidence:claim:start (generated from src/evidence/records/collegiate-b15-b27.v1.json; run pnpm evidence:sync, do not edit by hand) -->
-> **Astraea 1.0.** Default model: apogee error averaged 5.6% across 20 published
-> rockets (18 of 20 within 10%) with site temperature set and the nozzle exit
-> set where the design has one, 5.9% (16 of 20) with them blank (development
-> data). Blind cohorts B15–B27 (13 vehicles, subset chosen after post-unseal
-> audits): 9 selected composite-motor collegiate/HPR vehicles were within ±10%
-> on audited readings (mean error +2.41% to +2.51% depending on the B20 and B22
-> reading; 9 of 9 inside the 90% interval), including 6 of 6 at Mach 0.93–1.79
-> within ±7.6%. Counting the B25 DM3 miss (+27.7% blind, +19.0% after the 1.0
-> fix), 9 of 10 were within ±10%. B17 and B21 have disputed comparability and
-> B26 (low-power, −17.3%) is out of scope. The original frozen scorers failed
-> B15–B22 and B23–B26 and passed B27; predictions used three engine builds, none
-> the 1.0.0 release binary. Not a prospective pass rate. Shapes it cannot model
-> use legacy drag, which lacks a clean blind comparison on those shapes.
-> Engineering design tool — not flight approval. See the [accuracy
-> record](docs/accuracy.md) for tested cases and known limits before using any
-> number operationally.
+> **How accurate is it?** On 61 measured flights of 26 rockets used to develop
+> it, predicted apogee was off by 7–10% on average, depending on speed. The 90%
+> range shown with a result is optimistic: tested on rockets it had not seen, it
+> held 85% of flights averaged by rocket and 70% counted flight by flight. In
+> blind tests, where the prediction came first, 9 of 10 comparable flights up to
+> Mach 1.79 were within ±10%. Those flights were chosen after an audit; the
+> original automatic scoring failed 2 of 3 groups. In the newest blind group, 2
+> of 5 flights fell inside the 90% range as registered. Recovery, landing areas
+> and speeds above Mach 2.5 are not validated. Engineering design tool, not
+> flight approval. See the [accuracy record](docs/accuracy.md) for every test,
+> miss and dispute.
 <!-- evidence:claim:end -->
 
 - **Desktop platforms.** Windows (MSI/NSIS), macOS (Apple Silicon and Intel `.dmg`),
@@ -200,18 +195,8 @@ The [full roadmap](docs/roadmap.md) distinguishes published releases, work merge
   the run says so. Older research models remain available via the command
   palette (**Show research model options**); normal use never needs them.
 <!-- evidence:blind-summary:start (generated from src/evidence/records/collegiate-b15-b27.v1.json; run pnpm evidence:sync, do not edit by hand) -->
-- **Uncertainty & blind validation.** Each in-range run shows a calibrated 90 %
-  apogee interval built from 61 measured flights (split-conformal −12.2 % /
-  +15.0 %). Blind cohorts B15–B27 (13 vehicles, subset chosen after post-unseal
-  audits): 9 selected composite-motor collegiate/HPR vehicles were within ±10% on
-  audited readings (mean error +2.41% to +2.51% depending on the B20 and B22
-  reading; 9 of 9 inside the 90% interval), including 6 of 6 at Mach 0.93–1.79
-  within ±7.6%. Counting the B25 DM3 miss (+27.7% blind, +19.0% after the 1.0
-  fix), 9 of 10 were within ±10%. B17 and B21 have disputed comparability and B26
-  (low-power, −17.3%) is out of scope. The original frozen scorers failed B15–B22
-  and B23–B26 and passed B27; predictions used three engine builds, none the 1.0.0
-  release binary. Not a prospective pass rate. Above Mach 2.5 predictions run
-  about 12 % low and are outside the validated range.
+- **Uncertainty.** Results inside the tested range show a 90 % apogee range built from measured flights. The
+  [accuracy record](docs/accuracy.md) lists every blind test, miss and dispute.
 <!-- evidence:blind-summary:end -->
 - **Rulesets** cite their source documents; confirm the thresholds against
   your own year's handbook.

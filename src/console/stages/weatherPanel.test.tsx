@@ -82,7 +82,7 @@ describe('weather location', () => {
     render(<WeatherPanel />);
     const place = document.querySelector('[data-weather-place]');
     expect(place?.getAttribute('data-weather-place')).toBe('warn');
-    expect(place?.textContent).toMatch(/Coordinates never set: 47\.6062° N, 122\.3321° W is Astraea’s placeholder \(Seattle, WA\), not your launch site, “Local field”/);
+    expect(place?.textContent).toMatch(/The launch site’s location isn’t set yet: “Local field” is only a name\. Find the nearest town/);
     expect(screen.getByRole('button', { name: 'Fetch sounding' }).hasAttribute('disabled')).toBe(true);
   });
 

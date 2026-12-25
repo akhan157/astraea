@@ -505,6 +505,19 @@ pub struct EnvelopeExcursionDto {
     pub peak_mach: f64,
 }
 
+impl From<&astraea_core::six_dof::EnvelopeExcursionDiagnostic> for EnvelopeExcursionDto {
+    fn from(e: &astraea_core::six_dof::EnvelopeExcursionDiagnostic) -> Self {
+        Self {
+            reason: e.reason.clone(),
+            phase: e.phase.clone(),
+            duration_s: e.duration_s,
+            peak_q_pa: e.peak_q_pa,
+            peak_alpha_deg: e.peak_alpha_deg,
+            peak_mach: e.peak_mach,
+        }
+    }
+}
+
 /// One run's carried native classification. Fields are `null` only when the
 /// native result is genuinely unknown (a command error or non-finite endpoint).
 #[derive(Debug, Clone, Serialize)]
@@ -623,14 +636,7 @@ pub fn to_run_outcome_dto(r: &astraea_core::monte_carlo::ClassifiedRun) -> RunOu
         validity: r.validity.clone(),
         enveloped: r.enveloped,
         off_nominal_excursion: r.off_nominal_excursion,
-        excursion: r.excursion.as_ref().map(|e| EnvelopeExcursionDto {
-            reason: e.reason.clone(),
-            phase: e.phase.clone(),
-            duration_s: e.duration_s,
-            peak_q_pa: e.peak_q_pa,
-            peak_alpha_deg: e.peak_alpha_deg,
-            peak_mach: e.peak_mach,
-        }),
+        excursion: r.excursion.as_ref().map(EnvelopeExcursionDto::from),
         failure_message: r.failure_message.clone(),
         apogee_m: r.apogee_m,
         landing_speed_mps: r.landing_speed_mps,
@@ -1675,6 +1681,10 @@ pub struct FlightResultDto {
     pub enveloped: bool,
     #[serde(rename = "offNominalExcursion")]
     pub off_nominal_excursion: bool,
+    /// Why, when and how far the flight left the model's declared range.
+    /// Diagnostic only: it never changes `validity`.
+    #[serde(rename = "envelopeExcursion", skip_serializing_if = "Option::is_none")]
+    pub envelope_excursion: Option<EnvelopeExcursionDto>,
     pub events: Vec<FlightEventDto>,
     /// ONE bounded display telemetry series (decimated); empty for every
     /// caller that did not ask the core to record (`to_flight_dto` leaves it
@@ -1829,6 +1839,7 @@ pub fn to_flight_dto(r: &astraea_core::six_dof::SimulationResult) -> FlightResul
         validity: r.validity.clone(),
         enveloped: r.enveloped,
         off_nominal_excursion: r.off_nominal_excursion,
+        envelope_excursion: r.envelope_excursion.as_ref().map(EnvelopeExcursionDto::from),
         events: r
             .events
             .iter()

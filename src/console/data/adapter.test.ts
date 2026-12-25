@@ -84,7 +84,7 @@ describe('multi-fin flutter evaluation', () => {
     const run = toFlightRun(flightResult(), vehicle, 'certified', 'freeform-key', 1, 5);
     const gate = run.gates.find((g) => g.id === 'flutter')!;
     expect(gate.status).toBe('unknown');
-    expect(gate.reason).toBe('Freeform fins: NACA TN-4197 flutter not evaluated');
+    expect(gate.reason).toMatch(/^Flutter is not checked for custom-shaped \(freeform\) fins yet/);
   });
 
   it('emits unknown flutter gate for unknown fin material instead of falling back to plywood', () => {

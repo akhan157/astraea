@@ -49,7 +49,7 @@ import {
 import type { WindLayer } from '../sim/weather';
 import type { DispersionStatistics } from '../sim/monteCarlo';
 import { DEFAULT_WORKSPACE, parseWorkspace, type Workspace } from '../application/workspace';
-import { DEFAULT_MISSION, parseMission, type Mission } from '../application/mission';
+import { DEFAULT_MISSION, LEGACY_DEFAULT_MISSION, parseMission, type Mission } from '../application/mission';
 import { parseLedgerEntry, type LedgerEntry } from '../application/evidenceLedger';
 import { parseDragCalibration, type DragCalibration } from '../application/dragCalibration';
 import { parseAeroModelSelection, type AeroModelSelection } from '../application/aeroModel';
@@ -452,7 +452,7 @@ function migrateV1_2_0ToV1_3_0(doc: unknown): ProjectEnvelope {
   if (!isRecord(doc) || !isRecord(doc.vehicle)) {
     throw new InvalidProjectError('v1.2.0 document must be an object with a vehicle');
   }
-  return { ...doc, schemaVersion: PROJECT_SCHEMA_V1_3_0, mission: { ...DEFAULT_MISSION } } as unknown as ProjectEnvelope;
+  return { ...doc, schemaVersion: PROJECT_SCHEMA_V1_3_0, mission: { ...LEGACY_DEFAULT_MISSION } } as unknown as ProjectEnvelope;
 }
 
 /**

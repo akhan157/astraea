@@ -102,7 +102,7 @@ export function liftoffStability(
       value: margin,
       unit: 'cal',
       confidence: 'modeled',
-      reason: `Subsonic Barrowman CP against the CG with the loaded ${motor.designation} ${where}${weighed}. This is the margin at ignition; it changes as propellant burns and is not a powered-flight or competition assessment.`,
+      reason: `Calibers (cal) are body diameters between the centre of pressure and the centre of gravity. Subsonic Barrowman CP against the CG with the loaded ${motor.designation} ${where}${weighed}. This is the margin at ignition; it changes as propellant burns and is not a powered-flight or competition assessment.`,
     },
   };
 }
@@ -142,7 +142,7 @@ export function stabilityGate(s: LiftoffStability): Gate {
       ? `${marginText(v)} with ${motor} loaded is below ${MARGIN_MIN} cal: the rocket may not fly straight.${geometry}`
       : v > MARGIN_MAX
         ? `${marginText(v)} with ${motor} loaded is above ${MARGIN_MAX} cal: more stability than needed. This check cannot establish flight safety. The rocket may turn into the wind and lose some altitude.${geometry}`
-        : `${marginText(v)} with ${motor} loaded is inside ${MARGIN_MIN}–${MARGIN_MAX} cal.${geometry}`;
+        : `${marginText(v)} with ${motor} loaded is inside ${MARGIN_MIN}–${MARGIN_MAX} cal. One caliber (cal) is one body diameter.${geometry}`;
   const advice = stabilityAdvice(v);
   return {
     id: 'static_margin',

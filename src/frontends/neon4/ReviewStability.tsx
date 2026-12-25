@@ -23,7 +23,7 @@ export function ReviewStability({ open }: { open: OpenPanel }) {
       <Popover.Portal>
         <Popover.Content align="start" sideOffset={6} collisionPadding={10} aria-label="Stability at liftoff" className="ws-pop nn-review-card z-50">
           <h3>{low ? 'Too little stability' : 'More stability than needed'}</h3>
-          <p><b>{margin.toFixed(2)} cal</b> at liftoff. The usual range is {MARGIN_MIN} to {MARGIN_MAX}.</p>
+          <p><b>{margin.toFixed(2)} calibers</b> (body diameters) at liftoff. The usual range is {MARGIN_MIN} to {MARGIN_MAX}.</p>
           <p>{low ? 'The rocket may not keep pointing forward.' : 'The rocket may turn into the wind and lose some altitude.'} {stabilityAdvice(margin)}</p>
           <div>
             {fins && <Popover.Close asChild><button type="button" className="ws-ghost fe-text-btn" onClick={go('parts', fins.partId)}>Change the fins</button></Popover.Close>}

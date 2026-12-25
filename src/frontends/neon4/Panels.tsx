@@ -192,7 +192,7 @@ function GoalLine({ open }: { open: OpenPanel }) {
   const target = s.design.mission.targetApogeeM;
   const miss = goalMiss(run?.summary.apogee.value, target);
   const say = (v: number) => { const x = show(v, 'dist', units); return `${x.text} ${x.unit}`; };
-  if (!miss) return null;
+  if (!miss || target === undefined) return null;
   return (
     <section className="nn-goal" data-near={miss.near || undefined} data-old={stale || undefined} aria-label="Altitude goal">
       <p><b>{miss.near ? 'Close to the altitude goal' : `${say(Math.abs(miss.diff))} ${miss.diff > 0 ? 'above' : 'below'} the altitude goal`}</b>

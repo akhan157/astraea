@@ -35,7 +35,7 @@ export function reconcileStageAggregate(vehicle: RocketVehicle, target: DryAggre
   let globalCg = (target.massKg * target.cgM - shell.totalMass * shell.cg) / mass;
   let modeledMassScale = 1;
   if (!(mass > 0 && globalCg >= lo && globalCg <= hi)) {
-    const fixed = (part: RocketComponent) => part.massOverride !== undefined || part.type === 'masscomponent' || part.type === 'parachute';
+    const fixed = (part: RocketComponent) => (part.massOverride !== undefined && part.massOverrideSource === undefined) || part.type === 'masscomponent' || part.type === 'parachute';
     let fixedMass = 0; let fixedMoment = 0; let modeledMass = 0; let modeledMoment = 0;
     for (let i = 0; i < components.length; i++) {
       const part = shell.components[i];

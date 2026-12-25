@@ -11,13 +11,14 @@
 import { useMemo, useState } from 'react';
 import { fetchWeatherLayers } from '../../io/net';
 import { localizeIsoTimestamps } from '../../formats/localTime';
-import { isPlaceholderSite, namedSiteAt, namedSiteCalled, PLACEHOLDER_SITE_COORDINATES, type SiteCoordinates } from '../../state/presets';
+import { isPlaceholderSite, namedSiteAt, namedSiteCalled, type SiteCoordinates } from '../../state/presets';
 import { parseWindProfileCsv, toManualWindTable } from '../../sim/windProfile';
 import { windAtAltitude, windToENU, type WindLayer } from '../../sim/weather';
 import { useProjectStore } from '../../state/project';
 import { weatherLayers, weatherSnapshot } from '../../application/weatherSnapshots';
 import { consoleActions, useWS } from '../store';
 import { C } from '../kit/theme';
+import { PlaceFinder } from './PlaceFinder';
 import { Checkbox } from '../kit/Controls';
 import { Button } from '../kit/Fields';
 
@@ -54,7 +55,7 @@ export function weatherPlace(site: { latDeg: number; lonDeg: number }, missionSi
   if (isPlaceholderSite(site)) {
     return {
       tone: 'warn',
-      text: `Coordinates never set: ${where} is Astraea’s placeholder (${PLACEHOLDER_SITE_COORDINATES.label}), not ${hasLabel ? `your launch site, “${label}”` : 'your launch site'}. Enter the site’s latitude and longitude${known ? `, or use ${known.label}’s` : ''}.`,
+      text: `The launch site’s location isn’t set yet${hasLabel ? `: “${label}” is only a name` : ''}. Find the nearest town, or enter the latitude and longitude${known ? `, or use ${known.label}’s` : ''}.`,
       suggestion: known,
       blockFetch: 'Set the launch site’s coordinates first: these are a placeholder.',
     };
@@ -174,6 +175,7 @@ export function WeatherPanel() {
         setStatus(`Weather location set to ${target.label} (${formatCoordinates(target)}), the place itself rather than a specific field. Undo reverts it.`);
       }}>Use {place.suggestion.label} ({formatCoordinates(place.suggestion)})</Button>}
     </div>
+    {place.blockFetch !== null && <PlaceFinder />}
     <div className="flex flex-wrap items-end gap-3">{(['latDeg', 'lonDeg'] as const).map((field) => <label key={field} className="flex flex-col gap-0.5 text-[11.5px]" style={{ color: C.muted }}>{field === 'latDeg' ? 'Latitude' : 'Longitude'}<input aria-label={field === 'latDeg' ? 'Weather latitude' : 'Weather longitude'} type="number" step="any" value={site[field]} onChange={(e) => {
       if (e.target.value.trim() === '' || !Number.isFinite(e.target.valueAsNumber)) return;
       consoleActions.setWorkspace({ site: { ...site, [field]: e.target.valueAsNumber } }, 'Weather location');

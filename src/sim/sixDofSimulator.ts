@@ -152,6 +152,8 @@ export interface SixDofSimulationResult {
   validity: FlightValidity;       // contract §7 exclusive four-state
   enveloped: boolean;             // within Mach ∈ [0,4] & α ≤ 30° envelope
   offNominalExcursion: boolean;   // any committed free-flight stage left VALID (drives UNKNOWN with enveloped badge coexistence resolved)
+  /** Why, when and how far the flight left the model's range (Rust engine only; absent when it never did). */
+  envelopeExcursion?: EnvelopeExcursion;
   events: SixDofEvent[];
   telemetry: SixDofTelemetryPoint[];
   /** Optional raw reporting output from the Rust invocation, never computed here. */
@@ -174,6 +176,17 @@ export interface SixDofSimulationResult {
   drogueOpeningShockN?: number;
   /** Screening Knacke peak main canopy opening shock force (N; Engineering model). */
   mainOpeningShockN?: number;
+}
+
+export interface EnvelopeExcursion {
+  /** `alpha_15_to_30`, `alpha_gt_30`, `mach_gt_ceiling`, `altitude_rarefied`, `canopy_extrapolated` or `other_excursion`. */
+  reason: string;
+  /** Flight phase it began in: rail, powered, coast, drogue or main. */
+  phase: string;
+  durationS: number;
+  peakQPa: number;
+  peakAlphaDeg: number;
+  peakMach: number;
 }
 
 export type FlightValidity = 'PASS' | 'FAIL' | 'UNKNOWN' | 'NOT_APPLICABLE';

@@ -20,6 +20,8 @@ import type { Design, WSView } from '../store';
 import { FlightPose, FlightTimeline } from './FlightTimeline';
 import { WeatherPanel } from './WeatherPanel';
 import { SiteEditor } from './SiteEditor';
+import { PlaceFinder } from './PlaceFinder';
+import { TargetField } from './TargetField';
 import { TradeStudyPanel } from './TradeStudy';
 import { RecoveryMapPanel } from './RecoveryMapPanel';
 import { useProjectStore } from '../../state/project';
@@ -896,6 +898,7 @@ export function LaunchInspector() {
           </div>
         )}
         <div className="mt-2">
+          <PlaceFinder />
           <SiteEditor />
         </div>
       </InspectorSection>
@@ -976,7 +979,7 @@ export function FlightInspector() {
         </InspectorSection>
       )}
       <InspectorSection title="Goal">
-        <FieldRow label="Target apogee"><NumberField value={s.design.mission.targetApogeeM} kind="dist" min={10} max={100000} onChange={(v) => s.setMission({ targetApogeeM: v }, 'Target apogee')} /></FieldRow>
+        <FieldRow label="Target apogee"><TargetField /></FieldRow>
       </InspectorSection>
       <LaunchInspector />
     </div>

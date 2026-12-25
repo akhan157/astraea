@@ -322,7 +322,7 @@ export function TelemetryDock({ openTool }: { openTool: (id: ToolId) => void }) 
           const diff = by[it.id];
           return (
             <Fragment key={it.id}>
-              {it.id === 'checks' && miss && (
+              {it.id === 'checks' && miss && target !== undefined && (
                 <button type="button" className="nn-metric" data-headline="goal" data-old={stale || undefined} data-near={miss.near || undefined} title={`Goal ${dist(target)}. Click to change it.`} onClick={() => openTool('launch')}>
                   <span className="nn-metric-label">Goal {dist(target)}</span>
                   <span className="nn-metric-value font-geist-mono tnum">{dist(Math.abs(miss.diff))} {miss.diff >= 0 ? 'over' : 'under'}</span>

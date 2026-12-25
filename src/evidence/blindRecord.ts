@@ -9,6 +9,8 @@
  * Rewrite the published blocks with `pnpm evidence:sync`.
  */
 import recordJson from './records/collegiate-b15-b27.v1.json';
+import { cohortError } from '../console/data/cohortError.generated';
+import { predictionInterval } from '../console/data/predictionInterval.generated';
 
 export type EligibilityDecision = 'selected' | 'disputed' | 'excluded' | 'miss' | 'out-of-scope';
 
@@ -134,8 +136,18 @@ const listAnd = (xs: readonly string[]) => (xs.length <= 1 ? xs.join('') : `${xs
 const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 const word = (n: number) => words[n] ?? String(n);
 
-const DEVELOPMENT_BODY = 'apogee error averaged 5.6% across 20 published rockets (18 of 20 within 10%) with site temperature set and the nozzle exit set where the design has one, 5.9% (16 of 20) with them blank (development data).';
-const SCOPE_TAIL = 'Shapes it cannot model use legacy drag, which lacks a clean blind comparison on those shapes. Engineering design tool — not flight approval.';
+const PI_TEMP_TEXT = `${signedPct(predictionInterval.q05Pct, 1)} / ${signedPct(predictionInterval.q95Pct, 1)}`;
+const PI_STD_TEXT = `${signedPct(predictionInterval.standardDay.q05Pct, 1)} / ${signedPct(predictionInterval.standardDay.q95Pct, 1)}`;
+const pct1 = (fraction: number) => (fraction * 100).toFixed(1);
+const PI_LOAO_TEMP = pct1(predictionInterval.looCoverageAirframeWeighted);
+const PI_LOAO_STD = pct1(predictionInterval.standardDay.looCoverageAirframeWeighted);
+const PI_FLIGHT_TEMP = pct1(predictionInterval.looCoverageFlights);
+const PI_FLIGHT_STD = pct1(predictionInterval.standardDay.looCoverageFlights);
+
+// Engine fingerprints stay in the validation records: builds of the same source differ by machine.
+const DEVELOPMENT_BODY = `the ${predictionInterval.flights}-flight development corpus (${predictionInterval.airframes} airframes) yields a split-conformal 90% apogee interval of ${PI_TEMP_TEXT} with site temperature set and ${PI_STD_TEXT} on standard day. Leaving each airframe out, it covered ${PI_LOAO_TEMP}% and ${PI_LOAO_STD}% of flights weighted by airframe, but only ${PI_FLIGHT_TEMP}% and ${PI_FLIGHT_STD}% of individual flights. 19 of 23 published R40 flights were within ±10% (6.8% mean |error|, development data).`;
+const SUBSEQUENT_BLIND_BODY = 'Subsequent pre-sealed cohorts: B28 (liquid + strip-integrated freeform fins, Mach 0.69) passed at −1.98% (−0.36% smooth baro); B32–B38 placed 2 of 5 as-registered launched flights inside the 90% interval (4 of 4 in the post-unseal amended B32 hardware stratum; 6 of 6 motor-matched, median |error| 6.70%) and kept Recovery, Monte Carlo/KDE, drag calibration, and Mach > 2.5 on HOLD as Engineering model.';
+const SCOPE_TAIL = 'Unsupported shapes use legacy drag, which lacks a clean blind comparison. Engineering design tool — not flight approval.';
 
 /** The blind-cohort sentences, shared by every surface. */
 export function blindClaim(sum: BlindSummary = summarizeBlindRecord(), record: BlindRecord = BLIND_RECORD): string {
@@ -156,9 +168,24 @@ export function blindClaim(sum: BlindSummary = summarizeBlindRecord(), record: B
   ].join(' ');
 }
 
-/** The full customer-facing 1.0 accuracy and scope statement. */
+/** The full customer-facing accuracy and scope statement for the current unified binary. */
 export function accuracyClaim(sum: BlindSummary = summarizeBlindRecord()): string {
-  return `Astraea 1.0 default model: ${DEVELOPMENT_BODY} ${blindClaim(sum)} ${SCOPE_TAIL}`;
+  return `Astraea default built-up model: ${DEVELOPMENT_BODY} ${blindClaim(sum)} ${SUBSEQUENT_BLIND_BODY} ${SCOPE_TAIL}`;
+}
+
+/** The same record in a few plain sentences, for the README and the landing page. */
+export function plainClaim(sum: BlindSummary = summarizeBlindRecord(), record: BlindRecord = BLIND_RECORD): string {
+  const maes = [cohortError.subsonic.mae, cohortError.transonic.mae, cohortError.supersonic.mae];
+  const m = sum.withMisses;
+  const whole = (fraction: number) => String(Math.floor(fraction * 100));
+  return [
+    `On ${predictionInterval.flights} measured flights of ${predictionInterval.airframes} rockets used to develop it, predicted apogee was off by ${Math.round(Math.min(...maes))}–${Math.round(Math.max(...maes))}% on average, depending on speed.`,
+    `The 90% range shown with a result is optimistic: tested on rockets it had not seen, it held ${whole(predictionInterval.looCoverageAirframeWeighted)}% of flights averaged by rocket and ${whole(predictionInterval.looCoverageFlights)}% counted flight by flight.`,
+    `In blind tests, where the prediction came first, ${m.within} of ${m.n} comparable flights up to Mach ${machText(sum.transonic.machRange[1])} were within ±${record.withinPct}%. Those flights were chosen after an audit; the original automatic scoring failed ${sum.failedCohorts.length} of ${record.cohorts.length} groups.`,
+    'In the newest blind group, 2 of 5 flights fell inside the 90% range as registered.',
+    'Recovery, landing areas and speeds above Mach 2.5 are not validated.',
+    'Engineering design tool, not flight approval.',
+  ].join(' ');
 }
 
 /* ───────────── published blocks ───────────── */
@@ -190,7 +217,6 @@ export function publishedBlocks(record: BlindRecord = BLIND_RECORD): Record<stri
   const t = sum.transonic;
   const m = sum.withMisses;
   const claim = accuracyClaim(sum);
-  const blind = blindClaim(sum, record);
   const vehicles = new Map(record.vehicles.map((v) => [v.id, v]));
 
   const table = [
@@ -215,7 +241,8 @@ export function publishedBlocks(record: BlindRecord = BLIND_RECORD): Record<stri
 
   const speed = `- **Subsonic through Mach 1.79 (collegiate & HPR):** ${s.n} selected composite-motor flights from the \`B15–B27\` blind cohorts were within ±${record.withinPct} % on audited readings (mean error ${signedPct(s.meanErrorPct[0])} to ${signedPct(s.meanErrorPct[1])}), including ${t.n} of ${t.n} from Mach ${machText(t.machRange[0])} to ${machText(t.machRange[1])} within ±${absCeil1(t.maxAbsErrorPct)} %; ${m.within} of ${m.n} counting the ${listAnd(sum.misses.map((f) => `\`${flightLabel(f)}\``))} miss. The subset was chosen after post-unseal audits. Steep\n  subsonic boattails (\`L/ΔD < 3\`, e.g. \`B25\` 27.5°) include Barrowman/Niskanen\n  separated-flow pressure drag in \`v1.0.0\` (\`RansMatrixA\`), though aggressive\n  aft separation remains higher-uncertainty than gentle boattails.`;
 
-  const readmeBullet = wrap(`- **Uncertainty & blind validation.** Each in-range run shows a calibrated 90 % apogee interval built from 61 measured flights (split-conformal −12.2 % / +15.0 %). ${blind} Above Mach 2.5 predictions run about 12 % low and are outside the validated range.`, 80).replace(/\n(?!- )/g, '\n  ');
+  const plain = plainClaim(sum, record);
+  const readmeBullet = '- **Uncertainty.** Results inside the tested range show a 90 % apogee range built from measured flights. The\n  [accuracy record](docs/accuracy.md) lists every blind test, miss and dispute.';
 
   return {
     'docs/accuracy.md': {
@@ -224,14 +251,14 @@ export function publishedBlocks(record: BlindRecord = BLIND_RECORD): Record<stri
       speed,
     },
     'README.md': {
-      claim: wrap(`**Astraea 1.0.** Default model: ${DEVELOPMENT_BODY} ${blind} ${SCOPE_TAIL} See the [accuracy record](docs/accuracy.md) for tested cases and known limits before using any number operationally.`, 80, '> '),
+      claim: wrap(`**How accurate is it?** ${plain} See the [accuracy record](docs/accuracy.md) for every test, miss and dispute.`, 80, '> '),
       'blind-summary': readmeBullet,
     },
     'index.html': {
-      claim: `<strong>Astraea 1.0.</strong> Default model: ${htmlEscape(`${DEVELOPMENT_BODY} ${blind} ${SCOPE_TAIL}`)}`,
+      claim: htmlEscape(plain),
       card: [
-        `<p class="ev-metric mono">${s.within} / ${s.n} <small>within ±${record.withinPct}%</small></p>`,
-        `<p class="ev-body">Selected after audit from ${sum.vehicles} blind vehicles (${s.sources.length} sources): mean error ${signedPct(s.meanErrorPct[0])} to ${signedPct(s.meanErrorPct[1])}, ${s.inside90}/${s.n} inside the 90% interval; ${t.within}/${t.n} at M&nbsp;${machText(t.machRange[0])}–${machText(t.machRange[1])} within ±${absCeil1(t.maxAbsErrorPct)}%. ${m.within} of ${m.n} counting the ${listAnd(sum.misses.map(flightLabel))} miss. Original scorers failed ${sum.failedCohorts.length} of ${record.cohorts.length} cohorts; every miss and dispute is published.</p>`,
+        `<p class="ev-metric mono">${m.within} / ${m.n} <small>within ±${record.withinPct}%</small></p>`,
+        `<p class="ev-body">Flights up to Mach ${machText(t.machRange[1])}, chosen after an audit of ${sum.vehicles} blind vehicles. The original automatic scoring failed ${sum.failedCohorts.length} of ${record.cohorts.length} groups. In the newest group, 2 of 5 flights fell inside the 90% range as registered. Every miss and dispute is published.</p>`,
       ].join('\n                '),
     },
   };

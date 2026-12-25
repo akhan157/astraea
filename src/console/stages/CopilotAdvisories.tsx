@@ -12,21 +12,22 @@ import { nativeEngine, type FlightCase } from '../../copilot/engine';
 import { applyFix } from '../../copilot/apply';
 import type { CheckResult } from '../../copilot/types';
 import { calibrationEngineStatus } from '../../application/calibrationApplicability';
+import { rulesetOf } from '../../application/rulesets';
 import { getEngineIdentity } from '../../engine';
 import { useProjectStore } from '../../state/project';
 import { currentRunKey, useWS } from '../store';
 import { C } from '../kit/theme';
 import { InfoPopover } from '../kit/InfoPopover';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
-import { LANDING_SPEED_GATE, RAIL_EXIT_GATE, stabilityBreakdown } from '../data/adapter';
+import { stabilityBreakdown } from '../data/adapter';
 import { withLiftoffStability } from '../data/liftoffStability';
 import { copilotProfile, quantityText } from '../shell/CopilotPanel';
 import { show } from '../kit/units';
 import { Card } from './common';
 
 const WHY: Partial<Record<CheckResult['id'], string>> = {
-  'rail-exit': `Stricter than the scorecard's ${RAIL_EXIT_GATE} m/s (${(RAIL_EXIT_GATE * 3.28084).toFixed(0)} ft/s) safety screen: a team requirement, not a rule.`,
-  'descent-rate': `Stricter than the scorecard's ${LANDING_SPEED_GATE} m/s (35 ft/s) landing limit: a team requirement, not a rule.`,
+  'rail-exit': 'The same limit as Checks: the stricter of the app\'s own and your selected ruleset\'s.',
+  'descent-rate': 'The same limit as Checks: the stricter of the app\'s own and your selected ruleset\'s.',
   'apogee-target': 'Judged against the target apogee set in Flight → Mission & Weather.',
   'boattail-separation': 'A drag-model limitation, not a safety check.',
   'stability-high': 'The scorecard shows this as a caution, not a failure. Too much stability is not a safety problem; it costs altitude and weathercocks into wind.',
@@ -54,7 +55,8 @@ export function CopilotAdvisories() {
     const inputKey = currentRunKey();
     try {
       const motor = s.motor();
-      const launch = useProjectStore.getState().project.workspace.launch;
+      const workspace = useProjectStore.getState().project.workspace;
+      const launch = workspace.launch;
       let flightCase: FlightCase | null = null;
       if (motor && !isStaged) {
         if (design.dragCalibration !== undefined) {
@@ -81,7 +83,7 @@ export function CopilotAdvisories() {
         vehicle: design.vehicle,
         engine: withLiftoffStability(nativeEngine, motor, stabilityBreakdown),
         flightCase,
-        profile: copilotProfile(design.mission.targetApogeeM, s.units),
+        profile: copilotProfile(design.mission.targetApogeeM, s.units, rulesetOf(workspace.ruleset, workspace.customRules).thresholds),
       });
       if (mine === seq.current) setReply({ value, inputKey });
     } catch (err) {

@@ -1,10 +1,11 @@
+import { FeedbackDialog, openFeedback } from './FeedbackDialog';
 import { WorkspaceDetail, modeIds, workspaceModes } from './WorkspaceDetail';
 import { useId, useState, type MouseEvent, type ReactNode } from 'react';
 import { Popover, Dialog } from 'radix-ui';
 import { Command } from 'cmdk';
 import {
   Target, Flame, Wind, Activity, ShieldCheck, Package, Undo2, Redo2, Search, Play, Loader2, PanelLeft, PanelRight, ChevronRight, ChevronDown,
-  Rows3, CircleDot, Keyboard, LayoutTemplate, X, Sun, Moon, Layers, Bookmark, SlidersHorizontal, Compass, PencilRuler, FlaskConical, CloudSun,
+  Rows3, CircleDot, Keyboard, MessageSquare, LayoutTemplate, X, Sun, Moon, Layers, Bookmark, SlidersHorizontal, Compass, PencilRuler, FlaskConical, CloudSun,
   HelpCircle, BookOpen, AlertTriangle
 , ArrowRight } from 'lucide-react';
 import type { RocketComponent } from '../../core/types';
@@ -174,7 +175,7 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
 }
 
 /** Visible Help menu in the top bar: Guided example, Learning Center, Start screen, Shortcuts, and workspace detail disclosure. */
-export function HelpMenu() {
+export function HelpMenu({ roomy = false }: { roomy?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const tourStatus = useOnboardingStore((st) => st.tourStatus);
   const tourStep = useOnboardingStore((st) => st.tourStep);
@@ -183,6 +184,13 @@ export function HelpMenu() {
   const menuBtn = 'flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[12.5px] transition-colors hover:bg-[var(--c-hover)]';
 
   return (
+    <>
+    <button type="button" onClick={openFeedback} title="Tell us what was confusing, missing or good"
+      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] transition-colors hover:bg-[var(--c-hover)]" style={{ border: `1px solid ${C.line}`, color: C.fg }}>
+      <MessageSquare size={14} strokeWidth={1.7} color={C.muted} aria-hidden="true" />
+      <span className={roomy ? 'sr-only min-[1100px]:not-sr-only' : 'sr-only min-[1500px]:not-sr-only'}>Feedback</span>
+    </button>
+    <FeedbackDialog />
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <button
@@ -296,6 +304,7 @@ export function HelpMenu() {
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+    </>
   );
 }
 

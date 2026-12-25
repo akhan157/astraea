@@ -294,7 +294,7 @@ function TelemetryDock({ openTool }: { openTool: (id: ToolId) => void }) {
 
   // Compute plain delta against competition target apogee when both exist.
   let targetDelta: string | null = null;
-  if (run && Number.isFinite(run.summary.apogee.value) && Number.isFinite(targetM) && targetM > 0) {
+  if (run && Number.isFinite(run.summary.apogee.value) && targetM !== undefined && Number.isFinite(targetM) && targetM > 0) {
     const diff = run.summary.apogee.value - targetM;
     const mag = show(Math.abs(diff), 'dist', units);
     const sign = diff >= 0 ? '+' : '−';
