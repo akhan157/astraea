@@ -35,7 +35,7 @@ import { useOnboardingStore } from '../shell/onboardingState';
 import { RunReadiness } from '../shell/RunReadiness';
 import { DragCalibrationChip } from '../evidence/CalibrationChip';
 import { BUILT_UP_DRAG_REFUSED, axialDragText, builtUpDragWasRefused, parseStagedAxialDrag } from '../data/builtUpDrag';
-import { displayFlightEvents } from '../data/adapter';
+import { displayFlightEvents, excursionLabel } from '../data/adapter';
 import { shortcutLabel } from '../../lib/platform';
 import { boosterLandingAvailability, landingAvailability } from '../../application/flightLanding';
 import { BLIND_VALIDATED_MACH_MAX, DEV_EMPIRICAL_MACH_MAX } from '../evidenceClaims';
@@ -700,10 +700,10 @@ export function MonteCarlo() {
           >
             <div className="font-medium" style={{ color: C.fg }}>Why the model was unsure</div>
             {rejectionSummary.map((item) => (
-              <div key={`${item.reason}-${item.phase}`} className="flex flex-wrap items-center justify-between gap-2 font-geist-mono text-[10.5px]" style={{ color: C.muted }}>
-                <span>{item.reason} ({item.phase})</span>
+              <div key={`${item.reason}-${item.phase}`} className="flex flex-wrap items-center justify-between gap-2 text-[11px]" style={{ color: C.muted }}>
+                <span title={`${item.reason} (${item.phase})`}>{excursionLabel(item.reason, item.phase)}</span>
                 <span>
-                  n={item.count} · dt≤{item.maxDurationS.toFixed(2)}s · q≤{(item.maxPeakQPa / 1000).toFixed(1)}kPa · α≤{item.maxPeakAlphaDeg.toFixed(1)}°
+                  {item.count} flight{item.count === 1 ? '' : 's'}, up to {item.maxDurationS.toFixed(2)} s and {item.maxPeakAlphaDeg.toFixed(1)}°
                 </span>
               </div>
             ))}

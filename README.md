@@ -19,7 +19,7 @@
   <a href="https://github.com/akhan157/astraea/releases/tag/v2.3.0">Desktop downloads</a>
 </p>
 
-[First five minutes](docs/workstation-guide.md) · [Roadmap](docs/roadmap.md) · [Flight evidence and limits](docs/accuracy.md) · [Changelog](CHANGELOG.md)
+[How to use it (video and guide)](https://astraea-5e2.pages.dev/guide/) · [First five minutes](docs/workstation-guide.md) · [Roadmap](docs/roadmap.md) · [Flight evidence and limits](docs/accuracy.md) · [Changelog](CHANGELOG.md)
 
 ![Astraea Design workspace with the project tree, 3D view, stability card and mass budget](docs/screenshots/design.webp)
 

@@ -1,13 +1,15 @@
+import { isDesktop } from '../../desktop/external';
 import { FeedbackDialog, openFeedback } from './FeedbackDialog';
 import { WorkspaceDetail, modeIds, workspaceModes } from './WorkspaceDetail';
+import { GUIDE_URL } from '../../lib/links';
 import { useId, useState, type MouseEvent, type ReactNode } from 'react';
 import { Popover, Dialog } from 'radix-ui';
 import { Command } from 'cmdk';
 import {
   Target, Flame, Wind, Activity, ShieldCheck, Package, Undo2, Redo2, Search, Play, Loader2, PanelLeft, PanelRight, ChevronRight, ChevronDown,
   Rows3, CircleDot, Keyboard, MessageSquare, LayoutTemplate, X, Sun, Moon, Layers, Bookmark, SlidersHorizontal, Compass, PencilRuler, FlaskConical, CloudSun,
-  HelpCircle, BookOpen, AlertTriangle
-, ArrowRight } from 'lucide-react';
+  HelpCircle, BookOpen, AlertTriangle, ArrowRight, PlayCircle,
+} from 'lucide-react';
 import type { RocketComponent } from '../../core/types';
 import { useSizingPreview } from './sizingGesture';
 import { useWS, STAGES, PRESETS, presetKeyOf, runName, currentCandidateReadiness, runPreflight, type StageId, type StageRef } from '../store';
@@ -225,6 +227,13 @@ export function HelpMenu({ roomy = false }: { roomy?: boolean } = {}) {
           <div className="px-2.5 pt-1.5 pb-1 text-[10.5px] font-medium tracking-wide uppercase" style={{ color: C.dim }}>
             Help &amp; Guidance
           </div>
+          <a className={menuBtn} href={isDesktop() ? GUIDE_URL : '/guide/'} target="_blank" rel="noreferrer" onClick={() => setOpen(false)}>
+            <PlayCircle size={14} color={C.accent} className="shrink-0" aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium">How to use Astraea</span>
+              <span className="block text-[11px]" style={{ color: C.muted }}>90-second video and step-by-step guide</span>
+            </span>
+          </a>
           {canResumeLesson ? (
             <button
               type="button"

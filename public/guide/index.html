@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>How to use Astraea</title>
+    <meta name="description" content="A short video and a step-by-step guide: shape a rocket, pick a motor, fly it, see where it lands and check it." />
+    <meta name="theme-color" content="#0B0C0E" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      :root { color-scheme: dark; --bg: #0b0c0e; --panel: #121519; --line: rgba(255, 255, 255, 0.12); --fg: #e7e9ec; --muted: #a9b1bc; --accent: #6ee7f7; --ink: #06222a; }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.6 system-ui, -apple-system, 'Segoe UI', sans-serif; }
+      a { color: var(--accent); }
+      a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+      header, main, footer { width: min(1080px, 100% - 40px); margin-inline: auto; }
+      header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 0; }
+      header a:first-child { color: var(--fg); font-weight: 650; text-decoration: none; }
+      h1 { margin: 40px 0 8px; font-size: clamp(32px, 5vw, 46px); line-height: 1.1; letter-spacing: -0.02em; text-wrap: balance; }
+      h2 { margin: 64px 0 8px; font-size: 28px; line-height: 1.2; letter-spacing: -0.01em; }
+      p, li { max-width: 68ch; }
+      .lede, .soft { color: var(--muted); }
+      .btn { display: inline-block; padding: 9px 16px; border-radius: 8px; background: var(--accent); color: var(--ink); font-weight: 650; text-decoration: none; white-space: nowrap; }
+      .videos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 24px; margin-top: 28px; }
+      figure { margin: 0; }
+      video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: 10px; background: #000; }
+      figcaption { margin-top: 10px; color: var(--muted); font-size: 15px; }
+      figcaption b { color: var(--fg); }
+      .steps { list-style: none; margin: 24px 0 0; padding: 0; counter-reset: s; }
+      .steps > li { max-width: none; display: grid; grid-template-columns: 44px 1fr; padding: 22px 0; border-top: 1px solid var(--line); counter-increment: s; }
+      .steps > li::before { content: counter(s); color: var(--accent); font-size: 24px; font-weight: 650; line-height: 1.3; }
+      h3 { margin: 0 0 4px; font-size: 20px; line-height: 1.3; }
+      .steps p { margin: 0 0 6px; }
+      .where { color: var(--muted); font-size: 15px; }
+      .where b { color: var(--fg); font-weight: 600; }
+      dl { display: grid; grid-template-columns: minmax(120px, 190px) 1fr; gap: 10px 20px; margin: 20px 0; }
+      dt { font-weight: 650; } dd { margin: 0; color: var(--muted); max-width: 62ch; }
+      .tasks li { margin-bottom: 10px; }
+      footer { margin-top: 72px; padding: 24px 0 48px; border-top: 1px solid var(--line); color: var(--muted); font-size: 15px; }
+      @media (max-width: 560px) { dl { grid-template-columns: 1fr; gap: 2px; } dd { margin-bottom: 12px; } .steps > li { grid-template-columns: 32px 1fr; } }
+    </style>
+  </head>
+  <body>
+    <header>
+      <a href="/">Astraea</a>
+      <a class="btn" href="/app/">Open the app</a>
+    </header>
+    <main>
+      <h1>How to use Astraea</h1>
+      <p class="lede">Design a rocket, fly it on screen, and see what to fix before you build it. It runs in your browser, with nothing to install and no account.</p>
+
+      <div class="videos">
+        <figure>
+          <video controls playsinline preload="none" poster="/guide/current.webp" aria-label="Walkthrough of the current layout, with captions on screen and no sound"><source src="/guide/walkthrough-current.mp4" type="video/mp4" /></video>
+          <figcaption><b>Current layout.</b> What you see when you first open the app. <a href="/app/?ui=current">Open it</a></figcaption>
+        </figure>
+        <figure>
+          <video controls playsinline preload="none" poster="/guide/flightline.webp" aria-label="Walkthrough of the Flightline layout, with captions on screen and no sound"><source src="/guide/walkthrough-flightline.mp4" type="video/mp4" /></video>
+          <figcaption><b>Flightline.</b> The new layout, with bigger pictures. <a href="/app/?ui=flightline">Open it</a></figcaption>
+        </figure>
+      </div>
+      <p class="soft">The videos have captions and no sound. Both layouts open the same rocket and give the same results. Switch with <b>Try Flightline</b> at the bottom of the current layout, or <b>Display</b> at the top of Flightline.</p>
+
+      <h2 id="steps">Your first flight</h2>
+      <ol class="steps">
+        <li><div><h3>Start with a rocket</h3><p>The welcome screen lets you open an example, start blank, or import an OpenRocket (.ork) or RockSim (.rkt) file. If you import, read the note at the top: it says what came in and what didn’t.</p><p class="where">Later: <b>Help → Start screen</b></p></div></li>
+        <li><div><h3>Shape it</h3><p>Click a part and change a number. Balance and stability update as you type. Undo with Ctrl+Z.</p><p class="where">Current: <b>Design</b>. Flightline: <b>Parts</b></p></div></li>
+        <li><div><h3>Pick a motor</h3><p>Choose one from the list, search ThrustCurve by name (such as K550 or C6-5), or import a .eng or .rse file. Check that it matches the motor and delay you will really use.</p><p class="where">Current: <b>Design → Motor</b>. Flightline: <b>Motor</b></p></div></li>
+        <li><div><h3>Say where and how you launch</h3><p>Type the nearest town to set the map, the weather location and the height above sea level. Then set your rail and the wind.</p><p class="where">Current: <b>Flight</b>, on the right. Flightline: <b>Goal &amp; pad</b></p></div></li>
+        <li><div><h3>Run the simulation</h3><p>Press <b>Run simulation</b>. You get height, speed, descent rate and drift. If you change the design, the old results are marked out of date until you run it again.</p><p class="where">Both: the blue button, or Ctrl+Enter</p></div></li>
+        <li><div><h3>Read the checks</h3><p>Green passed. Red failed, with a link to the part to change. Unknown means the app can’t tell, so treat it as a question, not a pass.</p><p class="where">Current: <b>Verify</b>. Flightline: <b>Checks &amp; rules</b></p></div></li>
+        <li><div><h3>See where it could land</h3><p>Monte Carlo flies the rocket 100 times with small changes. Press <b>Use typical values</b> first so wind speed, drag and mass vary too. Look at the distance from the pad as well as the size of the circle.</p><p class="where">Current: <b>Flight → Show studies → Monte Carlo</b>. Flightline: <b>Landing → Monte Carlo</b></p></div></li>
+        <li><div><h3>Save and share</h3><p>Save to the browser, or download a file to keep or send to a teammate. Browser saves stay on that one computer, so download a copy of anything that matters.</p><p class="where">Both: <b>Save</b>. Reports are in the checks page, build files in <b>Build</b>.</p></div></li>
+      </ol>
+
+      <h2 id="words">Words you will see</h2>
+      <dl>
+        <dt>Apogee</dt><dd>The highest point of the flight.</dd>
+        <dt>Stability, in cal</dt><dd>How strongly the rocket points itself into the air. One cal is one body width. 1 to 3 is usual.</dd>
+        <dt>CG and CP</dt><dd>The balance point, and the point where the air pushes. The balance point should be ahead.</dd>
+        <dt>Rail exit speed</dt><dd>How fast it is going when it leaves the rail. Too slow and the fins can’t steer it.</dd>
+        <dt>Drogue and main</dt><dd>A small parachute at the top, then a big one closer to the ground.</dd>
+        <dt>Drift</dt><dd>How far from the pad it lands.</dd>
+        <dt>Flutter</dt><dd>Fins shaking themselves apart at high speed.</dd>
+        <dt>Extrapolated</dt><dd>The app went past what its model was built for. Trust that number less.</dd>
+      </dl>
+
+      <h2 id="try">Help us test it</h2>
+      <p>Pick a few of these. Where you get stuck is the most useful thing you can tell us.</p>
+      <ol class="tasks">
+        <li>Open the app without reading anything. What did you think you should do first?</li>
+        <li>Build or import a rocket you know. Do the mass, balance and stability match your other tool?</li>
+        <li>Set your real launch field and wind, then fly it. Can you tell whether it is safe, and why?</li>
+        <li>Make a check fail, then fix it.</li>
+        <li>Find where it would land on a windy day.</li>
+        <li>Do the same task in both layouts. Which was easier?</li>
+        <li>If you have a real flight log, compare it.</li>
+      </ol>
+      <p>Then press <b>Feedback</b> at the top of the app. It opens a form on GitHub, or copies your notes so you can send them another way. Your rocket is not attached.</p>
+
+      <h2 id="limits">What to trust</h2>
+      <p>Astraea gives predictions, not permission to fly. Your range safety officer and your own tests decide that. Height predictions have been compared with real flights; landing position, descent rate and rail exit speed have had much less checking. <a href="https://github.com/akhan157/astraea/blob/main/docs/accuracy.md">See how close it has been</a>.</p>
+    </main>
+    <footer>Free and open source. <a href="https://github.com/akhan157/astraea">Code on GitHub</a></footer>
+  </body>
+</html>

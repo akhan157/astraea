@@ -612,6 +612,16 @@ const EXCURSION_WHEN: Record<string, string> = {
   rail: 'on the rail', powered: 'just after leaving the rail or while the motor burned', coast: 'while coasting', drogue: 'under the drogue', main: 'under the main parachute',
 };
 
+const REASON_TEXT: Record<string, string> = {
+  alpha_15_to_30: 'Air met the rocket at 15–30°', alpha_gt_30: 'Air met the rocket at more than 30°',
+  mach_gt_ceiling: 'Faster than the model covers', altitude_rarefied: 'Higher than the air model goes',
+  canopy_extrapolated: 'Parachute opened too fast for the model',
+};
+
+/** A short label for an excursion group in the Monte Carlo ledger. */
+export const excursionLabel = (reason: string, phase: string): string =>
+  `${REASON_TEXT[reason] ?? 'Outside what the model covers'} ${EXCURSION_WHEN[phase] ?? 'during the flight'}`;
+
 /** What took the flight outside the model's range, in plain words; null when the engine did not say. */
 function excursionText(x: SixDofSimulationResult['envelopeExcursion']): string | null {
   if (!x) return null;
