@@ -4,6 +4,7 @@ import { landingJourney } from './landing-journey.mjs';
 import { firstVisitJourney } from './first-visit-journey.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { chromium, firefox, webkit } from 'playwright';
 import { preview } from 'vite';
 import { calibrationJourney, previewJourneys, shareFlightJourney } from './preview-journeys.mjs';
@@ -14,7 +15,7 @@ import { responsiveJourneys } from './responsive-journeys.mjs';
 import { v013Journeys } from './v013-journeys.mjs';
 import { v014Journeys } from './v014-journeys.mjs';
 import { v015Journeys } from './v015-journeys.mjs';
-import { selectGroups } from './journey-shards.mjs';
+import { resolveParallelWorkers, runParallelShards, selectGroups } from './journey-shards.mjs';
 
 // Vite preview does not apply Pages' _headers. Exercise the built app with
 // the exact production CSP, including worker and WebAssembly restrictions.
@@ -25,6 +26,11 @@ const remote = process.env.ASTRAEA_PREVIEW_URL;
 const headers = remote ? '' : await readFile(new URL('../dist/_headers', import.meta.url), 'utf8');
 const csp = headers.match(/^  Content-Security-Policy: (.+)$/m)?.[1];
 if (!remote) assert.ok(csp, 'Built site must include its Cloudflare CSP');
+const parallelWorkers = resolveParallelWorkers(process.env, { maxWorkers: 8 });
+if (parallelWorkers > 1) {
+  await runParallelShards(fileURLToPath(import.meta.url), parallelWorkers, { label: browserName });
+  process.exit(0);
+}
 const server = remote ? null : await preview({ preview: {
   host: '127.0.0.1', port: 0, open: false,
   headers: { 'Content-Security-Policy': csp },
