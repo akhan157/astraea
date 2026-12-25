@@ -18,6 +18,38 @@ async function confirmReplace(target) {
   if (await replace.isVisible()) await replace.click();
 }
 
+/**
+ * What a tab shows and what it reads from the single browser slot. Printed when
+ * the cross-tab check fails: it tells a wrong copy stored from a right copy
+ * misread. Never throws, so it cannot hide the original failure.
+ */
+async function describeTab(target) {
+  try {
+    return await Promise.race([
+      target.evaluate(async () => {
+        const stored = await new Promise((resolve, reject) => {
+          const open = indexedDB.open('astraea');
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const get = open.result.transaction('projects', 'readonly').objectStore('projects').get('astraea.project.v1');
+            get.onerror = () => { open.result.close(); reject(get.error); };
+            get.onsuccess = () => { open.result.close(); resolve(get.result); };
+          };
+        });
+        const project = typeof stored === 'string' ? JSON.parse(stored) : null;
+        return {
+          nameShown: document.querySelector('[aria-label="Vehicle name"]')?.value ?? null,
+          status: [...document.querySelectorAll('[data-project-status]')].map((node) => `${node.dataset.projectStatus}: ${node.textContent}`),
+          storedName: project?.vehicle?.name ?? null,
+          storedRevision: project?.revision ?? null,
+        };
+      }),
+      new Promise((resolve) => setTimeout(() => resolve({ unavailable: 'no answer in 5 s' }), 5000)),
+    ]);
+  } catch (error) {
+    return { unavailable: String(error) };
+  }
+}
 
 export async function previewDepth(page, origin) {
   const stage = (name) => page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name, exact: true }).click();
@@ -148,6 +180,10 @@ export async function previewDepth(page, origin) {
     await menu(page, 'Open the copy in this browser');
     await expect(page.getByRole('textbox', { name: 'Vehicle name' })).toHaveValue('Other tab wins');
     await page.keyboard.press('Escape');
+  } catch (error) {
+    console.error(`Cross-tab check failed. Older tab: ${JSON.stringify(await describeTab(page))}`);
+    console.error(`Cross-tab check failed. Newer tab: ${JSON.stringify(await describeTab(other))}`);
+    throw error;
   } finally {
     await other.close();
   }
