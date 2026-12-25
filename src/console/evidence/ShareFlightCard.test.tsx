@@ -48,7 +48,7 @@ function readKvValue(label: string): string {
 }
 
 async function importLog(): Promise<void> {
-  const input = screen.getByLabelText('Flight log file') as HTMLInputElement;
+  const input = (await screen.findByLabelText('Flight log file')) as HTMLInputElement;
   fireEvent.change(input, { target: { files: [new File([LOG_BYTES], 'my-flight.csv', { type: 'text/csv' })] } });
   await waitFor(() => expect(readKvValue('Source file')).toBe('my-flight.csv'), { timeout: 5000 });
 }
@@ -114,7 +114,7 @@ describe('Share this flight', () => {
     const written = installTauriSave('/tmp/out.zip');
     render(<Workstation />);
 
-    fireEvent.click(screen.getByRole('button', { name: /export flight bundle/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /export flight bundle/i }));
     await screen.findByText(/there is nothing to share without it/i);
 
     await importLog();
@@ -198,7 +198,7 @@ it('keeps a new paste when a previously selected file finishes reading', async (
   const slow = new File([], 'slow.csv');
   const bytes = new Promise<ArrayBuffer>(resolve => { finish = resolve; });
   Object.defineProperty(slow, 'arrayBuffer', { value: () => bytes });
-  fireEvent.change(screen.getByLabelText('Flight log file'), { target: { files: [slow] } });
+  fireEvent.change(await screen.findByLabelText('Flight log file'), { target: { files: [slow] } });
   const text = screen.getByLabelText('Altimeter CSV data') as HTMLTextAreaElement;
   fireEvent.change(text, { target: { value: 'new unfinished paste' } });
   await act(async () => { finish(LOG_BYTES.slice().buffer); await bytes; });
@@ -221,7 +221,7 @@ it('uses the selected units when a delayed file read completes', async () => {
   const slow = new File([], 'slow.csv');
   const bytes = new Promise<ArrayBuffer>(resolve => { finish = resolve; });
   Object.defineProperty(slow, 'arrayBuffer', { value: () => bytes });
-  fireEvent.change(screen.getByLabelText('Flight log file'), { target: { files: [slow] } });
+  fireEvent.change(await screen.findByLabelText('Flight log file'), { target: { files: [slow] } });
   const select = screen.getByLabelText('Log altitude unit') as HTMLSelectElement;
   fireEvent.change(select, { target: { value: 'ft' } });
   await act(async () => { finish(new TextEncoder().encode('time,altitude\n0,0\n1,100\n2,10\n').buffer); await bytes; });
