@@ -4685,6 +4685,23 @@ pub fn simulate_staged_flight_with_forced_lockout(
     let flight_end_t = outcome.final_time;
     let touched_down = outcome.touched_down;
     let mut result = outcome.result;
+    // Recompute landing mass and kinetic energy from the active stage at
+    // termination so locked-out upper stages (or early touchdowns before stage
+    // separation) include their unburned propellant and actual dry mass.
+    let end_stage_idx = active_for(flight_end_t, &locked_out);
+    let end_t_local = if locked_out[end_stage_idx] {
+        -1.0
+    } else {
+        flight_end_t - tl[end_stage_idx].1
+    };
+    let (end_mot_mass, _) = motor_mass_at(&stages[end_stage_idx].motor, end_t_local);
+    let true_landing_mass = stages[end_stage_idx].vehicle.dry_mass + end_mot_mass;
+    result.landing_mass = true_landing_mass;
+    result.landing_kinetic_energy =
+        0.5 * true_landing_mass * result.landing_velocity * result.landing_velocity;
+    if !result.landing_kinetic_energy.is_finite() {
+        result.validity = "FAIL".to_string();
+    }
     // Name only committed in-flight stage events on the result's own clock.
     // Never emit separations or ignitions at/after touchdown, and never emit
     // downstream stage events after a locked-out stage.
@@ -8970,6 +8987,63 @@ mod wind_profile_tests {
         assert!(hilly.flight_time < flat.flight_time, "elevated terrain ends descent sooner");
         assert!(hilly.drogue_opening_shock_n.unwrap_or(0.0) >= 0.0);
         assert!(hilly.main_opening_shock_n.unwrap_or(0.0) > 0.0);
+    }
+
+    #[test]
+    fn staged_ignition_lockout_includes_unburned_propellant_in_landing_mass_and_ke() {
+        let m = estes_c6_motor();
+        let mut s1 = estes_alpha_vehicle();
+        s1.dry_mass = 0.09;
+        let mut s2 = estes_alpha_vehicle();
+        s2.dry_mass = 0.045;
+        let stages = vec![
+            StageSpec {
+                vehicle: s1,
+                motor: m.clone(),
+                ignition_delay_s: 0.0,
+                separation_delay_s: 0.1,
+                max_ignition_tilt_deg: None,
+                booster_recovery: None,
+                nozzle_exit_diameter: None,
+                thrust_reference_pressure_pa: None,
+            },
+            StageSpec {
+                vehicle: s2.clone(),
+                motor: m.clone(),
+                ignition_delay_s: 0.1,
+                separation_delay_s: 0.0,
+                max_ignition_tilt_deg: None,
+                booster_recovery: None,
+                nozzle_exit_diameter: None,
+                thrust_reference_pressure_pa: None,
+            },
+        ];
+        let expected_mass = s2.dry_mass + m.total_mass;
+        for record_telemetry in [true, false] {
+            let res = simulate_staged_flight_with_forced_lockout(
+                &stages,
+                &SixDofOptions {
+                    rail_elevation_deg: Some(90.0),
+                    wind_speed_surface: Some(0.0),
+                    record_telemetry,
+                    ..SixDofOptions::default()
+                },
+                Some(1),
+            )
+            .unwrap();
+            assert!(res.ignition_locked_out);
+            assert!(
+                (res.landing_mass - expected_mass).abs() < 1e-12,
+                "record_telemetry={record_telemetry}: expected landing_mass={expected_mass}, got {}",
+                res.landing_mass
+            );
+            let expected_ke = 0.5 * expected_mass * res.landing_velocity * res.landing_velocity;
+            assert!((res.landing_kinetic_energy - expected_ke).abs() < 1e-12);
+            if record_telemetry {
+                let terminal = res.telemetry.last().unwrap();
+                assert!((terminal.mass - res.landing_mass).abs() < 1e-12);
+            }
+        }
     }
 
     #[test]

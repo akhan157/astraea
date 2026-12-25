@@ -2009,7 +2009,7 @@ pub fn validate_nozzle_geometry(fv: &FrontendVehicle, fo: &FlightOptionsDto) -> 
     if fv.nozzle_exit_diameter.is_none() && fo.nozzle_exit_diameter.is_none() { return Ok(()); }
     let aft = fv.components.iter().rev().find_map(|c| match c.kind.as_str() {
         "transition" => c.aft_diameter,
-        "bodytube" if c.is_motor_mount != Some(true) => c.outer_diameter,
+        "bodytube" => c.outer_diameter,
         "nosecone" => c.base_diameter,
         _ => None,
     }).ok_or_else(|| "simulate6DofFlight: no aft-body diameter for nozzle validation".to_string())?;
@@ -3420,6 +3420,26 @@ mod dto_tests {
             let options = FlightOptionsDto { nozzle_exit_diameter: Some(d), ..Default::default() };
             assert!(crate::commands::simulate_flight(v.clone(), c6_motor(), options).is_ok());
         }
+    }
+
+    #[test]
+    fn nozzle_validation_uses_aft_bodytube_even_when_marked_motor_mount() {
+        let mut v: FrontendVehicle = serde_json::from_value(alpha_vehicle_json()).unwrap();
+        // Forward nosecone is narrower (0.04 m) than the aft external body tube
+        // (0.076 m), which is marked `isMotorMount: true`.
+        v.components[0].base_diameter = Some(0.04);
+        v.components[1].outer_diameter = Some(0.076);
+        v.components[1].is_motor_mount = Some(true);
+
+        // 0.06 m fits inside the 0.076 m aft motor-mount body tube (would fail if
+        // validate_nozzle_geometry skipped the motor-mount bodytube and fell back to 0.04 m).
+        v.nozzle_exit_diameter = Some(0.06);
+        assert!(validate_nozzle_geometry(&v, &FlightOptionsDto::default()).is_ok());
+
+        // 0.08 m exceeds the 0.076 m aft motor-mount body tube and must be refused.
+        v.nozzle_exit_diameter = Some(0.08);
+        let err = validate_nozzle_geometry(&v, &FlightOptionsDto::default()).unwrap_err();
+        assert!(err.contains("0.076"), "{err}");
     }
 
     #[test]
