@@ -3359,6 +3359,10 @@ pub struct SixDofOptions {
     pub record_telemetry: bool,
     /// Capture exact legacy committed-macro metadata; not a physics/wire option.
     pub record_moment_arm_history: bool,
+    /// Internal opt-in for ascent-only baseline passes (calibrated axial-drag
+    /// altitude ladder): stop integrating once apogee is committed and skip
+    /// post-separation booster propagation. Not a physics/wire option.
+    pub stop_at_apogee: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -4549,7 +4553,7 @@ pub fn simulate_staged_flight_with_forced_lockout(
                 _ => None,
             };
             if let Some((pos_sep, vel_sep)) = sep_kin {
-                if pos_sep.z > 0.0 {
+                if pos_sep.z > 0.0 && !options.stop_at_apogee {
                     result.booster_trajectory = propagate_booster_trajectory(
                         ts, pos_sep, vel_sep, &stages[0], &stages[1], options, &physics,
                     );
@@ -5529,6 +5533,12 @@ fn simulate_driver(
                 mass: js_to_fixed(macro_detail.loads.mass, 3),
                 dynamic_pressure: js_to_fixed(macro_detail.q_inf, 0),
             });
+        }
+
+        // Ascent-only baseline passes (calibrated axial-drag ladder) discard
+        // every row after `apogee_time`, so stop once apogee has been committed.
+        if options.stop_at_apogee && is_apogee_reached {
+            break;
         }
 
         // A rocket at rest on the pad after burnout never moves again: with zero
