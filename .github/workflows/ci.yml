@@ -269,10 +269,38 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6, Node 24
         with:
           persist-credentials: false
-      - name: Install Tauri system libraries
+      - name: Tauri apt cache key inputs
+        id: tauri-env
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+          echo "image_version=${ImageVersion:-ubuntu24}" >> "$GITHUB_OUTPUT"
+      - name: Cache Tauri system packages
+        id: tauri-apt
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, Node 24
+        with:
+          path: ~/.cache/tauri-apt
+          key: tauri-apt-v1-${{ steps.tauri-env.outputs.image_version }}-webkit41-ayatana-rsvg-xdo-ssl
+      - name: Install Tauri system libraries
+        env:
+          TAURI_CACHE_HIT: ${{ steps.tauri-apt.outputs.cache-hit }}
+          TAURI_PKGS: libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+        run: |
+          if [ "$TAURI_CACHE_HIT" = "true" ] && compgen -G "$HOME/.cache/tauri-apt/*.deb" > /dev/null; then
+            if ! sudo DEBIAN_FRONTEND=noninteractive dpkg --force-unsafe-io --auto-deconfigure --force-confdef --force-confold -i "$HOME/.cache/tauri-apt/"*.deb; then
+              sudo apt-get update
+              sudo DEBIAN_FRONTEND=noninteractive apt-get -f install -y
+              sudo DEBIAN_FRONTEND=noninteractive apt-get install -y $TAURI_PKGS
+            fi
+          else
+            sudo rm -f /etc/apt/apt.conf.d/docker-clean
+            printf 'APT::Keep-Downloaded-Packages "true";\nBinary::apt::APT::Keep-Downloaded-Packages "true";\n' | sudo tee /etc/apt/apt.conf.d/99keep-debs > /dev/null
+            sudo rm -f /var/cache/apt/archives/*.deb
+            sudo apt-get update
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y $TAURI_PKGS
+            mkdir -p "$HOME/.cache/tauri-apt"
+            if compgen -G "/var/cache/apt/archives/*.deb" > /dev/null; then
+              cp /var/cache/apt/archives/*.deb "$HOME/.cache/tauri-apt/"
+            fi
+          fi
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
