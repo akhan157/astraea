@@ -88,11 +88,8 @@ try {
     { name: 'v014', seconds: 36, run: () => v014Journeys(browser, origin) },
     { name: 'v015', seconds: 23, run: () => v015Journeys(browser, origin) },
     { name: 'responsive', seconds: 87, run: () => responsiveJourneys(browser, origin) },
-    // previewDepth continues on the project that previewJourneys leaves open.
-    { name: 'preview', seconds: 329, run: async () => {
-      await previewJourneys(page, origin);
-      await previewDepth(page, origin);
-    } },
+    { name: 'preview', seconds: 215, run: () => previewJourneys(page, origin) },
+    { name: 'preview', seconds: 114, run: () => previewDepth(page, origin) },
     { name: 'calibration', seconds: 62, run: async () => {
       // This workflow imports an unrelated file and needs an empty single-copy
       // slot. Never let it replace the other tab's project from previewDepth.

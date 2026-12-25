@@ -52,6 +52,10 @@ async function describeTab(target) {
 }
 
 export async function previewDepth(page, origin) {
+  // Force browser download events instead of the File System Access picker when
+  // previewDepth runs in a separate shard from previewJourneys.
+  await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
+  await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
   const stage = (name) => page.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name, exact: true }).click();
   const menu = async (target, name) => {
     await target.getByRole('button', { name: 'Project menu', exact: true }).click();
@@ -161,6 +165,14 @@ export async function previewDepth(page, origin) {
 
   // Two independent UI sessions, one IndexedDB slot: a stale tab must not
   // overwrite the newer tab's bytes. Both tabs belong to this test profile.
+  // Seed the browser slot when previewDepth runs in a separate shard from previewJourneys.
+  if ((await describeTab(page)).storedName !== 'Preview acceptance rocket') {
+    await vehicleName.fill('Preview acceptance rocket');
+    await vehicleName.press('Tab');
+    await menu(page, 'Save in this browser');
+    await expect(page.locator('[data-project-status="ok"]')).toContainText('Saved in this browser');
+    await page.keyboard.press('Escape');
+  }
   await menu(page, 'Open the copy in this browser');
   await expect(page.getByRole('textbox', { name: 'Vehicle name' })).toHaveValue('Preview acceptance rocket');
   await page.keyboard.press('Escape');
