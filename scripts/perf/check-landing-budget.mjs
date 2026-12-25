@@ -94,7 +94,7 @@ assert(appJs.length > 3, 'app entry JS graph looks empty');
 const appBytes = (await Promise.all(appJs.map(async file => (await stat(join(dist, file))).size)))
   .reduce((sum, bytes) => sum + bytes, 0);
 assert(appBytes <= 2 * 1024 * 1024, `Workstation initial JS exceeds 2 MiB (${appBytes} bytes)`);
-for (const module of ['viewport/ViewportScene', 'stages/Aero', 'stages/Flight', 'stages/Build']) {
+for (const module of ['viewport/ViewportScene', 'stages/Aero', 'stages/Flight', 'stages/Verify', 'stages/Build']) {
   // A module that other lazy pages also import becomes a shared chunk, which the
   // manifest lists by chunk name instead of source path. Either way it must be a
   // chunk of its own that nothing loads at startup.

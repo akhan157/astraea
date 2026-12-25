@@ -18,13 +18,10 @@ import {
   type MotorRecord,
   type ProjectEnvelope,
 } from '../formats/projectJson';
-import { exportToOrk, parseOrkFileWithReport } from '../formats/orkParser';
 import { recoveryChutes } from '../sim/parachuteRoles';
 import { stagingFromOrk } from '../application/staging';
-import { parseRktStringWithReport } from '../formats/rktParser';
 import { describeImportLosses } from '../formats/importLosses';
 import { formatLocalTimestamp } from '../formats/localTime';
-import { exportRkt } from '../formats/rktExport';
 import {
   describeEngPreview,
   describeRktPreview,
@@ -321,7 +318,10 @@ export async function importVehicleFile(file: File): Promise<VehicleImport> {
   if (!gate.ok) throw new Error(gate.message);
   try {
     if (gate.kind === 'ork') {
-      const buffer = await file.arrayBuffer();
+      const [{ parseOrkFileWithReport }, buffer] = await Promise.all([
+        import('../formats/orkParser'),
+        file.arrayBuffer(),
+      ]);
       const { vehicle, losses, stages } = await parseOrkFileWithReport(new Uint8Array(buffer));
       // Serial stages (coverage-10pct R8): kept when every upper stage's motor is
       // in the catalog and its events are modelled; otherwise merged, with the reason.
@@ -370,7 +370,11 @@ export async function importVehicleFile(file: File): Promise<VehicleImport> {
       };
     }
     if (gate.kind === 'rkt') {
-      const { vehicle, losses } = parseRktStringWithReport(await file.text());
+      const [{ parseRktStringWithReport }, text] = await Promise.all([
+        import('../formats/rktParser'),
+        file.text(),
+      ]);
+      const { vehicle, losses } = parseRktStringWithReport(text);
       return {
         vehicle,
         motors: [],
@@ -471,6 +475,7 @@ export async function exportVehicleFile(
   const slug = slugify(vehicle.name || 'vehicle') || 'vehicle';
   switch (format) {
     case 'ork': {
+      const { exportToOrk } = await import('../formats/orkParser');
       const bytes = await exportToOrk(vehicle);
       return {
         filename: `${slug}.ork`,
@@ -488,6 +493,7 @@ export async function exportVehicleFile(
       if (!preview.canExport) {
         throw new Error(`RockSim export refused: ${preview.refused.join(' ')}`);
       }
+      const { exportRkt } = await import('../formats/rktExport');
       return {
         filename: preview.filename,
         mime: 'application/xml',
