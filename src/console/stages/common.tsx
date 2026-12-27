@@ -188,9 +188,9 @@ export function WithDock({ main, tabs, secondaryLabel, secondaryOpens, initial =
         className={hideMain ? 'flex min-h-0 flex-1 flex-col' : 'flex shrink-0 flex-col'}
         style={hideMain ? { background: C.panel } : { height: expanded ? '100%' : h, maxHeight: 'calc(100% - 166px)', minHeight: 120, background: C.panel }}
       >
-        <div className="flex shrink-0 flex-nowrap items-center justify-end gap-1.5 overflow-hidden" style={{ borderBottom: `1px solid ${C.line}` }}>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-x-1.5" style={{ borderBottom: `1px solid ${C.line}` }}>
           {tabBarLeft}
-          <Tabs.List ref={list} className="thin-scroll flex h-9 min-w-0 flex-1 items-stretch gap-0.5 overflow-x-auto overflow-y-hidden px-1.5 pr-2">
+          <Tabs.List ref={list} className="thin-scroll flex h-9 min-w-0 grow basis-36 items-stretch gap-0.5 overflow-x-auto overflow-y-hidden px-1.5 pr-2">
             {visibleTabs.map((t) => (
               <Tabs.Trigger key={t.id} value={t.id} data-dock-tab={t.id} data-secondary-tab={t.secondary || undefined} className="relative shrink-0 rounded-t px-2 text-[12px] whitespace-nowrap transition-colors hover:text-[var(--c-fg)]" style={{ color: tab === t.id ? C.fg : C.dim, fontWeight: tab === t.id ? 500 : 400 }}>
                 {t.label}{tab === t.id && <span className="absolute right-1.5 bottom-0 left-1.5 h-[2px] rounded-full" style={{ background: C.accent }} />}

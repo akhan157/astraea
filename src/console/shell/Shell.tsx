@@ -124,7 +124,7 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
       <span aria-hidden="true" className="h-5 w-px shrink-0" style={{ background: C.line }} />
 
       {/* 2 · Mission / vehicle breadcrumb + primary Save */}
-      <nav aria-label="Project" className="flex min-w-0 shrink items-center gap-1.5 text-[12.5px] max-[719px]:max-w-[140px] lg:min-w-[220px]">
+      <nav aria-label="Project" className="flex shrink-0 items-center gap-1.5 text-[12.5px] min-[720px]:min-w-0 min-[720px]:shrink lg:min-w-[220px]">
         <span className="hidden min-w-0 items-center gap-1 xl:flex" style={{ color: C.dim }}>
           <InlineText value={s.design.mission.name} ariaLabel="Mission name" onCommit={(name) => s.setMission({ name }, 'Rename mission')} className="w-auto max-w-[200px] truncate py-0.5 text-[12.5px]" style={{ color: C.dim, fieldSizing: 'content' } as React.CSSProperties} />
           <ChevronRight size={12} aria-hidden="true" className="shrink-0" />
@@ -136,13 +136,13 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
 
       {/* 3 · Command palette */}
       <button onClick={onPalette} data-palette-trigger aria-label={`Command palette  ${shortcutLabel('search')}`} title={`Search, or type a value  ${shortcutLabel('search')}`}
-        className="mx-auto hidden h-8 w-auto min-w-[36px] shrink-0 items-center gap-2 rounded-md px-2.5 text-[12px] transition-colors hover:border-[var(--c-line-strong)] sm:flex xl:w-[min(280px,22vw)]"
+        className="mx-auto flex h-8 w-auto min-w-[36px] shrink-0 items-center gap-2 rounded-md px-2.5 text-[12px] transition-colors hover:border-[var(--c-line-strong)] xl:w-[min(280px,22vw)]"
         style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.dim }}>
         <Search size={13} className="shrink-0" /><span className="hidden truncate xl:inline">Search or type <span className="font-geist-mono" style={{ color: C.muted }}>span 200</span></span><span className="ml-auto hidden xl:inline"><Kbd>{shortcutLabel('search')}</Kbd></span>
       </button>
 
       {/* 4 · Project menu + undo / redo */}
-      <span className="flex shrink-0 items-center gap-1 max-[639px]:ml-auto">
+      <span className="flex shrink-0 items-center gap-1">
         <ProjectMenu />
         <span className="hidden items-center rounded-md sm:flex" style={{ border: `1px solid ${C.line}` }}>
           <button onClick={() => s.undo()} disabled={!s.canUndo} aria-label="Undo" title={s.canUndo ? `Undo  ${shortcutLabel('undo')}` : `Undo  ${shortcutLabel('undo')} (nothing to undo)`} className="ws-icon-btn grid h-[30px] w-[30px] place-items-center rounded-l-md disabled:opacity-30"><Undo2 size={14} strokeWidth={1.7} /></button>
@@ -153,7 +153,7 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
 
       {/* 5 · Run freshness status + primary Run */}
       <WhyStale trigger={
-        <button data-run-status={status.tone} className="hidden h-6 max-w-[240px] shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] transition-colors hover:bg-[var(--c-hover)] min-[720px]:inline-flex min-[720px]:min-w-0 min-[720px]:max-w-[160px] min-[720px]:shrink min-[960px]:max-w-[240px]" title={status.long}
+        <button data-run-status={status.tone} className="inline-flex h-6 max-w-[140px] shrink-0 items-center gap-1.5 rounded-full px-2 text-[11.5px] transition-colors hover:bg-[var(--c-hover)] min-[720px]:min-w-0 min-[720px]:max-w-[160px] min-[720px]:shrink min-[960px]:max-w-[240px] min-[960px]:px-2.5" title={status.long}
           style={{ color: status.tone === 'changed' ? C.changed : C.muted, border: `1px solid ${status.tone === 'changed' ? `color-mix(in srgb, ${C.changed} 40%, transparent)` : C.line}` }}>
           {status.tone === 'running' ? <Loader2 size={11} className="animate-spin" /> : <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: toneColor }} />}
           <span className="truncate">{status.text}</span>
