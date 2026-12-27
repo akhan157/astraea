@@ -2,6 +2,16 @@
 use astraea_engine::{candidate_identity, native_candidate, profile_candidate};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::fmt::Write as _;
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    hex
+}
 
 fn native_input() -> Value {
     serde_json::from_str(include_str!("fixtures/native-candidate-request.json")).unwrap()
@@ -17,7 +27,7 @@ fn digest(report: &Value) -> &Value { &report["contentIdentity"]["sha256"] }
 fn assert_binding(report: &Value) {
     let c = &report["contentIdentity"];
     let preimage = c["canonicalPreimage"].as_str().unwrap();
-    assert_eq!(c["sha256"], format!("{:x}", Sha256::digest(preimage.as_bytes())));
+    assert_eq!(c["sha256"], sha256_hex(preimage.as_bytes()));
     assert_eq!(preimage, format!("{}\n{}\n{}", candidate_identity::SCHEME_ID,
         candidate_identity::ENCODING_ID, candidate_identity::canonical(&c["envelope"])));
     assert_eq!(c["envelope"]["models"], report["identities"]);
@@ -191,7 +201,7 @@ fn serialized_archive_replay_recovers_difficult_float_bits_without_changing_prod
     let c=&mut corrupted["contentIdentity"];
     let old=c["canonicalPreimage"].as_str().unwrap();
     let changed=old.replace(astraea_core::flight_provider::AERO_NEGLIGIBILITY_POLICY_ID,"unavailable-policy/99");
-    c["sha256"]=json!(format!("{:x}",Sha256::digest(changed.as_bytes())));
+    c["sha256"]=json!(sha256_hex(changed.as_bytes()));
     c["canonicalPreimage"]=json!(changed);
     assert!(candidate_identity::replay_report_json(&corrupted.to_string()).unwrap_err().contains("identity differs"));
 }

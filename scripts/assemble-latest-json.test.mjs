@@ -122,7 +122,7 @@ describe('scripts/assemble-latest-json.mjs', () => {
   it('rejects malformed or empty .sig contents', () => {
     const version = '0.14.0';
     const sigDir = makeSigDir(version, 'D20343727B047CFA');
-    writeFileSync(join(sigDir, 'Astraea.Workstation_aarch64.app.tar.gz.sig'), 'not-valid-base64!!!');
+    writeFileSync(join(sigDir, `Astraea.Workstation_${version}_aarch64.app.tar.gz.sig`), 'not-valid-base64!!!');
 
     expect(() =>
       assembleLatestJson({

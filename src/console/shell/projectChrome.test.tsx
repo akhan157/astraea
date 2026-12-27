@@ -91,13 +91,26 @@ const fileInput = (): HTMLInputElement => document.querySelector('[data-project-
 const vehicleNameField = (): HTMLInputElement => screen.getByLabelText('Vehicle name') as HTMLInputElement;
 
 let teardown: (() => void) | null = null;
+let restoreMatchMedia: (() => void) | null = null;
 
 beforeEach(() => {
   useStartChooser.setState({ open: false, pending: null });
   localStorage.clear();
   localStorage.setItem('astraea.workstation.toured', '1');
-  // jsdom's default width would auto-collapse the parts panel (the shell does
-  // that below 1100 px); this file drives the panels, so keep them open.
+  // jsdom's default width (1024 px) triggers the compact/narrow media queries;
+  // this file drives the desktop panels, so keep them on the wide layout.
+  const existingMatchMedia = window.matchMedia;
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+  restoreMatchMedia = () => { window.matchMedia = existingMatchMedia; };
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1400 });
   const stub = stubEngine();
   teardown = stub.teardown;
@@ -120,6 +133,8 @@ afterEach(() => {
   cleanup();
   teardown?.();
   teardown = null;
+  restoreMatchMedia?.();
+  restoreMatchMedia = null;
   vi.restoreAllMocks();
 });
 
