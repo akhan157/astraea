@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-  <a href="CHANGELOG.md"><img alt="Stable release: v2.4.0" src="https://img.shields.io/badge/release-v2.4.0-brightgreen"></a>
+  <a href="CHANGELOG.md"><img alt="Stable release: v2.4.1" src="https://img.shields.io/badge/release-v2.4.1-brightgreen"></a>
   <img alt="Engine: Rust + WebAssembly" src="https://img.shields.io/badge/engine-Rust%20%2B%20WebAssembly-5c4ee5">
   <img alt="UI: React + TypeScript" src="https://img.shields.io/badge/UI-React%20%2B%20TypeScript-3178c6">
 </p>
@@ -17,7 +17,7 @@
   <a href="https://astraea-5e2.pages.dev/app/?ui=flightline">Try Flightline</a> ·
   <a href="https://astraea-5e2.pages.dev/#demo">Watch 60 s demo</a> ·
   <a href="https://astraea-5e2.pages.dev/">Website</a> ·
-  <a href="https://github.com/akhan157/astraea/releases/tag/v2.4.0">Desktop downloads</a>
+  <a href="https://github.com/akhan157/astraea/releases/tag/v2.4.1">Desktop downloads</a>
 </p>
 
 [How to use it (video and guide)](https://astraea-5e2.pages.dev/guide/) · [First five minutes](docs/workstation-guide.md) · [Roadmap](docs/roadmap.md) · [Flight evidence and limits](docs/accuracy.md) · [Send feedback](https://github.com/akhan157/astraea/issues/new?template=feedback.yml) · [Changelog](CHANGELOG.md)
@@ -32,7 +32,7 @@
 
 ## What’s on main
 
-**[Open Astraea in your browser](https://astraea-5e2.pages.dev/app/)** for the newest version. The [v2.4.0 release](https://github.com/akhan157/astraea/releases/tag/v2.4.0) is the latest desktop download. What has and has not been validated is in [docs/accuracy.md](docs/accuracy.md); what comes next is in the [roadmap](docs/roadmap.md).
+**[Open Astraea in your browser](https://astraea-5e2.pages.dev/app/)** for the newest version. The [v2.4.1 release](https://github.com/akhan157/astraea/releases/tag/v2.4.1) is the latest desktop download. What has and has not been validated is in [docs/accuracy.md](docs/accuracy.md); what comes next is in the [roadmap](docs/roadmap.md).
 
 | Milestone | What you can try on `main` |
 | --- | --- |
@@ -128,7 +128,7 @@ pnpm tauri build     # MSI/NSIS on Windows, bundles on macOS/Linux
 ```
 
 Prebuilt installers for Windows, macOS and Linux are on the
-[v2.4.0 release](https://github.com/akhan157/astraea/releases/tag/v2.4.0).
+[v2.4.1 release](https://github.com/akhan157/astraea/releases/tag/v2.4.1).
 Installers are not OS code-signed yet; built-in app updates are cryptographically signed.
 
 **Checks**

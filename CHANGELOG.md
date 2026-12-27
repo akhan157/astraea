@@ -4,7 +4,27 @@ User-facing changes. Detailed internal engineering notes live in `docs/internal/
 
 ## Unreleased
 
-Changes on `main` since `v2.4.0`.
+Changes on `main` since `v2.4.1`.
+
+## 2.4.1 — 2026-12-27
+
+> **Astraea 2.4.1 — Deep-check bugfix release across Flightline, Classic, Desktop/Tauri, WebGL, and Engine/I/O, plus refreshed v2.4 landing page and demo walkthrough.** Engineering design tool — not flight approval. Read [docs/accuracy.md](docs/accuracy.md) before relying on a prediction.
+
+### Fixed
+
+- **Desktop shell & compliance (`#181`):**
+  - Allowlisted Google Maps and Apple Maps walk-out links in Tauri's opener capability and caught `openExternal` rejections cleanly.
+  - Added an offline-capable accessible in-app dialog for **Third-Party Notices** on desktop (keeping `<a target="_blank">` on web) and regenerated `public/third-party-notices.txt` with all 467 desktop shell crates from `src-tauri/Cargo.lock` and `@fontsource-variable/*` grouped under Bundled Fonts.
+  - Routed Recovery Map GPX and KML exports through `saveProjectTo` (native Tauri Save dialog on desktop) and added offline local `.pmtiles` picking via `pmtiles.FileSource`.
+- **Flightline responsive layout, routing & WebGL (`#181`):**
+  - Added a `< 720px` desktop-window guard with a rocket summary and `Continue anyway` single-pane fallback; fixed drawer header (`Hide tools` / `Full width`), top-bar (`Display` / `Feedback` / `Help`), bottom telemetry dock (`Checks` / `Goal`), and `Goal & pad` `Mission name` clipping across `1280px`, `1024px`, and `768px`.
+  - Wired `Ctrl+K` Command Palette routing in Flightline (`Thermal` → `Heating`, `Flight log overlay` / `Drag calibration` → `Flight logs`, `Open 3D flight playback` → 3D Flight) and updated Flight Card to reflect active layered wind profiles and single-chute `main` deploy altitudes.
+  - Backed Flightline `<Stage>` with a two-slot shared `WebGLRenderer` host (`webglcontextlost`/`webglcontextrestored`) to prevent WebKit's 16-context limit leaks, cleared `camera.viewOffset` on `FromTheGround` unmount, and closed/disposed `RealGround` `ImageBitmap` and GPU terrain caches on abort, toggle-off, or unmount.
+- **Classic UI, accessibility & reliability (`#181`):**
+  - Disclosed sampled telemetry peak alongside `run.summary.maxMach` in `Aero → Thermal` and `Max-Q structures`; fixed Design `Motor` dock tab overlap, `StatusBar` run-status pill truncation, duplicate `"About about"` `aria-label`s, and missing icon-button `aria-label`s; eliminated per-frame Three.js geometry re-allocation in `FlightEffects`; included HTML-escaped `notes` in `buildReadinessPacketHtml`.
+  - Bounded GPX XML entity expansion (`maxEntityCount: 64`, `maxTotalExpansions: 10_000`) and enforced `MAX_FLIGHT_LOG_BYTES` pre-read caps on GPX, Altimetry, and SUA imports; wrapped `OfflineSiteCacheManager` `localStorage` access in `try/catch`; cleared rejected promise caches in `getPool()` and `createIndexedDbBackend()` (plus `db.onversionchange`); and guarded non-finite Newton matrix entries in `crates/astraea-core/src/equilibrium.rs` instead of panicking.
+- **Public surfaces & dependencies (`#170`, `#175`, `#177`, `#179`, `#180`):**
+  - Reshot the 61 s `1080p30` v2.4 demo video (`9.3 MB`) and poster, added the Flightline showcase and v2.2–v2.4 capability cards to the landing page, fixed screenshot dimensions/alt text, updated `/guide/`, `README.md`, `SECURITY.md`, user docs, and issue templates, and upgraded Rust (`sha2 0.11.3`, `tauri 2.12.5`), npm (`react 19.3.1`, `three 0.188.0`, `motion 15.0.3`, `jsdom 31.3.0`), and pinned GitHub Actions (including `tauri-action v1.0.1` + versioned macOS `.app.tar.gz` manifest assembly).
 
 ## 2.4.0 — 2026-12-27
 
