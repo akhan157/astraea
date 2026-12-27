@@ -91,6 +91,9 @@ jobs:
       - run: node --test scripts/validation-custody.selftest.mjs scripts/validation-report.selftest.mjs
       - run: node --test scripts/journey-shards.selftest.mjs
       - run: node --test scripts/ci-path-filter.selftest.mjs
+      - run: node --test scripts/check-docs-links.selftest.mjs
+      - run: node scripts/check-docs-links.mjs
+      - run: node scripts/release-preflight.mjs
       - name: Startup trace page-script checks
         run: node scripts/startup-trace.node.mjs
       - run: pnpm exec vite build
