@@ -4,7 +4,33 @@ User-facing changes. Detailed internal engineering notes live in `docs/internal/
 
 ## Unreleased
 
-Changes on `main` since `v2.3.0`.
+Changes on `main` since `v2.4.0`.
+
+## 2.4.0 — 2026-12-27
+
+> **Astraea 2.4.0 — Flightline layout, first-tester walkthrough & feedback flow, Gate 0/1/2 validation plumbing, high-severity Rust/TS/physics fixes, and IndexedDB v2 + runtime/CI speedups.** Engineering design tool — not flight approval. Read [docs/accuracy.md](docs/accuracy.md) before relying on a prediction.
+
+### Added
+
+- **Flightline alternate layout (`#137`, `#138`):** Visual, card-first workstation layout available alongside the current layout (**Try Flightline** in the status bar, or `/app/?ui=flightline`), sharing the exact same project format and Rust/WASM simulation engine.
+- **How-to guide & Feedback flow (`#138`):** Added `/guide/` with captioned walkthrough videos for both layouts, first-flight steps, a plain-language glossary, and tester tasks, plus a visible **Feedback** button that opens the prefilled GitHub feedback form or copies notes locally (nothing is auto-sent).
+- **Place-name launch site search & expanded motors (`#138`):** Search launch sites by town/place name with unified launch elevation across weather, map, and flight; expanded built-in K–M catalog motors and `"C6-5"` style lookup.
+- **2.4 Validation plumbing & SRAD 6-DOF bridge (`#132`):** Gate 0 Monte Carlo rejection diagnostics, vector-wind spreads, and unified `eligibleEndpoints` KDE; Gate 1 canopy nominal/projected converter & airframe-grouped split evaluator; Gate 2 coast-estimator benchmark; SRAD 6-DOF bridge (`Labs`); and desktop OS signing CI scaffolding.
+- **Repository maintenance automations (`#169`):** Grouped weekly Dependabot updates (`npm`, `cargo`, `github-actions`), PR dependency review + scheduled `pnpm audit` / `cargo audit`, offline internal doc-link verification, and CI release-preflight checks.
+
+### Fixed
+
+- **Physics & oracle parity (`#135`, `#155`, `#162`):**
+  - Elliptical fin CP/CG/axial variance, exact solid/hollow nosecone volumes & centroids (Ogive, Von Kármán, Elliptical), boattail flare pressure drag (`0.0` when `aft >= fore`), delayed upper-stage coast drag, and continuous PowerLaw subsonic drag for `n <= 0.10`.
+  - Nozzle geometry validation now includes external `isMotorMount: true` body tubes; double-wedge delta-fin default bevel & `fin_bevel` clamp; follower-tube trailing fin anchor & consecutive expansion/reducer ordering; staged ignition-lockout landing mass/KE; and `.ork` material-mass preservation & descent-rate landing verdicts.
+- **Importers, recovery & first-tester usability (`#138`, `#156`):**
+  - RockSim `.rkt` `<Xb>`/`<LocationMode>` round-trip, recovery sled cross-bore check (`Math.hypot`) & pre-tube chute reporting, strict GPX `<ele/>`/lat/lon parsing, SRAD timestamp monotonicity, fail-closed fin flutter on invalid atmosphere, and OpenRocket empty stage-delay parsing.
+  - Ordinary wind no longer marks runs `"unknown"`; blank rockets have no invented target apogee; `"cal"` and Monte Carlo rings are explained in plain words; freeform fins get a flutter check; resizing a tube keeps its wall; shear-pin over-strength refuses an ejection charge; saved projects fly cleanly when reopened; and Monte Carlo results stay in view after runs.
+
+### Performance & Reliability
+
+- **Runtime & storage (`#141`, `#142`, `#148`–`#151`, `#160`):** Split IndexedDB project library into v2 `summaries` + `slots` stores (atomic migration, zero payload reads on listing), eliminated full-workstation re-renders during playback, skipped idle wait on pad-locked flights, stopped calibrated-drag pass 1 at apogee, hoisted 6-DOF per-flight invariants, code-split `Verify` + `.ork`/`.rkt` parsers, and bounded 2D KDE splats to 6-sigma support.
+- **CI & local tooling (`#139`, `#140`, `#143`, `#145`–`#147`, `#152`, `#153`, `#157`–`#159`, `#161`, `#163`–`#168`):** Cut full CI from ~28m50s to ~4m30s (and `Website` deploy from ~14m15s to ~4m45s), parallelized local `pnpm test:browser` (`2.6x`) and `product-qa.mjs` (`2.7x`), added two-tier docs-only PR path filtering, and eliminated 396 redundant 6-DOF runs in `monteCarlo.test.ts` (`pnpm test` `3.0x` faster).
 
 ## 2.3.0 — 2026-12-19
 
