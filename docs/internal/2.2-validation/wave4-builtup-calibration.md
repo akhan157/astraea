@@ -28,7 +28,7 @@
 
 ## 2. Experimental Out-of-Sample 1-Flight Built-Up Transfer Benchmark (`dofpro-mirror`, 6 Multi-Flight Airframes)
 
-Executed `node scripts/run-calibration-benchmark.mjs /home/ak/rocketry-data/dofpro-mirror /home/ak/rocketry-data/bench-root --out docs/internal/2.2-validation/wave4-builtup-calibration.json` on the live `eaf20ff9…` WASM binary.
+Executed `node scripts/run-calibration-benchmark.mjs <data-root>/dofpro-mirror <data-root>/bench-root --out docs/internal/2.2-validation/wave4-builtup-calibration.json` on the live `eaf20ff9…` WASM binary.
 
 - **Upstream manifest exclusions (inherited from `manifest.ts`):** `topshot-e9-7` (documented CATO anomaly) and `u-dx3std-g138t` (missing descent telemetry) are excluded before airframe grouping; single-flight airframes with `< 2` flights cannot participate in a 1-flight out-of-sample transfer split.
 

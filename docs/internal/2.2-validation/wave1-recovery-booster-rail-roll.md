@@ -69,4 +69,4 @@ Reproducible directly from `airframeGroupedSummary` in [`wave1-recovery-audit-ba
 - `npx vitest run`: **278 files / 2,991 tests passed** (including fail-closed `canopyPresets.test.ts`, tightened `sixDofDampingCrossCheck.test.ts`, and `provenanceAudit.test.ts`)
 - `npx vite build && node scripts/browser-smoke.mjs`: **Passed** (with `dist/` embedding `c3520fdd1bf9…`)
 - `node scripts/evidence-sync.mjs`: **Passed** (11/11 published claim checks)
-- `corepack pnpm validate:mini-dx3`, `corepack pnpm validate:round2`, `corepack pnpm benchmark:arcas`, `node scripts/run-development-benchmark.mjs --data-root /home/ak/rocketry-data/bench-root`: **Passed** (zero apogee regression)
+- `corepack pnpm validate:mini-dx3`, `corepack pnpm validate:round2`, `corepack pnpm benchmark:arcas`, `node scripts/run-development-benchmark.mjs --data-root <data-root>/bench-root`: **Passed** (zero apogee regression)

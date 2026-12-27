@@ -10,9 +10,11 @@ here; that repository is archived.)
 ## 1. Prepare the version
 
 ```sh
-node scripts/bump-version.mjs 0.11.2            # package.json, Cargo.toml, Cargo.lock, README links, CHANGELOG heading
+node scripts/bump-version.mjs 2.4.1            # package.json, Cargo.toml, Cargo.lock, README links, CHANGELOG heading
 $EDITOR CHANGELOG.md                            # replace the placeholder with the user-facing changes
-node scripts/release-preflight.mjs --tag v0.11.2
+node scripts/third-party-notices.mjs --check    # regenerate if production dependencies changed
+node scripts/check-docs-links.mjs
+node scripts/release-preflight.mjs --tag v2.4.1
 ```
 
 Open a PR, merge it, and wait for **CI** and the **Website** run on `main`
@@ -29,14 +31,15 @@ Tag the merged commit on `main`:
 git fetch https://github.com/akhan157/astraea.git main
 # The tag object is public: tag with the no-reply identity, never a personal email.
 GIT_COMMITTER_NAME='Adnan Khan' GIT_COMMITTER_EMAIL='72093369+akhan157@users.noreply.github.com' \
-  git tag -a v0.11.2 -m "Astraea v0.11.2 beta" FETCH_HEAD
-git push https://github.com/akhan157/astraea.git v0.11.2
+  git tag -a v2.4.1 -m "Astraea v2.4.1" FETCH_HEAD
+git push https://github.com/akhan157/astraea.git v2.4.1
 ```
 
 The tag starts **Release**: `preflight` (versions agree, notes from the
 CHANGELOG) → `ci` (the full suite at the tag) → bundles for Linux, Windows and
-macOS (arm64 and x64) on a **draft** pre-release. Either check failing builds
-nothing. The tag also runs the Windows and macOS packaged smoke tests.
+macOS (arm64 and x64) on a **draft** release (marked pre-release only for `0.x`
+tags). Either check failing builds nothing. The tag also runs the Windows and
+macOS packaged smoke tests.
 
 ## 3. Check the draft, then publish
 
@@ -45,7 +48,7 @@ nothing. The tag also runs the Windows and macOS packaged smoke tests.
 - `latest.json`: `version` is the new version, every URL is under the new tag,
   every signature's key id is the app's updater key.
 
-Publish the draft right after checking it: README download links already point at the new tag and 404 until it is published (`gh release edit v0.11.2 -R akhan157/astraea --draft=false`).
+Publish the draft right after checking it: README download links already point at the new tag and 404 until it is published (`gh release edit v2.4.1 -R akhan157/astraea --draft=false`).
 **Update feed** skips backports and duplicates. For a newer version it copies its `latest.json` to the `update-feed` release that
 installed apps poll, and installed apps offer the update on their next launch. Check that
 `https://github.com/akhan157/astraea/releases/download/update-feed/latest.json` now names the new version.
@@ -53,7 +56,7 @@ installed apps poll, and installed apps offer the update on their next launch. C
 ## 4. Prove the update path
 
 ```sh
-gh workflow run updater-e2e.yml -R akhan157/astraea -f from=0.11.1 -f to=0.11.2
+gh workflow run updater-e2e.yml -R akhan157/astraea -f from=2.4.0 -f to=2.4.1
 ```
 
 On Linux, Windows and macOS this installs the previous published release,
@@ -67,7 +70,7 @@ This changes the fixed feed for future offers. Check the GitHub latest stable fa
 Apps that already updated stay on that version until a higher release arrives.
 
 ```sh
-gh workflow run update-feed.yml -R akhan157/astraea -f tag=v0.11.1
+gh workflow run update-feed.yml -R akhan157/astraea -f tag=v2.4.0
 ```
 
 Then ship the fix as a new patch version. The updater never offers a downgrade.

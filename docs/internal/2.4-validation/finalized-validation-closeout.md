@@ -28,7 +28,7 @@ This closeout brings every validation artifact, generated calibration table, in-
 
 ## 2. Live 61-Flight Corpus Re-Score on HEAD WASM (`df9e9dce…`)
 
-Regenerated into [`src/console/data/cohortError.generated.ts`](../../../src/console/data/cohortError.generated.ts) and [`src/console/data/predictionInterval.generated.ts`](../../../src/console/data/predictionInterval.generated.ts) directly against `/home/ak/rocketry-data`:
+Regenerated into [`src/console/data/cohortError.generated.ts`](../../../src/console/data/cohortError.generated.ts) and [`src/console/data/predictionInterval.generated.ts`](../../../src/console/data/predictionInterval.generated.ts) directly against the local external flight corpus (`<data-root>`):
 
 | Mode | Subsonic (`M < 0.8`) | Transonic (`0.8 ≤ M < 1.5`) | Supersonic (`M ≥ 1.5`) | `q05` / `q50` / `q95` | LOAO Airframe-Weighted | LOAO Flight | Mean Width | Drift vs. `a7f44c6e…` |
 | --- | ---: | ---: | ---: | :---: | ---: | ---: | ---: | --- |

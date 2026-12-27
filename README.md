@@ -14,20 +14,21 @@
 
 <p align="center">
   <a href="https://astraea-5e2.pages.dev/app/"><strong>Open in your browser</strong></a> ·
+  <a href="https://astraea-5e2.pages.dev/app/?ui=flightline">Try Flightline</a> ·
   <a href="https://astraea-5e2.pages.dev/#demo">Watch 60 s demo</a> ·
   <a href="https://astraea-5e2.pages.dev/">Website</a> ·
   <a href="https://github.com/akhan157/astraea/releases/tag/v2.4.0">Desktop downloads</a>
 </p>
 
-[How to use it (video and guide)](https://astraea-5e2.pages.dev/guide/) · [First five minutes](docs/workstation-guide.md) · [Roadmap](docs/roadmap.md) · [Flight evidence and limits](docs/accuracy.md) · [Changelog](CHANGELOG.md)
+[How to use it (video and guide)](https://astraea-5e2.pages.dev/guide/) · [First five minutes](docs/workstation-guide.md) · [Roadmap](docs/roadmap.md) · [Flight evidence and limits](docs/accuracy.md) · [Send feedback](https://github.com/akhan157/astraea/issues/new?template=feedback.yml) · [Changelog](CHANGELOG.md)
 
 ![Astraea Design workspace with the project tree, 3D view, stability card and mass budget](docs/screenshots/design.webp)
 
 ## 60-second walkthrough
 
-[![Watch the 60-second Astraea walkthrough (Design, 6-DOF Fly, Monte Carlo Landings, Check, Build)](public/landing/astraea-demo-poster.webp)](https://astraea-5e2.pages.dev/#demo)
+[![Watch the 60-second Astraea walkthrough (Design, 6-DOF Fly, Monte Carlo & 3D Terrain Landings, Check & Build, Flightline)](public/landing/astraea-demo-poster.webp)](https://astraea-5e2.pages.dev/#demo)
 
-[Watch on the website](https://astraea-5e2.pages.dev/#demo) · [Direct MP4 (1080p60, 18.8 MB)](https://astraea-5e2.pages.dev/landing/astraea-demo.mp4)
+[Watch on the website](https://astraea-5e2.pages.dev/#demo) · [Direct MP4 (1080p30, 9.3 MB)](https://astraea-5e2.pages.dev/landing/astraea-demo.mp4)
 
 ## What’s on main
 
@@ -57,6 +58,12 @@
 
 ## What it does
 
+- **Two layouts & guided onboarding** — switch anytime between the Classic
+  workstation (`/app/`) and the **Flightline** layout
+  ([`/app/?ui=flightline`](https://astraea-5e2.pages.dev/app/?ui=flightline))
+  without losing edits or runs; watch side-by-side walkthroughs in the
+  [interactive guide](https://astraea-5e2.pages.dev/guide/) and share notes via
+  the in-app **Feedback** button.
 - **Design** — edit the airframe in 3D with live mass, balance, and stability,
   or insert from the 30-part Apache-2.0 Commercial Parts Library (Estes, LOC,
   Blue Tube 2.0, Wildman, Madcow, Fruity Chutes, SkyAngle). Every dimension has
@@ -69,11 +76,11 @@
 - **Propulsion** — pick a certified motor, import single or multi-motor `.eng` /
   `.rse` thrust curves, or explore chamber, nozzle, propellant chemistry, 3D /
   mixed-core grains, and OpenMotor `.ric` import in `Labs`.
-- **Flight & 3D Recovery Map** — run 6-DOF ascent and recovery with surface wind
-  or layered Open-Meteo upper-air wind profiles, DEM terrain touchdown, and
-  Monte Carlo dispersion with Silverman 2D KDE iso-probability contours,
-  offline-ready 3D terrain `RecoveryMapPanel`, keep-out/waiver polygons, and
-  GPX/KML walk-out handoff.
+- **Flight & 3D Recovery Map** — set your launch site via place-name search, run
+  6-DOF ascent and recovery with surface wind or layered Open-Meteo upper-air
+  wind profiles, DEM terrain touchdown, and Monte Carlo dispersion with
+  Silverman 2D KDE iso-probability contours, offline-ready 3D terrain
+  `RecoveryMapPanel`, keep-out/waiver polygons, and GPX/KML walk-out handoff.
 - **Trade studies** — rank catalog motors against target apogee, rail-exit
   speed and margin; sweep ballast, fin span or deploy altitude; solve ballast
   for a target apogee; compare Design A and B side by side.
@@ -211,6 +218,7 @@ cited method or an independent comparison, and fail-closed behavior is the
 default. Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, the one-engine rule,
 and the review checklist.
 
+- [Share feedback](https://github.com/akhan157/astraea/issues/new?template=feedback.yml)
 - [Report a bug or simulation difference](https://github.com/akhan157/astraea/issues)
 - [Security policy](SECURITY.md)
 - [Code of conduct](CODE_OF_CONDUCT.md)

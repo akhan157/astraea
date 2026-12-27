@@ -40,11 +40,11 @@ All 61 reproducible measured flights (26 airframes: 23 R40 published flights + 3
 CARGO_BUILD_JOBS=2 corepack pnpm build:engine
 
 # 2. Run documented-temperature and standard-day (blank site temperature) 61-flight corpus
-node scripts/run-cohort-benchmark.mjs /home/ak/rocketry-data/r40-rebuild/cohort.json --out r40-results.json
-node scripts/run-cohort-benchmark.mjs /home/ak/rocketry-data/r40-rebuild/cohort.json --std-day --out r40-std-day-results.json
-node scripts/run-programme-benchmark.mjs /home/ak/rocketry-data/dofpro-mirror /home/ak/rocketry-data/bench-root --out programme-results.json
-node scripts/run-programme-benchmark.mjs /home/ak/rocketry-data/dofpro-mirror /home/ak/rocketry-data/bench-root --std-day --out programme-std-day-results.json
-node scripts/freeze-programme-predictions.mjs /home/ak/rocketry-data/dofpro-mirror /home/ak/rocketry-data/bench-root untouched-2.1-predictions.json
+node scripts/run-cohort-benchmark.mjs <data-root>/r40-rebuild/cohort.json --out r40-results.json
+node scripts/run-cohort-benchmark.mjs <data-root>/r40-rebuild/cohort.json --std-day --out r40-std-day-results.json
+node scripts/run-programme-benchmark.mjs <data-root>/dofpro-mirror <data-root>/bench-root --out programme-results.json
+node scripts/run-programme-benchmark.mjs <data-root>/dofpro-mirror <data-root>/bench-root --std-day --out programme-std-day-results.json
+node scripts/freeze-programme-predictions.mjs <data-root>/dofpro-mirror <data-root>/bench-root untouched-2.1-predictions.json
 
 # 3. Regenerate pinned error bands and split-conformal intervals (enforces identical engineSha256 & flight IDs across all 6 inputs)
 node scripts/generate-error-band.mjs r40-results.json programme-results.json untouched-2.1-scored.json untouched-2.1-predictions.json \
@@ -114,4 +114,4 @@ Tested across all 6 multi-flight DOFPro airframes (`scripts/run-calibration-benc
 
 - `corepack pnpm validate:mini-dx3`: **PASS**
 - `corepack pnpm validate:round2`: **PASS** (10 pre-registered RocketPy vehicles)
-- `corepack pnpm benchmark:flight -- --data-root /home/ak/rocketry-data/bench-root`: **PASS** (4/4 development trajectory benchmarks)
+- `corepack pnpm benchmark:flight -- --data-root <data-root>/bench-root`: **PASS** (4/4 development trajectory benchmarks)
