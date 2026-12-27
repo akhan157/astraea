@@ -32,7 +32,10 @@ class ResizeObserverStub { observe(): void {} unobserve(): void {} disconnect():
 /** Keep jsdom on the wide layout unless a test asks for the drawer breakpoint. */
 let restoreMatchMedia: (() => void) | null = null;
 function stubMatchMedia(compact: boolean): void {
-  const existing = window.matchMedia;
+  if (!restoreMatchMedia) {
+    const existing = window.matchMedia;
+    restoreMatchMedia = () => { window.matchMedia = existing; };
+  }
   const stub = (query: string) => ({
     matches: compact && /max-width: 1279px/.test(query),
     media: query,
@@ -44,11 +47,11 @@ function stubMatchMedia(compact: boolean): void {
     dispatchEvent: () => false,
   }) as unknown as MediaQueryList;
   window.matchMedia = stub as unknown as typeof window.matchMedia;
-  restoreMatchMedia = () => { window.matchMedia = existing; };
 }
 
 let teardown: (() => void) | null = null;
 beforeEach(() => {
+  stubMatchMedia(false);
   localStorage.setItem(TOURED_KEY, '1');
   useStartChooser.setState({ open: false, pending: null });
   resetConsoleState();

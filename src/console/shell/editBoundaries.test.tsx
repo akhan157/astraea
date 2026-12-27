@@ -29,13 +29,31 @@ import { resetConsoleState, stubEngine } from '../testFixtures';
 
 // WebGL is exercised in the browser/native smoke, not synthesized in jsdom.
 vi.mock('../viewport/Viewport', () => ({ Viewport: () => null }));
+let restoreMatchMedia: (() => void) | null = null;
 beforeEach(() => {
+  const existingMatchMedia = window.matchMedia;
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+  restoreMatchMedia = () => { window.matchMedia = existingMatchMedia; };
   localStorage.setItem('astraea.workstation.toured', '1');
   useOnboardingStore.getState().syncFromStorage();
   resetConsoleState();
   useSessionStore.getState().setSelectedId('nsl-bt1');
 });
-afterEach(() => { cleanup(); resetConsoleState(); });
+afterEach(() => {
+  cleanup();
+  resetConsoleState();
+  restoreMatchMedia?.();
+  restoreMatchMedia = null;
+});
 
 function field(label: string): HTMLInputElement {
   const row = [...document.querySelectorAll('span')].find((element) => element.textContent === label)?.parentElement;

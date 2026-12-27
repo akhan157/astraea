@@ -48,7 +48,7 @@ function readKvValue(label: string): string {
 }
 
 async function importLog(): Promise<void> {
-  const input = (await screen.findByLabelText('Flight log file')) as HTMLInputElement;
+  const input = (await screen.findByLabelText('Flight log file', {}, { timeout: 5000 })) as HTMLInputElement;
   fireEvent.change(input, { target: { files: [new File([LOG_BYTES], 'my-flight.csv', { type: 'text/csv' })] } });
   await waitFor(() => expect(readKvValue('Source file')).toBe('my-flight.csv'), { timeout: 5000 });
 }

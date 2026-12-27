@@ -7,7 +7,16 @@
 use serde::ser::{self, Serialize, Serializer};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::fmt;
+use std::fmt::{self, Write as _};
+
+pub(super) fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    hex
+}
 
 pub const SCHEME_ID: &str = "native-candidate-input-model-sha256/1.0.0";
 pub const ENCODING_ID: &str = "astraea-typed-json-bits/1.0.0";
@@ -124,7 +133,7 @@ pub(crate) fn attach(report: &mut Value, inputs: Value, numerical: &NumericalPol
         envelope["numericalDiagnostics"] = extra.clone();
     }
     let preimage = format!("{SCHEME_ID}\n{ENCODING_ID}\n{}", canonical(&envelope));
-    let sha256 = format!("{:x}", Sha256::digest(preimage.as_bytes()));
+    let sha256 = sha256_hex(preimage.as_bytes());
     report["contentIdentity"] = json!({
         "schemeId": SCHEME_ID,
         "encodingId": ENCODING_ID,
