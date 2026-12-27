@@ -21,6 +21,33 @@ let probed: boolean | null = null;
  * that probes on every restore would spend a slot each time. Release failures
  * are ignored: they must not turn an available GPU into a false negative.
  */
+/**
+ * True when a WebGL context is alive and exposes the shader precision formats
+ * Three.js requires during `WebGLRenderer` initialization. Some headless or
+ * virtualized GPU drivers (e.g. headless macOS Intel WKWebView) return a
+ * non-null context whose `getShaderPrecisionFormat(...)` returns `null`, which
+ * causes `THREE.WebGLRenderer` to log a console error and throw.
+ */
+export function isUsableWebGLContext(
+  gl: WebGLRenderingContext | WebGL2RenderingContext | null,
+): boolean {
+  if (gl === null) return false;
+  try {
+    if (typeof gl.isContextLost === 'function' && gl.isContextLost()) return false;
+    if (typeof gl.getShaderPrecisionFormat === 'function') {
+      if (
+        gl.getShaderPrecisionFormat(gl.VERTEX_SHADER, gl.HIGH_FLOAT) === null ||
+        gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT) === null
+      ) {
+        return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function canUseWebGL(force = false): boolean {
   if (!force && probed !== null) return probed;
   let canvas: HTMLCanvasElement | null = null;
@@ -37,7 +64,7 @@ export function canUseWebGL(force = false): boolean {
       | WebGLRenderingContext
       | WebGL2RenderingContext
       | null;
-    probed = gl !== null;
+    probed = isUsableWebGLContext(gl);
   } catch {
     probed = false;
   }

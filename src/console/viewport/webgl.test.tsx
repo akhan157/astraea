@@ -138,4 +138,28 @@ describe('canUseWebGL', () => {
     expect(canvas.isConnected).toBe(false);
     create.mockRestore();
   });
+
+  it('returns false when getShaderPrecisionFormat returns null (degraded headless GPU)', async () => {
+    const loseContext = vi.fn();
+    const gl = {
+      VERTEX_SHADER: 0x8b31,
+      FRAGMENT_SHADER: 0x8b30,
+      HIGH_FLOAT: 0x8df2,
+      isContextLost: () => false,
+      getShaderPrecisionFormat: () => null,
+      getExtension: (name: string) => name === 'WEBGL_lose_context' ? { loseContext } : null,
+    };
+    const canvas = document.createElement('canvas');
+    canvas.getContext = (() => gl) as unknown as typeof canvas.getContext;
+    const originalCreate = document.createElement.bind(document);
+    const create = vi.spyOn(document, 'createElement').mockImplementation(((tagName: string, options?: ElementCreationOptions) => (
+      tagName === 'canvas' ? canvas : originalCreate(tagName, options)
+    )) as typeof document.createElement);
+
+    const { canUseWebGL } = await import('./webgl');
+    expect(canUseWebGL(true)).toBe(false);
+    expect(loseContext).toHaveBeenCalledTimes(1);
+    expect(canvas.isConnected).toBe(false);
+    create.mockRestore();
+  });
 });
