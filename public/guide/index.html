@@ -5,6 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>How to use Astraea</title>
     <meta name="description" content="A short video and a step-by-step guide: shape a rocket, pick a motor, fly it, see where it lands and check it." />
+    <meta property="og:title" content="How to use Astraea" />
+    <meta property="og:description" content="Walkthrough videos for Current and Flightline layouts plus a step-by-step guide to your first simulated flight." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://astraea-5e2.pages.dev/guide/" />
+    <meta property="og:image" content="https://astraea-5e2.pages.dev/guide/flightline.webp" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="How to use Astraea" />
+    <meta name="twitter:description" content="Walkthrough videos for Current and Flightline layouts plus a step-by-step guide to your first simulated flight." />
+    <meta name="twitter:image" content="https://astraea-5e2.pages.dev/guide/flightline.webp" />
     <meta name="theme-color" content="#0B0C0E" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <style>
@@ -14,8 +23,11 @@
       a { color: var(--accent); }
       a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
       header, main, footer { width: min(1080px, 100% - 40px); margin-inline: auto; }
-      header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 0; }
-      header a:first-child { color: var(--fg); font-weight: 650; text-decoration: none; }
+      header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 18px 0; }
+      header > a:first-child { color: var(--fg); font-weight: 650; text-decoration: none; }
+      .nav-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+      .nav-link { color: var(--muted); text-decoration: none; font-size: 15px; }
+      .nav-link:hover { color: var(--fg); }
       h1 { margin: 40px 0 8px; font-size: clamp(32px, 5vw, 46px); line-height: 1.1; letter-spacing: -0.02em; text-wrap: balance; }
       h2 { margin: 64px 0 8px; font-size: 28px; line-height: 1.2; letter-spacing: -0.01em; }
       p, li { max-width: 68ch; }
@@ -43,19 +55,23 @@
   <body>
     <header>
       <a href="/">Astraea</a>
-      <a class="btn" href="/app/">Open the app</a>
+      <nav class="nav-actions" aria-label="Quick links">
+        <a class="nav-link" href="/#download">Desktop downloads</a>
+        <a class="nav-link" href="/app/?ui=flightline">Try Flightline</a>
+        <a class="btn" href="/app/">Open the app</a>
+      </nav>
     </header>
     <main>
       <h1>How to use Astraea</h1>
-      <p class="lede">Design a rocket, fly it on screen, and see what to fix before you build it. It runs in your browser, with nothing to install and no account.</p>
+      <p class="lede">Design a rocket, fly it on screen, and see what to fix before you build it. It runs in your browser with nothing to install and no account, or you can <a href="/#download">download the offline desktop app</a>.</p>
 
       <div class="videos">
         <figure>
-          <video controls playsinline preload="none" poster="/guide/current.webp" aria-label="Walkthrough of the current layout, with captions on screen and no sound"><source src="/guide/walkthrough-current.mp4" type="video/mp4" /></video>
+          <video controls playsinline preload="none" poster="/guide/current.webp" width="1280" height="720" aria-label="Walkthrough of the current layout, with captions on screen and no sound"><source src="/guide/walkthrough-current.mp4" type="video/mp4" /><p>Your browser cannot play HTML5 MP4 video. <a href="/guide/walkthrough-current.mp4">Download the current-layout walkthrough (MP4)</a>.</p></video>
           <figcaption><b>Current layout.</b> What you see when you first open the app. <a href="/app/?ui=current">Open it</a></figcaption>
         </figure>
         <figure>
-          <video controls playsinline preload="none" poster="/guide/flightline.webp" aria-label="Walkthrough of the Flightline layout, with captions on screen and no sound"><source src="/guide/walkthrough-flightline.mp4" type="video/mp4" /></video>
+          <video controls playsinline preload="none" poster="/guide/flightline.webp" width="1280" height="720" aria-label="Walkthrough of the Flightline layout, with captions on screen and no sound"><source src="/guide/walkthrough-flightline.mp4" type="video/mp4" /><p>Your browser cannot play HTML5 MP4 video. <a href="/guide/walkthrough-flightline.mp4">Download the Flightline walkthrough (MP4)</a>.</p></video>
           <figcaption><b>Flightline.</b> The new layout, with bigger pictures. <a href="/app/?ui=flightline">Open it</a></figcaption>
         </figure>
       </div>
@@ -64,12 +80,12 @@
       <h2 id="steps">Your first flight</h2>
       <ol class="steps">
         <li><div><h3>Start with a rocket</h3><p>The welcome screen lets you open an example, start blank, or import an OpenRocket (.ork) or RockSim (.rkt) file. If you import, read the note at the top: it says what came in and what didn’t.</p><p class="where">Later: <b>Help → Start screen</b></p></div></li>
-        <li><div><h3>Shape it</h3><p>Click a part and change a number. Balance and stability update as you type. Undo with Ctrl+Z.</p><p class="where">Current: <b>Design</b>. Flightline: <b>Parts</b></p></div></li>
+        <li><div><h3>Shape it</h3><p>Click a part and change a number, or add stock hardware from the 30-part Commercial Parts Library. Balance and stability update as you type. Undo with Ctrl+Z.</p><p class="where">Current: <b>Design</b>. Flightline: <b>Parts</b></p></div></li>
         <li><div><h3>Pick a motor</h3><p>Choose one from the list, search ThrustCurve by name (such as K550 or C6-5), or import a .eng or .rse file. Check that it matches the motor and delay you will really use.</p><p class="where">Current: <b>Design → Motor</b>. Flightline: <b>Motor</b></p></div></li>
         <li><div><h3>Say where and how you launch</h3><p>Type the nearest town to set the map, the weather location and the height above sea level. Then set your rail and the wind.</p><p class="where">Current: <b>Flight</b>, on the right. Flightline: <b>Goal &amp; pad</b></p></div></li>
         <li><div><h3>Run the simulation</h3><p>Press <b>Run simulation</b>. You get height, speed, descent rate and drift. If you change the design, the old results are marked out of date until you run it again.</p><p class="where">Both: the blue button, or Ctrl+Enter</p></div></li>
         <li><div><h3>Read the checks</h3><p>Green passed. Red failed, with a link to the part to change. Unknown means the app can’t tell, so treat it as a question, not a pass.</p><p class="where">Current: <b>Verify</b>. Flightline: <b>Checks &amp; rules</b></p></div></li>
-        <li><div><h3>See where it could land</h3><p>Monte Carlo flies the rocket 100 times with small changes. Press <b>Use typical values</b> first so wind speed, drag and mass vary too. Look at the distance from the pad as well as the size of the circle.</p><p class="where">Current: <b>Flight → Show studies → Monte Carlo</b>. Flightline: <b>Landing → Monte Carlo</b></p></div></li>
+        <li><div><h3>See where it could land</h3><p>Monte Carlo flies the rocket 100 times with small changes. Press <b>Use typical values</b> first so wind speed, drag and mass vary too. Look at the distance from the pad, the size of the circle and the 3D terrain recovery map with KDE contours.</p><p class="where">Current: <b>Flight → Monte Carlo</b> &amp; <b>Recovery map</b>. Flightline: <b>Landing</b></p></div></li>
         <li><div><h3>Save and share</h3><p>Save to the browser, or download a file to keep or send to a teammate. Browser saves stay on that one computer, so download a copy of anything that matters.</p><p class="where">Both: <b>Save</b>. Reports are in the checks page, build files in <b>Build</b>.</p></div></li>
       </ol>
 
@@ -96,11 +112,11 @@
         <li>Do the same task in both layouts. Which was easier?</li>
         <li>If you have a real flight log, compare it.</li>
       </ol>
-      <p>Then press <b>Feedback</b>, at the top or bottom of the app. It opens a form on GitHub, or copies your notes so you can send them another way. Your rocket is not attached.</p>
+      <p>Then press <b>Feedback</b>, at the top or bottom of the app, or <a href="https://github.com/akhan157/astraea/issues/new?template=feedback.yml">open the feedback form on GitHub</a>. The in-app button opens that form or copies your notes so you can send them another way. Your rocket is not attached.</p>
 
       <h2 id="limits">What to trust</h2>
       <p>Astraea gives predictions, not permission to fly. Your range safety officer and your own tests decide that. Height predictions have been compared with real flights; landing position, descent rate and rail exit speed have had much less checking. <a href="https://github.com/akhan157/astraea/blob/main/docs/accuracy.md">See how close it has been</a>.</p>
     </main>
-    <footer>Free and open source. <a href="https://github.com/akhan157/astraea">Code on GitHub</a></footer>
+    <footer>Free and open source. <a href="/">Website</a> · <a href="/#download">Desktop downloads</a> · <a href="/app/?ui=flightline">Flightline</a> · <a href="https://github.com/akhan157/astraea/issues/new?template=feedback.yml">Feedback</a> · <a href="https://github.com/akhan157/astraea">Code on GitHub</a></footer>
   </body>
 </html>

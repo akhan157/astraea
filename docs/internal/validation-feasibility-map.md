@@ -46,7 +46,7 @@ Before tagging `2.0.0`:
 - **Commit / PR:** `658d7e9` (merged as `0b79278` via PR #102)
 - **Frozen WASM SHA-256:** `4c6ab6bf986b5f9bd493c886a63d8bf37a21be9efdf8f490b10e697c3ccb0dcd`
 - **Pre-registered flight validation (`validate:mini-dx3` + `round2-validation`):** 2/2 files, 3/3 suites passed (436 s) — all 5 Mini DX3 flights (`G69N × 2`, `G77R/L`, `G79W/L`, `H128W`) and all 10 Round 2 vehicles (`bella-lui`, `andromeda`, `astra`, `cavour`, `erebus-11`, `genesis`, `lince`, `prometheus`, `juno-iii`, `valkyrie`) completed with zero regressions.
-- **External development flight corpus (`benchmark:flight` against `/home/ak/rocketry-data/bench-root`):**
+- **External development flight corpus (`benchmark:flight` against `<data-root>/bench-root`):**
   - `adventurer-j510w-2021-04-17`: apogee signed error `+120.01 m` (baseline `-156.92 m`), RMSE `908.60 m` (baseline `994.33 m`, 1072 residuals)
   - `cosmic-cargo-2986`: apogee signed error `+71.72 m` (baseline `+71.72 m`), RMSE `137.81 m` (baseline `137.81 m`, 9591 residuals)
   - `mini-dx3-g69n-2017-06-30`: apogee signed error `+292.37 m` (baseline `+292.39 m`), RMSE `282.33 m` (baseline `282.34 m`, 647 residuals)

@@ -39,8 +39,8 @@
       "icons/icon.ico"
     ],
     "category": "Education",
-    "shortDescription": "Open-source rocket engineering environment",
-    "longDescription": "Astraea unified open-source rocket engineering environment: 6-DOF trajectory, Barrowman stability, Gibbs propulsion, Monte Carlo dispersion.",
+    "shortDescription": "Open-source rocket engineering workstation",
+    "longDescription": "Astraea open-source rocket engineering workstation: parametric airframe design, RANS-calibrated aerodynamics, 6-DOF trajectory simulation, Monte Carlo dispersion, 3D terrain recovery map, and flight-log verification.",
     "createUpdaterArtifacts": true,
     "macOS": {
       "signingIdentity": "-"

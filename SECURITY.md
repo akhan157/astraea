@@ -29,6 +29,15 @@ please open a normal issue for those.
 
 ## Supported versions
 
-The 0.10 beta is not yet published. Fixes land on `main`. No published security
-update or public auto-update feed is claimed. The locally built Windows installer
-is unsigned and its updater signatures use a fixture key; it is not a release.
+Security fixes land on `main` and are delivered through the latest published
+release (`v2.4.x`) on [GitHub Releases](https://github.com/akhan157/astraea/releases)
+and the deployed website. Older release tags do not receive backported security
+patches.
+
+Published desktop installers verify in-app updates cryptographically against the
+pinned Ed25519 minisign public key (`D20343727B047CFA`, with signed-version
+enforcement enabled) via the `update-feed` release. Native OS publisher signing
+(macOS Developer ID notarization and Windows Authenticode) depends on the
+`release` environment secrets documented in
+[docs/RELEASING.md](docs/RELEASING.md); builds produced without those secrets
+ship ad-hoc signed (macOS) or unsigned (Windows).

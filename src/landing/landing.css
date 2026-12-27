@@ -105,7 +105,7 @@ code {
 .nav-inner {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 16px;
   height: 60px;
 }
 
@@ -135,6 +135,8 @@ code {
   border-radius: 999px;
   padding: 3px 9px;
   text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: background 0.15s, border-color 0.15s;
 }
 
@@ -153,7 +155,7 @@ code {
 
 .nav-links {
   display: flex;
-  gap: 22px;
+  gap: clamp(14px, 1.6vw, 20px);
   margin-left: auto;
   font-size: 14px;
 }
@@ -164,6 +166,7 @@ code {
   transition: color 0.15s;
   position: relative;
   padding: 4px 0;
+  white-space: nowrap;
 }
 
 .nav-links a:hover,
@@ -260,6 +263,8 @@ code {
   padding: 0 14px;
   font-size: 13.5px;
   border-radius: 7px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pill {
@@ -868,7 +873,7 @@ h3 {
   box-shadow: 0 0 8px rgba(110, 231, 247, 0.45);
 }
 
-/* ───────── interactive 0.15 drag lab ───────── */
+/* ───────── interactive drag lab ───────── */
 
 .lab-badge-col {
   display: flex;
@@ -1237,7 +1242,7 @@ h3 {
   line-height: 1.48;
 }
 
-/* ───────── 1.1 capability bento grid ───────── */
+/* ───────── capability bento grid ───────── */
 
 .bento-grid {
   margin-top: 20px;
@@ -1475,6 +1480,14 @@ h3 {
 .pair-text > p:not(.kicker) {
   color: var(--muted);
   margin: 0;
+}
+
+.feature-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 22px;
 }
 
 .checks {
