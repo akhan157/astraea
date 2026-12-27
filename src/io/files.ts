@@ -569,7 +569,10 @@ const SAVE_TYPES: Record<string, Omit<SaveType, 'extensions'>> = {
   svg: { description: 'SVG drawing', mime: 'image/svg+xml' },
   png: { description: 'PNG image', mime: 'image/png' },
   csv: { description: 'CSV table', mime: 'text/csv' },
+  gpx: { description: 'GPX GPS track', mime: 'application/gpx+xml' },
   kml: { description: 'KML flight track', mime: 'application/vnd.google-earth.kml+xml' },
+  html: { description: 'HTML report', mime: 'text/html' },
+  md: { description: 'Markdown report', mime: 'text/markdown' },
 };
 
 function extensionOf(filename: string): string {

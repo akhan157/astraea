@@ -124,7 +124,7 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
       <span aria-hidden="true" className="h-5 w-px shrink-0" style={{ background: C.line }} />
 
       {/* 2 · Mission / vehicle breadcrumb + primary Save */}
-      <nav aria-label="Project" className="flex shrink-0 items-center gap-1.5 text-[12.5px] min-[720px]:min-w-0 min-[720px]:shrink lg:min-w-[220px]">
+      <nav aria-label="Project" className="flex min-w-0 shrink items-center gap-1.5 text-[12.5px] max-[719px]:max-w-[140px] lg:min-w-[220px]">
         <span className="hidden min-w-0 items-center gap-1 xl:flex" style={{ color: C.dim }}>
           <InlineText value={s.design.mission.name} ariaLabel="Mission name" onCommit={(name) => s.setMission({ name }, 'Rename mission')} className="w-auto max-w-[200px] truncate py-0.5 text-[12.5px]" style={{ color: C.dim, fieldSizing: 'content' } as React.CSSProperties} />
           <ChevronRight size={12} aria-hidden="true" className="shrink-0" />
@@ -136,15 +136,15 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
 
       {/* 3 · Command palette */}
       <button onClick={onPalette} data-palette-trigger aria-label={`Command palette  ${shortcutLabel('search')}`} title={`Search, or type a value  ${shortcutLabel('search')}`}
-        className="mx-auto flex h-8 w-auto min-w-[36px] shrink-0 items-center gap-2 rounded-md px-2.5 text-[12px] transition-colors hover:border-[var(--c-line-strong)] xl:w-[min(280px,22vw)]"
+        className="mx-auto hidden h-8 w-auto min-w-[36px] shrink-0 items-center gap-2 rounded-md px-2.5 text-[12px] transition-colors hover:border-[var(--c-line-strong)] sm:flex xl:w-[min(280px,22vw)]"
         style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.dim }}>
         <Search size={13} className="shrink-0" /><span className="hidden truncate xl:inline">Search or type <span className="font-geist-mono" style={{ color: C.muted }}>span 200</span></span><span className="ml-auto hidden xl:inline"><Kbd>{shortcutLabel('search')}</Kbd></span>
       </button>
 
       {/* 4 · Project menu + undo / redo */}
-      <span className="flex shrink-0 items-center gap-1">
+      <span className="flex shrink-0 items-center gap-1 max-[639px]:ml-auto">
         <ProjectMenu />
-        <span className="flex items-center rounded-md" style={{ border: `1px solid ${C.line}` }}>
+        <span className="hidden items-center rounded-md sm:flex" style={{ border: `1px solid ${C.line}` }}>
           <button onClick={() => s.undo()} disabled={!s.canUndo} aria-label="Undo" title={s.canUndo ? `Undo  ${shortcutLabel('undo')}` : `Undo  ${shortcutLabel('undo')} (nothing to undo)`} className="ws-icon-btn grid h-[30px] w-[30px] place-items-center rounded-l-md disabled:opacity-30"><Undo2 size={14} strokeWidth={1.7} /></button>
           <span aria-hidden="true" className="h-4 w-px" style={{ background: C.line }} />
           <button onClick={() => s.redo()} disabled={!s.canRedo} aria-label="Redo" title={s.canRedo ? `Redo  ${shortcutLabel('redo')}` : `Redo  ${shortcutLabel('redo')} (nothing to redo)`} className="ws-icon-btn grid h-[30px] w-[30px] place-items-center rounded-r-md disabled:opacity-30"><Redo2 size={14} strokeWidth={1.7} /></button>
@@ -153,7 +153,7 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
 
       {/* 5 · Run freshness status + primary Run */}
       <WhyStale trigger={
-        <button data-run-status={status.tone} className="inline-flex h-6 max-w-[240px] shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] transition-colors hover:bg-[var(--c-hover)] min-[720px]:min-w-0 min-[720px]:max-w-[160px] min-[720px]:shrink min-[960px]:max-w-[240px]" title={status.long}
+        <button data-run-status={status.tone} className="hidden h-6 max-w-[240px] shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] transition-colors hover:bg-[var(--c-hover)] min-[720px]:inline-flex min-[720px]:min-w-0 min-[720px]:max-w-[160px] min-[720px]:shrink min-[960px]:max-w-[240px]" title={status.long}
           style={{ color: status.tone === 'changed' ? C.changed : C.muted, border: `1px solid ${status.tone === 'changed' ? `color-mix(in srgb, ${C.changed} 40%, transparent)` : C.line}` }}>
           {status.tone === 'running' ? <Loader2 size={11} className="animate-spin" /> : <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: toneColor }} />}
           <span className="truncate">{status.text}</span>
@@ -504,9 +504,9 @@ export function StatusBar() {
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden sm:gap-3 xl:gap-4">
         {/* Essentials already shows run status beside Run simulation in the top bar. */}
         {(interfaceMode !== 'essentials' || candidate || s.running) && (
-          <span className="flex min-w-0 shrink items-center gap-1.5" style={{ color: changes.length ? C.changed : C.muted }}>
+          <span className={`${s.running || candidate ? 'flex' : 'hidden lg:flex'} min-w-[120px] shrink items-center gap-1.5`} style={{ color: changes.length ? C.changed : C.muted }}>
             <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: s.running ? C.accent : changes.length ? C.changed : C.ok }} />
-            <span className="truncate">{s.running ? 'Running 6-DOF…' : candidate ? 'Candidate result · experimental' : changes.length ? `Current design · ${run ? `differs from ${runName(run)}` : 'not run'}` : run ? `${runName(run)} · current` : 'Current design · not run'}</span>
+            <span className="truncate">{s.running ? 'Running 6-DOF…' : candidate ? 'Candidate result · experimental' : changes.length ? (run ? `Differs from ${runName(run)}` : 'Current design · not run') : run ? `${runName(run)} · current` : 'Current design · not run'}</span>
           </span>
         )}
         {!storagePersistent && (
@@ -532,18 +532,18 @@ export function StatusBar() {
           <span className="hidden sm:inline" style={{ color: C.muted }} title="The native stability command has not answered for this design">Stability unavailable</span>
         )}
         {run && <>
-          <span className="hidden items-center gap-1.5 md:flex" style={{ opacity: changes.length ? 0.55 : 1 }} title={changes.length ? `From ${runName(run)} before your recent edits` : `From ${runName(run)}`}>
+          <span className="hidden items-center gap-1.5 lg:flex" style={{ opacity: changes.length ? 0.55 : 1 }} title={changes.length ? `From ${runName(run)} before your recent edits` : `From ${runName(run)}`}>
             {changes.length ? `${runName(run)} apogee` : 'Apogee'} <ResultValue r={run.summary.apogee} size="sm" label="Apogee (committed run)" />
           </span>
           {interfaceMode !== 'essentials' && (
             <>
-              <span className="hidden items-center gap-1.5 xl:flex" style={{ opacity: changes.length ? 0.55 : 1 }}>Max <ResultValue r={run.summary.maxMach} size="sm" label="Max Mach" /></span>
-              <span className="hidden items-center gap-1.5 xl:flex" style={{ opacity: changes.length ? 0.55 : 1 }}>Rail exit <ResultValue r={run.summary.railExitSpeed} size="sm" label="Rail exit speed" /></span>
+              <span className="hidden items-center gap-1.5 2xl:flex" style={{ opacity: changes.length ? 0.55 : 1 }}>Max <ResultValue r={run.summary.maxMach} size="sm" label="Max Mach" /></span>
+              <span className="hidden items-center gap-1.5 2xl:flex" style={{ opacity: changes.length ? 0.55 : 1 }}>Rail exit <ResultValue r={run.summary.railExitSpeed} size="sm" label="Rail exit speed" /></span>
             </>
           )}
-          <button onClick={() => s.set({ stage: 'verify' })} className="hidden items-center gap-1.5 hover:text-[var(--c-fg)] md:flex">Checks <VerificationCountsSummary /></button>
+          <button onClick={() => s.set({ stage: 'verify' })} className="hidden items-center gap-1.5 hover:text-[var(--c-fg)] min-[1140px]:flex">Checks <VerificationCountsSummary /></button>
           {/* Never show a green "Valid run" badge next to outdated results; earlier validity stays inside Flight. */}
-          {changes.length === 0 && <span className="hidden shrink-0 sm:inline-flex"><ValidityBadge v={run.summary.validity} enveloped={run.summary.enveloped} /></span>}
+          {changes.length === 0 && <span className="hidden shrink-0 xl:inline-flex"><ValidityBadge v={run.summary.validity} enveloped={run.summary.enveloped} /></span>}
         </>}
       </div>
       <span className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-3">
@@ -687,7 +687,7 @@ export function parseTyped(q: string, ctx: { selected: RocketComponent | undefin
 }
 
 /** A place a front end can open by name from search. */
-export interface PalettePlace { id: string; label: string; about: string }
+export interface PalettePlace { id: string; label: string; about: string; keywords?: string }
 
 export function Palette({ open, setOpen, openShortcuts, onCloseAutoFocus, places, onPlace }: { places?: readonly PalettePlace[]; onPlace?: (id: string) => void; open: boolean; setOpen: (o: boolean) => void; openShortcuts: () => void; onCloseAutoFocus?: (event: Event) => void }) {
   const s = useWS();
@@ -748,7 +748,7 @@ export function Palette({ open, setOpen, openShortcuts, onCloseAutoFocus, places
               )}
               {!typed && q.trim() !== '' && places && places.length > 0 && (
                 <Command.Group heading="Open" className={group}>
-                  {places.map((p) => <Command.Item key={p.id} value={`${p.label} ${p.about}`} className={item} onSelect={() => { onPlace?.(p.id); close(); }}><ArrowRight size={13} color={C.dim} />{p.label}</Command.Item>)}
+                  {places.map((p) => <Command.Item key={p.id} value={`${p.id} ${p.label} ${p.about}${p.keywords ? ` ${p.keywords}` : ''}`} className={item} onSelect={() => { onPlace?.(p.id); close(); }}><ArrowRight size={13} color={C.dim} />{p.label}</Command.Item>)}
                 </Command.Group>
               )}
               {!typed && <>
@@ -781,6 +781,7 @@ export function Palette({ open, setOpen, openShortcuts, onCloseAutoFocus, places
                   <Command.Item className={item} onSelect={() => { close(); if (canResumeLesson) resumeGuidedExample(); else startGuidedExample(); }}><Target size={13} color={C.accent} />{canResumeLesson ? 'Resume the guided tour / example' : 'Start the guided tour / example'}</Command.Item>
                   <Command.Item value="explore advanced features spotlight tour feature explorer" className={item} onSelect={() => { close(); openFeatureExplorer('modes'); }}><Compass size={13} color={C.accent} />Explore advanced features (5-chapter spotlight)</Command.Item>
                   <Command.Item value="flight log overlay altimeter gpx csv validation compare measured" className={item} onSelect={() => {
+                    requestDockTab('verify', 'validation');
                     s.set({ stage: 'verify' });
                     close();
                     window.setTimeout(() => {
@@ -790,6 +791,7 @@ export function Palette({ open, setOpen, openShortcuts, onCloseAutoFocus, places
                     }, 120);
                   }}><FlaskConical size={13} color={C.dim} />Flight log overlay &amp; Validation (altimeter / GPS)</Command.Item>
                   <Command.Item value="drag calibration coast fit cd calibration altimetry" className={item} onSelect={() => {
+                    requestDockTab('verify', 'validation');
                     s.set({ stage: 'verify' });
                     close();
                     window.setTimeout(() => {
@@ -799,7 +801,8 @@ export function Palette({ open, setOpen, openShortcuts, onCloseAutoFocus, places
                     }, 120);
                   }}><SlidersHorizontal size={13} color={C.dim} />Drag calibration (1-flight coast fit)</Command.Item>
                   <Command.Item value="monte carlo dispersion landing cloud waiver sigma ellipse" className={item} onSelect={() => { requestDockTab('flight', 'mc'); s.set({ stage: 'flight' }); close(); }}><Activity size={13} color={C.dim} />Open Monte Carlo dispersion &amp; waiver</Command.Item>
-                  <Command.Item value="3d playback pose animation trajectory replay flight" className={item} onSelect={() => {
+                  <Command.Item value="open 3d flight playback pose animation trajectory replay" className={item} onSelect={() => {
+                    requestDockTab('flight', '3d-playback');
                     s.set({ stage: 'flight' });
                     close();
                     window.setTimeout(() => {

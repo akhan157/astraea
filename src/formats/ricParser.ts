@@ -124,11 +124,11 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
   let grainPropsIndent = 0;
   let grainPropsFieldIndent: number | null = null;
 
-  const configMap: Record<string, string> = {};
+  const configMap: Record<string, string> = Object.create(null);
   const seenConfigKeys = new Set<string>();
-  const nozzleMap: Record<string, string> = {};
+  const nozzleMap: Record<string, string> = Object.create(null);
   const seenNozzleKeys = new Set<string>();
-  const propMap: Record<string, string> = {};
+  const propMap: Record<string, string> = Object.create(null);
   const seenPropKeys = new Set<string>();
   const propTabs: Array<{ map: Record<string, string>; seenKeys: Set<string> }> = [];
   const grains: RawGrainBlock[] = [];
@@ -237,7 +237,7 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
           propTabItemIndent = indent;
           propTabFieldIndent = null;
           nestedEmptyIndent = null;
-          const tab = { map: {} as Record<string, string>, seenKeys: new Set<string>() };
+          const tab = { map: Object.create(null) as Record<string, string>, seenKeys: new Set<string>() };
           const rest = trimmed.slice(2).trim();
           if (rest.length > 0) {
             const m = rest.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
@@ -306,7 +306,7 @@ export function parseOpenMotorRic(text: string): ParsedOpenMotorRic {
         if (grains.length >= MAX_RIC_GRAINS) {
           throw new InvalidRicFileError(`grain count exceeds cap of ${MAX_RIC_GRAINS}`);
         }
-        const g: RawGrainBlock = { type: '', typeSeen: false, propsSeen: false, props: {}, seenPropKeys: new Set<string>() };
+        const g: RawGrainBlock = { type: '', typeSeen: false, propsSeen: false, props: Object.create(null), seenPropKeys: new Set<string>() };
         grains.push(g);
         grainItemIndent = indent;
         grainPropsFieldIndent = null;

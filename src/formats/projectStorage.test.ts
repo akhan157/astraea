@@ -113,6 +113,43 @@ describe('createIndexedDbBackend', () => {
     expect(localStorage.getItem('default.slot')).toBeNull();
     expect((await createDurableProject(defaultProjectBackend('default.slot')).load())?.revision).toBe(1);
   });
+
+  it('recovers after a transient IndexedDB open failure and closes on versionchange', async () => {
+    let attempts = 0;
+    let openedDb: IDBDatabase | null = null;
+    const flakyFactory = {
+      open(name: string, version?: number) {
+        attempts += 1;
+        if (attempts === 1) {
+          const fakeReq = {
+            error: new DOMException('blocked', 'AbortError'),
+            onupgradeneeded: null as (() => void) | null,
+            onsuccess: null as (() => void) | null,
+            onerror: null as (() => void) | null,
+            onblocked: null as (() => void) | null,
+          };
+          queueMicrotask(() => fakeReq.onblocked?.());
+          return fakeReq as unknown as IDBOpenDBRequest;
+        }
+        const realReq = idb.open(name, version);
+        realReq.addEventListener('success', () => { openedDb = realReq.result; });
+        return realReq;
+      },
+    } as unknown as IDBFactory;
+
+    const backend = createIndexedDbBackend('transient.slot', flakyFactory);
+    await expect(backend.read()).rejects.toThrow(/blocked/);
+    // Second call must retry open instead of reusing the rejected promise.
+    await backend.update(() => 'recovered');
+    expect(await backend.read()).toBe('recovered');
+    expect(attempts).toBe(2);
+
+    // Simulating a versionchange event closes the handle and triggers a fresh open on next read.
+    expect(openedDb).not.toBeNull();
+    openedDb!.onversionchange?.(new Event('versionchange') as IDBVersionChangeEvent);
+    expect(await backend.read()).toBe('recovered');
+    expect(attempts).toBe(3);
+  });
 });
 
 describe.each([

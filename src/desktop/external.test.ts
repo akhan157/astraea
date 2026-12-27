@@ -40,4 +40,19 @@ describe('external links', () => {
     expect(openUrl).toHaveBeenCalledTimes(1);
     remove();
   });
+
+  it('catches opener rejections on click instead of leaking an unhandled rejection', async () => {
+    const openUrl = vi.fn(async () => { throw new Error('url not allowed'); });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    (window as unknown as Scope).__TAURI__ = { opener: { openUrl } };
+    const remove = installExternalLinkHandler();
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+    link('https://maps.apple.com/?ll=35,-117').dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(openUrl).toHaveBeenCalledWith('https://maps.apple.com/?ll=35,-117');
+    expect(warn).toHaveBeenCalledTimes(1);
+    remove();
+  });
 });

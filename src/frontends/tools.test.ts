@@ -26,5 +26,6 @@ describe('front-end tool list', () => {
       expect(GROUPS.some((g) => g.id === t.group)).toBe(true);
     }
     expect(new Set(TOOLS.map((t) => t.id)).size).toBe(TOOLS.length);
+    expect(toolFor('verify', 'validation')).toBe('evidence');
   });
 });

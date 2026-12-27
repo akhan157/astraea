@@ -1,10 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import type { RocketComponent, RocketVehicle } from '../../core/types';
 import type { Layout } from '../../console/viewport/layout';
 import { arrange, breakupOf, restPose, stationOn } from './hang';
 import { autoSpeed, curveAt } from './motion';
-import { Heights, onSurface, pickTiles, sunlit, tileXY, towardHills } from './realGround';
+import { Heights, loadGround, onSurface, pickTiles, sunlit, tileXY, towardHills } from './realGround';
 
 const part = (start: number, end: number) => ({ start, end, cg: (start + end) / 2, mass: 1 });
 const rocket = (parts: [string, string, number, number, object?][]) => ({
@@ -93,5 +93,28 @@ describe('real ground tiles', () => {
     expect(onSurface((u, v) => 3 * u - 2 * v + 7, 0.37, 0.81)).toBeCloseTo(3 * 0.37 - 2 * 0.81 + 7, 9);
     const m = new Float32Array(65536).map((_, i) => i % 256);
     expect(new Heights({ z: 1, x: 0, y: 0 }, m).at(0.5, 0.5)).toBeCloseTo(127.5, 4);
+  });
+  it('closes every decoded ImageBitmap when terrain loading fails or aborts', async () => {
+    const bitmaps: { close: ReturnType<typeof vi.fn> }[] = [];
+    const origFetch = globalThis.fetch;
+    const origCreate = globalThis.createImageBitmap;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const u = String(input);
+      if (u.includes('terrarium')) return new Response(null, { status: 500 });
+      return new Response(new Blob([new Uint8Array([1, 2, 3])]), { status: 200 });
+    }) as typeof fetch;
+    globalThis.createImageBitmap = vi.fn(async () => {
+      const bm = { close: vi.fn() };
+      bitmaps.push(bm);
+      return bm as unknown as ImageBitmap;
+    }) as typeof createImageBitmap;
+    try {
+      await expect(loadGround(site, reach, new AbortController().signal, () => {})).rejects.toThrow(/terrain heights/i);
+      expect(bitmaps.length).toBeGreaterThan(0);
+      for (const bm of bitmaps) expect(bm.close).toHaveBeenCalledTimes(1);
+    } finally {
+      globalThis.fetch = origFetch;
+      globalThis.createImageBitmap = origCreate;
+    }
   });
 });

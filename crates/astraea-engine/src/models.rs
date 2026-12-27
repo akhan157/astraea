@@ -1894,7 +1894,7 @@ pub enum ResolvedFlightDrag {
     Refused { reason: String },
     /// The calibrated method models this vehicle.
     Calibrated {
-        design: astraea_core::calibrated::Design,
+        design: Box<astraea_core::calibrated::Design>,
         nozzle_in: Option<f64>,
         site: Option<astraea_core::calibrated::Site>,
         site_ft: f64,
@@ -2057,7 +2057,7 @@ pub fn resolve_flight_drag(
         .and_then(|c| c.tip_radius);
     match astraea_core::aero_model::design_from_app_vehicle(&aero) {
         Ok(design) => Ok(ResolvedFlightDrag::Calibrated {
-            design,
+            design: Box::new(design),
             nozzle_in,
             site,
             site_ft,

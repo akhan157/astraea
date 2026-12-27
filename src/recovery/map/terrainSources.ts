@@ -43,6 +43,7 @@ const FORBIDDEN_TILE_HOST_SUFFIXES = [
 export const DEFAULT_PMTILES_SITE_BUDGET_MB = 64;
 export const MAX_PMTILES_SITE_BUDGET_MB = 256;
 export const INTERNAL_LOCAL_DEM_URI = 'local://astraea-dem-patch';
+export const INTERNAL_LOCAL_PMTILES_PREFIX = 'pmtiles://local-file/';
 
 export const IMAGERY_SOURCES: Record<ImagerySourceId, MapTileSourceSpec> = {
   'usgs-naip': {
@@ -115,6 +116,13 @@ export function assertCommercialSafeTileUrl(url: string): void {
     throw new Error('Tile URL must not be empty.');
   }
   if (trimmed === INTERNAL_LOCAL_DEM_URI) {
+    return;
+  }
+  if (trimmed.startsWith(INTERNAL_LOCAL_PMTILES_PREFIX)) {
+    const rest = trimmed.slice(INTERNAL_LOCAL_PMTILES_PREFIX.length).trim();
+    if (!rest) {
+      throw new Error('Local PMTiles archive key must not be empty.');
+    }
     return;
   }
   if (trimmed.startsWith('pmtiles://')) {
@@ -441,15 +449,26 @@ export class OfflineSiteCacheManager {
   constructor(storage?: SitePackStorageAdapter, budgetMb: number = DEFAULT_PMTILES_SITE_BUDGET_MB) {
     if (storage) {
       this.storage = storage;
-    } else if (typeof globalThis.localStorage !== 'undefined') {
-      this.storage = globalThis.localStorage;
     } else {
-      const mem = new Map<string, string>();
-      this.storage = {
-        getItem: (k) => mem.get(k) ?? null,
-        setItem: (k, v) => void mem.set(k, v),
-        removeItem: (k) => void mem.delete(k),
-      };
+      let browserStorage: SitePackStorageAdapter | null = null;
+      try {
+        if (typeof globalThis.localStorage !== 'undefined') {
+          browserStorage = globalThis.localStorage;
+        }
+      } catch {
+        // Sandboxed iframes or strict cookie-blocked contexts throw SecurityError on localStorage access.
+        browserStorage = null;
+      }
+      if (browserStorage) {
+        this.storage = browserStorage;
+      } else {
+        const mem = new Map<string, string>();
+        this.storage = {
+          getItem: (k) => mem.get(k) ?? null,
+          setItem: (k, v) => void mem.set(k, v),
+          removeItem: (k) => void mem.delete(k),
+        };
+      }
     }
     this.budgetMb = Math.max(1, Math.min(MAX_PMTILES_SITE_BUDGET_MB, budgetMb));
   }

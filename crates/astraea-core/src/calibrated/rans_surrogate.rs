@@ -22,7 +22,8 @@ use super::design::{Design, NoseShape, PartKind};
 use super::drag_subsonic::DragSubsonic;
 use super::drag_supersonic::DragHighMach;
 
-/// Truncated pi matching `drag_subsonic` / `drag_supersonic` reference area `ce`.
+/// Truncated pi matching `drag_subsonic` / `drag_supersonic` reference area `ce`, kept bit-exact for parity.
+#[allow(clippy::approx_constant)]
 const PI_T: f64 = 3.14159;
 
 /// Lower Mach bound of the RANS-calibrated transonic blending window (`M <= 0.80`

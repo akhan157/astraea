@@ -70,15 +70,25 @@ function getPool(): EnginePool {
   const artifact = import('./astraea_engine.wasm?url').then(({ default: url }) => loadEngineModule(url));
   const module = artifact.then((loaded) => loaded.module);
   void module.catch(() => undefined);
-  poolIdentity = artifact.then((loaded) => loaded.engineIdentity);
+  const identity = artifact.then((loaded) => loaded.engineIdentity);
   // A normal (unrecorded) call need not await identity separately.
-  void poolIdentity.catch(() => undefined);
-  pool = new EnginePool(
+  void identity.catch(() => undefined);
+  const created = new EnginePool(
     runtimePoolSize(),
     () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }),
     module,
   );
-  return pool;
+  pool = created;
+  poolIdentity = identity;
+  // Allow a subsequent call to retry after a transient WASM fetch/compile failure
+  // instead of caching a permanently rejected pool for the rest of the session.
+  void artifact.catch(() => {
+    if (pool === created) {
+      pool = null;
+      poolIdentity = null;
+    }
+  });
+  return created;
 }
 
 /** Current backend only: never use this to attribute an already completed run. */

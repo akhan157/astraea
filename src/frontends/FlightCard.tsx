@@ -7,6 +7,8 @@ import { Button } from '../console/kit/Fields';
 import { useVerificationVerdict } from '../console/stages/VerificationSummary';
 import { RunScopeNotes } from '../console/stages/Flight';
 import { isCandidateFlightModel, resolveFlightModel } from '../application/flightModel';
+import { flightWindTable } from '../application/flightWind';
+import { useProjectStore } from '../state/project';
 
 function Line({ label, children }: { label: string; children: ReactNode }) {
   return <div className="fe-card-line"><dt>{label}</dt><dd>{children}</dd></div>;
@@ -31,6 +33,9 @@ export function FlightCard({ passTitle }: { passTitle?: string } = {}) {
   const current = run !== undefined && fresh.state === 'current';
   const motor = s.motor();
   const o = s.design.options;
+  const windModel = useProjectStore((p) => p.project.workspace.windModel);
+  const snapshots = useProjectStore((p) => p.project.snapshots);
+  const windLayers = flightWindTable({ windModel }, snapshots);
   const chutes = s.design.vehicle.components.filter((c) => c.type === 'parachute');
   const open = entries.filter((e) => !['pass', 'info', 'n/a'].includes(e.status));
   const [printedAt, setPrintedAt] = useState('');
@@ -59,11 +64,11 @@ export function FlightCard({ passTitle }: { passTitle?: string } = {}) {
           <dl>
             <Line label="Rail length"><ValueUnit value={o.railLength} kind="dist" digits={2} /></Line>
             <Line label="Rail angle, direction"><ValueUnit value={o.railElevationDeg} kind="angle" />, <ValueUnit value={o.railAzimuthDeg} kind="angle" /></Line>
-            <Line label="Wind, from"><ValueUnit value={o.windSpeedSurface} kind="speed" />, <ValueUnit value={o.windAzimuthDeg} kind="angle" /></Line>
+            <Line label="Wind, from">{windLayers ? `Wind profile, ${windLayers.length} ${windLayers.length === 1 ? 'layer' : 'layers'}` : <><ValueUnit value={o.windSpeedSurface} kind="speed" />, <ValueUnit value={o.windAzimuthDeg} kind="angle" /></>}</Line>
             <Line label="Parachutes">{chutes.length ? chutes.map((c) => c.name).join(', ') : 'None'}</Line>
-            {chutes.length > 1
+            {chutes.length > 1 || (chutes.length === 1 && chutes[0].deployRole === 'main')
               ? <Line label="Main opens at"><ValueUnit value={o.mainDeployAltitudeAGL} kind="dist" /></Line>
-              : chutes.length === 1 && chutes[0].deployRole !== 'main' && <Line label="Parachute opens at">Apogee</Line>}
+              : chutes.length === 1 && <Line label="Parachute opens at">Apogee</Line>}
           </dl>
           {current && (
             <dl>

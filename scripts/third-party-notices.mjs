@@ -88,14 +88,26 @@ function frontendPackages() {
   return [...entries.values()].sort(byName);
 }
 
-/** Non-workspace crates linked or built for the WASM engine. */
-function engineCrates() {
-  const lock = readFileSync(join(root, 'crates/astraea-engine/Cargo.lock'), 'utf8');
+/** Non-workspace crates in a Cargo.lock file (external registry dependencies). */
+function lockCrates(lockRelPath, exclude) {
+  const lock = readFileSync(join(root, lockRelPath), 'utf8');
+  const excluded = new Set(exclude);
   const crates = lock.split('[[package]]').slice(1).map((block) => ({
     name: block.match(/name = "([^"]+)"/)[1],
     version: block.match(/version = "([^"]+)"/)[1],
-  })).filter((crate) => crate.name !== 'astraea-core' && crate.name !== 'astraea-engine');
+    hasSource: /source = "/.test(block),
+  })).filter((crate) => crate.hasSource && !excluded.has(crate.name));
   return crates.sort(byName);
+}
+
+/** Non-workspace crates linked or built for the WASM engine. */
+function engineCrates() {
+  return lockCrates('crates/astraea-engine/Cargo.lock', ['astraea-core', 'astraea-engine']);
+}
+
+/** Non-workspace crates linked or built for the Tauri desktop shell. */
+function desktopCrates() {
+  return lockCrates('src-tauri/Cargo.lock', ['astraea-workstation']);
 }
 
 /** The `license` field of a crate's Cargo.toml, without a TOML dependency. */
@@ -143,8 +155,9 @@ if (!firstParty.startsWith('                                 Apache License')) {
 }
 
 const packages = frontendPackages();
-const fontPackages = packages.filter((pkg) => pkg.name.startsWith('@fontsource/'));
-const otherPackages = packages.filter((pkg) => !pkg.name.startsWith('@fontsource/'));
+const isFontPackage = (name) => /^@fontsource(-variable)?\//.test(name);
+const fontPackages = packages.filter((pkg) => isFontPackage(pkg.name));
+const otherPackages = packages.filter((pkg) => !isFontPackage(pkg.name));
 
 const fontEntries = fontPackages.map((pkg) => {
   const text = readLicenseText(pkg.dir);
@@ -172,10 +185,26 @@ const crateItems = engineCrates().map((crate) => {
   return { label: `${crate.name} ${crate.version}`, license: cargoLicense(dir), text };
 });
 
+const desktopMissing = [];
+const desktopItems = [];
+for (const crate of desktopCrates()) {
+  const dir = crateDir(crate);
+  if (dir === null) {
+    fail(`no local Cargo source for desktop crate ${crate.name} ${crate.version}; cannot generate complete notices offline`);
+  }
+  const label = `${crate.name} ${crate.version}`;
+  const license = cargoLicense(dir);
+  const text = readLicenseText(dir);
+  if (text === null) {
+    desktopMissing.push({ label, license });
+    continue;
+  }
+  desktopItems.push({ label, license, text });
+}
+
 const jsGroups = groupByText(jsItems);
 const crateGroups = groupByText(crateItems);
-const nativeCrateCount = readFileSync(join(root, 'src-tauri/Cargo.lock'), 'utf8')
-  .split('[[package]]').length - 2; // remove the workspace package itself
+const desktopGroups = groupByText(desktopItems);
 const thermoBytes = readFileSync(join(root, 'crates/astraea-core/data/thermo-propellant.inp')).length;
 
 const fontGroups = groupByText(fontEntries);
@@ -256,13 +285,33 @@ for (const group of crateGroups) {
   section += 1;
 }
 
-out.push('5. UNRESOLVED LICENCE AND DATA EVIDENCE');
+out.push('5. DESKTOP SHELL CRATES (Tauri native binary)');
+out.push('=============================================');
+out.push('');
+out.push(`The desktop workstation shell links ${desktopItems.length + desktopMissing.length} external Rust crates from`);
+out.push('src-tauri/Cargo.lock (in addition to the first-party Apache-2.0 shell). Each');
+out.push('entry below states its declared licence identifier and reproduces the licence');
+out.push('texts shipped in the crate source. Crates that declare an SPDX identifier in');
+out.push('Cargo.toml without shipping a standalone licence file are listed in 6.2.');
+out.push('');
+section = 1;
+for (const group of desktopGroups) {
+  out.push(`5.${section} Licence text`);
+  out.push('');
+  out.push(packageSection(group.entries));
+  out.push('');
+  out.push(group.text.trimEnd());
+  out.push('');
+  section += 1;
+}
+
+out.push('6. UNRESOLVED LICENCE AND DATA EVIDENCE');
 out.push('=======================================');
 out.push('');
 out.push('These items are recorded as unresolved, not as granted rights. No permission');
 out.push('is asserted for any of them.');
 out.push('');
-out.push('5.1 JavaScript packages with no licence text in the installed package');
+out.push('6.1 JavaScript packages with no licence text in the installed package');
 out.push('');
 if (missing.length === 0) {
   out.push('  None.');
@@ -272,20 +321,23 @@ if (missing.length === 0) {
   }
 }
 out.push('');
-out.push('5.2 Desktop native dependency closure');
+out.push('6.2 Desktop Rust crates with no standalone licence file in crate source');
 out.push('');
-out.push(`  The desktop shell links ${nativeCrateCount} crates from src-tauri/Cargo.lock.`);
-out.push('  Their licence texts are not available in this offline workspace and are not');
-out.push('  enumerated here. No desktop installer is published. A future installer must');
-out.push('  ship an enumeration before distribution.');
+if (desktopMissing.length === 0) {
+  out.push('  None.');
+} else {
+  for (const entry of desktopMissing.sort(byLabel)) {
+    out.push(`  ${entry.label} — declared ${entry.license}; no standalone licence file is present in the crate archive.`);
+  }
+}
 out.push('');
-out.push('5.3 NASA CEA thermodynamic data');
+out.push('6.3 NASA CEA thermodynamic data');
 out.push('');
 out.push('  crates/astraea-core/data/thermo-propellant.inp (a NASA/TP-2002-211556 subset,');
 out.push(`  ${thermoBytes} bytes) is compiled into the WebAssembly engine. Its redistribution`);
 out.push('  terms are not established in this repository.');
 out.push('');
-out.push('5.4 Validation motor curves');
+out.push('6.4 Validation motor curves');
 out.push('');
 out.push('  src/validation/round2/motorSources.generated.ts carries a RocketPy MIT header but');
 out.push('  is not part of the browser bundle. Rights in the underlying manufacturer thrust');

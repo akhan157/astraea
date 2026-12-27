@@ -86,6 +86,11 @@ export function ThermalPanel() {
     };
   }, [run, s.committed?.design.options.launchAltitudeASL, vehicle.launchSite?.altitudeM]);
 
+  const summaryPeakMach = useMemo(() => {
+    const v = run?.summary.maxMach.value;
+    return v !== undefined && Number.isFinite(v) && v > 0 ? v : null;
+  }, [run]);
+
   const [overrideMachStr, setOverrideMachStr] = useState<string>('');
   const [overrideAltM, setOverrideAltM] = useState<string>('');
 
@@ -164,7 +169,10 @@ export function ThermalPanel() {
           Aerothermal recovery &amp; stagnation screening (civil ceiling M &le; {THERMAL_SCREENING_MACH_CEILING.toFixed(1)})
           {!candidateSelected && usingFlightMach && flightPeak && (
             <span className="ml-1.5 font-geist-mono" style={{ color: C.dim }}>
-              · from committed peak M {flightPeak.mach.toFixed(2)} at {(flightPeak.altitudeAslM / 1000).toFixed(1)} km ASL (t = {flightPeak.timeS.toFixed(1)} s)
+              · from sampled peak M {flightPeak.mach.toFixed(2)} at {(flightPeak.altitudeAslM / 1000).toFixed(1)} km ASL (t = {flightPeak.timeS.toFixed(1)} s)
+              {summaryPeakMach !== null && Math.abs(summaryPeakMach - flightPeak.mach) >= 0.005
+                ? ` · run peak M ${summaryPeakMach.toFixed(2)}`
+                : ''}
             </span>
           )}
         </div>

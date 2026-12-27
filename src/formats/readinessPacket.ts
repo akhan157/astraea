@@ -206,6 +206,11 @@ export function buildReadinessPacketHtml(input: FlightReadinessPacketInput): str
     )
     .join('\n');
 
+  const notesList =
+    input.notes && input.notes.length > 0
+      ? `<h2>Additional Notes</h2><ul>${input.notes.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul>`
+      : '';
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -264,6 +269,7 @@ export function buildReadinessPacketHtml(input: FlightReadinessPacketInput): str
   ${sectionsRows ? `<table><thead><tr><th>Section</th><th>Mass (kg)</th><th>Speed (m/s)</th><th>KE (J)</th><th>Limit (J)</th></tr></thead><tbody>${sectionsRows}</tbody></table>` : ''}
   <p data-readiness-ejection-warning="true"><strong>Hardware test warning:</strong> ${escapeHtml(MANDATORY_EJECTION_WARNING)}</p>
   ${hazardRows ? `<h2>Dispersion &amp; Conditional Hazard Branches</h2><table><thead><tr><th>Branch</th><th>Provenance</th><th>Samples</th><th>KDE 90% Area</th><th>Conditional Waiver Capture</th></tr></thead><tbody>${hazardRows}</tbody></table>` : ''}
+  ${notesList}
 </body>
 </html>
 `;

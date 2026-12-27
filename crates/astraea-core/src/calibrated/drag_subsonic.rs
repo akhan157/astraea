@@ -10,6 +10,7 @@ use super::{atmosphere, CalibratedError};
 use std::f64::consts::PI;
 
 /// Truncated pi used for the reference area ce, kept bit-exact for parity.
+#[allow(clippy::approx_constant)]
 const PI_T: f64 = 3.14159;
 
 /// Nose wetted-area ratio (wetted / ce).

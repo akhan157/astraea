@@ -89,10 +89,11 @@ export function summarizeRulesetChecks(ruleset: Pick<Ruleset, 'id' | 'label'>, c
 export function RulesetSummaryPill({ ruleset, checks }: { ruleset: Pick<Ruleset, 'id' | 'label'>; checks: readonly Pick<QualifiedRuleCheck, 'status'>[] }) {
   const sum = summarizeRulesetChecks(ruleset, checks);
   const color = sum.tone === 'bad' ? C.bad : sum.tone === 'warn' ? C.warn : sum.tone === 'ok' ? C.ok : C.muted;
+  const detail = sum.text.includes(': ') ? sum.text.slice(sum.text.indexOf(': ') + 2) : sum.text;
   return (
     <span
       data-ruleset-summary={sum.tone}
-      aria-label={`Ruleset only · ${ruleset.label}: ${sum.text}`}
+      aria-label={`Ruleset only · ${ruleset.label}: ${detail}`}
       className="inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-[11px] font-medium whitespace-nowrap"
       style={{
         color,
