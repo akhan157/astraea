@@ -111,7 +111,7 @@ function Launch() {
   return (
     <>
       <InspectorSection title="Goal">
-        <FieldRow label="Mission name"><InlineText value={m.name} ariaLabel="Mission name" onCommit={(name) => s.setMission({ name }, 'Rename mission')} className="w-[200px] text-right" /></FieldRow>
+        <FieldRow label="Mission name"><InlineText value={m.name} ariaLabel="Mission name" onCommit={(name) => s.setMission({ name }, 'Rename mission')} className="w-[min(380px,62%)] min-w-[180px] text-right" /></FieldRow>
         <FieldRow label="Target apogee"><TargetField /></FieldRow>
       </InspectorSection>
       <LaunchInspector />
@@ -177,7 +177,7 @@ export const TOOLS: Tool[] = [
 
   { id: 'checks', group: 'ready', name: 'Checks and rules', about: 'Safety checks and competition rules, with reports to hand in.', icon: ClipboardCheck, stage: 'verify', Body: Checks },
   { id: 'card', group: 'ready', name: 'Flight card', about: 'One page for the launch table.', icon: Printer, stage: 'verify', Body: FlightCard },
-  { id: 'evidence', group: 'ready', name: 'Flight logs and calibration', about: 'Compare real flights with the prediction and tune the model to them.', icon: BookCheck, stage: 'verify', Body: () => <div className="p-3"><EvidenceStudio /></div> },
+  { id: 'evidence', group: 'ready', name: 'Flight logs and calibration', about: 'Compare real flights with the prediction and tune the model to them.', icon: BookCheck, stage: 'verify', tab: 'validation', Body: () => <div className="p-3"><EvidenceStudio /></div> },
 
   { id: 'exports', group: 'files', name: 'Export', about: 'Drawings, simulator files, printable parts and reports.', icon: FileOutput, stage: 'build', Body: Exports },
   { id: 'revisions', group: 'files', name: 'Revisions', about: 'Saved versions of the design, and what changed between them.', icon: History, stage: 'design', tab: 'history', Body: () => <RevisionPanel onCompareSnapshot={requestCompare} /> },

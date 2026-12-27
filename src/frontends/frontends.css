@@ -21,6 +21,7 @@
 
 .fe-run { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 14px; border-radius: 4px; font-weight: 650; white-space: nowrap; }
 .fe-run:disabled { opacity: .45; }
+.fe-run-short { display: none; }
 .fe-blocker { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; width: max-content; max-width: 300px; padding: 4px 8px; border-radius: 4px; font-size: 12px; background: var(--c-raised); color: var(--c-changed); border: 1px solid var(--c-line-strong); }
 .fe-runstate { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; white-space: nowrap; color: var(--c-muted); padding: 4px 6px; border-radius: 4px; }
 .fe-runstate:hover { background: var(--c-hover); color: var(--c-fg); }

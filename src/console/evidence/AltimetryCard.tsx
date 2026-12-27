@@ -9,6 +9,7 @@ import { useProjectStore } from '../../state/project';
 import { Activity, ClipboardPaste, Upload } from 'lucide-react';
 import { parseTrajectoryCsv, resample, type AltitudeSample, type LogUnitOverrides, type TrajectoryParse, type TrajectorySample } from '../../evidence/altimetry';
 import { gpsAltitudeSeries, gpsToEnu, parseGpxTrack } from '../../evidence/gpsTrack';
+import { MAX_FLIGHT_LOG_BYTES } from '../../io/flightLogs';
 import { buildLogProvenance, UNAVAILABLE_HASH, type LogProvenance } from '../../evidence/logProvenance';
 import { C } from '../kit/theme';
 import { Button } from '../kit/Fields';
@@ -139,6 +140,10 @@ function ProjectAltimetryCard(): JSX.Element {
   const handleFile = async (file: File) => {
     const epoch = useProjectStore.getState().projectEpoch;
     const seq = ++parseSeq.current;
+    if (file.size > MAX_FLIGHT_LOG_BYTES) {
+      setError(`Flight log "${file.name}" exceeds the ${MAX_FLIGHT_LOG_BYTES / (1024 * 1024)} MB size limit.`);
+      return;
+    }
     let bytes: Uint8Array;
     try {
       bytes = new Uint8Array(await file.arrayBuffer());

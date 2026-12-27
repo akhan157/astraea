@@ -149,6 +149,106 @@ html[data-fe="neon4"] .nn-runbar {
   border-left: 1px solid var(--c-line);
 }
 
+@media (max-width: 1220px) {
+  html[data-fe="neon4"] .nn-top {
+    gap: 5px;
+    padding: 5px 10px;
+  }
+  html[data-fe="neon4"] .nn-top input[aria-label="Vehicle name"] {
+    width: 156px;
+  }
+  html[data-fe="neon4"] .nn-top .fe-search {
+    min-width: 0;
+    padding: 0 8px;
+  }
+  html[data-fe="neon4"] .nn-top .fe-search span,
+  html[data-fe="neon4"] .nn-top .fe-search kbd {
+    display: none;
+  }
+}
+
+@media (max-width: 1120px) {
+  html[data-fe="neon4"] .nn-brand {
+    padding-right: 0;
+  }
+  html[data-fe="neon4"] .nn-brand-name,
+  html[data-fe="neon4"] .nn-top-sep {
+    display: none;
+  }
+  html[data-fe="neon4"] .nn-top input[aria-label="Vehicle name"] {
+    width: 136px;
+  }
+}
+
+@media (max-width: 900px) {
+  html[data-fe="neon4"] .nn-top {
+    gap: 4px;
+    padding: 5px 8px;
+  }
+  html[data-fe="neon4"] .nn-top input[aria-label="Vehicle name"] {
+    width: 104px;
+  }
+  html[data-fe="neon4"] .nn-top .fe-top-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  html[data-fe="neon4"] .nn-top .fe-text-btn {
+    padding: 0 7px;
+  }
+  html[data-fe="neon4"] .nn-top .fe-runstate {
+    max-width: 104px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  html[data-fe="neon4"] .nn-top .fe-run {
+    padding: 0 10px;
+    gap: 5px;
+  }
+  html[data-fe="neon4"] .nn-top .fe-run-long {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  html[data-fe="neon4"] .nn-top .fe-run-short {
+    display: inline;
+  }
+  html[data-fe="neon4"] .nn-runbar {
+    padding-left: 6px;
+    margin-left: 0;
+    gap: 5px;
+  }
+}
+
+html[data-fe="neon4"] .nn[data-narrow] .nn-top {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  row-gap: 4px;
+}
+
+html[data-fe="neon4"] .nn[data-narrow] .nn-top .fe-search {
+  margin-left: 0;
+}
+
+html[data-fe="neon4"] .nn[data-narrow] .nn-runbar {
+  position: static;
+  margin-left: auto;
+  border-left: 0;
+  padding-left: 0;
+}
+
 /* ── Main horizontal workspace ──────────────────────────────────────────── */
 
 html[data-fe="neon4"] .nn-workspace {
@@ -379,9 +479,12 @@ html[data-fe="neon4"] .nn-drawer-kicker {
 }
 
 html[data-fe="neon4"] .nn-drawer-actions {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
 }
 
 html[data-fe="neon4"] .nn-drawer-title {
@@ -1230,7 +1333,8 @@ html[data-fe="neon4"] .st-stale { color: var(--c-changed); font-size: 12px; }
 /* ── Neon 2 ── */
 html[data-fe="neon4"] .nn-drawer-kicker .nn-drawer-title { margin: 0; min-width: 0; }
 html[data-fe="neon4"] .nn-step-of { margin-right: auto; padding-left: 10px; font-weight: 450; white-space: nowrap; color: var(--c-muted); }
-html[data-fe="neon4"] .nn-hide { display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; white-space: nowrap; }
+html[data-fe="neon4"] .nn-hide { display: inline-flex; align-items: center; gap: 5px; margin-left: 0; white-space: nowrap; }
+html[data-fe="neon4"] .nn-drawer:not([data-wide]) .nn-drawer-actions .fe-text-btn { padding: 0 7px; font-size: 12px; }
 
 /* What the last run changed */
 html[data-fe="neon4"] .nn-dock-change { padding: 5px 12px; font-size: 12px; color: var(--c-fg); border-bottom: 1px solid var(--c-line); }
@@ -1297,8 +1401,8 @@ html[data-fe="neon4"] .nn-parts-split:not([data-picked]) .nn-parts-tree { flex: 
 /* The strip already says the stability, so the picture does not repeat it. */
 html[data-fe="neon4"] .st-verdict { display: none; }
 
-/* One strip, one line. */
-html[data-fe="neon4"] .nn-dock-grid { flex-wrap: nowrap; overflow: hidden; }
+/* One strip on wide screens; wraps cleanly instead of clipping on narrow viewports. */
+html[data-fe="neon4"] .nn-dock-grid { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
 html[data-fe="neon4"] .nn-dock .nn-metric { flex: 1 1 auto; flex-wrap: nowrap; white-space: nowrap; }
 html[data-fe="neon4"] .nn-dock .nn-metric[data-headline="checks"], html[data-fe="neon4"] .nn-dock .nn-metric[data-headline] { min-width: max-content; }
 html[data-fe="neon4"] .nn-metric[data-headline="goal"]:not([data-near]) .nn-metric-value { color: var(--c-changed); }
@@ -1363,6 +1467,11 @@ html[data-fe="neon4"] .nn-metric-change[data-same] { display: none; }
 }
 @container (max-width: 1150px) {
   html[data-fe="neon4"] .nn-dock [data-headline="mach"], html[data-fe="neon4"] .nn-dock .nn-metric-change { display: none; }
+}
+@container (max-width: 960px) {
+  html[data-fe="neon4"] .nn-dock-grid { flex-wrap: wrap; overflow-x: visible; }
+  html[data-fe="neon4"] .nn-dock .nn-metric { padding: 5px 8px; border-bottom: 1px solid var(--c-line); }
+  html[data-fe="neon4"] .nn-dock .nn-dock-state { padding: 5px 8px; border-bottom: 1px solid var(--c-line); }
 }
 
 /* On a short screen the list keeps at least three rows once its own controls are counted. */

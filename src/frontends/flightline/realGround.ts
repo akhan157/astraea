@@ -162,45 +162,59 @@ function tileMesh(site: Site, t: Tile, dem: Heights | null, padAslM: number, pho
 }
 
 export async function loadGround(site: Site, reach: Reach, signal: AbortSignal, onProgress: (done: number, total: number) => void): Promise<Ground> {
+  const closePhotos = (photos: (ImageBitmap | null)[]) => photos.forEach((p) => p?.close());
   const load = async (sourceId: ImagerySourceId) => {
     const source = IMAGERY_SOURCES[sourceId];
     const tiles = pickTiles(site, reach, source.maxZoom);
     let done = 0;
-    const photos = await pool(tiles, 10, async (t) => { try { return await bitmap(urlOf(source.tileUrlTemplate, t), signal); } finally { if (!signal.aborted) onProgress(++done, tiles.length); } });
+    const photos = await pool(tiles, 10, async (t) => {
+      try {
+        const img = await bitmap(urlOf(source.tileUrlTemplate, t), signal);
+        if (signal.aborted) { img.close(); return null; }
+        return img;
+      } finally {
+        if (!signal.aborted) onProgress(++done, tiles.length);
+      }
+    });
     return { source, tiles, photos, missing: photos.filter((p) => !p).length };
   };
   let got = await load(selectDefaultImagerySource(site.latDeg, site.lonDeg));
-  signal.throwIfAborted();
-  // The US photos stop at the border; the worldwide set covers the rest, less sharply.
-  if (got.missing > got.tiles.length / 4 && got.source.id === 'usgs-naip') { got.photos.forEach((p) => p?.close()); got = await load('eox-s2cloudless-2016'); }
-  signal.throwIfAborted();
-  if (got.missing > got.tiles.length / 2) throw new Error('The map photos did not load.');
+  try {
+    signal.throwIfAborted();
+    // The US photos stop at the border; the worldwide set covers the rest, less sharply.
+    if (got.missing > got.tiles.length / 4 && got.source.id === 'usgs-naip') { closePhotos(got.photos); got = await load('eox-s2cloudless-2016'); }
+    signal.throwIfAborted();
+    if (got.missing > got.tiles.length / 2) throw new Error('The map photos did not load.');
 
-  const demTile = (t: Tile): Tile => { const k = Math.max(0, t.z - HEIGHT_ZOOM); return { z: t.z - k, x: t.x >> k, y: t.y >> k }; };
-  const wanted = [...new Map(got.tiles.map((t) => [key(demTile(t)), demTile(t)])).values()];
-  const dems = new Map((await pool(wanted, 10, (t) => heights(t, signal))).flatMap((h) => (h ? [[key(h.tile), h] as const] : [])));
-  signal.throwIfAborted();
-  // Read heights off the drawn triangles, not the finer data under them, so nothing sinks into or floats over the picture.
-  const drawn = got.tiles.map((tile) => ({ tile, dem: dems.get(key(demTile(tile))) ?? null })).sort((a, b) => b.tile.z - a.tile.z);
-  const asl = (east: number, north: number): number | null => {
-    const at = enuToLatLon(site, east, north);
-    for (const { tile, dem } of drawn) {
-      const [x, y] = tileXY(at, tile.z);
-      if (Math.floor(x) !== tile.x || Math.floor(y) !== tile.y) continue;
-      return dem && onSurface((u, v) => { const k = 2 ** (tile.z - dem.tile.z); return dem.at((tile.x + u) / k, (tile.y + v) / k); }, x - tile.x, y - tile.y);
-    }
-    return null;
-  };
-  const padAslM = asl(0, 0);
-  if (padAslM === null) throw new Error('The terrain heights did not load.');
-  const group = new THREE.Group();
-  got.tiles.forEach((t, i) => group.add(tileMesh(site, t, dems.get(key(demTile(t))) ?? null, padAslM, got.photos[i])));
-  return {
-    group, padAslM, missing: got.missing,
-    heightAt: (e, n) => { const h = asl(e, n); return h === null ? 0 : h - padAslM; },
-    attribution: `${got.source.attribution} · ${DEM_SOURCES['aws-terrarium'].attribution}`,
-    dispose: () => group.children.forEach((c) => { const m = c as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; m.geometry.dispose(); (m.material.map?.image as ImageBitmap | undefined)?.close?.(); m.material.map?.dispose(); m.material.dispose(); }),
-  };
+    const demTile = (t: Tile): Tile => { const k = Math.max(0, t.z - HEIGHT_ZOOM); return { z: t.z - k, x: t.x >> k, y: t.y >> k }; };
+    const wanted = [...new Map(got.tiles.map((t) => [key(demTile(t)), demTile(t)])).values()];
+    const dems = new Map((await pool(wanted, 10, (t) => heights(t, signal))).flatMap((h) => (h ? [[key(h.tile), h] as const] : [])));
+    signal.throwIfAborted();
+    // Read heights off the drawn triangles, not the finer data under them, so nothing sinks into or floats over the picture.
+    const drawn = got.tiles.map((tile) => ({ tile, dem: dems.get(key(demTile(tile))) ?? null })).sort((a, b) => b.tile.z - a.tile.z);
+    const asl = (east: number, north: number): number | null => {
+      const at = enuToLatLon(site, east, north);
+      for (const { tile, dem } of drawn) {
+        const [x, y] = tileXY(at, tile.z);
+        if (Math.floor(x) !== tile.x || Math.floor(y) !== tile.y) continue;
+        return dem && onSurface((u, v) => { const k = 2 ** (tile.z - dem.tile.z); return dem.at((tile.x + u) / k, (tile.y + v) / k); }, x - tile.x, y - tile.y);
+      }
+      return null;
+    };
+    const padAslM = asl(0, 0);
+    if (padAslM === null) throw new Error('The terrain heights did not load.');
+    const group = new THREE.Group();
+    got.tiles.forEach((t, i) => group.add(tileMesh(site, t, dems.get(key(demTile(t))) ?? null, padAslM, got.photos[i])));
+    return {
+      group, padAslM, missing: got.missing,
+      heightAt: (e, n) => { const h = asl(e, n); return h === null ? 0 : h - padAslM; },
+      attribution: `${got.source.attribution} · ${DEM_SOURCES['aws-terrarium'].attribution}`,
+      dispose: () => group.children.forEach((c) => { const m = c as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; m.geometry.dispose(); (m.material.map?.image as ImageBitmap | undefined)?.close?.(); m.material.map?.dispose(); m.material.dispose(); }),
+    };
+  } catch (err) {
+    closePhotos(got.photos);
+    throw err;
+  }
 }
 
 /** Compass direction, radians from north, in which the land stands highest against the sky. Null where it is all but level. */

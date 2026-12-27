@@ -1,11 +1,12 @@
 /** Everything an Astraea window needs whatever it looks like: dialogs, shortcuts, saving, dropping files, running. */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Popover, Tooltip } from 'radix-ui';
-import { AlertTriangle, Loader2, Monitor, Play, Redo2, Search, Square, Undo2 } from 'lucide-react';
+import { AlertTriangle, BookOpen, CheckCircle2, Download, Loader2, Monitor, Play, Redo2, Search, Square, Undo2 } from 'lucide-react';
 import { committedRun, consoleSessionState, runName, useConsoleJobs, useWS } from '../console/store';
 import { useChanges, useLiftoffStability } from '../console/hooks';
 import { C } from '../console/kit/theme';
 import { Segmented } from '../console/kit/Fields';
+import { show } from '../console/kit/units';
 import { ResultValue } from '../console/kit/Value';
 import { Palette, type PalettePlace, Shortcuts, WhyStale, useRunControl, useRunStatus } from '../console/shell/Shell';
 import { Toasts } from '../console/shell/Toasts';
@@ -15,7 +16,8 @@ import { WorkspaceDetail } from '../console/shell/WorkspaceDetail';
 import { closeFeatureExplorer, openHelpCenter, shouldShowWelcomeOnStart, useFeatureExplorer, useOnboardingStore } from '../console/shell/onboardingState';
 import { AeroModelProvenanceDialog } from '../console/evidence/AeroModelProvenance';
 import { DropOverlay, useProjectDrop } from '../console/shell/ProjectChrome';
-import { VerificationCountsSummary } from '../console/stages/VerificationSummary';
+import { VerificationCountsSummary, useVerificationVerdict } from '../console/stages/VerificationSummary';
+import { saveProjectToFile } from '../state/projectIo';
 import { useRecoveryNote } from '../state/workingSession';
 import { useSessionStore } from '../state/session';
 import { shortcutLabel } from '../lib/platform';
@@ -53,7 +55,7 @@ export function FrontendShell({ id, children, places }: { places?: readonly Pale
   };
   useEffect(() => { if (!committedRun()) void useConsoleJobs.getState().run(); }, []);
   useEffect(() => {
-    if (shouldShowWelcomeOnStart()) openStartChooser();
+    if (shouldShowWelcomeOnStart() && (typeof window === 'undefined' || window.innerWidth >= 720)) openStartChooser();
     const onShortcuts = () => open(setShortcuts);
     window.addEventListener('ws:shortcuts', onShortcuts);
     return () => window.removeEventListener('ws:shortcuts', onShortcuts);
@@ -114,6 +116,135 @@ function GuidedExampleNotice() {
   );
 }
 
+/**
+ * Compact read-only summary guard for viewports narrower than a desktop window (< 720px).
+ * Matches Classic Workstation's escape-hatch pattern (`Continue anyway`, `Save file`, `Help`).
+ */
+export function SmallWindowGuard({ onContinue, label = 'Flightline' }: { onContinue: () => void; label?: string }) {
+  const s = useWS();
+  const liftoff = useLiftoffStability();
+  const changes = useChanges();
+  const { entries, verdict } = useVerificationVerdict();
+  const storagePersistent = useOnboardingStore((st) => st.storagePersistent);
+  const run = s.committed?.run;
+  const failedGates = entries.filter((g) => g.status === 'fail' || g.status === 'invalid');
+  const unknownGates = entries.filter((g) => g.status === 'unknown' || g.status === 'needs-run');
+  const cautionGates = entries.filter((g) => g.status === 'caution');
+  const attentionGates = [...failedGates, ...unknownGates, ...cautionGates].slice(0, 4);
+  const apogeeText = run && Number.isFinite(run.summary.apogee.value)
+    ? (() => { const f = show(run.summary.apogee.value, 'dist', s.units); return `${f.text} ${f.unit}`; })()
+    : 'Not run yet';
+  const stabilityText = liftoff && Number.isFinite(liftoff.margin.value)
+    ? `${liftoff.margin.value.toFixed(2)} cal`
+    : 'Unavailable';
+  const verdictColor = failedGates.length > 0 ? C.bad : unknownGates.length > 0 || cautionGates.length > 0 ? C.changed : C.ok;
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto p-4" style={{ background: C.bg, color: C.fg }}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="desktop-window-notice"
+        className="w-full max-w-sm rounded-xl p-5 shadow-2xl"
+        style={{ background: C.panel, border: `1px solid ${C.lineStrong}` }}
+      >
+        <h1 id="desktop-window-notice" className="text-[15px] font-semibold">Astraea is designed for a desktop-size window</h1>
+        <p className="mt-1.5 text-[12px] leading-relaxed" style={{ color: C.muted }}>
+          {label} needs room for the workflow steps, tool panel, and 3D stage. Here is a compact read-only summary of your open rocket:
+        </p>
+
+        <div className="mt-3.5 space-y-2.5 rounded-lg p-3 text-left text-[12px]" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate font-medium" style={{ color: C.fg }}>{s.design.vehicle.name}</span>
+            <span
+              className="shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium"
+              style={{
+                color: changes.length > 0 ? C.changed : run ? C.ok : C.muted,
+                border: `1px solid ${changes.length > 0 ? `color-mix(in srgb, ${C.changed} 45%, transparent)` : C.line}`,
+              }}
+            >
+              {s.running ? 'Updating…' : changes.length > 0 ? 'Outdated' : run ? 'Current' : 'Not run'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 text-[11.5px]">
+            <div>
+              <span className="block text-[10.5px]" style={{ color: C.dim }}>Stability</span>
+              <span className="font-geist-mono font-medium" style={{ color: C.fg }}>{stabilityText}</span>
+            </div>
+            <div>
+              <span className="block text-[10.5px]" style={{ color: C.dim }}>Apogee</span>
+              <span className="font-geist-mono font-medium" style={{ color: C.fg }}>{apogeeText}</span>
+            </div>
+          </div>
+
+          <div className="pt-2" style={{ borderTop: `1px solid ${C.line}` }}>
+            <div className="flex items-center gap-1.5 text-[11.5px] font-medium" style={{ color: verdictColor }}>
+              {failedGates.length > 0 || unknownGates.length > 0 ? (
+                <AlertTriangle size={12} aria-hidden="true" />
+              ) : (
+                <CheckCircle2 size={12} aria-hidden="true" />
+              )}
+              <span>Checks verdict: {verdict.title}</span>
+            </div>
+            {attentionGates.length > 0 && (
+              <ul className="mt-1.5 space-y-1 text-[11px]" style={{ color: C.muted }}>
+                {attentionGates.map((g) => (
+                  <li key={g.key} className="flex items-center justify-between gap-2">
+                    <span className="truncate">{g.label}</span>
+                    <span
+                      className="shrink-0 uppercase font-geist-mono text-[10px]"
+                      style={{ color: g.status === 'fail' || g.status === 'invalid' ? C.bad : C.changed }}
+                    >
+                      {g.status}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {!storagePersistent && (
+            <p className="text-[11px]" style={{ color: C.changed }}>
+              Browser storage is temporary — download a copy before closing this tab.
+            </p>
+          )}
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <button
+            autoFocus
+            type="button"
+            onClick={onContinue}
+            className="flex-1 rounded-md px-3 py-1.5 text-[12.5px] font-medium"
+            style={{ background: C.accent, color: C.accentFg }}
+          >
+            Continue anyway
+          </button>
+          <button
+            type="button"
+            onClick={() => void saveProjectToFile()}
+            className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] hover:bg-[var(--c-hover)]"
+            style={{ border: `1px solid ${C.line}`, color: C.fg }}
+          >
+            <Download size={12} aria-hidden="true" />
+            Save file
+          </button>
+          <button
+            type="button"
+            onClick={() => { onContinue(); openHelpCenter(); }}
+            className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] hover:bg-[var(--c-hover)]"
+            style={{ border: `1px solid ${C.line}`, color: C.fg }}
+          >
+            <BookOpen size={12} aria-hidden="true" />
+            Help
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function RunButton() {
   const s = useWS();
   const { ready, runLabel, blocker, runTitle } = useRunControl();
@@ -123,7 +254,9 @@ export function RunButton() {
   return (
     <span className="relative inline-flex">
       <button type="button" className="ws-primary fe-run" disabled={!ready || !s.native} title={runTitle} aria-describedby={blocker ? 'fe-run-blocker' : undefined} onClick={() => void s.run()}>
-        <Play size={12} fill="currentColor" aria-hidden="true" />{runLabel}
+        <Play size={12} fill="currentColor" aria-hidden="true" />
+        <span className="fe-run-long">{runLabel}</span>
+        <span className="fe-run-short" aria-hidden="true">Run</span>
       </button>
       {blocker && <span id="fe-run-blocker" role="status" className="fe-blocker ws-pop">Can’t run: {blocker}</span>}
     </span>
@@ -171,7 +304,7 @@ export function DisplayMenu({ themeLabel }: { themeLabel: string }) {
   const frontend = useFrontend((st) => st.id);
   return (
     <Popover.Root>
-      <Popover.Trigger asChild><button type="button" className="ws-ghost fe-text-btn"><Monitor size={14} aria-hidden="true" />Display</button></Popover.Trigger>
+      <Popover.Trigger asChild><button type="button" className="ws-ghost fe-text-btn" aria-label="Display" title="Display settings (version, theme, units)"><Monitor size={14} aria-hidden="true" /><span className="fe-top-label">Display</span></button></Popover.Trigger>
       <Popover.Portal>
         <Popover.Content align="end" sideOffset={6} collisionPadding={8} aria-label="Display settings" className="ws-pop fe-menu z-50">
           <div className="fe-menu-row"><span>Version</span><Segmented ariaLabel="Version" size="sm" value={frontend} onChange={setFrontend} options={offeredFrontends(frontend).map((f) => ({ value: f.id, label: f.label, title: f.title }))} /></div>

@@ -63,13 +63,21 @@ export class InvalidGpxError extends Error {
 
 const EARTH_RADIUS_M = 6371000;
 const DEG_TO_RAD = Math.PI / 180;
+export const MAX_GPX_BYTES = 16 * 1024 * 1024;
 
 /** Parse a GPX 1.0/1.1 document's first track segment into time-ordered fixes. */
 export function parseGpxTrack(text: string): GpsFix[] {
   if (!text || text.trim() === '') {
     throw new InvalidGpxError('empty document');
   }
-  const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_' });
+  if (text.length > MAX_GPX_BYTES || new TextEncoder().encode(text).byteLength > MAX_GPX_BYTES) {
+    throw new InvalidGpxError(`document exceeds ${MAX_GPX_BYTES / (1024 * 1024)} MB size limit`);
+  }
+  const parser = new XMLParser({
+    ignoreAttributes: false,
+    attributeNamePrefix: '@_',
+    processEntities: { enabled: true, maxEntityCount: 64, maxTotalExpansions: 10_000 },
+  });
   let doc: Record<string, unknown>;
   try {
     doc = parser.parse(text) as Record<string, unknown>;

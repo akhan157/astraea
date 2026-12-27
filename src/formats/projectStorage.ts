@@ -78,7 +78,7 @@ export function createStorageBackend(
 export const PROJECT_DB_NAME = 'astraea';
 const PROJECT_DB_STORE = 'projects';
 
-function openProjectDb(factory: IDBFactory): Promise<IDBDatabase> {
+function openProjectDb(factory: IDBFactory, onVersionChange?: () => void): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = factory.open(PROJECT_DB_NAME, 1);
     request.onupgradeneeded = () => {
@@ -86,7 +86,14 @@ function openProjectDb(factory: IDBFactory): Promise<IDBDatabase> {
         request.result.createObjectStore(PROJECT_DB_STORE);
       }
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const database = request.result;
+      database.onversionchange = () => {
+        database.close();
+        onVersionChange?.();
+      };
+      resolve(database);
+    };
     request.onerror = () => reject(new Error(`durable project storage unavailable: ${request.error?.message ?? 'IndexedDB open failed'}`));
     request.onblocked = () => reject(new Error('durable project storage unavailable: IndexedDB open was blocked'));
   });
@@ -108,7 +115,15 @@ export function createIndexedDbBackend(
   const database = (): Promise<IDBDatabase> => {
     const idb = factory ?? (globalThis as { indexedDB?: IDBFactory }).indexedDB;
     if (!idb) return Promise.reject(new Error('durable project storage is unavailable: this environment exposes no IndexedDB'));
-    return (db ??= openProjectDb(idb));
+    if (!db) {
+      db = openProjectDb(idb, () => {
+        db = null;
+      }).catch((err) => {
+        db = null;
+        throw err;
+      });
+    }
+    return db;
   };
   const fallback = (text: unknown): string | null =>
     typeof text === 'string' ? text : legacy ? legacy() : null;

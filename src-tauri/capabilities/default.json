@@ -1,14 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: core APIs, native save dialogs, writing the file the user picked, and update checks, and opening the project's GitHub pages and guide in the system browser",
+  "description": "Main window: core APIs, native save dialogs, writing the file the user picked, update checks, and opening the project's GitHub pages, guide, and recovery map walk-out links in the system browser",
   "windows": [
     "main"
   ],
   "permissions": [
     "core:default",
     "dialog:allow-save",
-    "dialog:allow-open",
     "fs:allow-write-text-file",
     "fs:allow-write-file",
     "updater:default",
@@ -24,6 +23,12 @@
         },
         {
           "url": "https://astraea-5e2.pages.dev/guide/"
+        },
+        {
+          "url": "https://www.google.com/maps/search/*"
+        },
+        {
+          "url": "https://maps.apple.com/*"
         }
       ]
     }

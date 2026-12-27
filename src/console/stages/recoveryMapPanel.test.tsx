@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
-import { describe, expect, it, beforeEach } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { RecoveryMapPanel } from './RecoveryMapPanel';
 import { useProjectStore } from '../../state/project';
+import { MAX_FLIGHT_LOG_BYTES } from '../../io/flightLogs';
 
 describe('Wave 3a — RecoveryMapPanel offline UI, fail-closed landing & branch honesty', () => {
   beforeEach(() => {
     localStorage.clear();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
   });
 
   it('renders offline tactical recovery map with strictly Engineering model provenance, suppresses unavailable landing, and validates anemometer & hazard branch', () => {
@@ -52,5 +57,46 @@ describe('Wave 3a — RecoveryMapPanel offline UI, fail-closed landing & branch 
     fireEvent.click(addKoBtn);
     expect(document.querySelector('[data-keepout-unavailable="true"]')?.textContent).toMatch(/0 samples/i);
     expect(document.querySelector('[data-svg-keepout="keepout-1"]')).not.toBeNull();
+  });
+
+  it('rejects oversized FAA SUA GeoJSON uploads before reading file contents', async () => {
+    render(<RecoveryMapPanel />);
+    const input = screen.getByLabelText('Import FAA SUA GeoJSON') as HTMLInputElement;
+    const textSpy = vi.fn(async () => '{}');
+    const oversized = {
+      name: 'huge-sua.geojson',
+      size: MAX_FLIGHT_LOG_BYTES + 1,
+      text: textSpy,
+    } as unknown as File;
+
+    fireEvent.change(input, { target: { files: [oversized] } });
+
+    await waitFor(() => {
+      expect(screen.getByText(/Airspace GeoJSON exceeds the 16 MB size limit/i)).toBeTruthy();
+    });
+    expect(textSpy).not.toHaveBeenCalled();
+  });
+
+  it('offers local offline .pmtiles file selection when offline-pmtiles imagery is chosen', () => {
+    render(<RecoveryMapPanel />);
+    const basemap = screen.getByLabelText('Recovery map basemap source');
+    fireEvent.change(basemap, { target: { value: 'offline-pmtiles' } });
+    expect(screen.getByLabelText('Local PMTiles archive file')).toBeTruthy();
+  });
+
+  it('renders cleanly when globalThis.localStorage throws SecurityError', () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('blocked', 'SecurityError');
+      },
+    });
+    try {
+      expect(() => render(<RecoveryMapPanel />)).not.toThrow();
+      expect(screen.getByText('3D Terrain Recovery Map & Field Recovery')).toBeTruthy();
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'localStorage', original);
+    }
   });
 });

@@ -110,6 +110,15 @@ describe('ThermalPanel (M 0–6 aerothermal screening UI)', () => {
     render(<ThermalPanel />);
     expect(document.querySelector('[data-thermal-staged-note="true"]')).toBeTruthy();
   });
+
+  it('labels telemetry peak as sampled peak and discloses run peak Mach when summary maxMach differs', async () => {
+    await runCommittedFlight();
+    render(<><ThermalPanel /><StructuralPanel /></>);
+    await waitFor(() => expect(document.querySelector('[data-structural-maxq-panel="true"]')?.textContent).toContain('from sampled peak q ='));
+    const thermalText = document.querySelector('[data-thermal-screening-panel="true"]')?.textContent ?? '';
+    expect(thermalText).toContain('from sampled peak M 0.88');
+    expect(thermalText).toContain('run peak M 0.94');
+  });
 });
 
 describe('StructuralPanel (Max-Q bending & NASA SP-8007 buckling UI)', () => {

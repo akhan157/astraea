@@ -28,14 +28,23 @@ export function noteNoTool(): () => void {
  * Panels, the palette and Help navigate by the current workstation's stages and
  * dock tabs. Translate both into tools.
  */
-export function useToolLinks(open: (id: ToolId) => void): void {
+export function useToolLinks(open: (id: ToolId) => void, onFlight3D?: () => void): void {
   const latest = useRef(open);
   latest.current = open;
+  const latest3D = useRef(onFlight3D);
+  latest3D.current = onFlight3D;
   useEffect(() => {
     // A pre-2.0 stage id asks for its tab first and its stage right after, in one call.
     let justRouted: ConsoleStage | null = null;
     const onTab = (event: Event) => {
       const { storageKey, tabId } = (event as CustomEvent<{ storageKey: string; tabId: string }>).detail;
+      if (storageKey === 'flight' && tabId === '3d-playback' && latest3D.current) {
+        clearPendingDockTab();
+        justRouted = 'flight';
+        queueMicrotask(() => { justRouted = null; });
+        latest3D.current();
+        return;
+      }
       const id = toolFor(storageKey, tabId);
       if (!id) return;
       clearPendingDockTab();

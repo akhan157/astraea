@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ModelStatusPanel, engineAttribution } from './ModelStatusPanel';
 import { useProjectStore } from '../../state/project';
 import { useAnalysisStore } from '../../state/analysis';
@@ -17,7 +17,12 @@ beforeEach(() => {
   consoleJobStub();
   useProjectStore.getState().loadPreset('estesAlpha');
 });
-afterEach(() => { cleanup(); teardown(); });
+afterEach(() => {
+  cleanup();
+  teardown();
+  delete (window as unknown as { __TAURI__?: unknown }).__TAURI__;
+  vi.restoreAllMocks();
+});
 
 const panel = () => screen.getByRole('region', { name: 'Model and evidence status' });
 
@@ -134,5 +139,26 @@ describe('model & evidence status panel', () => {
     rerender(<ModelStatusPanel />);
     await waitFor(() => expect(panel().querySelector('[data-calibration-binding]')!.getAttribute('data-calibration-binding')).toBe('bound-engine-different'));
     expect(panel().textContent).toContain('differs from this engine');
+  });
+
+  it('opens third-party notices in an accessible in-app dialog on desktop instead of a same-origin target=_blank link', async () => {
+    render(<ModelStatusPanel />);
+    expect(panel().querySelector('a[href="../third-party-notices.txt"][target="_blank"]')).toBeTruthy();
+    cleanup();
+
+    (window as unknown as { __TAURI__?: unknown }).__TAURI__ = {};
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('THIRD-PARTY NOTICES\nApache-2.0\n', { status: 200 }),
+    );
+    render(<ModelStatusPanel />);
+    expect(panel().querySelector('a[href="../third-party-notices.txt"]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Third-party notices' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Third-party notices' });
+    await waitFor(() => expect(dialog.textContent).toContain('THIRD-PARTY NOTICES'));
+    expect(fetchSpy).toHaveBeenCalledWith('../third-party-notices.txt');
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Third-party notices' })).toBeNull();
   });
 });

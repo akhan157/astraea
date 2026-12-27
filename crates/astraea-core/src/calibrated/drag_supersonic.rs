@@ -15,6 +15,7 @@ use crate::aero::square_fin_leading_edge_pressure;
 use std::f64::consts::PI;
 
 /// Truncated pi used for the reference area ce, kept bit-exact for parity.
+#[allow(clippy::approx_constant)]
 const PI_T: f64 = 3.14159;
 
 /// High-Mach drag breakdown (TS `DragHighMachComponents`). TS-undefined slots

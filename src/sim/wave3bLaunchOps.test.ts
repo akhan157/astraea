@@ -157,6 +157,7 @@ describe('Wave 3b — Flight Readiness Summary Packet, Offline ThrustCurve Cache
         sections: [{ sectionName: 'Booster | Aft', massKg: 7.5, descentSpeedMps: 5.4, kineticEnergyJ: 109.4, limitJ: 101.7 }],
       },
       hazards: [],
+      notes: ['Verify shear pins <4-40> & "continuity" before pad arming.'],
     };
 
     const html = buildReadinessPacketHtml(input);
@@ -164,6 +165,9 @@ describe('Wave 3b — Flight Readiness Summary Packet, Offline ThrustCurve Cache
     expect(html).toContain(MANDATORY_EJECTION_WARNING);
     expect(html).toContain('data-readiness-stale="true"');
     expect(html).toContain('IREC &lt;Team&gt; | &quot;Alpha&quot;');
+    expect(html).toContain('Additional Notes');
+    expect(html).toContain('Verify shear pins &lt;4-40&gt; &amp; &quot;continuity&quot; before pad arming.');
+    expect(html).not.toContain('<4-40>');
 
     const md = buildReadinessPacketMarkdown(input);
     expect(md).toContain(READINESS_PACKET_DISCLAIMER);

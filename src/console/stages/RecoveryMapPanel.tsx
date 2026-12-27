@@ -35,6 +35,7 @@ import { blendPadAnemometer } from '../../sim/weather';
 import { computeKdeContours } from '../../sim/kdeContours';
 import { summarizeRejectionReasons, type HazardBranchKind, type LandingPoint } from '../../sim/monteCarlo';
 import { MAX_FLIGHT_LOG_BYTES, parseFlightComputerLog, type ParsedFlightLog } from '../../io/flightLogs';
+import { saveProjectTo } from '../../io/files';
 import { runEnsembleClassified, runStagedEnsembleClassified } from '../../tauri/bridge';
 import { sixDofOptions } from '../data/adapter';
 import {
@@ -43,6 +44,7 @@ import {
   DEFAULT_PMTILES_SITE_BUDGET_MB,
   DEM_SOURCES,
   IMAGERY_SOURCES,
+  INTERNAL_LOCAL_PMTILES_PREFIX,
   OfflineSiteCacheManager,
   sampleDemPatchAslM,
   selectDefaultImagerySource,
@@ -99,14 +101,10 @@ function classifyTelemetryPhases(run: FlightRun | undefined): TrajectoryPointEnu
   });
 }
 
-function downloadText(filename: string, content: string, mime: string): void {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+function saveRecoveryText(filename: string, content: string, mime: string): void {
+  void saveProjectTo(filename, content, mime).catch((err) => {
+    console.warn(`Recovery export failed for "${filename}":`, err);
+  });
 }
 
 interface BranchCloudRecord {
@@ -159,6 +157,7 @@ export function RecoveryMapPanel() {
     selectDefaultImagerySource(site.latDeg, site.lonDeg),
   );
   const [pmtilesUrl, setPmtilesUrl] = useState<string>('');
+  const [pmtilesFile, setPmtilesFile] = useState<File | null>(null);
   const [enableTerrain3d, setEnableTerrain3d] = useState(true);
   const [liveMapConsent, setLiveMapConsent] = useState(false);
   const [mapLoadError, setMapLoadError] = useState<string | null>(null);
@@ -359,10 +358,17 @@ export function RecoveryMapPanel() {
 
     (async () => {
       try {
+        const localArchiveKey = pmtilesFile ? `local-file/${encodeURIComponent(pmtilesFile.name)}` : null;
+        const resolvedPmtilesUrl =
+          imagerySource === 'offline-pmtiles'
+            ? localArchiveKey
+              ? `${INTERNAL_LOCAL_PMTILES_PREFIX}${encodeURIComponent(pmtilesFile!.name)}/{z}/{x}/{y}`
+              : pmtilesUrl
+            : undefined;
         const style = buildMapLibreStyle({
           imagerySource,
           enableTerrain3d,
-          pmtilesUrl: imagerySource === 'offline-pmtiles' ? pmtilesUrl : undefined,
+          pmtilesUrl: resolvedPmtilesUrl,
         });
         const [maplibregl, pmtiles, worker] = await Promise.all([
           import('maplibre-gl'),
@@ -375,6 +381,15 @@ export function RecoveryMapPanel() {
         maplibregl.setWorkerUrl(worker.default);
         maplibreglRef = maplibregl;
         const protocol = new pmtiles.Protocol();
+        if (imagerySource === 'offline-pmtiles' && pmtilesFile && localArchiveKey) {
+          const fileSource = new pmtiles.FileSource(pmtilesFile);
+          protocol.add(
+            new pmtiles.PMTiles({
+              getKey: () => localArchiveKey,
+              getBytes: (offset, length) => fileSource.getBytes(offset, length),
+            }),
+          );
+        }
         try {
           maplibregl.addProtocol('pmtiles', protocol.tile);
           addedProtocol = true;
@@ -443,7 +458,7 @@ export function RecoveryMapPanel() {
         }
       }
     };
-  }, [liveMapConsent, imagerySource, enableTerrain3d, pmtilesUrl, pad.latDeg, pad.lonDeg]);
+  }, [liveMapConsent, imagerySource, enableTerrain3d, pmtilesUrl, pmtilesFile, pad.latDeg, pad.lonDeg]);
 
   // In-place GeoJSON updates when overlays or hazard branches change (zero tile re-fetch!).
   useEffect(() => {
@@ -586,6 +601,10 @@ export function RecoveryMapPanel() {
   const handleSuaFileImport = async (file: File | null) => {
     if (!file) return;
     try {
+      if (file.size > MAX_FLIGHT_LOG_BYTES) {
+        setAirspaceError(`Airspace GeoJSON exceeds the ${MAX_FLIGHT_LOG_BYTES / (1024 * 1024)} MB size limit.`);
+        return;
+      }
       const parsed = parseFaaSuaGeoJson(JSON.parse(await file.text()), pad.elevationAslM);
       if (parsed.length === 0) {
         setAirspaceError('No valid Polygon/MultiPolygon SUA features found in GeoJSON.');
@@ -725,7 +744,7 @@ export function RecoveryMapPanel() {
           <div className="flex flex-wrap items-center gap-1.5">
             <Button
               small
-              onClick={() => downloadText('astraea-recovery.gpx', exportRecoveryGpx(exportInput), 'application/gpx+xml')}
+              onClick={() => saveRecoveryText('astraea-recovery.gpx', exportRecoveryGpx(exportInput), 'application/gpx+xml')}
             >
               <Download size={12} className="mr-1 inline" />
               GPX
@@ -733,7 +752,7 @@ export function RecoveryMapPanel() {
             <Button
               small
               onClick={() =>
-                downloadText('astraea-recovery.kml', exportRecoveryKml(exportInput), 'application/vnd.google-earth.kml+xml')
+                saveRecoveryText('astraea-recovery.kml', exportRecoveryKml(exportInput), 'application/vnd.google-earth.kml+xml')
               }
             >
               <Download size={12} className="mr-1 inline" />
@@ -836,15 +855,51 @@ export function RecoveryMapPanel() {
             </Select>
           </div>
           {imagerySource === 'offline-pmtiles' && (
-            <input
-              aria-label="PMTiles HTTPS archive URL"
-              type="url"
-              placeholder="pmtiles://https://your-host.example/site.pmtiles"
-              value={pmtilesUrl}
-              onChange={(e) => setPmtilesUrl(e.target.value)}
-              className="w-full rounded px-2 py-1 text-[11px]"
-              style={{ background: C.panel, border: `1px solid ${C.line}`, color: C.fg }}
-            />
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded px-2 py-1" style={{ background: C.panel, border: `1px solid ${C.line}`, color: C.fg }}>
+                  <Upload size={11} />
+                  <span>{pmtilesFile ? `Local file: ${pmtilesFile.name}` : 'Choose local .pmtiles file (offline)'}</span>
+                  <input
+                    aria-label="Local PMTiles archive file"
+                    type="file"
+                    accept=".pmtiles"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] ?? null;
+                      setPmtilesFile(f);
+                      setMapLoadError(null);
+                    }}
+                  />
+                </label>
+                {pmtilesFile && (
+                  <button
+                    type="button"
+                    className="underline"
+                    style={{ color: C.muted }}
+                    onClick={() => setPmtilesFile(null)}
+                  >
+                    Clear file
+                  </button>
+                )}
+              </div>
+              {!pmtilesFile && (
+                <>
+                  <input
+                    aria-label="PMTiles HTTPS archive URL"
+                    type="url"
+                    placeholder="pmtiles://https://your-host.example/site.pmtiles"
+                    value={pmtilesUrl}
+                    onChange={(e) => setPmtilesUrl(e.target.value)}
+                    className="w-full rounded px-2 py-1 text-[11px]"
+                    style={{ background: C.panel, border: `1px solid ${C.line}`, color: C.fg }}
+                  />
+                  <p className="text-[10.5px]" style={{ color: C.dim }}>
+                    Local .pmtiles files load offline with no network access. Remote URLs are subject to the app Content-Security-Policy (same-origin only in standard builds).
+                  </p>
+                </>
+              )}
+            </div>
           )}
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
             <Checkbox checked={enableTerrain3d} onChange={setEnableTerrain3d} style={{ gap: 4, fontSize: 11 }}>

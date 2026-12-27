@@ -188,9 +188,9 @@ export function WithDock({ main, tabs, secondaryLabel, secondaryOpens, initial =
         className={hideMain ? 'flex min-h-0 flex-1 flex-col' : 'flex shrink-0 flex-col'}
         style={hideMain ? { background: C.panel } : { height: expanded ? '100%' : h, maxHeight: 'calc(100% - 166px)', minHeight: 120, background: C.panel }}
       >
-        <div className="flex shrink-0 flex-wrap items-center justify-end" style={{ borderBottom: `1px solid ${C.line}` }}>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-x-1.5" style={{ borderBottom: `1px solid ${C.line}` }}>
           {tabBarLeft}
-          <Tabs.List ref={list} className="thin-scroll flex h-9 min-w-0 grow basis-36 items-stretch gap-0.5 overflow-x-auto overflow-y-hidden px-1.5">
+          <Tabs.List ref={list} className="thin-scroll flex h-9 min-w-0 grow basis-36 items-stretch gap-0.5 overflow-x-auto overflow-y-hidden px-1.5 pr-2">
             {visibleTabs.map((t) => (
               <Tabs.Trigger key={t.id} value={t.id} data-dock-tab={t.id} data-secondary-tab={t.secondary || undefined} className="relative shrink-0 rounded-t px-2 text-[12px] whitespace-nowrap transition-colors hover:text-[var(--c-fg)]" style={{ color: tab === t.id ? C.fg : C.dim, fontWeight: tab === t.id ? 500 : 400 }}>
                 {t.label}{tab === t.id && <span className="absolute right-1.5 bottom-0 left-1.5 h-[2px] rounded-full" style={{ background: C.accent }} />}
@@ -201,7 +201,11 @@ export function WithDock({ main, tabs, secondaryLabel, secondaryOpens, initial =
             <DetailsToggle open={showAll} label={secondaryLabel ?? 'more tabs'} onToggle={toggleTabs}
               hint={secondary.map((t) => t.label).join(' · ')} />
           )}
-          {tabBarRight}
+          {tabBarRight && (
+            <span className="flex min-w-0 shrink items-center pl-2.5" style={{ borderLeft: `1px solid ${C.line}` }}>
+              {tabBarRight}
+            </span>
+          )}
           {!hideMain && (
             <span className="flex shrink-0 items-center pl-1" style={{ borderLeft: `1px solid ${C.line}` }}>
               <button type="button" onClick={() => setExpanded((v) => !v)} aria-pressed={expanded} aria-label={expanded ? 'Restore panel size' : 'Expand panel'} title={expanded ? 'Restore panel size' : 'Expand panel to the full stage height'}

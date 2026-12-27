@@ -125,17 +125,23 @@ fn atoms(s: &Species, elements: &[String]) -> Vec<f64> {
     elements.iter().map(|e| s.count(e)).collect()
 }
 
-/// Gaussian elimination with partial pivoting; Err on a singular matrix.
+/// Gaussian elimination with partial pivoting; Err on a singular or non-finite matrix.
 fn solve_dense(mut m: Vec<Vec<f64>>, mut rhs: Vec<f64>) -> Result<Vec<f64>, String> {
     let n = rhs.len();
     for c in 0..n {
+        if (c..n).any(|a| !m[a][c].is_finite()) {
+            return Err("equilibrium: non-finite Newton matrix".into());
+        }
         let piv = (c..n)
-            .max_by(|&a, &b| m[a][c].abs().partial_cmp(&m[b][c].abs()).unwrap())
-            .unwrap();
+            .max_by(|&a, &b| m[a][c].abs().total_cmp(&m[b][c].abs()))
+            .ok_or_else(|| "equilibrium: empty Newton matrix".to_string())?;
         let scale = m[c..n]
             .iter()
             .map(|r| r.iter().fold(0.0_f64, |s, v| s.max(v.abs())))
             .fold(0.0_f64, f64::max);
+        if !scale.is_finite() {
+            return Err("equilibrium: non-finite Newton matrix".into());
+        }
         if m[piv][c].abs() <= 1e-14 * scale.max(1e-300) {
             return Err("equilibrium: singular Newton matrix".into());
         }
@@ -143,6 +149,9 @@ fn solve_dense(mut m: Vec<Vec<f64>>, mut rhs: Vec<f64>) -> Result<Vec<f64>, Stri
         rhs.swap(c, piv);
         for r in c + 1..n {
             let f = m[r][c] / m[c][c];
+            if !f.is_finite() {
+                return Err("equilibrium: non-finite Newton matrix".into());
+            }
             if f != 0.0 {
                 for k in c..n {
                     m[r][k] -= f * m[c][k];
@@ -158,6 +167,9 @@ fn solve_dense(mut m: Vec<Vec<f64>>, mut rhs: Vec<f64>) -> Result<Vec<f64>, Stri
             s -= m[r][k] * x[k];
         }
         x[r] = s / m[r][r];
+        if !x[r].is_finite() {
+            return Err("equilibrium: non-finite Newton solution".into());
+        }
     }
     Ok(x)
 }
@@ -794,5 +806,15 @@ mod tests {
         assert!(equilibrate(&f, -1.0, Constraint::Temperature(3000.0), None).is_err());
         assert!(equilibrate(&f, 1e5, Constraint::Temperature(f64::NAN), None).is_err());
         assert!(equilibrate(&feed(&[("H", 0.0)]), 1e5, Constraint::Temperature(3000.0), None).is_err());
+    }
+
+    #[test]
+    fn solve_dense_rejects_non_finite_entries_without_panicking() {
+        let nan_mat = vec![vec![1.0, 0.0], vec![f64::NAN, 1.0]];
+        assert!(solve_dense(nan_mat, vec![1.0, 1.0]).is_err());
+        let inf_mat = vec![vec![f64::INFINITY, 1.0], vec![1.0, 1.0]];
+        assert!(solve_dense(inf_mat, vec![1.0, 1.0]).is_err());
+        let nan_rhs = vec![vec![1.0, 0.0], vec![0.0, 1.0]];
+        assert!(solve_dense(nan_rhs, vec![1.0, f64::NAN]).is_err());
     }
 }

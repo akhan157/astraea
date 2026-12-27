@@ -106,6 +106,7 @@ describe('recovery map diagnostic cloud', () => {
       files.length = 0;
       fireEvent.click(screen.getByRole('button', { name: /KML/ }));
       fireEvent.click(screen.getByRole('button', { name: /GPX/ }));
+      await waitFor(() => expect(files).toHaveLength(2));
       return Promise.all(files.map((f) => new Promise<string>((resolve) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result).replace(/<time>.*?<\/time>/g, ''));

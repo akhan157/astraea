@@ -210,7 +210,7 @@ export function useDesignCanvas({ stabilityCard = true }: { stabilityCard?: bool
             {showOutline ? 'Hide outline' : 'Show last run'}
           </button>
         )}
-        <button onClick={() => setXray(!xray)} aria-pressed={xray} title="X-ray: show internal parts" className="grid h-7 w-7 place-items-center rounded-md transition-colors" style={{ background: xray ? `color-mix(in srgb, ${C.accent} 14%, ${C.panel})` : C.panel, border: `1px solid ${xray ? `color-mix(in srgb, ${C.accent} 45%, transparent)` : C.line}` }}><ScanEye size={13} color={xray ? C.accent : C.muted} /></button></>}
+        <button type="button" onClick={() => setXray(!xray)} aria-pressed={xray} aria-label="X-ray: show internal parts" title="X-ray: show internal parts" className="grid h-7 w-7 place-items-center rounded-md transition-colors" style={{ background: xray ? `color-mix(in srgb, ${C.accent} 14%, ${C.panel})` : C.panel, border: `1px solid ${xray ? `color-mix(in srgb, ${C.accent} 45%, transparent)` : C.line}` }}><ScanEye size={13} color={xray ? C.accent : C.muted} /></button></>}
       readout={stabilityCard ? <StabilityCard readout={readout} /> : undefined} />
   );
   const comparePanel = compareOpen ? (
@@ -286,7 +286,7 @@ export function DesignStage() {
             {canvas}
           </div>
         }
-        tabBarRight={tab === 'mass' && updating ? <span className="mr-2 text-[11px]" style={{ color: C.muted }}>Updating…</span> : tab === 'motor' && motor ? <span className="mr-2 hidden font-geist-mono text-[11px] lg:inline" style={{ color: C.dim }}>In use: <span style={{ color: C.fg }}>{motor.designation}</span></span> : undefined}
+        tabBarRight={tab === 'mass' && updating ? <span className="mr-2 shrink-0 text-[11px]" style={{ color: C.muted }}>Updating…</span> : tab === 'motor' && motor && !detailed ? <span className="mr-2 hidden max-w-[220px] truncate font-geist-mono text-[11px] xl:inline-block" style={{ color: C.dim }}>In use: <span style={{ color: C.fg }}>{motor.designation}</span></span> : undefined}
         tabs={[
           {
             id: 'mass',

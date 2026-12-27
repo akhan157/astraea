@@ -190,6 +190,20 @@ export function CanopyModel({
   );
   useEffect(() => () => prevDrogueGeom?.dispose(), [prevDrogueGeom]);
 
+  // Unit geometries reused across animation frames via mesh scale (avoids per-frame GPU buffer churn).
+  const unitGeoms = useMemo(() => ({
+    puffTorus: new THREE.TorusGeometry(1, 0.075, 10, 32),
+    riserCyl: new THREE.CylinderGeometry(1, 1, 1, 8),
+    swivelSphere: new THREE.SphereGeometry(1, 12, 10),
+    ventTorus: new THREE.TorusGeometry(1, 0.065, 8, 24),
+  }), []);
+  useEffect(() => () => {
+    unitGeoms.puffTorus.dispose();
+    unitGeoms.riserCyl.dispose();
+    unitGeoms.swivelSphere.dispose();
+    unitGeoms.ventTorus.dispose();
+  }, [unitGeoms]);
+
   // Animate canopy extraction along riser from rocket recovery bay up to deployed rimY.
   const launchY = envelopeRadiusM * 0.42;
   const currentRimY = launchY + (geometry.rimY - launchY) * state.lineExtension;
@@ -203,11 +217,13 @@ export function CanopyModel({
   const swivelY = Math.max(0.02, currentRimY * 0.46);
   const riserRadius = Math.max(0.004, Math.min(0.016, geometry.radius * 0.012));
   const swivelRadius = riserRadius * 2.4;
+  const ventRadius = Math.max(0.008, currentRadius * Math.sin(APEX_VENT_PHI));
 
   // Brief ejection-charge puff ring near the rocket separation plane.
   const puff = state.puffProgress;
   const puffRadius = puff === null ? 0 : Math.max(0.08, envelopeRadiusM * 0.14 + puff * Math.max(0.28, geometry.radius * 0.72));
   const puffOpacity = puff === null ? 0 : 0.42 * Math.pow(1 - puff, 1.5);
+  const puffTubeScale = puff === null ? 1 : Math.max(0.5, 1 - puff * 0.5);
 
   // Outgoing drogue geometry during smooth drogue → main handoff.
   const prevDrogue = state.previousDrogue;
@@ -218,8 +234,12 @@ export function CanopyModel({
     <group>
       {/* Brief ejection-charge puff ring on deployment */}
       {puff !== null && puffOpacity > 0.01 && (
-        <mesh position={[0, launchY, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[puffRadius, Math.max(0.012, puffRadius * 0.09 * (1 - puff * 0.5)), 10, 32]} />
+        <mesh
+          geometry={unitGeoms.puffTorus}
+          position={[0, launchY, 0]}
+          rotation={[Math.PI / 2, 0, 0]}
+          scale={[puffRadius, puffRadius, puffRadius * puffTubeScale]}
+        >
           <meshBasicMaterial
             color={theme === 'light' ? '#94A3B8' : '#E2E8F0'}
             transparent
@@ -267,14 +287,20 @@ export function CanopyModel({
       {/* Primary swaying harness + riser + shroud cone + multi-gore scalloped canopy */}
       <group rotation={[state.swayX, 0, state.swayZ]}>
         {/* Shock cord / riser from rocket harness up to swivel confluence */}
-        <mesh position={[0, swivelY / 2, 0]}>
-          <cylinderGeometry args={[riserRadius, riserRadius, Math.max(0.01, swivelY), 8]} />
+        <mesh
+          geometry={unitGeoms.riserCyl}
+          position={[0, swivelY / 2, 0]}
+          scale={[riserRadius, Math.max(0.01, swivelY), riserRadius]}
+        >
           <meshStandardMaterial color={hex.muted} roughness={0.85} metalness={0.1} />
         </mesh>
 
         {/* Confluence swivel link */}
-        <mesh position={[0, swivelY, 0]}>
-          <sphereGeometry args={[swivelRadius, 12, 10]} />
+        <mesh
+          geometry={unitGeoms.swivelSphere}
+          position={[0, swivelY, 0]}
+          scale={[swivelRadius, swivelRadius, swivelRadius]}
+        >
           <meshStandardMaterial color={theme === 'light' ? '#64748B' : '#CBD5E1'} roughness={0.35} metalness={0.7} />
         </mesh>
 
@@ -304,17 +330,11 @@ export function CanopyModel({
 
         {/* Reinforced apex spill-hole vent collar */}
         <mesh
+          geometry={unitGeoms.ventTorus}
           position={[0, currentRimY + currentDomeHeight * Math.cos(APEX_VENT_PHI), 0]}
           rotation={[Math.PI / 2, 0, 0]}
+          scale={[ventRadius, ventRadius, ventRadius]}
         >
-          <torusGeometry
-            args={[
-              Math.max(0.008, currentRadius * Math.sin(APEX_VENT_PHI)),
-              Math.max(0.003, currentRadius * 0.018),
-              8,
-              24,
-            ]}
-          />
           <meshStandardMaterial
             color={state.role === 'main' ? '#9A3412' : '#78350F'}
             roughness={0.7}
@@ -339,18 +359,38 @@ export function ExhaustPlume({
   nozzleRadius: number;
   plume: PlumeState;
 }) {
+  // Unit geometries reused across animation frames via mesh scale (avoids per-frame GPU buffer churn).
+  const geoms = useMemo(() => ({
+    outerCone: new THREE.ConeGeometry(1, 1, 20, 1, true),
+    midCone: new THREE.ConeGeometry(1, 1, 18),
+    coreCone: new THREE.ConeGeometry(1, 1, 16),
+    diamond: new THREE.OctahedronGeometry(1, 0),
+  }), []);
+  useEffect(() => () => {
+    geoms.outerCone.dispose();
+    geoms.midCone.dispose();
+    geoms.coreCone.dispose();
+    geoms.diamond.dispose();
+  }, [geoms]);
+
   const r = Math.max(0.012, nozzleRadius);
   const amp = plume.intensity * plume.flicker;
   const outerLen = r * (4.5 + 8.5 * amp);
   const midLen = outerLen * 0.68;
   const coreLen = outerLen * 0.38;
   const outerRad = r * (0.85 + 0.55 * plume.intensity);
+  const midRad = outerRad * 0.64;
+  const coreRad = r * 0.52;
 
   return (
     <group position={[0, aftY, 0]}>
       {/* Outer amber-orange flame envelope */}
-      <mesh position={[0, -outerLen / 2, 0]} rotation={[Math.PI, 0, 0]}>
-        <coneGeometry args={[outerRad, outerLen, 20, 1, true]} />
+      <mesh
+        geometry={geoms.outerCone}
+        position={[0, -outerLen / 2, 0]}
+        rotation={[Math.PI, 0, 0]}
+        scale={[outerRad, outerLen, outerRad]}
+      >
         <meshBasicMaterial
           color="#FB923C"
           transparent
@@ -362,8 +402,12 @@ export function ExhaustPlume({
       </mesh>
 
       {/* Mid golden-yellow flame core */}
-      <mesh position={[0, -midLen / 2, 0]} rotation={[Math.PI, 0, 0]}>
-        <coneGeometry args={[outerRad * 0.64, midLen, 18]} />
+      <mesh
+        geometry={geoms.midCone}
+        position={[0, -midLen / 2, 0]}
+        rotation={[Math.PI, 0, 0]}
+        scale={[midRad, midLen, midRad]}
+      >
         <meshBasicMaterial
           color="#FDE047"
           transparent
@@ -374,8 +418,12 @@ export function ExhaustPlume({
       </mesh>
 
       {/* Inner white-hot nozzle core */}
-      <mesh position={[0, -coreLen / 2, 0]} rotation={[Math.PI, 0, 0]}>
-        <coneGeometry args={[r * 0.52, coreLen, 16]} />
+      <mesh
+        geometry={geoms.coreCone}
+        position={[0, -coreLen / 2, 0]}
+        rotation={[Math.PI, 0, 0]}
+        scale={[coreRad, coreLen, coreRad]}
+      >
         <meshBasicMaterial
           color="#FFFBEB"
           transparent
@@ -389,8 +437,7 @@ export function ExhaustPlume({
       {plume.intensity > 0.45 && [0.22, 0.44, 0.64].map((frac, idx) => {
         const s = (1 - idx * 0.22) * r * 0.42 * plume.intensity;
         return (
-          <mesh key={idx} position={[0, -outerLen * frac, 0]} scale={[s, s * 1.4, s]}>
-            <octahedronGeometry args={[1, 0]} />
+          <mesh key={idx} geometry={geoms.diamond} position={[0, -outerLen * frac, 0]} scale={[s, s * 1.4, s]}>
             <meshBasicMaterial
               color="#FEF08A"
               transparent

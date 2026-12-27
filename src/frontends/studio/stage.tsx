@@ -3,7 +3,7 @@
  * when asked, and labels that are real HTML (so they can be read, focused and
  * typed into) pinned to points in the scene.
  */
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, GizmoHelper, GizmoViewcube, Lightformer, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
@@ -14,6 +14,7 @@ import { useWS } from '../../console/store';
 import { usePreviewVehicle } from '../../console/hooks';
 import { useLayoutSnapshot } from '../../console/viewport/layout';
 import { canUseWebGL } from '../../console/viewport/webgl';
+import { ensureStageRenderer, releaseStageRenderer } from './stageRenderer';
 
 export type Vec = [number, number, number];
 export interface Box { min: Vec; max: Vec }
@@ -221,24 +222,69 @@ export function Stage({ children, overlay, cube = true, ground = false, far = fa
   const [epoch, setEpoch] = useState(0);
   const light = useWS().theme === 'light';
   const pins = useContext(PinContext)!;
+  const hostRef = useRef<HTMLDivElement | null>(null);
   // A drag across empty space turns the camera; only a still click clears the selection.
   const down = useRef({ x: 0, y: 0 });
-  if (!ok) {
+  const shared = useMemo(() => (ok ? ensureStageRenderer(far) : null), [ok, far, epoch]);
+  const unavailable = !ok || shared === null;
+
+  useEffect(() => {
+    if (!shared) return;
+    const { canvas } = shared;
+    const onLost = (e: Event) => {
+      e.preventDefault();
+      if (canvas.isConnected) setOk(false);
+    };
+    const onRestored = () => {
+      if (canvas.isConnected) {
+        setOk(true);
+        setEpoch((n) => n + 1);
+      }
+    };
+    canvas.addEventListener('webglcontextlost', onLost);
+    canvas.addEventListener('webglcontextrestored', onRestored);
+    return () => {
+      canvas.removeEventListener('webglcontextlost', onLost);
+      canvas.removeEventListener('webglcontextrestored', onRestored);
+    };
+  }, [shared]);
+
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    if (!host || !shared || unavailable) return;
+    const { canvas } = shared;
+    if (canvas.parentElement !== host) host.prepend(canvas);
+    return () => {
+      if (canvas.parentElement === host) canvas.remove();
+    };
+  }, [shared, unavailable]);
+
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    if (!host || !shared || unavailable) return;
+    for (const canvas of Array.from(host.querySelectorAll('canvas'))) {
+      if (canvas === shared.canvas) continue;
+      canvas.style.visibility = 'hidden';
+      canvas.setAttribute('aria-hidden', 'true');
+    }
+  });
+
+  if (unavailable) {
     return (
       <div className={`st-stage ${className}`} role="alert">
         <div className="st-lost"><p>The 3D view stopped. Your rocket is safe, and every tool still works.</p>
-          <button type="button" className="ws-ghost fe-text-btn" onClick={() => { setOk(canUseWebGL(true)); setEpoch((n) => n + 1); }}>Restore the 3D view</button></div>
+          <button type="button" className="ws-ghost fe-text-btn" onClick={() => { releaseStageRenderer(far); setOk(canUseWebGL(true)); setEpoch((n) => n + 1); }}>Restore the 3D view</button></div>
       </div>
     );
   }
   return (
-    <div className={`st-stage ${className}`} role="group" aria-label={label} onPointerDownCapture={(e) => { down.current = { x: e.clientX, y: e.clientY }; }}>
-      <Canvas key={epoch} frameloop="demand" dpr={[1, 2]} gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', logarithmicDepthBuffer: far }}
+    <div ref={hostRef} className={`st-stage ${className}`} role="group" aria-label={label} onPointerDownCapture={(e) => { down.current = { x: e.clientX, y: e.clientY }; }}>
+      <Canvas key={`${far ? 'far' : 'std'}:${epoch}`} frameloop="demand" dpr={[1, 2]} gl={shared.renderer} eventSource={hostRef} style={{ position: 'absolute', inset: 0 }}
         camera={{ fov: FOV, near: far ? 0.1 : 0.02, far: far ? 400_000 : 100, position: [1, 1.2, 4] }}
         onPointerMissed={(e) => { if (Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y) < 4) onMiss?.(); }}
         onCreated={({ gl }) => {
           gl.toneMapping = THREE.NeutralToneMapping;
-          gl.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (gl.domElement.isConnected) setOk(false); });
+          gl.toneMappingExposure = 1;
         }}>
         {children}
         <OrbitControls makeDefault zoomToCursor={zoomToCursor} enableDamping dampingFactor={0.12} maxPolarAngle={ground ? Math.PI * 0.49 : Math.PI} />
@@ -247,7 +293,7 @@ export function Stage({ children, overlay, cube = true, ground = false, far = fa
         {cube && (
           <GizmoHelper alignment="bottom-right" margin={[58, 58]}>
             <group scale={0.72}>
-              <GizmoViewcube color={light ? '#f1f4f7' : '#333b43'} textColor={light ? '#1c252e' : '#e6ebf0'} strokeColor={light ? '#8c99a6' : '#6d7985'} hoverColor={light ? '#bae6fd' : '#22616e'} opacity={0.96} />
+              <GizmoViewcube color={light ? '#dce3ec' : '#333b43'} textColor={light ? '#0f172a' : '#e6ebf0'} strokeColor={light ? '#475569' : '#6d7985'} hoverColor={light ? '#bae6fd' : '#22616e'} opacity={0.96} />
             </group>
           </GizmoHelper>
         )}

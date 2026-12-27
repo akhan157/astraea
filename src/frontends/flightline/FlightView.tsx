@@ -49,8 +49,15 @@ const CIRCLE = Array.from({ length: 97 }, (_, i): Vec => [Math.cos((i / 48) * Ma
 // ── The ground ──────────────────────────────────────────────────────────────
 
 type GroundState = { kind: 'plain' } | { kind: 'loading'; done: number; total: number } | { kind: 'real'; ground: Ground } | { kind: 'failed'; reason: string };
-/** The last site stays in memory, so changing view does not fetch it again. */
+/** The last site stays in memory while Real Ground is on, so changing view does not fetch it again. */
 let kept: { key: string; ground: Ground } | null = null;
+
+/** Dispose the cached real-ground GPU resources (geometries, textures, ImageBitmaps). */
+export function clearKeptGround(): void {
+  const prev = kept;
+  kept = null;
+  prev?.ground.dispose();
+}
 
 function useGround(wanted: boolean, site: { latDeg: number; lonDeg: number }, path: readonly Vec[], spread: LandingSpread | null | undefined): GroundState {
   const [state, setState] = useState<GroundState>({ kind: 'plain' });
@@ -62,7 +69,7 @@ function useGround(wanted: boolean, site: { latDeg: number; lonDeg: number }, pa
   }, [path, spread]);
   const key = JSON.stringify([site.latDeg, site.lonDeg, reach]);
   useEffect(() => {
-    if (!wanted) { setState({ kind: 'plain' }); return; }
+    if (!wanted) { clearKeptGround(); setState({ kind: 'plain' }); return; }
     if (kept?.key === key) { setState({ kind: 'real', ground: kept.ground }); return; }
     const stop = new AbortController();
     setState({ kind: 'loading', done: 0, total: 0 });
@@ -137,7 +144,7 @@ function FromTheGround({ look, top, size, at }: { look: Vec; top: number; size: 
     if (!controls) return;
     controls.enabled = false;
     camera.setViewOffset(view.width, view.height, 0, 60, view.width, view.height);
-    return () => { controls.enabled = true; camera.fov = FOV; camera.updateProjectionMatrix(); };
+    return () => { controls.enabled = true; camera.fov = FOV; camera.clearViewOffset(); camera.updateProjectionMatrix(); };
   }, [camera, controls, view.width, view.height]);
   useEffect(() => { invalidate(); });
   useFrame(() => {
@@ -383,7 +390,7 @@ export function FlightView({ run, design, stale, spread }: { run: FlightRun; des
         <directionalLight position={[-3, 6, 4]} intensity={2} />
         {view === 'ground'
           ? <FromTheGround look={middle} top={top} size={frame.high} at={groundAt} />
-          : <CameraRig shot={{ ...(whole ? { key: `${view}|${spread ? 'spread' : ''}|${view === 'land' ? across : ''}`, box: all, dir: view === 'land' ? across : [0.75, 0.3, 1] as Vec } : { key: `ride|${stage}`, box: close, dir: [0.8, stage === 'rest' ? 0.35 : 0.16, 1] as Vec }), fill: view === 'land' ? 0.6 : whole ? 0.86 : 0.92, inset: { top: whole ? 64 : 52, bottom: (whole ? 165 : 120) + (stale ? 25 : 0) }, follow: whole ? undefined : pos }} />}
+          : <CameraRig shot={{ ...(whole ? { key: `${view}|${spread ? 'spread' : ''}|${view === 'land' ? across : ''}`, box: all, dir: view === 'land' ? across : [0.75, 0.3, 1] as Vec } : { key: `ride|${stage}`, box: close, dir: [0.8, stage === 'rest' ? 0.35 : 0.16, 1] as Vec }), fill: view === 'land' ? 0.6 : whole ? 0.86 : 0.92, inset: { top: whole ? 64 : 52, bottom: (whole ? 190 : 120) + (stale ? 25 : 0) }, follow: whole ? undefined : pos }} />}
         {ground && view !== 'ground' && <StayAboveGround at={groundAt} />}
         {whole && <SpeckWatch at={pos} size={length} onChange={setSpeck} />}
         {whole && <Rings rings={rings} real={real} at={groundAt} />}

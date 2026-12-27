@@ -31,7 +31,9 @@ export function installExternalLinkHandler(doc: Document = document): () => void
     const anchor = (event.target as Element | null)?.closest?.('a[target="_blank"]') as HTMLAnchorElement | null;
     if (!anchor || !/^https?:/i.test(anchor.href) || anchor.origin === window.location.origin) return;
     event.preventDefault();
-    void openExternal(anchor.href);
+    void openExternal(anchor.href).catch((err) => {
+      console.warn('Failed to open external link:', anchor.href, err);
+    });
   };
   doc.addEventListener('click', onClick, true);
   return () => doc.removeEventListener('click', onClick, true);

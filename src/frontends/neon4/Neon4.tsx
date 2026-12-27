@@ -28,6 +28,7 @@ import {
   RunButton,
   RunState,
   SearchButton,
+  SmallWindowGuard,
   Splitter,
   TemporarySession,
   UndoRedo,
@@ -59,6 +60,7 @@ const SPINE_WIDE = 160;
 const SPINE_COMPACT = 52;
 const MIN_DRAWER = 340;
 const DEFAULT_DRAWER = 540;
+const SMALL_WINDOW_WIDTH = 720;
 
 interface SavedLayout {
   /** The picture chosen by hand on a tab. */
@@ -103,8 +105,18 @@ function readSavedLayout(): SavedLayout {
   }
 }
 
+const PLACE_KEYWORDS: Partial<Record<PanelId, string>> = {
+  thermal: 'thermal heating aerothermal stagnation temperature heat',
+  evidence: 'flight logs validation altimeter gpx csv drag calibration coast fit',
+  results: 'flight playback 3d trajectory apogee results summary',
+};
 /** Every tab by name, plus Events, which lives in a tab with the charts. */
-const PLACES = [...WORKFLOW_STEPS.flatMap((s) => s.panels), 'events' as const].map((id) => ({ id, label: panelName(id), about: panelAbout(id) }));
+const PLACES = [...WORKFLOW_STEPS.flatMap((s) => s.panels), 'events' as const].map((id) => ({
+  id,
+  label: panelName(id),
+  about: panelAbout(id),
+  keywords: PLACE_KEYWORDS[id],
+}));
 
 export default function Neon4() {
   return (
@@ -128,6 +140,7 @@ function Neon4Body({ openPalette }: { openPalette: () => void }) {
   const [treePct, setTreePct] = useState(saved.treePct);
   const partsSplitRef = useRef<HTMLDivElement>(null);
   const [winWidth, setWinWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1440));
+  const [smallDismissed, setSmallDismissed] = useState(false);
   const [activePanel, setActivePanel] = useState<PanelId | null>('parts');
   const [lastPanelByStep, setLastPanelByStep] = useState<Partial<Record<StepId, PanelId>>>({});
 
@@ -170,8 +183,14 @@ function Neon4Body({ openPalette }: { openPalette: () => void }) {
     setActivePanel(null);
   }, []);
 
+  const openFlight3D = useCallback(() => {
+    openPanel('results');
+    setBeside((b) => ({ ...b, results: true }));
+    setViews((all) => ({ ...all, results: 'flight' }));
+  }, [openPanel]);
+
   // Honor links inside panels, the command palette, Help, and number keys 1-5.
-  useToolLinks(useCallback((id: ToolId) => openPanel(linkTarget(id)), [openPanel]));
+  useToolLinks(useCallback((id: ToolId) => openPanel(linkTarget(id)), [openPanel]), openFlight3D);
 
   useEffect(() => {
     if (activePanel === null) return noteNoTool();
@@ -205,13 +224,17 @@ function Neon4Body({ openPalette }: { openPalette: () => void }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [lastOpened]);
 
-  // Enforce the fixed rule: left side (spine + drawer + 1px splitter) <= 50% of window.
-  const spineWidth = compactSpine ? SPINE_COMPACT : SPINE_WIDE;
+  // Enforce the fixed rule: left side (spine + drawer + 1px splitter) <= 50% of window on desktop.
+  // Below 720px (after "Continue anyway"), fall back to a compact single-pane layout so neither
+  // the tool drawer nor the 3D stage is ever pushed off-screen.
+  const isSmallWindow = winWidth < SMALL_WINDOW_WIDTH;
+  const effectiveCompactSpine = isSmallWindow || compactSpine;
+  const spineWidth = effectiveCompactSpine ? SPINE_COMPACT : SPINE_WIDE;
   const maxDrawer = Math.max(MIN_DRAWER, Math.floor(winWidth * 0.5) - spineWidth - 1);
   const effectiveDrawer = Math.min(Math.max(drawerWidth, Math.min(MIN_DRAWER, maxDrawer)), maxDrawer);
 
   const activeStep = activePanel === null ? null : stepOf(activePanel);
-  const split = activePanel !== null && (beside[activePanel] ?? besideByDefault(activePanel));
+  const split = !isSmallWindow && activePanel !== null && (beside[activePanel] ?? besideByDefault(activePanel));
   // With the tools hidden, the picture stays the one you were looking at.
   const viewPanel = activePanel ?? lastOpened;
   const view = views[viewPanel] ?? visualFor(viewPanel);
@@ -298,8 +321,12 @@ function Neon4Body({ openPalette }: { openPalette: () => void }) {
     return null;
   };
 
+  if (isSmallWindow && !smallDismissed) {
+    return <SmallWindowGuard onContinue={() => setSmallDismissed(true)} />;
+  }
+
   return (
-    <div className="nn" data-compact-spine={compactSpine || undefined} data-drawer-open={activePanel !== null || undefined}>
+    <div className="nn" data-compact-spine={effectiveCompactSpine || undefined} data-narrow={isSmallWindow || undefined} data-drawer-open={activePanel !== null || undefined}>
       <button type="button" className="fe-skip" onClick={() => document.getElementById('nn-stage')?.focus()}>
         Skip to visual stage
       </button>
@@ -334,7 +361,7 @@ function Neon4Body({ openPalette }: { openPalette: () => void }) {
             {groupedSteps.map(({ phase, steps }) => (
               <section key={phase.id} className="nn-phase" aria-label={phase.label}>
                 <h2 className="nn-phase-heading" title={phase.label}>
-                  {compactSpine ? phase.label.slice(0, 1) : phase.label}
+                  {effectiveCompactSpine ? phase.label.slice(0, 1) : phase.label}
                 </h2>
                 <ul>
                   {steps.map((step) => {
@@ -354,8 +381,8 @@ function Neon4Body({ openPalette }: { openPalette: () => void }) {
                           onClick={openThis}
                         >
                           <Icon size={15} className="nn-step-icon" aria-hidden="true" />
-                          {!compactSpine && <span className="nn-step-label">{step.label}</span>}
-                          {!compactSpine && renderBadge(step.id)}
+                          {!effectiveCompactSpine && <span className="nn-step-label">{step.label}</span>}
+                          {!effectiveCompactSpine && renderBadge(step.id)}
                         </button>
                       </li>
                     );
@@ -365,18 +392,20 @@ function Neon4Body({ openPalette }: { openPalette: () => void }) {
             ))}
           </div>
 
-          <div className="nn-spine-foot">
-            <button
-              type="button"
-              className="nn-spine-toggle"
-              aria-label={compactSpine ? 'Expand workflow labels' : 'Collapse workflow labels'}
-              title={compactSpine ? 'Show step names' : 'Compact rail (more room for tools)'}
-              onClick={() => setCompactSpine((c) => !c)}
-            >
-              {compactSpine ? <PanelLeftOpen size={15} aria-hidden="true" /> : <PanelLeftClose size={15} aria-hidden="true" />}
-              {!compactSpine && <span>Compact menu</span>}
-            </button>
-          </div>
+          {!isSmallWindow && (
+            <div className="nn-spine-foot">
+              <button
+                type="button"
+                className="nn-spine-toggle"
+                aria-label={compactSpine ? 'Expand workflow labels' : 'Collapse workflow labels'}
+                title={compactSpine ? 'Show step names' : 'Compact rail (more room for tools)'}
+                onClick={() => setCompactSpine((c) => !c)}
+              >
+                {compactSpine ? <PanelLeftOpen size={15} aria-hidden="true" /> : <PanelLeftClose size={15} aria-hidden="true" />}
+                {!compactSpine && <span>Compact menu</span>}
+              </button>
+            </div>
+          )}
         </nav>
 
         <div className="nn-main">
@@ -412,14 +441,16 @@ function Neon4Body({ openPalette }: { openPalette: () => void }) {
                         <ChevronRight size={14} aria-hidden="true" />
                       </button>
                     )}
-                    <button type="button" className="ws-ghost fe-text-btn nn-hide" title={split ? `Give ${panelName(activePanel)} the whole width` : `Put the ${picture} beside ${panelName(activePanel)}`} onClick={() => showBeside(!split)}>
-                      {split ? <PanelRightClose size={14} aria-hidden="true" /> : <PanelRightOpen size={14} aria-hidden="true" />}
-                      {split ? 'Full width' : `Show ${picture}`}
-                    </button>
-                    {split && (
-                      <button type="button" className="ws-ghost fe-text-btn nn-hide" title="Give the picture the whole window ([)" onClick={closePanel}>
+                    {!isSmallWindow && (
+                      <button type="button" className="ws-ghost fe-text-btn nn-hide" title={split ? `Give ${panelName(activePanel)} the whole width` : `Put the ${picture} beside ${panelName(activePanel)}`} onClick={() => showBeside(!split)}>
+                        {split ? <PanelRightClose size={14} aria-hidden="true" /> : <PanelRightOpen size={14} aria-hidden="true" />}
+                        {split ? 'Full width' : `Show ${picture}`}
+                      </button>
+                    )}
+                    {(split || isSmallWindow) && (
+                      <button type="button" className="ws-ghost fe-text-btn nn-hide" title={isSmallWindow ? `Show the ${picture} ([)` : 'Give the picture the whole window ([)'} onClick={closePanel}>
                         <PanelLeftClose size={14} aria-hidden="true" />
-                        Hide tools
+                        {isSmallWindow ? `Show ${picture}` : 'Hide tools'}
                       </button>
                     )}
                   </div>
