@@ -4,14 +4,15 @@ User-facing changes. Detailed internal engineering notes live in `docs/internal/
 
 ## Unreleased
 
-Changes on `main` since `v2.4.1`.
+Changes on `main` since `v2.4.2`.
 
-## 2.4.1 — 2026-12-27
+## 2.4.2 — 2026-12-27
 
-> **Astraea 2.4.1 — Deep-check bugfix release across Flightline, Classic, Desktop/Tauri, WebGL, and Engine/I/O, plus refreshed v2.4 landing page and demo walkthrough.** Engineering design tool — not flight approval. Read [docs/accuracy.md](docs/accuracy.md) before relying on a prediction.
+> **Astraea 2.4.2 — Deep-check bugfix release across Flightline, Classic, Desktop/Tauri, WebGL, and Engine/I/O, plus refreshed v2.4 landing page and demo walkthrough.** Supersedes unpublished tag `v2.4.1` with `#183`'s degraded-WebGL probe fix for headless Intel macOS WKWebView. Engineering design tool — not flight approval. Read [docs/accuracy.md](docs/accuracy.md) before relying on a prediction.
 
 ### Fixed
 
+- **WebGL fallback probe (`#183`):** Added `isUsableWebGLContext` shader-precision checks (`getShaderPrecisionFormat` for `VERTEX_SHADER` / `FRAGMENT_SHADER` `HIGH_FLOAT`) in `canUseWebGL()` so degraded/headless GPU drivers (e.g., headless macOS Intel WKWebView with Three.js `0.188.0`) fall back cleanly to the labeled 3D-unavailable view without throwing or logging `THREE.WebGLRenderer` console errors.
 - **Desktop shell & compliance (`#181`):**
   - Allowlisted Google Maps and Apple Maps walk-out links in Tauri's opener capability and caught `openExternal` rejections cleanly.
   - Added an offline-capable accessible in-app dialog for **Third-Party Notices** on desktop (keeping `<a target="_blank">` on web) and regenerated `public/third-party-notices.txt` with all 467 desktop shell crates from `src-tauri/Cargo.lock` and `@fontsource-variable/*` grouped under Bundled Fonts.
@@ -25,6 +26,10 @@ Changes on `main` since `v2.4.1`.
   - Bounded GPX XML entity expansion (`maxEntityCount: 64`, `maxTotalExpansions: 10_000`) and enforced `MAX_FLIGHT_LOG_BYTES` pre-read caps on GPX, Altimetry, and SUA imports; wrapped `OfflineSiteCacheManager` `localStorage` access in `try/catch`; cleared rejected promise caches in `getPool()` and `createIndexedDbBackend()` (plus `db.onversionchange`); and guarded non-finite Newton matrix entries in `crates/astraea-core/src/equilibrium.rs` instead of panicking.
 - **Public surfaces & dependencies (`#170`, `#175`, `#177`, `#179`, `#180`):**
   - Reshot the 61 s `1080p30` v2.4 demo video (`9.3 MB`) and poster, added the Flightline showcase and v2.2–v2.4 capability cards to the landing page, fixed screenshot dimensions/alt text, updated `/guide/`, `README.md`, `SECURITY.md`, user docs, and issue templates, and upgraded Rust (`sha2 0.11.3`, `tauri 2.12.5`), npm (`react 19.3.1`, `three 0.188.0`, `motion 15.0.3`, `jsdom 31.3.0`), and pinned GitHub Actions (including `tauri-action v1.0.1` + versioned macOS `.app.tar.gz` manifest assembly).
+
+## 2.4.1 — 2026-12-27 (unpublished)
+
+Superseded before publication by `v2.4.2` after `#183` fixed the headless Intel macOS WKWebView `getShaderPrecisionFormat` probe.
 
 ## 2.4.0 — 2026-12-27
 
