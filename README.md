@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-  <a href="CHANGELOG.md"><img alt="Stable release: v2.4.2" src="https://img.shields.io/badge/release-v2.4.2-brightgreen"></a>
+  <a href="CHANGELOG.md"><img alt="Stable release: v2.5.0" src="https://img.shields.io/badge/release-v2.5.0-brightgreen"></a>
   <img alt="Engine: Rust + WebAssembly" src="https://img.shields.io/badge/engine-Rust%20%2B%20WebAssembly-5c4ee5">
   <img alt="UI: React + TypeScript" src="https://img.shields.io/badge/UI-React%20%2B%20TypeScript-3178c6">
 </p>
@@ -17,7 +17,7 @@
   <a href="https://astraea-5e2.pages.dev/app/?ui=flightline">Try Flightline</a> ·
   <a href="https://astraea-5e2.pages.dev/#demo">Watch 60 s demo</a> ·
   <a href="https://astraea-5e2.pages.dev/">Website</a> ·
-  <a href="https://github.com/akhan157/astraea/releases/tag/v2.4.2">Desktop downloads</a>
+  <a href="https://github.com/akhan157/astraea/releases/tag/v2.5.0">Desktop downloads</a>
 </p>
 
 [How to use it (video and guide)](https://astraea-5e2.pages.dev/guide/) · [First five minutes](docs/workstation-guide.md) · [Roadmap](docs/roadmap.md) · [Flight evidence and limits](docs/accuracy.md) · [Send feedback](https://github.com/akhan157/astraea/issues/new?template=feedback.yml) · [Changelog](CHANGELOG.md)
@@ -32,7 +32,7 @@
 
 ## What’s on main
 
-**[Open Astraea in your browser](https://astraea-5e2.pages.dev/app/)** for the newest version. The [v2.4.2 release](https://github.com/akhan157/astraea/releases/tag/v2.4.2) is the latest desktop download. What has and has not been validated is in [docs/accuracy.md](docs/accuracy.md); what comes next is in the [roadmap](docs/roadmap.md).
+**[Open Astraea in your browser](https://astraea-5e2.pages.dev/app/)** for the newest version. The [v2.5.0 release](https://github.com/akhan157/astraea/releases/tag/v2.5.0) is the latest desktop download. What has and has not been validated is in [docs/accuracy.md](docs/accuracy.md); what comes next is in the [roadmap](docs/roadmap.md).
 
 | Milestone | What you can try on `main` |
 | --- | --- |
@@ -45,6 +45,7 @@
 | **2.2 · Range ops & recovery map** | Tumbling drogue & booster drag, DEM terrain touchdown, effective upper-button rail exit, US76 `86–1000 km`, Open-Meteo upper-air winds, Silverman 2D KDE contours, offline-ready 3D terrain `RecoveryMapPanel`, and native flight-computer log parsers. |
 | **2.3 · Thermal, structures, grains & parts** | `Aero → Thermal` (`M 0–6`), `Aero → Max-Q structures` (NASA SP-8007), 3D/mixed grains & OpenMotor `.ric` import (`Labs`), 30-part Apache-2.0 Commercial Parts Library, and CSP-hardened reports. |
 | **2.4 · Flightline, tester guide & hardening** | Alternate **Flightline** layout (`Try Flightline` / `/app/?ui=flightline`), `/guide/` walkthrough videos, visible **Feedback** button, place-name launch site search, IndexedDB v2 library split, Gate 0/1/2 validation plumbing, and Rust/TS physics parity fixes. |
+| **2.5 · 3D flight playback, drift gate & usability** | Full 3D flight playback scene in Classic (`Whole flight` / `Ride along` / `From the pad` cameras, trajectory/ground-track/event markers, exhaust, canopies), optional **Field / recovery radius** nominal & Monte Carlo drift gates, customizable apogee tolerance, and new-user unit/mass/recovery usability polish. |
 
 **Opening a project on another device?** Use compatible builds. Older versions can refuse files containing newer notes or team records. The [save format guide](docs/workstation-guide.md#choose-a-save-format) explains what travels with each copy. Complete archives can contain names, discussion, raw logs and location data.
 
@@ -128,7 +129,7 @@ pnpm tauri build     # MSI/NSIS on Windows, bundles on macOS/Linux
 ```
 
 Prebuilt installers for Windows, macOS and Linux are on the
-[v2.4.2 release](https://github.com/akhan157/astraea/releases/tag/v2.4.2).
+[v2.5.0 release](https://github.com/akhan157/astraea/releases/tag/v2.5.0).
 Installers are not OS code-signed yet; built-in app updates are cryptographically signed.
 
 **Checks**
@@ -173,7 +174,7 @@ Browser and desktop builds of the same version share the Rust engine and the `.a
 
 ## Roadmap
 
-[![Astraea roadmap through stable 2.4.0 shipped, with Gates 0–3 scientific validation closure and 2.5+ wave next](docs/roadmap.svg)](docs/roadmap.md)
+[![Astraea roadmap through stable 2.5.0 shipped, with Gates 0–3 scientific validation closure and 2.6+ wave next](docs/roadmap.svg)](docs/roadmap.md)
 
 The [full roadmap](docs/roadmap.md) distinguishes published releases, work merged into `main` and research. The [QA campaign](docs/reviews/v1.5/product-qa-campaign.md) records reproduced defects, retests and remaining coverage gaps.
 
