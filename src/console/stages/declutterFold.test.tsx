@@ -77,8 +77,8 @@ describe('Airframe stability card', () => {
     expect(strip.textContent).toContain('Stability at liftoff');
     expect(strip.textContent).toMatch(/K550W.* loaded/);
     expect(strip.querySelector('[data-stability-advice]')!.textContent).toMatch(/smaller fins/);
-    // The airframe-only margin stays visible, labelled as the secondary value.
-    expect(strip.textContent).toContain('Airframe only, without the motor');
+    // The empty-airframe margin stays visible, labelled as the secondary value.
+    expect(strip.textContent).toContain('Empty airframe (no motor)');
     expect(within(strip).getByLabelText(/Stability margin at liftoff/).textContent).toContain(liftoff.toFixed(2));
 
     cleanup();

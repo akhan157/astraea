@@ -42,10 +42,10 @@ describe('RecoveryCard', () => {
     // Default vehicle (Estes Alpha): 0.311 m tube, 24.1 mm bore, 8 g chute
     // with no packed dims. Derived contract, not manual scratch values.
     expect(readKvValue('Bay volume')).toBe('0.0001');
-    expect(readKvValue('Packed density')).toBe('0.056');
-    // 8 g in a 0.142 L bay sits below the 0.25 floor -> under-packed badge.
-    expect(screen.getByText('LOOSE')).toBeTruthy();
-    expect(screen.getByText(/under-packed/)).toBeTruthy();
+    // Without a packed length, packed density and advisory are NOT CHECKED (never "LOOSE" while fit is unknown).
+    expect(readKvValue('Packed density')).toBe('—');
+    expect(screen.getByText('NOT CHECKED')).toBeTruthy();
+    expect(screen.queryByText('LOOSE')).toBeNull();
     // No charge until the pins are entered, and none at all for pins this tube cannot take.
     expect(Number.parseFloat(readKvValue('BP mass'))).toBeNaN();
     fireEvent.change(screen.getByLabelText('Shear pin count'), { target: { value: '4' } });
@@ -66,6 +66,20 @@ describe('RecoveryCard', () => {
     expect(screen.getByRole('button', { name: /Enter packed length for/ })).toBeTruthy();
   });
 
+  it('computes packed density from the chute packed volume once packedLengthM is entered', () => {
+    const vehicle = structuredClone(useProjectStore.getState().project.vehicle);
+    const chute = vehicle.components.find((c) => c.type === 'parachute');
+    if (chute === undefined || chute.type !== 'parachute') throw new Error('chute missing');
+    // 8 g chute packed to 60 mm in 24.1 mm bore -> vol = pi*(0.01205)^2*0.06 = 27.37 cm³ -> 8 / 27.37 = 0.292 g/cm³ (OK band!)
+    chute.packedLengthM = 0.06;
+    act(() => {
+      consoleActions.setVehicle(vehicle, 'Set packed length');
+    });
+    expect(readKvValue('Packed density')).toBe('0.292');
+    expect(screen.getByText('OK')).toBeTruthy();
+    expect(readKvValue('Clearance')).toMatch(/^FITS · 251 mm spare$/);
+  });
+
   it('renders the dimensioned strip with entered/assumed/missing provenance', () => {
     // Strip SVG is present and labeled with its construction. The default
     // chute has no packed length, so 0 of 1 items are placed and the fit is unknown.
@@ -78,7 +92,7 @@ describe('RecoveryCard', () => {
     expect(readKvValue('Bay length')).toBe('311.0 mm');
     expect(readKvValue('Bay bore')).toBe('⌀24.1 mm');
     // Fit + density are geometry-only: the reliability disclaimer is shown.
-    expect(screen.getByText(/packing geometry only — not deployment reliability/)).toBeTruthy();
+    expect(screen.getByText(/packing geometry only — not part of Verify flight checks or deployment reliability/)).toBeTruthy();
   });
 
   it('manual entry keeps scratch dims with entered provenance', () => {

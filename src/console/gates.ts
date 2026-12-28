@@ -5,13 +5,17 @@
  * the committed run's flight checks.
  */
 import { useMemo } from 'react';
-import { useWS } from './store';
+import { currentRunKey, useWS } from './store';
 import { useProjectStore } from '../state/project';
-import { useLiftoffStability } from './hooks';
+import { useAnalysisStore } from '../state/analysis';
+import { useLiftoffStability, useUnits } from './hooks';
 import { stabilityGate } from './data/liftoffStability';
-import type { Gate } from './data/contract';
+import type { Dispersion, Gate } from './data/contract';
 import { isCandidateFlightModel, resolveFlightModel } from '../application/flightModel';
 import { evaluateGeometrySanity, type GeometrySanityReport } from '../core/geometrySanity';
+import { driftRadiusGate, effectiveDriftRadiusM, mcLandingRadiusGate } from '../application/driftGates';
+import { rulesetOf } from '../application/rulesets';
+import { stableStringify } from '../application/caseResolver';
 
 export function geometrySanityGate(report: GeometrySanityReport): Gate | null {
   if (!report.hasErrors && !report.hasWarnings) return null;
@@ -53,16 +57,36 @@ export function useGates(): Gate[] {
   const run = s.committed?.run;
   const vehicle = s.design.vehicle;
   const motor = s.motor();
+  const units = useUnits();
+  const workspace = useProjectStore((st) => st.project.workspace);
   const candidateSelected = useProjectStore((st) => isCandidateFlightModel(resolveFlightModel(st.project.flightModel)));
+  const ensemble = useAnalysisStore((st) => st.completed.ensemble);
   const liftoff = useLiftoffStability();
+  const liveKey = currentRunKey();
   return useMemo(() => {
     if (candidateSelected) return [];
     const geometry = geometrySanityGate(evaluateGeometrySanity(vehicle, motor));
     const stability = liftoff ? [stabilityGate(liftoff)] : [];
+    const baseRunGates = run?.gates.filter((g) => g.id !== 'static_margin' && g.id !== 'geometry_sanity' && g.id !== 'drift_radius' && g.id !== 'mc_landing_radius') ?? [];
+    const waiverRadiusM = workspace.waiverRadiusM;
+    const driftGate = run && waiverRadiusM !== undefined && Number.isFinite(waiverRadiusM) && waiverRadiusM > 0
+      ? [driftRadiusGate(run, waiverRadiusM, units)]
+      : [];
+    const ruleset = rulesetOf(workspace.ruleset, workspace.customRules);
+    const mcRadiusM = effectiveDriftRadiusM(waiverRadiusM, ruleset.thresholds.driftMaxM);
+    const ensembleKey = `${liveKey ?? 'invalid'}|ensemble:${stableStringify(workspace.ensemble)}`;
+    const dispersion = ensemble !== null && ensemble.inputKey === ensembleKey
+      ? (ensemble.payload as { dispersion?: Dispersion } | undefined)?.dispersion
+      : undefined;
+    const mcGate = mcRadiusM !== undefined && dispersion !== undefined
+      ? [mcLandingRadiusGate(dispersion, mcRadiusM, units)]
+      : [];
     return [
       ...(geometry ? [geometry] : []),
       ...stability,
-      ...(run?.gates.filter((g) => g.id !== 'static_margin' && g.id !== 'geometry_sanity') ?? []),
+      ...baseRunGates,
+      ...driftGate,
+      ...mcGate,
     ];
-  }, [candidateSelected, liftoff, motor, run, vehicle]);
+  }, [candidateSelected, ensemble, liftoff, liveKey, motor, run, units, vehicle, workspace.customRules, workspace.ensemble, workspace.ruleset, workspace.waiverRadiusM]);
 }

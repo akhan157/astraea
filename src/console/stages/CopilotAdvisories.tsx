@@ -83,7 +83,7 @@ export function CopilotAdvisories() {
         vehicle: design.vehicle,
         engine: withLiftoffStability(nativeEngine, motor, stabilityBreakdown),
         flightCase,
-        profile: copilotProfile(design.mission.targetApogeeM, s.units, rulesetOf(workspace.ruleset, workspace.customRules).thresholds),
+        profile: copilotProfile(design.mission.targetApogeeM, s.units, rulesetOf(workspace.ruleset, workspace.customRules).thresholds, design.mission.apogeeTolerancePct),
       });
       if (mine === seq.current) setReply({ value, inputKey });
     } catch (err) {

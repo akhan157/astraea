@@ -62,6 +62,26 @@ export function bayVolume(bayLengthM: number, innerDiameterM: number): number {
 }
 
 /**
+ * Total packed cylindrical volume (m^3) of all parachutes in a derived bay,
+ * computed from each chute's packed length and packed (or bore-assumed) diameter.
+ * Returns null if there are no chutes or any chute is missing a packed length
+ * or diameter, so callers never compute packed density from the whole body tube.
+ */
+export function packedChutesVolume(items: readonly DerivedBayItem[]): number | null {
+  let total = 0;
+  let count = 0;
+  for (const item of items) {
+    if (item.kind !== 'chute') continue;
+    count += 1;
+    const len = item.lengthM.value;
+    const dia = item.diameterM.value;
+    if (len === null || len <= 0 || dia === null || dia <= 0) return null;
+    total += bayVolume(len, dia);
+  }
+  return count > 0 ? total : null;
+}
+
+/**
  * Packed chute density in g/cm^3 from chute mass (g) and bay volume (m^3).
  * Example: a 50 g chute in a 1 L bay (0.001 m^3) packs to 0.05 g/cm^3.
  */

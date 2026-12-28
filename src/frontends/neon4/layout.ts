@@ -1,4 +1,5 @@
 /** Show what you are changing next to what it affects. Pictures open big, numbers and charts get the full width. Decided per tab. */
+import { DEFAULT_APOGEE_TOLERANCE_PCT } from '../../application/mission';
 import type { RocketComponent } from '../../core/types';
 import { resolveRecoveryChutes } from '../../sim/parachuteRoles';
 import type { PanelId } from './workflow';
@@ -15,11 +16,11 @@ const FLIGHT: readonly PanelId[] = ['recovery', 'results', 'timeline', 'model-hi
 export const visualFor = (panel: PanelId): StageView => (INSIDE.includes(panel) ? 'inside' : FLIGHT.includes(panel) ? 'flight' : 'shape');
 
 export interface GoalMiss { diff: number; near: boolean }
-/** How far the predicted apogee is from the goal. Within 5% counts as near, as in the run summary. */
-export function goalMiss(apogeeM: number | undefined, targetM: number | undefined): GoalMiss | null {
+/** How far the predicted apogee is from the goal. Within tolerance (default 5%) counts as near, as in the run summary. */
+export function goalMiss(apogeeM: number | undefined, targetM: number | undefined, tolerancePct: number = DEFAULT_APOGEE_TOLERANCE_PCT): GoalMiss | null {
   if (apogeeM === undefined || targetM === undefined || !Number.isFinite(apogeeM) || !(targetM > 0)) return null;
   const diff = apogeeM - targetM;
-  return { diff, near: Math.abs(diff) / targetM <= 0.05 };
+  return { diff, near: Math.abs(diff) / targetM <= tolerancePct / 100 };
 }
 
 /** Where a check's fix button should land, and which part to select there. Null keeps the button's own link. */
@@ -31,9 +32,9 @@ export function fixTarget(check: string, components: readonly RocketComponent[])
     return fins ? { panel: 'parts', partId: fins.id } : null;
   }
   if (id === 'rail_exit') return { panel: 'launch' };
-  if (['driftMaxM', 'descentTimeMaxS', 'landing_speed', 'landingSpeedMaxMps', 'sectionEnergyMaxJ'].includes(id)) {
+  if (['driftMaxM', 'drift_radius', 'mc_landing_radius', 'descentTimeMaxS', 'landing_speed', 'landingSpeedMaxMps', 'sectionEnergyMaxJ'].includes(id)) {
     const chutes = resolveRecoveryChutes(components);
-    const chute = !chutes.ok ? null : id === 'driftMaxM' || id === 'descentTimeMaxS' ? chutes.drogue ?? chutes.main : chutes.main ?? chutes.drogue;
+    const chute = !chutes.ok ? null : ['driftMaxM', 'drift_radius', 'mc_landing_radius', 'descentTimeMaxS'].includes(id) ? chutes.drogue ?? chutes.main : chutes.main ?? chutes.drogue;
     return { panel: 'packing', partId: chute?.id };
   }
   return null;

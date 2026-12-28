@@ -131,6 +131,19 @@ export function AeroModelProvenanceDialog(): JSX.Element | null {
         </div>
 
         <div className="space-y-4 overflow-y-auto p-4 text-[12px]">
+          <section
+            data-provenance-section="plain-summary"
+            className="rounded-md p-3"
+            style={{ background: C.sunken, border: `1px solid ${C.line}` }}
+          >
+            <h3 className="text-[12.5px] font-medium" style={{ color: C.fg }}>In plain terms</h3>
+            <p className="mt-1 leading-relaxed" style={{ color: C.muted }}>
+              Astraea predicts drag by adding skin friction, pressure drag, base drag, and fin drag from your part dimensions.
+              Near the speed of sound (Mach {P.composition.bandLowMach.toFixed(2)}–{P.composition.bandHighMach.toFixed(2)}), it blends into the legacy transonic drag curve, so per-part drag shares are hidden inside that speed band.
+              Treat these curves as engineering estimates — always verify margins against your own flight data.
+            </p>
+          </section>
+
           <section data-provenance-section="composition">
             <h3 className="text-[13px] font-medium">Composition</h3>
             <p className="mt-1" style={{ color: C.muted }}>{P.composition.wording}</p>

@@ -85,7 +85,11 @@ export function RecoveryStage({ embedded = false, descentOnly = false }: { embed
           </Stat>
           <Stat label="Drift from pad">{landing.available ? <ResultValue r={run.summary.drift} size="lg" label="Drift" /> : `N/A — ${landing.reason}`}</Stat>
           <Stat label="Apogee → touchdown" sub={<span className="inline-flex items-center gap-1 text-[11px]" style={{ color: C.dim }}>recorded<InfoPopover title="Apogee → touchdown">Recorded apogee time to recorded touchdown time, not deployment-to-touchdown.</InfoPopover></span>}>{descent.available ? <ValueUnit value={descent.seconds} kind="time" size="lg" /> : `N/A — ${descent.reason}`}</Stat>
-          <Stat label="Main opens at"><ValueUnit value={main?.altitude ?? NaN} kind="dist" size="lg" /></Stat>
+          {chutes.length > 1 || (chutes.length === 1 && chutes[0].deployRole === 'main')
+            ? <Stat label="Main opens at"><ValueUnit value={main?.altitude ?? NaN} kind="dist" size="lg" /></Stat>
+            : chutes.length === 1
+              ? <Stat label="Parachute opens at"><span className="font-geist-mono tnum text-[18px]">Apogee</span></Stat>
+              : null}
         </div>
         <div className="rounded-md" style={{ background: C.panel, border: `1px solid ${C.line}` }}>{gates.map((g) => <GateRow key={g.id} g={g} stale={stale} />)}</div>
         {run.boosterTrajectory && (
@@ -136,9 +140,13 @@ export function RecoveryChuteList() {
             if (!r.ok) return <span style={{ color: C.bad }} title={r.reason}>role clash</span>;
             const events = chuteEvents(c, { drogue: r.drogue, main: r.main });
             const how = c.deployRole === undefined ? ' (by position)' : '';
-            return events.length === 0
-              ? <span style={{ color: C.changed }} title="Another chute already has each role, so this one is not flown.">not flown</span>
-              : <span title={events.includes('main') ? `Main opens at ${show(s.design.options.mainDeployAltitudeAGL, 'dist', s.units).text} ${show(s.design.options.mainDeployAltitudeAGL, 'dist', s.units).unit} on the way down` : 'Opens at apogee'}>{events.map((e) => (e === 'drogue' ? 'apogee' : 'main altitude')).join(' + ')}{how}</span>;
+            if (events.length === 0) {
+              return <span style={{ color: C.changed }} title="Another chute already has each role, so this one is not flown.">not flown</span>;
+            }
+            if (events.length === 2) {
+              return <span title="Only parachute on this vehicle: opens at apogee and stays open to the ground.">apogee (only chute)</span>;
+            }
+            return <span title={events.includes('main') ? `Main opens at ${show(s.design.options.mainDeployAltitudeAGL, 'dist', s.units).text} ${show(s.design.options.mainDeployAltitudeAGL, 'dist', s.units).unit} on the way down` : 'Opens at apogee'}>{events.map((e) => (e === 'drogue' ? 'apogee' : 'main altitude')).join(' + ')}{how}</span>;
           } },
           { key: 'd', label: 'Diameter', align: 'right', width: '100px', render: (c) => <ValueUnit value={c.diameter} kind="len" /> },
           { key: 'cd', label: 'Cd', align: 'right', width: '60px', render: (c) => <span className="font-geist-mono">{c.cd.toFixed(2)}</span> },
@@ -277,10 +285,10 @@ function CanopyBasisPanel({ chutes, selectedId }: { chutes: ParachuteComponent[]
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
         {resolved ? (
           <span className="font-geist-mono" data-canopy-basis-preview="true" style={{ color: C.muted }}>
-            Cd·A = <b style={{ color: C.fg }}>{resolved.dragAreaM2.toFixed(3)} m²</b>
+            Cd·A = <b style={{ color: C.fg }}>{units === 'imperial' ? `${(resolved.dragAreaM2 * 10.7639104).toFixed(2)} ft²` : `${resolved.dragAreaM2.toFixed(3)} m²`}</b>
             {' · '}equiv. laid-flat D₀ = <b style={{ color: C.fg }}>{show(resolved.equivalentNominalDiameterM, 'len', units, 2).text} {lenUnit}</b>, Cd₀ = <b style={{ color: C.fg }}>{resolved.equivalentNominalCd.toFixed(2)}</b>
             {' · '}projected Dₚ = {show(resolved.projectedDiameterM, 'len', units, 2).text} {lenUnit}
-            {' · '}fill ~{resolved.fillS.toFixed(1)} s @ 25 m/s
+            {' · '}fill ~{resolved.fillS.toFixed(1)} s @ {show(25, 'speed', units, 0).text} {show(25, 'speed', units, 0).unit}
           </span>
         ) : (
           <span style={{ color: C.warn }}>Enter positive finite diameter and Cd to preview equivalent laid-flat parameters.</span>

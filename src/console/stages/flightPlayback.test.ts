@@ -2,7 +2,20 @@ import { describe, expect, it } from 'vitest';
 import type { SixDofTelemetryPoint } from '../../sim/sixDofSimulator';
 import type { FlightEvent } from '../data/contract';
 import { canopyStateAt } from '../viewport/canopy';
-import { flightPhaseLabel, plumeStateAt, sampleTelemetryAt, slerpQuat } from './flightPlayback';
+import {
+  buildFlightTrajectory,
+  DEFAULT_FULL_FLIGHT,
+  effectivePlaybackSpeed,
+  enuToScene,
+  flightPhaseLabel,
+  niceRangeStep,
+  PLAYBACK_SPEED_OPTIONS,
+  plumeStateAt,
+  positionAtTime,
+  sampleTelemetryAt,
+  slerpQuat,
+} from './flightPlayback';
+import type { FlightRun, Result } from '../data/contract';
 
 const pt = (overrides: Partial<SixDofTelemetryPoint> = {}): SixDofTelemetryPoint => ({
   time: 0,
@@ -101,5 +114,119 @@ describe('flightPhaseLabel', () => {
     expect(flightPhaseLabel(pt({ time: 30.6 }), events, canopyStateAt(events, 30.6, parts))?.label).toBe('Main inflating');
     expect(flightPhaseLabel(pt({ time: 35.0 }), events, canopyStateAt(events, 35.0, parts))?.label).toBe('Under main');
     expect(flightPhaseLabel(pt({ time: 70.0 }), events, canopyStateAt(events, 70.0, parts))?.label).toBe('Touchdown');
+  });
+});
+
+describe('Classic 3D flight playback trajectory & speed helpers', () => {
+  const r = (value: number, unit: string): Result => ({ value, unit, confidence: 'modeled' });
+  const ch = (value: number[], unit: string): Result<number[]> => ({ value, unit, confidence: 'modeled' });
+
+  const makeRun = (): FlightRun => {
+    const telemetry: SixDofTelemetryPoint[] = [
+      pt({ time: 0, position: { x: 0, y: 0, z: 0 }, altitude: 0, speed: 0, thrust: 300 }),
+      pt({ time: 2, position: { x: 4, y: 1, z: 180 }, altitude: 180, speed: 150, thrust: 0 }),
+      pt({ time: 12, position: { x: 25, y: 10, z: 550 }, altitude: 550, speed: 2, thrust: 0 }),
+      pt({ time: 30, position: { x: 55, y: 20, z: 240 }, altitude: 240, speed: 18, thrust: 0 }),
+      pt({ time: 70, position: { x: 95, y: 35, z: 0 }, altitude: 0, speed: 5, thrust: 0 }),
+    ];
+    const times = telemetry.map((p) => p.time);
+    return {
+      rev: 1,
+      runNumber: 1,
+      at: 1700000000000,
+      inputKey: 'k',
+      durationMs: 10,
+      manifest: {},
+      gates: [],
+      terminationReason: 'touchdown',
+      summary: {
+        validity: 'PASS',
+        enveloped: true,
+        offNominalExcursion: false,
+        apogee: r(550, 'm'),
+        apogeeTime: r(12, 's'),
+        maxSpeed: r(150, 'm/s'),
+        maxMach: r(0.44, '1'),
+        maxAccelG: r(10, 'g'),
+        railExitSpeed: r(25, 'm/s'),
+        burnoutAltitude: r(180, 'm'),
+        landingSpeed: r(5, 'm/s'),
+        landingEnergy: r(30, 'J'),
+        drift: r(101, 'm'),
+        flightTime: r(70, 's'),
+        weathercockAngleDeg: r(1.5, 'deg'),
+        landingNominal: true,
+      },
+      events: [
+        { kind: 'ignition', t: 0, label: 'Ignition', altitude: 0, velocity: 0 },
+        { kind: 'rail_exit', t: 0.4, label: 'Rail exit', altitude: 2, velocity: 25 },
+        { kind: 'burnout', t: 2, label: 'Burnout', altitude: 180, velocity: 150 },
+        { kind: 'apogee_drogue', t: 12, label: 'Drogue', altitude: 550, velocity: 2 },
+        { kind: 'main', t: 30, label: 'Main', altitude: 240, velocity: 18 },
+        { kind: 'touchdown', t: 70, label: 'Touchdown', altitude: 0, velocity: 5 },
+      ],
+      telemetry,
+      series: {
+        t: times,
+        channels: {
+          altitude: ch(telemetry.map((p) => p.altitude), 'm'),
+          airspeed: ch(telemetry.map((p) => p.speed), 'm/s'),
+          mach: ch(telemetry.map((p) => p.mach), '1'),
+          accel: ch(telemetry.map((p) => p.acceleration), 'm/s²'),
+          q: ch(telemetry.map((p) => p.dynamicPressure), 'Pa'),
+          aoa: ch(telemetry.map((p) => p.angleOfAttackDeg), 'deg'),
+          thrust: ch(telemetry.map((p) => p.thrust), 'N'),
+          drag: ch(telemetry.map((p) => p.drag), 'N'),
+          mass: ch(telemetry.map((p) => p.mass), 'kg'),
+        },
+        attitude: telemetry.map((p) => p.q),
+        position: telemetry.map((p) => p.position),
+      },
+    };
+  };
+
+  it('defaults to full flight playback with Auto and 1x/4x/10x speed options', () => {
+    expect(DEFAULT_FULL_FLIGHT).toBe(true);
+    expect(PLAYBACK_SPEED_OPTIONS).toEqual(['auto', 1, 4, 10]);
+    const run = makeRun();
+    expect(effectivePlaybackSpeed(1, run.events, 40, 70)).toBe(1);
+    expect(effectivePlaybackSpeed(4, run.events, 40, 70)).toBe(4);
+    expect(effectivePlaybackSpeed(10, run.events, 40, 70)).toBe(10);
+    // Auto plays near events at 1x and accelerates mid-descent
+    expect(effectivePlaybackSpeed('auto', run.events, 0, 70)).toBe(1);
+    expect(effectivePlaybackSpeed('auto', run.events, 12, 70)).toBe(1);
+    expect(effectivePlaybackSpeed('auto', run.events, 50, 70)).toBeGreaterThan(2);
+  });
+
+  it('builds phase-colored legs, ground track, launch rail tip, range rings, and scrubber event markers', () => {
+    const run = makeRun();
+    const traj = buildFlightTrajectory(run, {
+      railLength: 2.5,
+      railElevationDeg: 85,
+      railAzimuthDeg: 90,
+      windSpeedSurface: 5,
+      windAzimuthDeg: 270,
+    });
+    expect(traj).not.toBeNull();
+    expect(traj!.legs.map((l) => l.name)).toEqual(['Powered', 'Coasting', 'Drogue', 'Main']);
+    expect(traj!.groundTrack).toHaveLength(run.telemetry.length);
+    for (const g of traj!.groundTrack) expect(g[1]).toBe(0);
+    expect(traj!.down).toBe(true);
+    expect(traj!.top).toBeCloseTo(550, 3);
+    // Rail angled 85° east (azimuth 90°): mostly +Y up, slight +X east
+    expect(traj!.railTip[1]).toBeCloseTo(2.5 * Math.sin((85 * Math.PI) / 180), 5);
+    expect(traj!.railTip[0]).toBeCloseTo(2.5 * Math.cos((85 * Math.PI) / 180), 5);
+    // Wind from 270° (west) blows east (+X)
+    expect(traj!.wind[0]).toBeCloseTo(5, 5);
+    expect(traj!.rings).toEqual([200, 400, 600]);
+    expect(niceRangeStep(110)).toBe(200);
+    // Deduplicated scrubber markers exclude ignition/liftoff and expose [0,1] frac
+    expect(traj!.marks.map((m) => m.kind)).toEqual(['rail_exit', 'burnout', 'apogee_drogue', 'main', 'touchdown']);
+    expect(traj!.marks.find((m) => m.kind === 'touchdown')?.frac).toBeCloseTo(1, 6);
+    expect(traj!.marks.find((m) => m.kind === 'apogee_drogue')?.frac).toBeCloseTo(12 / 70, 5);
+    expect(enuToScene({ x: 10, y: 20, z: 30 })).toEqual([10, 30, -20]);
+    // Smooth curve interpolation passes through endpoints
+    expect(positionAtTime(run.series.t, traj!.path, 0)[1]).toBeCloseTo(0, 6);
+    expect(positionAtTime(run.series.t, traj!.path, 70)[0]).toBeCloseTo(95, 6);
   });
 });
