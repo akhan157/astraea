@@ -4,7 +4,7 @@
  * workstation's address for the same tool, which is how links inside the panels,
  * the command palette and Help find it here.
  */
-import { TargetField } from '../console/stages/TargetField';
+import { ApogeeToleranceField, FieldRadiusField, TargetField } from '../console/stages/TargetField';
 import type { ComponentType, ReactNode } from 'react';
 import {
   Activity, BookCheck, Box, ChartLine, ClipboardCheck, Dice5, FileOutput, Flag, Flame, Gauge, GitBranch, History, ListChecks,
@@ -113,6 +113,8 @@ function Launch() {
       <InspectorSection title="Goal">
         <FieldRow label="Mission name"><InlineText value={m.name} ariaLabel="Mission name" onCommit={(name) => s.setMission({ name }, 'Rename mission')} className="w-[min(380px,62%)] min-w-[180px] text-right" /></FieldRow>
         <FieldRow label="Target apogee"><TargetField /></FieldRow>
+        <FieldRow label="Apogee tolerance" hint="Allowed deviation from target apogee (default 5%)."><ApogeeToleranceField /></FieldRow>
+        <FieldRow label="Field / recovery radius" hint="Optional recovery-area or waiver radius around the pad. Checked in Verify against drift and Monte Carlo landing spread."><FieldRadiusField /></FieldRow>
       </InspectorSection>
       <LaunchInspector />
     </>

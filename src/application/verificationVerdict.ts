@@ -37,6 +37,7 @@ export const RULE_TO_GATE: Readonly<Record<string, string>> = {
   marginMaxCal: 'static_margin',
   railExitMinMps: 'rail_exit',
   landingSpeedMaxMps: 'landing_speed',
+  driftMaxM: 'drift_radius',
 };
 
 /** Gates judged live (no flight needed); every other gate comes from the committed run. */

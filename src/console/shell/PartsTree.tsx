@@ -18,8 +18,9 @@ import { Plus, Trash2, ChevronUp, ChevronDown, LayoutTemplate, Package, X, Alert
 import type { RocketComponent } from '../../core/types';
 import { searchVendorParts, type VendorPartCategory } from '../../core/vendorParts';
 import { useWS, PRESETS } from '../store';
-import { useChanges, useStability } from '../hooks';
-import { useLayout } from '../viewport/layout';
+import { useChanges, usePreviewVehicle, useStability } from '../hooks';
+import { useLayoutSnapshot } from '../viewport/layout';
+import { useSizingPreview } from './sizingGesture';
 import { C } from '../kit/theme';
 import { show } from '../kit/units';
 import { assessMounts } from '../../application/caseResolver';
@@ -96,8 +97,20 @@ export function computeTreeHierarchy(components: readonly RocketComponent[], ena
   return meta;
 }
 
+/** Direct user-authored mass on a component, used to avoid lag while the async stability worker catches up. */
+function directComponentMass(c: RocketComponent): number | null {
+  if (c.massOverride !== undefined && Number.isFinite(c.massOverride)) return c.massOverride;
+  if (c.type === 'masscomponent' || c.type === 'parachute') return Number.isFinite(c.mass) ? c.mass : null;
+  if (c.type === 'internal' && (c.part === 'shockcord' || c.part === 'streamer') && c.mass !== undefined && Number.isFinite(c.mass)) {
+    return c.mass;
+  }
+  return null;
+}
+
 export function PartsTree() {
-  const vehicle = useWS((s) => s.design.vehicle);
+  const previewVehicle = usePreviewVehicle();
+  const sizingVehicle = useSizingPreview((s) => s.edit?.project.vehicle ?? null);
+  const vehicle = sizingVehicle ?? previewVehicle;
   const aeroModel = useWS((s) => s.design.aeroModel);
   const selectedId = useWS((s) => s.selectedId);
   const hoverId = useWS((s) => s.hoverId);
@@ -123,8 +136,17 @@ export function PartsTree() {
   const changes = useChanges();
   const stab = useStability();
   const changed = useMemo(() => new Set(changes.map((c) => c.partId)), [changes]);
-  const lay = useLayout(vehicle, aeroModel);
-  const total = lay ? Object.values(lay.parts).reduce((sum, p) => sum + p.mass, 0) : 0;
+  const laySnap = useLayoutSnapshot(vehicle, aeroModel);
+  const lay = laySnap?.layout ?? null;
+  const snapStale = laySnap !== null && laySnap.vehicle !== vehicle;
+  const partMassOf = (c: RocketComponent): number => {
+    if (snapStale) {
+      const direct = directComponentMass(c);
+      if (direct !== null) return direct;
+    }
+    return lay?.parts[c.id]?.mass ?? 0;
+  };
+  const total = lay ? vehicle.components.reduce((sum, c) => sum + partMassOf(c), 0) : 0;
   const units = useWS((s) => s.units);
   const filter = useSelectionFilter((s) => s.filter);
   const setFilter = useSelectionFilter((s) => s.setFilter);
@@ -235,7 +257,7 @@ export function PartsTree() {
         )}
         {visible.map((c, idx) => {
           const I = PART_ICON[c.type];
-          const m = lay?.parts[c.id]?.mass ?? 0;
+          const m = partMassOf(c);
           const rowMeta = hierarchy[idx];
           const nested = rowMeta.depth === 1;
           const state = stateOf(c);

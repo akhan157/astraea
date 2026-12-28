@@ -179,6 +179,8 @@ export function TopBar({ onPalette, onToggleLeft, onToggleRight }: { onPalette: 
 /** Visible Help menu in the top bar: Guided example, Learning Center, Start screen, Shortcuts, and workspace detail disclosure. */
 export function HelpMenu({ roomy = false }: { roomy?: boolean } = {}) {
   const [open, setOpen] = useState(false);
+  const units = useSessionStore((st) => st.units);
+  const setUnits = useSessionStore((st) => st.setUnits);
   const tourStatus = useOnboardingStore((st) => st.tourStatus);
   const tourStep = useOnboardingStore((st) => st.tourStep);
   const interfaceMode = useOnboardingStore((st) => st.interfaceMode);
@@ -303,6 +305,16 @@ export function HelpMenu({ roomy = false }: { roomy?: boolean } = {}) {
             <Kbd>?</Kbd>
           </button>
           <div className="mt-1.5 pt-2 px-2.5 pb-1.5" style={{ borderTop: `1px solid ${C.line}` }}>
+            <div className="mb-2 flex items-center justify-between gap-2 text-[11px]" style={{ color: C.muted }}>
+              <span>Display units</span>
+              <Segmented
+                ariaLabel="Display units (Help menu)"
+                size="sm"
+                value={units}
+                onChange={setUnits}
+                options={[{ value: 'metric', label: 'mm · m' }, { value: 'imperial', label: 'in · ft' }]}
+              />
+            </div>
             <div className="mb-1.5 flex items-center justify-between text-[11px]" style={{ color: C.muted }}>
               <span>Workspace detail</span>
               <span className="font-medium" style={{ color: C.fg }}>{workspaceModes[interfaceMode].label}</span>
@@ -346,7 +358,10 @@ export function fmtVal(c: Change, v: unknown, units: 'metric' | 'imperial', moto
   if (c.field === 'windTable') return Array.isArray(v) ? `${v.length} layers` : 'Surface wind';
   if (c.field === 'points' && Array.isArray(v)) return `${v.length} points`;
   if (typeof v !== 'number') return String(v);
-  if (c.field === 'temperatureC') return `${Number.isInteger(v) ? v : v.toFixed(1)} °C`;
+  if (c.field === 'temperatureC') {
+    if (units === 'imperial') return `${((v * 9) / 5 + 32).toFixed(0)} °F`;
+    return `${Number.isInteger(v) ? v : v.toFixed(1)} °C`;
+  }
   if (c.field === 'shapeParameter' || c.field === 'ogiveRadiusRatio' || c.field === 'cd') {
     return show(v, 'raw', units, 2).text;
   }
@@ -523,7 +538,7 @@ export function StatusBar() {
         )}
         {s.runError && <span className="hidden max-w-[30vw] truncate sm:inline" style={{ color: C.bad }} title={s.runError}>Run failed: {s.runError}</span>}
         {liftoff ? (
-          <button onClick={() => s.set({ stage: 'design' })} className="flex shrink-0 items-center gap-1.5 hover:text-[var(--c-fg)]" title={`Stability at liftoff with ${liftoff.motorDesignation ?? 'no motor'} loaded (target ${MARGIN_MIN}–${MARGIN_MAX} cal). Airframe only: ${Number.isFinite(liftoff.geometry.value) ? liftoff.geometry.value.toFixed(2) + ' cal' : 'unknown'}.`}>
+          <button onClick={() => s.set({ stage: 'design' })} className="flex shrink-0 items-center gap-1.5 hover:text-[var(--c-fg)]" title={`Stability at liftoff with ${liftoff.motorDesignation ?? 'no motor'} loaded (target ${MARGIN_MIN}–${MARGIN_MAX} cal). Empty airframe (no motor): ${Number.isFinite(liftoff.geometry.value) ? liftoff.geometry.value.toFixed(2) + ' cal' : 'unknown'}.`}>
             <span className="sr-only sm:not-sr-only">Stability</span> <ResultValue r={liftoff.margin} size="sm" label="Stability at liftoff (live)" />
             <span className="hidden sm:inline-flex">{cLiftoff && Number.isFinite(cLiftoff.margin.value) && <DeltaChip now={liftoff.margin.value} was={cLiftoff.margin.value} kind="cal" prefix="Δ " />}</span>
             {Number.isFinite(liftoff.margin.value) && (liftoff.margin.value < MARGIN_MIN || liftoff.margin.value > MARGIN_MAX) && <span className="hidden sm:inline" style={{ color: liftoff.margin.value < MARGIN_MIN ? C.bad : C.warn }}>{liftoff.margin.value < MARGIN_MIN ? 'too low' : 'high'}</span>}

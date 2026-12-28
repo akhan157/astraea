@@ -5,7 +5,8 @@ import { STANDARD_MATERIALS, AIRFOIL_SECTION_NAMES } from '../../core/types';
 import { keepTubeWall, minTubeOuterDiameter, nextComponentId } from '../../state/componentOps';
 import { useWS } from '../store';
 import { useSizingGesture } from './sizingGesture';
-import { useChanges, useCommittedStability, useStability, usePreviewDesign, useUnits } from '../hooks';
+import { useChanges, useCommittedStability, useLiftoffStability, useStability, usePreviewDesign, useUnits } from '../hooks';
+import { MARGIN_MAX, MARGIN_MIN } from '../data/adapter';
 import { C } from '../kit/theme';
 import { show, type Kind } from '../kit/units';
 import { FieldRow, InspectorSection, NumberField, OptionalNumberField, Segmented, SelectField, SliderField } from '../kit/Fields';
@@ -50,6 +51,37 @@ export const SPECS: Record<RocketComponent['type'], { title: string; fields: Spe
 
 const TYPE_LABEL: Record<RocketComponent['type'], string> = { nosecone: 'Nose cone', bodytube: 'Body tube', transition: 'Transition', trapezoidfinset: 'Trapezoidal fin set', ellipticalfinset: 'Elliptical fin set', freeformfinset: 'Freeform fin set', masscomponent: 'Mass item', parachute: 'Parachute', internal: 'Internal part' };
 
+/**
+ * Update a diameter-encoded parachute name (e.g. `12" Parachute`, `650 mm Parachute`,
+ * `Main Parachute (60 in)`) when the user resizes its diameter, leaving custom names untouched.
+ */
+export function renamedChuteForDiameter(
+  name: string,
+  prevDiameterM: number,
+  nextDiameterM: number,
+  units: 'metric' | 'imperial',
+): string | null {
+  const nextLabel = units === 'imperial'
+    ? `${Number((nextDiameterM * 39.3701).toFixed(1))}"`
+    : `${Math.round(nextDiameterM * 1000)} mm`;
+  const nextParenLabel = units === 'imperial'
+    ? `${Number((nextDiameterM * 39.3701).toFixed(1))} in`
+    : `${Math.round(nextDiameterM * 1000)} mm`;
+  const matchesPrev = (value: number, unit: string): boolean => {
+    const m = unit === '"' || unit === 'in' ? value / 39.3701 : value / 1000;
+    return Math.abs(m - prevDiameterM) <= Math.max(0.015, prevDiameterM * 0.06);
+  };
+  const prefixMatch = name.match(/^(\d+(?:\.\d+)?)\s*("|in|mm)\s+(Parachute.*)$/i);
+  if (prefixMatch && matchesPrev(Number(prefixMatch[1]), prefixMatch[2].toLowerCase())) {
+    return `${nextLabel} ${prefixMatch[3]}`;
+  }
+  const parenMatch = name.match(/^(.*)\((\d+(?:\.\d+)?)\s*("|in|mm)\)(.*)$/i);
+  if (parenMatch && matchesPrev(Number(parenMatch[2]), parenMatch[3].toLowerCase())) {
+    return `${parenMatch[1]}(${nextParenLabel})${parenMatch[4]}`;
+  }
+  return null;
+}
+
 export function PartInspector({ extra }: { extra?: ReactNode }) {
   const committed = useWS();
   const design = usePreviewDesign();
@@ -68,6 +100,7 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
   const c = s.design.vehicle.components.find((x) => x.id === s.selectedId);
   const changes = useChanges();
   const stab = useStability();
+  const liftoff = useLiftoffStability();
   const committedStab = useCommittedStability();
   const units = useUnits();
   const lengthAnchor = useRef<TubeAnchor | null>(null);
@@ -548,14 +581,44 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
             const anchored = c.type === 'bodytube' && f.field === 'length';
             const stage = anchored
               ? stageTubeLength
-              : (v: number) => s.setComponent(c.id, { [f.field]: v } as Partial<RocketComponent>, `${c.name} · ${f.label}`);
+              : c.type === 'parachute' && f.field === 'diameter'
+                ? (v: number) => {
+                  const nextName = renamedChuteForDiameter(c.name, c.diameter, v, units);
+                  const patch: Partial<ParachuteComponent> = nextName ? { diameter: v, name: nextName } : { diameter: v };
+                  s.setComponent(c.id, patch as Partial<RocketComponent>, `${c.name} · ${f.label}`);
+                }
+                : (v: number) => s.setComponent(c.id, { [f.field]: v } as Partial<RocketComponent>, `${c.name} · ${f.label}`);
+            const parentStart = axialBounds ? stab?.parts.find((p) => p.id === axialBounds.parent.id)?.axialStart : undefined;
+            const fromNose = parentStart !== undefined && Number.isFinite(parentStart) ? parentStart + currentVal : undefined;
+            const liftoffMargin = liftoff?.margin.value;
+            const finSpanSensitivityHint = (c.type === 'trapezoidfinset' || c.type === 'ellipticalfinset')
+              && f.field === 'span'
+              && liftoffMargin !== undefined
+              && Number.isFinite(liftoffMargin)
+              && (liftoffMargin < MARGIN_MIN + 0.3 || liftoffMargin > MARGIN_MAX - 0.3)
+              ? 'Fin span strongly shifts CP — small changes move static margin quickly.'
+              : undefined;
+            const fieldHint = f.field === 'axialOffset' && axialBounds !== null
+              ? `Measured aft from the front edge of ${axialBounds.parent.name} (length ${len(axialBounds.parent.length)}).`
+              : finSpanSensitivityHint;
+            const axialContext = f.field === 'axialOffset' && axialBounds !== null ? (
+              <p className="mt-0.5 text-[10.5px] leading-snug" style={{ color: C.dim }} data-axial-context="true">
+                In <span style={{ color: C.muted }}>{axialBounds.parent.name}</span> (0–{len(axialBounds.parent.length)}){fromNose !== undefined ? ` · ${len(fromNose)} from nose tip` : ''}
+              </p>
+            ) : null;
             return (
               <FieldRow
                 key={f.field}
                 label={f.label}
+                hint={fieldHint}
                 changed={isChanged(f.field)}
                 onRevert={() => revert(f.field)}
-                below={<SliderField value={currentVal} kind={f.kind} min={sliderMin} max={sliderMax} step={sliderStepFor(f)} digits={f.digits} ariaLabel={`${f.label} slider`} onChange={stage} {...(anchored ? lengthGesture : {})} />}
+                below={(
+                  <>
+                    <SliderField value={currentVal} kind={f.kind} min={sliderMin} max={sliderMax} step={sliderStepFor(f)} digits={f.digits} ariaLabel={`${f.label} slider`} onChange={stage} {...(anchored ? lengthGesture : {})} />
+                    {axialContext}
+                  </>
+                )}
               >
                 <NumberField value={currentVal} kind={f.kind} min={min} max={max} digits={f.digits} step={f.step} onChange={stage} minReason={minReasonFor(f)} maxReason={maxReasonFor(f)} {...(anchored ? lengthGesture : {})} />
               </FieldRow>
@@ -679,7 +742,7 @@ export function PartInspector({ extra }: { extra?: ReactNode }) {
             : <span className="flex items-center gap-1"><NumberField value={c.massOverride} kind="mass" min={0} max={200} onChange={(v) => s.setComponent(c.id, { massOverride: v } as Partial<RocketComponent>, `${c.name} · Weighed mass`)} /><button onClick={() => s.clearComponentField(c.id, 'massOverride', `${c.name} · Clear weighed mass`)} className="text-[11px]" style={{ color: C.dim }} title="Use computed mass">×</button></span>}
         </FieldRow>
         {row && c.massOverride !== undefined && row.mass.confidence === 'measured' && modeledMass !== null && modeledMass > 0 && (c.massOverride > 5 * modeledMass || c.massOverride < 0.2 * modeledMass) && warning(
-          `The weighed mass is ${(c.massOverride / modeledMass).toFixed(1)}× what the material and size give (${show(modeledMass, 'mass', units).text} ${show(modeledMass, 'mass', units).unit}). Check the units (g vs kg).`,
+          `The weighed mass is ${(c.massOverride / modeledMass).toFixed(1)}× what the material and size give (${show(modeledMass, 'mass', units).text} ${show(modeledMass, 'mass', units).unit}). Check the units (${units === 'imperial' ? 'oz vs lb' : 'g vs kg'}).`,
         )}
         {row && (
           <div className="mt-2 grid grid-cols-2 gap-3 rounded-md p-2.5" style={{ background: C.sunken }}>

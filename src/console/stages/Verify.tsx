@@ -41,6 +41,7 @@ import { boosterLandingAvailability } from '../../application/flightLanding';
 import { BLIND_VALIDATED_MACH_MAX, DEV_EMPIRICAL_MACH_MAX } from '../evidenceClaims';
 import { Note } from '../evidence/studioKit';
 import { useGates } from '../gates';
+import { DRIFT_FIX_HINT, effectiveDriftRadiusM } from '../../application/driftGates';
 import { RulesetPanel, RulesetSummaryPill, buildReportInputs, formatCheckThreshold, formatCheckValue, transonicModelLabel, useVerificationData } from './RulesetPanel';
 
 export { useGates } from '../gates';
@@ -74,7 +75,7 @@ const RULE_FIX: Partial<Record<RuleCheck['id'], { stage: StageRef; hint: string 
   railExitMinMps: { stage: 'motor', hint: 'Use a longer rail, or a motor with more thrust off the pad.' },
   marginMinCal: { stage: 'airframe', hint: 'Move mass forward, or increase fin span or root chord.' },
   marginMaxCal: { stage: 'airframe', hint: 'Trim fin area or nose ballast to fly closer to 2 cal.' },
-  driftMaxM: { stage: 'recovery', hint: 'Use a smaller drogue or a lower main deployment altitude.' },
+  driftMaxM: { stage: 'recovery', hint: DRIFT_FIX_HINT },
   descentTimeMaxS: { stage: 'recovery', hint: 'Fall faster under drogue: smaller drogue, lower main altitude.' },
   landingSpeedMaxMps: { stage: 'recovery', hint: 'A larger main parachute or a higher Cd lowers touchdown speed.' },
   sectionEnergyMaxJ: { stage: 'recovery', hint: 'Larger main, or put the heaviest section on its own chute.' },
@@ -521,7 +522,12 @@ export function VerifyStage({ passTitle }: { /** Replaces the all-clear heading.
                     })()}
                     driftM={typeof activeRun.summary.drift.value === 'number' && activeRun.terminationReason === 'touchdown' ? activeRun.summary.drift.value : null}
                     surfaceWindMps={s.design.options.windSpeedSurface}
-                    thresholds={ruleset.thresholds}
+                    thresholds={{
+                      ...ruleset.thresholds,
+                      ...(effectiveDriftRadiusM(workspace.waiverRadiusM, ruleset.thresholds.driftMaxM) !== undefined
+                        ? { driftMaxM: effectiveDriftRadiusM(workspace.waiverRadiusM, ruleset.thresholds.driftMaxM) }
+                        : {}),
+                    }}
                   />
                 )}
               </div>

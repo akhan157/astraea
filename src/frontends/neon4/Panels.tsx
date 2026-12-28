@@ -22,6 +22,7 @@ import type { Design } from '../../console/design';
 import { FlightCard } from '../FlightCard';
 import { useRunChange } from '../studio4/runChange';
 import { TOOL, useShownRun } from '../tools';
+import { apogeeTolerancePctOf } from '../../application/mission';
 import { fixTarget, goalMiss } from './layout';
 import { legsOf, placeLabels } from './descent';
 import type { PanelId } from './workflow';
@@ -190,7 +191,7 @@ function GoalLine({ open }: { open: OpenPanel }) {
   const { run } = useShownRun();
   const stale = useFreshness('flight').state === 'stale';
   const target = s.design.mission.targetApogeeM;
-  const miss = goalMiss(run?.summary.apogee.value, target);
+  const miss = goalMiss(run?.summary.apogee.value, target, apogeeTolerancePctOf(s.design.mission));
   const say = (v: number) => { const x = show(v, 'dist', units); return `${x.text} ${x.unit}`; };
   if (!miss || target === undefined) return null;
   return (

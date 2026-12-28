@@ -7,10 +7,12 @@ import { ResultValue, ValueUnit } from '../kit/Value';
 import { Button, FieldRow, InlineText, InspectorSection } from '../kit/Fields';
 import { Stat } from '../kit/Table';
 import { LaunchInspector } from './Flight';
-import { TargetField } from './TargetField';
+import { ApogeeToleranceField, FieldRadiusField, TargetField } from './TargetField';
 import { StageHeader } from './common';
 import { SiteEditor } from './SiteEditor';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
+import { landingAvailability } from '../../application/flightLanding';
+import { apogeeTolerancePctOf } from '../../application/mission';
 import { rulesetOf } from '../../application/rulesets';
 import { flightWindTable } from '../../application/flightWind';
 import { useProjectStore } from '../../state/project';
@@ -36,6 +38,10 @@ export function MissionStage({ embedded = false }: { embedded?: boolean } = {}) 
     input?.focus({ preventScroll: true });
   };
   const target = s.design.mission.targetApogeeM;
+  const tolPct = apogeeTolerancePctOf(s.design.mission);
+  const fieldRadiusM = workspace.waiverRadiusM;
+  const landingAvail = run ? landingAvailability(run) : null;
+  const nominalDriftM = landingAvail?.available && Number.isFinite(run?.summary.drift.value) ? run!.summary.drift.value : undefined;
   const apo = run?.summary.apogee.value;
   const pct = apo !== undefined && target ? ((apo - target) / target) * 100 : 0;
   const delta = Math.abs(pct) < 0.05 ? 'On target' : pct > 0 ? `+${pct.toFixed(1)}% above target` : `−${Math.abs(pct).toFixed(1)}% below target`;
@@ -80,9 +86,14 @@ export function MissionStage({ embedded = false }: { embedded?: boolean } = {}) 
                   <span className="absolute -top-[4px] h-[14px] w-[3px] rounded" style={{ left: `${Math.max(0, Math.min(100, 50 + pct))}%`, background: C.accent }} title="Predicted" />
                 </div>
                 <div className="mt-2 flex items-baseline justify-between text-[12px]"><span style={{ color: C.muted }}>Predicted, {runName(run)}</span><ResultValue r={run.summary.apogee} label="Predicted apogee" /></div>
-                <div className="text-right font-geist-mono text-[11.5px]" style={{ color: Math.abs(pct) <= 5 ? C.ok : C.muted }}>{delta}</div>
+                <div className="text-right font-geist-mono text-[11.5px]" style={{ color: Math.abs(pct) <= tolPct ? C.ok : C.muted }}>{delta} (±{tolPct}%)</div>
               </div>
             )}
+            <div className="mt-3 pt-2" style={{ borderTop: `1px solid ${C.line}` }}>
+              <FieldRow label="Apogee tolerance" hint="Allowed deviation from target apogee (default 5%).">
+                <ApogeeToleranceField />
+              </FieldRow>
+            </div>
             {(candidateSelected || candidate !== undefined) && !run && (
               <Note tone="warn" role="status">{candidateSelected ? 'The candidate model has no legacy predicted apogee. Use the observed-prefix maximum in Flight; it is not a predicted apogee.' : 'The committed candidate result has no legacy predicted apogee.'}</Note>
             )}
@@ -117,6 +128,21 @@ export function MissionStage({ embedded = false }: { embedded?: boolean } = {}) 
               </div>
             )}
             {!site && <div className="mt-2"><Button small onClick={focusSite}>Set launch site</Button></div>}
+            <div className="mt-3 pt-2" style={{ borderTop: `1px solid ${C.line}` }}>
+              <FieldRow label="Field / recovery radius" hint="Optional recovery-area or waiver radius around the pad. Checked in Verify against drift and Monte Carlo landing spread.">
+                <FieldRadiusField />
+              </FieldRow>
+              {fieldRadiusM !== undefined && nominalDriftM !== undefined && (
+                <div className="mt-1 flex items-baseline justify-between text-[11.5px]" data-mission-drift-status>
+                  <span style={{ color: C.muted }}>Predicted drift</span>
+                  <span className="font-geist-mono" style={{ color: nominalDriftM <= fieldRadiusM ? C.ok : C.bad }}>
+                    {show(nominalDriftM, 'dist', units, 0).text} {show(nominalDriftM, 'dist', units, 0).unit}
+                    {' / '}
+                    {show(fieldRadiusM, 'dist', units, 0).text} {show(fieldRadiusM, 'dist', units, 0).unit}
+                  </span>
+                </div>
+              )}
+            </div>
           </Card>
         </div>
 
@@ -175,6 +201,8 @@ export function MissionInspector() {
       </InspectorSection>
       <InspectorSection title="Goal">
         <FieldRow label="Target apogee"><TargetField /></FieldRow>
+        <FieldRow label="Apogee tolerance" hint="Allowed deviation from target apogee (default 5%)."><ApogeeToleranceField /></FieldRow>
+        <FieldRow label="Field / recovery radius" hint="Optional recovery-area or waiver radius around the pad. Checked in Verify against drift and Monte Carlo landing spread."><FieldRadiusField /></FieldRow>
         <FieldRow label="Site"><input aria-label="Mission site" value={m.site} onChange={(e) => s.setMission({ site: e.target.value }, 'Site')} className="w-[150px] rounded px-2 py-1 text-[12.5px] outline-none" style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.fg }} /></FieldRow>
       </InspectorSection>
       <LaunchInspector />

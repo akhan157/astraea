@@ -223,7 +223,11 @@ function sharedDesign(project: ProjectEnvelope): ProjectEnvelope {
       ...project.workspace,
       site: { ...DEFAULT_WORKSPACE.site, altitudeASLM: project.vehicle.launchSite?.altitudeM ?? project.workspace.site.altitudeASLM },
     },
-    mission: { ...DEFAULT_MISSION, ...(project.mission.targetApogeeM === undefined ? {} : { targetApogeeM: project.mission.targetApogeeM }) },
+    mission: {
+      ...DEFAULT_MISSION,
+      ...(project.mission.targetApogeeM === undefined ? {} : { targetApogeeM: project.mission.targetApogeeM }),
+      ...(project.mission.apogeeTolerancePct === undefined ? {} : { apogeeTolerancePct: project.mission.apogeeTolerancePct }),
+    },
     flightModel: project.flightModel,
     aeroModel: project.aeroModel,
     finShearModulusPa: project.finShearModulusPa,

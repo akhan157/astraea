@@ -12,6 +12,8 @@ import { C } from '../kit/theme';
 import { ResultValue, ValueUnit } from '../kit/Value';
 import { GateStatusText } from '../kit/Status';
 import type { FlightRun, Gate } from '../data/contract';
+import { DRIFT_FIX_HINT } from '../../application/driftGates';
+import { apogeeTolerancePctOf } from '../../application/mission';
 import type { VerdictEntry, VerdictStatus } from '../../application/verificationVerdict';
 
 const ORDER: Gate['status'][] = ['fail', 'invalid', 'unknown', 'caution'];
@@ -21,7 +23,7 @@ const RULE_FIX_STAGE: Readonly<Record<string, { stage: StageRef; hint: string }>
   'rule:railExitMinMps': { stage: 'motor', hint: 'Use a longer rail, or a motor with more thrust off the pad.' },
   'rule:marginMinCal': { stage: 'airframe', hint: 'Move mass forward, or increase fin span or root chord.' },
   'rule:marginMaxCal': { stage: 'airframe', hint: 'Trim fin area or nose ballast to fly closer to 2 cal.' },
-  'rule:driftMaxM': { stage: 'recovery', hint: 'Use a smaller drogue or a lower main deployment altitude.' },
+  'rule:driftMaxM': { stage: 'recovery', hint: DRIFT_FIX_HINT },
   'rule:descentTimeMaxS': { stage: 'recovery', hint: 'Fall faster under drogue: smaller drogue, lower main altitude.' },
   'rule:landingSpeedMaxMps': { stage: 'recovery', hint: 'A larger main parachute or a higher Cd lowers touchdown speed.' },
   'rule:sectionEnergyMaxJ': { stage: 'recovery', hint: 'Larger main, or put the heaviest section on its own chute.' },
@@ -50,6 +52,7 @@ export function RunSummaryStrip({ run, stale, checksNoun = 'checks' }: { run: Fl
   const s = useWS();
   const verification = useVerificationData();
   const target = s.design.mission.targetApogeeM;
+  const tolPct = apogeeTolerancePctOf(s.design.mission);
   const apogee = run.summary.apogee.value;
   const pct = target !== undefined && target > 0 && Number.isFinite(apogee) ? ((apogee - target) / target) * 100 : null;
   const openEntry = firstOpenVerdictEntry(verification.entries);
@@ -68,7 +71,7 @@ export function RunSummaryStrip({ run, stale, checksNoun = 'checks' }: { run: Fl
         Apogee <ResultValue r={run.summary.apogee} label="Predicted apogee" />
         {/* The strip drops detail by the room it has (0.12 audit), lowest priority first; screen readers keep all of it. */}
         {target !== undefined && <span className="sr-only @min-[500px]:not-sr-only @min-[500px]:inline-flex @min-[500px]:items-baseline @min-[500px]:gap-1.5"><span style={{ color: C.dim }}>vs target</span> <ValueUnit value={target} kind="dist" /></span>}
-        {pct !== null && <span className="font-geist-mono text-[11.5px]" style={{ color: Math.abs(pct) <= 5 ? C.ok : C.changed }}>({pct >= 0 ? '+' : '−'}{Math.abs(pct).toFixed(1)}%{Math.abs(pct) <= 5 ? <span className="sr-only @min-[800px]:not-sr-only">, within 5%</span> : ''})</span>}
+        {pct !== null && <span className="font-geist-mono text-[11.5px]" style={{ color: Math.abs(pct) <= tolPct ? C.ok : C.changed }}>({pct >= 0 ? '+' : '−'}{Math.abs(pct).toFixed(1)}%{Math.abs(pct) <= tolPct ? <span className="sr-only @min-[800px]:not-sr-only">, within {tolPct}%</span> : ''})</span>}
       </span>
       {verdict.kind === 'stale' ? (
         <span className="inline-flex items-center gap-1.5" data-run-summary-verdict="stale" style={{ color: C.changed }}>

@@ -245,7 +245,7 @@ export async function previewJourneys(page, origin) {
   await expect(stabilityStrip).toContainText('Stability at liftoff');
   await expect(stabilityStrip).toContainText(/loaded/);
   await expect(stabilityStrip.locator('[data-stability-verdict]')).toHaveText(/^(Stable|Too little stability|More stability than needed|Not checked)/);
-  await expect(stabilityStrip).toContainText('Airframe only, without the motor');
+  await expect(stabilityStrip).toContainText('Empty airframe (no motor)');
   const verdictText = await stabilityStrip.locator('[data-stability-verdict]').innerText();
   if (!/^Stable/.test(verdictText) && !/^Not checked/.test(verdictText)) {
     await expect(stabilityStrip.locator('[data-stability-advice]')).toHaveCount(1);

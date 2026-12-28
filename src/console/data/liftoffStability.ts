@@ -133,7 +133,7 @@ export function stabilityGate(s: LiftoffStability): Gate {
   const v = s.margin.value;
   const status = !Number.isFinite(v) ? 'unknown' : v < MARGIN_MIN ? 'fail' : v > MARGIN_MAX ? 'caution' : 'pass';
   const geometry = Number.isFinite(s.geometry.value)
-    ? ` Airframe only, without the motor: ${marginText(s.geometry.value)}.`
+    ? ` Empty airframe (no motor, for reference): ${marginText(s.geometry.value)}.`
     : '';
   const motor = s.motorDesignation ?? 'the motor';
   const reason = status === 'unknown'

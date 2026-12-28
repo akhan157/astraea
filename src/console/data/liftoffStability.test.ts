@@ -62,7 +62,7 @@ describe('stability at liftoff', () => {
     expect(at(3.4)).toMatchObject({ status: 'caution' });
     expect(at(3.4).reason).toMatch(/above 3 cal: more stability than needed\. This check cannot establish flight safety/);
     expect(at(3.4).advice).toMatch(/smaller fins/);
-    expect(at(2).reason).toMatch(/Airframe only, without the motor/);
+    expect(at(2).reason).toMatch(/Empty airframe \(no motor, for reference\)/);
     const unknown = stabilityGate(liftoffStability(stab, vehicle, null));
     expect(unknown).toMatchObject({ status: 'unknown', fixStage: 'motor' });
     expect(unknown.reason).toMatch(/^Not checked: No motor is selected/);

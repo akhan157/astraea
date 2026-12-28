@@ -19,13 +19,19 @@ import { withLiftoffStability } from '../data/liftoffStability';
  * loaded motor, the mission's target apogee, and the stricter of Verify's own
  * limits and the selected ruleset's, so the two never disagree.
  */
-export function copilotProfile(targetApogeeM: number | undefined, units: 'metric' | 'imperial' = 'metric', limits: RulesetThresholds = {}): CheckProfile {
+export function copilotProfile(
+  targetApogeeM: number | undefined,
+  units: 'metric' | 'imperial' = 'metric',
+  limits: RulesetThresholds = {},
+  apogeeTolerancePct?: number,
+): CheckProfile {
   return {
     ...DEFAULT_CHECK_PROFILE, units,
     minRailExitMps: Math.max(limits.railExitMinMps ?? RAIL_EXIT_GATE, RAIL_EXIT_GATE),
     minStabilityCal: Math.max(limits.marginMinCal ?? DEFAULT_CHECK_PROFILE.minStabilityCal, DEFAULT_CHECK_PROFILE.minStabilityCal),
     maxDescentMps: Math.min(limits.landingSpeedMaxMps ?? LANDING_SPEED_GATE, LANDING_SPEED_GATE),
     ...(targetApogeeM !== undefined && targetApogeeM > 0 ? { targetApogeeM } : {}),
+    ...(apogeeTolerancePct !== undefined && apogeeTolerancePct > 0 ? { apogeeTolerancePct } : {}),
   };
 }
 
@@ -72,7 +78,7 @@ export function CopilotPanel() {
         vehicle: s.design.vehicle,
         engine: candidateSelected ? engine : withLiftoffStability(engine, motor, stabilityBreakdown),
         flightCase: !candidateSelected && motor ? { motor, launch } : null,
-        profile: copilotProfile(s.design.mission.targetApogeeM, s.units, rulesetOf(workspace.ruleset, workspace.customRules).thresholds),
+        profile: copilotProfile(s.design.mission.targetApogeeM, s.units, rulesetOf(workspace.ruleset, workspace.customRules).thresholds, s.design.mission.apogeeTolerancePct),
       });
       setReply({ value, inputKey });
     } catch (err) { setStatus(err instanceof Error ? err.message : String(err)); }

@@ -3,6 +3,8 @@ import { setConsoleState } from '../hooks';
 import { useProjectStore } from '../../state/project';
 import type { Gate } from '../data/contract';
 
+import { DRIFT_FIX_HINT } from '../../application/driftGates';
+
 const FIX: Record<string, { stage: StageRef; hint: string }> = {
   geometry_sanity: { stage: 'design', hint: 'Adjust the flagged part dimensions or motor fit in Design.' },
   static_margin: { stage: 'airframe', hint: 'Move mass forward, or change fin span or position.' },
@@ -10,6 +12,8 @@ const FIX: Record<string, { stage: StageRef; hint: string }> = {
   flutter: { stage: 'design', hint: 'Thicker fins, a stiffer material, a tested shear modulus, or less speed.' },
   envelope: { stage: 'flight', hint: 'Check where Mach or angle of attack left the modeled range.' },
   landing_speed: { stage: 'recovery', hint: 'A larger main parachute or a higher drag coefficient lowers touchdown speed.' },
+  drift_radius: { stage: 'recovery', hint: DRIFT_FIX_HINT },
+  mc_landing_radius: { stage: 'recovery', hint: DRIFT_FIX_HINT },
   validity: { stage: 'build', hint: 'The engine flagged this run; inspect Build → Trace JSON or review Flight conditions.' }
 };
 

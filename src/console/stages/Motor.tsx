@@ -41,17 +41,32 @@ const APCP_REFERENCE_PRESSURE_BAR = 100;
  * mounts blocks seating; a motor wider than the bore is reported with the
  * exact numbers.
  */
-export function fitOf(motor: MotorSpec | undefined, mounts: MountAssessment, units: Units): { fits: boolean; label: string; detail?: string; title: string } {
+export function fitOf(
+  motor: MotorSpec | undefined,
+  mounts: MountAssessment,
+  units: Units,
+  aftBoreM?: number | null,
+): { fits: boolean; label: string; detail?: string; title: string } {
   if (motor === undefined) return { fits: false, label: '—', title: 'motor record missing from the catalog' };
   if (mounts.ambiguous) {
-    return { fits: false, label: 'Check mount', title: `${mounts.mounts.length} tubes are flagged as motor mounts — flag exactly one` };
+    const count = mounts.mounts.length || 2;
+    return { fits: false, label: 'Check mount', title: `${count} tubes are flagged as motor mounts — flag exactly one` };
   }
   const length = (value: number) => { const v = show(value, 'len', units); return `${v.text} ${v.unit}`; };
-  if (mounts.mounts.length === 0) {
+  const mount = mounts.innerMount ?? mounts.mounts[0];
+  if (mount === undefined) {
+    if (aftBoreM !== undefined && aftBoreM !== null && aftBoreM > 0 && motor.diameter > aftBoreM + 1e-9) {
+      return {
+        fits: false,
+        label: 'Wider than tube',
+        detail: 'no mount flagged',
+        title: `motor ⌀${length(motor.diameter)} exceeds the aft airframe bore ⌀${length(aftBoreM)}; flag a motor mount tube in Design to enforce mount fit.`,
+      };
+    }
     return { fits: true, label: 'Tail seat', detail: 'mount unverified', title: `No motor mount is flagged, so ${motor.designation} (⌀${length(motor.diameter)}) seats at the aft end and its diameter is not checked against a bore.` };
   }
   if (mounts.solidMount || mounts.boreM === null) {
-    return { fits: false, label: 'No bore', title: `mount '${mounts.mounts[0].name}' is a solid tube (no bore) — no motor can be seated` };
+    return { fits: false, label: 'No bore', title: `mount '${mount.name}' is a solid tube (no bore) — no motor can be seated` };
   }
   const reason = reasonMotorExcluded(mounts, motor);
   if (reason === null) {
@@ -61,13 +76,13 @@ export function fitOf(motor: MotorSpec | undefined, mounts: MountAssessment, uni
       fits: true,
       label: 'Diameter clears',
       detail: 'mount unverified',
-      title: `⌀${length(motor.diameter)} in a ⌀${length(mounts.boreM)} bore, with at least half of the ${length(motor.length)} motor inside '${mounts.mounts[0].name}'.${loose} Motor block, retention and centering rings are not modeled.`,
+      title: `⌀${length(motor.diameter)} in a ⌀${length(mounts.boreM)} bore, with at least half of the ${length(motor.length)} motor inside '${mount.name}'.${loose} Motor block, retention and centering rings are not modeled.`,
     };
   }
   const tooWide = motor.diameter > mounts.boreM;
   const title = tooWide
-    ? `motor ⌀${length(motor.diameter)} exceeds mount '${mounts.mounts[0].name}' bore ⌀${length(mounts.boreM)}`
-    : `motor length ${length(motor.length)} is not retained by mount '${mounts.mounts[0].name}' (needs >= 50% of ${length(mounts.mounts[0].length)})`;
+    ? `motor ⌀${length(motor.diameter)} exceeds mount '${mount.name}' bore ⌀${length(mounts.boreM)}`
+    : `motor length ${length(motor.length)} is not retained by mount '${mount.name}' (needs >= 50% of ${length(mount.length)})`;
   return { fits: false, label: tooWide ? 'Too wide' : 'Too long', title };
 }
 
@@ -122,13 +137,23 @@ export function MotorStage({ embedded = false }: { embedded?: boolean } = {}) {
     return assessMounts(scoped);
   }, [isStaged, stages, activeStageIdx, s.design.vehicle]);
 
+  const aftBoreM = useMemo(() => {
+    const comps = isStaged && stages
+      ? s.design.vehicle.components.filter((c) => new Set(stages[activeStageIdx].componentIds).has(c.id))
+      : s.design.vehicle.components;
+    const aftTube = [...comps].reverse().find((c) => c.type === 'bodytube');
+    if (!aftTube || aftTube.type !== 'bodytube') return null;
+    const bore = aftTube.innerDiameter > 0 ? aftTube.innerDiameter : Math.max(0, aftTube.outerDiameter - 0.003);
+    return bore > 0 ? bore : null;
+  }, [isStaged, stages, activeStageIdx, s.design.vehicle]);
+
   const motors = useMemo(() => Object.values(s.motors).sort((a, b) => a.totalImpulse - b.totalImpulse), [s.motors]);
   const changes = useChanges();
   const motorChanged = changes.some((c) => c.field === 'motorId' || c.field === 'motorCurve' || c.field === 'staging');
   const motorLevel = shown === null ? null : motorConfidence(motorProvenance(shown.id));
   const offline = !engineIsAvailable();
   const chamber = useChamberState(parseFloat(pcMPa) * 1e6, parseFloat(peKPa) * 1e3, parseFloat(paKPa) * 1e3, offline);
-  const shownFit = fitOf(shown ?? undefined, mounts, units);
+  const shownFit = fitOf(shown ?? undefined, mounts, units, aftBoreM);
 
   const stagePillLabel = (idx: number): string => {
     if (!stages) return 'Motor';
@@ -229,7 +254,7 @@ export function MotorStage({ embedded = false }: { embedded?: boolean } = {}) {
                     </span>
                   ),
                 },
-                { key: 'fit', label: 'Mount fit', width: '108px', render: (m) => <FitLabel f={fitOf(m, mounts, units)} /> },
+                { key: 'fit', label: 'Mount fit', width: '108px', render: (m) => <FitLabel f={fitOf(m, mounts, units, aftBoreM)} /> },
                 { key: 'i', label: 'Impulse', align: 'right', width: '56px', render: (m) => <span className="font-geist-mono whitespace-nowrap text-[11px]">{m.totalImpulse.toFixed(0)}<span className="text-[10px]" style={{ color: C.dim }}> N·s</span></span> },
                 { key: 'dia', label: 'Diameter', align: 'right', width: '54px', render: (m) => <span className="whitespace-nowrap text-[11px]"><ValueUnit value={m.diameter} kind="len" /></span> },
                 { key: 'b', label: 'Burn', align: 'right', width: '44px', render: (m) => <span className="whitespace-nowrap text-[11px]"><ValueUnit value={m.burnTime} kind="time" digits={2} /></span> }
@@ -358,7 +383,9 @@ export function MotorStage({ embedded = false }: { embedded?: boolean } = {}) {
               warnings.push(`${prefix}Declared class ${m.impulseClass}, but the curve integrates to ${m.totalImpulse.toFixed(1)} N·s (class ${cls}).`);
             }
             if (mounts.boreM !== null && m.diameter > mounts.boreM + 1e-6) {
-              warnings.push(`${prefix}At ${(m.diameter * 1000).toFixed(0)} mm it is wider than the motor mount (${(mounts.boreM * 1000).toFixed(0)} mm inner).`);
+              const md = show(m.diameter, 'len', units);
+              const bd = show(mounts.boreM, 'len', units);
+              warnings.push(`${prefix}At ${md.text} ${md.unit} it is wider than the motor mount (${bd.text} ${bd.unit} inner).`);
             }
             const normId = normalizeMotorId(m.id);
             if (plan.replacesExisting) {

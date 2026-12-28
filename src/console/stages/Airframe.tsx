@@ -75,10 +75,14 @@ export function StabilityStrip() {
 function StabilityCard({ readout }: { readout: SizingReadout }) {
   const { display, updating } = readout;
   const cLiftoff = useCommittedLiftoffStability();
+  const hasFins = usePreviewVehicle().components.some(
+    (c) => c.type === 'trapezoidfinset' || c.type === 'ellipticalfinset' || c.type === 'freeformfinset',
+  );
   if (!display) return null;
   const { stab, liftoff } = display;
   const m = liftoff.margin.value;
   const known = Number.isFinite(m);
+  const nearBound = known && hasFins && ((m >= MARGIN_MIN && m < MARGIN_MIN + 0.3) || (m > MARGIN_MAX - 0.3 && m <= MARGIN_MAX));
   const was = cLiftoff?.margin.value;
   const pct = (v: number) => `${Math.max(0, Math.min(100, (v / 5) * 100))}%`;
   const advice = stabilityAdvice(m);
@@ -119,6 +123,11 @@ function StabilityCard({ readout }: { readout: SizingReadout }) {
       </div>
       <div className="mt-1 flex justify-between font-geist-mono text-[9.5px]" style={{ color: C.dim }}><span>0</span><span>{MARGIN_MIN}</span><span>{MARGIN_MAX}</span><span>5 cal</span></div>
       {advice && <div className="mt-1 text-[10.5px]" style={{ color: C.fg }} data-stability-advice>{advice}</div>}
+      {nearBound && (
+        <div className="mt-1 text-[10.5px]" style={{ color: C.muted }} data-fin-span-hint="true">
+          Near the {m < MARGIN_MIN + 0.3 ? `${MARGIN_MIN} cal lower` : `${MARGIN_MAX} cal upper`} bound — small fin-span edits shift CP quickly.
+        </div>
+      )}
       {!known && <div className="mt-1 text-[10.5px]" style={{ color: C.unknown }} data-margin-unavailable="true">Not checked: {liftoff.margin.reason}</div>}
       <div className="mt-2 grid grid-cols-2 gap-1.5">
         <span className="flex items-center gap-1.5 rounded-md px-2 py-1" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
@@ -133,8 +142,8 @@ function StabilityCard({ readout }: { readout: SizingReadout }) {
         </span>
       </div>
       <div className="mt-1 flex items-center justify-between text-[10.5px]" style={{ color: C.dim }}>
-        <span>Airframe only, without the motor</span>
-        <ResultValue r={stab.margin} size="sm" label="Airframe-only stability margin" />
+        <span>Empty airframe (no motor)</span>
+        <ResultValue r={stab.margin} size="sm" label="Empty-airframe stability margin" />
       </div>
       <LivePreview dryMass={stab.totalMass.value} />
     </div>

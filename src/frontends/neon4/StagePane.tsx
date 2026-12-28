@@ -33,6 +33,7 @@ import { TOOL, useShownRun, type ToolId } from '../tools';
 import { PinProvider, refit } from '../studio/stage';
 import { useLandingSpread } from './spread';
 import { useStabilityChange } from './stabilityChange';
+import { apogeeTolerancePctOf } from '../../application/mission';
 import { goalMiss, type StageView } from './layout';
 import { ShapeView } from '../studio/ShapeView';
 import { InsideView } from '../studio/InsideView';
@@ -314,7 +315,7 @@ export function TelemetryDock({ openTool }: { openTool: (id: ToolId) => void }) 
     stability,
   };
   const target = s.design.mission.targetApogeeM;
-  const miss = goalMiss(run?.summary.apogee.value, target);
+  const miss = goalMiss(run?.summary.apogee.value, target, apogeeTolerancePctOf(s.design.mission));
   const dist = (v: number) => { const x = show(v, 'dist', units); return `${x.text} ${x.unit}`; };
 
   return (

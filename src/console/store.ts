@@ -98,7 +98,20 @@ export function runName(run: Pick<FlightRun, 'rev'> & Partial<Pick<FlightRun, 'r
 
 /** Runs started in the current document; restarts when the document is replaced. */
 let runSequence = 0;
+function maxRecordedRunNumber(): number {
+  const { completed, history } = useAnalysisStore.getState();
+  let max = 0;
+  const check = (payload: unknown) => {
+    const num = (payload as { run?: { runNumber?: number } } | null | undefined)?.run?.runNumber;
+    if (typeof num === 'number' && Number.isFinite(num) && num > max) max = num;
+  };
+  check(completed.flight?.payload);
+  for (const rec of history) check(rec.payload);
+  return max;
+}
 export function nextRunNumber(): number {
+  const floor = maxRecordedRunNumber();
+  if (runSequence < floor) runSequence = floor;
   runSequence += 1;
   return runSequence;
 }
@@ -1164,7 +1177,8 @@ export const useConsoleJobs = create<ConsoleJobState>((set, get) => ({
 // epoch-guarded above, and an ensemble's engine work is cancelled where supported.
 useProjectStore.subscribe((state, previous) => {
   if (state.projectEpoch === previous.projectEpoch) return;
-  if (useAnalysisStore.getState().completed.flight === null) runSequence = 0;
+  const completedFlight = useAnalysisStore.getState().completed.flight;
+  runSequence = completedFlight === null ? 0 : Math.max(runSequence, maxRecordedRunNumber());
   const abort = useConsoleJobs.getState().mcAbort;
   const run = useConsoleJobs.getState().runAbort;
   useConsoleJobs.setState({ jobs: { running: false, runError: null, mc: null }, mcAbort: null, runAbort: null, runToken: null });
