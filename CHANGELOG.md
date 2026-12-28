@@ -4,7 +4,24 @@ User-facing changes. Detailed internal engineering notes live in `docs/internal/
 
 ## Unreleased
 
-Changes on `main` since `v2.4.2`.
+Changes on `main` since `v2.5.0`.
+
+## 2.5.0 — 2026-12-28
+
+> **Astraea 2.5.0 — Classic 3D flight playback scene, optional field / recovery radius drift gates, customizable apogee tolerance, and new-user usability fixes (`#185`).** Resolves `#2`, `#14`, and `#17` across Classic and Flightline while keeping Three.js lazy-loaded on the existing shared WebGL renderer. Engineering design tool — not flight approval. Read [docs/accuracy.md](docs/accuracy.md) before relying on a prediction.
+
+### Added
+
+- **Full 3D flight playback scene in Classic (`#2`, `#185`):** Built `FlightWorld` on Classic's shared WebGL renderer (zero extra WebGL contexts; Three.js stays lazy-loaded) with procedural sky and horizon fog, mown ground field, launch pad and inclined rail, range rings and North marker, phase-colored 3D trajectory trail, downwind ground track and drift vector, clickable 3D event markers, exhaust flame and drifting smoke, airframe separation on shock cords with scaled 12-gore canopies, and touchdown settling. Added **`Whole flight` / `Ride along` / `From the pad`** camera modes, **`Auto | 1× | 4× | 10×`** speed controls, **`Full flight`** enabled by default, and color-coded event tick markers directly on the flight scrubber.
+- **Field / recovery radius drift gate (`#14`, `#185`):** Added an optional **Field / recovery radius** (`workspace.waiverRadiusM`, metric/imperial aware) in Classic `Mission & Weather` / `MissionInspector` and Flightline `Goal & pad`. Wired nominal drift (`drift_radius`) and Monte Carlo 90% landing-containment (`mc_landing_radius`) checks into `Verify` and `MarginSensitivityDisclosure`, combining with ruleset `driftMaxM` at the stricter threshold without double-counting and linking failures directly to `Recovery` with actionable guidance.
+- **Customizable apogee tolerance (`#17`, `#185`):** Added configurable **Apogee tolerance %** (default `5%`, backward-compatible project persistence) alongside unit switcher access in the TopBar `Help` menu (`Display units`).
+
+### Fixed
+
+- **New-user usability, units & recovery clarity (`#17`, `#185`):**
+  - Converted remaining hardcoded metric prose and tooltips to the active metric/imperial display units across `LivePreview`, `RecoveryCard`, `Recovery`, `Motor`, `Inspector`, `Shell`, and `projectIo`.
+  - Updated `PartsTree` header mass synchronously during edits; computed derived bay packing density from packed chute volume (`packedChutesVolume()`) and show `NOT CHECKED` instead of a false `LOOSE` verdict when packed length is missing; clarified `Empty airframe (no motor)`, single apogee chute wording, and inline `Position from tube front` readouts; and auto-updated diameter-encoded chute names on resize.
+  - Added a plain-language summary to `AeroModelProvenanceDialog`, prioritized specific warnings in `Build` export headers/reviews, cleared stale run history and target apogee (resetting `runSequence` with Undo preservation) on geometry-only `.ork`/`.rkt` import, fixed `Motor` `fitOf()` `innerMount` and unflagged-tube oversize checks, flagged `Thrust : weight < 5:1` with an amber caution badge, and added fin-span sensitivity hints near stability bounds.
 
 ## 2.4.2 — 2026-12-27
 
