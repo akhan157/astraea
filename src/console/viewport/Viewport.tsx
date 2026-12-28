@@ -278,12 +278,12 @@ export function Viewport({ vehicle, aeroModel, ghostAeroModel, motor, ghost, loo
             }}
           />
         )}
-        <div className="absolute top-2 left-2 flex flex-wrap items-center gap-1.5" data-canvas-overlay="" data-viewport-toolbar="">
+        <div className="thin-scroll absolute top-2 left-2 flex max-w-[calc(100%-16px)] flex-nowrap items-center gap-1 overflow-x-auto whitespace-nowrap" data-canvas-overlay="" data-viewport-toolbar="">
           {toolbar}
           {!fallback && <Segmented size="sm" value={preset} onChange={(v) => { onPresetSelect?.(); setPreset(v); setNonce((n) => n + 1); }} options={[{ value: 'iso', label: 'ISO' }, { value: 'side', label: 'SIDE' }, { value: 'top', label: 'NOSE' }, { value: 'aft', label: 'AFT' }]} />}
           {!fallback && (
             <button type="button" onClick={() => { onPresetSelect?.(); setFitNonce((n) => n + 1); }} aria-label="Fit to view" title="Fit to view: frame the whole rocket from the current angle"
-              className="rounded px-1.5 py-0.5 font-geist-mono text-[10.5px] hover:bg-[var(--c-hover)]" style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.muted }}>
+              className="shrink-0 rounded px-1.5 py-0.5 font-geist-mono text-[10.5px] hover:bg-[var(--c-hover)]" style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.muted }}>
               FIT
             </button>
           )}

@@ -206,7 +206,7 @@ export function FlightPose({ run }: { run: FlightRun }) {
   } : null;
   const scrubber = (
     <label
-      className="flex min-w-0 items-center gap-3 rounded px-2.5 py-0.5 text-[11px]"
+      className="flex min-w-0 items-center gap-2.5 rounded px-2 py-0 text-[11px]"
       style={{
         background: `color-mix(in srgb, ${C.panel} 88%, transparent)`,
         border: `1px solid ${C.line}`,
@@ -260,7 +260,7 @@ export function FlightPose({ run }: { run: FlightRun }) {
       toolbar={<>
         <button
           type="button"
-          className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium"
+          className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium leading-tight"
           style={{ background: C.panel, border: `1px solid ${C.line}`, color: C.fg }}
           disabled={!point}
           onClick={() => {
@@ -272,7 +272,7 @@ export function FlightPose({ run }: { run: FlightRun }) {
             setPlaying(!playing);
           }}
         >
-          {playing ? <Pause size={11} /> : <Play size={11} />}
+          {playing ? <Pause size={10} /> : <Play size={10} />}
           {playing ? 'Pause' : 'Play'}
         </button>
         <Segmented
@@ -288,13 +288,13 @@ export function FlightPose({ run }: { run: FlightRun }) {
           ]}
         />
         <span
-          className="inline-flex items-center rounded px-1.5 py-0.5"
+          className="inline-flex shrink-0 items-center rounded px-1.5 py-0.5"
           style={{ background: C.panel, border: `1px solid ${C.line}` }}
         >
           <Checkbox
             checked={full}
             onChange={(next) => { setFull(next); }}
-            className="text-[10.5px]"
+            className="gap-1.5 text-[10.5px] leading-tight"
           >
             Full flight
           </Checkbox>
@@ -319,7 +319,7 @@ export function FlightPose({ run }: { run: FlightRun }) {
       // scrubber it describes, so the canvas loses one band instead of two.
       // It stays a full-width strip, which is what keeps the widest tilted
       // pose clear of the chrome (the camera does not refit on a pose change).
-      <div className="absolute right-3 bottom-2 left-3 flex flex-col gap-1">
+      <div className="absolute right-3 bottom-1.5 left-3 flex flex-col gap-0.5">
         <div role="group" aria-label="Flight pose readout"
           className="thin-scroll flex items-center gap-3 overflow-x-auto whitespace-nowrap rounded px-2.5 py-0.5 text-[11px] leading-tight"
           style={{ background: C.panel, border: `1px solid ${C.line}` }} title="Pose from the native body-to-navigation quaternion.">
