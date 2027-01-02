@@ -44,22 +44,58 @@ export function isPureDocFile(rawPath) {
   return false;
 }
 
+export function isStudentReviewFile(rawPath) {
+  return normalizePath(rawPath).startsWith('tools/student-review/');
+}
+
 /**
- * Classify changed PR files into one of three CI tiers:
- * - `docs-only`: strictly non-tested docs/images/meta -> skip checks, unit-tests, browser, rust
- * - `published-docs`: README/CHANGELOG/accuracy/roadmap docs (+ pure docs) -> run checks + unit-tests, skip browser + rust
+ * Classify changed PR files into one of four CI tiers:
+ * - `docs-only`: strictly non-tested docs/images/meta -> skip all heavy suites
+ * - `student-review`: standalone tools/student-review files (+ pure docs) -> run student-review Python tests only
+ * - `published-docs`: README/CHANGELOG/accuracy/roadmap docs (+ pure docs, optionally student-review) -> run checks + unit-tests (+ student-review if touched), skip browser + rust
  * - `full`: any code, script, workflow, fixture (.json/.csv), public asset, or uncertain/truncated diff -> run everything
  */
 export function classifyChangedFiles(files) {
-  const full = { tier: 'full', runChecks: true, runUnitTests: true, runBrowser: true, runRust: true };
+  const full = {
+    tier: 'full',
+    runChecks: true,
+    runUnitTests: true,
+    runBrowser: true,
+    runRust: true,
+    runStudentReview: true,
+  };
   if (!Array.isArray(files) || files.length === 0 || files.length >= GITHUB_PR_FILES_CAP) return full;
   const cleaned = files.map(normalizePath).filter(Boolean);
   if (cleaned.length === 0) return full;
   if (cleaned.every(isPureDocFile)) {
-    return { tier: 'docs-only', runChecks: false, runUnitTests: false, runBrowser: false, runRust: false };
+    return {
+      tier: 'docs-only',
+      runChecks: false,
+      runUnitTests: false,
+      runBrowser: false,
+      runRust: false,
+      runStudentReview: false,
+    };
   }
-  if (cleaned.every((file) => isPureDocFile(file) || isPublishedDocFile(file))) {
-    return { tier: 'published-docs', runChecks: true, runUnitTests: true, runBrowser: false, runRust: false };
+  if (cleaned.every((file) => isPureDocFile(file) || isStudentReviewFile(file))) {
+    return {
+      tier: 'student-review',
+      runChecks: false,
+      runUnitTests: false,
+      runBrowser: false,
+      runRust: false,
+      runStudentReview: true,
+    };
+  }
+  if (cleaned.every((file) => isPureDocFile(file) || isPublishedDocFile(file) || isStudentReviewFile(file))) {
+    return {
+      tier: 'published-docs',
+      runChecks: true,
+      runUnitTests: true,
+      runBrowser: false,
+      runRust: false,
+      runStudentReview: cleaned.some(isStudentReviewFile),
+    };
   }
   return full;
 }
@@ -74,6 +110,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     `run_unit_tests=${result.runUnitTests}`,
     `run_browser=${result.runBrowser}`,
     `run_rust=${result.runRust}`,
+    `run_student_review=${result.runStudentReview}`,
   ];
   console.log(`CI path filter (${files.length} changed files): ${lines.join(', ')}`);
   if (process.env.GITHUB_OUTPUT) {
