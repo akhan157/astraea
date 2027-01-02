@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from capture import DEFAULT_URL, launch_kwargs, resolve_ui, target_url
 from review import FIELDS, brief, check
 
 
@@ -45,8 +46,36 @@ class ReviewTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             brief("A", self.folder)
 
+    def test_non_regular_txt_entries_are_ignored(self):
+        (self.folder / "notes.txt").mkdir()
+        (self.folder / "alias.txt").symlink_to(self.screen)
+        _, key, docs = brief("A", self.folder)
+        self.assertEqual(list(docs), ["flight.txt"])
+        self.assertEqual(key, self.key)
+        self.screen.unlink()
+        with self.assertRaises(ValueError):
+            brief("A", self.folder)
+
     def test_abstention(self):
         check({**self.reply, "status": "untested", "citations": []}, self.key, self.docs)
+
+
+class CaptureHelpersTest(unittest.TestCase):
+    def test_uses_bundled_chromium_by_default(self):
+        self.assertEqual(launch_kwargs(), {})
+        self.assertEqual(launch_kwargs("/opt/chromium"), {"executable_path": "/opt/chromium"})
+
+    def test_resolves_and_formats_ui_urls(self):
+        self.assertEqual(resolve_ui(DEFAULT_URL), "classic")
+        self.assertEqual(resolve_ui(DEFAULT_URL + "?ui=flightline"), "flightline")
+        self.assertEqual(resolve_ui(DEFAULT_URL + "?ui=neon5"), "flightline")
+        self.assertEqual(resolve_ui(DEFAULT_URL, "flightline"), "flightline")
+        self.assertEqual(target_url(DEFAULT_URL, "classic"), DEFAULT_URL)
+        self.assertEqual(target_url(DEFAULT_URL, "flightline"), DEFAULT_URL + "?ui=flightline")
+        self.assertEqual(
+            target_url(DEFAULT_URL + "?ui=flightline", "classic"),
+            DEFAULT_URL + "?ui=current",
+        )
 
 
 if __name__ == "__main__":

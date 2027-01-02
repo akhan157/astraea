@@ -26,7 +26,8 @@ def brief(task, evidence=None):
     docs = {}
     if evidence:
         docs = {p.name: p.read_text(encoding="utf8")
-                for p in sorted(evidence.glob("*.txt")) if not p.is_symlink()}
+                for p in sorted(evidence.glob("*.txt"))
+                if not p.is_symlink() and p.is_file()}
         if not any(s.strip() for s in docs.values()):
             raise ValueError("Expected nonempty .txt UI captures")
     packet = dict(protocol=1, task=task, persona=persona, goal=goal,
