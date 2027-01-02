@@ -27,6 +27,7 @@ jobs:
       run_unit_tests: ${{ steps.filter.outputs.run_unit_tests }}
       run_browser: ${{ steps.filter.outputs.run_browser }}
       run_rust: ${{ steps.filter.outputs.run_rust }}
+      run_student_review: ${{ steps.filter.outputs.run_student_review }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
@@ -39,14 +40,14 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ "$EVENT_NAME" != "pull_request" ]; then
-            printf 'tier=full\nrun_checks=true\nrun_unit_tests=true\nrun_browser=true\nrun_rust=true\n' >> "$GITHUB_OUTPUT"
+            printf 'tier=full\nrun_checks=true\nrun_unit_tests=true\nrun_browser=true\nrun_rust=true\nrun_student_review=true\n' >> "$GITHUB_OUTPUT"
             echo "Non-PR event ($EVENT_NAME): running full CI"
             exit 0
           fi
           if git rev-parse --verify HEAD^1 > /dev/null 2>&1 && files=$(git diff --name-only HEAD^1 HEAD); then
             printf '%s\n' "$files" | node scripts/ci-path-filter.mjs
           else
-            printf 'tier=full\nrun_checks=true\nrun_unit_tests=true\nrun_browser=true\nrun_rust=true\n' >> "$GITHUB_OUTPUT"
+            printf 'tier=full\nrun_checks=true\nrun_unit_tests=true\nrun_browser=true\nrun_rust=true\nrun_student_review=true\n' >> "$GITHUB_OUTPUT"
             echo "Could not diff PR merge commit: failing safe to full CI"
           fi
 
@@ -289,12 +290,24 @@ jobs:
           ASTRAEA_JOURNEY_SHARD: ${{ matrix.shard }}
           QA_LARGE: '1'
 
+  student-review:
+    needs: [changes]
+    if: needs.changes.outputs.run_student_review == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Student workflow review unit tests
+        run: python3 -m unittest discover -s tools/student-review -v
+
   # The branch rules require a check named `frontend`. It passes only when `changes`
   # succeeded and every required frontend job either succeeded or was intentionally
-  # skipped for a docs-only PR; always() matters because GitHub counts skipped as passing.
+  # skipped for a docs-only or tool-only PR; always() matters because GitHub counts skipped as passing.
   frontend:
     if: always()
-    needs: [changes, checks, unit-tests, browser]
+    needs: [changes, checks, unit-tests, browser, student-review]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -305,11 +318,13 @@ jobs:
           RUN_CHECKS: ${{ needs.changes.outputs.run_checks }}
           RUN_UNIT_TESTS: ${{ needs.changes.outputs.run_unit_tests }}
           RUN_BROWSER: ${{ needs.changes.outputs.run_browser }}
+          RUN_STUDENT_REVIEW: ${{ needs.changes.outputs.run_student_review }}
           CHECKS: ${{ needs.checks.result }}
           UNIT_TESTS: ${{ needs.unit-tests.result }}
           BROWSER: ${{ needs.browser.result }}
+          STUDENT_REVIEW: ${{ needs.student-review.result }}
         run: |
-          echo "changes: $CHANGES (tier=$TIER), checks: $CHECKS (run=$RUN_CHECKS), unit-tests: $UNIT_TESTS (run=$RUN_UNIT_TESTS), browser: $BROWSER (run=$RUN_BROWSER)"
+          echo "changes: $CHANGES (tier=$TIER), checks: $CHECKS (run=$RUN_CHECKS), unit-tests: $UNIT_TESTS (run=$RUN_UNIT_TESTS), browser: $BROWSER (run=$RUN_BROWSER), student-review: $STUDENT_REVIEW (run=$RUN_STUDENT_REVIEW)"
           test "$CHANGES" = success
           ok() {
             if [ "$1" = "true" ]; then
@@ -321,6 +336,7 @@ jobs:
           ok "$RUN_CHECKS" "$CHECKS"
           ok "$RUN_UNIT_TESTS" "$UNIT_TESTS"
           ok "$RUN_BROWSER" "$BROWSER"
+          ok "$RUN_STUDENT_REVIEW" "$STUDENT_REVIEW"
 
   rust:
     if: always()
