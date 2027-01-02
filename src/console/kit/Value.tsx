@@ -79,7 +79,7 @@ export function ResultValue({ r, kind, digits, size = 'md', label, className, ch
             color: numColor, opacity: c === 'unknown' ? 0.75 : 1,
             textDecoration: c === 'extrapolated' ? `underline dotted ${C.warn}` : undefined, textUnderlineOffset: 3, textDecorationThickness: 1.5
           }}>{v.text}</span>
-          {v.unit && <span className="text-[0.78em]" style={{ color: C.dim }}>{v.unit}</span>}
+          {v.unit && <span className="text-[0.78em]" title={v.unit === 'cal' ? 'Calibers: body diameters between the centre of pressure and the centre of gravity' : undefined} style={{ color: C.dim }}>{v.unit}</span>}
           {(c === 'measured' || c === 'calibrated') && <span className="self-start pt-[0.15em]"><ConfidenceGlyph c={c} size={5} /></span>}
           {c === 'unknown' && <span className="self-start"><ConfidenceGlyph c={c} /></span>}
         </span>
@@ -91,7 +91,7 @@ export function ResultValue({ r, kind, digits, size = 'md', label, className, ch
     <ConfidenceTip r={r} label={label}>
       <span tabIndex={0} title={tipTitle} className={cn('inline-flex cursor-help items-baseline gap-1 pl-1.5 font-geist-mono tnum whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-[var(--c-accent)]', big, className)} style={{ borderLeft: rule }} aria-label={`${label ?? ''} ${v.text} ${v.unit}, ${CONF_LABEL[c]}`}>
         <span style={{ color: numColor }}>{v.text}</span>
-        {v.unit && <span className="text-[0.78em]" style={{ color: C.dim }}>{v.unit}</span>}
+        {v.unit && <span className="text-[0.78em]" title={v.unit === 'cal' ? 'Calibers: body diameters between the centre of pressure and the centre of gravity' : undefined} style={{ color: C.dim }}>{v.unit}</span>}
         {CONF_TAG[c] && (c === 'extrapolated' || c === 'unknown') && <span className="ml-0.5 self-center rounded-sm px-1 text-[8.5px] font-semibold tracking-wider" style={{ color: c === 'extrapolated' ? C.warn : C.unknown, background: C.hover }}>{CONF_TAG[c]}</span>}
       </span>
     </ConfidenceTip>

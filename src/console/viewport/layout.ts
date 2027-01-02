@@ -9,6 +9,8 @@ import type { VehicleMassRollup } from '../../core/mass';
 import type { AeroModelSelection } from '../../application/aeroModel';
 import type { StabilityBreakdown } from '../data/contract';
 import { useStabilityOf } from '../hooks';
+import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
+import { useProjectStore } from '../../state/project';
 
 export interface LayoutPart { start: number; end: number; cg: number; mass: number }
 export interface Layout { length: number; parts: Record<string, LayoutPart>; radiusAt: (x: number) => number; refR: number }
@@ -108,8 +110,19 @@ export interface LayoutSnapshot {
   breakdown: StabilityBreakdown;
 }
 
+/**
+ * The last drawn shape stands in while the next one loads, so the view does not blink. After that it may only
+ * stand in for the same rocket. The experimental model works out no layout, so there it must be the same design.
+ */
+export function keptSnapshot(last: LayoutSnapshot | null, vehicle: RocketVehicle, state: { loading: boolean; candidateSelected: boolean }): LayoutSnapshot | null {
+  if (last === null || last.vehicle === vehicle) return last;
+  if (state.candidateSelected) return null;
+  return state.loading || last.vehicle.id === vehicle.id ? last : null;
+}
+
 export function useLayoutSnapshot(vehicle: RocketVehicle, aeroModel?: AeroModelSelection): LayoutSnapshot | null {
-  const { breakdown, geometry } = useStabilityOf(vehicle, aeroModel);
+  const { breakdown, geometry, loading } = useStabilityOf(vehicle, aeroModel);
+  const candidateSelected = useProjectStore((s) => isCandidateFlightModel(resolveFlightModel(s.project.flightModel)));
   const current = useMemo<LayoutSnapshot | null>(() => {
     if (breakdown === null) return null;
     const layout = breakdown.parts.length > 0
@@ -121,7 +134,7 @@ export function useLayoutSnapshot(vehicle: RocketVehicle, aeroModel?: AeroModelS
   useEffect(() => {
     if (current !== null) lastReady.current = current;
   }, [current]);
-  return current ?? lastReady.current;
+  return current ?? keptSnapshot(lastReady.current, vehicle, { loading, candidateSelected });
 }
 
 /** Layout for a vehicle, from the cached native stability result (last ready layout while the next loads). */

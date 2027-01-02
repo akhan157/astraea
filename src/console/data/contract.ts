@@ -98,7 +98,10 @@ export interface RunSummary {
   maxQ?: Result;
   railExitSpeed: Result;
   burnoutAltitude: Result;
+  /** Total ground speed at touchdown, sideways drift included. */
   landingSpeed: Result;
+  /** Downward speed at touchdown, which landing limits are judged on. Absent on older runs. */
+  descentRate?: Result;
   landingEnergy: Result;
   drift: Result;
   flightTime: Result;

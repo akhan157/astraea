@@ -7,8 +7,8 @@
       "stability": {
         "totalCna": 24.317876312553757,
         "cp": 0.40609551106356495,
-        "staticMarginCalibers": 4.796443170553217,
-        "cg": 0.2871437204338452,
+        "staticMarginCalibers": 4.2158622789246705,
+        "cg": 0.30154212654623314,
         "totalLength": 0.476,
         "referenceDiameter": 0.0248,
         "contributions": [
@@ -30,8 +30,8 @@
       "stability": {
         "totalCna": 13.990945166157932,
         "cp": 2.409174961652899,
-        "staticMarginCalibers": 4.025994785931167,
-        "cg": 1.7972237541913614,
+        "staticMarginCalibers": 3.841824069107585,
+        "cg": 1.825217703148546,
         "totalLength": 2.9699999999999998,
         "referenceDiameter": 0.152,
         "contributions": [

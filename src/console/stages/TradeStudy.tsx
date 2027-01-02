@@ -50,7 +50,7 @@ const METRIC_KIND: Partial<Record<keyof DesignMetrics, Kind>> = {
   railExitMps: 'speed',
   marginCal: 'cal',
   driftM: 'dist',
-  landingSpeedMps: 'speed',
+  descentRateMps: 'speed',
   liftoffMassKg: 'mass',
 };
 

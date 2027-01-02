@@ -26,6 +26,8 @@ import { parseSnapshotEnvelope } from '../../application/revisions';
 import { ComparePanel } from '../shell/ComparePanel';
 import { RevisionPanel } from '../revisions/RevisionPanel';
 import { LivePreview } from './LivePreview';
+import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
+import { Note } from '../evidence/studioKit';
 
 // Presentation only. Verification, exports and edits still require exact-key results.
 // Keep a solved pair together so a new vehicle is never combined with old mass data.
@@ -73,10 +75,14 @@ export function StabilityStrip() {
 function StabilityCard({ readout }: { readout: SizingReadout }) {
   const { display, updating } = readout;
   const cLiftoff = useCommittedLiftoffStability();
+  const hasFins = usePreviewVehicle().components.some(
+    (c) => c.type === 'trapezoidfinset' || c.type === 'ellipticalfinset' || c.type === 'freeformfinset',
+  );
   if (!display) return null;
   const { stab, liftoff } = display;
   const m = liftoff.margin.value;
   const known = Number.isFinite(m);
+  const nearBound = known && hasFins && ((m >= MARGIN_MIN && m < MARGIN_MIN + 0.3) || (m > MARGIN_MAX - 0.3 && m <= MARGIN_MAX));
   const was = cLiftoff?.margin.value;
   const pct = (v: number) => `${Math.max(0, Math.min(100, (v / 5) * 100))}%`;
   const advice = stabilityAdvice(m);
@@ -117,6 +123,11 @@ function StabilityCard({ readout }: { readout: SizingReadout }) {
       </div>
       <div className="mt-1 flex justify-between font-geist-mono text-[9.5px]" style={{ color: C.dim }}><span>0</span><span>{MARGIN_MIN}</span><span>{MARGIN_MAX}</span><span>5 cal</span></div>
       {advice && <div className="mt-1 text-[10.5px]" style={{ color: C.fg }} data-stability-advice>{advice}</div>}
+      {nearBound && (
+        <div className="mt-1 text-[10.5px]" style={{ color: C.muted }} data-fin-span-hint="true">
+          Near the {m < MARGIN_MIN + 0.3 ? `${MARGIN_MIN} cal lower` : `${MARGIN_MAX} cal upper`} bound — small fin-span edits shift CP quickly.
+        </div>
+      )}
       {!known && <div className="mt-1 text-[10.5px]" style={{ color: C.unknown }} data-margin-unavailable="true">Not checked: {liftoff.margin.reason}</div>}
       <div className="mt-2 grid grid-cols-2 gap-1.5">
         <span className="flex items-center gap-1.5 rounded-md px-2 py-1" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
@@ -131,8 +142,8 @@ function StabilityCard({ readout }: { readout: SizingReadout }) {
         </span>
       </div>
       <div className="mt-1 flex items-center justify-between text-[10.5px]" style={{ color: C.dim }}>
-        <span>Airframe only, without the motor</span>
-        <ResultValue r={stab.margin} size="sm" label="Airframe-only stability margin" />
+        <span>Empty airframe (no motor)</span>
+        <ResultValue r={stab.margin} size="sm" label="Empty-airframe stability margin" />
       </div>
       <LivePreview dryMass={stab.totalMass.value} />
     </div>
@@ -151,11 +162,12 @@ type DesignTab = 'mass' | 'motor' | 'recovery' | 'history';
  * tree made visible; the dock holds the three things a designer iterates on
  * beside geometry (mass, motor, recovery). Every edit is live and undoable.
  */
-export function DesignStage() {
+/**
+ * The design canvas: the live 3D view, the 2D drawing, the last-run outline and
+ * the revision comparison. Shared by every shell that shows the rocket.
+ */
+export function useDesignCanvas({ stabilityCard = true }: { stabilityCard?: boolean } = {}) {
   const s = useWS();
-  const essentials = useOnboardingStore((state) => state.interfaceMode === 'essentials');
-  const [more, setMore] = useState(false);
-  const detailed = !essentials || more;
   const vehicle = usePreviewVehicle();
   const past = useProjectStore((state) => state.past);
   const projectEpoch = useProjectStore((state) => state.projectEpoch);
@@ -172,18 +184,13 @@ export function DesignStage() {
   const sizingParts = useSizingPreview(s => s.geometryPartIds);
   const changes = useChanges();
   const readout = useSizingReadout();
-  const { display, updating } = readout;
-  const stab = display?.stab;
-  const units = useUnits();
   const [view, setView] = useState<'3d' | 'split' | '2d'>('3d');
   const [xray, setXray] = useState(false);
-  const [tab, setTab] = useState<DesignTab>('mass');
   const motor = s.motor();
   const variantNames = useMemo(
     () => new Map(revisionLedger.variants.map((v) => [v.id, v.name])),
     [revisionLedger.variants],
   );
-  const activeVariant = revisionLedger.variants.find((v) => v.id === revisionLedger.activeVariantId);
   const compareSnapshotVehicle = useMemo(() => {
     if (!compareRevisionId) return null;
     const snap = revisionLedger.revisions.find((r) => r.id === compareRevisionId);
@@ -212,9 +219,41 @@ export function DesignStage() {
             {showOutline ? 'Hide outline' : 'Show last run'}
           </button>
         )}
-        <button onClick={() => setXray(!xray)} aria-pressed={xray} title="X-ray: show internal parts" className="grid h-7 w-7 place-items-center rounded-md transition-colors" style={{ background: xray ? `color-mix(in srgb, ${C.accent} 14%, ${C.panel})` : C.panel, border: `1px solid ${xray ? `color-mix(in srgb, ${C.accent} 45%, transparent)` : C.line}` }}><ScanEye size={13} color={xray ? C.accent : C.muted} /></button></>}
-      readout={<StabilityCard readout={readout} />} />
+        <button type="button" onClick={() => setXray(!xray)} aria-pressed={xray} aria-label="X-ray: show internal parts" title="X-ray: show internal parts" className="grid h-7 w-7 place-items-center rounded-md transition-colors" style={{ background: xray ? `color-mix(in srgb, ${C.accent} 14%, ${C.panel})` : C.panel, border: `1px solid ${xray ? `color-mix(in srgb, ${C.accent} 45%, transparent)` : C.line}` }}><ScanEye size={13} color={xray ? C.accent : C.muted} /></button></>}
+      readout={stabilityCard ? <StabilityCard readout={readout} /> : undefined} />
   );
+  const comparePanel = compareOpen ? (
+        <ComparePanel
+          design={{ ...s.design, vehicle }}
+          checkpoint={checkpoint}
+          checkpointNumber={past.length}
+          blend={blend}
+          onBlend={setBlend}
+          onClose={() => { setCompareOpen(false); setCompareRevisionId(null); }}
+          savedRevisions={revisionLedger.revisions}
+          variantNames={variantNames}
+          selectedRevisionId={compareRevisionId}
+          onSelectRevisionId={setCompareRevisionId}
+        />
+      ) : null;
+  const canvas = view === '3d' ? vp
+              : view === '2d' ? <div className="h-full p-4" style={{ background: C.bg }}><Drawing2D vehicle={vehicle} aeroModel={s.design.aeroModel} selectedId={s.selectedId} onPick={(id) => s.set({ selectedId: id })} /></div>
+                : <div className="grid h-full grid-rows-2"><div className="min-h-0">{vp}</div><div className="min-h-0 p-3" style={{ borderTop: `1px solid ${C.line}`, background: C.bg }}><Drawing2D vehicle={vehicle} aeroModel={s.design.aeroModel} selectedId={s.selectedId} onPick={(id) => s.set({ selectedId: id })} /></div></div>;
+  const compareSnapshot = (id: string) => { setCompareRevisionId(id); setCompareOpen(true); };
+  return { vehicle, readout, motor, revisionLedger, view, setView, compareOpen, setCompareOpen, comparePanel, canvas, compareSnapshot };
+}
+
+export function DesignStage() {
+  const s = useWS();
+  const essentials = useOnboardingStore((state) => state.interfaceMode === 'essentials');
+  const [more, setMore] = useState(false);
+  const detailed = !essentials || more;
+  const { vehicle, readout, motor, revisionLedger, view, setView, compareOpen, setCompareOpen, comparePanel, canvas, compareSnapshot } = useDesignCanvas();
+  const { display, updating } = readout;
+  const stab = display?.stab;
+  const units = useUnits();
+  const [tab, setTab] = useState<DesignTab>('mass');
+  const activeVariant = revisionLedger.variants.find((v) => v.id === revisionLedger.activeVariantId);
   const len = stab ? show(stab.length, 'len', units) : null;
   const dia = stab ? show(stab.refDiameter, 'len', units) : null;
   const parts = vehicle.components.length;
@@ -249,29 +288,14 @@ export function DesignStage() {
           <Segmented size="md" value={view} onChange={setView} ariaLabel="Canvas view" options={[{ value: '3d', label: <Box size={12} />, title: '3D' }, { value: 'split', label: <Columns2 size={12} />, title: '3D + 2D' }, { value: '2d', label: '2D', title: '2D drawing' }]} />
           </>}
         </>} />
-      {compareOpen && (
-        <ComparePanel
-          design={{ ...s.design, vehicle }}
-          checkpoint={checkpoint}
-          checkpointNumber={past.length}
-          blend={blend}
-          onBlend={setBlend}
-          onClose={() => { setCompareOpen(false); setCompareRevisionId(null); }}
-          savedRevisions={revisionLedger.revisions}
-          variantNames={variantNames}
-          selectedRevisionId={compareRevisionId}
-          onSelectRevisionId={setCompareRevisionId}
-        />
-      )}
+      {comparePanel}
       <WithDock storageKey="design" initial={designDockDefault} onTabChange={(id) => setTab(id as DesignTab)}
         main={
           <div className="h-full" data-tour-target="design-viewport">
-            {view === '3d' ? vp
-              : view === '2d' ? <div className="h-full p-4" style={{ background: C.bg }}><Drawing2D vehicle={vehicle} aeroModel={s.design.aeroModel} selectedId={s.selectedId} onPick={(id) => s.set({ selectedId: id })} /></div>
-                : <div className="grid h-full grid-rows-2"><div className="min-h-0">{vp}</div><div className="min-h-0 p-3" style={{ borderTop: `1px solid ${C.line}`, background: C.bg }}><Drawing2D vehicle={vehicle} aeroModel={s.design.aeroModel} selectedId={s.selectedId} onPick={(id) => s.set({ selectedId: id })} /></div></div>}
+            {canvas}
           </div>
         }
-        tabBarRight={tab === 'mass' && updating ? <span className="mr-2 text-[11px]" style={{ color: C.muted }}>Updating…</span> : tab === 'motor' && motor ? <span className="mr-2 hidden font-geist-mono text-[11px] lg:inline" style={{ color: C.dim }}>In use: <span style={{ color: C.fg }}>{motor.designation}</span></span> : undefined}
+        tabBarRight={tab === 'mass' && updating ? <span className="mr-2 shrink-0 text-[11px]" style={{ color: C.muted }}>Updating…</span> : tab === 'motor' && motor && !detailed ? <span className="mr-2 hidden max-w-[220px] truncate font-geist-mono text-[11px] xl:inline-block" style={{ color: C.dim }}>In use: <span style={{ color: C.fg }}>{motor.designation}</span></span> : undefined}
         tabs={[
           {
             id: 'mass',
@@ -312,10 +336,7 @@ export function DesignStage() {
             ),
             body: (
               <RevisionPanel
-                onCompareSnapshot={(id) => {
-                  setCompareRevisionId(id);
-                  setCompareOpen(true);
-                }}
+                onCompareSnapshot={compareSnapshot}
               />
             ),
           },
@@ -331,6 +352,11 @@ function Dot() {
 /** @deprecated Pre-2.0 name; Design is the authoring workspace. */
 export const AirframeStage = DesignStage;
 
+/** The mass budget on its own, with its own live readout. */
+export function MassBudgetPanel() {
+  return <MassBudget readout={useSizingReadout()} />;
+}
+
 function MassBudget({ readout }: { readout: SizingReadout }) {
   const s = useWS();
   const units = useUnits();
@@ -339,10 +365,12 @@ function MassBudget({ readout }: { readout: SizingReadout }) {
   const [massDraft, setMassDraft] = useState('');
   const [cgDraft, setCgDraft] = useState('');
   const [measuredErr, setMeasuredErr] = useState<string | null>(null);
+  const candidateSelected = isCandidateFlightModel(resolveFlightModel(s.design.flightModel));
+  if (candidateSelected) return <div className="p-3"><Note role="status">Weight and balance are not worked out while the experimental flight model is selected. Disable it in Flight to see them.</Note></div>;
   if (!display) return null;
   const { stab } = display;
   const motor = display.motor;
-  if (motor === null) return null;
+  if (motor === null) return <div className="p-3"><Note role="status">Choose a motor to see the weight and balance point at liftoff.</Note></div>;
   const total = stab.totalMass.value;
   const groups = s.design.vehicle.measuredMass ?? [];
   const wholeIdx = groups.findIndex((g) => !g.componentIds || g.componentIds.length === 0);

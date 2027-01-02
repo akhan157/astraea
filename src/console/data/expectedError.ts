@@ -58,7 +58,7 @@ export function expectedErrorLine(run: FlightRun): string {
  * Uses the standard-day (blank site temperature) calibration when site
  * temperature was not set on the run.
  */
-export function calibratedApogeeInterval(run: FlightRun): { loM: number; hiM: number; text: string } | null {
+export function calibratedApogeeInterval(run: FlightRun): { loM: number; hiM: number; text: string; plain: string } | null {
   if (!expectedErrorLine(run).startsWith('Average')) return null;
   const hasSiteTemp = Number.isFinite(run.physicsOptions?.launchSiteTemperatureC);
   const pi = hasSiteTemp ? predictionInterval : predictionInterval.standardDay;
@@ -70,6 +70,7 @@ export function calibratedApogeeInterval(run: FlightRun): { loM: number; hiM: nu
   const tempNote = hasSiteTemp ? '' : '; standard-day';
   return {
     loM, hiM,
+    plain: `based on ${pi.flights} measured flights; ${Math.round(pi.looCoverageFlights * 100)} % of those flights landed inside ranges made this way`,
     text: `90 % interval ${loM.toFixed(0)}–${hiM.toFixed(0)} m (model + input error from ${pi.flights} measured flights; leave-one-airframe-out coverage ${af} % airframe-weighted, ${fl} % individual-flight${tempNote}; development data)`,
   };
 }

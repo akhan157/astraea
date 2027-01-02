@@ -84,11 +84,11 @@ describe('unified SaveControl and Essentials freshness clarity', () => {
     render(<Tooltip.Provider><TopBar onPalette={() => undefined} /><StatusBar /></Tooltip.Provider>);
 
     expect(screen.getByText('Run #1 · current')).toBeTruthy();
-    expect(screen.getByText('Valid run')).toBeTruthy();
+    expect(screen.getByText('Run completed')).toBeTruthy();
 
     act(() => consoleActions.setOptions({ windSpeedSurface: 11 }, 'Wind edit'));
     expect(screen.getByText('Design changed · Run #1 out of date')).toBeTruthy();
-    expect(screen.queryByText('Valid run')).toBeNull();
+    expect(screen.queryByText('Run completed')).toBeNull();
     expect(screen.getByText(/Run #1 apogee/)).toBeTruthy();
   });
 

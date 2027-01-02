@@ -371,13 +371,13 @@ try {
     if (hasSep) await raiseDock(780);
     // The summary cards sit beside/under the scatter; scroll the scatter + legend cleanly into view.
     await page.getByText('Sample 50% radius', { exact: true }).scrollIntoViewIfNeeded();
-    await page.getByText(/99% of samples within/).scrollIntoViewIfNeeded();
+    await page.getByText(/99% within/).scrollIntoViewIfNeeded();
     await capture('montecarlo', hasSep ? dockClip : stageClip, async (clip) => {
       await seen(tab('Monte Carlo'), 'Monte Carlo tab', clip);
       if (await tab('Monte Carlo').getAttribute('aria-selected') !== 'true') throw new Error('The Monte Carlo tab is not selected');
       const counts = await page.locator('[data-mc-outcome-counts]').innerText();
-      const requestedShown = Number(counts.match(/Requested\s+(\d+)/)?.[1]);
-      const nominal = Number(counts.match(/Supported nominal\s+(\d+)/)?.[1]);
+      const requestedShown = Number(counts.match(/Flights run\s+(\d+)/)?.[1]);
+      const nominal = Number(counts.match(/Landed normally\s+(\d+)/)?.[1]);
       if (requestedShown !== requested) throw new Error(`${requestedShown} runs were requested, expected ${requested}`);
       const scatter = page.locator('main [role="img"][aria-label*="simulated landing points"]');
       const landingCount = Number((await scatter.getAttribute('aria-label')).match(/^(\d+)/)[1]);
@@ -385,7 +385,7 @@ try {
       await seen(scatter, 'landing scatter', clip);
       await seen(page.getByText('Sample 50% radius', { exact: true }), 'containment radii', clip);
       // The ring legend sits under the scatter; a crop that cuts it reads as a broken image.
-      await seen(page.getByText(/99% of samples within/), 'ring legend', clip);
+      await seen(page.getByText(/99% within/), 'ring legend', clip);
       console.log(`  montecarlo: ${requestedShown} runs, ${nominal} supported nominal, ${landingCount} plotted`);
     });
   }

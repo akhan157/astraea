@@ -20,12 +20,12 @@ import { Checkbox } from '../kit/Controls';
 import { InfoPopover } from '../kit/InfoPopover';
 import { RULESETS, evaluateRuleset, recoverySections, rulesetOf, type RecoverySection, type RuleCheck, type Ruleset, type RulesetId } from '../../application/rulesets';
 import { verificationReportHtml, verificationReportMarkdown, type ReportInputs, type ReportSection } from '../../application/verificationReport';
-import { apogeeBand, landingSpeedBand, padContainment } from '../../application/dispersionStats';
+import { apogeeBand, descentRateBand, landingSpeedBand, padContainment } from '../../application/dispersionStats';
 import { calibratedApogeeInterval, expectedErrorLine } from '../data/expectedError';
 import { downloadText, projectFileName } from '../../io/files';
 import { flightWindSource, flightWindTable } from '../../application/flightWind';
 import { boosterLandingAvailability, landingAvailability } from '../../application/flightLanding';
-import { ENGINEERING_SIGMA_KEYS } from '../../application/workspace';
+import { ENGINEERING_SIGMA_KEYS, VECTOR_WIND_SIGMA_KEYS } from '../../application/workspace';
 import { BLIND_VALIDATED_MACH_MAX, DEV_EMPIRICAL_MACH_MAX } from '../evidenceClaims';
 import type { Dispersion } from '../data/contract';
 import type { RocketVehicle } from '../../core/types';
@@ -89,10 +89,11 @@ export function summarizeRulesetChecks(ruleset: Pick<Ruleset, 'id' | 'label'>, c
 export function RulesetSummaryPill({ ruleset, checks }: { ruleset: Pick<Ruleset, 'id' | 'label'>; checks: readonly Pick<QualifiedRuleCheck, 'status'>[] }) {
   const sum = summarizeRulesetChecks(ruleset, checks);
   const color = sum.tone === 'bad' ? C.bad : sum.tone === 'warn' ? C.warn : sum.tone === 'ok' ? C.ok : C.muted;
+  const detail = sum.text.includes(': ') ? sum.text.slice(sum.text.indexOf(': ') + 2) : sum.text;
   return (
     <span
       data-ruleset-summary={sum.tone}
-      aria-label={`Ruleset only · ${ruleset.label}: ${sum.text}`}
+      aria-label={`Ruleset only · ${ruleset.label}: ${detail}`}
       className="inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-[11px] font-medium whitespace-nowrap"
       style={{
         color,
@@ -176,6 +177,8 @@ export function useVerificationData() {
   const landingAvail = run ? landingAvailability(run) : null;
   const boosterAvail = run ? boosterLandingAvailability(run.boosterTrajectory) : null;
   const landing = landingAvail?.available ? run?.summary.landingSpeed.value : undefined;
+  // Section energy uses total speed; landing limits are judged on the descent rate.
+  const descentRate = landingAvail?.available ? (run?.summary.descentRate ?? run?.summary.landingSpeed)?.value : undefined;
   const boosterLanding = boosterAvail?.available ? run?.boosterTrajectory?.landingVelocity : undefined;
   const stages = s.design.vehicle.staging?.stages;
   const isStaged = stages !== undefined && stages.length > 1;
@@ -230,7 +233,7 @@ export function useVerificationData() {
     marginAtRailExitCal: liftoff?.margin.value,
     driftM: drift,
     descentTimeS: descent,
-    landingSpeedMps: landing,
+    landingSpeedMps: descentRate,
     maxSectionEnergyJ: maxSectionEnergy,
     apogeeM: summary?.apogee.value,
   });
@@ -270,7 +273,7 @@ export function buildReportInputs(d: ReturnType<typeof useVerificationData>): Re
   const ens = d.ensembleInputs;
   const sigmas: Record<string, number> = {};
   if (ens) {
-    for (const key of ['windAzimuthDegSigma', 'railAngleDegSigma', 'impulsePctSigma', ...ENGINEERING_SIGMA_KEYS] as const) {
+    for (const key of ['windAzimuthDegSigma', 'railAngleDegSigma', 'impulsePctSigma', ...ENGINEERING_SIGMA_KEYS, ...VECTOR_WIND_SIGMA_KEYS] as const) {
       const value = ens[key];
       if (value !== undefined && value > 0) sigmas[key] = value;
     }
@@ -305,6 +308,7 @@ export function buildReportInputs(d: ReturnType<typeof useVerificationData>): Re
       apogeeM: run.summary.apogee.value, apogeeTimeS: run.summary.apogeeTime.value, maxSpeedMps: run.summary.maxSpeed.value,
       maxMach: run.summary.maxMach.value, railExitMps: run.summary.railExitSpeed.value,
       landingSpeedMps: landingAvail?.available ? run.summary.landingSpeed.value : undefined,
+      descentRateMps: landingAvail?.available ? run.summary.descentRate?.value : undefined,
       driftM: landingAvail?.available ? run.summary.drift.value : undefined,
       flightTimeS: run.summary.flightTime.value, validity: run.summary.validity,
       landingNominal: run.summary.landingNominal,
@@ -314,6 +318,7 @@ export function buildReportInputs(d: ReturnType<typeof useVerificationData>): Re
     ...(dispersion?.runs ? { dispersion: {
       runs: dispersion.runs.length,
       apogee: apogeeBand(dispersion.runs) ?? undefined,
+      descentRate: descentRateBand(dispersion.runs) ?? undefined,
       landingSpeed: landingSpeedBand(dispersion.runs) ?? undefined,
       pad: pad ?? undefined,
       waiverRadiusM: workspace.waiverRadiusM,
@@ -328,7 +333,7 @@ export function buildReportInputs(d: ReturnType<typeof useVerificationData>): Re
       engine: run?.engineIdentity ? `${run.engineIdentity.kind}${run.engineIdentity.sha256 ? ` sha256 ${run.engineIdentity.sha256}` : ''}` : undefined,
       runAt: run ? new Date(run.at).toISOString() : undefined,
       transonicModel: transonicModelLabel(s.design.vehicle),
-      atmosphere: 'US76 atmosphere (0–86 km)',
+      atmosphere: 'US76 atmosphere (0–1000 km; above 100 km rarefied)',
       empiricalScope: `blind M ≤ ${BLIND_VALIDATED_MACH_MAX.toFixed(2)} · dev M ≤ ${DEV_EMPIRICAL_MACH_MAX.toFixed(2)}`,
       aboveEmpiricalMach,
       maxMach,
@@ -435,7 +440,7 @@ export function RulesetPanel({ details = false }: { details?: boolean } = {}) {
                       <td colSpan={3} className="px-2 py-1 text-[11px] font-medium" style={{ color: C.muted }}>
                         {group.stageLabel}
                         {speedShown !== null
-                          ? <span className="ml-2 font-geist-mono font-normal" style={{ color: C.dim }}>landing {speedShown.text} {speedShown.unit}</span>
+                          ? <span className="ml-2 font-geist-mono font-normal" style={{ color: C.dim }}>touchdown {speedShown.text} {speedShown.unit} incl. drift</span>
                           : <span className="ml-2 font-normal" style={{ color: C.dim }}>{group.landingUnavailableReason ? `landing unavailable (${group.landingUnavailableReason})` : 'needs a run for landing speed'}</span>}
                       </td>
                     </tr>

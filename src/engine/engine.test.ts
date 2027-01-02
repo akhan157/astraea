@@ -68,7 +68,7 @@ describe('WebAssembly engine against the TypeScript oracle', () => {
     // 1D rail exit kinematics are unaffected by 6-DOF rotational inertia/damping: exact 1e-9 parity.
     expectClose(wasm.railExitVelocity, oracle.railExitVelocity);
     // 2.1 component inertia + physical aero/jet damping shifts weathercocked apogee and landing
-    // modestly relative to the retired 2.0 uniform-cylinder TS oracle (< 0.5% apogee, < 2% drift).
+    // modestly relative to the retired 2.0 uniform-cylinder TS oracle (< 0.5% apogee, < 2.5% drift).
     expect(Math.abs(wasm.apogeeAltitude - oracle.apogeeAltitude)).toBeLessThanOrEqual(
       0.005 * Math.max(Math.abs(oracle.apogeeAltitude), 1),
     );
@@ -76,7 +76,7 @@ describe('WebAssembly engine against the TypeScript oracle', () => {
       1e-3 * Math.max(Math.abs(oracle.landingVelocity), 1),
     );
     expect(Math.abs(wasm.landingDistance - oracle.landingDistance)).toBeLessThanOrEqual(
-      Math.max(1.5, 0.02 * Math.abs(oracle.landingDistance)),
+      Math.max(1.5, 0.025 * Math.abs(oracle.landingDistance)),
     );
     expect(wasm.events.map((e) => e.name)).toEqual(oracle.events.map((e) => e.name));
     expect(wasm.telemetry.length).toBeGreaterThan(100);

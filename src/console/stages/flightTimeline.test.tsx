@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { FlightRun, Result } from '../data/contract';
-import { FlightTimeline } from './FlightTimeline';
+import { FlightPose, FlightTimeline } from './FlightTimeline';
+import { designOf, type FlightPayload } from '../store';
 import {
   STANDARD_GRAVITY,
   flightCsvFilename,
@@ -13,6 +14,7 @@ import {
 import { WithDock } from './common';
 import * as files from '../../io/files';
 import { useProjectStore } from '../../state/project';
+import { useAnalysisStore } from '../../state/analysis';
 import { useSessionStore } from '../../state/session';
 import { stubEngine } from '../testFixtures';
 
@@ -62,7 +64,25 @@ function sampleRun(): FlightRun {
       { t: 10.0, kind: 'apogee_drogue', label: 'Apogee', altitude: 547, velocity: 0.4 },
       { t: 25.0, kind: 'touchdown', label: 'Touchdown', altitude: 0, velocity: 5.2 },
     ],
-    telemetry: [],
+    telemetry: t.map((time, i) => ({
+      time,
+      position: { x: i * 17, y: i * 5, z: altitude[i] },
+      velocity: { x: 3, y: 1, z: airspeed[i] },
+      speed: airspeed[i],
+      mach: mach[i],
+      altitude: altitude[i],
+      acceleration: accel[i],
+      angularVelocity: { p: 0, q: 0, r: 0 },
+      angleOfAttackDeg: aoa[i],
+      q: { w: 1, x: 0, y: 0, z: 0 },
+      pitchDeg: 90,
+      rollDeg: 0,
+      yawDeg: 0,
+      drag: [0, 2, 18, 42, 0.1, 35][i] ?? 0,
+      thrust: [0, 450, 420, 0, 0, 0][i] ?? 0,
+      mass: [5.2, 5.1, 4.7, 4.2, 4.2, 4.2][i] ?? 4.2,
+      dynamicPressure: q[i],
+    })),
     series: {
       t,
       channels: {
@@ -258,5 +278,56 @@ describe('WithDock hideMain mode (Flight 3D pose collapse)', () => {
     );
     expect(screen.queryByTestId('pose-pane')).toBeNull();
     expect(screen.getByText('Charts')).toBeTruthy();
+  });
+});
+
+describe('FlightPose Classic 3D flight playback controls', () => {
+  it('defaults to Full flight, Whole flight camera, Auto/1x/4x/10x speeds, and renders scrubber event markers', () => {
+    const run = sampleRun();
+    // Seed a committed run so FlightPose reads its committed design.
+    useProjectStore.getState().loadPreset('nasaStudent');
+    const st = useProjectStore.getState();
+    const token = useAnalysisStore.getState().start('flight', run.inputKey);
+    useAnalysisStore.getState().resolve('flight', token, {
+      run,
+      previous: null,
+      design: designOf(st.project, st.mission, st.shearPa),
+    } satisfies FlightPayload);
+
+    const { container } = render(<FlightPose run={run} />);
+
+    // Full flight is checked by default and the scrubber spans full flight (25 s), not apogee*1.08.
+    const fullCheckbox = screen.getByRole('checkbox', { name: 'Full flight' }) as HTMLInputElement;
+    expect(fullCheckbox.checked).toBe(true);
+    const scrubber = screen.getByLabelText('Flight scrubber') as HTMLInputElement;
+    expect(Number(scrubber.max)).toBe(25);
+
+    // Event markers render on the scrubber track.
+    const markers = container.querySelectorAll('[data-scrubber-events] [data-event-marker]');
+    expect(markers.length).toBeGreaterThanOrEqual(3);
+    expect(container.querySelector('[data-event-marker="burnout"]')).not.toBeNull();
+    expect(container.querySelector('[data-event-marker="apogee_drogue"]')).not.toBeNull();
+    expect(container.querySelector('[data-event-marker="touchdown"]')).not.toBeNull();
+
+    // Playback speed segmented control exposes Auto, 1×, 4×, 10×.
+    for (const label of ['Auto', '1×', '4×', '10×']) {
+      expect(screen.getByRole('radio', { name: label })).toBeTruthy();
+    }
+    fireEvent.click(screen.getByRole('radio', { name: '10×' }));
+    expect(screen.getByRole('radio', { name: '10×' }).getAttribute('aria-checked')).toBe('true');
+
+    // Camera mode segmented control exposes Whole flight (default), Ride along, and From the pad.
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.getAttribute('data-flight-camera')).toBe('whole');
+    expect(screen.getByRole('radio', { name: 'Whole flight' }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByRole('radio', { name: 'Ride along' }));
+    expect(root.getAttribute('data-flight-camera')).toBe('ride');
+    fireEvent.click(screen.getByRole('radio', { name: 'From the pad' }));
+    expect(root.getAttribute('data-flight-camera')).toBe('pad');
+
+    // Unchecking Full flight restricts the scrubber range to ascent (~apogeeTime * 1.08).
+    fireEvent.click(fullCheckbox);
+    expect(fullCheckbox.checked).toBe(false);
+    expect(Number(scrubber.max)).toBeCloseTo(10.8, 3);
   });
 });

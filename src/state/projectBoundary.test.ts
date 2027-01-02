@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { beforeEach, expect, it } from 'vitest';
 import { adoptProject, serializeProject, useProjectStore } from './project';
 import { useAnalysisStore } from './analysis';

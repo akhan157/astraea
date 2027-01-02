@@ -52,6 +52,18 @@ pub const RAIL_ELEVATION_MAX_DEG: f64 = 90.0;
 /// Threshold evidence is recorded beside the TS constant in `src/dynamics/loads.ts`.
 pub const AERO_NEGLIGIBLE_WEIGHT_FRACTION: f64 = 0.1;
 
+/// Longest total time a free flight may spend at 15-30 deg incidence and still
+/// be vouched for (`validity` PASS). Ordinary crosswind puts a rocket there for
+/// a few hundredths of a second as it leaves the rail.
+///
+/// Evidence (2026-12-24, three bundled examples, 0-12 m/s wind, 0.7-6 m rails):
+/// making the side force above 15 deg 50 % weaker or stronger moved apogee by at
+/// most 4.0 %, drift by 9.8 %, peak speed by 0.6 % and descent rate by 0.0 % in
+/// every run inside this limit. See `docs/internal/2.4-validation/brief-incidence.md`.
+/// The excursion is still reported (`off_nominal_excursion`,
+/// `envelope_excursion`); longer, steeper or other-cause excursions stay UNKNOWN.
+pub const BRIEF_INCIDENCE_LIMIT_S: f64 = 0.3;
+
 // ---------------------------------------------------------------------------
 // Small math types
 // ---------------------------------------------------------------------------
@@ -567,13 +579,15 @@ fn integrate_into(
         // skipped by the strict `knot > t` test.
         let floor = f64::EPSILON * 1.0f64.max(t.abs()).max(t_end.abs());
         let mut inside: Option<f64> = None;
-        for &knot in cut_knots {
-            if knot > t && knot < next_time {
-                if split && knot - t <= floor {
-                    continue;
+        if cut_knots.last().is_some_and(|&last| t < last) {
+            for &knot in cut_knots {
+                if knot > t && knot < next_time {
+                    if split && knot - t <= floor {
+                        continue;
+                    }
+                    inside = Some(knot);
+                    break;
                 }
-                inside = Some(knot);
-                break;
             }
         }
         if let Some(knot) = inside {
@@ -2748,6 +2762,189 @@ pub(crate) fn stage_mechanics(
     )
 }
 
+/// Precomputed per-flight invariants hoisted out of the 6-DOF RK stage loop.
+/// Every value uses the exact same `v8_math` / forward-sum arithmetic as the
+/// unhoisted helpers so trajectories remain bit-for-bit identical.
+struct MotorCache {
+    total_impulse: Option<f64>,
+    cum_impulse: Vec<f64>,
+}
+
+impl MotorCache {
+    fn new(motor: &MotorSpec) -> Self {
+        let curve = &motor.thrust_curve;
+        let mut cum_impulse = Vec::with_capacity(curve.len());
+        if curve.len() < 2 {
+            return Self { total_impulse: None, cum_impulse };
+        }
+        let end = motor.burn_time.max(0.0);
+        let mut impulse = 0.0;
+        cum_impulse.push(0.0);
+        for i in 0..curve.len() - 1 {
+            let a = &curve[i];
+            let b = &curve[i + 1];
+            if end > a.time {
+                let seg_end = end.min(b.time);
+                if seg_end > a.time {
+                    let f = (seg_end - a.time) / (b.time - a.time);
+                    let thrust_end = a.thrust + f * (b.thrust - a.thrust);
+                    impulse += 0.5 * (a.thrust + thrust_end) * (seg_end - a.time);
+                }
+            }
+            cum_impulse.push(impulse);
+        }
+        let total_impulse = if impulse.is_finite() && impulse > 0.0 {
+            Some(impulse)
+        } else {
+            None
+        };
+        Self { total_impulse, cum_impulse }
+    }
+
+    /// Returns `(thrust, motor_mass, dm_dt)` bit-for-bit identical to
+    /// `(motor_thrust_at, motor_mass_at.0, motor_mass_flow_at)`.
+    #[inline]
+    fn sample(&self, motor: &MotorSpec, t: f64) -> (f64, f64, f64) {
+        if !t.is_finite() {
+            panic!("motor query: time must be finite");
+        }
+        if let Some(tbl) = motor.mass_table.as_deref() {
+            let thrust = self.thrust_at(motor, t);
+            let (m, _, dm_dt, _) = mass_table_at(tbl, t);
+            return (thrust, m, dm_dt);
+        }
+        if t >= motor.burn_time {
+            return (0.0, motor.dry_mass, 0.0);
+        }
+        if t <= 0.0 {
+            let dm_dt = if t == 0.0 {
+                let total = self.total_impulse.unwrap_or_else(|| motor_impulse_total(motor));
+                -motor.propellant_mass * 0.0 / total
+            } else {
+                0.0
+            };
+            return (0.0, motor.total_mass, dm_dt);
+        }
+        let total = self.total_impulse.unwrap_or_else(|| motor_impulse_total(motor));
+        let curve = &motor.thrust_curve;
+        if curve.len() < 2 {
+            let prop = motor.propellant_mass;
+            return (0.0, motor.dry_mass + prop, 0.0);
+        }
+        let (thrust, delivered) = self.thrust_and_impulse(curve, t);
+        let prop = motor.propellant_mass * (1.0 - delivered / total).max(0.0).min(1.0);
+        let dm_dt = -motor.propellant_mass * thrust / total;
+        (thrust, motor.dry_mass + prop, dm_dt)
+    }
+
+    #[inline]
+    fn thrust_at(&self, motor: &MotorSpec, t: f64) -> f64 {
+        if t <= 0.0 || t >= motor.burn_time {
+            return 0.0;
+        }
+        let curve = &motor.thrust_curve;
+        if curve.len() < 2 {
+            return 0.0;
+        }
+        self.thrust_and_impulse(curve, t).0
+    }
+
+    #[inline]
+    fn thrust_and_impulse(&self, curve: &[ThrustPoint], t: f64) -> (f64, f64) {
+        if t < curve[0].time {
+            return (0.0, 0.0);
+        }
+        let last = curve.len() - 1;
+        if t > curve[last].time {
+            return (0.0, self.cum_impulse[last]);
+        }
+        let idx = curve.partition_point(|p| p.time < t);
+        let i = if idx == 0 { 0 } else { idx - 1 };
+        let a = &curve[i];
+        let b = &curve[i + 1];
+        let dt = b.time - a.time;
+        let thrust = if dt <= 0.0 {
+            a.thrust
+        } else {
+            let f = (t - a.time) / dt;
+            a.thrust + f * (b.thrust - a.thrust)
+        };
+        let delivered = if t > a.time && dt > 0.0 {
+            self.cum_impulse[i] + 0.5 * (a.thrust + thrust) * (t - a.time)
+        } else {
+            self.cum_impulse[i]
+        };
+        (thrust, delivered)
+    }
+}
+
+struct FlightHoist {
+    wind_azimuth_deg: f64,
+    sin_wind_towards: f64,
+    cos_wind_towards: f64,
+    fin_cant_rad: f64,
+    sin_fin_cant: f64,
+    normal_subsonic_ok: bool,
+    motor_cache: MotorCache,
+}
+
+impl FlightHoist {
+    fn new(vehicle: &Vehicle, motor: &MotorSpec, wind_azimuth_deg: f64, fin_cant_rad: f64) -> Self {
+        let towards = wind_azimuth_deg * PI / 180.0 + PI;
+        Self {
+            wind_azimuth_deg,
+            sin_wind_towards: crate::v8_math::js_sin(towards),
+            cos_wind_towards: crate::v8_math::js_cos(towards),
+            fin_cant_rad,
+            sin_fin_cant: crate::v8_math::js_sin(fin_cant_rad),
+            normal_subsonic_ok: normal_slope_at_mach(0.0, vehicle).is_ok(),
+            motor_cache: MotorCache::new(motor),
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stage_mechanics_with_terms_ex(
+    t_stage: f64,
+    st: &RigidState,
+    launch_altitude_asl: f64,
+    wind_speed_surface: f64,
+    wind_azimuth_deg: f64,
+    vehicle: &Vehicle,
+    motor: &MotorSpec,
+    terms: Option<&DiagnosticTerms>,
+    hoist: Option<&FlightHoist>,
+    need_alpha: bool,
+) -> StageMechanics {
+    let alt_asl = launch_altitude_asl + st.r.z;
+    let (density, sos) = match active_air_at(terms, alt_asl) {
+        None => atmosphere_at(alt_asl),
+        Some((rho, sos, _)) => (rho, sos),
+    };
+    let wind = match terms.and_then(|t| t.wind.as_ref()) {
+        Some(profile) => profile.wind_at(alt_asl),
+        None => match hoist {
+            Some(h) if h.wind_azimuth_deg == wind_azimuth_deg => {
+                let speed = if wind_speed_surface == 0.0 {
+                    0.0
+                } else {
+                    wind_speed_surface * (st.r.z.max(1.0) / 2.0).powf(0.14)
+                };
+                Vec3 {
+                    x: speed * h.sin_wind_towards,
+                    y: speed * h.cos_wind_towards,
+                    z: 0.0,
+                }
+            }
+            _ => wind_vector_at(st.r.z, wind_speed_surface, wind_azimuth_deg),
+        },
+    };
+    stage_mechanics_with_flow_ex(
+        t_stage, st, alt_asl, density, sos, wind, None, vehicle, motor,
+        hoist.map(|h| &h.motor_cache), need_alpha,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn stage_mechanics_with_terms(
     t_stage: f64,
@@ -2759,16 +2956,10 @@ fn stage_mechanics_with_terms(
     motor: &MotorSpec,
     terms: Option<&DiagnosticTerms>,
 ) -> StageMechanics {
-    let alt_asl = launch_altitude_asl + st.r.z;
-    let (density, sos) = match active_air_at(terms, alt_asl) {
-        None => atmosphere_at(alt_asl),
-        Some((rho, sos, _)) => (rho, sos),
-    };
-    let wind = match terms.and_then(|t| t.wind.as_ref()) {
-        Some(profile) => profile.wind_at(alt_asl),
-        None => wind_vector_at(st.r.z, wind_speed_surface, wind_azimuth_deg),
-    };
-    stage_mechanics_with_flow(t_stage, st, alt_asl, density, sos, wind, None, vehicle, motor)
+    stage_mechanics_with_terms_ex(
+        t_stage, st, launch_altitude_asl, wind_speed_surface, wind_azimuth_deg,
+        vehicle, motor, terms, None, true,
+    )
 }
 
 /// Single shared mechanical assembly; profile callers supply actual E1 flow,
@@ -2778,12 +2969,22 @@ pub(crate) fn stage_mechanics_with_flow(
     t_stage: f64, st: &RigidState, alt_asl: f64, density: f64, sos: f64,
     wind: Vec3, local: Option<&crate::environment::Evaluation>, vehicle: &Vehicle, motor: &MotorSpec,
 ) -> StageMechanics {
-    let powered = t_stage < motor.burn_time;
-    let thrust = motor_thrust_at(motor, t_stage);
-    let (mot_mass, _) = motor_mass_at(motor, t_stage);
+    stage_mechanics_with_flow_ex(t_stage, st, alt_asl, density, sos, wind, local, vehicle, motor, None, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stage_mechanics_with_flow_ex(
+    t_stage: f64, st: &RigidState, alt_asl: f64, density: f64, sos: f64,
+    wind: Vec3, local: Option<&crate::environment::Evaluation>, vehicle: &Vehicle, motor: &MotorSpec,
+    motor_cache: Option<&MotorCache>, need_alpha: bool,
+) -> StageMechanics {
+    let powered = t_stage >= 0.0 && t_stage < motor.burn_time;
+    let (thrust, m_mot, dm_dt) = match motor_cache {
+        Some(cache) => cache.sample(motor, t_stage),
+        None => (motor_thrust_at(motor, t_stage), motor_mass_at(motor, t_stage).0, motor_mass_flow_at(motor, t_stage)),
+    };
 
     let m_dry = vehicle.dry_mass;
-    let m_mot = mot_mass;
     let mass = m_dry + m_mot;
     let m_rad = motor.diameter / 2.0;
     let m_len = motor.length;
@@ -2812,7 +3013,6 @@ pub(crate) fn stage_mechanics_with_flow(
     let iyy = transverse(dry.x);
     let izz = transverse(dry.z);
 
-    let dm_dt = motor_mass_flow_at(motor, t_stage);
     let diyy_mot_c_dt = ((3.0 * m_rad * m_rad + m_len * m_len) / 12.0) * dm_dt;
     let x_c_dot = (dm_dt * m_dry * (x_mot - x_dry)) / (mass * mass) + m_mot * x_mot_dot / mass;
     let d_dry_dot = -x_c_dot;
@@ -2837,7 +3037,11 @@ pub(crate) fn stage_mechanics_with_flow(
     let lat_speed = (rel_body.x * rel_body.x + rel_body.z * rel_body.z).sqrt();
     // TS `Math.atan2` (V8, not glibc): the loads assembly mirrors the oracle's
     // incidence computation through this shim.
-    let alpha_total = crate::v8_math::js_atan2(lat_speed, rel_body.y);
+    let alpha_total = if need_alpha {
+        crate::v8_math::js_atan2(lat_speed, rel_body.y)
+    } else {
+        0.0
+    };
 
     StageMechanics {
         alt_asl, density, speed_of_sound: sos, powered, thrust, mass,
@@ -3043,14 +3247,47 @@ fn compute_flight_loads_full(
     main_elapsed_s: Option<f64>,
     main_inflation_duration_s: f64,
 ) -> Result<FlightLoads, String> {
+    compute_flight_loads_full_ex(
+        t_stage, st, drogue_deployed, main_deployed, rail_bound, launch_altitude_asl,
+        wind_speed_surface, wind_azimuth_deg, fin_cant_rad, vehicle, motor, drag_cd_scale,
+        terms, main_elapsed_s, main_inflation_duration_s, None, true, true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compute_flight_loads_full_ex(
+    t_stage: f64,
+    st: &RigidState,
+    drogue_deployed: bool,
+    main_deployed: bool,
+    rail_bound: bool,
+    launch_altitude_asl: f64,
+    wind_speed_surface: f64,
+    wind_azimuth_deg: f64,
+    fin_cant_rad: f64,
+    vehicle: &Vehicle,
+    motor: &MotorSpec,
+    drag_cd_scale: f64,
+    terms: Option<&DiagnosticTerms>,
+    main_elapsed_s: Option<f64>,
+    main_inflation_duration_s: f64,
+    hoist: Option<&FlightHoist>,
+    need_alpha_in_recovery: bool,
+    need_diag: bool,
+) -> Result<FlightLoads, String> {
     if !t_stage.is_finite() {
         panic!("loads assembly: stage time must be finite");
     }
     if !fin_cant_rad.is_finite() || !wind_speed_surface.is_finite() || !wind_azimuth_deg.is_finite() {
         panic!("loads assembly: wind/cant configuration must be finite");
     }
-    let mech = stage_mechanics_with_terms(t_stage, st, launch_altitude_asl, wind_speed_surface,
-        wind_azimuth_deg, vehicle, motor, terms);
+    let canopy = live_canopy(vehicle, drogue_deployed, main_deployed);
+    let recovery = canopy.is_some();
+    let need_alpha = !recovery || need_alpha_in_recovery || need_diag;
+    let mech = stage_mechanics_with_terms_ex(
+        t_stage, st, launch_altitude_asl, wind_speed_surface,
+        wind_azimuth_deg, vehicle, motor, terms, hoist, need_alpha,
+    );
     let alt_asl = mech.alt_asl;
     let density = mech.density;
     let powered = mech.powered;
@@ -3079,10 +3316,8 @@ fn compute_flight_loads_full(
     let alpha_total_deg = alpha_total * 180.0 / PI;
     let r_body = vehicle.r_body();
 
-    let mut cd = aero_at_mach(mach, powered, vehicle);
+    let mut cd = if recovery { 0.0 } else { aero_at_mach(mach, powered, vehicle) };
     let mut eff_area = vehicle.ref_area();
-    let canopy = live_canopy(vehicle, drogue_deployed, main_deployed);
-    let recovery = canopy.is_some();
     let disable_tumble = terms.map_or(false, |t| t.disable_drogue_tumble_drag);
     let mut drag_axial = if let Some(live) = canopy {
         eff_area = live.eff_area;
@@ -3127,7 +3362,15 @@ fn compute_flight_loads_full(
             if ab.override_airframe { drag_axial = brake; } else { drag_axial += brake; }
         }
     }
-    let (cna_slope, cp, normal_first_moment) = normal_slope_at_mach(mach, vehicle)?;
+    let (cna_slope, cp, normal_first_moment) = if recovery
+        && !need_diag
+        && mach <= 0.8
+        && hoist.is_some_and(|h| h.normal_subsonic_ok)
+    {
+        (0.0, 0.0, 0.0)
+    } else {
+        normal_slope_at_mach(mach, vehicle)?
+    };
 
     let incidence_for_validity = if recovery || rail_bound { 0.0 } else { alpha_total_deg };
     let states_finite = st.r.x.is_finite() && st.r.y.is_finite() && st.r.z.is_finite()
@@ -3223,10 +3466,14 @@ fn compute_flight_loads_full(
     let pitch_damp = rate.pitch_damp;
     let roll_damp = rate.roll_damp;
     let yaw_damp = rate.yaw_damp;
+    let sin_fin_cant = match hoist {
+        Some(h) if h.fin_cant_rad == fin_cant_rad => h.sin_fin_cant,
+        _ => crate::v8_math::js_sin(fin_cant_rad),
+    };
     let roll_torque = if vehicle.damping.roll_radius_first_moment > 0.0 {
-        q_inf * vehicle.ref_area() * vehicle.damping.roll_radius_first_moment * crate::v8_math::js_sin(fin_cant_rad)
+        q_inf * vehicle.ref_area() * vehicle.damping.roll_radius_first_moment * sin_fin_cant
     } else {
-        q_inf * vehicle.ref_area() * r_body * crate::v8_math::js_sin(fin_cant_rad) * 4.0
+        q_inf * vehicle.ref_area() * r_body * sin_fin_cant * 4.0
     };
 
     let moment_b = Vec3 {
@@ -3347,6 +3594,10 @@ pub struct SixDofOptions {
     pub record_telemetry: bool,
     /// Capture exact legacy committed-macro metadata; not a physics/wire option.
     pub record_moment_arm_history: bool,
+    /// Internal opt-in for ascent-only baseline passes (calibrated axial-drag
+    /// altitude ladder): stop integrating once apogee is committed and skip
+    /// post-separation booster propagation. Not a physics/wire option.
+    pub stop_at_apogee: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -3362,6 +3613,169 @@ pub struct SimEvent {
 pub struct LandingPosition {
     pub x: f64,
     pub y: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct EnvelopeExcursionDiagnostic {
+    /// Primary reason for the committed-path envelope/validity excursion:
+    /// `"alpha_gt_30"`, `"alpha_15_to_30"`, `"mach_gt_ceiling"`,
+    /// `"altitude_rarefied"`, `"canopy_extrapolated"`, or `"other_excursion"`.
+    pub reason: String,
+    /// Flight phase when the excursion first occurred:
+    /// `"rail"`, `"powered"`, `"coast"`, `"drogue"`, or `"main"`.
+    pub phase: String,
+    /// Cumulative committed-path duration spent outside `StageValidity::Valid`, s.
+    pub duration_s: f64,
+    /// Peak dynamic pressure during excursion samples, Pa.
+    pub peak_q_pa: f64,
+    /// Peak envelope angle of attack during excursion samples, deg.
+    pub peak_alpha_deg: f64,
+    /// Peak Mach number during excursion samples.
+    pub peak_mach: f64,
+}
+
+#[derive(Clone, Debug, Default)]
+struct ExcursionTracker {
+    first_phase: Option<&'static str>,
+    duration_s: f64,
+    peak_q_pa: f64,
+    peak_alpha_deg: f64,
+    peak_mach: f64,
+    saw_alpha_gt_30: bool,
+    saw_alpha_15_30: bool,
+    saw_mach_gt_ceiling: bool,
+    saw_rarefied: bool,
+    saw_canopy: bool,
+    /// Any excursion not explained by airframe incidence.
+    saw_other_cause: bool,
+}
+
+impl ExcursionTracker {
+    /// Only 15-30 deg airframe incidence, for no longer than
+    /// `BRIEF_INCIDENCE_LIMIT_S` in total. Callers exclude unsupported stages.
+    fn is_brief_incidence(&self, max_alpha_deg: f64, max_altitude_asl: f64) -> bool {
+        !self.saw_other_cause
+            && max_alpha_deg > 15.0
+            && max_altitude_asl <= 86_000.0
+            && self.duration_s <= BRIEF_INCIDENCE_LIMIT_S
+    }
+
+    fn phase_of(
+        has_left_rail: bool,
+        is_drogue_deployed: bool,
+        is_main_deployed: bool,
+        t: f64,
+        burn_time: f64,
+    ) -> &'static str {
+        if !has_left_rail {
+            "rail"
+        } else if is_main_deployed {
+            "main"
+        } else if is_drogue_deployed {
+            "drogue"
+        } else if t <= burn_time {
+            "powered"
+        } else {
+            "coast"
+        }
+    }
+
+    fn record_step(&mut self, validity: StageValidity, phase: &'static str, dt_s: f64) {
+        if validity != StageValidity::Valid {
+            if self.first_phase.is_none() {
+                self.first_phase = Some(phase);
+            }
+            if matches!(phase, "drogue" | "main") {
+                self.saw_other_cause = true;
+            }
+            if dt_s.is_finite() && dt_s > 0.0 {
+                self.duration_s += dt_s;
+            }
+        }
+    }
+
+    fn record_detail(
+        &mut self,
+        validity: StageValidity,
+        phase: &'static str,
+        q_pa: f64,
+        envelope_alpha_deg: f64,
+        mach: f64,
+        alt_asl_m: f64,
+        chute_deployed: bool,
+    ) {
+        if validity == StageValidity::Valid {
+            return;
+        }
+        if self.first_phase.is_none() {
+            self.first_phase = Some(phase);
+        }
+        if q_pa.is_finite() && q_pa > self.peak_q_pa {
+            self.peak_q_pa = q_pa;
+        }
+        if envelope_alpha_deg.is_finite() && envelope_alpha_deg > self.peak_alpha_deg {
+            self.peak_alpha_deg = envelope_alpha_deg;
+        }
+        if mach.is_finite() && mach > self.peak_mach {
+            self.peak_mach = mach;
+        }
+        if crate::calibrated::atmosphere::is_rarefied_knudsen_regime(alt_asl_m) {
+            self.saw_rarefied = true;
+        }
+        if mach > DRAG_TABLE_MAX_MACH {
+            self.saw_mach_gt_ceiling = true;
+        }
+        if envelope_alpha_deg > 30.0 {
+            self.saw_alpha_gt_30 = true;
+        } else if envelope_alpha_deg > 15.0 {
+            self.saw_alpha_15_30 = true;
+        }
+        if chute_deployed {
+            self.saw_canopy = true;
+        }
+        if chute_deployed || !(envelope_alpha_deg > 15.0) {
+            self.saw_other_cause = true;
+        }
+    }
+
+    fn finalize(
+        &self,
+        max_mach: f64,
+        max_alpha_deg: f64,
+        max_altitude_asl: f64,
+    ) -> EnvelopeExcursionDiagnostic {
+        let reason = if self.saw_rarefied
+            || crate::calibrated::atmosphere::is_rarefied_knudsen_regime(max_altitude_asl)
+        {
+            "altitude_rarefied"
+        } else if self.saw_mach_gt_ceiling || max_mach > DRAG_TABLE_MAX_MACH {
+            "mach_gt_ceiling"
+        } else if self.saw_alpha_gt_30 || max_alpha_deg > 30.0 {
+            "alpha_gt_30"
+        } else if self.saw_alpha_15_30 || max_alpha_deg > 15.0 {
+            "alpha_15_to_30"
+        } else if self.saw_canopy {
+            "canopy_extrapolated"
+        } else {
+            "other_excursion"
+        };
+        EnvelopeExcursionDiagnostic {
+            reason: reason.to_string(),
+            phase: self.first_phase.unwrap_or("coast").to_string(),
+            duration_s: self.duration_s,
+            peak_q_pa: self.peak_q_pa,
+            peak_alpha_deg: if self.peak_alpha_deg > 0.0 {
+                self.peak_alpha_deg
+            } else {
+                max_alpha_deg
+            },
+            peak_mach: if self.peak_mach > 0.0 {
+                self.peak_mach
+            } else {
+                max_mach
+            },
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -3381,7 +3795,10 @@ pub struct SimulationResult {
     pub weathercock_angle_deg: f64,
     pub landing_position: LandingPosition,
     pub landing_distance: f64,
+    /// Total ground speed at touchdown (m/s), including sideways drift.
     pub landing_velocity: f64,
+    /// Downward velocity component at touchdown (m/s).
+    pub landing_descent_rate: f64,
     pub landing_kinetic_energy: f64,
     pub landing_mass: f64,
     /// Touchdown terrain elevation relative to launch pad (m; `0.0` without `terrain_grid`).
@@ -3398,6 +3815,9 @@ pub struct SimulationResult {
     pub validity: String,
     pub enveloped: bool,
     pub off_nominal_excursion: bool,
+    /// Committed-path diagnostic for why a run left `StageValidity::Valid` or
+    /// the declared envelope (`None` when `enveloped && !off_nominal_excursion`).
+    pub envelope_excursion: Option<EnvelopeExcursionDiagnostic>,
     pub events: Vec<SimEvent>,
     /// FULL (pre-decimation) display series, empty unless
     /// `SixDofOptions::record_telemetry` was set. Exact field-for-field mirror
@@ -3546,16 +3966,26 @@ pub fn simulate_flight(
 ) -> Result<SimulationResult, String> {
     let physics = flight_physics_inputs(options)?;
     let terms = physics.terms.as_ref();
+    let hoist = FlightHoist::new(
+        vehicle,
+        motor,
+        options.wind_azimuth_deg.unwrap_or(90.0),
+        options.fin_cant_angle_deg.unwrap_or(0.0) * PI / 180.0,
+    );
     let evaluator = |context: LoadContext, state: &RigidState| {
         let main_elapsed = context.main_deploy_time.map(|t0| (context.time - t0).max(0.0));
-        compute_flight_loads_full(
+        let need_diag = options.record_moment_arm_history
+            && context.phase == LoadPhase::MacroSample;
+        let need_alpha_in_recovery = options.record_telemetry
+            && matches!(context.phase, LoadPhase::MacroSample | LoadPhase::TouchdownSample);
+        compute_flight_loads_full_ex(
             context.time, state, context.drogue_deployed, context.main_deployed,
             context.rail_bound, context.launch_altitude_asl,
             context.wind_speed_surface, context.wind_azimuth_deg,
             context.fin_cant_rad, vehicle, motor, context.drag_cd_scale,
             terms, main_elapsed, context.main_inflation_duration_s,
-        ).map(|fl| fl.into_driver(options.record_moment_arm_history
-            && context.phase == LoadPhase::MacroSample))
+            Some(&hoist), need_alpha_in_recovery, need_diag,
+        ).map(|fl| fl.into_driver(need_diag))
     };
     simulate_flight_with_evaluator(vehicle, motor, options, &evaluator)
 }
@@ -4140,7 +4570,7 @@ pub fn simulate_staged_flight_with_forced_lockout(
                     stage_terms[st_idx].as_ref(), main_elapsed, context.main_inflation_duration_s,
                 ).map(|fl| fl.into_driver(false))
             };
-            let probe = simulate_driver(&stages[probe_driver_idx].vehicle, &probe_timeline, &probe_opts, &probe_eval, Some(t_ign), false, None)?;
+            let probe = simulate_driver(&stages[probe_driver_idx].vehicle, &probe_timeline, &probe_opts, &probe_eval, Some(t_ign), false, None, f64::INFINITY)?;
             if probe.touched_down {
                 for flag in &mut locked_out[k..] {
                     *flag = true;
@@ -4194,6 +4624,16 @@ pub fn simulate_staged_flight_with_forced_lockout(
     let event_brackets: std::cell::RefCell<Vec<(f64, Option<(f64, RigidState)>, Option<(f64, RigidState)>)>> =
         std::cell::RefCell::new(tracked_times.into_iter().map(|te| (te, None, None)).collect());
 
+    let wind_az = options.wind_azimuth_deg.unwrap_or(90.0);
+    let fin_cant = options.fin_cant_angle_deg.unwrap_or(0.0) * PI / 180.0;
+    let stage_hoists: Vec<FlightHoist> = stages
+        .iter()
+        .enumerate()
+        .map(|(k, s)| {
+            let veh = if locked_out[k] { &inert_vehicles[k] } else { &s.vehicle };
+            FlightHoist::new(veh, &s.motor, wind_az, fin_cant)
+        })
+        .collect();
     let evaluator = |context: LoadContext, state: &RigidState| {
         if matches!(context.phase, LoadPhase::MacroSample | LoadPhase::TouchdownSample) {
             if let Some(ts) = t_sep {
@@ -4219,14 +4659,18 @@ pub fn simulate_staged_flight_with_forced_lockout(
             (context.time - tl[k].1, &s.vehicle)
         };
         let main_elapsed = context.main_deploy_time.map(|t0| (context.time - t0).max(0.0));
-        compute_flight_loads_full(
+        let need_diag = options.record_moment_arm_history
+            && context.phase == LoadPhase::MacroSample;
+        let need_alpha_in_recovery = options.record_telemetry
+            && matches!(context.phase, LoadPhase::MacroSample | LoadPhase::TouchdownSample);
+        compute_flight_loads_full_ex(
             t_local, state, context.drogue_deployed, context.main_deployed,
             context.rail_bound, context.launch_altitude_asl,
             context.wind_speed_surface, context.wind_azimuth_deg,
             context.fin_cant_rad, veh, &s.motor, context.drag_cd_scale,
             stage_terms[k].as_ref(), main_elapsed, context.main_inflation_duration_s,
-        ).map(|fl| fl.into_driver(options.record_moment_arm_history
-            && context.phase == LoadPhase::MacroSample))
+            Some(&stage_hoists[k]), need_alpha_in_recovery, need_diag,
+        ).map(|fl| fl.into_driver(need_diag))
     };
     let outcome = simulate_driver(
         &stages[final_stage_idx].vehicle,
@@ -4236,10 +4680,28 @@ pub fn simulate_staged_flight_with_forced_lockout(
         None,
         false,
         None,
+        f64::INFINITY,
     )?;
     let flight_end_t = outcome.final_time;
     let touched_down = outcome.touched_down;
     let mut result = outcome.result;
+    // Recompute landing mass and kinetic energy from the active stage at
+    // termination so locked-out upper stages (or early touchdowns before stage
+    // separation) include their unburned propellant and actual dry mass.
+    let end_stage_idx = active_for(flight_end_t, &locked_out);
+    let end_t_local = if locked_out[end_stage_idx] {
+        -1.0
+    } else {
+        flight_end_t - tl[end_stage_idx].1
+    };
+    let (end_mot_mass, _) = motor_mass_at(&stages[end_stage_idx].motor, end_t_local);
+    let true_landing_mass = stages[end_stage_idx].vehicle.dry_mass + end_mot_mass;
+    result.landing_mass = true_landing_mass;
+    result.landing_kinetic_energy =
+        0.5 * true_landing_mass * result.landing_velocity * result.landing_velocity;
+    if !result.landing_kinetic_energy.is_finite() {
+        result.validity = "FAIL".to_string();
+    }
     // Name only committed in-flight stage events on the result's own clock.
     // Never emit separations or ignitions at/after touchdown, and never emit
     // downstream stage events after a locked-out stage.
@@ -4367,7 +4829,7 @@ pub fn simulate_staged_flight_with_forced_lockout(
                 _ => None,
             };
             if let Some((pos_sep, vel_sep)) = sep_kin {
-                if pos_sep.z > 0.0 {
+                if pos_sep.z > 0.0 && !options.stop_at_apogee {
                     result.booster_trajectory = propagate_booster_trajectory(
                         ts, pos_sep, vel_sep, &stages[0], &stages[1], options, &physics,
                     );
@@ -4431,8 +4893,13 @@ fn simulate_flight_with_evaluator(
     options: &SixDofOptions,
     evaluator: &dyn Fn(LoadContext, &RigidState) -> Result<DriverLoads, String>,
 ) -> Result<SimulationResult, String> {
+    // After burnout only the state moves the loads: motor mass, thrust and mass
+    // rates are constant, and there is no scheduled air brake.
+    let steady_after = if vehicle.airbrakes.is_some() { f64::INFINITY } else {
+        motor.mass_table.as_ref().and_then(|m| m.last()).map_or(motor.burn_time, |p| p.time.max(motor.burn_time))
+    };
     // Legacy path: no diagnostic bookkeeping at all.
-    simulate_driver(vehicle, motor, options, evaluator, None, false, None).map(|outcome| outcome.result)
+    simulate_driver(vehicle, motor, options, evaluator, None, false, None, steady_after).map(|outcome| outcome.result)
 }
 
 /// Candidate-only bridge: an exact bounded stop.
@@ -4456,7 +4923,7 @@ pub(crate) fn drive_candidate(
         ));
     }
     let mut diagnostics = AdaptiveDiagnostics::for_motor(motor, controls);
-    simulate_driver(vehicle, motor, options, evaluator, Some(horizon_s), false, Some(&mut diagnostics))
+    simulate_driver(vehicle, motor, options, evaluator, Some(horizon_s), false, Some(&mut diagnostics), f64::INFINITY)
 }
 
 pub(crate) fn drive_profile_candidate(
@@ -4468,7 +4935,7 @@ pub(crate) fn drive_profile_candidate(
         return Err("bounded profile driver: horizon must be finite and positive".into());
     }
     let mut diagnostics = AdaptiveDiagnostics::for_motor(motor, controls);
-    simulate_driver(vehicle, motor, options, evaluator, Some(horizon_s), true, Some(&mut diagnostics))
+    simulate_driver(vehicle, motor, options, evaluator, Some(horizon_s), true, Some(&mut diagnostics), f64::INFINITY)
 }
 
 fn simulate_driver(
@@ -4479,6 +4946,8 @@ fn simulate_driver(
     horizon: Option<f64>,
     profile_events: bool,
     mut diagnostics: Option<&mut AdaptiveDiagnostics>,
+    // From this time the evaluator depends on the state alone.
+    steady_after: f64,
 ) -> Result<DriverOutcome, String> {
     validate_motor_spec(motor)?;
     let raw_rail_length = finite_opt(options.rail_length, 3.0, "railLength")?;
@@ -4651,6 +5120,7 @@ fn simulate_driver(
     let max_sim_time = horizon.unwrap_or(3600.0f64);
     let mut saw_unsupported = false;
     let mut saw_extrapolated = false;
+    let mut excursion_tracker = ExcursionTracker::default();
     let mut touchdown_tau: Option<f64> = None;
     let mut touchdown_nominal = false;
     let mut probe = AdaptiveResult {
@@ -4810,7 +5280,13 @@ fn simulate_driver(
                         launch_altitude_asl, wind_speed_surface, wind_azimuth_deg, fin_cant_rad,
                         snapped, drag_cd_scale, evaluator, &cut_knots, apply_split, diagnostics.as_deref_mut(),
                     )?;
-                    fold_prefix(&probe.committed_validity, &probe.dense, refin.time, &mut saw_unsupported, &mut saw_extrapolated);
+                    let td_phase = ExcursionTracker::phase_of(
+                        b_event.has_left_rail, is_drogue_deployed, is_main_deployed, refin.time, motor.burn_time,
+                    );
+                    fold_prefix_with_excursion(
+                        &probe.committed_validity, &probe.dense, refin.time, td_phase,
+                        &mut saw_unsupported, &mut saw_extrapolated, &mut excursion_tracker,
+                    );
                     let gz = ground_z_at(terrain, &refin.state.r);
                     e_state = RigidState { r: Vec3 { x: refin.state.r.x, y: refin.state.r.y, z: gz }, ..refin.state };
                     push_touchdown_event(&mut events, refin.time, &e_state);
@@ -4820,12 +5296,17 @@ fn simulate_driver(
                     touchdown_tau = Some(refin.time);
                     early_terminated = true;
                 } else {
-                    for v in &probe.committed_validity {
+                    let step_phase = ExcursionTracker::phase_of(
+                        b_event.has_left_rail, is_drogue_deployed, is_main_deployed, b_t, motor.burn_time,
+                    );
+                    for (idx, v) in probe.committed_validity.iter().enumerate() {
                         match v {
                             StageValidity::Unsupported => saw_unsupported = true,
                             StageValidity::Extrapolated => saw_extrapolated = true,
                             _ => {}
                         }
+                        let dt_sub = probe.dense.get(idx).map_or(0.0, |d| (d.t1 - d.t0).max(0.0));
+                        excursion_tracker.record_step(*v, step_phase, dt_sub);
                     }
                     if deploying_drogue_here {
                         let (target_t, peak_alt, peak_time) = drogue_deploy_target.unwrap();
@@ -4994,7 +5475,13 @@ fn simulate_driver(
                 if !(cand_abnormal && name == cand_name) && !selected_prereqs_met(&name, &b_event) {
                     continue;
                 }
-                fold_prefix(&probe.committed_validity, &probe.dense, serve_at, &mut saw_unsupported, &mut saw_extrapolated);
+                let ev_phase = ExcursionTracker::phase_of(
+                    b_event.has_left_rail, is_drogue_deployed, is_main_deployed, serve_at, motor.burn_time,
+                );
+                fold_prefix_with_excursion(
+                    &probe.committed_validity, &probe.dense, serve_at, ev_phase,
+                    &mut saw_unsupported, &mut saw_extrapolated, &mut excursion_tracker,
+                );
                 let ev_time = if chord_time <= b_t { chord_time } else { serve_at };
                 match name {
                     AstraeaEvent::RailExit => {
@@ -5013,6 +5500,15 @@ fn simulate_driver(
                             StageValidity::Extrapolated => saw_extrapolated = true,
                             _ => {}
                         }
+                        excursion_tracker.record_detail(
+                            exit.loads.validity,
+                            "powered",
+                            exit.q_inf,
+                            exit.envelope_alpha_deg,
+                            exit.mach,
+                            launch_altitude_asl + serve_root.r.z,
+                            is_drogue_deployed || is_main_deployed,
+                        );
                         weathercock_angle_deg = exit.alpha_total_deg;
                         events.push(SimEvent {
                             time: serve_at,
@@ -5227,6 +5723,18 @@ fn simulate_driver(
             StageValidity::Extrapolated => saw_extrapolated = true,
             _ => {}
         }
+        let macro_phase = ExcursionTracker::phase_of(
+            event_state.has_left_rail, is_drogue_deployed, is_main_deployed, t, motor.burn_time,
+        );
+        excursion_tracker.record_detail(
+            macro_detail.loads.validity,
+            macro_phase,
+            macro_detail.q_inf,
+            macro_detail.envelope_alpha_deg,
+            macro_detail.mach,
+            launch_altitude_asl + pos.z,
+            is_drogue_deployed || is_main_deployed,
+        );
         if macro_detail.mach > max_mach {
             max_mach = macro_detail.mach;
         }
@@ -5303,6 +5811,39 @@ fn simulate_driver(
             });
         }
 
+        // Ascent-only baseline passes (calibrated axial-drag ladder) discard
+        // every row after `apogee_time`, so stop once apogee has been committed.
+        if options.stop_at_apogee && is_apogee_reached {
+            break;
+        }
+
+        // A rocket at rest on the pad after burnout never moves again: with zero
+        // rail force every derivative is zero, so each later iteration repeats
+        // this one except for its time stamp. Advance the clock alone.
+        if horizon.is_none() && t > steady_after && !event_state.has_left_rail
+            && vel == Vec3::zero() && omega_p == 0.0 && omega_q == 0.0 && omega_r == 0.0
+            && pos.dot(&rail_vector) <= 0.0
+            && macro_detail.loads.force_n.dot(&rail_vector) <= 0.0
+            && prev_full_state == (RigidState { r: pos, v: vel, q, w: sim_omega_to_kernel(omega_p, omega_q, omega_r) })
+            && event_state == prev_event_state
+            && macro_detail.loads.validity == StageValidity::Valid
+            && probe.committed_validity.iter().all(|v| *v == StageValidity::Valid)
+        {
+            let row = telemetry.last().copied();
+            loop {
+                t += dt;
+                macro_iterations += 1;
+                if macro_iterations > MAX_MACRO_ITERATIONS {
+                    return Err("simulate6DofFlight: macro-iteration cap exceeded — time step cannot resolve the horizon".to_string());
+                }
+                if !(t < max_sim_time) { break; }
+                if let (true, Some(row)) = (options.record_telemetry, row) {
+                    telemetry.push(TelemetryPoint { time: js_to_fixed(t, 3), ..row });
+                }
+            }
+            break;
+        }
+
         prev_sample = EventSamplePair {
             t,
             altitude_along_rail: distance_along_rail,
@@ -5333,12 +5874,17 @@ fn simulate_driver(
     }
 
     if touchdown_tau.is_none() && !probe.committed_validity.is_empty() {
-        for v in &probe.committed_validity {
+        let tail_phase = ExcursionTracker::phase_of(
+            event_state.has_left_rail, is_drogue_deployed, is_main_deployed, t, motor.burn_time,
+        );
+        for (idx, v) in probe.committed_validity.iter().enumerate() {
             match v {
                 StageValidity::Unsupported => saw_unsupported = true,
                 StageValidity::Extrapolated => saw_extrapolated = true,
                 _ => {}
             }
+            let dt_sub = probe.dense.get(idx).map_or(0.0, |d| (d.t1 - d.t0).max(0.0));
+            excursion_tracker.record_step(*v, tail_phase, dt_sub);
         }
     }
     if let Some(tau) = touchdown_tau {
@@ -5401,6 +5947,8 @@ fn simulate_driver(
     let landing_speed = vel.norm();
     let (mot_current, _) = motor_mass_at(motor, t);
     let landing_mass = vehicle.dry_mass + mot_current;
+    // Kinetic energy uses the total ground speed; the landing-speed limit is a descent rate.
+    let landing_descent_rate = (-vel.z).max(0.0);
     let landing_ke = 0.5 * landing_mass * landing_speed * landing_speed;
     let drift = (pos.x * pos.x + pos.y * pos.y).sqrt();
     let terminated = event_state.touched_down;
@@ -5410,13 +5958,20 @@ fn simulate_driver(
         && !crate::calibrated::atmosphere::is_rarefied_knudsen_regime(max_altitude_asl);
     let finite_landing = landing_ke.is_finite() && landing_speed.is_finite();
     let off_nominal = saw_unsupported || saw_extrapolated;
+    let envelope_excursion = if off_nominal || !enveloped {
+        Some(excursion_tracker.finalize(max_mach, max_alpha_deg, max_altitude_asl))
+    } else {
+        None
+    };
     let validity = if saw_unsupported {
         "UNKNOWN"
     } else if !terminated || !finite_landing {
         "FAIL"
     } else if !touchdown_nominal {
         "UNKNOWN"
-    } else if off_nominal || !enveloped {
+    } else if !enveloped {
+        "UNKNOWN"
+    } else if off_nominal && !excursion_tracker.is_brief_incidence(max_alpha_deg, max_altitude_asl) {
         "UNKNOWN"
     } else {
         "PASS"
@@ -5444,6 +5999,7 @@ fn simulate_driver(
         landing_position: LandingPosition { x: pos.x, y: pos.y },
         landing_distance: drift,
         landing_velocity: landing_speed,
+        landing_descent_rate,
         landing_kinetic_energy: landing_ke,
         landing_mass,
         landing_elevation_rel_m: ground_z_at(terrain, &pos),
@@ -5456,6 +6012,7 @@ fn simulate_driver(
         validity: validity.to_string(),
         enveloped,
         off_nominal_excursion: off_nominal,
+        envelope_excursion,
         events,
         telemetry,
         moment_arm_history,
@@ -5640,12 +6197,26 @@ fn bisect_event_time(
     ((a + b) / 2.0, dense_output_at(dense, b))
 }
 
+#[cfg(test)]
 fn fold_prefix(
     committed: &[StageValidity],
     dense: &[AdaptiveDenseStep],
     tau: f64,
     saw_unsupported: &mut bool,
     saw_extrapolated: &mut bool,
+) {
+    let mut dummy = ExcursionTracker::default();
+    fold_prefix_with_excursion(committed, dense, tau, "coast", saw_unsupported, saw_extrapolated, &mut dummy);
+}
+
+fn fold_prefix_with_excursion(
+    committed: &[StageValidity],
+    dense: &[AdaptiveDenseStep],
+    tau: f64,
+    phase: &'static str,
+    saw_unsupported: &mut bool,
+    saw_extrapolated: &mut bool,
+    tracker: &mut ExcursionTracker,
 ) {
     for i in 0..dense.len() {
         if dense[i].t0 >= tau {
@@ -5656,6 +6227,9 @@ fn fold_prefix(
             StageValidity::Extrapolated => *saw_extrapolated = true,
             _ => {}
         }
+        let step_h = (dense[i].t1 - dense[i].t0).max(0.0);
+        let dt_sub = (tau - dense[i].t0).min(step_h).max(0.0);
+        tracker.record_step(committed[i], phase, dt_sub);
     }
 }
 
@@ -5919,6 +6493,52 @@ mod tests {
         assert!((default_low.norm() - default_high.norm()).abs() > 1.0);
     }
 
+    /// A rocket too heavy for its motor sits on the pad until the time limit.
+    /// Skipping that wait must not change one bit of the result, including for
+    /// vehicles at the edge of lifting off and with a tabulated motor mass.
+    #[test]
+    fn pad_hold_fast_forward_is_bit_identical() {
+        let tabulated = {
+            let mut m = estes_c6_motor();
+            m.mass_table = Some(vec![
+                MotorMassPoint { time: 0.0, mass: m.total_mass, cg_from_aft: 0.035 },
+                MotorMassPoint { time: 2.5, mass: m.dry_mass, cg_from_aft: 0.035 },
+            ]);
+            m
+        };
+        let mut held = 0;
+        for (motor, dry_mass, telemetry) in [
+            (estes_c6_motor(), 1.4, false),
+            (estes_c6_motor(), 1.5, false),
+            (estes_c6_motor(), 30.0, true),
+            (tabulated, 30.0, false),
+        ] {
+            let mut vehicle = estes_alpha_vehicle();
+            vehicle.dry_mass = dry_mass;
+            let options = SixDofOptions {
+                wind_speed_surface: Some(6.0), time_step: Some(0.05), record_telemetry: telemetry, ..Default::default()
+            };
+            let run = |fast: bool| {
+                let calls = std::cell::Cell::new(0usize);
+                let evaluator = |context: LoadContext, state: &RigidState| {
+                    calls.set(calls.get() + 1);
+                    legacy_driver_loads(context, state, &vehicle, &motor)
+                };
+                let result = if fast {
+                    simulate_flight_with_evaluator(&vehicle, &motor, &options, &evaluator).unwrap()
+                } else {
+                    simulate_driver(&vehicle, &motor, &options, &evaluator, None, false, None, f64::INFINITY).unwrap().result
+                };
+                (format!("{result:?}"), calls.get())
+            };
+            let (fast, fast_calls) = run(true);
+            let (full, full_calls) = run(false);
+            assert!(fast == full, "dry mass {dry_mass}: results differ");
+            if fast_calls * 20 < full_calls { held += 1; }
+        }
+        assert!(held >= 3, "the pad hold was skipped in only {held} cases");
+    }
+
     /// 20 deg free-flight incidence: ignored for validity at ~1 m/s (aero force
     /// far below AERO_NEGLIGIBLE_WEIGHT_FRACTION of weight), classified at 60 m/s.
     #[test]
@@ -5952,11 +6572,11 @@ mod tests {
         let vehicle = estes_alpha_vehicle();
         let motor = estes_c6_motor();
         // A declared crosswind drives a genuine incidence excursion after rail
-        // exit: 8 m/s stays inside the 30 deg envelope (Extrapolated only),
-        // 15 m/s is outside it (Unsupported).
-        for (wind, expected, enveloped) in [
-            (8.0, StageValidity::Extrapolated, true),
-            (15.0, StageValidity::Unsupported, false),
+        // exit: 8 m/s stays inside the 30 deg envelope (Extrapolated only, and
+        // brief enough to vouch for), 15 m/s is outside it (Unsupported).
+        for (wind, expected, enveloped, validity) in [
+            (8.0, StageValidity::Extrapolated, true, "PASS"),
+            (15.0, StageValidity::Unsupported, false, "UNKNOWN"),
         ] {
             let mut options = default_opts();
             options.wind_speed_surface = Some(wind);
@@ -5996,12 +6616,36 @@ mod tests {
                 "wind {wind}: expected {expected:?} on the committed ascent");
             assert!(airframe_bad.iter().cloned().fold(f64::NEG_INFINITY, f64::max) < drogue_time,
                 "wind {wind}: the excursion must be strictly before recovery");
-            // Summary semantics retain the earlier failure: no PASS recovery.
-            assert_eq!(run.validity, "UNKNOWN", "wind {wind}");
+            // The excursion stays on the record; only a brief one keeps PASS.
+            assert_eq!(run.validity, validity, "wind {wind}");
             assert!(run.off_nominal_excursion, "wind {wind}");
             assert_eq!(run.enveloped, enveloped,
                 "wind {wind}: only the 15 m/s case leaves the free-flight envelope");
+            let exc = run.envelope_excursion.as_ref().expect("wind excursion diagnostic must be recorded");
+            assert_eq!(exc.reason, if enveloped { "alpha_15_to_30" } else { "alpha_gt_30" });
+            assert_eq!(exc.phase, "powered");
+            assert_eq!(exc.duration_s <= BRIEF_INCIDENCE_LIMIT_S && enveloped, validity == "PASS", "wind {wind}");
+            assert!(exc.duration_s > 0.0, "wind {wind}: expected positive excursion duration, got {}", exc.duration_s);
+            assert!(exc.peak_q_pa > 0.0, "wind {wind}: expected positive peak q, got {}", exc.peak_q_pa);
+            assert!(exc.peak_alpha_deg > 15.0, "wind {wind}: expected peak alpha > 15 deg, got {}", exc.peak_alpha_deg);
         }
+    }
+
+    /// Only short, 15-30 deg, incidence-caused time off the rail is vouched for.
+    #[test]
+    fn brief_incidence_rule_rejects_long_or_other_cause_excursions() {
+        let ex = StageValidity::Extrapolated;
+        let mut t = ExcursionTracker::default();
+        t.record_detail(ex, "powered", 300.0, 20.0, 0.1, 10.0, false);
+        t.record_step(ex, "powered", BRIEF_INCIDENCE_LIMIT_S);
+        assert!(t.is_brief_incidence(20.0, 300.0));
+        assert!(!t.is_brief_incidence(20.0, 90_000.0), "upper atmosphere is another cause");
+        assert!(!t.is_brief_incidence(10.0, 300.0), "incidence must explain the excursion");
+        t.record_step(ex, "coast", 0.01);
+        assert!(!t.is_brief_incidence(20.0, 300.0), "over the time limit");
+        let mut canopy = ExcursionTracker::default();
+        canopy.record_step(ex, "main", 0.01);
+        assert!(!canopy.is_brief_incidence(20.0, 300.0), "a canopy excursion is another cause");
     }
 
     /// RMP09-C06 (committed vs speculative): a validity label reported by the
@@ -8343,6 +8987,94 @@ mod wind_profile_tests {
         assert!(hilly.flight_time < flat.flight_time, "elevated terrain ends descent sooner");
         assert!(hilly.drogue_opening_shock_n.unwrap_or(0.0) >= 0.0);
         assert!(hilly.main_opening_shock_n.unwrap_or(0.0) > 0.0);
+    }
+
+    #[test]
+    fn delayed_upper_stage_coast_uses_coasting_drag_not_powered() {
+        let mut v = estes_alpha_vehicle();
+        // Distinct powered vs coasting drag tables so choosing the wrong one is unmistakable.
+        v.aero_powered_cd = vec![0.30; v.aero_powered_cd.len()];
+        v.aero_coasting_cd = vec![0.75; v.aero_coasting_cd.len()];
+        let m = estes_c6_motor();
+        let state = RigidState {
+            r: Vec3 { x: 0.0, y: 0.0, z: 200.0 },
+            v: Vec3 { x: 0.0, y: 0.0, z: 80.0 },
+            q: Quat { w: 0.7071067811865476, x: 0.7071067811865475, y: 0.0, z: 0.0 },
+            w: Vec3 { x: 0.0, y: 0.0, z: 0.0 },
+        };
+        let delayed_coast = compute_flight_loads_full(
+            -0.5, &state, false, false, false, 0.0, 0.0, 90.0, 0.0, &v, &m, 1.0, None, None, 0.0,
+        )
+        .unwrap();
+        let post_burn_coast = compute_flight_loads_full(
+            m.burn_time + 0.5, &state, false, false, false, 0.0, 0.0, 90.0, 0.0, &v, &m, 1.0, None, None, 0.0,
+        )
+        .unwrap();
+        let powered = compute_flight_loads_full(
+            0.5, &state, false, false, false, 0.0, 0.0, 90.0, 0.0, &v, &m, 1.0, None, None, 0.0,
+        )
+        .unwrap();
+        assert_eq!(delayed_coast.thrust, 0.0);
+        // Delayed pre-ignition coast (t_stage = -0.5) must match coasting drag, not powered drag.
+        assert!((delayed_coast.drag_axial - post_burn_coast.drag_axial).abs() < 1e-9);
+        assert!(delayed_coast.drag_axial > powered.drag_axial * 2.0);
+    }
+
+    #[test]
+    fn staged_ignition_lockout_includes_unburned_propellant_in_landing_mass_and_ke() {
+        let m = estes_c6_motor();
+        let mut s1 = estes_alpha_vehicle();
+        s1.dry_mass = 0.09;
+        let mut s2 = estes_alpha_vehicle();
+        s2.dry_mass = 0.045;
+        let stages = vec![
+            StageSpec {
+                vehicle: s1,
+                motor: m.clone(),
+                ignition_delay_s: 0.0,
+                separation_delay_s: 0.1,
+                max_ignition_tilt_deg: None,
+                booster_recovery: None,
+                nozzle_exit_diameter: None,
+                thrust_reference_pressure_pa: None,
+            },
+            StageSpec {
+                vehicle: s2.clone(),
+                motor: m.clone(),
+                ignition_delay_s: 0.1,
+                separation_delay_s: 0.0,
+                max_ignition_tilt_deg: None,
+                booster_recovery: None,
+                nozzle_exit_diameter: None,
+                thrust_reference_pressure_pa: None,
+            },
+        ];
+        let expected_mass = s2.dry_mass + m.total_mass;
+        for record_telemetry in [true, false] {
+            let res = simulate_staged_flight_with_forced_lockout(
+                &stages,
+                &SixDofOptions {
+                    rail_elevation_deg: Some(90.0),
+                    wind_speed_surface: Some(0.0),
+                    record_telemetry,
+                    ..SixDofOptions::default()
+                },
+                Some(1),
+            )
+            .unwrap();
+            assert!(res.ignition_locked_out);
+            assert!(
+                (res.landing_mass - expected_mass).abs() < 1e-12,
+                "record_telemetry={record_telemetry}: expected landing_mass={expected_mass}, got {}",
+                res.landing_mass
+            );
+            let expected_ke = 0.5 * expected_mass * res.landing_velocity * res.landing_velocity;
+            assert!((res.landing_kinetic_energy - expected_ke).abs() < 1e-12);
+            if record_telemetry {
+                let terminal = res.telemetry.last().unwrap();
+                assert!((terminal.mass - res.landing_mass).abs() < 1e-12);
+            }
+        }
     }
 
     #[test]

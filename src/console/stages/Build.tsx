@@ -35,7 +35,7 @@ import { exportableProject } from '../../state/project';
 import { useChanges, useFlightQualification, useFreshness, useStabilityOf, useUnits } from '../hooks';
 import { candidateOutputDictionary } from '../../application/candidateResult';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
-import { useGates } from './Verify';
+import { useGates } from '../gates';
 import { buildReportInputs, RulesetSummaryPill, useVerificationData } from './RulesetPanel';
 import { verificationReportHtml, verificationReportMarkdown } from '../../application/verificationReport';
 import type { Result, FlightRun } from '../data/contract';
@@ -300,6 +300,12 @@ export function BuildStage() {
   const inputs = useMemo<ExportInputs>(() => ({ shoulderLengthM, blueprint: { units, marks } }), [shoulderLengthM, units, marks]);
   const blocked = checks.some((c) => c.state === 'bad');
   const warned = checks.some((c) => c.state !== 'ok');
+  const activeIssues = checks.filter((c) => c.state === 'bad');
+  const activeWarnings = checks.filter((c) => c.state === 'warn');
+  const warningSummary = activeIssues.length > 0
+    ? activeIssues.map((c) => c.label).join(', ')
+    : activeWarnings.map((c) => c.label).join(', ');
+  const safetyIssues = checks.filter((c) => c.state !== 'ok' && c.label !== 'Confidence');
   useEffect(() => {
     if (review && reviewRef.current) {
       reviewRef.current.scrollIntoView?.({ block: 'nearest' });
@@ -381,6 +387,14 @@ export function BuildStage() {
         Writes this reviewed snapshot as {review.snapshot.trace ? 'a .zip with its evidence trace' : 'a plain file'}, even if you edit the design first.
       </p>
       {review.snapshot.preview?.omissions.map((note) => <p key={note} className="text-[11px]" style={{ color: C.muted }}>{note}</p>)}
+      {(activeIssues.length > 0 || activeWarnings.length > 0) && (
+        <div className="rounded-md px-2.5 py-2 text-[11px]" data-review-preexport-warnings="true" style={{ background: C.sunken, border: `1px solid ${C.line}`, color: C.muted }}>
+          <span className="font-medium" style={{ color: activeIssues.length > 0 ? C.bad : C.warn }}>
+            {activeIssues.length > 0 ? 'Pre-export issues: ' : 'Pre-export warnings: '}
+          </span>
+          {[...activeIssues, ...activeWarnings].map((c) => `${c.label} (${c.detail})`).join(' · ')}
+        </div>
+      )}
       {showInlineReviewError && done && (
         <div role="alert" data-export-outcome={done.kind} className="rounded-md px-2.5 py-2 text-[12px]" style={{ color: C.bad, border: `1px solid color-mix(in srgb, ${C.bad} 40%, transparent)`, background: `color-mix(in srgb, ${C.bad} 8%, transparent)` }}>
           {done.message}
@@ -514,18 +528,29 @@ export function BuildStage() {
           </section>
 
           <section id="pre-export-check" aria-label="Pre-export check" className="ws-card">
-            <div className="flex items-center gap-2 px-4 pt-3 pb-2" style={{ borderBottom: `1px solid ${C.line}` }}>
+            <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-2" style={{ borderBottom: `1px solid ${C.line}` }}>
               <span className="ws-eyebrow">Pre-export check</span>
               <InfoPopover title="Pre-export check">None of these stops an export. With File + evidence, each check and its detail is written into the trace.</InfoPopover>
-              <span className="ml-auto inline-flex items-center gap-1.5 text-[11.5px] font-medium" style={{ color: statusColor }}>
+              <span className="ml-auto inline-flex items-center gap-1.5 text-[11.5px] font-medium" style={{ color: statusColor }} data-pre-export-summary="true">
                 <span className="h-1.5 w-1.5 rounded-full" style={{ background: statusColor }} />
-                {blocked ? 'Issues to look at' : warned ? 'Exportable, with warnings' : 'Ready'}
+                {blocked
+                  ? `Issues to look at · ${warningSummary}`
+                  : warned
+                    ? `Exportable, with warnings · ${warningSummary}`
+                    : 'Ready'}
               </span>
             </div>
+            {warned && (
+              <p className="px-4 pt-2 text-[11.5px]" style={{ color: C.muted }} data-pre-export-priority="true">
+                {safetyIssues.length > 0
+                  ? `Matters most before building or flying: ${safetyIssues.map((c) => `${c.label} (${c.detail})`).join('; ')}.`
+                  : 'Informational only: flight checks passed, but some modeled outputs are extrapolated (see Confidence below).'}
+              </p>
+            )}
             <div className="px-2 py-1.5">
               {checks.map((c) => (
-                <div key={c.label} className="grid grid-cols-[18px_minmax(140px,200px)_minmax(0,1fr)] items-center gap-2 rounded px-2 py-1.5 text-[12px]">
-                  <Icon st={c.state} /><span>{c.label}</span><span className="truncate" style={{ color: C.muted }} title={c.detail}>{c.detail}</span>
+                <div key={c.label} className="grid grid-cols-[18px_minmax(140px,200px)_minmax(0,1fr)] items-start gap-2 rounded px-2 py-1.5 text-[12px]">
+                  <span className="mt-0.5"><Icon st={c.state} /></span><span>{c.label}</span><span className="break-words" style={{ color: C.muted }}>{c.detail}</span>
                 </div>
               ))}
             </div>

@@ -62,7 +62,11 @@ export interface BaseComponent {
   type: ComponentType;
   materialId: string;
   massOverride?: number; // In kg, if specified overrides calculated material mass
+  /** `file-density`: computed from an imported material density, not weighed. */
+  massOverrideSource?: 'file-density';
   cgOverride?: number;   // In meters relative to component front
+  /** `geometry`: the part's own centroid, kept beside a mass override; not measured. */
+  cgOverrideSource?: 'geometry';
   color?: string;
   comment?: string;
 }

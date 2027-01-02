@@ -181,9 +181,9 @@ fn trapezoid_input(
         axial_offset,
         airfoil_section: design.and_then(|d| d.airfoil_section.clone()),
         leading_edge_bevel: design.and_then(|d| d.leading_edge_bevel)
-            .or(if cross_section == "double_wedge" { Some(t.root_chord / 2.0) } else { None }),
+            .or(if cross_section == "double_wedge" { Some(0.25 * (t.root_chord + t.tip_chord)) } else { None }),
         trailing_edge_bevel: design.and_then(|d| d.trailing_edge_bevel)
-            .or(if cross_section == "double_wedge" { Some(t.root_chord / 2.0) } else { None }),
+            .or(if cross_section == "double_wedge" { Some(0.25 * (t.root_chord + t.tip_chord)) } else { None }),
         leading_edge_radius: design.and_then(|d| d.leading_edge_radius),
     }
 }
@@ -191,9 +191,10 @@ fn trapezoid_input(
 /// A double-wedge section needs its bevel (LE to maximum thickness): with none
 /// given the method's wedge angle is unbounded and supersonic fin wave drag
 /// diverges (ARCAS CD 5.5 at M 1.2). Absent inputs default to the symmetric
-/// double wedge, half the root chord, and the support surface says so.
-fn double_wedge_default(section: FinCrossSection, root_chord: f64) -> Option<f64> {
-    if matches!(section, FinCrossSection::DoubleWedge) { Some(root_chord / 2.0) } else { None }
+/// double wedge, half the mean chord (which stays strictly inside `(0, mean_chord)`
+/// even for delta fins where `tip_chord == 0`), and the support surface says so.
+fn double_wedge_default(section: FinCrossSection, mean_chord: f64) -> Option<f64> {
+    if matches!(section, FinCrossSection::DoubleWedge) { Some(mean_chord / 2.0) } else { None }
 }
 
 /// Translate one app component, or refuse it.
@@ -273,9 +274,9 @@ fn component_input(
             axial_offset: *axial_offset,
             airfoil_section: design.and_then(|d| d.airfoil_section.clone()),
             leading_edge_bevel: design.and_then(|d| d.leading_edge_bevel)
-                .or(double_wedge_default(*cross_section, *root_chord)),
+                .or(double_wedge_default(*cross_section, 0.5 * (*root_chord + *tip_chord))),
             trailing_edge_bevel: design.and_then(|d| d.trailing_edge_bevel)
-                .or(double_wedge_default(*cross_section, *root_chord)),
+                .or(double_wedge_default(*cross_section, 0.5 * (*root_chord + *tip_chord))),
             leading_edge_radius: design.and_then(|d| d.leading_edge_radius),
         },
         Component::EllipticalFin { fin_count, root_chord, span, thickness, axial_offset, .. } => {
@@ -286,6 +287,7 @@ fn component_input(
         }
         Component::FreeformFin { fin_count, points, thickness, cross_section, axial_offset, .. } => {
             let planform = analyze_freeform_planform(points).map_err(|m| planform_error(&id, m))?;
+            let mean_chord = planform.area / planform.span;
             ComponentInput::FreeformFinSet {
                 id,
                 fin_count: f64::from(*fin_count),
@@ -295,9 +297,9 @@ fn component_input(
                 axial_offset: *axial_offset,
                 airfoil_section: design.and_then(|d| d.airfoil_section.clone()),
                 leading_edge_bevel: design.and_then(|d| d.leading_edge_bevel)
-                    .or(double_wedge_default(*cross_section, planform.root_chord)),
+                    .or(double_wedge_default(*cross_section, mean_chord)),
                 trailing_edge_bevel: design.and_then(|d| d.trailing_edge_bevel)
-                    .or(double_wedge_default(*cross_section, planform.root_chord)),
+                    .or(double_wedge_default(*cross_section, mean_chord)),
                 leading_edge_radius: design.and_then(|d| d.leading_edge_radius),
             }
         }
@@ -538,5 +540,94 @@ mod equivalent_trapezoid_tests {
         let p = analyze_freeform_planform(&elliptical_fin_points(0.12, 0.08, 256)).unwrap();
         let exact = std::f64::consts::PI * 0.12 * 0.08 / 4.0;
         assert!((p.area / exact - 1.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn delta_fin_double_wedge_default_bevel_stays_positive_and_bounded() {
+        use crate::aero::{Component, FinCrossSection, NoseShape, Vehicle, VehicleComponent};
+        use crate::calibrated::drag_supersonic::fin_bevel;
+        use crate::calibrated::{evaluate, Airfoil, CpMethod, EvalOptions};
+
+        // Regression for delta fins (tip_chord == 0): root_chord / 2 equals mean_chord,
+        // which used to blow up (x ~ 237) or flip negative (-4.5e15) at 1-ULP overshoot.
+        for (root_chord, span, sweep_length) in [(0.12, 0.06, 0.06), (0.15, 0.08, 0.10)] {
+            let v = Vehicle {
+                components: vec![
+                    VehicleComponent {
+                        id: "nose".into(),
+                        name: "Nose".into(),
+                        material_id: "fiberglass".into(),
+                        component: Component::Nosecone {
+                            shape: NoseShape::Ogive,
+                            length: 0.25,
+                            base_diameter: 0.054,
+                            wall_thickness: 0.002,
+                            is_hollow: true,
+                            mass_override: None,
+                            cg_override: None,
+                            shape_parameter: None,
+                            ogive_radius_ratio: None,
+                        },
+                    },
+                    VehicleComponent {
+                        id: "body".into(),
+                        name: "Body".into(),
+                        material_id: "fiberglass".into(),
+                        component: Component::BodyTube {
+                            length: 0.80,
+                            outer_diameter: 0.054,
+                            inner_diameter: Some(0.050),
+                            mass_override: None,
+                            cg_override: None,
+                        },
+                    },
+                    VehicleComponent {
+                        id: "delta".into(),
+                        name: "Delta".into(),
+                        material_id: "fiberglass".into(),
+                        component: Component::TrapezoidFin {
+                            fin_count: 4,
+                            root_chord,
+                            tip_chord: 0.0,
+                            span,
+                            sweep_length,
+                            thickness: 0.003,
+                            cross_section: FinCrossSection::DoubleWedge,
+                            axial_offset: Some(0.80 - root_chord),
+                            mass_override: None,
+                            cg_override: None,
+                        },
+                    },
+                ],
+                design_inputs: None,
+                measured: Vec::new(),
+            };
+            let design = super::design_from_app_vehicle(&v).unwrap();
+            for mach in [1.05, 1.5, 2.5] {
+                let res = evaluate(
+                    &design,
+                    &EvalOptions {
+                        mach,
+                        method: CpMethod::Barrowman,
+                        alpha_deg: 0.0,
+                        nozzle_exit_in: None,
+                        altitude_ft: Some(1000.0),
+                        site: None,
+                    },
+                )
+                .unwrap();
+                assert!(
+                    res.cd.is_finite() && res.cd > 0.1 && res.cd < 2.5,
+                    "delta double_wedge root={root_chord} M={mach}: unexpected cd={}",
+                    res.cd
+                );
+            }
+        }
+
+        // Direct fin_bevel guard: out-of-range fx1 (> mean_chord or <= 0) must stay positive.
+        let over = fin_bevel(Airfoil::DoubleWedge, 2.952755905511811, 2.9527559055118115, 0.0);
+        assert!(over.x.is_finite() && over.x > 0.0 && over.s < 2.952755905511811);
+        let neg = fin_bevel(Airfoil::DoubleWedge, 2.0, -0.5, 0.0);
+        assert!(neg.x.is_finite() && neg.x > 0.0 && neg.s > 0.0);
     }
 }

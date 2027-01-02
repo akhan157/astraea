@@ -33,8 +33,9 @@ import { flightStagesOf } from '../../application/staging';
 import { weatherLayers, weatherSnapshot } from '../../application/weatherSnapshots';
 import { blendPadAnemometer } from '../../sim/weather';
 import { computeKdeContours } from '../../sim/kdeContours';
-import type { HazardBranchKind, LandingPoint } from '../../sim/monteCarlo';
+import { summarizeRejectionReasons, type HazardBranchKind, type LandingPoint } from '../../sim/monteCarlo';
 import { MAX_FLIGHT_LOG_BYTES, parseFlightComputerLog, type ParsedFlightLog } from '../../io/flightLogs';
+import { saveProjectTo } from '../../io/files';
 import { runEnsembleClassified, runStagedEnsembleClassified } from '../../tauri/bridge';
 import { sixDofOptions } from '../data/adapter';
 import {
@@ -43,6 +44,7 @@ import {
   DEFAULT_PMTILES_SITE_BUDGET_MB,
   DEM_SOURCES,
   IMAGERY_SOURCES,
+  INTERNAL_LOCAL_PMTILES_PREFIX,
   OfflineSiteCacheManager,
   sampleDemPatchAslM,
   selectDefaultImagerySource,
@@ -99,19 +101,24 @@ function classifyTelemetryPhases(run: FlightRun | undefined): TrajectoryPointEnu
   });
 }
 
-function downloadText(filename: string, content: string, mime: string): void {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+function saveRecoveryText(filename: string, content: string, mime: string): void {
+  void saveProjectTo(filename, content, mime).catch((err) => {
+    console.warn(`Recovery export failed for "${filename}":`, err);
+  });
 }
 
 interface BranchCloudRecord {
   inputKey: string;
   landings: LandingPoint[];
+}
+
+function kdeOf(landings: readonly LandingPoint[]) {
+  if (landings.length < 5) return undefined;
+  try {
+    return computeKdeContours(landings.map((p) => ({ x: p.x, y: p.y })), { gridResolution: 48 });
+  } catch {
+    return undefined;
+  }
 }
 
 export function RecoveryMapPanel() {
@@ -134,20 +141,23 @@ export function RecoveryMapPanel() {
     s.design.vehicle.components.some((c) => c.type === 'parachute' && /drogue/i.test(c.name ?? '')),
   );
 
+  // The vehicle's launch site is what the flight uses; the workspace copy is only a fallback.
+  const padElevationM = s.design.vehicle.launchSite?.altitudeM ?? site.altitudeASLM;
   const pad: GeoPadOrigin = useMemo(
     () => ({
       latDeg: site.latDeg,
       lonDeg: site.lonDeg,
-      elevationAslM: site.altitudeASLM,
+      elevationAslM: padElevationM,
       name: s.design.vehicle.name || 'Launch Pad',
     }),
-    [site.latDeg, site.lonDeg, site.altitudeASLM, s.design.vehicle.name],
+    [site.latDeg, site.lonDeg, padElevationM, s.design.vehicle.name],
   );
 
   const [imagerySource, setImagerySource] = useState<ImagerySourceId>(() =>
     selectDefaultImagerySource(site.latDeg, site.lonDeg),
   );
   const [pmtilesUrl, setPmtilesUrl] = useState<string>('');
+  const [pmtilesFile, setPmtilesFile] = useState<File | null>(null);
   const [enableTerrain3d, setEnableTerrain3d] = useState(true);
   const [liveMapConsent, setLiveMapConsent] = useState(false);
   const [mapLoadError, setMapLoadError] = useState<string | null>(null);
@@ -179,16 +189,41 @@ export function RecoveryMapPanel() {
   }, [cacheManager, siteCacheKey]);
 
   // Strict nominal vs. branch-specific clouds (NEVER relabel nominal data as an off-nominal branch!)
+  const [showAllTerminalDiag, setShowAllTerminalDiag] = useState(false);
   const nominalLandings = useMemo(
     () => (mcStale ? [] : mc?.eligibleEndpoints?.map((entry) => entry.point) ?? mc?.landings ?? []),
+    [mc, mcStale],
+  );
+  // Separately labeled all-terminal diagnostic (supported + unsupported touchdowns, timeouts excluded)
+  // matching the Wave 2 benchmark estimator without ever relabeling unsupported runs as eligible.
+  const allTerminalDiagLandings = useMemo(
+    () =>
+      mcStale || !mc?.runs
+        ? []
+        : mc.runs
+            .filter(
+              (r) =>
+                r.endpoint !== null &&
+                r.outcome !== 'time-limit-endpoint' &&
+                r.outcome !== 'computational-failure',
+            )
+            .map((r) => r.endpoint!),
+    [mc, mcStale],
+  );
+  const nominalRejectionSummary = useMemo(
+    () => (mcStale ? [] : summarizeRejectionReasons(mc?.runs)),
     [mc, mcStale],
   );
   const activeBranchRecord = hazardBranch === 'nominal' ? undefined : branchClouds[hazardBranch];
   const branchCloudFresh = activeBranchRecord !== undefined && activeBranchRecord.inputKey === ensembleKey;
   const activeLandings: LandingPoint[] = useMemo(() => {
-    if (hazardBranch === 'nominal') return nominalLandings;
+    if (hazardBranch === 'nominal') {
+      return showAllTerminalDiag && allTerminalDiagLandings.length > 0
+        ? allTerminalDiagLandings
+        : nominalLandings;
+    }
     return branchCloudFresh ? activeBranchRecord!.landings : [];
-  }, [hazardBranch, nominalLandings, branchCloudFresh, activeBranchRecord]);
+  }, [hazardBranch, showAllTerminalDiag, allTerminalDiagLandings, nominalLandings, branchCloudFresh, activeBranchRecord]);
 
   const sustainerPoints = useMemo(() => classifyTelemetryPhases(run), [run]);
   const boosterPoints: TrajectoryPointEnu[] = useMemo(
@@ -221,39 +256,21 @@ export function RecoveryMapPanel() {
     return { x: b.landingPosition.x, y: b.landingPosition.y };
   }, [run?.boosterTrajectory, boosterAvail.available]);
 
-  const activeKde = useMemo(() => {
-    if (activeLandings.length < 5) return undefined;
-    try {
-      return computeKdeContours(
-        activeLandings.map((p) => ({ x: p.x, y: p.y })),
-        { gridResolution: 48 },
-      );
-    } catch {
-      return undefined;
-    }
-  }, [activeLandings]);
+  const nominalKde = useMemo(() => kdeOf(nominalLandings), [nominalLandings]);
+  const activeKde = useMemo(
+    () => (activeLandings === nominalLandings ? nominalKde : kdeOf(activeLandings)),
+    [activeLandings, nominalLandings, nominalKde],
+  );
+  // The all-terminal diagnostic is an on-screen view only. Files leaving the app name the
+  // cloud "nominal", so they carry the supported nominal cloud whatever the toggle says.
+  const exportKde = hazardBranch === 'nominal' ? nominalKde : activeKde;
 
   const gpsComparison = useMemo(() => {
     if (!actualLog || !predictedTouchdownEnu) return null;
     const apogeeVal = typeof run?.summary.apogee.value === 'number' ? run.summary.apogee.value : null;
-    // Compare GPS against the nominal KDE only (never an off-nominal hazard envelope).
-    const nominalKde =
-      hazardBranch === 'nominal'
-        ? activeKde
-        : nominalLandings.length >= 5
-          ? (() => {
-              try {
-                return computeKdeContours(
-                  nominalLandings.map((p) => ({ x: p.x, y: p.y })),
-                  { gridResolution: 48 },
-                );
-              } catch {
-                return undefined;
-              }
-            })()
-          : undefined;
+    // Compare GPS against the supported nominal KDE only (never a hazard branch or the diagnostic cloud).
     return comparePredictedVsActualGps(pad, predictedTouchdownEnu, apogeeVal, actualLog, nominalKde);
-  }, [actualLog, pad, predictedTouchdownEnu, run?.summary.apogee.value, hazardBranch, activeKde, nominalLandings]);
+  }, [actualLog, pad, predictedTouchdownEnu, run?.summary.apogee.value, nominalKde]);
 
   const keepOutReports = useMemo(() => {
     const pts = activeLandings.map((p) => ({ x: p.x, y: p.y }));
@@ -341,19 +358,38 @@ export function RecoveryMapPanel() {
 
     (async () => {
       try {
+        const localArchiveKey = pmtilesFile ? `local-file/${encodeURIComponent(pmtilesFile.name)}` : null;
+        const resolvedPmtilesUrl =
+          imagerySource === 'offline-pmtiles'
+            ? localArchiveKey
+              ? `${INTERNAL_LOCAL_PMTILES_PREFIX}${encodeURIComponent(pmtilesFile!.name)}/{z}/{x}/{y}`
+              : pmtilesUrl
+            : undefined;
         const style = buildMapLibreStyle({
           imagerySource,
           enableTerrain3d,
-          pmtilesUrl: imagerySource === 'offline-pmtiles' ? pmtilesUrl : undefined,
+          pmtilesUrl: resolvedPmtilesUrl,
         });
-        const [maplibregl, pmtiles] = await Promise.all([
+        const [maplibregl, pmtiles, worker] = await Promise.all([
           import('maplibre-gl'),
           import('pmtiles'),
+          // The bundler does not see MapLibre's own worker file, so name it: without it no overlay is ever drawn.
+          import('maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'),
           import('maplibre-gl/dist/maplibre-gl.css'),
         ]);
         if (disposed || !mapContainerRef.current) return;
+        maplibregl.setWorkerUrl(worker.default);
         maplibreglRef = maplibregl;
         const protocol = new pmtiles.Protocol();
+        if (imagerySource === 'offline-pmtiles' && pmtilesFile && localArchiveKey) {
+          const fileSource = new pmtiles.FileSource(pmtilesFile);
+          protocol.add(
+            new pmtiles.PMTiles({
+              getKey: () => localArchiveKey,
+              getBytes: (offset, length) => fileSource.getBytes(offset, length),
+            }),
+          );
+        }
         try {
           maplibregl.addProtocol('pmtiles', protocol.tile);
           addedProtocol = true;
@@ -422,7 +458,7 @@ export function RecoveryMapPanel() {
         }
       }
     };
-  }, [liveMapConsent, imagerySource, enableTerrain3d, pmtilesUrl, pad.latDeg, pad.lonDeg]);
+  }, [liveMapConsent, imagerySource, enableTerrain3d, pmtilesUrl, pmtilesFile, pad.latDeg, pad.lonDeg]);
 
   // In-place GeoJSON updates when overlays or hazard branches change (zero tile re-fetch!).
   useEffect(() => {
@@ -452,6 +488,8 @@ export function RecoveryMapPanel() {
       const baseOpts = sixDofOptions(s.design.options);
       const nRuns = Math.min(80, Math.max(20, ensembleConfig.nRuns));
       const seed = ensembleConfig.seed + 101;
+      const windUvSigmaMps = (ensembleConfig.windUvSigmaMps ?? 0) > 0 ? ensembleConfig.windUvSigmaMps : undefined;
+      const windGustFloorMps = (ensembleConfig.windGustFloorMps ?? 0) > 0 ? ensembleConfig.windGustFloorMps : undefined;
       const sigmas = {
         windAzimuthDegSigma: ensembleConfig.windAzimuthDegSigma,
         railAngleDegSigma: ensembleConfig.railAngleDegSigma,
@@ -462,6 +500,8 @@ export function RecoveryMapPanel() {
         chuteCdPctSigma: ensembleConfig.chuteCdPctSigma,
         mainDeployAltSigmaM: ensembleConfig.mainDeployAltSigmaM,
         drogueDelaySigmaS: ensembleConfig.drogueDelaySigmaS,
+        ...(windUvSigmaMps !== undefined ? { windUvSigmaMps } : {}),
+        ...(windGustFloorMps !== undefined ? { windGustFloorMps } : {}),
         hazardBranch,
       };
       const classified = isStaged
@@ -561,6 +601,10 @@ export function RecoveryMapPanel() {
   const handleSuaFileImport = async (file: File | null) => {
     if (!file) return;
     try {
+      if (file.size > MAX_FLIGHT_LOG_BYTES) {
+        setAirspaceError(`Airspace GeoJSON exceeds the ${MAX_FLIGHT_LOG_BYTES / (1024 * 1024)} MB size limit.`);
+        return;
+      }
       const parsed = parseFaaSuaGeoJson(JSON.parse(await file.text()), pad.elevationAslM);
       if (parsed.length === 0) {
         setAirspaceError('No valid Polygon/MultiPolygon SUA features found in GeoJSON.');
@@ -637,7 +681,7 @@ export function RecoveryMapPanel() {
     boosterPoints: showBooster ? boosterPoints : undefined,
     predictedTouchdownEnu,
     boosterTouchdownEnu: showBooster ? boosterTouchdownEnu : undefined,
-    kde: showKde ? activeKde : undefined,
+    kde: showKde ? exportKde : undefined,
     kdeBranch: hazardBranch,
     waiverRadiusM,
     keepOuts,
@@ -700,7 +744,7 @@ export function RecoveryMapPanel() {
           <div className="flex flex-wrap items-center gap-1.5">
             <Button
               small
-              onClick={() => downloadText('astraea-recovery.gpx', exportRecoveryGpx(exportInput), 'application/gpx+xml')}
+              onClick={() => saveRecoveryText('astraea-recovery.gpx', exportRecoveryGpx(exportInput), 'application/gpx+xml')}
             >
               <Download size={12} className="mr-1 inline" />
               GPX
@@ -708,7 +752,7 @@ export function RecoveryMapPanel() {
             <Button
               small
               onClick={() =>
-                downloadText('astraea-recovery.kml', exportRecoveryKml(exportInput), 'application/vnd.google-earth.kml+xml')
+                saveRecoveryText('astraea-recovery.kml', exportRecoveryKml(exportInput), 'application/vnd.google-earth.kml+xml')
               }
             >
               <Download size={12} className="mr-1 inline" />
@@ -755,6 +799,29 @@ export function RecoveryMapPanel() {
         {RECOVERY_MAP_DISCLAIMER}
       </div>
 
+      {hazardBranch === 'nominal' && allTerminalDiagLandings.length > nominalLandings.length && (
+        <div
+          data-recovery-map-estimator-bar="true"
+          className="flex flex-wrap items-center justify-between gap-2 rounded px-3 py-2 text-[11px]"
+          style={{ background: C.panel, border: `1px solid ${C.line}` }}
+        >
+          <span style={{ color: C.muted }}>
+            Nominal cloud: <b className="font-geist-mono" style={{ color: C.fg }}>{nominalLandings.length}</b> supported
+            {' · '}
+            <b className="font-geist-mono" style={{ color: C.fg }}>{allTerminalDiagLandings.length}</b> all-terminal (excl. timeouts)
+            {nominalRejectionSummary.length > 0 && ` · top excursion: ${nominalRejectionSummary[0].reason} (${nominalRejectionSummary[0].phase}, n=${nominalRejectionSummary[0].count})`}
+          </span>
+          <label className="inline-flex cursor-pointer items-center gap-1.5" style={{ color: C.fg }}>
+            <input
+              type="checkbox"
+              checked={showAllTerminalDiag}
+              onChange={(e) => setShowAllTerminalDiag(e.target.checked)}
+            />
+            <span>All-terminal diagnostic (incl. unsupported; on screen only, not exported)</span>
+          </label>
+        </div>
+      )}
+
       {(fresh.state === 'stale' || mcStale) && (
         <div
           role="status"
@@ -788,25 +855,61 @@ export function RecoveryMapPanel() {
             </Select>
           </div>
           {imagerySource === 'offline-pmtiles' && (
-            <input
-              aria-label="PMTiles HTTPS archive URL"
-              type="url"
-              placeholder="pmtiles://https://your-host.example/site.pmtiles"
-              value={pmtilesUrl}
-              onChange={(e) => setPmtilesUrl(e.target.value)}
-              className="w-full rounded px-2 py-1 text-[11px]"
-              style={{ background: C.panel, border: `1px solid ${C.line}`, color: C.fg }}
-            />
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded px-2 py-1" style={{ background: C.panel, border: `1px solid ${C.line}`, color: C.fg }}>
+                  <Upload size={11} />
+                  <span>{pmtilesFile ? `Local file: ${pmtilesFile.name}` : 'Choose local .pmtiles file (offline)'}</span>
+                  <input
+                    aria-label="Local PMTiles archive file"
+                    type="file"
+                    accept=".pmtiles"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] ?? null;
+                      setPmtilesFile(f);
+                      setMapLoadError(null);
+                    }}
+                  />
+                </label>
+                {pmtilesFile && (
+                  <button
+                    type="button"
+                    className="underline"
+                    style={{ color: C.muted }}
+                    onClick={() => setPmtilesFile(null)}
+                  >
+                    Clear file
+                  </button>
+                )}
+              </div>
+              {!pmtilesFile && (
+                <>
+                  <input
+                    aria-label="PMTiles HTTPS archive URL"
+                    type="url"
+                    placeholder="pmtiles://https://your-host.example/site.pmtiles"
+                    value={pmtilesUrl}
+                    onChange={(e) => setPmtilesUrl(e.target.value)}
+                    className="w-full rounded px-2 py-1 text-[11px]"
+                    style={{ background: C.panel, border: `1px solid ${C.line}`, color: C.fg }}
+                  />
+                  <p className="text-[10.5px]" style={{ color: C.dim }}>
+                    Local .pmtiles files load offline with no network access. Remote URLs are subject to the app Content-Security-Policy (same-origin only in standard builds).
+                  </p>
+                </>
+              )}
+            </div>
           )}
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
             <Checkbox checked={enableTerrain3d} onChange={setEnableTerrain3d} style={{ gap: 4, fontSize: 11 }}>
-              3D DEM Terrain
+              3D terrain
             </Checkbox>
             <Checkbox checked={showKde} onChange={setShowKde} style={{ gap: 4, fontSize: 11 }}>
-              KDE 50/85/90/99%
+              Landing areas (50/85/90/99%)
             </Checkbox>
             <Checkbox checked={showBooster} onChange={setShowBooster} style={{ gap: 4, fontSize: 11 }}>
-              Booster Track
+              Booster track
             </Checkbox>
             <Button
               small
@@ -815,17 +918,17 @@ export function RecoveryMapPanel() {
                 setLiveMapConsent((v) => !v);
               }}
             >
-              {liveMapConsent ? 'Switch to offline tactical view' : 'Load live 3D MapLibre tiles'}
+              {liveMapConsent ? 'Switch to offline map' : 'Load live map'}
             </Button>
             <Button small onClick={handleSaveSiteMetadata}>
               <WifiOff size={11} className="mr-1 inline" />
-              Save site metadata & local DEM
+              Save site for offline use
             </Button>
             <label
               className="cursor-pointer rounded px-2 py-0.5 text-[11px] hover:bg-white/10"
               style={{ border: `1px solid ${C.line}`, color: C.fg }}
             >
-              Import FAA SUA GeoJSON
+              Import airspace (FAA GeoJSON)
               <input
                 type="file"
                 accept=".json,.geojson"
@@ -858,13 +961,13 @@ export function RecoveryMapPanel() {
           ))}
           {mapLoadError && (
             <p role="status" className="text-[10.5px]" style={{ color: C.warn }}>
-              Live MapLibre tiles unavailable ({mapLoadError}); fell back to offline tactical canvas.
+              Live map unavailable ({mapLoadError}); showing the offline map instead.
             </p>
           )}
           <p className="text-[10px]" style={{ color: C.dim }}>
             {IMAGERY_SOURCES[imagerySource].attribution}
             {enableTerrain3d && imagerySource !== 'offline-pmtiles' ? ` · ${DEM_SOURCES['aws-terrarium'].attribution}` : ''}
-            {' · Zero OSM volunteer tile prefetching.'}
+            {' · Map tiles load only as you view them.'}
           </p>
         </div>
 
@@ -872,7 +975,7 @@ export function RecoveryMapPanel() {
         <div className="space-y-2 rounded p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: C.fg }}>
-              <ShieldAlert size={13} /> Conditional Hazard Layer
+              <ShieldAlert size={13} /> What if recovery fails?
             </span>
             <ProvenancePill tier="engineering-model" />
           </div>
@@ -888,17 +991,17 @@ export function RecoveryMapPanel() {
             >
               <option value="nominal">Nominal recovery</option>
               <option value="drogue-only" disabled={!hasDistinctDrogue}>
-                Conditional off-nominal: Drogue-only{!hasDistinctDrogue ? ' (requires dual deploy)' : ''}
+                If the main never opens (drogue only){!hasDistinctDrogue ? ' (requires dual deploy)' : ''}
               </option>
-              <option value="ballistic">Conditional off-nominal: Ballistic</option>
+              <option value="ballistic">If no parachute opens (ballistic)</option>
               <option value="stage2-no-light" disabled={!isStaged}>
-                Conditional off-nominal: Stage-2 No-Light{!isStaged ? ' (2-stage only)' : ''}
+                If the second stage does not light{!isStaged ? ' (2-stage only)' : ''}
               </option>
             </Select>
             {hazardBranch !== 'nominal' && (
               <Button small disabled={branchBusy || !s.native} onClick={() => void handleRunHazardBranch()}>
                 <Play size={11} className="mr-1 inline" />
-                {branchBusy ? 'Running branch…' : 'Run hazard branch'}
+                {branchBusy ? 'Running…' : 'Run this case'}
               </Button>
             )}
             <Button small onClick={handleAddSampleKeepOut}>
@@ -912,7 +1015,7 @@ export function RecoveryMapPanel() {
           </div>
           {hazardBranch !== 'nominal' && !branchCloudFresh && (
             <p role="status" data-branch-unavailable="true" className="text-[10.5px]" style={{ color: C.warn }}>
-              No current {hazardBranch} ensemble computed yet. Nominal contours are hidden to prevent mislabeling; click “Run hazard branch” to compute this envelope.
+              This case has not been run yet, so its landing areas are not shown. Click “Run this case”.
             </p>
           )}
           {branchError && (
@@ -1139,10 +1242,10 @@ export function RecoveryMapPanel() {
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <div className="space-y-2 rounded p-2.5" style={{ background: C.sunken, border: `1px solid ${C.line}` }}>
           <div className="font-medium" style={{ color: C.fg }}>
-            Predicted Landing & Contour Summary ({hazardBranch})
+            Predicted landing{hazardBranch === 'nominal' ? '' : ' (failure case)'}
           </div>
           <div className="grid grid-cols-3 gap-2">
-            <Stat label="Sustainer lat/lon">
+            <Stat label="Landing lat/lon">
               <span className="font-geist-mono text-[11px]" data-predicted-latlon="true">
                 {predictedLatLon
                   ? `${predictedLatLon.latDeg.toFixed(4)}, ${predictedLatLon.lonDeg.toFixed(4)}`
@@ -1158,13 +1261,13 @@ export function RecoveryMapPanel() {
                 </span>
               )}
             </Stat>
-            <Stat label="KDE 90% area">
+            <Stat label="90% landing area">
               <span className="font-geist-mono text-[11px]" data-kde-90-area="true">
                 {activeKde
                   ? `${((activeKde.levels.find((l) => Math.abs(l.levelPct - 90) < 1e-6)?.areaM2 ?? 0) / 1e6).toFixed(2)} km²`
                   : hazardBranch === 'nominal'
-                    ? 'Run MC'
-                    : 'Run branch'}
+                    ? 'Run Monte Carlo'
+                    : 'Run this case'}
               </span>
             </Stat>
           </div>
@@ -1224,7 +1327,7 @@ export function RecoveryMapPanel() {
           )}
           {actualLog && !predictedTouchdownEnu && (
             <p role="status" className="text-[11px]" style={{ color: C.muted }}>
-              GPS log loaded ({actualLog.format}). Run a flight to touchdown to compute predicted-vs-actual miss residuals.
+              GPS log loaded ({actualLog.format}). Run a flight to touchdown to compute how far off the prediction was.
             </p>
           )}
           {gpsComparison && (
@@ -1235,14 +1338,14 @@ export function RecoveryMapPanel() {
               <Stat label="Bearing error">
                 <span className="font-geist-mono">{gpsComparison.bearingErrorDeg.toFixed(0)}°</span>
               </Stat>
-              <Stat label="KDE 90% capture">
+              <Stat label="Inside 90% area?">
                 {gpsComparison.insideKde90 === null ? (
                   <span className="font-geist-mono" style={{ color: C.dim }}>
-                    No KDE
+                    No Monte Carlo
                   </span>
                 ) : (
                   <span className="font-geist-mono" style={{ color: gpsComparison.insideKde90 ? C.ok : C.warn }}>
-                    {gpsComparison.insideKde90 ? 'INSIDE' : 'OUTSIDE'}
+                    {gpsComparison.insideKde90 ? 'Yes' : 'No'}
                   </span>
                 )}
               </Stat>

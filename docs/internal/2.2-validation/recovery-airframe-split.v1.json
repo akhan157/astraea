@@ -1,0 +1,76 @@
+{
+  "schemaVersion": "1.0.0",
+  "frozenAtUTC": "2026-12-20T03:20:00Z",
+  "purpose": "Frozen airframe-grouped tuning vs. held-out split on the 56-row Wave 1 recovery manifest (Gate 1). Every airframe appears in exactly one partition so any future drogue crossflow or canopy parameter is estimated strictly on tuning airframes and evaluated out-of-sample on heldOut airframes before running fresh blind hardware-event DD flights.",
+  "sourceManifest": {
+    "path": "docs/internal/2.2-validation/wave1-recovery-audit.json",
+    "sha256": "f795e135678611f2a161b7a2cb41416494b64c5fba0e3311e1ffbb7dbb9a836c",
+    "totalRows": 56,
+    "totalAirframes": 20
+  },
+  "preservedExclusions": {
+    "singleDeployTangled": [
+      "g69n-30JUN2017-5",
+      "topshot-e12-2",
+      "emerald-D13-10W-1",
+      "emerald-QC6-5-1",
+      "emerald-QC6-5-3"
+    ],
+    "singleDeployChuteMismatch": [
+      "u-vulcanite-j270w",
+      "u-vulcanite-h128w"
+    ],
+    "dualDeployEarlyMainAtApogee": [
+      "B1-FS2"
+    ],
+    "dualDeployNoMainInLog": [
+      "B2-Hyperion-II",
+      "B23-ITBA-Aconcagua"
+    ],
+    "singleDeployOrkDrogueless": [
+      "B11-RIT-OTIS"
+    ]
+  },
+  "partitions": {
+    "tuning": {
+      "description": "Airframes available for estimating drogue tumble / crossflow physics parameters.",
+      "airframes": [
+        "minidx3-mod",
+        "top-shot",
+        "vulcanite-std",
+        "adventurer",
+        "B1-UND-SLI-2023",
+        "B2-Hyperion-II",
+        "B4-UND-SLI-2024-Scale",
+        "B6-OSU-BSLI-Nomad",
+        "B9-Reserve",
+        "B23-ITBA-Aconcagua"
+      ]
+    },
+    "heldOut": {
+      "description": "Airframes held strictly out-of-sample for evaluating Gate 1 recovery changes prior to fresh blind DD flights.",
+      "airframes": [
+        "minidx3-std",
+        "emerald-streak",
+        "B11-RIT-OTIS",
+        "ddvulcanite",
+        "B3-UND-SLI-2024-Full",
+        "B5-UND-IREC-2024",
+        "B8-NCSU-SLI-2024-Full",
+        "B10-NUSTARS",
+        "B24-UTRGV-Itzamina",
+        "B27-BYU-FAR"
+      ]
+    }
+  },
+  "gate1ExitCriteria": {
+    "dualDeployDrogueBiasMps": 1.5,
+    "dualDeployDrogueMaeMps": 2.5,
+    "collegiateMainBiasMps": 1.0,
+    "collegiateMainMaeMps": 1.5,
+    "singleDeployMainMaeMps": 0.8,
+    "cleanTouchdownMaeMps": 1.15,
+    "requiresSimultaneousStrataPass": true,
+    "requiresFreshBlindHardwareEventDD": true
+  }
+}

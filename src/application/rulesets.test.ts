@@ -125,7 +125,7 @@ describe('competition rulesets', () => {
     });
     expect(timeoutMd).not.toContain('## Nominal flight');
     expect(timeoutMd).toContain('## Flight run (invalid)');
-    expect(timeoutMd).toMatch(/\| Landing speed \| unavailable \(/);
+    expect(timeoutMd).toMatch(/\| Total touchdown speed \(with drift\) \| unavailable \(/);
     expect(timeoutMd).not.toContain('45.00 m/s');
     expect(timeoutMd).toMatch(/Jettisoned booster landing: unavailable/);
   });

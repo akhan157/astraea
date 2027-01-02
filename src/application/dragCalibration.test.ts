@@ -87,6 +87,16 @@ describe('drag calibration in the run identity', () => {
     expect(freshnessReasonLabel('calibration')).toMatch(/calibration/);
   });
 
+  it('does not make a run stale when only the source label of a mass changes', () => {
+    const base = resolved();
+    const withMass = (extra: object) => snapshotCase({ ...base, case: { ...base.case, vehicle: { ...base.case.vehicle,
+      components: base.case.vehicle.components.map((c, i) => (i === 0 ? { ...c, massOverride: 0.02, ...extra } : c)) } } });
+    const labelled = withMass({ massOverrideSource: 'file-density' });
+    expect(labelled.runKey).toBe(withMass({}).runKey);
+    expect(labelled.vehicleContentKey).toBe(withMass({}).vehicleContentKey);
+    expect(withMass({ massOverride: 0.03 }).runKey).not.toBe(labelled.runKey);
+  });
+
   it('keeps the pre-calibration key for a project without one', () => {
     const none = snapshotCase(resolved());
     expect(none.calibrationKey).toBeNull();

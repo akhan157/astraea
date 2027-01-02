@@ -36,7 +36,7 @@ body:
     id: version
     attributes:
       label: App version or source commit, OS, and browser
-      placeholder: "0.10.0 / commit SHA, Windows 11, Firefox 140 (if browser)"
+      placeholder: "2.4.0 / commit SHA, Windows 11, Firefox 140 (if browser)"
     validations:
       required: true
   - type: textarea

@@ -39,10 +39,19 @@ export interface EnsembleSettings {
   chuteCdPctSigma?: number;
   mainDeployAltSigmaM?: number;
   drogueDelaySigmaS?: number;
+  /**
+   * Optional vertically correlated `(u, v)` wind uncertainty (m/s) and
+   * irreducible surface gust floor (m/s). Absent or 0 preserves legacy scalar
+   * wind-azimuth/speed draws bit-for-bit.
+   */
+  windUvSigmaMps?: number;
+  windGustFloorMps?: number;
 }
 
 /** The optional engineering dispersion keys, in engine draw order. */
 export const ENGINEERING_SIGMA_KEYS = ['windSpeedPctSigma', 'dragPctSigma', 'dryMassPctSigma', 'chuteCdPctSigma', 'mainDeployAltSigmaM', 'drogueDelaySigmaS'] as const;
+/** Vector-wind dispersion keys (m/s). Every reader, writer and report of ensemble settings must carry these. */
+export const VECTOR_WIND_SIGMA_KEYS = ['windUvSigmaMps', 'windGustFloorMps'] as const;
 export type EngineeringSigmaKey = (typeof ENGINEERING_SIGMA_KEYS)[number];
 
 /**
@@ -246,6 +255,13 @@ export function validateWorkspace(value: unknown): { workspace: Workspace; issue
       if (v < 0) issues[`ensemble.${key}`] = 'must not be negative';
     }
   }
+  for (const key of VECTOR_WIND_SIGMA_KEYS) {
+    const v = e[key];
+    if (isFiniteNumber(v)) {
+      ensemble[key] = v;
+      if (v < 0) issues[`ensemble.${key}`] = 'must not be negative';
+    }
+  }
   if (ensemble.nRuns < 1 || ensemble.nRuns > 1000) issues['ensemble.nRuns'] = 'must be within 1 to 1000';
   if (ensemble.windAzimuthDegSigma < 0) issues['ensemble.windAzimuthDegSigma'] = 'must not be negative';
   if (ensemble.railAngleDegSigma < 0) issues['ensemble.railAngleDegSigma'] = 'must not be negative';
@@ -286,7 +302,7 @@ export function toMcEnsembleInput(
     impulsePctSigma: ensemble.impulsePctSigma,
     wind,
   };
-  for (const key of ENGINEERING_SIGMA_KEYS) {
+  for (const key of [...ENGINEERING_SIGMA_KEYS, ...VECTOR_WIND_SIGMA_KEYS]) {
     const v = ensemble[key];
     if (v !== undefined && v > 0) out[key] = v;
   }
@@ -370,7 +386,7 @@ export function parseWorkspace(value: unknown): Workspace {
   if (ensemble.windAzimuthDegSigma < 0) throw new Error('ensemble.windAzimuthDegSigma must not be negative');
   if (ensemble.railAngleDegSigma < 0) throw new Error('ensemble.railAngleDegSigma must not be negative');
   if (ensemble.impulsePctSigma < 0) throw new Error('ensemble.impulsePctSigma must not be negative');
-  for (const key of ENGINEERING_SIGMA_KEYS) {
+  for (const key of [...ENGINEERING_SIGMA_KEYS, ...VECTOR_WIND_SIGMA_KEYS]) {
     if (e[key] === undefined) continue;
     const v = strictNumber(e, 'ensemble', key);
     if (v < 0) throw new Error(`ensemble.${key} must not be negative`);

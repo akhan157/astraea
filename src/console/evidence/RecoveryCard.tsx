@@ -10,12 +10,14 @@
 import React, { useMemo, useState } from 'react';
 import { Package } from 'lucide-react';
 import { useProjectStore } from '../../state/project';
-import { setConsoleState } from '../hooks';
+import { setConsoleState, useUnits } from '../hooks';
 import { C } from '../kit/theme';
+import { show } from '../kit/units';
 import { ProvenancePill } from '../kit/ProvenancePill';
 import { Select } from '../kit/Controls';
 import {
   bayVolume,
+  packedChutesVolume,
   packedDensity,
   packAdvisory,
   PackAdvisory,
@@ -30,6 +32,7 @@ import {
   BP_4F_COMBUSTION_TEMP_K,
   BP_4F_GAS_CONSTANT,
   CHARGE_MASS_MARGIN,
+  MAX_SIZED_PRESSURE_PA,
   PIN_2_56,
   PIN_4_40,
   targetPressure,
@@ -38,7 +41,7 @@ import {
 import { Card, FIELD_STYLE, KvRow, Note, PlainNumberField, Well, fmt, toNumber, toneColor, type Tone } from './studioKit';
 
 const ADVISORY_META: Record<PackAdvisory, { label: string; tone: Tone; hint: string }> = {
-  loose: { label: 'LOOSE', tone: 'warn', hint: 'under-packed — chute sloshes in bay' },
+  loose: { label: 'LOOSE', tone: 'warn', hint: 'loosely packed (below 0.25 g/cm³)' },
   ok: { label: 'OK', tone: 'ok', hint: 'recommended 0.25–0.35 g/cm³ band' },
   tight: { label: 'TIGHT', tone: 'warn', hint: 'over-packed but stowable' },
   jammed: { label: 'JAMMED', tone: 'bad', hint: 'at/above physical packing limit' },
@@ -81,13 +84,25 @@ function DimRow({ label, text, provenance }: { label: string; text: string; prov
 /** Derived-bay packing strip + shear-pin/BP charge sizing (C9). */
 export function RecoveryCard(): React.JSX.Element {
   const vehicle = useProjectStore((s) => s.project.vehicle);
+  const units = useUnits();
+  const imp = units === 'imperial';
+  const fmtLen = (m: number, metricDigits = 1): string => {
+    if (imp) {
+      const s = show(m, 'len', 'imperial', 2);
+      return `${s.text} ${s.unit}`;
+    }
+    return `${(m * 1000).toFixed(metricDigits)} mm`;
+  };
+  const fmtMassG = (grams: number): string => (
+    imp ? `${(grams / 28.349523125).toFixed(1)} oz` : `${grams.toFixed(1)} g`
+  );
   const derived = useMemo(() => deriveBays(vehicle), [vehicle]);
   const [baySel, setBaySel] = useState<string>(() => derived.bays[0]?.tubeId ?? 'manual');
   const [bayLengthText, setBayLengthText] = useState<string>('0.900');
   const [bayDiameterText, setBayDiameterText] = useState<string>('0.100');
   const [chuteMassText, setChuteMassText] = useState<string>('320');
   const [pinPreset, setPinPreset] = useState<'2-56' | '4-40'>('4-40');
-  const [pinCountText, setPinCountText] = useState<string>('4');
+  const [pinCountText, setPinCountText] = useState<string>('');
 
   const selectedBay: DerivedBay | null = baySel === 'manual'
     ? null
@@ -134,8 +149,13 @@ export function RecoveryCard(): React.JSX.Element {
   const bayLenV = bayLength.value !== null && bayLength.value > 0 ? bayLength.value : null;
   const boreV = bore.value !== null && bore.value > 0 ? bore.value : null;
   const volumeM3 = bayLenV !== null && boreV !== null ? bayVolume(bayLenV, boreV) : null;
-  const densityGcm3 = chuteMass.value !== null && chuteMass.value > 0 && volumeM3 !== null
-    ? packedDensity(chuteMass.value, volumeM3)
+  // For a derived bay (where bulkheads are unknown and bayVolume is the full body tube),
+  // compute packed density from the chutes' own packed volume rather than the whole tube.
+  // If any chute lacks a packed length, both fit and packed density are unknown.
+  const packedChutesVolM3 = selectedBay !== null ? packedChutesVolume(items) : null;
+  const densityVolumeM3 = selectedBay !== null ? packedChutesVolM3 : volumeM3;
+  const densityGcm3 = chuteMass.value !== null && chuteMass.value > 0 && densityVolumeM3 !== null
+    ? packedDensity(chuteMass.value, densityVolumeM3)
     : null;
   const advisory = densityGcm3 !== null ? packAdvisory(densityGcm3) : null;
   const stack: PackItem[] = [];
@@ -151,13 +171,14 @@ export function RecoveryCard(): React.JSX.Element {
   // have one already overrun the bay: that failure is proven either way.
   const clearanceState: 'fits' | 'overrun' | 'unknown' | null = clearance === null
     ? null
-    : !clearance.fits ? 'overrun' : excludedCount > 0 ? 'unknown' : 'fits';
+    : !clearance.fits ? 'overrun' : excludedCount > 0 || selectedBay === null ? 'unknown' : 'fits';
 
   const pinForceN = pinPreset === '2-56' ? PIN_2_56.shearForceN : PIN_4_40.shearForceN;
   const targetPressurePa = pinCount !== null && pinCount > 0 && boreV !== null
     ? targetPressure(pinCount, pinForceN, boreV)
     : null;
-  const bpMassG = targetPressurePa !== null && volumeM3 !== null
+  const tooStrong = targetPressurePa !== null && targetPressurePa > MAX_SIZED_PRESSURE_PA;
+  const bpMassG = targetPressurePa !== null && !tooStrong && volumeM3 !== null
     ? bpMass(targetPressurePa, volumeM3)
     : null;
 
@@ -190,7 +211,7 @@ export function RecoveryCard(): React.JSX.Element {
     }
   }
   const stripLabel = selectedBay !== null && bayLenV !== null
-    ? `Bay strip: ${selectedBay.tubeName}, length ${(bayLenV * 1000).toFixed(1)} mm, ${stack.length} placed, ${clearanceState === 'unknown' ? 'fit unknown' : clearanceState === 'fits' ? 'fits' : 'overruns'}`
+    ? `Bay strip: ${selectedBay.tubeName}, length ${fmtLen(bayLenV, 1)}, ${stack.length} placed, ${clearanceState === 'unknown' ? 'fit unknown' : clearanceState === 'fits' ? 'fits' : 'overruns'}`
     : 'Bay strip: manual entry';
 
   return (
@@ -253,10 +274,10 @@ export function RecoveryCard(): React.JSX.Element {
               </g>
             ))}
             <text x="215" y="150" fill={C.muted} fontSize="9" fontFamily="monospace" textAnchor="middle">
-              {(bayLenV! * 1000).toFixed(1)} mm
+              {fmtLen(bayLenV!, 1)}
             </text>
             <text x="40" y="22" fill={C.muted} fontSize="9" fontFamily="monospace">
-              ⌀{(boreV! * 1000).toFixed(1)} mm
+              ⌀{fmtLen(boreV!, 1)}
             </text>
           </svg>
         </div>
@@ -275,25 +296,25 @@ export function RecoveryCard(): React.JSX.Element {
           )}
           {selectedBay !== null && (
             <div className="space-y-1">
-              <DimRow label="Bay length" text={bayLength.value === null ? '—' : `${(bayLength.value * 1000).toFixed(1)} mm`} provenance={bayLength.provenance} />
-              <DimRow label="Bay bore" text={bore.value === null ? '—' : `⌀${(bore.value * 1000).toFixed(1)} mm`} provenance={bore.provenance} />
+              <DimRow label="Bay length" text={bayLength.value === null ? '—' : fmtLen(bayLength.value, 1)} provenance={bayLength.provenance} />
+              <DimRow label="Bay bore" text={bore.value === null ? '—' : `⌀${fmtLen(bore.value, 1)}`} provenance={bore.provenance} />
               {items.map((item) => (
                 <div key={item.id} className="space-y-1 pt-1" style={{ borderTop: `1px solid ${C.line}` }}>
                   <div className="font-geist-mono text-[11px]" style={{ color: C.muted }}>{item.name} · {item.kind}</div>
                   <DimRow
                     label="Axial length"
-                    text={item.lengthM.value === null ? '—' : `${(item.lengthM.value * 1000).toFixed(1)} mm`}
+                    text={item.lengthM.value === null ? '—' : fmtLen(item.lengthM.value, 1)}
                     provenance={item.lengthM.provenance}
                   />
                   <DimRow
                     label="Diameter"
-                    text={item.diameterM.value === null ? '—' : `⌀${(item.diameterM.value * 1000).toFixed(1)} mm`}
+                    text={item.diameterM.value === null ? '—' : `⌀${fmtLen(item.diameterM.value, 1)}`}
                     provenance={item.diameterM.provenance}
                   />
                   {item.massG !== null && (
                     <DimRow
                       label="Mass"
-                      text={item.massG.value === null ? '—' : `${item.massG.value.toFixed(1)} g`}
+                      text={item.massG.value === null ? '—' : fmtMassG(item.massG.value)}
                       provenance={item.massG.provenance}
                     />
                   )}
@@ -302,17 +323,20 @@ export function RecoveryCard(): React.JSX.Element {
             </div>
           )}
           <div className="space-y-1 pt-2" style={{ borderTop: `1px solid ${C.line}` }}>
-            <KvRow label="Bay volume" value={fmt(volumeM3, 4)} unit="m³" />
+            <KvRow label="Bay volume" value={volumeM3 === null ? '—' : imp ? fmt(volumeM3 * 61023.744, 1) : fmt(volumeM3, 4)} unit={imp ? 'in³' : 'm³'} />
             <KvRow label="Packed density" value={fmt(densityGcm3, 3)} unit="g/cm³" />
             <KvRow
               label="Clearance"
               value={clearance === null ? '—' : clearanceState === 'overrun'
-                ? `OVERRUN · ${(-clearance.remaining * 1000).toFixed(0)} mm past aft`
+                ? `OVERRUN · ${fmtLen(-clearance.remaining, 0)} past aft`
                 : clearanceState === 'unknown'
-                  ? `UNKNOWN · ${excludedCount} packed length${excludedCount === 1 ? '' : 's'} missing`
-                  : `FITS · ${(clearance.remaining * 1000).toFixed(0)} mm spare`}
+                  ? selectedBay === null ? 'NOT CHECKED · pick a bay' : `UNKNOWN · ${excludedCount} packed length${excludedCount === 1 ? '' : 's'} missing`
+                  : `FITS · ${fmtLen(clearance.remaining, 0)} spare`}
               tone={clearance === null ? 'dim' : clearanceState === 'overrun' ? 'bad' : clearanceState === 'unknown' ? 'muted' : 'ok'}
             />
+            {selectedBay === null && (
+              <p role="status" className="text-[10.5px]" style={{ color: C.muted }}>Typed-in bays only size the density and charge. To check that everything fits, choose a tube as the bay and give each parachute a packed length.</p>
+            )}
             {excludedCount > 0 && (
               <p role="status" className="text-[10.5px]" style={{ color: C.muted }}>
                 {clearanceState === 'overrun'
@@ -330,9 +354,11 @@ export function RecoveryCard(): React.JSX.Element {
               <span className="text-[10.5px] tracking-wide uppercase" style={{ color: C.dim }}>Advisory</span>
               {selectedBay !== null && items.every((i) => i.kind !== 'chute')
                 ? <><Pill tone="muted">EMPTY</Pill><span className="text-[10.5px]" style={{ color: C.muted }}>no parachute placed in this bay</span></>
-                : <>{advisoryMeta ? <Pill tone={advisoryMeta.tone}>{advisoryMeta.label}</Pill> : <Pill tone="dim">—</Pill>}<span className="text-[10.5px]" style={{ color: C.muted }}>{advisoryMeta ? advisoryMeta.hint : 'enter bay + chute values'}</span></>}
+                : selectedBay !== null && packedChutesVolM3 === null
+                  ? <><Pill tone="muted">NOT CHECKED</Pill><span className="text-[10.5px]" style={{ color: C.muted }}>enter packed length to check packing density and fit</span></>
+                  : <>{advisoryMeta ? <Pill tone={advisoryMeta.tone}>{advisoryMeta.label}</Pill> : <Pill tone="dim">—</Pill>}<span className="text-[10.5px]" style={{ color: C.muted }}>{advisoryMeta ? advisoryMeta.hint : 'enter bay + chute values'}</span></>}
             </div>
-            <Note>Fit + density describe packing geometry only — not deployment reliability.</Note>
+            <Note>Fit + density describe packing geometry only — not part of Verify flight checks or deployment reliability.</Note>
           </div>
         </Well>
 
@@ -344,7 +370,7 @@ export function RecoveryCard(): React.JSX.Element {
           </div>
           {selectedBay === null && <Note>Bulkhead ⌀ = manual bay ⌀.</Note>}
           {selectedBay !== null && (
-            <DimRow label="Bulkhead bore" text={bore.value === null ? '—' : `⌀${(bore.value * 1000).toFixed(1)} mm`} provenance={bore.provenance} />
+            <DimRow label="Bulkhead bore" text={bore.value === null ? '—' : `⌀${fmtLen(bore.value, 1)}`} provenance={bore.provenance} />
           )}
           <div className="flex items-center gap-1.5">
             <label className="w-20 text-[9.5px] leading-tight font-medium uppercase" style={{ color: C.dim }} htmlFor="shear-pin-preset">
@@ -370,6 +396,7 @@ export function RecoveryCard(): React.JSX.Element {
               value={pinCountText}
               min="1"
               step="1"
+              placeholder="how many"
               aria-label="Shear pin count"
               onChange={(e) => setPinCountText(e.target.value)}
               className="min-w-16 rounded px-1.5 py-1 font-geist-mono text-[11px] outline-none focus-visible:ring-1"
@@ -378,8 +405,15 @@ export function RecoveryCard(): React.JSX.Element {
             <span className="text-[10.5px]" style={{ color: C.muted }}>pins · bulkhead ⌀ = bay ⌀</span>
           </div>
           <div className="space-y-1 pt-2" style={{ borderTop: `1px solid ${C.line}` }}>
-            <KvRow label="Target pressure" value={fmt(targetPressurePa !== null ? targetPressurePa / 1000 : null, 1)} unit="kPa" />
+            <KvRow label="Target pressure" value={targetPressurePa === null ? '—' : imp ? fmt(targetPressurePa * 0.000145038, 1) : fmt(targetPressurePa / 1000, 1)} unit={imp ? 'psi' : 'kPa'} />
             <KvRow label="BP mass" value={fmt(bpMassG, 2)} unit="g" />
+            {targetPressurePa === null && <Note>Enter how many shear pins hold this joint. No pins, or a small motor that pushes the parachute out itself? Then you do not need this.</Note>}
+            {tooStrong && (
+              <p role="alert" className="text-[11.5px]" style={{ color: C.bad }}>
+                These pins are too strong for this tube, so no charge is given. Breaking them would take{' '}
+                {imp ? `${fmt(targetPressurePa! * 0.000145038, 0)} psi; most teams stay between 8 and 20 psi` : `${fmt(targetPressurePa! / 1000, 0)} kPa; most teams stay between 55 and 140 kPa`}. Use fewer or smaller pins.
+              </p>
+            )}
             <Note>
               2× shear safety · 4F BP +{Math.round((CHARGE_MASS_MARGIN - 1) * 100)}% charge margin · R {BP_4F_GAS_CONSTANT} J/kg·K · {BP_4F_COMBUSTION_TEMP_K} K
             </Note>

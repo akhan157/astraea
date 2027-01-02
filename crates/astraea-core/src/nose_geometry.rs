@@ -117,7 +117,7 @@ fn secant_ogive_circle(length: f64, base_radius: f64, k: f64) -> (f64, f64, f64)
     let l = length;
     let r = base_radius;
     let k_eff = k.max(1.0).max(r / l);
-    let chord = l.hypot(r);
+    let chord = crate::v8_math::js_hypot(l, r);
     let rho_tan = (0.5 * chord) * (chord / r);
     let rho = k_eff * rho_tan;
     let q = (0.5 * chord) / rho;
@@ -238,7 +238,7 @@ pub fn secant_ogive_properties(length: f64, base_radius: f64, k: f64) -> SecantO
         for sign in [-1.0_f64, 1.0_f64] {
             let x = half_l * (1.0 + sign * node);
             let num = x * (2.0 * x_c - x);
-            let rad = y_neg.hypot(num.max(0.0).sqrt());
+            let rad = crate::v8_math::js_hypot(y_neg, num.max(0.0).sqrt());
             let denom = rad + y_neg;
             let r = if denom > 0.0 {
                 (num / denom).clamp(0.0, r_base)

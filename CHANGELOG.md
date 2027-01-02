@@ -4,7 +4,75 @@ User-facing changes. Detailed internal engineering notes live in `docs/internal/
 
 ## Unreleased
 
-Changes on `main` since `v2.3.0`.
+Changes on `main` since `v2.5.0`.
+
+## 2.5.0 — 2026-12-28
+
+> **Astraea 2.5.0 — Classic 3D flight playback scene, optional field / recovery radius drift gates, customizable apogee tolerance, and new-user usability fixes (`#185`).** Resolves `#2`, `#14`, and `#17` across Classic and Flightline while keeping Three.js lazy-loaded on the existing shared WebGL renderer. Engineering design tool — not flight approval. Read [docs/accuracy.md](docs/accuracy.md) before relying on a prediction.
+
+### Added
+
+- **Full 3D flight playback scene in Classic (`#2`, `#185`):** Built `FlightWorld` on Classic's shared WebGL renderer (zero extra WebGL contexts; Three.js stays lazy-loaded) with procedural sky and horizon fog, mown ground field, launch pad and inclined rail, range rings and North marker, phase-colored 3D trajectory trail, downwind ground track and drift vector, clickable 3D event markers, exhaust flame and drifting smoke, airframe separation on shock cords with scaled 12-gore canopies, and touchdown settling. Added **`Whole flight` / `Ride along` / `From the pad`** camera modes, **`Auto | 1× | 4× | 10×`** speed controls, **`Full flight`** enabled by default, and color-coded event tick markers directly on the flight scrubber.
+- **Field / recovery radius drift gate (`#14`, `#185`):** Added an optional **Field / recovery radius** (`workspace.waiverRadiusM`, metric/imperial aware) in Classic `Mission & Weather` / `MissionInspector` and Flightline `Goal & pad`. Wired nominal drift (`drift_radius`) and Monte Carlo 90% landing-containment (`mc_landing_radius`) checks into `Verify` and `MarginSensitivityDisclosure`, combining with ruleset `driftMaxM` at the stricter threshold without double-counting and linking failures directly to `Recovery` with actionable guidance.
+- **Customizable apogee tolerance (`#17`, `#185`):** Added configurable **Apogee tolerance %** (default `5%`, backward-compatible project persistence) alongside unit switcher access in the TopBar `Help` menu (`Display units`).
+
+### Fixed
+
+- **New-user usability, units & recovery clarity (`#17`, `#185`):**
+  - Converted remaining hardcoded metric prose and tooltips to the active metric/imperial display units across `LivePreview`, `RecoveryCard`, `Recovery`, `Motor`, `Inspector`, `Shell`, and `projectIo`.
+  - Updated `PartsTree` header mass synchronously during edits; computed derived bay packing density from packed chute volume (`packedChutesVolume()`) and show `NOT CHECKED` instead of a false `LOOSE` verdict when packed length is missing; clarified `Empty airframe (no motor)`, single apogee chute wording, and inline `Position from tube front` readouts; and auto-updated diameter-encoded chute names on resize.
+  - Added a plain-language summary to `AeroModelProvenanceDialog`, prioritized specific warnings in `Build` export headers/reviews, cleared stale run history and target apogee (resetting `runSequence` with Undo preservation) on geometry-only `.ork`/`.rkt` import, fixed `Motor` `fitOf()` `innerMount` and unflagged-tube oversize checks, flagged `Thrust : weight < 5:1` with an amber caution badge, and added fin-span sensitivity hints near stability bounds.
+
+## 2.4.2 — 2026-12-27
+
+> **Astraea 2.4.2 — Deep-check bugfix release across Flightline, Classic, Desktop/Tauri, WebGL, and Engine/I/O, plus refreshed v2.4 landing page and demo walkthrough.** Supersedes unpublished tag `v2.4.1` with `#183`'s degraded-WebGL probe fix for headless Intel macOS WKWebView. Engineering design tool — not flight approval. Read [docs/accuracy.md](docs/accuracy.md) before relying on a prediction.
+
+### Fixed
+
+- **WebGL fallback probe (`#183`):** Added `isUsableWebGLContext` shader-precision checks (`getShaderPrecisionFormat` for `VERTEX_SHADER` / `FRAGMENT_SHADER` `HIGH_FLOAT`) in `canUseWebGL()` so degraded/headless GPU drivers (e.g., headless macOS Intel WKWebView with Three.js `0.188.0`) fall back cleanly to the labeled 3D-unavailable view without throwing or logging `THREE.WebGLRenderer` console errors.
+- **Desktop shell & compliance (`#181`):**
+  - Allowlisted Google Maps and Apple Maps walk-out links in Tauri's opener capability and caught `openExternal` rejections cleanly.
+  - Added an offline-capable accessible in-app dialog for **Third-Party Notices** on desktop (keeping `<a target="_blank">` on web) and regenerated `public/third-party-notices.txt` with all 467 desktop shell crates from `src-tauri/Cargo.lock` and `@fontsource-variable/*` grouped under Bundled Fonts.
+  - Routed Recovery Map GPX and KML exports through `saveProjectTo` (native Tauri Save dialog on desktop) and added offline local `.pmtiles` picking via `pmtiles.FileSource`.
+- **Flightline responsive layout, routing & WebGL (`#181`):**
+  - Added a `< 720px` desktop-window guard with a rocket summary and `Continue anyway` single-pane fallback; fixed drawer header (`Hide tools` / `Full width`), top-bar (`Display` / `Feedback` / `Help`), bottom telemetry dock (`Checks` / `Goal`), and `Goal & pad` `Mission name` clipping across `1280px`, `1024px`, and `768px`.
+  - Wired `Ctrl+K` Command Palette routing in Flightline (`Thermal` → `Heating`, `Flight log overlay` / `Drag calibration` → `Flight logs`, `Open 3D flight playback` → 3D Flight) and updated Flight Card to reflect active layered wind profiles and single-chute `main` deploy altitudes.
+  - Backed Flightline `<Stage>` with a two-slot shared `WebGLRenderer` host (`webglcontextlost`/`webglcontextrestored`) to prevent WebKit's 16-context limit leaks, cleared `camera.viewOffset` on `FromTheGround` unmount, and closed/disposed `RealGround` `ImageBitmap` and GPU terrain caches on abort, toggle-off, or unmount.
+- **Classic UI, accessibility & reliability (`#181`):**
+  - Disclosed sampled telemetry peak alongside `run.summary.maxMach` in `Aero → Thermal` and `Max-Q structures`; fixed Design `Motor` dock tab overlap, `StatusBar` run-status pill truncation, duplicate `"About about"` `aria-label`s, and missing icon-button `aria-label`s; eliminated per-frame Three.js geometry re-allocation in `FlightEffects`; included HTML-escaped `notes` in `buildReadinessPacketHtml`.
+  - Bounded GPX XML entity expansion (`maxEntityCount: 64`, `maxTotalExpansions: 10_000`) and enforced `MAX_FLIGHT_LOG_BYTES` pre-read caps on GPX, Altimetry, and SUA imports; wrapped `OfflineSiteCacheManager` `localStorage` access in `try/catch`; cleared rejected promise caches in `getPool()` and `createIndexedDbBackend()` (plus `db.onversionchange`); and guarded non-finite Newton matrix entries in `crates/astraea-core/src/equilibrium.rs` instead of panicking.
+- **Public surfaces & dependencies (`#170`, `#175`, `#177`, `#179`, `#180`):**
+  - Reshot the 61 s `1080p30` v2.4 demo video (`9.3 MB`) and poster, added the Flightline showcase and v2.2–v2.4 capability cards to the landing page, fixed screenshot dimensions/alt text, updated `/guide/`, `README.md`, `SECURITY.md`, user docs, and issue templates, and upgraded Rust (`sha2 0.11.3`, `tauri 2.12.5`), npm (`react 19.3.1`, `three 0.188.0`, `motion 15.0.3`, `jsdom 31.3.0`), and pinned GitHub Actions (including `tauri-action v1.0.1` + versioned macOS `.app.tar.gz` manifest assembly).
+
+## 2.4.1 — 2026-12-27 (unpublished)
+
+Superseded before publication by `v2.4.2` after `#183` fixed the headless Intel macOS WKWebView `getShaderPrecisionFormat` probe.
+
+## 2.4.0 — 2026-12-27
+
+> **Astraea 2.4.0 — Flightline layout, first-tester walkthrough & feedback flow, Gate 0/1/2 validation plumbing, high-severity Rust/TS/physics fixes, and IndexedDB v2 + runtime/CI speedups.** Engineering design tool — not flight approval. Read [docs/accuracy.md](docs/accuracy.md) before relying on a prediction.
+
+### Added
+
+- **Flightline alternate layout (`#137`, `#138`):** Visual, card-first workstation layout available alongside the current layout (**Try Flightline** in the status bar, or `/app/?ui=flightline`), sharing the exact same project format and Rust/WASM simulation engine.
+- **How-to guide & Feedback flow (`#138`):** Added `/guide/` with captioned walkthrough videos for both layouts, first-flight steps, a plain-language glossary, and tester tasks, plus a visible **Feedback** button that opens the prefilled GitHub feedback form or copies notes locally (nothing is auto-sent).
+- **Place-name launch site search & expanded motors (`#138`):** Search launch sites by town/place name with unified launch elevation across weather, map, and flight; expanded built-in K–M catalog motors and `"C6-5"` style lookup.
+- **2.4 Validation plumbing & SRAD 6-DOF bridge (`#132`):** Gate 0 Monte Carlo rejection diagnostics, vector-wind spreads, and unified `eligibleEndpoints` KDE; Gate 1 canopy nominal/projected converter & airframe-grouped split evaluator; Gate 2 coast-estimator benchmark; SRAD 6-DOF bridge (`Labs`); and desktop OS signing CI scaffolding.
+- **Repository maintenance automations (`#169`):** Grouped weekly Dependabot updates (`npm`, `cargo`, `github-actions`), PR dependency review + scheduled `pnpm audit` / `cargo audit`, offline internal doc-link verification, and CI release-preflight checks.
+
+### Fixed
+
+- **Physics & oracle parity (`#135`, `#155`, `#162`):**
+  - Elliptical fin CP/CG/axial variance, exact solid/hollow nosecone volumes & centroids (Ogive, Von Kármán, Elliptical), boattail flare pressure drag (`0.0` when `aft >= fore`), delayed upper-stage coast drag, and continuous PowerLaw subsonic drag for `n <= 0.10`.
+  - Nozzle geometry validation now includes external `isMotorMount: true` body tubes; double-wedge delta-fin default bevel & `fin_bevel` clamp; follower-tube trailing fin anchor & consecutive expansion/reducer ordering; staged ignition-lockout landing mass/KE; and `.ork` material-mass preservation & descent-rate landing verdicts.
+- **Importers, recovery & first-tester usability (`#138`, `#156`):**
+  - RockSim `.rkt` `<Xb>`/`<LocationMode>` round-trip, recovery sled cross-bore check (`Math.hypot`) & pre-tube chute reporting, strict GPX `<ele/>`/lat/lon parsing, SRAD timestamp monotonicity, fail-closed fin flutter on invalid atmosphere, and OpenRocket empty stage-delay parsing.
+  - Ordinary wind no longer marks runs `"unknown"`; blank rockets have no invented target apogee; `"cal"` and Monte Carlo rings are explained in plain words; freeform fins get a flutter check; resizing a tube keeps its wall; shear-pin over-strength refuses an ejection charge; saved projects fly cleanly when reopened; and Monte Carlo results stay in view after runs.
+
+### Performance & Reliability
+
+- **Runtime & storage (`#141`, `#142`, `#148`–`#151`, `#160`):** Split IndexedDB project library into v2 `summaries` + `slots` stores (atomic migration, zero payload reads on listing), eliminated full-workstation re-renders during playback, skipped idle wait on pad-locked flights, stopped calibrated-drag pass 1 at apogee, hoisted 6-DOF per-flight invariants, code-split `Verify` + `.ork`/`.rkt` parsers, and bounded 2D KDE splats to 6-sigma support.
+- **CI & local tooling (`#139`, `#140`, `#143`, `#145`–`#147`, `#152`, `#153`, `#157`–`#159`, `#161`, `#163`–`#168`):** Cut full CI from ~28m50s to ~4m30s (and `Website` deploy from ~14m15s to ~4m45s), parallelized local `pnpm test:browser` (`2.6x`) and `product-qa.mjs` (`2.7x`), added two-tier docs-only PR path filtering, and eliminated 396 redundant 6-DOF runs in `monteCarlo.test.ts` (`pnpm test` `3.0x` faster).
 
 ## 2.3.0 — 2026-12-19
 

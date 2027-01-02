@@ -1,7 +1,7 @@
 {
   "name": "Astraea",
   "short_name": "Astraea",
-  "description": "Open-source rocket engineering workstation: parametric airframe design, 6-DOF flight simulation, Monte Carlo dispersion and flight-log verification.",
+  "description": "Open-source rocket engineering workstation: parametric airframe design, 6-DOF flight simulation, Monte Carlo dispersion, 3D terrain recovery map, and flight-log verification.",
   "start_url": "/app/",
   "scope": "/",
   "display": "standalone",

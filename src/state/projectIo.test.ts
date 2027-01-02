@@ -174,6 +174,16 @@ describe('importProjectFile', () => {
     expect(useProjectStore.getState().project.vehicle).toBe(before);
   });
 
+  it('keeps the launch site and lets go of the saved copy, so Save cannot overwrite the last rocket', async () => {
+    const store = useProjectStore.getState();
+    const site = { altitudeM: 1202, temperatureC: 12 };
+    store.editProject({ label: 'Site', key: 'site', project: { ...store.project, vehicle: { ...store.project.vehicle, launchSite: site } } });
+    useProjectIo.setState({ activeLibrarySlot: { id: 'a', name: 'My first rocket' } as never });
+    await importProjectFile(new File([SAMPLE_RKT], 'test.rkt', { type: 'application/xml' }));
+    expect(useProjectStore.getState().project.vehicle.launchSite).toEqual(site);
+    expect(useProjectIo.getState().activeLibrarySlot).toBeNull();
+  });
+
   it('names the parts, stages and motor a RockSim file carried that the import left behind', async () => {
     const rkt = SAMPLE_RKT
       .replace('<BodyTube>', '<BodyTube><MotorMount><Motor>aerotech_h128w</Motor></MotorMount>')

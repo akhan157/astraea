@@ -241,17 +241,15 @@ pub fn run() {
                 // nothing: no URL and no destination/path reach disk or a log.
                 .on_download(|_webview, _event| true)
                 .build()
-                .map_err(|error| {
+                .inspect_err(|_| {
                     setup_trace.native(NativeEvent::WindowBuildFailed);
-                    error
                 })?;
             setup_trace.native(NativeEvent::WindowBuilt);
             Ok(())
         })
         .run(tauri::generate_context!())
-        .map_err(|error| {
+        .inspect_err(|_| {
             startup_trace.native(NativeEvent::RunFailed);
-            error
         })
         .expect("error while running astraea workstation");
 }

@@ -976,5 +976,23 @@ describe('OpenRocket (.ork) Parser and Exporter', () => {
       const imported = await importVehicleFile(new File([new TextEncoder().encode(xml)], 'deploy-alt.ork'));
       expect(imported.importedMainDeployAltitudeM).toBeCloseTo(152.4, 6);
     });
+
+    it('treats empty or non-numeric stage delay tags as undefined rather than 0 or NaN', async () => {
+      const xml = `<?xml version="1.0" encoding="utf-8"?>
+        <openrocket version="1.9"><rocket><name>EmptyDelays</name><subcomponents>
+          <stage><name>Sustainer</name>
+            <separationconfiguration><separationevent>burnout</separationevent><separationdelay/></separationconfiguration>
+            <subcomponents>
+              <nosecone><name>Nose</name><shape>ogive</shape><length>0.2</length><aftradius>0.03</aftradius><thickness>0.002</thickness></nosecone>
+              <bodytube><name>Upper</name><length>0.4</length><radius>0.03</radius><thickness>0.002</thickness>
+                <motormount><ignitionevent>automatic</ignitionevent><ignitiondelay>bad</ignitiondelay></motormount>
+              </bodytube>
+            </subcomponents>
+          </stage>
+        </subcomponents></rocket></openrocket>`;
+      const { stages } = await parseOrkFileWithReport(new TextEncoder().encode(xml));
+      expect(stages[0].separationDelayS).toBeUndefined();
+      expect(stages[0].ignitionDelayS).toBeUndefined();
+    });
   });
 });

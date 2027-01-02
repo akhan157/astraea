@@ -62,6 +62,7 @@ fn opts(o: &FlightOptionsDto) -> astraea_core::six_dof::SixDofOptions {
         // Internal: never a wire field. Only `simulate_flight` opts in.
         record_telemetry: false,
         record_moment_arm_history: false,
+        stop_at_apogee: false,
     }
 }
 
@@ -101,6 +102,7 @@ fn calibrated_tables(
     let mut pass1_options = options.clone();
     pass1_options.record_telemetry = true;
     pass1_options.record_moment_arm_history = false;
+    pass1_options.stop_at_apogee = true;
     let pass1 = astraea_core::six_dof::simulate_flight(vehicle, motor, &pass1_options).map_err(|e| {
         format!(
             "simulate6DofFlight: calibrated axial drag needs a baseline ascent pass and it failed \
@@ -323,6 +325,7 @@ pub fn simulate_staged_flight(stages: Vec<FrontendStage>, options: FlightOptions
     if drags.iter().any(|d| matches!(d, models::ResolvedFlightDrag::Calibrated { .. })) {
         let mut pass1_options = core_options.clone();
         pass1_options.record_moment_arm_history = false;
+        pass1_options.stop_at_apogee = true;
         let pass1 = astraea_core::six_dof::simulate_staged_flight(&specs, &pass1_options).map_err(|e| {
             format!("simulateStagedFlight: calibrated axial drag needs a baseline ascent pass and it failed ({e}); no flight was run")
         })?;
@@ -770,6 +773,7 @@ pub fn run_staged_ensemble_classified(
         let mut pass1_options = core_options.clone();
         pass1_options.record_telemetry = true;
         pass1_options.record_moment_arm_history = false;
+        pass1_options.stop_at_apogee = true;
         let pass1 = astraea_core::six_dof::simulate_staged_flight(&base_specs, &pass1_options).map_err(|e| {
             format!("runStagedMonteCarlo: calibrated axial drag baseline pass failed ({e})")
         })?;
@@ -920,8 +924,10 @@ pub fn run_staged_ensemble_classified(
             validity: r.validity,
             enveloped: r.enveloped,
             off_nominal_excursion: r.off_nominal_excursion,
+            excursion: r.envelope_excursion,
             apogee_m: r.apogee_altitude,
             landing_speed_mps: r.landing_velocity,
+            landing_descent_rate_mps: r.landing_descent_rate,
         })
     };
 
@@ -1087,8 +1093,10 @@ impl EnsembleParts {
                 validity: r.validity,
                 enveloped: r.enveloped,
                 off_nominal_excursion: r.off_nominal_excursion,
+                excursion: r.envelope_excursion,
                 apogee_m: r.apogee_altitude,
                 landing_speed_mps: r.landing_velocity,
+                landing_descent_rate_mps: r.landing_descent_rate,
             })
         }
     }
@@ -1708,20 +1716,6 @@ mod ensemble_chunk_tests {
         let r = run_ensemble(vertical_rail_request(64)).unwrap();
         assert_eq!(r.failed_runs, 0, "90° rail with 1° sigma must not lose runs");
         assert_eq!(r.successful_runs, 64);
-    }
-
-    /// One-off evidence probe. Ignored by default because 10,000 real 6-DOF
-    /// flights are minutes of compute; run once with `--release --ignored`.
-    #[test]
-    #[ignore = "10k real 6-DOF flights; one-off P2 evidence probe"]
-    fn vertical_rail_10k_probe() {
-        let r = run_ensemble(vertical_rail_request(10_000)).unwrap();
-        eprintln!(
-            "P2 probe: 90° rail, 1° sigma, per-run-v2 — {} successful, {} failed",
-            r.successful_runs, r.failed_runs
-        );
-        assert_eq!(r.failed_runs, 0);
-        assert_eq!(r.successful_runs, 10_000);
     }
 }
 

@@ -8,6 +8,7 @@
 //   4. NDRT 2020 (Notre Dame) — Stepped body (203 mm -> 155 mm mid-body transition)
 // Explicitly disclosed as retrospective/exposed benchmarks (datasets already on disk), NOT blind.
 import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createServer } from 'vite';
@@ -16,7 +17,7 @@ const argv = process.argv.slice(2).filter((a) => a !== '--');
 const opt = (flag, fallback) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : fallback);
 const out = opt('--out', undefined);
 const root = resolve(new URL('..', import.meta.url).pathname);
-const rpRoot = opt('--rocketpy-root', '/home/ak/rocketry-data/rocketpy/RocketPy/data');
+const rpRoot = opt('--rocketpy-root', process.env.ROCKETPY_DATA_ROOT ?? join(homedir(), 'rocketry-data/rocketpy/RocketPy/data'));
 
 function parseTwoColCsv(text, skipHeader = false) {
   const lines = text.split(/\r\n|\n|\r/).filter(Boolean);

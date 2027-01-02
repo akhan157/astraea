@@ -254,7 +254,8 @@ describe('live size slider', () => {
     const outer = screen.getByRole('slider', { name: 'Outer diameter slider' }) as HTMLInputElement;
     // 152 mm outer, 145 mm inner, 0.5 mm minimum wall.
     expect(Number(inner.max)).toBeLessThanOrEqual(151.5 + 1e-9);
-    expect(Number(outer.min)).toBeGreaterThanOrEqual(145.5 - 1e-9);
+    // Resizing keeps the 7 mm of wall, so the tube may shrink until only that wall is left.
+    expect(Number(outer.min)).toBeGreaterThanOrEqual(7.5 - 1e-9);
   });
 
   it('caps a fin offset at the parent tube length minus the root chord', () => {

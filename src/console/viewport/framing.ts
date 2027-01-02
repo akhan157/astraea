@@ -271,9 +271,14 @@ export function framePoints(points: readonly Vector[], direction: Vector, fovDeg
 }
 
 function bisect(points: readonly Vector[], basis: ViewBasis, limits: { x: number; y: number }, fill: number): number {
+  let maxExtent = 1;
+  for (const p of points) {
+    const r = Math.hypot(p.x, p.y, p.z);
+    if (r > maxExtent) maxExtent = r;
+  }
   let near = 1e-3;
-  let far = 1e4;
-  for (let i = 0; i < 32; i++) {
+  let far = Math.max(1e4, maxExtent * 40);
+  for (let i = 0; i < 36; i++) {
     const mid = Math.sqrt(near * far);
     const box = boxWith(basis, points, mid);
     const fraction = Math.max(

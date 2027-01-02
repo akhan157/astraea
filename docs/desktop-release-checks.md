@@ -34,8 +34,10 @@ The locked Tauri updater 2.14.1 reads `requireSignedVersion` and checks the trus
 
 ## Platform signing gaps
 
+`.github/workflows/release.yml` automatically enables macOS Developer ID notarization and Windows Authenticode signing once the required `release` environment secrets are configured (see [Releasing Astraea — OS Code Signing](RELEASING.md#os-code-signing-release-github-environment-secrets)). Until those credentials are configured and verified on clean host machines, the gaps below remain:
+
 | Platform | Current distribution | Remaining work |
 | --- | --- | --- |
-| macOS | Ad-hoc signing, no Developer ID or notarization | Sign with Developer ID, notarize, staple where applicable and verify Gatekeeper on both architectures. |
-| Windows | No Authenticode publisher signature | Sign and timestamp binaries and installers, verify publisher and test SmartScreen on a clean machine. |
+| macOS | Ad-hoc signing when Apple secrets are absent | Configure Developer ID + notarization secrets, verify stapling and Gatekeeper on both architectures. |
+| Windows | Unsigned installers when Windows PFX secrets are absent | Configure Authenticode signing + timestamping, verify publisher and test SmartScreen on a clean machine. |
 | Linux | Detached Tauri updater signatures, no native distribution trust configured | Define package and repository signing for direct installs, publish verification instructions and test package-manager upgrades. |

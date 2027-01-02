@@ -1,0 +1,57 @@
+html[data-fe="astra"] {
+  --st-ink: #1f2a33;
+  --st-paper: var(--c-panel);
+  --st-paper-line: var(--c-line);
+  --tint: color-mix(in srgb, var(--c-accent) 14%, transparent);
+  :focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
+  .as-top, .as-modes { display:flex; align-items:center; gap:8px; padding:9px 14px; background:var(--c-panel); border-bottom:1px solid var(--c-line); }
+  .as-top { overflow:auto; flex:none; }
+  .as-top > * { flex:none; }
+  .as-top input[aria-label="Vehicle name"] { width:250px; max-width:none; }
+  .as-top strong { font-size:16px; letter-spacing:-.04em; margin-right:10px; }
+  .fe-search { margin-left:auto; min-width:145px; }
+  .as-desk { display:flex; flex:1; min-height:0; }
+  .as-index { width:146px; padding:10px 7px; overflow:auto; display:flex; flex-direction:column; gap:3px; }
+  .as-index button { display:flex; align-items:center; gap:10px; padding:0 10px; min-height:clamp(33px, 5.1vh, 46px); border-radius:6px; color:var(--c-muted); font-weight:500; white-space:nowrap; }
+  .as-index button:first-child { margin-bottom:7px; font-weight:650; color:var(--c-fg); }
+  .as-index :is([data-step="4"],[data-step="9"]) { margin-top:10px; }
+  .as-index button:hover, .as-tabs button:hover, .as-stats button:hover { background:var(--c-hover); color:var(--c-fg); }
+  .as-index button[aria-current] { background:var(--tint); color:var(--c-fg); font-weight:650; }
+  .as-index button[aria-current] svg { color:var(--c-accent); }
+  .as-index[data-compact=true] { width:40px; padding-inline:2px; }
+  .as-index[data-compact=true] span { display:none; }
+  .as-panel, #astra-view { display:flex; flex-direction:column; min-width:0; background:var(--c-panel); }
+  .as-panel { flex:1; border-inline:1px solid var(--c-line); }
+  .as-panel > header { padding:15px 18px; border-bottom:1px solid var(--c-line); }
+  .as-panel h1 { font-size:20px; font-weight:640; letter-spacing:-.025em; }
+  .as-panel > header p, .as-tabs { color:var(--c-muted); }
+  .as-tabs { display:flex; gap:18px; margin-bottom:12px; border-bottom:1px solid var(--c-line); }
+  .as-tabs button { padding:0 1px 9px; border-bottom:2px solid transparent; }
+  .as-tabs [aria-pressed=true] { border-color:var(--c-accent); font-weight:600; color:var(--c-fg); }
+  [data-motor-workspace] [class*="minmax(0,1.4fr)"] {
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:clamp(180px,30vh,320px) auto;
+    height:auto;
+  }
+  [data-motor-workspace] [class*="minmax(0,1.4fr)"] > :first-child { border-bottom:1px solid var(--c-line); }
+  [data-tool=flutter] > .grid { grid-template-columns:minmax(0,1fr); }
+  .as-content { flex:1; min-height:0; overflow:auto; }
+  [data-tool=parts], .as-tree, .as-settings { display:flex; flex-direction:column; overflow:hidden; }
+  .as-tree { max-height:60%; }
+  .as-settings, .as-tree > *, .as-settings > * { flex:1; min-height:0; }
+  #astra-view { flex:0 0 50%; }
+  .as-modes { flex-wrap:wrap; }
+  .as-modes > :first-child { margin-right:auto; }
+  .as-stats { display:grid; grid-template-columns:repeat(4,1fr); border-top:1px solid var(--c-line); }
+  .as-stats p { grid-column:1/-1; color:var(--c-changed); padding:6px 16px 0; }
+  .as-stats button { display:grid; justify-items:start; align-content:start; gap:4px; padding:12px 16px; border-right:1px solid var(--c-line); }
+  .as-stats button > span:first-child { color:var(--c-muted); font-size:12px; }
+  .as-stats [data-old] { opacity:.75; }
+  .st-play, .st-verdict { bottom:12px; }
+  @media(max-height:720px) {
+    .as-panel > header { padding:9px 14px; }
+    .as-tabs { margin-bottom:5px; }
+    .as-stats button { padding-block:6px; }
+    .as-tree { max-height:48%; }
+  }
+}

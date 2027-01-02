@@ -45,10 +45,12 @@ export { requestDockTab } from '../../state/session';
  * except the main area's 160 px minimum, for reading a Trade study or a Monte
  * Carlo setup whole. Expand is a view state: it never changes the stored height.
  */
-export function WithDock({ main, tabs, secondaryLabel, initial = 260, storageKey, hideMain = false, tabBarRight, tabBarLeft, onTabChange }: {
+export function WithDock({ main, tabs, secondaryLabel, secondaryOpens, initial = 260, storageKey, hideMain = false, tabBarRight, tabBarLeft, onTabChange }: {
   main: ReactNode;
   tabs: { id: string; label: ReactNode; body: ReactNode; secondary?: boolean }[];
   secondaryLabel?: string;
+  /** Tab the Show button lands on, when its label names one. */
+  secondaryOpens?: string;
   initial?: DockDefault;
   storageKey: string;
   hideMain?: boolean;
@@ -92,6 +94,7 @@ export function WithDock({ main, tabs, secondaryLabel, initial = 260, storageKey
   const toggleTabs = () => {
     revealSecondary.current = !showAll;
     if (selectedSecondary) setTab(tabs[0].id);
+    else if (!showAll && secondaryOpens !== undefined) setTab(secondaryOpens);
     setOpen(!showAll);
   };
   useEffect(() => { if (tab !== undefined) onTabChange?.(tab); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -185,9 +188,9 @@ export function WithDock({ main, tabs, secondaryLabel, initial = 260, storageKey
         className={hideMain ? 'flex min-h-0 flex-1 flex-col' : 'flex shrink-0 flex-col'}
         style={hideMain ? { background: C.panel } : { height: expanded ? '100%' : h, maxHeight: 'calc(100% - 166px)', minHeight: 120, background: C.panel }}
       >
-        <div className="flex shrink-0 flex-wrap items-center justify-end" style={{ borderBottom: `1px solid ${C.line}` }}>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-x-1.5" style={{ borderBottom: `1px solid ${C.line}` }}>
           {tabBarLeft}
-          <Tabs.List ref={list} className="thin-scroll flex h-9 min-w-0 grow basis-36 items-stretch gap-0.5 overflow-x-auto overflow-y-hidden px-1.5">
+          <Tabs.List ref={list} className="thin-scroll flex h-9 min-w-0 grow basis-36 items-stretch gap-0.5 overflow-x-auto overflow-y-hidden px-1.5 pr-2">
             {visibleTabs.map((t) => (
               <Tabs.Trigger key={t.id} value={t.id} data-dock-tab={t.id} data-secondary-tab={t.secondary || undefined} className="relative shrink-0 rounded-t px-2 text-[12px] whitespace-nowrap transition-colors hover:text-[var(--c-fg)]" style={{ color: tab === t.id ? C.fg : C.dim, fontWeight: tab === t.id ? 500 : 400 }}>
                 {t.label}{tab === t.id && <span className="absolute right-1.5 bottom-0 left-1.5 h-[2px] rounded-full" style={{ background: C.accent }} />}
@@ -198,7 +201,11 @@ export function WithDock({ main, tabs, secondaryLabel, initial = 260, storageKey
             <DetailsToggle open={showAll} label={secondaryLabel ?? 'more tabs'} onToggle={toggleTabs}
               hint={secondary.map((t) => t.label).join(' · ')} />
           )}
-          {tabBarRight}
+          {tabBarRight && (
+            <span className="flex min-w-0 shrink items-center pl-2.5" style={{ borderLeft: `1px solid ${C.line}` }}>
+              {tabBarRight}
+            </span>
+          )}
           {!hideMain && (
             <span className="flex shrink-0 items-center pl-1" style={{ borderLeft: `1px solid ${C.line}` }}>
               <button type="button" onClick={() => setExpanded((v) => !v)} aria-pressed={expanded} aria-label={expanded ? 'Restore panel size' : 'Expand panel'} title={expanded ? 'Restore panel size' : 'Expand panel to the full stage height'}

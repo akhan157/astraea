@@ -9,7 +9,7 @@
         },
         "body_abs_cna": 2.0,
         "body_first_moment": 0.15378000000000003,
-        "cg_from_nose": 0.2871437204338452,
+        "cg_from_nose": 0.30154212654623314,
         "cna_body": 2.0,
         "cna_fins": 22.317876312553757,
         "fin_abs_cna": 22.317876312553757,
@@ -29,10 +29,10 @@
       "stability": {
         "bits": {
           "cp": "3fd9fd7806c481b9",
-          "static_margin_calibers": "40132f8ecc6a982f",
+          "static_margin_calibers": "4010dd0b0051af9b",
           "total_cna": "40385160578e976a"
         },
-        "cg": 0.2871437204338452,
+        "cg": 0.30154212654623314,
         "contributions": [
           {
             "cna": 2.0,
@@ -47,7 +47,7 @@
         ],
         "cp": 0.40609551106356495,
         "reference_diameter": 0.0248,
-        "static_margin_calibers": 4.796443170553217,
+        "static_margin_calibers": 4.2158622789246705,
         "total_cna": 24.317876312553757,
         "total_length": 0.476
       }
@@ -172,7 +172,7 @@
         },
         "body_abs_cna": 2.0,
         "body_first_moment": 0.65,
-        "cg_from_nose": 1.7972237541913614,
+        "cg_from_nose": 1.825217703148546,
         "cna_body": 2.0,
         "cna_fins": 11.990945166157932,
         "fin_abs_cna": 11.990945166157932,
@@ -192,10 +192,10 @@
       "stability": {
         "bits": {
           "cp": "400345fd85b5214a",
-          "static_margin_calibers": "40101a9e608dc377",
+          "static_margin_calibers": "400ebc0e41ee6bf9",
           "total_cna": "402bfb5d2a318e22"
         },
-        "cg": 1.7972237541913614,
+        "cg": 1.825217703148546,
         "contributions": [
           {
             "cna": 2.0,
@@ -210,7 +210,7 @@
         ],
         "cp": 2.409174961652899,
         "reference_diameter": 0.152,
-        "static_margin_calibers": 4.025994785931167,
+        "static_margin_calibers": 3.841824069107585,
         "total_cna": 13.990945166157932,
         "total_length": 2.9699999999999998
       }

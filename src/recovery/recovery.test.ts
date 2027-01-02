@@ -253,8 +253,15 @@ describe('packing: deriveBays from bodytubes + chute spans (C9/Q1-Q3)', () => {
     expect(bay.items[1]).toMatchObject({
       kind: 'sled',
       lengthM: { value: 0.1, provenance: 'entered' },
-      diameterM: { value: 0.015, provenance: 'entered' },
+      diameterM: { value: Math.hypot(0.02, 0.015), provenance: 'entered' },
       massG: null,
     });
+  });
+
+  it('reports parachutes before the first bodytube in unplacedChutes instead of dropping them', () => {
+    const orphan = { ...chute, id: 'orphan', name: 'orphan chute' };
+    const { bays, unplacedChutes } = deriveBays(vehicle([orphan, tube, chute]));
+    expect(bays).toHaveLength(1);
+    expect(unplacedChutes).toEqual(['orphan chute']);
   });
 });

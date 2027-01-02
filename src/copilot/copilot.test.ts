@@ -254,7 +254,7 @@ describe('copilot fixes', () => {
     expect(fix.kind).toBe('vehicle-edit');
     if (fix.kind !== 'vehicle-edit') return;
     expect(fix.edit.componentId).toBe('alpha-chute');
-    const after = fix.deltas.find((d) => d.label === 'Touchdown velocity')!.after.value;
+    const after = fix.deltas.find((d) => d.label === 'Descent rate at touchdown')!.after.value;
     expect(after).toBeLessThanOrEqual(7.6);
     expect(after).toBe(DESCENT_K / fix.edit.after);
     expect(fix.caveats.some((c) => c.includes('one parachute'))).toBe(true);

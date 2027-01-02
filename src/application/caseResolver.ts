@@ -66,6 +66,8 @@ export interface McEnsembleInput {
   chuteCdPctSigma?: number;
   mainDeployAltSigmaM?: number;
   drogueDelaySigmaS?: number;
+  windUvSigmaMps?: number;
+  windGustFloorMps?: number;
   /** Complete captured wind dependency; empty sounding = manual table drive. */
   wind: {
     probeAltitudeM: number;
@@ -582,6 +584,20 @@ export function preflight(
 const CERTIFIED_PLACEHOLDER: MotorSpec = CERTIFIED_MOTORS.estes_c6;
 
 /**
+ * The vehicle without its override-source labels. They say where a number came
+ * from and change no result, so a relabel must not make a run stale.
+ */
+function keyedVehicle(vehicle: RocketVehicle): RocketVehicle {
+  return {
+    ...vehicle,
+    components: vehicle.components.map((c) => {
+      const { massOverrideSource: _mass, cgOverrideSource: _cg, ...rest } = c;
+      return rest as typeof c;
+    }),
+  };
+}
+
+/**
  * Freeze resolved inputs into an immutable snapshot. The run key is the
  * hash of the canonical serialization of vehicle geometry, FULL motor
  * content, and launch options — never bare ids — so any physical change
@@ -593,8 +609,9 @@ export function snapshotCase(resolved: ResolvedCase): RunSnapshot {
   const { id: _id, ...motorContent } = resolved.motor;
   const calibration = resolved.case.dragCalibration;
   const aeroModel = resolved.case.aeroModel;
+  const vehicle = keyedVehicle(resolved.case.vehicle);
   const canonical = stableStringify({
-    vehicle: resolved.case.vehicle,
+    vehicle,
     motor: motorContent,
     options: resolved.case.options,
     // Absent when uncalibrated, so keys of existing results do not move.
@@ -618,7 +635,7 @@ export function snapshotCase(resolved: ResolvedCase): RunSnapshot {
         : hashHex(JSON.stringify([canonical, mcCanonical])),
     vehicleId: resolved.case.vehicle.id,
     motorContentKey: motorContentKey(resolved.motor),
-    vehicleContentKey: hashHex(stableStringify(resolved.case.vehicle)),
+    vehicleContentKey: hashHex(stableStringify(vehicle)),
     optionsKey: hashHex(stableStringify(resolved.case.options)),
     calibrationKey: calibration === undefined ? null : hashHex(stableStringify(calibration)),
     defaultDragSource: resolved.case.defaultDragSource ?? null,
@@ -643,6 +660,8 @@ export function snapshotCase(resolved: ResolvedCase): RunSnapshot {
               chuteCdPctSigma: ensemble.chuteCdPctSigma,
               mainDeployAltSigmaM: ensemble.mainDeployAltSigmaM,
               drogueDelaySigmaS: ensemble.drogueDelaySigmaS,
+              windUvSigmaMps: ensemble.windUvSigmaMps,
+              windGustFloorMps: ensemble.windGustFloorMps,
             }),
           ),
           mcCanonical,

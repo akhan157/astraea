@@ -186,4 +186,45 @@ describe('Wave 2 2D KDE iso-probability contours, Clopper-Pearson CI & variance 
     expect(res.disclaimer).toContain('Engineering model');
     expect(res.disclaimer).toContain('not represent Part 450');
   });
+
+  it('verifies Silverman (1986) variance-preserving 2D KDE covariance numerically', () => {
+    // Anisotropic correlated 2D cloud (n = 120, non-zero correlation rho ~ 0.65)
+    const pts: { x: number; y: number }[] = [];
+    for (let i = 0; i < 120; i++) {
+      const a = ((i * 37) % 120) / 120 - 0.5;
+      const b = ((i * 73) % 120) / 120 - 0.5;
+      pts.push({ x: 300 * a + 100 * b, y: 180 * a + 90 * b });
+    }
+    const kde1 = computeKdeContours(pts, { wideningScale: 1.0, minBandwidthM: 0.001 });
+    const kde15 = computeKdeContours(pts, { wideningScale: 1.5, minBandwidthM: 0.001 });
+    const h = Math.pow(pts.length, -1 / 6);
+    const h2 = h * h;
+    // Exact Silverman shrinkage factor c^2 = 1/(1+h^2), bandwidth cov H = (h^2/(1+h^2)) * Cov_emp
+    // Total KDE mixture covariance = c^2 * Cov_emp + H = Cov_emp at wideningScale = 1.0
+    const c2 = 1 / (1 + h2);
+    const mixXX = c2 * kde1.mahalanobis.covXX + kde1.bandwidthCov.xx;
+    const mixXY = c2 * kde1.mahalanobis.covXY + kde1.bandwidthCov.xy;
+    const mixYY = c2 * kde1.mahalanobis.covYY + kde1.bandwidthCov.yy;
+    expect(mixXX).toBeCloseTo(kde1.mahalanobis.covXX, 4);
+    expect(mixXY).toBeCloseTo(kde1.mahalanobis.covXY, 4);
+    expect(mixYY).toBeCloseTo(kde1.mahalanobis.covYY, 4);
+    // Positive-definite bandwidth covariance (det > 0, trace > 0)
+    const det = kde1.bandwidthCov.xx * kde1.bandwidthCov.yy - kde1.bandwidthCov.xy ** 2;
+    expect(det).toBeGreaterThan(0);
+    // Correlation preserved
+    const rEmp = kde1.mahalanobis.covXY / Math.sqrt(kde1.mahalanobis.covXX * kde1.mahalanobis.covYY);
+    const rMix = mixXY / Math.sqrt(mixXX * mixYY);
+    expect(rMix).toBeCloseTo(rEmp, 5);
+    // wideningScale = 1.5 scales total linear spread by 1.5 (variance by 2.25)
+    const mix15XX = 1.5 * 1.5 * c2 * kde15.mahalanobis.covXX + kde15.bandwidthCov.xx;
+    expect(mix15XX / kde15.mahalanobis.covXX).toBeCloseTo(2.25, 4);
+  });
+
+  it('reconciles Gate 0 pilot binomial criteria (>= 75% one-sided 80% Clopper-Pearson LCB)', () => {
+    // 9/10 yields 80% one-sided LCB = 66.3% (< 75%), so pilot requires 10/10 or 11/12!
+    expect(clopperPearsonCI(9, 10).oneSidedLower80).toBeLessThan(0.75);
+    expect(clopperPearsonCI(10, 10).oneSidedLower80).toBeGreaterThanOrEqual(0.75);
+    expect(clopperPearsonCI(11, 12).oneSidedLower80).toBeGreaterThanOrEqual(0.75);
+    expect(clopperPearsonCI(10, 12).oneSidedLower80).toBeLessThan(0.75);
+  });
 });

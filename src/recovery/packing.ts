@@ -62,6 +62,26 @@ export function bayVolume(bayLengthM: number, innerDiameterM: number): number {
 }
 
 /**
+ * Total packed cylindrical volume (m^3) of all parachutes in a derived bay,
+ * computed from each chute's packed length and packed (or bore-assumed) diameter.
+ * Returns null if there are no chutes or any chute is missing a packed length
+ * or diameter, so callers never compute packed density from the whole body tube.
+ */
+export function packedChutesVolume(items: readonly DerivedBayItem[]): number | null {
+  let total = 0;
+  let count = 0;
+  for (const item of items) {
+    if (item.kind !== 'chute') continue;
+    count += 1;
+    const len = item.lengthM.value;
+    const dia = item.diameterM.value;
+    if (len === null || len <= 0 || dia === null || dia <= 0) return null;
+    total += bayVolume(len, dia);
+  }
+  return count > 0 ? total : null;
+}
+
+/**
  * Packed chute density in g/cm^3 from chute mass (g) and bay volume (m^3).
  * Example: a 50 g chute in a 1 L bay (0.001 m^3) packs to 0.05 g/cm^3.
  */
@@ -195,7 +215,10 @@ export function deriveBays(vehicle: RocketVehicle): DerivedBays {
       });
       continue;
     }
-    if (tubeIndex < 0) continue;
+    if (tubeIndex < 0) {
+      if (comp.type === 'parachute') unplacedChutes.push(comp.name);
+      continue;
+    }
     if (comp.type !== 'parachute' && comp.type !== 'masscomponent') continue;
     const bay = bays[tubeIndex];
     const offset = comp.axialOffset ?? 0;
@@ -224,13 +247,19 @@ export function deriveBays(vehicle: RocketVehicle): DerivedBays {
     } else {
       if (!inSpan) continue;
       const cross = [comp.widthM, comp.heightM].filter(finitePositive);
+      const crossBore =
+        cross.length === 2
+          ? Math.hypot(cross[0], cross[1])
+          : cross.length === 1
+            ? cross[0]
+            : null;
       bay.items.push({
         kind: 'sled',
         id: comp.id,
         name: comp.name,
         lengthM: enteredOrMissing(comp.length),
-        diameterM: cross.length > 0
-          ? { value: Math.min(...cross), provenance: 'entered' }
+        diameterM: crossBore !== null
+          ? { value: crossBore, provenance: 'entered' }
           : { value: null, provenance: 'missing' },
         massG: null,
       });

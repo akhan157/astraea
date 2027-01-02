@@ -2,11 +2,12 @@
 // Committed BEFORE unsealing quarantine/b31-sealed/. Verifies SHA-256 of every sealed
 // Raven flight file against B31-SEALED-MANIFEST.json before reading.
 import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 const root = resolve(new URL('../..', import.meta.url).pathname);
-const qRoot = process.env.B31_QUARANTINE_ROOT ?? '/home/ak/rocketry-data/quarantine';
+const qRoot = process.env.B31_QUARANTINE_ROOT ?? join(homedir(), 'rocketry-data/quarantine');
 const sealedDir = join(qRoot, 'b31-sealed');
 const manifestPath = join(root, 'docs/internal/2.1-validation/B31-SEALED-MANIFEST.json');
 const predPath = join(root, 'docs/internal/2.1-validation/B31-PREDICTIONS.json');

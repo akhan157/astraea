@@ -16,7 +16,7 @@ export const FIELD_LABELS: Record<string, string> = {
   shapeParameter: 'Power exponent n', ogiveRadiusRatio: 'Ogive radius ratio k',
   outerDiameter: 'Outer diameter', innerDiameter: 'Inner diameter',
   foreDiameter: 'Fore diameter', aftDiameter: 'Aft diameter', finCount: 'Fin count', rootChord: 'Root chord', tipChord: 'Tip chord', span: 'Span', sweepLength: 'Sweep',
-  thickness: 'Thickness', crossSection: 'Cross-section', axialOffset: 'Position', materialId: 'Material', massOverride: 'Weighed mass', mass: 'Mass', diameter: 'Diameter', cd: 'Cd',
+  thickness: 'Thickness', crossSection: 'Cross-section', axialOffset: 'Position', materialId: 'Material', massOverride: 'Mass override', mass: 'Mass', diameter: 'Diameter', cd: 'Cd',
   railLength: 'Rail length', railElevationDeg: 'Rail angle', railAzimuthDeg: 'Rail azimuth', launchAltitudeASL: 'Site elevation', windSpeedSurface: 'Wind', windAzimuthDeg: 'Wind from',
   mainDeployAltitudeAGL: 'Main deploy', deployRole: 'Parachute role', packedLengthM: 'Packed length', packedDiameterM: 'Packed diameter', motorId: 'Motor', motorCurve: 'Motor curve', shearPa: 'Fin shear modulus', dragCalibration: 'Drag calibration',
   altitudeM: 'Site elevation', temperatureC: 'Site temperature', nozzleExitDiameter: 'Nozzle exit diameter',
@@ -37,6 +37,9 @@ function inputFor(type: string, field: string): Input {
   return 'geometry';
 }
 
+/** Identity, labels, and where an override came from: none of them changes a result. */
+const NOT_COMPARED: ReadonlySet<string> = new Set(['name', 'color', 'comment', 'id', 'type', 'massOverrideSource', 'cgOverrideSource']);
+
 /** Part IDs whose geometry fields differ between two vehicle snapshots. */
 export function geometryChangedPartIds(before: RocketVehicle, after: RocketVehicle): string[] {
   const byId = new Map(before.components.map((c) => [c.id, c]));
@@ -48,7 +51,7 @@ export function geometryChangedPartIds(before: RocketVehicle, after: RocketVehic
       continue;
     }
     for (const k of new Set([...Object.keys(o), ...Object.keys(c)])) {
-      if (k === 'name' || k === 'color' || k === 'comment' || k === 'id' || k === 'type') continue;
+      if (NOT_COMPARED.has(k)) continue;
       if (inputFor(c.type, k) !== 'geometry') continue;
       const va = (o as unknown as Record<string, unknown>)[k];
       const vb = (c as unknown as Record<string, unknown>)[k];
@@ -210,7 +213,7 @@ export function diffDesigns(a: Design, b: Design): Change[] {
     const o = byId.get(c.id);
     if (!o) { out.push({ id: `${c.id}:added`, partId: c.id, field: 'added', label: `${c.name} added`, from: null, to: c.name, input: 'geometry' }); continue; }
     for (const k of new Set([...Object.keys(o), ...Object.keys(c)])) {
-      if (k === 'name' || k === 'color' || k === 'comment' || k === 'id' || k === 'type') continue;
+      if (NOT_COMPARED.has(k)) continue;
       const va = (o as unknown as Record<string, unknown>)[k], vb = (c as unknown as Record<string, unknown>)[k];
       const changed = (typeof va === 'object' && va !== null && typeof vb === 'object' && vb !== null)
         ? stableStringify(va) !== stableStringify(vb)

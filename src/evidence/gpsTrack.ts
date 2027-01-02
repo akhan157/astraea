@@ -63,13 +63,21 @@ export class InvalidGpxError extends Error {
 
 const EARTH_RADIUS_M = 6371000;
 const DEG_TO_RAD = Math.PI / 180;
+export const MAX_GPX_BYTES = 16 * 1024 * 1024;
 
 /** Parse a GPX 1.0/1.1 document's first track segment into time-ordered fixes. */
 export function parseGpxTrack(text: string): GpsFix[] {
   if (!text || text.trim() === '') {
     throw new InvalidGpxError('empty document');
   }
-  const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_' });
+  if (text.length > MAX_GPX_BYTES || new TextEncoder().encode(text).byteLength > MAX_GPX_BYTES) {
+    throw new InvalidGpxError(`document exceeds ${MAX_GPX_BYTES / (1024 * 1024)} MB size limit`);
+  }
+  const parser = new XMLParser({
+    ignoreAttributes: false,
+    attributeNamePrefix: '@_',
+    processEntities: { enabled: true, maxEntityCount: 64, maxTotalExpansions: 10_000 },
+  });
   let doc: Record<string, unknown>;
   try {
     doc = parser.parse(text) as Record<string, unknown>;
@@ -109,7 +117,12 @@ export function parseGpxTrack(text: string): GpsFix[] {
       );
     }
     const eleRaw = p.ele;
-    const ele = eleRaw === undefined || eleRaw === null ? null : Number(eleRaw);
+    const ele =
+      eleRaw === undefined ||
+      eleRaw === null ||
+      (typeof eleRaw === 'string' && eleRaw.trim() === '')
+        ? null
+        : Number(eleRaw);
     fixes.push({ epochMs, timeS: 0, latDeg: lat, lonDeg: lon, eleM: ele !== null && Number.isFinite(ele) ? ele : null });
   }
   const t0 = fixes[0].epochMs;
@@ -191,6 +204,12 @@ function stringAttr(node: Record<string, unknown>, name: string): string | null 
 
 function numAttr(node: Record<string, unknown>, name: string): number | null {
   const raw = node[`@_${name}`] ?? node[name];
-  const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : Number.NaN;
-  return Number.isFinite(n) ? n : null;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
 }

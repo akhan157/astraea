@@ -41,8 +41,8 @@ for (const m of read('README.md').matchAll(/\b(\d+\.\d+) beta\b|status-(\d+\.\d+
   if (!isPrereleaseSeries) problems.push(`README.md still has beta label "${m[0]}" on stable ${version}`);
   else if (found !== minor) problems.push(`README.md beta label: ${found} (package.json says ${minor})`);
 }
-for (const m of read('README.md').matchAll(/status-v?(\d+\.\d+\.\d+)-/g)) {
-  if (m[1] !== version) problems.push(`README.md status badge: ${m[1]} (package.json says ${version})`);
+for (const m of read('README.md').matchAll(/(?:status|release)-v?(\d+\.\d+\.\d+)-/g)) {
+  if (m[1] !== version) problems.push(`README.md badge: ${m[1]} (package.json says ${version})`);
 }
 
 const tag = opt('--tag');

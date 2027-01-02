@@ -14,12 +14,13 @@
  * - docs/internal/2.2-validation/blind-cohort-prereg-v2.2.md
  */
 import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createServer } from 'vite';
 
 const ROOT = resolve(new URL('../..', import.meta.url).pathname);
-const LIB_ROOT = process.env.FLIGHT_LIBRARY_ROOT ?? '/home/ak/rocketry-data/flight-library';
+const LIB_ROOT = process.env.FLIGHT_LIBRARY_ROOT ?? join(homedir(), 'rocketry-data/flight-library');
 const PKGS = join(LIB_ROOT, 'packages');
 const PREREG_MOTORS = join(LIB_ROOT, 'motors-prereg');
 const PREREG_WEATHER = join(LIB_ROOT, 'weather-prereg');

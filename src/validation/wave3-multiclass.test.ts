@@ -213,7 +213,7 @@ describe('Wave 3 multi-class engine regression checks', () => {
           span: 0.06,
           thickness: 0.003,
           crossSection: 'rounded',
-          axialOffset: 0,
+          axialOffset: 0.50,
           materialId: 'plywood',
         },
         {
@@ -248,7 +248,7 @@ describe('Wave 3 multi-class engine regression checks', () => {
           span: 0.07,
           thickness: 0.003,
           crossSection: 'rounded',
-          axialOffset: 0,
+          axialOffset: 0.24,
           materialId: 'plywood',
         },
       ],

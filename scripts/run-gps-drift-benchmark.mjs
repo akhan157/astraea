@@ -2,6 +2,7 @@
 // measured NOAA/IEM RAOB upper-air wind soundings on the shipped 2.1 WASM binary.
 // Usage: node scripts/run-gps-drift-benchmark.mjs [--data-root /path] [--soundings-dir /path] [--out results.json] [--n-runs 100]
 import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createServer } from 'vite';
@@ -11,7 +12,7 @@ const opt = (flag, fallback) => (argv.includes(flag) ? argv[argv.indexOf(flag) +
 const out = opt('--out', undefined);
 const nRuns = Number(opt('--n-runs', '100'));
 const root = resolve(new URL('..', import.meta.url).pathname);
-const dataRoot = opt('--data-root', process.env.ROCKETRY_DATA_ROOT ?? '/home/ak/rocketry-data');
+const dataRoot = opt('--data-root', process.env.ROCKETRY_DATA_ROOT ?? join(homedir(), 'rocketry-data'));
 const scratchDir = opt('--soundings-dir', join(dataRoot, 'soundings/raob'));
 const dofRoot = join(dataRoot, 'dofpro-mirror');
 const motorRoot = join(dataRoot, 'bench-root');

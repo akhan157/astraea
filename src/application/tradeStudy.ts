@@ -7,6 +7,7 @@
  */
 import type { MassComponent, RocketVehicle, TrapezoidFinSetComponent, EllipticalFinSetComponent } from '../core/types';
 import type { MotorSpec } from '../propulsion/motorDatabase';
+import { touchdownDescentRate } from './flightLanding';
 import type { SixDofOptions, SixDofSimulationResult } from '../sim/sixDofSimulator';
 import type { StabilityBreakdown } from '../console/data/contract';
 import { liftoffStability } from '../console/data/liftoffStability';
@@ -26,7 +27,7 @@ export interface DesignMetrics {
   maxMach: number;
   maxSpeedMps: number;
   driftM: number;
-  landingSpeedMps: number;
+  descentRateMps: number;
   /** Fin flutter margin vs peak speed, percent ((flutter - peak) / peak); NaN when no fins. */
   flutterMarginPct: number;
   liftoffMassKg: number;
@@ -104,7 +105,7 @@ export function designMetrics(flight: SixDofSimulationResult, stab: StabilityBre
     maxMach: flight.maxMach,
     maxSpeedMps: flight.maxVelocity,
     driftM: flight.landingDistance,
-    landingSpeedMps: flight.landingVelocity,
+    descentRateMps: touchdownDescentRate(flight),
     flutterMarginPct,
     liftoffMassKg: stab.totalMass.value + motor.totalMass,
   };
@@ -344,7 +345,7 @@ export interface MetricDelta { key: keyof DesignMetrics; label: string; unit: st
 
 const METRIC_LABELS: Array<[keyof DesignMetrics, string, string]> = [
   ['apogeeM', 'Apogee', 'm'], ['maxSpeedMps', 'Max speed', 'm/s'], ['maxMach', 'Max Mach', ''], ['railExitMps', 'Rail exit speed', 'm/s'],
-  ['marginCal', 'Liftoff margin', 'cal'], ['flutterMarginPct', 'Flutter margin', '%'], ['driftM', 'Drift', 'm'], ['landingSpeedMps', 'Landing speed', 'm/s'], ['liftoffMassKg', 'Liftoff mass', 'kg'],
+  ['marginCal', 'Liftoff margin', 'cal'], ['flutterMarginPct', 'Flutter margin', '%'], ['driftM', 'Drift', 'm'], ['descentRateMps', 'Descent rate at touchdown', 'm/s'], ['liftoffMassKg', 'Liftoff mass', 'kg'],
 ];
 
 export function compareMetrics(a: DesignMetrics, b: DesignMetrics): MetricDelta[] {

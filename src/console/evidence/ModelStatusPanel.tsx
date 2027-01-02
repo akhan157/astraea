@@ -4,7 +4,8 @@
  * facts only — never a qualification claim, never a green pass for unvalidated
  * quantities. Serves teammate reproducibility without developer help.
  */
-import type { JSX } from 'react';
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { isDesktop } from '../../desktop/external';
 import { useProjectStore } from '../../state/project';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { calibrationEngineStatus } from '../../application/calibrationApplicability';
@@ -57,6 +58,100 @@ function EngineIdentityLine({ identity }: { identity: EngineIdentity | undefined
 function manifestOf(run: FlightRun, key: 'atmosphere' | 'thrustPressure' | 'axialDrag'): string {
   const value = run.manifest[key];
   return typeof value === 'string' && value.length > 0 ? value : 'not reported by this engine';
+}
+
+function ThirdPartyNoticesLink(): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const previousFocus = useRef<HTMLElement | null>(null);
+
+  const close = useCallback((): void => setOpen(false), []);
+
+  useEffect(() => {
+    if (!open) return;
+    previousFocus.current = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus();
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        close();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      previousFocus.current?.focus?.();
+    };
+  }, [open, close]);
+
+  useEffect(() => {
+    if (!open || text !== null) return;
+    let cancelled = false;
+    setError(null);
+    fetch('../third-party-notices.txt')
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.text();
+      })
+      .then((body) => { if (!cancelled) setText(body); })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      });
+    return () => { cancelled = true; };
+  }, [open, text]);
+
+  if (!isDesktop()) {
+    return <a href="../third-party-notices.txt" target="_blank" rel="noreferrer" className="underline">Third-party notices</a>;
+  }
+
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="cursor-pointer underline">
+        Third-party notices
+      </button>
+      {open && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ background: 'rgba(0,0,0,0.65)' }}
+          onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="third-party-notices-title"
+            data-third-party-notices-dialog
+            className="flex max-h-[88vh] w-full max-w-[820px] flex-col overflow-hidden rounded-lg"
+            style={{ background: C.panel, color: C.fg, border: `1px solid ${C.line}` }}
+          >
+            <div className="flex items-center justify-between gap-4 border-b p-4" style={{ borderColor: C.line }}>
+              <h2 id="third-party-notices-title" className="text-[15px] font-medium">Third-party notices</h2>
+              <button
+                ref={closeRef}
+                type="button"
+                onClick={close}
+                aria-label="Close third-party notices"
+                className="rounded px-2 py-1 text-[11px]"
+                style={{ border: `1px solid ${C.line}` }}
+              >
+                Close
+              </button>
+            </div>
+            <div className="overflow-y-auto p-4 text-[11.5px]">
+              {error !== null ? (
+                <p role="alert" style={{ color: C.bad }}>Could not load third-party notices ({error}).</p>
+              ) : text === null ? (
+                <p style={{ color: C.muted }}>Loading third-party notices…</p>
+              ) : (
+                <pre className="whitespace-pre-wrap break-words font-geist-mono text-[11px] leading-relaxed">{text}</pre>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
 }
 
 export function ModelStatusPanel(): JSX.Element {
@@ -167,7 +262,7 @@ export function ModelStatusPanel(): JSX.Element {
       )}
       <Row label="Transonic & scope" data-row="run-provenance">
         <div>
-          Transonic / boattail: <strong>{transonicModelLabel(project.vehicle)}</strong> · US76 atmosphere (0–86 km) · blind validation M ≤ {BLIND_VALIDATED_MACH_MAX.toFixed(2)} · dev empirical scope M ≤ {DEV_EMPIRICAL_MACH_MAX.toFixed(2)}
+          Transonic / boattail: <strong>{transonicModelLabel(project.vehicle)}</strong> · US76 atmosphere (0–1000 km; &gt;100 km rarefied) · blind validation M ≤ {BLIND_VALIDATED_MACH_MAX.toFixed(2)} · dev empirical scope M ≤ {DEV_EMPIRICAL_MACH_MAX.toFixed(2)}
         </div>
         {aboveMachScope && (
           <div style={{ color: C.warn }}>
@@ -206,7 +301,7 @@ export function ModelStatusPanel(): JSX.Element {
         <p className="text-[11px]" style={{ color: C.dim }}>Software checks are separate from physical qualification.</p>
         <span className="flex flex-wrap gap-x-4">
           <a href={ACCURACY_URL} target="_blank" rel="noreferrer" className="underline">How accurate is it?</a>
-          <a href="../third-party-notices.txt" target="_blank" rel="noreferrer" className="underline">Third-party notices</a>
+          <ThirdPartyNoticesLink />
         </span>
       </Row>
     </section>

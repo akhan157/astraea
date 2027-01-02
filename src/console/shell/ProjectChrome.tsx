@@ -1,3 +1,4 @@
+import { openSavedAndFly } from '../openSaved';
 import { fileStateLabel } from './projectFileStatus';
 import { downloadProjectArchive, reviewProjectArchive } from '../../state/projectArchive';
 import { ProjectList } from './ProjectList';
@@ -41,7 +42,6 @@ import {
   importProjectFile,
   downloadUnreadableLibraryData,
   openProjectFromFilePicker,
-  openProjectFromLibrary,
   saveProjectToLibrary,
   openProjectFromSlot,
   saveProjectToFile,
@@ -494,7 +494,7 @@ export function SaveControl() {
               Download editable copy (.astraea.json)
             </button>
             <p className="mt-2 text-[11px] leading-snug" style={{ color: C.dim }}>
-              Reopening restores your design and saved runs; Undo starts fresh.
+              Reopening brings back your design and its run history, and flies it again so you see its results. Undo starts fresh.
             </p>
           </div>
           {status !== null && (
@@ -620,7 +620,7 @@ export function ProjectMenu() {
     if (libraryBusy) return;
     setLibraryBusy(true);
     try {
-      await openProjectFromLibrary(entry);
+      await openSavedAndFly(entry);
     } finally {
       setLibraryBusy(false);
     }
@@ -926,7 +926,7 @@ export function ProjectMenu() {
             </>
           )}
           <div className="mt-2 px-2 py-1.5 text-[11px]" style={{ borderTop: `1px solid ${C.line}`, color: C.muted }}>
-            In this browser: {fileStateLabel(file)}
+            Quick save: {fileStateLabel(file)}
           </div>
           {status !== null && (
             <div

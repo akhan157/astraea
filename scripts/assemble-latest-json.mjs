@@ -28,8 +28,8 @@ const ROOT = resolve(import.meta.dirname, '..');
 /** Return the 7 signed installer filenames expected on a v<version> release. */
 export function requiredAssetsForVersion(version) {
   return {
-    darwinAarch64: 'Astraea.Workstation_aarch64.app.tar.gz',
-    darwinX64: 'Astraea.Workstation_x64.app.tar.gz',
+    darwinAarch64: `Astraea.Workstation_${version}_aarch64.app.tar.gz`,
+    darwinX64: `Astraea.Workstation_${version}_x64.app.tar.gz`,
     linuxAppImage: `Astraea.Workstation_${version}_amd64.AppImage`,
     linuxDeb: `Astraea.Workstation_${version}_amd64.deb`,
     linuxRpm: `Astraea.Workstation-${version}-1.x86_64.rpm`,

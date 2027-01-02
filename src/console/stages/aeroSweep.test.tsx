@@ -96,7 +96,7 @@ describe('AeroControls Mach sweep workbench & CSV export', () => {
     expect(screen.getByText(/Full sweep: 41 points/i)).toBeTruthy();
     expect(document.querySelector('[data-aero-model-caption="true"]')?.textContent).toContain('Differs on steep boattails subsonically');
     expect(document.querySelector('[data-aero-model-caption="true"]')?.textContent).not.toContain('Identical ≤ M 0.80');
-    expect(document.querySelector('[data-atmosphere-note="true"]')?.textContent).toContain('US76 atmosphere (0–86 km)');
+    expect(document.querySelector('[data-atmosphere-note="true"]')?.textContent).toContain('US76 atmosphere (0–1000 km; >100 km rarefied)');
     expect(cdChart.querySelector('[data-extrapolated-band="true"]')).not.toBeNull();
 
     // Pointer hover updates the live Mach/Cd/CP readout.

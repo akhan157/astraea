@@ -10,6 +10,7 @@ use astraea_core::calibrated::{Airfoil, Design, Fin, NoseShape, Part, PartKind, 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::path::Path;
 
 /// Engine-parity tier: relative error <= 2e-6 against the engine columns.
@@ -24,7 +25,12 @@ pub fn file_sha256(path: &Path) -> String {
     let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     let mut hasher = Sha256::new();
     hasher.update(&bytes);
-    format!("{:x}", hasher.finalize())
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    hex
 }
 
 pub fn num(v: &Value, key: &str) -> f64 {

@@ -72,6 +72,51 @@ export async function fetchWeatherLayers(
   return { layers, fetchedAt: new Date().toISOString(), forecastHourISO: forecastHourUTC(launchTimeISO), source: OPEN_METEO_SOURCE };
 }
 
+export interface PlaceMatch {
+  /** "Huntsville, Alabama, United States". */
+  label: string;
+  latDeg: number;
+  lonDeg: number;
+  /** Ground elevation, m; absent when the service has none. */
+  elevationM?: number;
+}
+
+/** Finds towns and places by name with Open-Meteo's geocoder. Only the typed name is sent. */
+export async function searchPlaces(name: string, fetchImpl: typeof fetch = fetch): Promise<PlaceMatch[]> {
+  const query = name.trim();
+  if (query.length < 2) throw new Error('Type at least two letters of the place name.');
+  // The service matches a bare name, so "Huntsville, AL" is searched by town and narrowed by the rest.
+  const [town, ...rest] = query.split(',').map((part) => part.trim()).filter(Boolean);
+  const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(town ?? query)}&count=20&language=en&format=json`;
+  let body: unknown;
+  try {
+    const response = await fetchImpl(url);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    body = await response.json();
+  } catch (err) {
+    throw new Error(`Place search is unavailable (${err instanceof Error ? err.message : String(err)}). Enter the coordinates yourself instead.`);
+  }
+  const rows = (body as { results?: unknown } | null)?.results;
+  if (!Array.isArray(rows)) return [];
+  const found = rows.flatMap((row: Record<string, unknown>) => {
+    if (typeof row.latitude !== 'number' || typeof row.longitude !== 'number' || typeof row.name !== 'string') return [];
+    const parts = [row.name, row.admin1, row.country].filter((p): p is string => typeof p === 'string' && p.length > 0);
+    return [{
+      match: {
+        label: parts.join(', '), latDeg: row.latitude, lonDeg: row.longitude,
+        ...(typeof row.elevation === 'number' && Number.isFinite(row.elevation) ? { elevationM: row.elevation } : {}),
+      } satisfies PlaceMatch,
+      where: [row.admin1, row.country, row.country_code].filter((p): p is string => typeof p === 'string').map((p) => p.toLowerCase()),
+    }];
+  });
+  const narrow = rest.map((part) => (US_STATES[part.toUpperCase()] ?? part).toLowerCase());
+  const narrowed = found.filter(({ where }) => narrow.every((part) => where.some((w) => w.startsWith(part))));
+  return (narrow.length && narrowed.length ? narrowed : found).slice(0, 6).map(({ match }) => match);
+}
+
+const US_STATES: Record<string, string> = Object.fromEntries(('AL Alabama|AK Alaska|AZ Arizona|AR Arkansas|CA California|CO Colorado|CT Connecticut|DE Delaware|FL Florida|GA Georgia|HI Hawaii|ID Idaho|IL Illinois|IN Indiana|IA Iowa|KS Kansas|KY Kentucky|LA Louisiana|ME Maine|MD Maryland|MA Massachusetts|MI Michigan|MN Minnesota|MS Mississippi|MO Missouri|MT Montana|NE Nebraska|NV Nevada|NH New Hampshire|NJ New Jersey|NM New Mexico|NY New York|NC North Carolina|ND North Dakota|OH Ohio|OK Oklahoma|OR Oregon|PA Pennsylvania|RI Rhode Island|SC South Carolina|SD South Dakota|TN Tennessee|TX Texas|UT Utah|VT Vermont|VA Virginia|WA Washington|WV West Virginia|WI Wisconsin|WY Wyoming')
+  .split('|').map((row) => [row.slice(0, 2), row.slice(3)]));
+
 export type ThrustCurveQuery = ThrustCurveSearchQuery;
 
 export interface ThrustCurveSearchResult {

@@ -16,6 +16,7 @@ import type {
   StabilityAnalysis,
   TrapezoidFinSetComponent,
 } from '../core/types';
+import { touchdownDescentRate } from '../application/flightLanding';
 import type { SixDofSimulationResult } from '../sim/sixDofSimulator';
 import { bisect } from './bisect';
 import type { CheckProfile } from './checks';
@@ -205,7 +206,7 @@ export async function computeDescentFix(
 
   let calls = 0;
   try {
-    const search = await bisect(async (d) => (await simAt(d)).landingVelocity - target, {
+    const search = await bisect(async (d) => touchdownDescentRate(await simAt(d)) - target, {
       lo: chute.diameter,
       hi: chute.diameter * 4,
       fTolerance: 0.05,
@@ -228,12 +229,12 @@ export async function computeDescentFix(
     const diameter = roundUpTo(search.x, CHUTE_DIAMETER_STEP_M);
     const after = await simAt(diameter);
     calls += 1;
-    if (!(after.landingVelocity <= profile.maxDescentMps)) {
+    if (!(touchdownDescentRate(after) <= profile.maxDescentMps)) {
       return {
         kind: 'no-fix',
         checkId,
         engineCalls: calls,
-        reason: `At the rounded diameter of ${diameter.toFixed(2)} m, the engine reports ${after.landingVelocity.toFixed(2)} m/s, which still fails. No fix is proposed.`,
+        reason: `At the rounded diameter of ${diameter.toFixed(2)} m, the engine reports ${touchdownDescentRate(after).toFixed(2)} m/s, which still fails. No fix is proposed.`,
       };
     }
 
@@ -257,9 +258,9 @@ export async function computeDescentFix(
       },
       deltas: [
         {
-          label: 'Touchdown velocity',
-          before: flightQuantity(before, before.landingVelocity, 'm/s'),
-          after: flightQuantity(after, after.landingVelocity, 'm/s'),
+          label: 'Descent rate at touchdown',
+          before: flightQuantity(before, touchdownDescentRate(before), 'm/s'),
+          after: flightQuantity(after, touchdownDescentRate(after), 'm/s'),
         },
         {
           label: 'Landing drift',

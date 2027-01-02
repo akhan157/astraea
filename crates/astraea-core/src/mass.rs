@@ -307,9 +307,13 @@ fn compute_nosecone_mass(
     let l = length;
     let (mut volume, centroid_frac) = match shape {
         NoseShape::Conical => ((1.0 / 3.0) * PI * r * r * l, 0.75),
-        NoseShape::Ogive => (0.57 * PI * r * r * l, 0.466),
+        NoseShape::Ogive => {
+            let props = crate::nose_geometry::secant_ogive_properties(l, r, 1.0);
+            (props.volume, props.solid_cg_frac)
+        }
         NoseShape::Parabolic => (0.5 * PI * r * r * l, 2.0 / 3.0),
-        NoseShape::VonKarman | NoseShape::Elliptical => (0.55 * PI * r * r * l, 0.5),
+        NoseShape::VonKarman => (0.5 * PI * r * r * l, 11.0 / 16.0),
+        NoseShape::Elliptical => ((2.0 / 3.0) * PI * r * r * l, 5.0 / 8.0),
         NoseShape::LvHaack => {
             let (vol_frac, cg_frac) = crate::nose_geometry::lv_haack_volume_and_cg_frac();
             (vol_frac * PI * r * r * l, cg_frac)
@@ -598,7 +602,7 @@ fn compute_elliptical_fin_mass(
     }
     let fin_area = (PI / 4.0) * root_chord * span;
     let volume = fin_area * thickness * f64::from(fin_count);
-    let local_cg = (4.0 / (3.0 * PI)) * root_chord;
+    let local_cg = 0.5 * root_chord;
     Ok(MassCg {
         mass: volume, // density applied by caller
         local_cg: cg_override.unwrap_or(local_cg),
@@ -875,8 +879,8 @@ fn shape_moments(
             ..
         } => ShapeMoments::fin(
             radius * radius + 8. * radius * span / (3. * PI) + span * span / 4.,
-            // Quarter ellipse with centroid 4c/(3π), as in compute_elliptical_fin_mass.
-            root_chord.powi(2) * (0.25 - (4.0 / (3.0 * PI)).powi(2)),
+            // Symmetric half-ellipse (semi-axis a = cr/2) has axial second moment a^2/4 = cr^2/16 about x_cg = cr/2.
+            root_chord.powi(2) / 16.0,
             thickness,
         ),
         Component::MassComp { .. } | Component::Parachute { .. } => {
@@ -1311,7 +1315,7 @@ mod tests {
         let (r, b, c) = (0.04, 0.08, 0.12);
         let integral = c * b * (3.0 * PI * b * b + 32.0 * r * b + 12.0 * PI * r * r) / 48.0;
         assert_rel(s.fin_radius_sq.unwrap() * PI * c * b / 4.0, integral);
-        assert_rel(s.axial_variance, c * c / 4.0 - (4.0 * c / (3.0 * PI)).powi(2));
+        assert_rel(s.axial_variance, c * c / 16.0);
 
         let polygon = polygon_fin(&[
             FinPoint { x: 0.0, y: 0.0 }, FinPoint { x: 0.12, y: 0.0 },
@@ -1474,10 +1478,11 @@ mod tests {
     #[test]
     fn other_profiles_match_oracle_volumes_and_centroids() {
         for (shape, mass, cg) in [
-            (NoseShape::Ogive, 0.279798095710341, 0.466 * 0.2),
+            // Exact solid-of-revolution volumes and centroids (no Barrowman-CP proxy):
+            (NoseShape::Ogive, 0.26296510861790806, 0.13729094496056785),
             (NoseShape::Parabolic, 0.24543692606170264, (2.0 / 3.0) * 0.2),
-            (NoseShape::VonKarman, 0.26998061866787293, 0.5 * 0.2),
-            (NoseShape::Elliptical, 0.26998061866787293, 0.5 * 0.2),
+            (NoseShape::VonKarman, 0.24543692606170264, (11.0 / 16.0) * 0.2),
+            (NoseShape::Elliptical, 0.3272492347489368, (5.0 / 8.0) * 0.2),
         ] {
             let rollup = aggregate_mass(&Vehicle { measured: Vec::new(),
                 components: vec![nosecone(Some((None, None, false, shape)))],
@@ -1604,7 +1609,7 @@ mod tests {
         ))
         .unwrap();
         assert_rel(rollup.components[0].mass, 0.002691716585595735);
-        assert_rel(rollup.components[0].local_cg, 0.029708922710487133);
+        assert_rel(rollup.components[0].local_cg, 0.035);
     }
 
     #[test]

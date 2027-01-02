@@ -516,7 +516,7 @@ export function computeFlightLoads(
   }
   const altASL = cfg.launchAltitudeASL + st.r.z;
   const atmos = flightAtmosphere(cfg, st.r.z);
-  const powered = tStage < cfg.motor.burnTime;
+  const powered = tStage >= 0 && tStage < cfg.motor.burnTime;
   const thrust = getMotorThrustAt(cfg.motor, tStage);
   const motorSt = getMotorMassAt(cfg.motor, tStage);
 

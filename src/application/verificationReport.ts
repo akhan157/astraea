@@ -63,7 +63,10 @@ export interface ReportInputs {
     maxSpeedMps?: number;
     maxMach?: number;
     railExitMps?: number;
+    /** Total touchdown speed, drift included. */
     landingSpeedMps?: number;
+    /** Descent rate at touchdown; absent on runs that never recorded it. */
+    descentRateMps?: number;
     driftM?: number;
     flightTimeS?: number;
     validity?: string;
@@ -71,7 +74,7 @@ export interface ReportInputs {
     terminationReason?: 'touchdown' | 'timeout';
     landingUnavailableReason?: string;
   };
-  dispersion?: { runs: number; seed?: number; sampler?: string; engine?: string; apogee?: { p10: number; p50: number; p90: number }; landingSpeed?: { p10: number; p50: number; p90: number }; pad?: { p50: number; p90: number; p99: number }; waiverRadiusM?: number; insideFraction?: number; sigmas: Record<string, number> };
+  dispersion?: { runs: number; seed?: number; sampler?: string; engine?: string; apogee?: { p10: number; p50: number; p90: number }; descentRate?: { p10: number; p50: number; p90: number }; landingSpeed?: { p10: number; p50: number; p90: number }; pad?: { p50: number; p90: number; p99: number }; waiverRadiusM?: number; insideFraction?: number; sigmas: Record<string, number> };
   windModel: string;
   uncertaintyLine?: string;
   provenance: {
@@ -141,7 +144,8 @@ function buildVerificationReportMarkdown(r: ReportInputs, fmt: (s: string) => st
     L.push(`| Apogee | ${f(x.apogeeM, 0)} m AGL${ft(x.apogeeM)} at ${f(x.apogeeTimeS, 1)} s |`);
     L.push(`| Max speed / Mach | ${f(x.maxSpeedMps, 1)} m/s / ${f(x.maxMach, 2)} |`);
     L.push(`| Rail exit speed | ${f(x.railExitMps, 1)} m/s${x.railExitMps ? ` (${(x.railExitMps / 0.3048).toFixed(0)} ft/s)` : ''} |`);
-    L.push(`| Landing speed | ${landingBlocked ? `unavailable (${unavailableReason})` : `${f(x.landingSpeedMps, 2)} m/s`} |`);
+    if (x.descentRateMps !== undefined && !landingBlocked) L.push(`| Descent rate at touchdown | ${f(x.descentRateMps, 2)} m/s |`);
+    L.push(`| Total touchdown speed (with drift) | ${landingBlocked ? `unavailable (${unavailableReason})` : `${f(x.landingSpeedMps, 2)} m/s`} |`);
     L.push(`| Drift | ${landingBlocked ? `unavailable (${unavailableReason})` : `${f(x.driftM, 0)} m${ft(x.driftM)}`} |`);
     L.push(`| Flight time | ${f(x.flightTimeS, 1)} s |`);
     L.push(`| Run validity | ${fmt(x.validity ?? '—')} |`);
@@ -178,7 +182,8 @@ function buildVerificationReportMarkdown(r: ReportInputs, fmt: (s: string) => st
     L.push(`${d.runs} runs. Seed ${d.seed ?? 'unrecorded'}. Sampler ${fmt(d.sampler ?? 'unrecorded')}. Engine ${fmt(d.engine ?? 'unrecorded')}.`, '');
     L.push(`Sigmas: ${settings || (d.seed === undefined ? 'unrecorded' : 'none active')}.`, '');
     if (d.apogee) L.push(`- Apogee P10 / P50 / P90: ${f(d.apogee.p10, 0)} / ${f(d.apogee.p50, 0)} / ${f(d.apogee.p90, 0)} m`);
-    if (d.landingSpeed) L.push(`- Landing speed P10 / P50 / P90: ${f(d.landingSpeed.p10, 2)} / ${f(d.landingSpeed.p50, 2)} / ${f(d.landingSpeed.p90, 2)} m/s`);
+    if (d.descentRate) L.push(`- Descent rate at touchdown P10 / P50 / P90: ${f(d.descentRate.p10, 2)} / ${f(d.descentRate.p50, 2)} / ${f(d.descentRate.p90, 2)} m/s`);
+    if (d.landingSpeed) L.push(`- Total touchdown speed (with drift) P10 / P50 / P90: ${f(d.landingSpeed.p10, 2)} / ${f(d.landingSpeed.p50, 2)} / ${f(d.landingSpeed.p90, 2)} m/s`);
     if (d.pad) L.push(`- Landing distance from pad P50 / P90 / P99: ${f(d.pad.p50, 0)} / ${f(d.pad.p90, 0)} / ${f(d.pad.p99, 0)} m`);
     if (d.waiverRadiusM !== undefined && d.insideFraction !== undefined) L.push(`- Inside the ${d.waiverRadiusM.toFixed(0)} m boundary: ${(d.insideFraction * 100).toFixed(1)} % of supported landings`);
     L.push('');
@@ -190,12 +195,12 @@ function buildVerificationReportMarkdown(r: ReportInputs, fmt: (s: string) => st
   if (r.provenance.aboveEmpiricalMach) {
     L.push(`- **Caution:** Peak Mach (${f(r.provenance.maxMach, 2)}) exceeds the M ≤ ${devCeiling} development empirical scope (blind flight validation ends at M ${blindCeiling}); supersonic drag and stability above Mach ${devCeiling} are extrapolated.`);
   }
-  L.push('- Rail exit speed is numerically verified (frictionless 1D kinematics); static margin is Barrowman analytical and wind-tunnel checked subsonically (transonic/supersonic CP migration is not wind-tunnel or flight-validated); both quantities are not flight-validated.');
-  L.push(`- Blind flight-validated apogee scope covers single-stage flights up to Mach ${blindCeiling}; development empirical scope covers Mach ≤ ${devCeiling} under 7-layer US76 atmosphere (0–86 km); flights above Mach ${devCeiling} and transonic fin/boattail interference carry larger, documented errors; see the accuracy record.`);
+  L.push('- Rail exit speed is numerically verified (frictionless 1D kinematics); static margin is Barrowman analytical with ARCAS wind-tunnel CP checked across M 0.60–3.96 (3.61 pp MAE; M 1.0–1.2 aft excursion understated); both quantities are not flight-validated.');
+  L.push(`- Blind flight-validated apogee scope covers single-stage flights up to Mach ${blindCeiling}; development empirical scope covers Mach ≤ ${devCeiling} under US76 atmosphere (0–1000 km; above 100 km rarefied); flights above Mach ${devCeiling} and transonic fin/boattail interference carry larger, documented errors; see the accuracy record.`);
   L.push('- Dispersion percentiles describe the declared input spreads; they are not a landing-probability guarantee.', '');
   L.push('## Provenance', '');
   L.push(`- Transonic / boattail model: ${fmt(r.provenance.transonicModel ?? 'Astraea 1.1 RANS-calibrated')}`);
-  L.push(`- Atmosphere: ${fmt(r.provenance.atmosphere ?? 'US76 atmosphere (0–86 km)')}`);
+  L.push(`- Atmosphere: ${fmt(r.provenance.atmosphere ?? 'US76 atmosphere (0–1000 km; above 100 km rarefied)')}`);
   L.push(`- Empirical scope: ${fmt(r.provenance.empiricalScope ?? `blind M ≤ ${blindCeiling} · dev M ≤ ${devCeiling}`)}${r.provenance.aboveEmpiricalMach ? ` (caution: peak Mach ${f(r.provenance.maxMach, 2)} exceeds M ≤ ${devCeiling})` : ''}`);
   if (r.provenance.staging && r.provenance.staging.stageCount > 1) {
     const st = r.provenance.staging;

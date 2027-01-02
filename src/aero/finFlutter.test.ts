@@ -135,4 +135,38 @@ describe('Aeroelasticity: NACA TN 4197 Fin Flutter Analysis', () => {
     };
     expect(Number.isNaN(computeEllipticalFinFlutter(unknownEll).flutterVelocity)).toBe(true);
   });
+
+  it('fails closed with NaN instead of reporting 2000 m/s on invalid atmospheric inputs', () => {
+    const fin: TrapezoidFinSetComponent = {
+      id: 'fin-bad-atm',
+      name: 'Fin',
+      type: 'trapezoidfinset',
+      finCount: 3,
+      rootChord: 0.15,
+      tipChord: 0.05,
+      span: 0.08,
+      sweepLength: 0.05,
+      thickness: 0.003,
+      crossSection: 'rounded',
+      axialOffset: 0.5,
+      materialId: 'fiberglass',
+    };
+    expect(Number.isNaN(computeTrapezoidFinFlutter(fin, undefined, 0, 101325).flutterVelocity)).toBe(true);
+    expect(Number.isNaN(computeTrapezoidFinFlutter(fin, undefined, NaN, 101325).flutterVelocity)).toBe(true);
+    expect(Number.isNaN(computeTrapezoidFinFlutter(fin, undefined, 340.3, -10).flutterVelocity)).toBe(true);
+
+    const ell: EllipticalFinSetComponent = {
+      id: 'ell-bad-atm',
+      name: 'Ell',
+      type: 'ellipticalfinset',
+      finCount: 3,
+      rootChord: 0.15,
+      span: 0.08,
+      thickness: 0.003,
+      axialOffset: 0.5,
+      materialId: 'fiberglass',
+    };
+    expect(Number.isNaN(computeEllipticalFinFlutter(ell, undefined, 0, 101325).flutterVelocity)).toBe(true);
+    expect(Number.isNaN(computeEllipticalFinFlutter(ell, undefined, Infinity, 101325).flutterVelocity)).toBe(true);
+  });
 });

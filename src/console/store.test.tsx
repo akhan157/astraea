@@ -11,7 +11,7 @@ import type { BodyTubeComponent } from '../core/types';
 import { useProjectStore } from '../state/project';
 import { useSessionStore } from '../state/session';
 import { useAnalysisStore } from '../state/analysis';
-import { consoleActions, useCommittedRun, useConsoleJobs } from './store';
+import { consoleActions, useCommittedRun, useConsoleJobs, useWS, type WSView } from './store';
 import { useFlightQualification } from './hooks';
 import { activeTestEngine, stabilityAnalysis, stubEngine, type Invocation } from './testFixtures';
 import { TopBar } from './shell/Shell';
@@ -51,6 +51,28 @@ describe('console store mapping', () => {
     // Undo returns to the pre-edit value in one step.
     consoleActions.undo();
     expect(useProjectStore.getState().project.workspace.launch.railLengthM).toBeCloseTo(3.66, 6);
+  });
+
+  it('re-renders for playback and hover only the callers that read them', () => {
+    const renders = { still: 0, live: 0, child: 0 };
+    const Child = ({ view }: { view: WSView }) => { renders.child++; return <i data-testid="hover">{view.hoverId}</i>; };
+    const Still = () => { const s = useWS(); renders.still++; return <b>{s.units}</b>; };
+    const Live = () => { const s = useWS(); renders.live++; return <b data-testid="t">{s.scrubT}</b>; };
+    const Parent = () => { const s = useWS(); return <Child view={s} />; };
+    const Selected = () => <u data-testid="sel">{useWS((s) => s.scrubT)}</u>;
+    useSessionStore.setState({ scrubT: 1, hoverId: null });
+    render(<><Still /><Live /><Parent /><Selected /></>);
+    const before = renders.still;
+    for (const scrubT of [2, 3, 4]) act(() => useSessionStore.setState({ scrubT }));
+    expect(screen.getByTestId('t').textContent).toBe('4');
+    expect(screen.getByTestId('sel').textContent).toBe('4');
+    act(() => useSessionStore.setState({ hoverId: 'nose' }));
+    // A field read only by a child, through the view it was handed, still updates.
+    expect(screen.getByTestId('hover').textContent).toBe('nose');
+    expect(renders.still).toBe(before);
+    act(() => useSessionStore.setState({ units: 'imperial' }));
+    expect(renders.still).toBe(before + 1);
+    act(() => useSessionStore.setState({ units: 'metric', scrubT: null, hoverId: null }));
   });
 
   it('keeps separate undo steps for distinct fields and outside the merge window', () => {

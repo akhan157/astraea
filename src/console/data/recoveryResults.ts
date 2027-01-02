@@ -10,11 +10,11 @@ export type RecordedDescentInterval =
   | { available: true; seconds: number; apogeeTimeS: number; touchdownTimeS: number }
   | { available: false; reason: string };
 
-export const OUTPUT_DICTIONARY_REVISION = 'RMP10-C06/2';
+export const OUTPUT_DICTIONARY_REVISION = 'RMP10-C06/3';
 
 const SUMMARY_OUTPUT_IDS = [
   'apogee', 'apogeeTime', 'maxSpeed', 'maxMach', 'maxAccelG', 'maxQ',
-  'railExitSpeed', 'burnoutAltitude', 'landingSpeed', 'landingEnergy',
+  'railExitSpeed', 'burnoutAltitude', 'descentRate', 'landingSpeed', 'landingEnergy',
   'drift', 'flightTime', 'weathercockAngleDeg',
 ] as const satisfies readonly (keyof RunSummary)[];
 export type FlightOutputId = (typeof SUMMARY_OUTPUT_IDS)[number] | 'apogeeToTouchdown';
@@ -70,7 +70,7 @@ export function flightOutputDictionary(run: FlightOutputRun): FlightOutputDictio
   for (const id of SUMMARY_OUTPUT_IDS) {
     const result = run.summary[id] as Result | undefined;
     if (!result) continue;
-    outputs[id] = tracedResult(result, id === 'landingSpeed' || id === 'landingEnergy' ? landing : { available: true });
+    outputs[id] = tracedResult(result, id === 'descentRate' || id === 'landingSpeed' || id === 'landingEnergy' ? landing : { available: true });
   }
   const descent = recordedDescentInterval(run);
   const basis = descentBasis(run);

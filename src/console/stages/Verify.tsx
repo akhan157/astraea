@@ -1,10 +1,11 @@
 import { useId, useState, type ReactNode } from 'react';
 import { ArrowRight, ChevronDown, ChevronRight, Download, FlaskConical, Play } from 'lucide-react';
 import { consoleActions, presetKeyOf, runName, useWS, type StageRef } from '../store';
+import { useUnits } from '../hooks';
 import { PRESET_DESIGNS } from '../../state/project';
 import { useSessionStore } from '../../state/session';
-import { useUnits } from '../hooks';
 import type { Gate } from '../data/contract';
+import { fixOf, goToFix, STAGE_LABEL } from './verifyFix';
 import { C } from '../kit/theme';
 import { show } from '../kit/units';
 import { ResultValue } from '../kit/Value';
@@ -40,9 +41,11 @@ import { boosterLandingAvailability } from '../../application/flightLanding';
 import { BLIND_VALIDATED_MACH_MAX, DEV_EMPIRICAL_MACH_MAX } from '../evidenceClaims';
 import { Note } from '../evidence/studioKit';
 import { useGates } from '../gates';
+import { DRIFT_FIX_HINT, effectiveDriftRadiusM } from '../../application/driftGates';
 import { RulesetPanel, RulesetSummaryPill, buildReportInputs, formatCheckThreshold, formatCheckValue, transonicModelLabel, useVerificationData } from './RulesetPanel';
 
 export { useGates } from '../gates';
+export { fixOf, goToFix, STAGE_LABEL } from './verifyFix';
 
 type Tone = 'pass' | 'fail' | 'caution' | 'unknown' | 'info' | 'invalid' | 'n/a' | 'needs-run';
 
@@ -72,7 +75,7 @@ const RULE_FIX: Partial<Record<RuleCheck['id'], { stage: StageRef; hint: string 
   railExitMinMps: { stage: 'motor', hint: 'Use a longer rail, or a motor with more thrust off the pad.' },
   marginMinCal: { stage: 'airframe', hint: 'Move mass forward, or increase fin span or root chord.' },
   marginMaxCal: { stage: 'airframe', hint: 'Trim fin area or nose ballast to fly closer to 2 cal.' },
-  driftMaxM: { stage: 'recovery', hint: 'Use a smaller drogue or a lower main deployment altitude.' },
+  driftMaxM: { stage: 'recovery', hint: DRIFT_FIX_HINT },
   descentTimeMaxS: { stage: 'recovery', hint: 'Fall faster under drogue: smaller drogue, lower main altitude.' },
   landingSpeedMaxMps: { stage: 'recovery', hint: 'A larger main parachute or a higher Cd lowers touchdown speed.' },
   sectionEnergyMaxJ: { stage: 'recovery', hint: 'Larger main, or put the heaviest section on its own chute.' },
@@ -107,7 +110,7 @@ function displayLimit(text: string): string {
     .replace(/(\d+)\.0(\s*(?:m\/s|m|ft\/s|ft|s|J|ft·lbf))/g, '$1$2');
 }
 
-function ScoreTable({ rows, label, onFix, selected, expandable = false }: { rows: Row[]; label: string; onFix: (stage: StageRef) => void; selected?: string | null; expandable?: boolean }) {
+function ScoreTable({ rows, label, onFix, selected, expandable = false }: { rows: Row[]; label: string; onFix: (stage: StageRef, check?: string) => void; selected?: string | null; expandable?: boolean }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const toggleRow = (key: string) => setExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
   return (
@@ -153,7 +156,7 @@ function ScoreTable({ rows, label, onFix, selected, expandable = false }: { rows
               <span role="cell" className="flex min-w-0 items-center gap-2 text-[11.5px]" style={{ color: r.fix ? C.fg : C.faint }}>
                 {r.fix ? <>
                   <span className="min-w-0 truncate" title={r.fix.hint}>{r.fix.hint}</span>
-                  <button type="button" onClick={(e) => { e.stopPropagation(); onFix(r.fix!.stage); }} className="ml-auto inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] hover:bg-[var(--c-hover)]" style={{ color: C.accent }}>
+                  <button type="button" onClick={(e) => { e.stopPropagation(); onFix(r.fix!.stage, r.key); }} className="ml-auto inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] hover:bg-[var(--c-hover)]" style={{ color: C.accent }}>
                     {STAGE_LABEL[r.fix.stage]}<ArrowRight size={11} aria-hidden="true" />
                   </button>
                 </> : '—'}
@@ -187,7 +190,7 @@ function ScoreTable({ rows, label, onFix, selected, expandable = false }: { rows
  * `?`, Copilot's advisories sit beside the scorecard, and validation against a
  * real flight log is one disclosure away.
  */
-export function VerifyStage() {
+export function VerifyStage({ passTitle }: { /** Replaces the all-clear heading. */ passTitle?: string } = {}) {
   const s = useWS();
   const units = useUnits();
   const verification = useVerificationData();
@@ -204,7 +207,7 @@ export function VerifyStage() {
   const booster = activeRun?.boosterTrajectory;
   const boosterAvail = booster ? boosterLandingAvailability(booster) : null;
   const { ruleset, qualifiedChecks, qualifiedGates, entries, workspace, counts, verdict: overall } = verification;
-  const go = (stage: StageRef) => s.set({ stage });
+  const go = goToFix;
   const presetKey = presetKeyOf(s.design.vehicle);
   const practiceNote = presetKey ? PRESET_DESIGNS[presetKey]?.practice?.note : undefined;
   // Rows show the same qualified statuses the verdict counts.
@@ -299,7 +302,7 @@ export function VerifyStage() {
   const unverified = unknowns + counts.needsRun;
   const VERDICT_TONE: Record<typeof overall.kind, string> = { fail: C.bad, stale: C.changed, 'needs-run': C.unknown, unknown: C.unknown, pending: C.unknown, caution: C.warn, pass: C.ok, empty: C.dim };
   const verdict = {
-    text: overall.title,
+    text: overall.kind === 'pass' ? passTitle ?? overall.title : overall.title,
     tone: VERDICT_TONE[overall.kind],
     sub: overall.kind === 'stale' && s.committed?.run
       ? `Design changed since ${runName(s.committed.run)}. ${verification.runPending ? 'Updating…' : `Press ${shortcutLabel('run')} to re-check.`}`
@@ -353,7 +356,7 @@ export function VerifyStage() {
         name: null,
         latDeg: site.latDeg,
         lonDeg: site.lonDeg,
-        elevationAslM: site.altitudeASLM,
+        elevationAslM: project.vehicle.launchSite?.altitudeM ?? site.altitudeASLM,
         waiverRadiusM: project.workspace.waiverRadiusM,
       },
       weather: {
@@ -379,6 +382,7 @@ export function VerifyStage() {
       },
       recovery: {
         landingSpeedMps: typeof inputs.flight?.landingSpeedMps === 'number' ? inputs.flight.landingSpeedMps : null,
+        descentRateMps: typeof inputs.flight?.descentRateMps === 'number' ? inputs.flight.descentRateMps : null,
         driftM: typeof inputs.flight?.driftM === 'number' ? inputs.flight.driftM : null,
         sections: sectionRows,
       },
@@ -518,7 +522,12 @@ export function VerifyStage() {
                     })()}
                     driftM={typeof activeRun.summary.drift.value === 'number' && activeRun.terminationReason === 'touchdown' ? activeRun.summary.drift.value : null}
                     surfaceWindMps={s.design.options.windSpeedSurface}
-                    thresholds={ruleset.thresholds}
+                    thresholds={{
+                      ...ruleset.thresholds,
+                      ...(effectiveDriftRadiusM(workspace.waiverRadiusM, ruleset.thresholds.driftMaxM) !== undefined
+                        ? { driftMaxM: effectiveDriftRadiusM(workspace.waiverRadiusM, ruleset.thresholds.driftMaxM) }
+                        : {}),
+                    }}
                   />
                 )}
               </div>
@@ -709,34 +718,6 @@ function MarginSensitivityDisclosure(props: {
   );
 }
 
-const FIX: Record<string, { stage: StageRef; hint: string }> = {
-  geometry_sanity: { stage: 'design', hint: 'Adjust the flagged part dimensions or motor fit in Design.' },
-  static_margin: { stage: 'airframe', hint: 'Move mass forward, or change fin span or position.' },
-  rail_exit: { stage: 'mission', hint: 'Use a longer rail, or a motor with more thrust at liftoff.' },
-  flutter: { stage: 'aero', hint: 'Thicker fins, a stiffer material, a tested shear modulus, or less speed.' },
-  envelope: { stage: 'flight', hint: 'Check where Mach or angle of attack left the modeled range.' },
-  landing_speed: { stage: 'recovery', hint: 'A larger main parachute or a higher drag coefficient lowers touchdown speed.' },
-  validity: { stage: 'build', hint: 'The engine flagged this run; inspect Build → Trace JSON or review Flight conditions.' }
-};
-
-const STAGE_LABEL: Record<StageRef, string> = { design: 'Design', mission: 'Mission & Weather', airframe: 'Design', motor: 'Motor', aero: 'Aero', flight: 'Flight', recovery: 'Recovery', verify: 'Verify', build: 'Build' };
-
-/**
- * Where to change a check, pointing the same way as its result. A passing
- * check needs no change; a check with its own advice uses it; otherwise the
- * stage default applies only to a failure.
- */
-export function fixOf(g: Gate): { stage: StageRef; hint: string } | null {
-  if (g.status === 'pass' || g.status === 'n/a') return null;
-  const base = FIX[g.id];
-  const stage = g.fixStage ?? base?.stage;
-  if (stage === undefined) return null;
-  if (g.advice !== undefined) return { stage, hint: g.advice };
-  if (g.status === 'fail' && base !== undefined) return { stage, hint: base.hint };
-  if (g.status === 'unknown') return { stage, hint: 'Supply the missing input, then check again.' };
-  return null;
-}
-
 export function VerifyInspector() {
   const s = useWS();
   const gates = useGates();
@@ -757,7 +738,7 @@ export function VerifyInspector() {
       {fix && (
         <InspectorSection title="Where to change it">
           <p className="mb-2 text-[12.5px] leading-relaxed" style={{ color: C.muted }}>{fix.hint}</p>
-          <Button small onClick={() => s.set({ stage: fix.stage })}>Go to {STAGE_LABEL[fix.stage]} <ArrowRight size={12} /></Button>
+          <Button small onClick={() => goToFix(fix.stage, g.id)}>Go to {STAGE_LABEL[fix.stage]} <ArrowRight size={12} /></Button>
         </InspectorSection>
       )}
     </div>

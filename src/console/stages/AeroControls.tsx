@@ -35,7 +35,8 @@ const BETA_SELECTION: AeroModelSelection = Object.freeze({
   terms: Object.freeze({ transonic: 'legacy' as const }),
 });
 
-export function AeroControls() {
+/** `charts` is off where the same curves are already shown beside this. */
+export function AeroControls({ charts = true }: { charts?: boolean } = {}) {
   const design = usePreviewDesign();
   const vehicle = design.vehicle;
   const aeroModel = design.aeroModel;
@@ -374,7 +375,7 @@ export function AeroControls() {
             </p>
           )}
           {!cpSupported && <p className="mb-2 text-[11.5px]" style={{ color: C.unknown }}>CP unavailable: {stability.breakdown?.cp.reason ?? stability.error ?? 'Geometry CP support has not been established.'}</p>}
-          <AeroSweepCharts points={preview.sweep} cpSupported={cpSupported} stale={previewStale} />
+          {charts && <AeroSweepCharts points={preview.sweep} cpSupported={cpSupported} stale={previewStale} />}
           <table aria-label="Aerodynamic coefficient preview" className="mt-3 w-full text-left text-[12px]" style={{ opacity: previewStale ? 0.5 : 1 }}>
             <caption className="mb-2 text-left text-[11px]" style={{ color: C.dim }}>{previewStale ? 'Updating…' : 'Sea-level standard day; in-flight Cd also varies with altitude.'}</caption>
             <thead><tr>{['Mach', 'Cd off', 'Cd on', 'CP mm'].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead>

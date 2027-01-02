@@ -24,6 +24,7 @@ import { useSizingPreview } from '../shell/sizingGesture';
 import { useSessionStore } from '../../state/session';
 import { canopyAnimationProfile, canopyGeometry, canopyPoints, type CanopyAnimationState, type OpenCanopy } from './canopy';
 import { CanopyModel, ExhaustPlume } from './FlightEffects';
+import { FlightWorld, type FlightViewportProps } from './FlightWorld';
 import type { PlumeState } from '../stages/flightPlayback';
 import {
   deviceDpr,
@@ -133,12 +134,13 @@ function writeFrameReport(el: HTMLElement | null, frame: FitFrame | null, points
   el.setAttribute('data-pose-q', attitudeLabel);
 }
 
-function CameraFit({ preset, nonce, fitNonce, vehicleKey, bounds, points, extra, upright, overlays, chromeReady, reserveGizmo, cube = FULL_CUBE, frame, attitude, probe }: {
+function CameraFit({ preset, nonce, fitNonce, vehicleKey, bounds, points, extra, upright, flight = null, overlays, chromeReady, reserveGizmo, cube = FULL_CUBE, frame, attitude, probe }: {
   preset: ViewPreset; nonce: number;
   extra: readonly Vector[];
   fitNonce: number;
   vehicleKey: string;
   bounds: Bounds; points: readonly Vector[]; upright: boolean;
+  flight?: FlightViewportProps | null;
   overlays: readonly Rect[]; chromeReady: boolean;
   reserveGizmo: boolean;
   cube?: CubeSize;
@@ -223,25 +225,37 @@ function CameraFit({ preset, nonce, fitNonce, vehicleKey, bounds, points, extra,
     return () => controls.removeEventListener?.('change', onChange);
   }, [controls, probe]);
 
+  const wholeFlight = flight !== null && flight.cameraMode === 'whole';
+  const padCamera = flight !== null && flight.cameraMode === 'pad';
+  const flightKey = flight ? `${flight.cameraMode}|${flight.run.runNumber}|${flight.run.at}` : '';
+
   useEffect(() => {
+    if (padCamera) return;
     if (size.width <= 0 || size.height <= 0) return;
-    if (points.length < 2) return;
+    const activePoints = wholeFlight ? flight.trajectory.hullPoints : points;
+    if (activePoints.length < 2) return;
     if (upright && !chromeReady) return;
     const aspect = size.width / size.height;
     if (camera.aspect !== aspect) { camera.aspect = aspect; camera.updateProjectionMatrix(); }
 
-    const key = `${preset}|${nonce}|${upright ? 'upright' : 'horizontal'}|${vehicleKey}`;
+    const key = `${preset}|${nonce}|${upright ? 'upright' : 'horizontal'}|${vehicleKey}|${flightKey}`;
     const snap = lastKey.current !== key;
     const fitRequested = !snap && lastFitNonce.current !== fitNonce;
     const previous = lastContext.current;
     const resized = previous === null || previous.width !== size.width || previous.height !== size.height
       || previous.overlays !== overlays || previous.chromeReady !== chromeReady || previous.reserveGizmo !== reserveGizmo
       || previous.controls !== controls;
-    const base = new THREE.Vector3(0, upright ? bounds.halfLength : 0, 0);
-    const envelope = upright ? [...envelopePoints(envelopeRadius(bounds.halfLength, bounds.radius)), ...extra] : [];
+    const base = wholeFlight
+      ? new THREE.Vector3(flight.trajectory.center[0], flight.trajectory.center[1], flight.trajectory.center[2])
+      : new THREE.Vector3(0, upright ? bounds.halfLength : 0, 0);
+    const envelope = wholeFlight
+      ? activePoints
+      : upright
+        ? [...envelopePoints(envelopeRadius(bounds.halfLength, bounds.radius)), ...extra]
+        : [];
     const world: Vector[] = upright
       ? envelope.map((p) => ({ x: p.x + base.x, y: p.y + base.y, z: p.z + base.z }))
-      : [...points];
+      : [...activePoints];
     const target = base.clone();
     const direction = new THREE.Vector3(...DIRECTIONS[upright ? 'upright' : 'horizontal'][preset]).normalize();
     const orbitTarget = controls?.target ?? base;
@@ -259,7 +273,7 @@ function CameraFit({ preset, nonce, fitNonce, vehicleKey, bounds, points, extra,
         const gizmo = reserveGizmo ? [viewcubeRect(size.width, size.height, cube.margin, cube.size)] : [];
         const fit = upright
           ? framePoints(envelope, direction, camera.fov, size, reserveGizmo ? [...overlays, ...gizmo] : overlays, FIT_FRACTION).distance
-          : framePoints(points, direction, camera.fov, size, gizmo, FIT_FRACTION).distance;
+          : framePoints(activePoints, direction, camera.fov, size, gizmo, FIT_FRACTION).distance;
         if (fit > 1e-6 && currentDistance > 1e-4) {
           lastFit.current = fit;
           zoom.current = clamp(currentDistance / fit, 0.4, 3);
@@ -275,9 +289,9 @@ function CameraFit({ preset, nonce, fitNonce, vehicleKey, bounds, points, extra,
           height: size.height,
         };
         const live = attitude.current;
-        const scene = live ? attitudeToThree(live) : null;
+        const scene = live && !wholeFlight ? attitudeToThree(live) : null;
         writeFrameReport(
-          probe.current, frame.current, points,
+          probe.current, frame.current, activePoints,
           scene ? { w: scene.w, x: scene.x, y: scene.y, z: scene.z } : null,
           live ? `${live.w.toFixed(6)},${live.x.toFixed(6)},${live.y.toFixed(6)},${live.z.toFixed(6)}` : '',
         );
@@ -285,7 +299,7 @@ function CameraFit({ preset, nonce, fitNonce, vehicleKey, bounds, points, extra,
         if (el) {
           el.setAttribute('data-camera-refit', 'hold');
           el.setAttribute('data-camera-length', (bounds.halfLength * 2).toFixed(4));
-          const span = projectedFraction(points, direction, camera.fov, aspect, currentDistance);
+          const span = projectedFraction(activePoints, direction, camera.fov, aspect, currentDistance);
           el.setAttribute('data-fit-fraction', Math.max(span.x, span.y).toFixed(4));
         }
         invalidate();
@@ -308,7 +322,7 @@ function CameraFit({ preset, nonce, fitNonce, vehicleKey, bounds, points, extra,
       achieved = framed.span;
     } else {
       const gizmo = reserveGizmo ? viewcubeRect(size.width, size.height, cube.margin, cube.size) : null;
-      const baseFramed = framePoints(points, direction, camera.fov, size, [], FIT_FRACTION);
+      const baseFramed = framePoints(activePoints, direction, camera.fov, size, [], FIT_FRACTION);
       lastFit.current = baseFramed.distance;
       distance = Math.max(baseFramed.distance * zoom.current, 1e-3);
       achieved = baseFramed.span;
@@ -325,7 +339,7 @@ function CameraFit({ preset, nonce, fitNonce, vehicleKey, bounds, points, extra,
         const tanH = tanV * aspect;
         const projectPx = (dist: number, shiftVec: THREE.Vector3): Rect => {
           let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-          for (const pt of points) {
+          for (const pt of activePoints) {
             const dx = pt.x - shiftVec.x;
             const dy = pt.y - shiftVec.y;
             const dz = pt.z - shiftVec.z;
@@ -373,9 +387,19 @@ function CameraFit({ preset, nonce, fitNonce, vehicleKey, bounds, points, extra,
       }
     }
 
+    if (wholeFlight) {
+      camera.near = Math.max(0.05, distance / 80);
+      camera.far = Math.max(60_000, flight.trajectory.top * 35, distance * 250);
+      camera.updateProjectionMatrix();
+    } else if (flight) {
+      camera.near = 0.01;
+      camera.far = Math.max(60_000, flight.trajectory.top * 35);
+      camera.updateProjectionMatrix();
+    }
+
     target.add(shift);
     const desiredPos = target.clone().addScaledVector(direction, distance);
-    const shouldEase = upright && reason === 'edit' && camera.position.distanceTo(desiredPos) > 1e-3;
+    const shouldEase = upright && !wholeFlight && reason === 'edit' && camera.position.distanceTo(desiredPos) > 1e-3;
     if (shouldEase) {
       cameraEase.current = {
         fromPos: camera.position.clone(),
@@ -415,15 +439,15 @@ function CameraFit({ preset, nonce, fitNonce, vehicleKey, bounds, points, extra,
       height: size.height,
     };
     const live = attitude.current;
-    const scene = live ? attitudeToThree(live) : null;
+    const scene = live && !wholeFlight ? attitudeToThree(live) : null;
     if (upright) {
       writeFrameReport(
-        probe.current, frame.current, points,
+        probe.current, frame.current, activePoints,
         scene ? { w: scene.w, x: scene.x, y: scene.y, z: scene.z } : null,
         live ? `${live.w.toFixed(6)},${live.x.toFixed(6)},${live.y.toFixed(6)},${live.z.toFixed(6)}` : '',
       );
-    } else if (probe.current && points.length >= 2) {
-      const projected = points.map((pt) => {
+    } else if (probe.current && activePoints.length >= 2) {
+      const projected = activePoints.map((pt) => {
         const v = new THREE.Vector3(pt.x, pt.y, pt.z).project(camera);
         return { x: ((v.x + 1) / 2) * size.width, y: ((1 - v.y) / 2) * size.height };
       });
@@ -452,26 +476,27 @@ function CameraFit({ preset, nonce, fitNonce, vehicleKey, bounds, points, extra,
       el.setAttribute('data-camera-refit', reason);
       el.setAttribute('data-camera-refits', String(refits.current));
     }
-  }, [preset, nonce, fitNonce, vehicleKey, bounds.halfLength, bounds.radius, points, extra, upright, overlays, chromeReady, reserveGizmo, cube.margin, cube.size, frame, attitude, camera, controls, size, size.width, size.height, probe, invalidate]);
+  }, [preset, nonce, fitNonce, vehicleKey, flightKey, wholeFlight, padCamera, flight?.trajectory, bounds.halfLength, bounds.radius, points, extra, upright, overlays, chromeReady, reserveGizmo, cube.margin, cube.size, frame, attitude, camera, controls, size, size.width, size.height, probe, invalidate]);
 
   return null;
 }
 
-function RocketFrameProbe({ frame, points, attitude, probe }: {
+function RocketFrameProbe({ frame, points, attitude, rotate = true, probe }: {
   frame: RefObject<FitFrame | null>;
   points: readonly Vector[];
   attitude?: { w: number; x: number; y: number; z: number } | null;
+  rotate?: boolean;
   probe: RefObject<HTMLDivElement | null>;
 }) {
   useEffect(() => {
     if (!attitude) return;
-    const scene = attitudeToThree(attitude);
+    const scene = rotate ? attitudeToThree(attitude) : null;
     writeFrameReport(
       probe.current, frame.current, points,
-      { w: scene.w, x: scene.x, y: scene.y, z: scene.z },
+      scene ? { w: scene.w, x: scene.x, y: scene.y, z: scene.z } : null,
       `${attitude.w.toFixed(6)},${attitude.x.toFixed(6)},${attitude.y.toFixed(6)},${attitude.z.toFixed(6)}`,
     );
-  }, [frame, points, attitude, attitude?.w, attitude?.x, attitude?.y, attitude?.z, probe]);
+  }, [frame, points, rotate, attitude, attitude?.w, attitude?.x, attitude?.y, attitude?.z, probe]);
   return null;
 }
 
@@ -511,6 +536,8 @@ export interface ViewportSceneProps {
   attitude?: { w: number; x: number; y: number; z: number } | null;
   canopy: OpenCanopy | CanopyAnimationState | null;
   plume?: PlumeState | null;
+  flight?: FlightViewportProps | null;
+  flightPinHost?: RefObject<HTMLDivElement | null>;
   showGhost: boolean;
   ghostOpacity?: number;
   preset: ViewPreset;
@@ -530,6 +557,7 @@ export interface ViewportSceneProps {
 
 export default function ViewportScene({
   snapshot, aeroModel, ghostAeroModel, motor, ghost, look, shownCg, shownCp, attitude, canopy, plume = null,
+  flight = null, flightPinHost,
   showGhost, ghostOpacity, preset, nonce, fitNonce, cubeSize, epoch, cssArea, chrome, shell,
   onPick, onHover, onContext, onRegisterRecover, onRendererUnavailable,
 }: ViewportSceneProps) {
@@ -606,6 +634,10 @@ export default function ViewportScene({
     if (canopyState || plume) requestFrame.current?.();
   }, [canopyState, plume]);
 
+  useEffect(() => {
+    if (flight) requestFrame.current?.();
+  }, [flight, flight?.time, flight?.rest, flight?.cameraMode]);
+
   useLayoutEffect(() => {
     const host = canvasHost.current;
     if (!host || shared === null || unavailable) return;
@@ -630,10 +662,12 @@ export default function ViewportScene({
 
   const groundY = upright ? -0.002 : -Math.max(0.15, length * 0.12);
   const span = Math.max(length, bounds.radius * 4);
+  const wholeFlight = flight !== null && flight.cameraMode === 'whole';
+  const probePoints = wholeFlight ? flight.trajectory.hullPoints : points;
 
   return (
     <div ref={canvasHost} className="absolute inset-0">
-      <Canvas key={epoch} gl={shared.renderer} eventSource={canvasHost} style={{ position: 'absolute', inset: 0 }} camera={{ fov: FIT_FOV, near: 0.01, far: 200, position: [2, 1.5, 2] }}
+      <Canvas key={epoch} gl={shared.renderer} eventSource={canvasHost} style={{ position: 'absolute', inset: 0 }} camera={{ fov: FIT_FOV, near: flight ? 0.05 : 0.01, far: flight ? Math.max(60_000, flight.trajectory.top * 35) : 200, position: [2, 1.5, 2] }}
         frameloop="demand" dpr={dpr} onPointerMissed={() => onPick?.('')}
         onCreated={({ gl, invalidate }) => {
           gl.toneMapping = THREE.NeutralToneMapping;
@@ -642,32 +676,47 @@ export default function ViewportScene({
         }}>
         <StudioEnvironment />
         <QualityMonitor level={quality} onChange={setQuality} />
-        <hemisphereLight args={['#CFE8FF', '#1A1D22', 0.3]} />
-        <directionalLight position={[span * 0.85, (upright ? length * 0.55 : 0) + span * 0.95, span * 0.8]} intensity={1.2} />
-        <directionalLight color="#6EE7F7" position={[-span * 0.9, span * 0.35, -span * 0.8]} intensity={0.7} />
-        <directionalLight position={[-span * 0.4, -span * 0.3, span * 1.1]} intensity={0.2} />
-        <Suspense fallback={null}>
-          {attitude ? (
-            <group position={[0, length / 2, 0]}>
-              {canopyGeom && canopyState && <CanopyModel geometry={canopyGeom} state={canopyState} envelopeRadiusM={envRadius} theme={theme} />}
-              <group ref={pose}>
-                <group position={[0, -length / 2, 0]}>
-                  {snapshot && <VehicleModel vehicle={snapshot.vehicle} layout={snapshot.layout} motor={motor} look={look} cg={shownCg} cp={shownCp} onPick={onPick} onHover={onHover} />}
+        {flight && flightPinHost ? (
+          <Suspense fallback={null}>
+            <FlightWorld
+              flight={flight}
+              snapshot={snapshot}
+              bounds={bounds}
+              theme={theme}
+              baseFov={FIT_FOV}
+              pinHost={flightPinHost}
+            />
+          </Suspense>
+        ) : (
+          <>
+            <hemisphereLight args={['#CFE8FF', '#1A1D22', 0.3]} />
+            <directionalLight position={[span * 0.85, (upright ? length * 0.55 : 0) + span * 0.95, span * 0.8]} intensity={1.2} />
+            <directionalLight color="#6EE7F7" position={[-span * 0.9, span * 0.35, -span * 0.8]} intensity={0.7} />
+            <directionalLight position={[-span * 0.4, -span * 0.3, span * 1.1]} intensity={0.2} />
+            <Suspense fallback={null}>
+              {attitude ? (
+                <group position={[0, length / 2, 0]}>
+                  {canopyGeom && canopyState && <CanopyModel geometry={canopyGeom} state={canopyState} envelopeRadiusM={envRadius} theme={theme} />}
+                  <group ref={pose}>
+                    <group position={[0, -length / 2, 0]}>
+                      {snapshot && <VehicleModel vehicle={snapshot.vehicle} layout={snapshot.layout} motor={motor} look={look} cg={shownCg} cp={shownCp} onPick={onPick} onHover={onHover} />}
+                    </group>
+                    {plume && <ExhaustPlume aftY={aftY} nozzleRadius={nozzleRadius} plume={plume} />}
+                  </group>
                 </group>
-                {plume && <ExhaustPlume aftY={aftY} nozzleRadius={nozzleRadius} plume={plume} />}
-              </group>
-            </group>
-          ) : (
-            <group rotation={[0, 0, -Math.PI / 2]} position={[-length / 2, 0, 0]}>
-              {snapshot && <VehicleModel interactive={draggingRange} vehicle={snapshot.vehicle} layout={snapshot.layout} motor={motor} look={look} cg={shownCg} cp={shownCp} onPick={onPick} onHover={onHover} onContext={onContext} />}
-              {showGhost && ghost && <GhostVehicleModel length={length} vehicle={ghost} aeroModel={ghostAeroModel ?? aeroModel} look={{ ghost: true, opacity: ghostOpacity, changedParts: look?.changedParts }} />}
-            </group>
-          )}
-        </Suspense>
-        <Grid ref={untoneMapped} position={[0, groundY, 0]} args={[10, 10]} cellSize={0.1} cellThickness={0.5} cellColor={light ? '#CBD5E1' : '#1C2025'} sectionSize={0.5} sectionThickness={0.8} sectionColor={light ? '#94A3B8' : '#262B31'} fadeDistance={length * 4 + 4} infiniteGrid />
-        <OrbitControls makeDefault enableDamping dampingFactor={0.12} />
-        <CameraFit preset={preset} nonce={nonce} fitNonce={fitNonce} vehicleKey={snapshot?.vehicle.id ?? ''} bounds={bounds} points={points} extra={extra} upright={upright} overlays={chrome.rects} chromeReady={chrome.ready} reserveGizmo={true} cube={cubeSize} frame={frame} attitude={attitudeRef} probe={shell} />
-        <RocketFrameProbe frame={frame} points={points} attitude={attitude} probe={shell} />
+              ) : (
+                <group rotation={[0, 0, -Math.PI / 2]} position={[-length / 2, 0, 0]}>
+                  {snapshot && <VehicleModel interactive={draggingRange} vehicle={snapshot.vehicle} layout={snapshot.layout} motor={motor} look={look} cg={shownCg} cp={shownCp} onPick={onPick} onHover={onHover} onContext={onContext} />}
+                  {showGhost && ghost && <GhostVehicleModel length={length} vehicle={ghost} aeroModel={ghostAeroModel ?? aeroModel} look={{ ghost: true, opacity: ghostOpacity, changedParts: look?.changedParts }} />}
+                </group>
+              )}
+            </Suspense>
+            <Grid ref={untoneMapped} position={[0, groundY, 0]} args={[10, 10]} cellSize={0.1} cellThickness={0.5} cellColor={light ? '#CBD5E1' : '#1C2025'} sectionSize={0.5} sectionThickness={0.8} sectionColor={light ? '#94A3B8' : '#262B31'} fadeDistance={length * 4 + 4} infiniteGrid />
+          </>
+        )}
+        <OrbitControls makeDefault enableDamping dampingFactor={0.12} maxPolarAngle={wholeFlight ? Math.PI * 0.49 : Math.PI} />
+        <CameraFit preset={preset} nonce={nonce} fitNonce={fitNonce} vehicleKey={snapshot?.vehicle.id ?? ''} bounds={bounds} points={points} extra={extra} upright={upright} flight={flight} overlays={chrome.rects} chromeReady={chrome.ready} reserveGizmo={true} cube={cubeSize} frame={frame} attitude={attitudeRef} probe={shell} />
+        <RocketFrameProbe frame={frame} points={probePoints} attitude={attitude} rotate={!wholeFlight} probe={shell} />
         <GizmoHelper alignment="bottom-right" margin={[cubeSize.margin, cubeSize.margin]}>
           <group scale={cubeSize.scale}>
             <GizmoViewcube color={light ? '#E2E8F0' : '#16191D'} textColor={light ? '#0F172A' : '#9FA7B3'} strokeColor={light ? '#475569' : '#4B525C'} hoverColor={light ? '#BAE6FD' : '#22414A'} opacity={0.96} />

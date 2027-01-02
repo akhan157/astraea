@@ -7,32 +7,32 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-  <a href="CHANGELOG.md"><img alt="Stable release" src="https://img.shields.io/badge/status-v2.3.0-brightgreen"></a>
-  <a href="docs/reviews/v1.5/product-qa-campaign.md"><img alt="1.5 development milestone, QA in progress" src="https://img.shields.io/badge/1.5-QA%20in%20progress-287e99"></a>
+  <a href="CHANGELOG.md"><img alt="Stable release: v2.5.0" src="https://img.shields.io/badge/release-v2.5.0-brightgreen"></a>
   <img alt="Engine: Rust + WebAssembly" src="https://img.shields.io/badge/engine-Rust%20%2B%20WebAssembly-5c4ee5">
   <img alt="UI: React + TypeScript" src="https://img.shields.io/badge/UI-React%20%2B%20TypeScript-3178c6">
 </p>
 
 <p align="center">
   <a href="https://astraea-5e2.pages.dev/app/"><strong>Open in your browser</strong></a> ·
+  <a href="https://astraea-5e2.pages.dev/app/?ui=flightline">Try Flightline</a> ·
   <a href="https://astraea-5e2.pages.dev/#demo">Watch 60 s demo</a> ·
   <a href="https://astraea-5e2.pages.dev/">Website</a> ·
-  <a href="https://github.com/akhan157/astraea/releases/tag/v2.3.0">Desktop downloads</a>
+  <a href="https://github.com/akhan157/astraea/releases/tag/v2.5.0">Desktop downloads</a>
 </p>
 
-[First five minutes](docs/workstation-guide.md) · [Roadmap](docs/roadmap.md) · [Flight evidence and limits](docs/accuracy.md) · [Changelog](CHANGELOG.md)
+[How to use it (video and guide)](https://astraea-5e2.pages.dev/guide/) · [First five minutes](docs/workstation-guide.md) · [Roadmap](docs/roadmap.md) · [Flight evidence and limits](docs/accuracy.md) · [Send feedback](https://github.com/akhan157/astraea/issues/new?template=feedback.yml) · [Changelog](CHANGELOG.md)
 
 ![Astraea Design workspace with the project tree, 3D view, stability card and mass budget](docs/screenshots/design.webp)
 
 ## 60-second walkthrough
 
-[![Watch the 60-second Astraea walkthrough (Design, 6-DOF Fly, Monte Carlo Landings, Check, Build)](public/landing/astraea-demo-poster.webp)](https://astraea-5e2.pages.dev/#demo)
+[![Watch the 60-second Astraea walkthrough (Design, 6-DOF Fly, Monte Carlo & 3D Terrain Landings, Check & Build, Flightline)](public/landing/astraea-demo-poster.webp)](https://astraea-5e2.pages.dev/#demo)
 
-[Watch on the website](https://astraea-5e2.pages.dev/#demo) · [Direct MP4 (1080p60, 18.8 MB)](https://astraea-5e2.pages.dev/landing/astraea-demo.mp4)
+[Watch on the website](https://astraea-5e2.pages.dev/#demo) · [Direct MP4 (1080p30, 9.3 MB)](https://astraea-5e2.pages.dev/landing/astraea-demo.mp4)
 
 ## What’s on main
 
-**The [v2.3.0 release](https://github.com/akhan157/astraea/releases/tag/v2.3.0) is the latest desktop download.** It ships the 2.0–2.3 workstation, frontier physics, recovery map, I/O hardening, aerothermal & Max-Q structural screening, 3D/mixed grain & `.ric` import, and commercial parts library on the unified `a7f44c6e…` WASM engine; end-to-end validation records and honest provenance boundaries are documented in [docs/accuracy.md](docs/accuracy.md) and the [roadmap](docs/roadmap.md).
+**[Open Astraea in your browser](https://astraea-5e2.pages.dev/app/)** for the newest version. The [v2.5.0 release](https://github.com/akhan157/astraea/releases/tag/v2.5.0) is the latest desktop download. What has and has not been validated is in [docs/accuracy.md](docs/accuracy.md); what comes next is in the [roadmap](docs/roadmap.md).
 
 | Milestone | What you can try on `main` |
 | --- | --- |
@@ -41,6 +41,11 @@
 | **1.3 · Evidence** | Look up [recorded flight comparisons](docs/flight-validation/coverage.md) by measurement and engine build. See where observations are missing or disputed. |
 | **1.4 · Team review** | Request changes on a specific checkpoint, resolve comments and export a printable handoff. Teams exchange files manually. |
 | **1.5 · Reliability and access** | Navigate by keyboard, recover interrupted work and keep the mass budget and stability card visible during edits. |
+| **2.0–2.1 · Frontier physics & provenance** | 3-tier UI provenance pills (`Benchmarked` / `Engineering model` / `Labs`), component inertia & physical 6-DOF fin-strip damping, strip-integrated freeform fins, ARCAS transonic/CP fixes, and NASA CEA2 frozen-exit verification. |
+| **2.2 · Range ops & recovery map** | Tumbling drogue & booster drag, DEM terrain touchdown, effective upper-button rail exit, US76 `86–1000 km`, Open-Meteo upper-air winds, Silverman 2D KDE contours, offline-ready 3D terrain `RecoveryMapPanel`, and native flight-computer log parsers. |
+| **2.3 · Thermal, structures, grains & parts** | `Aero → Thermal` (`M 0–6`), `Aero → Max-Q structures` (NASA SP-8007), 3D/mixed grains & OpenMotor `.ric` import (`Labs`), 30-part Apache-2.0 Commercial Parts Library, and CSP-hardened reports. |
+| **2.4 · Flightline, tester guide & hardening** | Alternate **Flightline** layout (`Try Flightline` / `/app/?ui=flightline`), `/guide/` walkthrough videos, visible **Feedback** button, place-name launch site search, IndexedDB v2 library split, Gate 0/1/2 validation plumbing, and Rust/TS physics parity fixes. |
+| **2.5 · 3D flight playback, drift gate & usability** | Full 3D flight playback scene in Classic (`Whole flight` / `Ride along` / `From the pad` cameras, trajectory/ground-track/event markers, exhaust, canopies), optional **Field / recovery radius** nominal & Monte Carlo drift gates, customizable apogee tolerance, and new-user unit/mass/recovery usability polish. |
 
 **Opening a project on another device?** Use compatible builds. Older versions can refuse files containing newer notes or team records. The [save format guide](docs/workstation-guide.md#choose-a-save-format) explains what travels with each copy. Complete archives can contain names, discussion, raw logs and location data.
 
@@ -54,34 +59,43 @@
 
 ## What it does
 
-- **Design** — edit the airframe in 3D with live mass, balance, and stability.
-  Every dimension also has a slider: dragging stages the edit and updates the
-  numbers as you move. Parts, materials, wall thickness, fin planforms, and
-  measured masses are first class inputs; the 3D view is derived from the part
-  tree.
-- **Aero** — Barrowman stability and a built-up drag method with explicit inputs
-  for surface finish, forced turbulence, nozzle exit, rail guides, lugs, launch
-  shoes, fin airfoil sections, bevels, and leading-edge radius.
-- **Propulsion** — pick a certified motor, import an `.eng` or `.rse` thrust
-  curve, or explore chamber, nozzle, grain, and propellant design panels.
-- **Flight** — run 6-DOF ascent and recovery with the surface wind or a
-  layered upper-air wind profile (Open-Meteo forecast or your own table);
-  Monte Carlo dispersion over wind direction and speed, rail angle, impulse,
-  drag Cd, dry mass, parachute Cd and main-deploy altitude, with P10/P50/P90
-  apogee and landing speed and containment against your waiver radius.
+- **Two layouts & guided onboarding** — switch anytime between the Classic
+  workstation (`/app/`) and the **Flightline** layout
+  ([`/app/?ui=flightline`](https://astraea-5e2.pages.dev/app/?ui=flightline))
+  without losing edits or runs; watch side-by-side walkthroughs in the
+  [interactive guide](https://astraea-5e2.pages.dev/guide/) and share notes via
+  the in-app **Feedback** button.
+- **Design** — edit the airframe in 3D with live mass, balance, and stability,
+  or insert from the 30-part Apache-2.0 Commercial Parts Library (Estes, LOC,
+  Blue Tube 2.0, Wildman, Madcow, Fruity Chutes, SkyAngle). Every dimension has
+  a live slider; parts, materials, wall thickness, fin planforms, and measured
+  masses are first-class inputs.
+- **Aero, Thermal & Structures** — Barrowman stability, RANS-calibrated built-up
+  drag (with strip-integrated freeform fins and Classic parity toggle),
+  `Aero → Thermal` (`M 0–6` stagnation/recovery heating), and
+  `Aero → Max-Q structures` (bending & NASA SP-8007 thin-shell buckling).
+- **Propulsion** — pick a certified motor, import single or multi-motor `.eng` /
+  `.rse` thrust curves, or explore chamber, nozzle, propellant chemistry, 3D /
+  mixed-core grains, and OpenMotor `.ric` import in `Labs`.
+- **Flight & 3D Recovery Map** — set your launch site via place-name search, run
+  6-DOF ascent and recovery with surface wind or layered Open-Meteo upper-air
+  wind profiles, DEM terrain touchdown, and Monte Carlo dispersion with
+  Silverman 2D KDE iso-probability contours, offline-ready 3D terrain
+  `RecoveryMapPanel`, keep-out/waiver polygons, and GPX/KML walk-out handoff.
 - **Trade studies** — rank catalog motors against target apogee, rail-exit
   speed and margin; sweep ballast, fin span or deploy altitude; solve ballast
   for a target apogee; compare Design A and B side by side.
 - **Verify** — pick NASA Student Launch, IREC 10k/30k, Tripoli L1–L3 or your
   own ruleset (cited thresholds), check per-section landing energy, and export
-  a PDR/FRR verification summary; plus stability, flutter, envelope and run
-  validity checks with the way to fix each failure.
-- **Evidence** — import a flight log, compare it with the prediction, fit drag to
-  this rocket's own flight, and export a flight bundle with inputs and provenance.
-- **Share** — save `.astraea.json` projects; import OpenRocket designs with
-  their internal structure (inner tubes, couplers, centering rings, bulkheads,
-  shock cords, nose shoulders) and assigned motor, or RockSim designs; export
-  STEP, STL, drawings, CSV, KML, and a flight bundle.
+  CSP-hardened PDR/FRR verification summaries and Flight Readiness Packets.
+- **Evidence** — import native flight-computer logs (Blue Raven, TeleMetrum /
+  TeleMega, RRC3, PerfectFlite, CATS, Eggtimer, GPS tracks), compare phase by
+  phase against predictions, and inspect honest `Benchmarked` /
+  `Engineering model` / `Labs` provenance pills.
+- **Share** — save `.astraea.json` projects and portable archives; import
+  OpenRocket (`.ork`, retaining internal parts, overrides, deploy altitudes, and
+  motor) or RockSim (`.rkt`); export STEP, STL, drawings, CSV, GPX, KML, and
+  flight bundles.
 
 The app is intentionally evidence-first: unsupported imports and model terms are
 refused or shown as unknown rather than silently defaulted, and every gate keeps
@@ -115,7 +129,7 @@ pnpm tauri build     # MSI/NSIS on Windows, bundles on macOS/Linux
 ```
 
 Prebuilt installers for Windows, macOS and Linux are on the
-[v2.3.0 release](https://github.com/akhan157/astraea/releases/tag/v2.3.0).
+[v2.5.0 release](https://github.com/akhan157/astraea/releases/tag/v2.5.0).
 Installers are not OS code-signed yet; built-in app updates are cryptographically signed.
 
 **Checks**
@@ -160,29 +174,24 @@ Browser and desktop builds of the same version share the Rust engine and the `.a
 
 ## Roadmap
 
-[![Stable 1.0, 1.5 in product QA and planned work in design iteration, evidence and simulation](docs/roadmap.svg)](docs/roadmap.md)
+[![Astraea roadmap through stable 2.5.0 shipped, with Gates 0–3 scientific validation closure and 2.6+ wave next](docs/roadmap.svg)](docs/roadmap.md)
 
 The [full roadmap](docs/roadmap.md) distinguishes published releases, work merged into `main` and research. The [QA campaign](docs/reviews/v1.5/product-qa-campaign.md) records reproduced defects, retests and remaining coverage gaps.
 
 ## Evidence and release status
 
 <!-- evidence:claim:start (generated from src/evidence/records/collegiate-b15-b27.v1.json; run pnpm evidence:sync, do not edit by hand) -->
-> **Astraea 1.0.** Default model: apogee error averaged 5.6% across 20 published
-> rockets (18 of 20 within 10%) with site temperature set and the nozzle exit
-> set where the design has one, 5.9% (16 of 20) with them blank (development
-> data). Blind cohorts B15–B27 (13 vehicles, subset chosen after post-unseal
-> audits): 9 selected composite-motor collegiate/HPR vehicles were within ±10%
-> on audited readings (mean error +2.41% to +2.51% depending on the B20 and B22
-> reading; 9 of 9 inside the 90% interval), including 6 of 6 at Mach 0.93–1.79
-> within ±7.6%. Counting the B25 DM3 miss (+27.7% blind, +19.0% after the 1.0
-> fix), 9 of 10 were within ±10%. B17 and B21 have disputed comparability and
-> B26 (low-power, −17.3%) is out of scope. The original frozen scorers failed
-> B15–B22 and B23–B26 and passed B27; predictions used three engine builds, none
-> the 1.0.0 release binary. Not a prospective pass rate. Shapes it cannot model
-> use legacy drag, which lacks a clean blind comparison on those shapes.
-> Engineering design tool — not flight approval. See the [accuracy
-> record](docs/accuracy.md) for tested cases and known limits before using any
-> number operationally.
+> **How accurate is it?** On 61 measured flights of 26 rockets used to develop
+> it, predicted apogee was off by 7–10% on average, depending on speed. The 90%
+> range shown with a result is optimistic: tested on rockets it had not seen, it
+> held 85% of flights averaged by rocket and 70% counted flight by flight. In
+> blind tests, where the prediction came first, 9 of 10 comparable flights up to
+> Mach 1.79 were within ±10%. Those flights were chosen after an audit; the
+> original automatic scoring failed 2 of 3 groups. In the newest blind group, 2
+> of 5 flights fell inside the 90% range as registered. Recovery, landing areas
+> and speeds above Mach 2.5 are not validated. Engineering design tool, not
+> flight approval. See the [accuracy record](docs/accuracy.md) for every test,
+> miss and dispute.
 <!-- evidence:claim:end -->
 
 - **Desktop platforms.** Windows (MSI/NSIS), macOS (Apple Silicon and Intel `.dmg`),
@@ -195,18 +204,8 @@ The [full roadmap](docs/roadmap.md) distinguishes published releases, work merge
   the run says so. Older research models remain available via the command
   palette (**Show research model options**); normal use never needs them.
 <!-- evidence:blind-summary:start (generated from src/evidence/records/collegiate-b15-b27.v1.json; run pnpm evidence:sync, do not edit by hand) -->
-- **Uncertainty & blind validation.** Each in-range run shows a calibrated 90 %
-  apogee interval built from 61 measured flights (split-conformal −12.2 % /
-  +15.0 %). Blind cohorts B15–B27 (13 vehicles, subset chosen after post-unseal
-  audits): 9 selected composite-motor collegiate/HPR vehicles were within ±10% on
-  audited readings (mean error +2.41% to +2.51% depending on the B20 and B22
-  reading; 9 of 9 inside the 90% interval), including 6 of 6 at Mach 0.93–1.79
-  within ±7.6%. Counting the B25 DM3 miss (+27.7% blind, +19.0% after the 1.0
-  fix), 9 of 10 were within ±10%. B17 and B21 have disputed comparability and B26
-  (low-power, −17.3%) is out of scope. The original frozen scorers failed B15–B22
-  and B23–B26 and passed B27; predictions used three engine builds, none the 1.0.0
-  release binary. Not a prospective pass rate. Above Mach 2.5 predictions run
-  about 12 % low and are outside the validated range.
+- **Uncertainty.** Results inside the tested range show a 90 % apogee range built from measured flights. The
+  [accuracy record](docs/accuracy.md) lists every blind test, miss and dispute.
 <!-- evidence:blind-summary:end -->
 - **Rulesets** cite their source documents; confirm the thresholds against
   your own year's handbook.
@@ -220,6 +219,7 @@ cited method or an independent comparison, and fail-closed behavior is the
 default. Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, the one-engine rule,
 and the review checklist.
 
+- [Share feedback](https://github.com/akhan157/astraea/issues/new?template=feedback.yml)
 - [Report a bug or simulation difference](https://github.com/akhan157/astraea/issues)
 - [Security policy](SECURITY.md)
 - [Code of conduct](CODE_OF_CONDUCT.md)

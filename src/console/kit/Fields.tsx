@@ -356,7 +356,7 @@ export function Segmented<T extends string | number>({ value, options, onChange,
             if (target instanceof HTMLButtonElement) target.focus();
             if (options[next].value !== value) onChange(options[next].value);
           }}
-          aria-checked={o.value === value} title={o.title} onClick={() => onChange(o.value)}
+          aria-checked={o.value === value} aria-label={typeof o.label === 'string' ? undefined : o.title} title={o.title} onClick={() => onChange(o.value)}
           className={cn('rounded-[4px] transition-colors', size === 'sm' ? 'px-1.5 py-0 text-[10.5px]' : 'px-2.5 py-0.5 text-[11.5px]')}
           style={{ background: o.value === value ? C.raised : 'transparent', color: o.value === value ? C.fg : C.dim, boxShadow: o.value === value ? `inset 0 0 0 1px ${C.lineStrong}, var(--c-card-shadow)` : undefined, fontWeight: o.value === value ? 500 : 400 }}>
           {o.label}

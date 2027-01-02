@@ -23,6 +23,9 @@ import {
   saveProjectTo,
 } from '../io/files';
 import { adoptProject, exportableProject, resolveMotorRecord, useProjectStore } from './project';
+import { terminalAnalysisSnapshot, useAnalysisStore } from './analysis';
+import { assessMounts, reasonMotorExcluded } from '../application/caseResolver';
+import { show } from '../console/kit/units';
 import {
   LibraryNameConflictError,
   LibraryStorageCorruptError,
@@ -299,9 +302,11 @@ async function importRequestedFile(file: File, request: ReturnType<typeof beginO
       };
     } else {
       // Geometry-only formats: the vehicle is replaced as one undoable edit,
-      // so the workspace, motor records, ledger and history stay intact. The
-      // motor therefore carries over from the previous design: say so.
+      // clearing prior run history and target altitude so the first flight of
+      // the imported rocket is never compared against a different vehicle.
+      // Undo restores both the previous design and its run history.
       const store = useProjectStore.getState();
+      const priorAnalysis = terminalAnalysisSnapshot();
       const label = `Import ${file.name}`;
       const matched = imported.matchedMotor;
       const deployAltM = imported.importedMainDeployAltitudeM;
@@ -315,29 +320,54 @@ async function importRequestedFile(file: File, request: ReturnType<typeof beginO
                 : {}),
             }
           : undefined;
+      const nextVehicle = imported.vehicle.launchSite === undefined && store.project.vehicle.launchSite !== undefined
+        ? { ...imported.vehicle, launchSite: store.project.vehicle.launchSite }
+        : imported.vehicle;
+      const nextMission = { ...store.mission, targetApogeeM: undefined };
       store.editProject({
         label,
         key: `import:${file.name}`,
         project: {
           ...store.project,
-          vehicle: imported.vehicle,
+          // A design file says nothing about where you launch, so the site stays.
+          vehicle: nextVehicle,
+          // Drop prior rocket's saved runs so the imported rocket starts clean.
+          cases: [],
           ...(nextWorkspace ? { workspace: nextWorkspace } : {}),
         },
+        mission: nextMission,
       });
+      // Clear active runs first, then attach the prior analysis snapshot to the
+      // undo entry and bump projectEpoch so Console resets runSequence and
+      // aborts any in-flight jobs from the previous rocket (matching loadPreset/loadBlank).
+      useAnalysisStore.getState().reset();
+      useProjectStore.setState((s) => ({
+        past: s.past.map((entry, idx) => (idx === s.past.length - 1 ? { ...entry, analysisContext: priorAnalysis } : entry)),
+        projectEpoch: s.projectEpoch + 1,
+      }));
+      // A different rocket now: Save must ask for a name, not overwrite the copy of the last one.
+      useProjectIo.setState({ activeLibrarySlot: null });
       const fileMotors = [...new Set(imported.fileMotors)];
+      const activeUnits = useSessionStore.getState().units;
+      const deployShown = deployAltM !== undefined ? show(deployAltM, 'dist', activeUnits, 0) : null;
+      const carriedMotor = !matched
+        ? resolveMotorRecord(useProjectStore.getState().project.workspace.motorId, useProjectStore.getState().motors)?.motor
+        : undefined;
+      const carriedFitIssue = carriedMotor ? reasonMotorExcluded(assessMounts(nextVehicle), carriedMotor) : null;
+      const fitSuffix = carriedFitIssue ? ` Note: ${carriedFitIssue} — choose a fitting motor in the Motor stage.` : '';
       report = {
         kind: 'ok',
         title: `Imported ${file.name}`,
         message:
-          deployAltM !== undefined
-            ? `“${imported.vehicle.name}” replaced the airframe and set main deployment to ${Math.round(deployAltM)} m AGL from the file. Your other launch settings, motors and saved runs were kept.`
-            : `“${imported.vehicle.name}” replaced the airframe. Your launch settings, motors and saved runs were kept.`,
+          deployShown !== null
+            ? `“${imported.vehicle.name}” replaced the airframe and set main deployment to ${deployShown.text} ${deployShown.unit} AGL from the file. Prior run history and target altitude were cleared; your launch site and motor catalog were kept.`
+            : `“${imported.vehicle.name}” replaced the airframe. Prior run history and target altitude were cleared; your launch site and motor catalog were kept.`,
         details: imported.warnings,
         motorNote: matched
           ? `Motor: ${matched.designation}, matched in the catalog to ${matched.fileDesignation} named in the file. Check the delay and the curve in the Motor stage.`
           : fileMotors.length === 0
-            ? `Motor: still ${currentMotorName()} from your previous design; the file didn’t specify one.`
-            : `Motor: still ${currentMotorName()} from your previous design; the file names ${fileMotors.join(', ')}, which is not in the built-in catalog. Search ThrustCurve.org for it in the Motor stage.`,
+            ? `Motor: still ${currentMotorName()} from your previous design; the file didn’t specify one.${fitSuffix}`
+            : `Motor: still ${currentMotorName()} from your previous design; the file names ${fileMotors.join(', ')}, which is not in the built-in catalog. Search ThrustCurve.org for it in the Motor stage.${fitSuffix}`,
         undoLabel: label,
       };
     }

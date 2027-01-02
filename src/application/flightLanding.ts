@@ -27,6 +27,14 @@ export function landingAvailability(run: LandingAvailabilityInput): LandingAvail
   return { available: true };
 }
 
+/**
+ * The speed a landing limit is judged on: the vertical descent rate. Results from
+ * before it was reported fall back to total speed, which is never lower.
+ */
+export function touchdownDescentRate(res: { landingVelocity: number; landingDescentRate?: number }): number {
+  return res.landingDescentRate ?? res.landingVelocity;
+}
+
 /** Availability of jettisoned booster landing metrics (requires ground termination). */
 export function boosterLandingAvailability(booster: BoosterLandingRecord): LandingAvailability {
   if (!booster) return { available: false, reason: 'no booster trajectory' };

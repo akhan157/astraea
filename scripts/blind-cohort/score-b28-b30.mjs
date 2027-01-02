@@ -3,11 +3,12 @@
 // outcome file against B28-B30-SEALED-MANIFEST.json before reading, then scores against
 // B28-B30-PREDICTIONS.json.
 import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 const root = resolve(new URL('../..', import.meta.url).pathname);
-const qRoot = process.env.B28_QUARANTINE_ROOT ?? '/home/ak/rocketry-data/quarantine';
+const qRoot = process.env.B28_QUARANTINE_ROOT ?? join(homedir(), 'rocketry-data/quarantine');
 const sealedDir = join(qRoot, 'b28-sealed');
 const manifestPath = join(root, 'docs/internal/2.1-validation/B28-B30-SEALED-MANIFEST.json');
 const predPath = join(root, 'docs/internal/2.1-validation/B28-B30-PREDICTIONS.json');

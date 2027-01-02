@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { useProjectStore, exportableProject } from '../state/project';
 import { useAnalysisStore } from '../state/analysis';

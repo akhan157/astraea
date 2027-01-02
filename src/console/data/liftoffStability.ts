@@ -89,7 +89,7 @@ export function liftoffStability(
   const cg = (dry * dryCg + motor.totalMass * motorCg) / total;
   const margin = (cp - cg) / stab.refDiameter;
   const where = vehicle.components.some((c) => (c.type === 'bodytube' || (c.type === 'internal' && c.part === 'innertube')) && c.isMotorMount === true) ? 'at its mount' : 'at the tail';
-  const weighed = vehicle.components.some((c) => c.massOverride !== undefined) ? ' including weighed parts' : '';
+  const weighed = vehicle.components.some((c) => c.massOverride !== undefined && c.massOverrideSource === undefined) ? ' including weighed parts' : '';
   return {
     ...base,
     loadedCg: {
@@ -102,7 +102,7 @@ export function liftoffStability(
       value: margin,
       unit: 'cal',
       confidence: 'modeled',
-      reason: `Subsonic Barrowman CP against the CG with the loaded ${motor.designation} ${where}${weighed}. This is the margin at ignition; it changes as propellant burns and is not a powered-flight or competition assessment.`,
+      reason: `Calibers (cal) are body diameters between the centre of pressure and the centre of gravity. Subsonic Barrowman CP against the CG with the loaded ${motor.designation} ${where}${weighed}. This is the margin at ignition; it changes as propellant burns and is not a powered-flight or competition assessment.`,
     },
   };
 }
@@ -133,7 +133,7 @@ export function stabilityGate(s: LiftoffStability): Gate {
   const v = s.margin.value;
   const status = !Number.isFinite(v) ? 'unknown' : v < MARGIN_MIN ? 'fail' : v > MARGIN_MAX ? 'caution' : 'pass';
   const geometry = Number.isFinite(s.geometry.value)
-    ? ` Airframe only, without the motor: ${marginText(s.geometry.value)}.`
+    ? ` Empty airframe (no motor, for reference): ${marginText(s.geometry.value)}.`
     : '';
   const motor = s.motorDesignation ?? 'the motor';
   const reason = status === 'unknown'
@@ -142,7 +142,7 @@ export function stabilityGate(s: LiftoffStability): Gate {
       ? `${marginText(v)} with ${motor} loaded is below ${MARGIN_MIN} cal: the rocket may not fly straight.${geometry}`
       : v > MARGIN_MAX
         ? `${marginText(v)} with ${motor} loaded is above ${MARGIN_MAX} cal: more stability than needed. This check cannot establish flight safety. The rocket may turn into the wind and lose some altitude.${geometry}`
-        : `${marginText(v)} with ${motor} loaded is inside ${MARGIN_MIN}–${MARGIN_MAX} cal.${geometry}`;
+        : `${marginText(v)} with ${motor} loaded is inside ${MARGIN_MIN}–${MARGIN_MAX} cal. One caliber (cal) is one body diameter.${geometry}`;
   const advice = stabilityAdvice(v);
   return {
     id: 'static_margin',

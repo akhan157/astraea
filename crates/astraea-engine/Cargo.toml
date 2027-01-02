@@ -19,7 +19,7 @@ serde = { version = "1.0.228", features = ["derive"] }
 serde_json = { version = "1.0.150", features = ["float_roundtrip"] }
 # Content identities are emitted by the explicit candidate command in both
 # native and wasm32 builds.
-sha2 = "0.10.9"
+sha2 = "0.11.3"
 
 [profile.release]
 opt-level = 3

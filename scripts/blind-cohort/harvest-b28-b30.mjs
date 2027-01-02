@@ -3,12 +3,13 @@
 // flight telemetry logs directly to quarantine/b28-sealed/ with SHA-256 + chmod 0400
 // BEFORE any prediction is run or any flight log is read.
 import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 const root = resolve(new URL('../..', import.meta.url).pathname);
-const qRoot = process.env.B28_QUARANTINE_ROOT ?? '/home/ak/rocketry-data/quarantine';
+const qRoot = process.env.B28_QUARANTINE_ROOT ?? join(homedir(), 'rocketry-data/quarantine');
 const inputsDir = join(qRoot, 'b28-inputs');
 const sealedDir = join(qRoot, 'b28-sealed');
 const manifestPath = join(root, 'docs/internal/2.1-validation/B28-B30-SEALED-MANIFEST.json');

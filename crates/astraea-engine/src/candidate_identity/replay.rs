@@ -1,8 +1,7 @@
 //! Lossless native replay from the bit-exact preimage, never from rounded
 //! decimal display fields. Does not change production serde_json parsing.
-use super::{canonical, ENCODING_ID, SCHEME_ID};
+use super::{canonical, sha256_hex, ENCODING_ID, SCHEME_ID};
 use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
 
 /// Reconstruct the finite typed inputs from their exact archived bit preimage,
 /// run the current native diagnostic, and require the same input/model digest.
@@ -15,7 +14,7 @@ pub fn replay_report_json(report_json: &str) -> Result<String, String> {
         return Err("unsupported replay identity scheme/encoding".into());
     }
     let preimage = c["canonicalPreimage"].as_str().ok_or("missing canonical replay preimage")?;
-    let expected = format!("{:x}", Sha256::digest(preimage.as_bytes()));
+    let expected = sha256_hex(preimage.as_bytes());
     if c["sha256"].as_str() != Some(expected.as_str()) {
         return Err("replay preimage digest mismatch".into());
     }

@@ -26,7 +26,9 @@ export function InfoPopover({ title, children, label, side = 'bottom', align = '
   tone?: 'neutral' | 'warn';
 }) {
   const [open, setOpen] = useState(false);
-  const aria = label ?? (typeof title === 'string' ? `About ${title.toLowerCase()}` : 'More information');
+  const aria = label ?? (typeof title === 'string'
+    ? (/^about\b/i.test(title.trim()) ? title.trim() : `About ${title.toLowerCase()}`)
+    : 'More information');
   const glyph = tone === 'warn' ? C.warn : C.dim;
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>

@@ -101,7 +101,10 @@ export interface SnapshotMetrics {
   apogeeM: number | null;
   maxMach: number | null;
   railExitSpeedMps: number | null;
+  /** Total touchdown speed, drift included. */
   landingSpeedMps: number | null;
+  /** Descent rate at touchdown; absent on snapshots from before it was recorded. */
+  descentRateMps?: number | null;
   landingNominal: boolean | null;
   /** Liftoff static margin with motor loaded (calibers), when available. */
   staticMarginCal: number | null;
@@ -420,7 +423,7 @@ function captureVerification(params: {
     marginAtRailExitCal: liftoffStability?.margin.value,
     driftM: landingAvail?.available ? summary?.drift.value : undefined,
     descentTimeS: landingAvail?.available ? (descentTimeS ?? undefined) : undefined,
-    landingSpeedMps: landingAvail?.available ? summary?.landingSpeed.value : undefined,
+    landingSpeedMps: landingAvail?.available ? (summary?.descentRate ?? summary?.landingSpeed)?.value : undefined,
     maxSectionEnergyJ: maxSectionEnergyJ ?? undefined,
     apogeeM: summary?.apogee.value,
   });
@@ -517,6 +520,7 @@ export function captureMetricsAndEvidence(
     maxMach: runSummary ? finiteOrNull(runSummary.maxMach.value) : null,
     railExitSpeedMps: runSummary ? finiteOrNull(runSummary.railExitSpeed.value) : null,
     landingSpeedMps: landingAvail?.available && runSummary ? finiteOrNull(runSummary.landingSpeed.value) : null,
+    descentRateMps: landingAvail?.available && runSummary?.descentRate ? finiteOrNull(runSummary.descentRate.value) : null,
     landingNominal: runSummary ? runSummary.landingNominal : null,
     staticMarginCal,
     descentTimeS,
@@ -824,7 +828,7 @@ function qualifyFlight<T extends Pick<ComparisonSubject, 'metrics' | 'evidence' 
     ...subject,
     metrics: {
       ...metrics, resultsFresh: false, apogeeM: null, maxMach: null, railExitSpeedMps: null,
-      landingSpeedMps: null, landingNominal: null, descentTimeS: null, driftM: null,
+      landingSpeedMps: null, descentRateMps: null, landingNominal: null, descentTimeS: null, driftM: null,
       maxSectionEnergyJ: null, validity: null,
     },
     evidence: {
@@ -867,7 +871,8 @@ export function compareSubjects(
     metricRow('maxMach', 'Max Mach', 'M', baseline.metrics.maxMach, variant.metrics.maxMach, flightMissingReason),
     metricRow('railExitSpeed', 'Rail exit speed', 'm/s', baseline.metrics.railExitSpeedMps, variant.metrics.railExitSpeedMps, flightMissingReason),
     metricRow('staticMargin', 'Static margin (liftoff)', 'cal', baseline.metrics.staticMarginCal, variant.metrics.staticMarginCal, 'unavailable'),
-    metricRow('landingSpeed', 'Landing speed', 'm/s', baseline.metrics.landingSpeedMps, variant.metrics.landingSpeedMps, flightMissingReason),
+    metricRow('descentRate', 'Descent rate at touchdown', 'm/s', baseline.metrics.descentRateMps ?? null, variant.metrics.descentRateMps ?? null, flightMissingReason),
+    metricRow('landingSpeed', 'Total touchdown speed', 'm/s', baseline.metrics.landingSpeedMps, variant.metrics.landingSpeedMps, flightMissingReason),
     metricRow('descentTime', 'Descent time', 's', baseline.metrics.descentTimeS, variant.metrics.descentTimeS, flightMissingReason),
     metricRow('drift', 'Drift from pad', 'm', baseline.metrics.driftM, variant.metrics.driftM, flightMissingReason),
     metricRow('maxSectionEnergy', 'Max section energy', 'J', baseline.metrics.maxSectionEnergyJ, variant.metrics.maxSectionEnergyJ, flightMissingReason),
@@ -1159,6 +1164,7 @@ export function parseRevisionLedger(value: unknown): ProjectRevisionLedger {
         maxMach: finiteOrNull(rawMetrics.maxMach as number | null),
         railExitSpeedMps: finiteOrNull(rawMetrics.railExitSpeedMps as number | null),
         landingSpeedMps: finiteOrNull(rawMetrics.landingSpeedMps as number | null),
+        ...(rawMetrics.descentRateMps === undefined ? {} : { descentRateMps: finiteOrNull(rawMetrics.descentRateMps as number | null) }),
         landingNominal: typeof rawMetrics.landingNominal === 'boolean' ? rawMetrics.landingNominal : null,
         staticMarginCal: finiteOrNull(rawMetrics.staticMarginCal as number | null),
         descentTimeS: finiteOrNull(rawMetrics.descentTimeS as number | null),

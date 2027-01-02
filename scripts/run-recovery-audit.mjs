@@ -2,6 +2,7 @@
 // DOFPro multi-flight airframes + B1–B27 collegiate/HPR flights on the shipped 2.1 WASM binary.
 // Usage: node scripts/run-recovery-audit.mjs [--data-root /path] [--out results.json]
 import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createServer } from 'vite';
@@ -224,7 +225,7 @@ try {
 
   const bytes = new Uint8Array(await readFile(join(root, 'src/engine/astraea_engine.wasm')));
   const engineSha256 = createHash('sha256').update(bytes).digest('hex');
-  const dataRoot = opt('--data-root', process.env.ROCKETRY_DATA_ROOT ?? '/home/ak/rocketry-data');
+  const dataRoot = opt('--data-root', process.env.ROCKETRY_DATA_ROOT ?? join(homedir(), 'rocketry-data'));
   const dofRoot = join(dataRoot, 'dofpro-mirror');
   const motorRoot = join(dataRoot, 'bench-root');
   const qRoot = join(dataRoot, 'quarantine');

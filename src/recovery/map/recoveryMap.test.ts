@@ -363,4 +363,40 @@ describe('Wave 3a — Exact WGS-84 ENU, hole-preserving KDE GeoJSON/KML, Turf ke
     const cmpNoKde = comparePredictedVsActualGps(MOJAVE_PAD, { x: 800, y: 200 }, 2000, log);
     expect(cmpNoKde?.insideKde90).toBeNull();
   });
+
+  it('falls back to in-memory storage when globalThis.localStorage throws SecurityError and accepts local PMTiles URIs', () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('blocked', 'SecurityError');
+      },
+    });
+    try {
+      const mgr = new OfflineSiteCacheManager();
+      const demPatch = buildLocalSyntheticDemPatch(MOJAVE_PAD.latDeg, MOJAVE_PAD.lonDeg, MOJAVE_PAD.elevationAslM);
+      const saved = mgr.saveSitePack({
+        schemaVersion: 1,
+        siteId: 'mem-only',
+        siteName: 'Mem Only',
+        padLatDeg: MOJAVE_PAD.latDeg,
+        padLonDeg: MOJAVE_PAD.lonDeg,
+        padElevationAslM: MOJAVE_PAD.elevationAslM,
+        radiusKm: 5,
+        cachedAtUTC: '2026-06-01T00:00:00Z',
+        imagerySource: 'usgs-naip',
+        demPatch,
+        hasVerifiedOfflineTiles: false,
+        totalBytes: 0,
+      });
+      expect(saved.ok).toBe(true);
+      expect(mgr.loadSitePack('mem-only')?.siteName).toBe('Mem Only');
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'localStorage', original);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
+
+    expect(() => assertCommercialSafeTileUrl('pmtiles://local-file/site.pmtiles/{z}/{x}/{y}')).not.toThrow();
+    expect(() => assertCommercialSafeTileUrl('pmtiles://local-file/')).toThrow();
+  });
 });

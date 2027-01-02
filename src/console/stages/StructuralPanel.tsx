@@ -24,7 +24,7 @@ import { ProvenancePill } from '../kit/ProvenancePill';
 import { Stat } from '../kit/Table';
 import { C } from '../kit/theme';
 import { useWS } from '../store';
-import { CandidateRefusalNotice } from './Candidate';
+import { CandidateRefusalNotice } from './CandidateRefusalNotice';
 
 const ASSUMED_DESIGN_POINT_Q_PA = 25_000;
 
@@ -158,7 +158,7 @@ export function StructuralPanel() {
           Max-Q airframe bending &amp; NASA SP-8007 thin-shell buckling screen
           {!candidateSelected && usingFlightQ && flightMaxQPa !== null && (
             <span className="ml-1.5 font-geist-mono" style={{ color: C.dim }}>
-              · from committed peak q = {(flightMaxQPa / 1000).toFixed(1)} kPa
+              · from sampled peak q = {(flightMaxQPa / 1000).toFixed(1)} kPa
             </span>
           )}
         </div>

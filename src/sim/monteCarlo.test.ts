@@ -14,7 +14,12 @@ import {
   type MonteCarloChunkResult,
   type MonteCarloRunOutcome,
 } from './monteCarlo';
-import { simulate6DofFlight, type SixDofSimulationResult } from './sixDofSimulator';
+import {
+  RAIL_ELEVATION_MAX_DEG,
+  RAIL_ELEVATION_MIN_DEG,
+  simulate6DofFlight,
+  type SixDofSimulationResult,
+} from './sixDofSimulator';
 import type * as SixDofModule from './sixDofSimulator';
 import { PRESET_ESTES_ALPHA } from '../state/presets';
 import { CERTIFIED_MOTORS } from '../propulsion/motorDatabase';
@@ -227,21 +232,44 @@ describe('runMonteCarlo dispersion engine', () => {
   });
 
   it('keeps every perturbed rail elevation inside the solver domain at both bounds', () => {
-    for (const nominal of [70, 90]) {
-      const base = makeBaseInput();
-      base.options.railElevationDeg = nominal;
-      mockedSimulate.mockClear();
-      const result = runMonteCarlo(base, { railAngleDegSigma: 1 }, 200, 7);
-      expect(result.failedRuns).toBe(0);
-      expect(result.successfulRuns).toBe(200);
-      const sampled = mockedSimulate.mock.calls.map(([, , options]) => options?.railElevationDeg as number);
-      expect(sampled).toHaveLength(200);
-      for (const value of sampled) {
-        expect(value).toBeGreaterThanOrEqual(70);
-        expect(value).toBeLessThanOrEqual(90);
+    // Sampling 400 draws only exercises rail-elevation folding and the solver's
+    // [70°, 90°] domain guard; mock the RK4 body during the 400-draw sweep and
+    // run the real 6-DOF solver on the actual min/max sampled extremes at each bound.
+    const original = mockedSimulate.getMockImplementation()!;
+    const extremes: number[] = [];
+    mockedSimulate.mockImplementation((_vehicle, _motor, options) => {
+      const elevation = options?.railElevationDeg ?? 85.0;
+      if (!Number.isFinite(elevation) || elevation < RAIL_ELEVATION_MIN_DEG || elevation > RAIL_ELEVATION_MAX_DEG) {
+        throw new Error(`railElevationDeg ${elevation}° is outside [${RAIL_ELEVATION_MIN_DEG}°, ${RAIL_ELEVATION_MAX_DEG}°]`);
       }
+      return syntheticLanding(0, 0);
+    });
+    try {
+      for (const nominal of [RAIL_ELEVATION_MIN_DEG, RAIL_ELEVATION_MAX_DEG]) {
+        const base = makeBaseInput();
+        base.options.railElevationDeg = nominal;
+        mockedSimulate.mockClear();
+        const result = runMonteCarlo(base, { railAngleDegSigma: 1 }, 200, 7);
+        expect(result.failedRuns).toBe(0);
+        expect(result.successfulRuns).toBe(200);
+        const sampled = mockedSimulate.mock.calls.map(([, , options]) => options?.railElevationDeg as number);
+        expect(sampled).toHaveLength(200);
+        for (const value of sampled) {
+          expect(value).toBeGreaterThanOrEqual(RAIL_ELEVATION_MIN_DEG);
+          expect(value).toBeLessThanOrEqual(RAIL_ELEVATION_MAX_DEG);
+        }
+        extremes.push(Math.min(...sampled), Math.max(...sampled));
+      }
+    } finally {
+      mockedSimulate.mockImplementation(original);
     }
-  }, 300000);
+    for (const railElevationDeg of extremes) {
+      const base = makeBaseInput();
+      base.options.railElevationDeg = railElevationDeg;
+      const landing = simulate6DofFlight(base.vehicle, base.motor, base.options).landingPosition;
+      expect(Number.isFinite(landing.x) && Number.isFinite(landing.y)).toBe(true);
+    }
+  }, 30000);
 
   it('folds the bound distribution to the truncated normal without a point mass', () => {
     const n = 20000;

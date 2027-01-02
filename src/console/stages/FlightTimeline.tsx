@@ -5,14 +5,26 @@ import { useSessionStore } from '../../state/session';
 import type { FlightEvent, FlightRun } from '../data/contract';
 import { burnWindowsOf, displayFlightEvents } from '../data/adapter';
 import { useWS } from '../store';
+import { useUnits } from '../hooks';
 import { Viewport } from '../viewport/Viewport';
 import { canopyStateAt } from '../viewport/canopy';
-import { flightPhaseLabel, plumeStateAt, sampleTelemetryAt } from './flightPlayback';
+import {
+  buildFlightTrajectory,
+  DEFAULT_FULL_FLIGHT,
+  effectivePlaybackSpeed,
+  flightPhaseLabel,
+  plumeStateAt,
+  sampleTelemetryAt,
+  type FlightCameraMode,
+  type FlightLandingSpread,
+  type PlaybackSpeed,
+} from './flightPlayback';
 import { EventStrip, TimeStack, paneValueAt, type Pane, type TimeDomain } from '../kit/Charts';
 import { ValueUnit } from '../kit/Value';
 import { C } from '../kit/theme';
 import { show } from '../kit/units';
 import { Checkbox, Range } from '../kit/Controls';
+import { Segmented } from '../kit/Fields';
 import { saveProjectTo } from '../../io/files';
 import {
   STABILITY_REF_CAL,
@@ -37,32 +49,56 @@ function nearestSample(times: number[], t: number): number {
   return Math.abs(times[low] - t) <= Math.abs(times[high] - t) ? low : high;
 }
 
-const PLAYBACK_SPEEDS = [0.5, 1, 2, 4] as const;
+/** Seconds the airframe pieces take to settle on the field after touchdown. */
+const TOUCHDOWN_SETTLE_S = 2.5;
 
 export function FlightPose({ run }: { run: FlightRun }) {
   const s = useWS();
+  const units = useUnits();
   const [playing, setPlaying] = useState(false);
-  const [full, setFull] = useState(false);
-  const [speed, setSpeed] = useState<number>(1);
+  const [full, setFull] = useState(DEFAULT_FULL_FLIGHT);
+  const [speed, setSpeed] = useState<PlaybackSpeed>('auto');
+  const [cameraMode, setCameraMode] = useState<FlightCameraMode>('whole');
+  const [rest, setRest] = useState(1);
+  const restRef = useRef(1);
   const [viewport, setViewport] = useState({ w: 0, h: 0 });
   const frame = useRef<HTMLDivElement | null>(null);
   const times = run.series.t;
-  const end = full ? times[times.length - 1] ?? 0 : Math.min(times[times.length - 1] ?? 0, run.summary.apogeeTime.value * 1.08);
+  const fullEnd = times[times.length - 1] ?? 0;
+  const end = full ? fullEnd : Math.min(fullEnd, run.summary.apogeeTime.value * 1.08);
+  const down = run.terminationReason !== 'timeout' && run.events.some((e) => e.kind === 'touchdown');
   const set = s.set;
+  const design = s.committed!.design;
   const peakThrust = useMemo(
     () => run.telemetry.reduce((max, pt) => (Number.isFinite(pt.thrust) && pt.thrust > max ? pt.thrust : max), 0),
     [run.telemetry],
   );
+  const spread = useMemo<FlightLandingSpread | null>(() => {
+    const partial = s.mc?.partial;
+    if (!partial) return null;
+    const pts = partial.eligibleEndpoints?.map((e) => e.point) ?? partial.landings ?? [];
+    if (pts.length === 0) return null;
+    return { points: pts, mean: partial.mean, r90: partial.statisticsAvailable ? partial.r90 : null };
+  }, [s.mc?.partial]);
+  const trajectory = useMemo(
+    () => buildFlightTrajectory(run, design.options, design.vehicle.components, spread, end),
+    [run, design.options, design.vehicle.components, spread, end],
+  );
   const jumpEvents = useMemo(() => {
-    const pick: Array<{ kind: FlightEvent['kind']; label: string; t: number; lead: number }> = [];
-    const burnout = run.events.find((e) => e.kind === 'burnout');
-    if (burnout) pick.push({ kind: 'burnout', label: 'Burnout', t: burnout.t, lead: 0 });
-    const drogue = run.events.find((e) => e.kind === 'apogee_drogue');
-    if (drogue) pick.push({ kind: 'apogee_drogue', label: 'Drogue', t: drogue.t, lead: 0.25 });
-    const main = run.events.find((e) => e.kind === 'main');
-    if (main) pick.push({ kind: 'main', label: 'Main', t: main.t, lead: 0.25 });
+    const out = trajectory?.marks ?? [];
+    if (out.length > 0) return out;
+    const pick: Array<{ key: string; kind: FlightEvent['kind']; label: string; t: number; lead: number; frac: number; color: string; altitude: number }> = [];
+    const safeEnd = Math.max(1e-6, end);
+    const add = (kind: FlightEvent['kind'], label: string, color: string, lead = 0) => {
+      const ev = run.events.find((e) => e.kind === kind);
+      if (ev) pick.push({ key: `${kind}-${ev.t}`, kind, label, t: ev.t, lead, frac: Math.max(0, Math.min(1, ev.t / safeEnd)), color, altitude: ev.altitude });
+    };
+    add('burnout', 'Burnout', '#f2592b');
+    add('apogee_drogue', 'Drogue', '#a04fd0', 0.25);
+    add('main', 'Main', '#0a8f72', 0.25);
+    add('touchdown', 'Touchdown', '#22c55e');
     return pick;
-  }, [run.events]);
+  }, [trajectory?.marks, run.events, end]);
   useEffect(() => {
     const el = frame.current;
     if (!el) return;
@@ -85,17 +121,38 @@ export function FlightPose({ run }: { run: FlightRun }) {
     const advance = (now: number) => {
       const state = useSessionStore.getState();
       const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
-      const t = Math.min(end, (state.scrubT ?? 0) + dt * speed);
+      const from = state.scrubT ?? 0;
       last = now;
-      set({ scrubT: t });
-      if (t >= end) setPlaying(false);
-      else raf = requestAnimationFrame(advance);
+      if (from < end) {
+        const rate = effectivePlaybackSpeed(speed, run.events, from, end);
+        const nextT = Math.min(end, from + dt * rate);
+        if (nextT >= end) {
+          restRef.current = 0;
+          setRest(0);
+        }
+        set({ scrubT: nextT });
+        if (nextT >= end && (!full || !down)) {
+          setPlaying(false);
+          return;
+        }
+      } else if (full && down) {
+        restRef.current = Math.min(1, restRef.current + dt / TOUCHDOWN_SETTLE_S);
+        setRest(restRef.current);
+        if (restRef.current >= 1) {
+          setPlaying(false);
+          return;
+        }
+      } else {
+        setPlaying(false);
+        return;
+      }
+      raf = requestAnimationFrame(advance);
     };
     raf = requestAnimationFrame(advance);
     return () => cancelAnimationFrame(raf);
-  }, [playing, end, speed, set, times]);
-  const point = sampleTelemetryAt(run.telemetry, times, s.scrubT ?? 0);
-  const design = s.committed!.design;
+  }, [playing, end, full, down, speed, set, times, run.events]);
+  const scrubT = Math.min(s.scrubT ?? 0, end);
+  const point = sampleTelemetryAt(run.telemetry, times, scrubT);
   const canopyState = canopyStateAt(run.events, point?.time, design.vehicle.components);
   const plume = plumeStateAt(point, peakThrust);
   const phase = flightPhaseLabel(point, run.events, canopyState);
@@ -118,46 +175,151 @@ export function FlightPose({ run }: { run: FlightRun }) {
   const aoaReadout = point && (aoaNote
     ? <span title={aoaTitle}><span style={{ color: C.dim }}>—</span> <span className="text-[10px]" style={{ color: C.dim }}>{aoaNote}</span></span>
     : <ValueUnit value={point.angleOfAttackDeg} kind="angle" />);
+  const downrangeM = point ? Math.hypot(point.position.x, point.position.y) : 0;
   // The floating card needs a wide, tall canvas: on the 636 px canvas a
   // 1280-wide window gives, the widest tilted pose reaches under the card and
   // the fit does not re-run on a pose change, so the pose could slide behind it.
   // A full-width strip cuts a clean horizontal band out of the region instead
   // and keeps every value on one visible line.
   const compactReadout = viewport.w > 0 && (viewport.w < 700 || viewport.h < 420);
-  const cycleSpeed = () => {
-    const idx = PLAYBACK_SPEEDS.indexOf(speed as typeof PLAYBACK_SPEEDS[number]);
-    setSpeed(PLAYBACK_SPEEDS[(idx + 1) % PLAYBACK_SPEEDS.length]);
+  const jumpToTime = (target: number) => {
+    setPlaying(false);
+    restRef.current = 1;
+    setRest(1);
+    if (!full && target > end) setFull(true);
+    set({ scrubT: Math.max(0, Math.min(fullEnd, target)) });
   };
   const jumpToEvent = (ev: { t: number; lead: number }) => {
-    const target = Math.max(0, ev.t - ev.lead);
-    if (!full && ev.t > end) setFull(true);
-    set({ scrubT: target });
+    jumpToTime(Math.max(0, ev.t - ev.lead));
   };
-  const scrubber = <label className="flex min-w-0 items-center gap-3 text-[11px]">Flight scrubber<Range ariaLabel="Flight scrubber" className="flex-1" min={0} max={end} step="0.01" value={Math.min(s.scrubT ?? 0, end)} onChange={(t) => set({ scrubT: t })} /></label>;
-  return <div ref={frame} className="relative h-full min-h-0">
-    <Viewport vehicle={design.vehicle} aeroModel={design.aeroModel} motor={design.motors?.[design.motorId]} attitude={point?.q} canopy={canopyState} plume={plume} look={{}} showGhost={false} toolbar={<>
-      <button className="inline-flex items-center gap-1 rounded px-2 py-1" style={{ background: C.panel, border: `1px solid ${C.line}` }} disabled={!point} onClick={() => {
-        if (!playing && (s.scrubT ?? 0) >= end) set({ scrubT: 0 });
-        setPlaying(!playing);
-      }}>{playing ? <Pause size={12} /> : <Play size={12} />}{playing ? 'Pause' : 'Play'}</button>
-      <button
-        type="button"
-        onClick={cycleSpeed}
-        aria-label={`Playback speed ${speed}x`}
-        title="Click to cycle playback speed (0.5×, 1×, 2×, 4×)"
-        className="rounded px-1.5 py-1 font-geist-mono text-[10.5px] leading-none hover:bg-[var(--c-hover)]"
-        style={{ background: C.panel, border: `1px solid ${C.line}`, color: speed === 1 ? C.muted : C.accent }}
-      >
-        {speed}×
-      </button>
-      <Checkbox checked={full} onChange={(next) => { setFull(next); if (next && speed === 1) setSpeed(2); else if (!next && speed > 2) setSpeed(1); }} className="text-[11px]">Full flight</Checkbox>
-    </>} />
+  const visibleMarks = jumpEvents.filter((m) => m.t <= end + 1e-6);
+  const flightProps = trajectory ? {
+    run,
+    design,
+    trajectory,
+    time: scrubT,
+    rest,
+    cameraMode,
+    spread,
+    units,
+    onJumpToEvent: jumpToTime,
+  } : null;
+  const scrubber = (
+    <label
+      className="flex min-w-0 items-center gap-2.5 rounded px-2 py-0 text-[11px]"
+      style={{
+        background: `color-mix(in srgb, ${C.panel} 88%, transparent)`,
+        border: `1px solid ${C.line}`,
+        color: C.fg,
+      }}
+    >
+      <span className="shrink-0">Flight scrubber</span>
+      <span className="relative flex min-w-0 flex-1 items-center">
+        {visibleMarks.length > 0 && (
+          <span aria-hidden="true" data-scrubber-events="" className="pointer-events-none absolute inset-x-1.5 inset-y-0 z-10">
+            {visibleMarks.map((m) => (
+              <span
+                key={m.key}
+                data-event-marker={m.kind}
+                title={`${m.label} (T+${m.t.toFixed(2)} s)`}
+                className="absolute top-0.5 h-3 w-[2px] -translate-x-1/2 rounded-full"
+                style={{ left: `${Math.max(0, Math.min(1, m.t / Math.max(1e-6, end))) * 100}%`, background: m.color }}
+              />
+            ))}
+          </span>
+        )}
+        <Range
+          ariaLabel="Flight scrubber"
+          className="flex-1"
+          min={0}
+          max={end}
+          step="0.01"
+          value={scrubT}
+          onChange={(nextT) => {
+            setPlaying(false);
+            restRef.current = 1;
+            setRest(1);
+            set({ scrubT: nextT });
+          }}
+        />
+      </span>
+    </label>
+  );
+  return <div ref={frame} className="relative h-full min-h-0" data-flight-camera={cameraMode} data-full-flight={full ? 'true' : 'false'}>
+    <Viewport
+      vehicle={design.vehicle}
+      aeroModel={design.aeroModel}
+      motor={design.motors?.[design.motorId]}
+      attitude={point?.q}
+      canopy={canopyState}
+      plume={plume}
+      flight={flightProps}
+      onPresetSelect={() => { if (cameraMode === 'pad') setCameraMode('whole'); }}
+      look={{}}
+      showGhost={false}
+      toolbar={<>
+        <button
+          type="button"
+          className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium leading-tight"
+          style={{ background: C.panel, border: `1px solid ${C.line}`, color: C.fg }}
+          disabled={!point}
+          onClick={() => {
+            if (!playing && scrubT >= end) {
+              restRef.current = 1;
+              setRest(1);
+              set({ scrubT: 0 });
+            }
+            setPlaying(!playing);
+          }}
+        >
+          {playing ? <Pause size={10} /> : <Play size={10} />}
+          {playing ? 'Pause' : 'Play'}
+        </button>
+        <Segmented
+          ariaLabel="Playback speed"
+          size="sm"
+          value={speed}
+          onChange={setSpeed}
+          options={[
+            { value: 'auto', label: 'Auto', title: 'Plays launch, chutes and landing in real time and hurries through long coast/descent' },
+            { value: 1, label: '1×', title: 'Real-time playback (1×)' },
+            { value: 4, label: '4×', title: '4× playback speed' },
+            { value: 10, label: '10×', title: '10× playback speed' },
+          ]}
+        />
+        <span
+          className="inline-flex shrink-0 items-center rounded px-1.5 py-0.5"
+          style={{ background: C.panel, border: `1px solid ${C.line}` }}
+        >
+          <Checkbox
+            checked={full}
+            onChange={(next) => { setFull(next); }}
+            className="gap-1.5 text-[10.5px] leading-tight"
+          >
+            Full flight
+          </Checkbox>
+        </span>
+        {trajectory && (
+          <Segmented
+            ariaLabel="Flight camera"
+            size="sm"
+            value={cameraMode}
+            onChange={setCameraMode}
+            options={[
+              { value: 'whole', label: 'Whole flight', title: 'See the full 3D trajectory, launch pad, ground track, and landing' },
+              { value: 'ride', label: 'Ride along', title: 'Follow the rocket up close through burn, separation, and parachute descent' },
+              { value: 'pad', label: 'From the pad', title: 'Track the rocket from the launch pad through a zoom lens' },
+            ]}
+          />
+        )}
+      </>}
+    />
     {point ? (compactReadout ? (
       // Short or narrow canvas: the readout shares the bottom band with the
       // scrubber it describes, so the canvas loses one band instead of two.
       // It stays a full-width strip, which is what keeps the widest tilted
       // pose clear of the chrome (the camera does not refit on a pose change).
-      <div className="absolute right-3 bottom-2 left-3 flex flex-col gap-1">
+      <div className="absolute right-3 bottom-1.5 left-3 flex flex-col gap-0.5">
         <div role="group" aria-label="Flight pose readout"
           className="thin-scroll flex items-center gap-3 overflow-x-auto whitespace-nowrap rounded px-2.5 py-0.5 text-[11px] leading-tight"
           style={{ background: C.panel, border: `1px solid ${C.line}` }} title="Pose from the native body-to-navigation quaternion.">
@@ -166,6 +328,7 @@ export function FlightPose({ run }: { run: FlightRun }) {
           <span>Alt <ValueUnit value={point.altitude} kind="dist" /></span>
           <span>Airspeed <ValueUnit value={point.speed} kind="speed" /></span>
           <span>Mach <ValueUnit value={point.mach} kind="mach" /></span>
+          <span>Drift <ValueUnit value={downrangeM} kind="dist" /></span>
           <span>AoA {aoaReadout}</span>
           <span>q <ValueUnit value={point.dynamicPressure} kind="press" /></span>
         </div>
@@ -180,27 +343,33 @@ export function FlightPose({ run }: { run: FlightRun }) {
       <div>Altitude <ValueUnit value={point.altitude} kind="dist" /></div>
       <div>Airspeed <ValueUnit value={point.speed} kind="speed" /></div>
       <div>Mach <ValueUnit value={point.mach} kind="mach" /></div>
+      <div>Drift <ValueUnit value={downrangeM} kind="dist" /></div>
       <div>AoA {aoaReadout}</div>
       <div>Dynamic pressure <ValueUnit value={point.dynamicPressure} kind="press" /></div>
       {jumpEvents.length > 0 && (
         <div className="flex flex-wrap gap-1 pt-1" style={{ borderTop: `1px solid ${C.line}` }}>
           {jumpEvents.map((ev) => (
             <button
-              key={ev.kind}
+              key={ev.key}
               type="button"
               onClick={() => jumpToEvent(ev)}
               title={`Jump to ${ev.label.toLowerCase()} (T+${ev.t.toFixed(2)} s)`}
-              className="rounded px-1.5 py-0.5 text-[10px] hover:bg-[var(--c-hover)]"
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] hover:bg-[var(--c-hover)]"
               style={{ border: `1px solid ${C.line}`, color: C.muted, background: C.sunken }}
             >
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full" style={{ background: ev.color }} />
               {ev.label}
             </button>
           ))}
         </div>
       )}
-      <p className="text-[10.5px]" style={{ color: C.dim }}>Pose from the native body-to-navigation quaternion.</p>
+      <p className="text-[10.5px]" style={{ color: C.dim }}>
+        {canopyState
+          ? 'Parachute hang is drawn; path, altitude, attitude & speed are recorded.'
+          : 'Path, altitude & attitude from the 6-DOF trajectory.'}
+      </p>
     </div>) : <p className="absolute bottom-3 left-3" role="status">No telemetry in this run.</p>}
-    {point && !compactReadout && <label className="absolute right-3 bottom-3 left-3 flex items-center gap-3 text-[11px]">Flight scrubber<Range ariaLabel="Flight scrubber" className="flex-1" min={0} max={end} step="0.01" value={Math.min(s.scrubT ?? 0, end)} onChange={(t) => set({ scrubT: t })} /></label>}
+    {point && !compactReadout && <div className="absolute right-3 bottom-2 left-3">{scrubber}</div>}
   </div>;
 }
 
@@ -332,7 +501,8 @@ export function FlightTimeline({ run, descent = false }: { run: FlightRun; desce
     ...(hasStability && showStability ? (['stability'] as const) : []),
   ], [descent, hasAccel, showAccel, hasQ, showQ, hasAoa, showAoa, hasStability, showStability]);
 
-  const displayEvents = useMemo(() => displayFlightEvents(run.events), [run.events]);
+  const components = useWS((s) => (s.committed?.run === run ? s.committed.design.vehicle.components : undefined));
+  const displayEvents = useMemo(() => displayFlightEvents(run.events, components), [run.events, components]);
   const visibleEvents = useMemo(
     () => (descent ? displayEvents.filter((e) => DESCENT_EVENT_KINDS.has(e.kind)) : displayEvents),
     [descent, displayEvents],

@@ -6,25 +6,36 @@
 import type { ReactNode } from 'react';
 import { useSizingPreview } from '../shell/sizingGesture';
 import { runName, useWS } from '../store';
+import { useUnits } from '../hooks';
 import { FLUTTER_GATE, LANDING_SPEED_GATE, RAIL_EXIT_GATE } from '../data/adapter';
 import { useFlightPreview, useLiveFinFlutter, useThrustToWeight } from '../livePreview';
 import { C } from '../kit/theme';
+import { touchdownDescentRate } from '../../application/flightLanding';
 import { useProjectStore } from '../../state/project';
 import { isCandidateFlightModel, resolveFlightModel } from '../../application/flightModel';
 import { DeltaChip, ValueUnit } from '../kit/Value';
-import type { Kind } from '../kit/units';
+import { show, type Kind } from '../kit/units';
 import { DragCalibrationChip } from '../evidence/CalibrationChip';
 
 /** Common hobby-rocketry minimum for a stable departure (average thrust : liftoff weight). */
 const MIN_THRUST_TO_WEIGHT = 5;
 
-function Row({ label, value, kind, was, warn, digits, title }: { label: string; value: number | null; kind: Kind; was?: number; warn?: boolean; digits?: number; title?: string }): ReactNode {
+function Row({ label, value, kind, was, warn, warnBadge, warnAttr, digits, title }: { label: string; value: number | null; kind: Kind; was?: number; warn?: boolean; warnBadge?: string; warnAttr?: string; digits?: number; title?: string }): ReactNode {
   return (
     <div className="flex items-baseline justify-between gap-2" title={title}>
       <span style={{ color: warn ? C.warn : C.muted }}>{label}</span>
       <span className="flex items-baseline gap-1.5">
         {value !== null && was !== undefined && <DeltaChip now={value} was={was} kind={kind} digits={digits} />}
-        {value === null ? <span style={{ color: C.dim }}>—</span> : <ValueUnit value={value} kind={kind} digits={digits} size="sm" />}
+        {value === null ? <span style={{ color: C.dim }}>—</span> : <span style={warn ? { color: C.warn } : undefined}><ValueUnit value={value} kind={kind} digits={digits} size="sm" /></span>}
+        {warn && warnBadge && (
+          <span
+            {...(warnAttr ? { [warnAttr]: 'true' } : {})}
+            className="rounded px-1 py-px text-[9.5px] font-medium whitespace-nowrap"
+            style={{ color: C.warn, background: `color-mix(in srgb, ${C.warn} 14%, transparent)`, border: `1px solid color-mix(in srgb, ${C.warn} 35%, transparent)` }}
+          >
+            {warnBadge}
+          </span>
+        )}
       </span>
     </div>
   );
@@ -33,6 +44,11 @@ function Row({ label, value, kind, was, warn, digits, title }: { label: string; 
 export function LivePreview({ dryMass }: { dryMass?: number }) {
   const committed = useWS((s) => s.committed);
   const calibration = useWS((s) => s.design.dragCalibration);
+  const units = useUnits();
+  const fmt = (si: number, kind: Kind, digits?: number) => {
+    const s = show(si, kind, units, digits);
+    return `${s.text} ${s.unit}`;
+  };
   const preview = useFlightPreview();
   const tw = useThrustToWeight(dryMass);
   const flutter = useLiveFinFlutter();
@@ -85,16 +101,17 @@ export function LivePreview({ dryMass }: { dryMass?: number }) {
         <Row label="Apogee" value={r?.apogeeAltitude ?? null} kind="dist" was={run?.apogee.value} />
         <Row label="Max Mach" value={r?.maxMach ?? null} kind="mach" was={run?.maxMach.value} digits={2} />
         <Row label="Rail exit" value={r?.railExitVelocity ?? null} kind="speed" was={run?.railExitSpeed.value}
-          warn={r !== null && r.railExitVelocity < RAIL_EXIT_GATE} title={`Engine gate: at least ${RAIL_EXIT_GATE} m/s off the rail`} />
-        <Row label="Descent" value={r && r.touchdownNominal ? r.landingVelocity : null} kind="speed" was={run?.landingNominal ? run.landingSpeed.value : undefined}
-          warn={r !== null && r.touchdownNominal && r.landingVelocity > LANDING_SPEED_GATE} title={`Tripoli Level 1 certification limit: at most ${LANDING_SPEED_GATE} m/s (35 ft/s) at touchdown`} />
+          warn={r !== null && r.railExitVelocity < RAIL_EXIT_GATE} title={`Engine gate: at least ${fmt(RAIL_EXIT_GATE, 'speed')} off the rail`} />
+        <Row label="Descent" value={r && r.touchdownNominal ? touchdownDescentRate(r) : null} kind="speed" was={run?.landingNominal ? (run.descentRate ?? run.landingSpeed).value : undefined}
+          warn={r !== null && r.touchdownNominal && touchdownDescentRate(r) > LANDING_SPEED_GATE} title={units === 'imperial' ? `Tripoli Level 1 certification limit: at most ${fmt(LANDING_SPEED_GATE, 'speed')} at touchdown` : `Tripoli Level 1 certification limit: at most ${fmt(LANDING_SPEED_GATE, 'speed')} (35 ft/s) at touchdown`} />
         <Row label="Drift" value={r?.landingDistance ?? null} kind="dist" was={run?.drift.value} />
       </div>
       <Row label="Thrust : weight" value={tw?.average ?? null} kind="ratio" digits={1} warn={tw !== null && tw.average < MIN_THRUST_TO_WEIGHT}
-        title={`Average thrust over liftoff weight (${tw ? tw.liftoffMassKg.toFixed(2) : '—'} kg with the loaded motor). ${MIN_THRUST_TO_WEIGHT}:1 is the common minimum.`} />
+        warnBadge={`low · < ${MIN_THRUST_TO_WEIGHT}:1`} warnAttr="data-twr-caution"
+        title={`Average thrust over liftoff weight (${tw ? fmt(tw.liftoffMassKg, 'mass') : '—'} with the loaded motor). ${MIN_THRUST_TO_WEIGHT}:1 is the common minimum.`} />
       {flutter && (
         <Row label="Flutter margin" value={flutterRatio} kind="ratio" digits={2} warn={flutterRatio !== null && flutterRatio < FLUTTER_GATE}
-          title={`Sea-level flutter speed of ${flutter.finName} (${flutter.flutterSpeed.toFixed(0)} m/s) over the preview's peak speed; conservative because flutter speed rises with altitude. Gate: ${FLUTTER_GATE}×.`} />
+          title={`Sea-level flutter speed of ${flutter.finName} (${fmt(flutter.flutterSpeed, 'speed', 0)}) over the preview's peak speed; conservative because flutter speed rises with altitude. Gate: ${FLUTTER_GATE}×.`} />
       )}
     </div>
   );

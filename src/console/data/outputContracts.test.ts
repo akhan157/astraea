@@ -49,6 +49,13 @@ describe('console output scope and provenance', () => {
     expect(fast.gates.find((g) => g.id === 'landing_speed')?.status).toBe('fail');
     expect(fast.gates.find((g) => g.id === 'landing_speed')?.advice).toContain('Use a larger main');
     const noChutes = { ...vehicle, components: vehicle.components.filter((c) => c.type !== 'parachute') };
+    // Issue #4: 14 m/s in total, but only 5 m/s down; the rest is wind drift.
+    const drifting = convert(flightResult({ landingVelocity: 14, landingDescentRate: 5 }));
+    const driftGate = drifting.gates.find((g) => g.id === 'landing_speed')!;
+    expect(driftGate).toMatchObject({ status: 'pass', label: 'Descent rate at touchdown', value: { value: 5 } });
+    expect(driftGate.reason).toContain('14.0 m/s in total with drift');
+    expect(drifting.summary.landingSpeed.value).toBe(14);
+    expect(convert(flightResult({ landingVelocity: 14, landingDescentRate: 12 })).gates.find((g) => g.id === 'landing_speed')!.status).toBe('fail');
     const unprotected = toFlightRun(flightResult({ landingVelocity: 12 }), noChutes, undefined, 'key', 1, 0);
     expect(unprotected.gates.find((g) => g.id === 'landing_speed')?.advice).toContain('Add a parachute');
     const slow = convert(flightResult({ landingVelocity: 10.6, isLandingVelocitySafe: false, isLandingSafe: false }));

@@ -494,6 +494,30 @@ pub struct ChunkResultDto {
     pub axial_drag: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvelopeExcursionDto {
+    pub reason: String,
+    pub phase: String,
+    pub duration_s: f64,
+    pub peak_q_pa: f64,
+    pub peak_alpha_deg: f64,
+    pub peak_mach: f64,
+}
+
+impl From<&astraea_core::six_dof::EnvelopeExcursionDiagnostic> for EnvelopeExcursionDto {
+    fn from(e: &astraea_core::six_dof::EnvelopeExcursionDiagnostic) -> Self {
+        Self {
+            reason: e.reason.clone(),
+            phase: e.phase.clone(),
+            duration_s: e.duration_s,
+            peak_q_pa: e.peak_q_pa,
+            peak_alpha_deg: e.peak_alpha_deg,
+            peak_mach: e.peak_mach,
+        }
+    }
+}
+
 /// One run's carried native classification. Fields are `null` only when the
 /// native result is genuinely unknown (a command error or non-finite endpoint).
 #[derive(Debug, Clone, Serialize)]
@@ -508,11 +532,15 @@ pub struct RunOutcomeDto {
     pub validity: Option<String>,
     pub enveloped: Option<bool>,
     pub off_nominal_excursion: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub excursion: Option<EnvelopeExcursionDto>,
     pub failure_message: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub apogee_m: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub landing_speed_mps: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub landing_descent_rate_mps: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -608,9 +636,11 @@ pub fn to_run_outcome_dto(r: &astraea_core::monte_carlo::ClassifiedRun) -> RunOu
         validity: r.validity.clone(),
         enveloped: r.enveloped,
         off_nominal_excursion: r.off_nominal_excursion,
+        excursion: r.excursion.as_ref().map(EnvelopeExcursionDto::from),
         failure_message: r.failure_message.clone(),
         apogee_m: r.apogee_m,
         landing_speed_mps: r.landing_speed_mps,
+        landing_descent_rate_mps: r.landing_descent_rate_mps,
     }
 }
 
@@ -1616,6 +1646,8 @@ pub struct FlightResultDto {
     pub landing_distance: f64,
     #[serde(rename = "landingVelocity")]
     pub landing_velocity: f64,
+    #[serde(rename = "landingDescentRate")]
+    pub landing_descent_rate: f64,
     #[serde(rename = "landingKineticEnergy")]
     pub landing_kinetic_energy: f64,
     #[serde(rename = "landingElevationRelM", skip_serializing_if = "Option::is_none")]
@@ -1649,6 +1681,10 @@ pub struct FlightResultDto {
     pub enveloped: bool,
     #[serde(rename = "offNominalExcursion")]
     pub off_nominal_excursion: bool,
+    /// Why, when and how far the flight left the model's declared range.
+    /// Diagnostic only: it never changes `validity`.
+    #[serde(rename = "envelopeExcursion", skip_serializing_if = "Option::is_none")]
+    pub envelope_excursion: Option<EnvelopeExcursionDto>,
     pub events: Vec<FlightEventDto>,
     /// ONE bounded display telemetry series (decimated); empty for every
     /// caller that did not ask the core to record (`to_flight_dto` leaves it
@@ -1769,6 +1805,7 @@ pub fn to_flight_dto(r: &astraea_core::six_dof::SimulationResult) -> FlightResul
         },
         landing_distance: r.landing_distance,
         landing_velocity: r.landing_velocity,
+        landing_descent_rate: r.landing_descent_rate,
         landing_kinetic_energy: r.landing_kinetic_energy,
         landing_elevation_rel_m: if r.landing_elevation_rel_m != 0.0 || r.landing_terrain_slope_deg != 0.0 {
             Some(r.landing_elevation_rel_m)
@@ -1783,7 +1820,7 @@ pub fn to_flight_dto(r: &astraea_core::six_dof::SimulationResult) -> FlightResul
         drogue_opening_shock_n: r.drogue_opening_shock_n,
         main_opening_shock_n: r.main_opening_shock_n,
         is_landing_safe: certified && r.terminated && r.landing_kinetic_energy <= 20.0,
-        is_landing_velocity_safe: certified && r.terminated && r.landing_velocity <= 6.0,
+        is_landing_velocity_safe: certified && r.terminated && r.landing_descent_rate <= 6.0,
         terminated: r.terminated,
         termination_reason: if r.terminated {
             "touchdown".to_string()
@@ -1802,6 +1839,7 @@ pub fn to_flight_dto(r: &astraea_core::six_dof::SimulationResult) -> FlightResul
         validity: r.validity.clone(),
         enveloped: r.enveloped,
         off_nominal_excursion: r.off_nominal_excursion,
+        envelope_excursion: r.envelope_excursion.as_ref().map(EnvelopeExcursionDto::from),
         events: r
             .events
             .iter()
@@ -1856,7 +1894,7 @@ pub enum ResolvedFlightDrag {
     Refused { reason: String },
     /// The calibrated method models this vehicle.
     Calibrated {
-        design: astraea_core::calibrated::Design,
+        design: Box<astraea_core::calibrated::Design>,
         nozzle_in: Option<f64>,
         site: Option<astraea_core::calibrated::Site>,
         site_ft: f64,
@@ -1971,7 +2009,7 @@ pub fn validate_nozzle_geometry(fv: &FrontendVehicle, fo: &FlightOptionsDto) -> 
     if fv.nozzle_exit_diameter.is_none() && fo.nozzle_exit_diameter.is_none() { return Ok(()); }
     let aft = fv.components.iter().rev().find_map(|c| match c.kind.as_str() {
         "transition" => c.aft_diameter,
-        "bodytube" if c.is_motor_mount != Some(true) => c.outer_diameter,
+        "bodytube" => c.outer_diameter,
         "nosecone" => c.base_diameter,
         _ => None,
     }).ok_or_else(|| "simulate6DofFlight: no aft-body diameter for nozzle validation".to_string())?;
@@ -2019,7 +2057,7 @@ pub fn resolve_flight_drag(
         .and_then(|c| c.tip_radius);
     match astraea_core::aero_model::design_from_app_vehicle(&aero) {
         Ok(design) => Ok(ResolvedFlightDrag::Calibrated {
-            design,
+            design: Box::new(design),
             nozzle_in,
             site,
             site_ft,
@@ -3006,9 +3044,13 @@ mod dto_tests {
         let fv: FrontendVehicle = serde_json::from_value(alpha_vehicle_json()).unwrap();
         let mv = to_mass_vehicle(&fv).unwrap();
         let rollup = astraea_core::mass::aggregate_mass(&mv).unwrap();
-        let rel = ((rollup.total_mass - 0.04573508529158387) / 0.04573508529158387).abs();
-        assert!(rel < 1e-9, "dry mass rel err {rel}");
-        assert!((rollup.cg - 0.2871437204338452).abs() / 0.2871437204338452 < 1e-9);
+        let rel = ((rollup.total_mass - 0.04489914454800763) / 0.04489914454800763).abs();
+        assert!(rel < 1e-9, "dry mass rel err {rel} (got {})", rollup.total_mass);
+        assert!(
+            (rollup.cg - 0.30154212654623314).abs() / 0.30154212654623314 < 1e-9,
+            "cg got {}",
+            rollup.cg
+        );
     }
 
     #[test]
@@ -3016,11 +3058,11 @@ mod dto_tests {
         let fv: FrontendVehicle = serde_json::from_value(alpha_vehicle_json()).unwrap();
         let v = prepare_flight_vehicle(&fv, &c6_motor()).unwrap();
         let inertia = v.dry_inertia_b.expect("prepared airframe moments");
-        assert!((inertia.x - 0.0011977922419799945).abs() < 1e-14);
-        assert!((inertia.y - 2.863915961320702e-5).abs() < 1e-15);
+        assert!((inertia.x - 0.0009676025649728318).abs() < 1e-14, "inertia.x={} inertia.y={}", inertia.x, inertia.y);
+        assert!((inertia.y - 2.8553789137667578e-5).abs() < 1e-15, "inertia.x={} inertia.y={}", inertia.x, inertia.y);
         assert_eq!(inertia.x, inertia.z);
-        assert!((v.dry_mass - 0.04573508529158387).abs() / 0.04573508529158387 < 1e-9);
-        assert!((v.cg_from_nose - 0.2871437204338452).abs() / 0.2871437204338452 < 1e-9);
+        assert!((v.dry_mass - 0.04489914454800763).abs() / 0.04489914454800763 < 1e-9);
+        assert!((v.cg_from_nose - 0.30154212654623314).abs() / 0.30154212654623314 < 1e-9);
         assert!((v.total_length - 0.476).abs() < 1e-12);
         assert!((v.ref_diameter - 0.0248).abs() < 1e-12);
         assert!((v.motor_aft_station_from_nose - 0.476).abs() < 1e-12);
@@ -3081,7 +3123,12 @@ mod dto_tests {
     /// drag (`compute_fin_edge_drag` / `computeFinEdgeDrag`): 320.5894538955301 m,
     /// flight 87.561 s. Re-derived 2026-11-09 for the R38 E-1b cylinder base
     /// drag (measured NASA TN D-4821, mirrored in `transonicAero.ts`):
-    /// 320.3159751148401 m, flight 87.48915485382867 s. Native matched TS
+    /// 320.3159751148401 m, flight 87.48915485382867 s. Re-derived 2026-12-25
+    /// after replacing the Barrowman-CP proxy (0.466 L) and 0.57 volume
+    /// approximation for Ogive nosecones with exact tangent-ogive solid-of-
+    /// revolution properties (`secant_ogive_properties(l, r, 1.0)` in both
+    /// `mass.rs`/`aero.rs` and `src/core/mass.ts`): 322.37162072807484 m,
+    /// flight 88.57569022553288 s. Native matched TS
     /// bit-for-bit each time. The core `zero_wind_landing_parity` fixture keeps
     /// its frozen pre-correction drag tables (kernel parity on fixed inputs);
     /// this test is the live-aero oracle.
@@ -3093,16 +3140,16 @@ mod dto_tests {
         let r = astraea_core::six_dof::simulate_flight(&v, &m, &flight_opts_90()).unwrap();
         let dto = to_flight_dto(&r);
         let wire = serde_json::to_value(&dto).unwrap();
-        let rel = ((dto.apogee_altitude - 320.3159751148401) / 320.3159751148401).abs();
+        let rel = ((dto.apogee_altitude - 322.37162072807484) / 322.37162072807484).abs();
         assert!(
             rel <= 0.005,
-            "apogee rel err {rel} exceeds 0.5% (got {} m, expected 320.3159751148401 m)",
-            dto.apogee_altitude
+            "apogee rel err {rel} exceeds 0.5% (got {} m, dur={}, vel={})",
+            dto.apogee_altitude, dto.flight_duration, dto.landing_velocity
         );
         assert!(rel < 1e-6, "apogee drifted from oracle: rel err {rel}");
         assert!(dto.landing_distance <= 5.0, "drift {} > 5 m", dto.landing_distance);
-        assert!((dto.flight_duration - 87.48915485382867).abs() < 0.05, "flight time {}", dto.flight_duration);
-        assert!((dto.landing_velocity - 3.9873074788215805).abs() < 0.05, "landing vel {}", dto.landing_velocity);
+        assert!((dto.flight_duration - 88.57569022553288).abs() < 0.05, "flight time {}", dto.flight_duration);
+        assert!((dto.landing_velocity - 3.958484395557278).abs() < 0.05, "landing vel {}", dto.landing_velocity);
         // Wire shape is camelCase and carries the TS result contract keys.
         assert!(wire.get("apogeeAltitude").is_some());
         assert_eq!(wire.get("flightDuration").unwrap().as_f64().unwrap(), dto.flight_duration);
@@ -3382,6 +3429,26 @@ mod dto_tests {
             let options = FlightOptionsDto { nozzle_exit_diameter: Some(d), ..Default::default() };
             assert!(crate::commands::simulate_flight(v.clone(), c6_motor(), options).is_ok());
         }
+    }
+
+    #[test]
+    fn nozzle_validation_uses_aft_bodytube_even_when_marked_motor_mount() {
+        let mut v: FrontendVehicle = serde_json::from_value(alpha_vehicle_json()).unwrap();
+        // Forward nosecone is narrower (0.04 m) than the aft external body tube
+        // (0.076 m), which is marked `isMotorMount: true`.
+        v.components[0].base_diameter = Some(0.04);
+        v.components[1].outer_diameter = Some(0.076);
+        v.components[1].is_motor_mount = Some(true);
+
+        // 0.06 m fits inside the 0.076 m aft motor-mount body tube (would fail if
+        // validate_nozzle_geometry skipped the motor-mount bodytube and fell back to 0.04 m).
+        v.nozzle_exit_diameter = Some(0.06);
+        assert!(validate_nozzle_geometry(&v, &FlightOptionsDto::default()).is_ok());
+
+        // 0.08 m exceeds the 0.076 m aft motor-mount body tube and must be refused.
+        v.nozzle_exit_diameter = Some(0.08);
+        let err = validate_nozzle_geometry(&v, &FlightOptionsDto::default()).unwrap_err();
+        assert!(err.contains("0.076"), "{err}");
     }
 
     #[test]

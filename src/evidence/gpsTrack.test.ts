@@ -10,6 +10,7 @@ import {
   gpsToEnu,
   parseGpxTrack,
   InvalidGpxError,
+  MAX_GPX_BYTES,
 } from './gpsTrack';
 
 const GPX = `<?xml version="1.0" encoding="utf-8"?>
@@ -43,6 +44,27 @@ describe('parseGpxTrack', () => {
       parseGpxTrack(GPX.replace('2026-09-01T12:00:10Z', 'not-a-time'))
     ).toThrow(/parseable ISO time/);
     expect(() => parseGpxTrack(onePoint)).toThrow(/at least 2/);
+  });
+
+  it('treats empty <ele/> as null and rejects empty lat/lon attributes', () => {
+    const emptyEle = GPX.replace('<ele>1800</ele>', '<ele/>');
+    const fixes = parseGpxTrack(emptyEle);
+    expect(fixes[1].eleM).toBeNull();
+
+    const emptyLat = GPX.replace('lat="40.0000"', 'lat=""');
+    expect(() => parseGpxTrack(emptyLat)).toThrow(/latitude/);
+
+    const emptyLon = GPX.replace('lon="-105.0000"', 'lon="   "');
+    expect(() => parseGpxTrack(emptyLon)).toThrow(/longitude/);
+  });
+
+  it('rejects oversized GPX payloads and excessive XML entity expansion', () => {
+    const huge = `<gpx>${' '.repeat(MAX_GPX_BYTES + 1)}</gpx>`;
+    expect(() => parseGpxTrack(huge)).toThrow(/size limit/);
+
+    const defs = Array.from({ length: 70 }, (_, i) => `<!ENTITY e${i} "x">`).join('\n');
+    const entityDoc = `<?xml version="1.0"?><!DOCTYPE gpx [${defs}]><gpx><trk><trkseg><trkpt lat="40" lon="-105"><time>2026-09-01T12:00:00Z</time></trkpt><trkpt lat="40.1" lon="-105"><time>2026-09-01T12:00:10Z</time></trkpt></trkseg></trk></gpx>`;
+    expect(() => parseGpxTrack(entityDoc)).toThrow(InvalidGpxError);
   });
 });
 

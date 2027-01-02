@@ -56,7 +56,7 @@ export async function sizingJourney(browser, origin) {
       if (checkQuality) await expect.poll(pixels).toBeGreaterThan(cssWidth);
       const restingWidth = checkQuality ? await pixels() : 0;
       await page.mouse.down();
-      await page.mouse.move(x + box.width * 0.15, y, { steps: 12 });
+      await page.mouse.move(x + box.width * 0.25, y, { steps: 12 });
       const releasedValue = await slider.inputValue();
       if (checkQuality) {
         await expect.poll(async () => Math.abs(await pixels() - cssWidth)).toBeLessThanOrEqual(1);
